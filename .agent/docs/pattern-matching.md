@@ -371,14 +371,25 @@ that raises.
 `not A` is read when every question of `A` has a complement that is itself a
 question, because a row asks whether a question holds and the matrix has no arm
 that matches by a question's miss (`PatternResolver::complement`). A type test
-over `T` complements to a test over `Types::runtime_value_top() \ T`, which is `any` without the type variables, generic opaques and C pointer, because a run-time test over `any \ T` widens to pass every value and `runtime_complement` refuses a `T` whose complement would widen; a tuple arity, a map kind and an
-empty list complement to the type that leaves them out. `not (a or b)` is
+over `T` complements to a test over `Types::runtime_value_top() \ T`. The
+runtime top omits type variables, generic opaques and C pointers.
+`runtime_complement` refuses questions whose complement would widen. A tuple
+arity, a map kind and an empty list complement to the type that leaves them
+out. `not (a or b)` is
 `not a and not b`, which is read when each of `a` and `b` is one way; `not (a and b)` is
 the alternatives `not a`, `not b`, more than `MAX_ALTERNATIVES` ways, so it stays
 the one guard expression. A residual expression, an equality, a cons test, a
 key test, a bitstring test, a `Guard` question, or anything that may raise (the
 `or` rule above) has no complement, and the whole `not` stays the one guard
 expression the evaluators run.
+
+Callsite and callable-wrapper selection project each argument surface before
+building its runtime question. A surface refined from `any` may still carry
+the complete variable and opaque axes. When the predicate reads those two
+ambient axes together, it retains the exclusions on the concrete shape axes.
+For example, a fallback that admits scalars and the empty list cannot select an
+empty-only executable for a cons cell. Explicit unknown opaque surfaces,
+including protocol domains, still use the conservative projection.
 
 ### Projection questions
 

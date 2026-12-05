@@ -1012,6 +1012,29 @@ fn exact_tuple_arity_agrees_with_the_runtime_predicate() {
 }
 
 #[test]
+fn observable_value_complements_keep_concrete_kind_exclusions() {
+    let mut t = Types::new();
+    let any = t.any();
+    let list = t.any_list();
+    let empty = t.empty_list();
+    let cons = t.difference(list, empty);
+    let empty_or_other = t.difference(any, cons);
+
+    for ty in [empty_or_other, t.tuple(&[empty_or_other])] {
+        let surface = t.runtime_type_test_envelope(ty);
+        let predicate = t.runtime_type_predicate(&surface);
+        let field = match predicate.tuple_positions(1) {
+            crate::predicate::TuplePositions::AnyOf(tuples) => &tuples[0][0],
+            _ => &predicate,
+        };
+        assert!(field.lists.shapes().contains(&crate::predicate::ListShape::Empty));
+        assert!(!field.lists.shapes().contains(&crate::predicate::ListShape::NonEmpty));
+        assert!(field.opaques.contains(&BuiltinOpaque::Pid));
+        assert!(field.opaques.contains(&BuiltinOpaque::Ref));
+    }
+}
+
+#[test]
 fn runtime_type_predicate_projects_named_structs_and_widens_unknown_opaques() {
     let mut t = Types::new();
     let named_ty = t.nominal_protocol_target(module_name("box"));

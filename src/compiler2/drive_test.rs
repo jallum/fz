@@ -13830,6 +13830,45 @@ fn compiler2_a_call_through_a_declared_arrow_answers_with_the_arrows_return() {
 }
 
 #[test]
+fn a_declared_callback_arrow_routes_a_nonempty_list_to_the_populated_clause() {
+    let _lock = tests_support_lock().lock().unwrap();
+    tests_support_dtor_reset();
+    let tel = ConfiguredTelemetry::new();
+    let dbg = DbgCapture::new();
+    let mut compiler = Compiler2::new(tel);
+    compiler.set_output(dbg.sink());
+    compiler.submit_code(CodeSubmission {
+        name: Some("recursive_callback.fz".into()),
+        text: r#"
+defmodule Encoder do
+  @spec encode(dynamic(), (dynamic(), dynamic() -> binary())) :: binary()
+  def encode(value, callback), do: callback.(value, callback)
+  def encode_value(value, callback) when is_list(value), do: encode_list(value, callback)
+  def encode_value(_, _), do: "scalar"
+  def encode_list([], _), do: "[]"
+  def encode_list([head | _], callback), do: callback.(head, callback)
+  def custom(value) do
+    encode(value, fn
+      [{_, _} | _], _ -> "pair"
+      other, callback -> encode_value(other, callback)
+    end)
+  end
+end
+IO.inspect(Encoder.custom([[a: 1]]))
+"#
+        .into(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    compiler.run_root_interp(root).unwrap();
+    assert_eq!(dbg.lines(), [r#""pair""#]);
+}
+
+#[test]
 fn compiler2_native_program_resource_fixture_shapes_callable_boundaries_explicitly() {
     let _lock = tests_support_lock().lock().unwrap();
     tests_support_dtor_reset();

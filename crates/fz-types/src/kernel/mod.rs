@@ -4031,7 +4031,12 @@ impl Types {
 
     fn runtime_type_predicate_reading(&self, a: &Ty, reading: Reading, entered: &mut Vec<Ty>) -> RuntimeTypePredicate {
         let descr = self.descr(a);
-        let widen_non_structs = runtime_type_predicate_widens_non_structs(descr);
+        // A complement of a concrete shape can retain both untouched
+        // universes from `any`. These axes do not admit values of a shape
+        // that the concrete axes excluded.
+        let ambient = descr.opaques.is_any() && descr.vars.is_any() && !descr.looks_full();
+        let widen_opaques = runtime_type_predicate_widens_non_structs(descr);
+        let widen_non_structs = !ambient && widen_opaques;
         let (plain_maps, tagged_structs) = runtime_type_predicate_map_modules(self.ctx(), descr);
         let named_structs = runtime_type_predicate_named_structs(descr, tagged_structs);
         RuntimeTypePredicate {
@@ -4098,7 +4103,7 @@ impl Types {
                 self.runtime_type_predicate_callables(descr, entered)
             },
             resources: widen_non_structs || !descr.resources.is_empty(),
-            opaques: if widen_non_structs {
+            opaques: if widen_opaques {
                 FiniteSet::any()
             } else {
                 descr
