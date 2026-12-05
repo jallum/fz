@@ -582,6 +582,12 @@ movement wakes the exact registered readers, including self and mutual cycles,
 until the scheduler reaches finality; an equal answer moves no content and
 wakes no current reader.
 
+When retraction processing examines a queued partner reader, it computes and
+joins the reader's retraction waits before removing it from the agenda. If no
+unmet retraction wait remains, the reader is already runnable and must stay
+queued; replacing its waits with an empty set after removing it would strand
+the job with no future edge capable of waking it.
+
 A first-class callable edge contributes the target's exact `ExecutableNeed`
 return contract through that same ordinary map. Observed return demand remains
 an independent publisher and joins with the construction owner's contract;

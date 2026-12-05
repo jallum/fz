@@ -4804,6 +4804,60 @@ fn a_partner_reader_taken_off_the_agenda_is_woken_when_its_producer_concludes_ag
 
 /// The pending state of an external dependency: owned outside the jobs,
 /// not yet published.
+/// A queued reader whose only retraction wait is held by its producer's open
+/// group remains queued: removing it and replacing its waits with an empty set
+/// would strand a ready job with no future edge that can wake it.
+#[test]
+fn a_queued_partner_reader_with_no_retraction_wait_stays_queued() {
+    let (reader, producer, writer) = (2_u32, 10_u32, 1_u32);
+    let mut scheduler = TestScheduler::new();
+    complete_with(
+        &mut scheduler,
+        reader,
+        &[],
+        waits_answered_by(producer, [FactUse::concluded("answer")]),
+        &[],
+    );
+    complete_with(
+        &mut scheduler,
+        producer,
+        &["input"],
+        waits_answered_by(reader, [current("reader_answer")]),
+        &["answer"],
+    );
+    assert!({
+        let mut joins = PartnerJoins::default();
+        let partner = scheduler.partnership(&producer, &reader, &mut joins);
+        scheduler.join_partners(joins);
+        partner
+    });
+    complete_with(
+        &mut scheduler,
+        producer,
+        &["input"],
+        StandingWaits::default(),
+        &["answer"],
+    );
+    assert!(scheduler.is_queued(&reader));
+
+    scheduler.wait_without_running(producer, waits_answered_by(reader, [current("reader_answer")]));
+    assert!(scheduler.is_concluded_for(&reader, &"answer"));
+    publish_changed(&mut scheduler, writer, "input");
+    assert!(!scheduler.is_concluded_for(&reader, &"answer"));
+    assert_eq!(
+        scheduler.work_ledger().retracted[WorkStart::ChangedRevisionWake],
+        0,
+        "a queued job with no unmet retraction wait has no future wake",
+    );
+    assert!(scheduler.is_queued(&reader));
+    assert!(
+        scheduler
+            .waits_for(&reader)
+            .uses()
+            .any(|wait| *wait == FactUse::concluded("answer"))
+    );
+}
+
 struct PendingExternal;
 
 impl crate::scheduler::ExternalDependencyStates<&'static str> for PendingExternal {

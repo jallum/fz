@@ -2288,13 +2288,16 @@ where
                 .cloned()
                 .collect::<Vec<_>>();
             for job in queued {
+                let mut joins = PartnerJoins::default();
+                let waits = self.retraction_waits(&job, &mut joins);
+                self.join_partners(joins);
+                if waits.is_empty() {
+                    continue;
+                }
                 let Some(cause) = self.agenda.remove(&job) else {
                     continue;
                 };
                 self.ledger.retracted[cause.reason()] += 1;
-                let mut joins = PartnerJoins::default();
-                let waits = self.retraction_waits(&job, &mut joins);
-                self.join_partners(joins);
                 self.deps.replace_waits(job, waits);
             }
         }
