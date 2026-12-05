@@ -99,11 +99,15 @@
     {
       "text": "Actual default source now yields a finite stack graph (78 source templates, 318 reachable transfers, 8 minimized equations). All 126 reachable controls match exhaustive construction; independent golden checked at 288 states; 12,371 real BEAM continue/7 calls within model. Diagnostic materialization at continue/7 with saved payload labels erased to any passes both case suites in interp/JIT/AOT. Full unmodified archive scoped to default parser exceeds stock drive guard at 25,942 jobs/24 pending. Source extraction currently assumes default record + selected stack carrier; full corpus still open. Evidence rel1425/plan.html, lazy-stacks.py and next-key/head1425/archive-extraction.",
       "timestamp": "2026-12-05T21:55:15Z"
+    },
+    {
+      "text": "Typed default corpus proof: two-way kernel equality of the union of whole stack/acc/payload triples from actual Elixir source, independent lowered-program stack graph identical to it, integer callback mutation detected. Seven unchanged default decoder entry cases work in all backends with the derived family. New independent five-clause production RED and two-caller negative control in ../fz-probes/row-equation/rel1425/plan.html. Stock complete archive still refuses. Separate #1434/#1435 address signed tails and redundant recursive input rewriting.",
+      "timestamp": "2026-12-05T22:12:56Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "continue/7 settles within the round bound under V7",
   "type": "bug",
-  "updated_at": "2026-12-05T21:55:15Z"
+  "updated_at": "2026-12-05T22:12:56Z"
 }
