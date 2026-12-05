@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T22:23:28Z",
+  "description": "The reduced multi-branch recursive program makes a triangular number of repeated backend pull requests after each effect is already settled. Small case has seven obsolete queries; n=128 has 8512. Larger source hits the real 50000 request limit; stock 01860 with source-derived decoder inputs shows the same demand. Show via ordinary product telemetry that waiting owners make no repeat pull after settlement, preserve effects, downstream ownership, edits and source output. Coordinate with Engine. Evidence ../fz-probes/row-equation/rel1425-next/backend-budget.",
+  "id": "fz-9zq.62.36",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "A settled executable effect leaves the backend wait owner’s retry set",
+  "type": "bug",
+  "updated_at": "2026-12-05T22:23:28Z"
+}
