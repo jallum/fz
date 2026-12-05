@@ -3665,12 +3665,18 @@ impl Types {
         })
     }
 
-    pub fn is_value_disjoint(&self, a: &Ty, b: &Ty) -> bool {
+    pub fn is_value_disjoint(&mut self, a: &Ty, b: &Ty) -> bool {
         let key = Self::symmetric_key(ComparisonKey::ValueDisjoint, *a, *b);
-        self.cached_comparison(key, |types| {
-            let cx = types.ctx();
-            types.descr(a).value_disjoint(cx, types.descr(b))
-        })
+        if let Some(outcome) = self.comparisons.get_mut().hit(key) {
+            return outcome.predicate();
+        }
+        let left = self.runtime_value_envelope(*a);
+        let right = self.runtime_value_envelope(*b);
+        let disjoint = self.descr(&left).intersect(self.descr(&right)).is_empty(self.ctx());
+        self.comparisons
+            .get_mut()
+            .miss(key, ComparisonOutcome::Predicate(disjoint));
+        disjoint
     }
 
     pub fn key_var_count(&self, key: &[Ty]) -> usize {
@@ -4502,6 +4508,16 @@ impl Types {
         )
     }
 
+    fn runtime_value_envelope(&mut self, ty: Ty) -> Ty {
+        runtime_envelope(
+            self,
+            ty,
+            RuntimeEnvelopePolarity::Positive,
+            RuntimeEnvelopePurpose::ValueEquality,
+            &Sigma::default(),
+        )
+    }
+
     /// A clause's domain over every instantiation of its free type variables:
     /// the union of the type at each instantiation. A free variable is `any`
     /// where it occurs covariantly and `none` under an arrow's parameter, since
@@ -5137,7 +5153,7 @@ impl SharedTypes for Types {
         Types::is_disjoint(self, a, b)
     }
 
-    fn is_value_disjoint(&self, a: &Self::Ty, b: &Self::Ty) -> bool {
+    fn is_value_disjoint(&mut self, a: &Self::Ty, b: &Self::Ty) -> bool {
         Types::is_value_disjoint(self, a, b)
     }
 
@@ -5862,6 +5878,9 @@ enum RuntimeEnvelopePurpose {
     /// behaves like `Projection` and also descends the callable axis, reading
     /// an arrow's parameters at the flipped polarity.
     ClauseDomain,
+    /// Upper and lower bounds for strict runtime identity. The value has an
+    /// arity and structure. Brands and callable contracts are typing facts.
+    ValueEquality,
 }
 
 fn runtime_envelope(
@@ -5874,7 +5893,11 @@ fn runtime_envelope(
     if purpose == RuntimeEnvelopePurpose::ClauseDomain && !types.has_vars(&ty) {
         return ty;
     }
-    if is_envelope_leaf(types.descr(&ty)) {
+    if purpose == RuntimeEnvelopePurpose::ValueEquality {
+        if !types.ctx().attrs(&ty).has_runtime_metadata() {
+            return ty;
+        }
+    } else if is_envelope_leaf(types.descr(&ty)) {
         return types.unchanged(ty);
     }
     let mapper = || recursive::Mapper::RuntimeEnvelope(polarity, purpose, bounds.clone());
@@ -5893,7 +5916,20 @@ fn runtime_envelope_of(
     bounds: &Sigma<Ty>,
 ) -> Ty {
     let mut descr = types.descr(&ty).clone();
-    if !descr.vars.values.is_empty() {
+    if purpose == RuntimeEnvelopePurpose::ValueEquality {
+        match polarity {
+            RuntimeEnvelopePolarity::Positive if !descr.has_known_runtime_kinds() => return types.any(),
+            RuntimeEnvelopePolarity::Negative if !descr.brands.is_any() => return types.none(),
+            _ => {}
+        }
+        descr.brands = FiniteSet::any();
+        descr.vars = FiniteSet::none();
+        if descr.opaques.cofinite {
+            descr.opaques = FiniteSet::none();
+        } else {
+            descr.opaques.values.retain(descr::is_runtime_kind);
+        }
+    } else if !descr.vars.values.is_empty() {
         match (polarity, descr.vars.cofinite) {
             (RuntimeEnvelopePolarity::Positive, _) => match bound_variables_reading(types, &descr, purpose, bounds) {
                 Some(bound) => {
@@ -5917,7 +5953,10 @@ fn runtime_envelope_of(
     {
         descr.funcs = callable_identity_clauses(types, &descr.funcs);
     }
-    if purpose == RuntimeEnvelopePurpose::ClauseDomain {
+    if matches!(
+        purpose,
+        RuntimeEnvelopePurpose::ClauseDomain | RuntimeEnvelopePurpose::ValueEquality
+    ) {
         descr.funcs = descr
             .funcs
             .into_iter()
@@ -5998,17 +6037,12 @@ fn bound_variables_reading(
 
 fn callable_identity_clauses(types: &mut Types, funcs: &[Conj<ArrowSig>]) -> Vec<Conj<ArrowSig>> {
     let (ret, none) = (types.any(), types.none());
-    // Every function of `arity` arguments: the arrow that asks nothing of its
-    // arguments and promises nothing of its result.
-    let every_function_of = |arity: usize| ArrowSig {
-        args: vec![none; arity],
-        ret,
-        lit: None,
-    };
     if callable_identity_targets(funcs).is_none() {
         let arities = callable_arities(funcs);
         return match arities.finite_elems() {
-            Some(arities) => arities.map(|arity| Conj::pos_of(every_function_of(arity))).collect(),
+            Some(arities) => arities
+                .map(|arity| Conj::pos_of(any_callable_of_arity(arity, none, ret)))
+                .collect(),
             None => Descr::fun_top().funcs,
         };
     }
@@ -6040,12 +6074,22 @@ fn callable_identity_clauses(types: &mut Types, funcs: &[Conj<ArrowSig>]) -> Vec
                     fn_id: lit.fn_id,
                     captures,
                 }),
-                ..every_function_of(sig.args.len())
+                ..any_callable_of_arity(sig.args.len(), none, ret)
             });
         }
         clauses.push(Conj { pos, neg: Vec::new() });
     }
     clauses
+}
+
+/// Every function of this arity asks nothing of its arguments and promises
+/// nothing of its result.
+fn any_callable_of_arity(arity: usize, none: Ty, any: Ty) -> ArrowSig {
+    ArrowSig {
+        args: vec![none; arity],
+        ret: any,
+        lit: None,
+    }
 }
 
 fn runtime_structural_conj<T>(
@@ -6093,6 +6137,17 @@ fn runtime_arrow_sig(
     purpose: RuntimeEnvelopePurpose,
     bounds: &Sigma<Ty>,
 ) -> Option<ArrowSig> {
+    if purpose == RuntimeEnvelopePurpose::ValueEquality {
+        let (none, any) = (types.core.none, types.core.any);
+        return match polarity {
+            RuntimeEnvelopePolarity::Positive => Some(any_callable_of_arity(sig.args.len(), none, any)),
+            // A negative constraint can exclude an arity only if the
+            // original signature was already unrestricted at that arity.
+            RuntimeEnvelopePolarity::Negative => {
+                (sig.lit.is_none() && sig.ret == any && sig.args.iter().all(|arg| *arg == none)).then_some(sig)
+            }
+        };
+    }
     let args = sig
         .args
         .iter()

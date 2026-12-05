@@ -264,6 +264,32 @@ fn readings_that_change_nothing_return_the_recursive_type() {
 }
 
 #[test]
+fn runtime_value_overlap_reads_labels_through_recursive_unfoldings() {
+    let mut t = Types::new();
+    let nil = t.nil();
+    let int = t.int();
+    let text = t.str_t();
+    let first_mint = t.mint_brand(int, "first");
+    let second_mint = t.mint_brand(int, "second");
+    let text_mint = t.mint_brand(text, "text");
+    let mut branches = |node| {
+        let tree = labelled_tree(&mut t, node);
+        t.difference(tree, nil)
+    };
+    let first_tree = branches(first_mint);
+    let second_tree = branches(second_mint);
+    let text_tree = branches(text_mint);
+    assert!(
+        !t.is_value_disjoint(&first_tree, &second_tree),
+        "both recursive types contain {{7, nil, nil}}"
+    );
+    assert!(
+        t.is_value_disjoint(&first_tree, &text_tree),
+        "each non-leaf has a numeric or string label, respectively"
+    );
+}
+
+#[test]
 fn instantiating_a_recursive_type_substitutes_every_unfolding() {
     let mut t = Types::new();
     let alpha = t.type_var(TypeVarId(7));

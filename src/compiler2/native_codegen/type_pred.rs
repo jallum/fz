@@ -225,7 +225,12 @@ pub(crate) fn descr_is_nil_or_bool<T: Types<Ty = Ty>>(t: &mut T, value_types: &H
 /// tags because `==` is brand-blind at runtime (lowering erases brands +
 /// byte-wise `fz_value_eq`).
 /// Using the brand-AWARE `is_disjoint` here was the fz-bsx bug.
-pub(crate) fn descrs_value_disjoint<T: Types<Ty = Ty>>(t: &T, value_types: &HashMap<Var, Ty>, a: Var, b: Var) -> bool {
+pub(crate) fn descrs_value_disjoint<T: Types<Ty = Ty>>(
+    t: &mut T,
+    value_types: &HashMap<Var, Ty>,
+    a: Var,
+    b: Var,
+) -> bool {
     match (value_types.get(&a), value_types.get(&b)) {
         (Some(da), Some(db)) => t.is_value_disjoint(da, db),
         _ => false,

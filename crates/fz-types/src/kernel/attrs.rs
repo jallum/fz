@@ -73,7 +73,7 @@ impl TyAttrs {
         self.0 & HAS_TUPLE_EQUALITY != 0
     }
 
-    fn has_runtime_metadata(self) -> bool {
+    pub(super) fn has_runtime_metadata(self) -> bool {
         self.0 & HAS_RUNTIME_METADATA != 0
     }
 

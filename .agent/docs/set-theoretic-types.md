@@ -799,17 +799,10 @@ from the compiler's own `OpaqueTag::ProtocolDomain(ModuleName)` domain-marker
 variant — once user opaques mint brands, those two are the axis's only
 producers besides `BuiltinOpaque`.
 
-**Brands carry no runtime witness.** There is no brand `ValueKind` (the runtime
-kinds are Bitstring/BinView/Struct/…; see [`any-value`](any-value.md)), and the
-runtime compares structure and bytes, so a `utf8` value is indistinguishable from
-the binary it wraps. `erase_nominal` is the type-level expression of that fact: it
-releases the `brands` slot to top and drops the `opaques` axis, keeping the
-structural axes that remain and recursing through every structural position, so a
-brand nested inside a tuple is discharged too. Releasing the slot IS the whole
-brand erasure, because the inner is already the structural axes beside it. A pure
-opaque tag with no structural axes over-approximates to `any()` so the erased set
-is never too small. The runtime type predicate reads the same way: it never
-consults the brand slot.
+**Brands carry no runtime witness.** The runtime compares structure and bytes,
+so a `utf8` value compares with the binary it wraps. A brand restricts the
+structural axes of its descriptor, and releasing the `brands` slot exposes
+those same structural axes. Runtime type predicates also ignore brands.
 
 ## Two models: typing vs runtime
 
@@ -821,17 +814,20 @@ TYPING question    "is this assignment / dispatch / parameter / FFI legal?"
                    -> brand-AWARE. Brands count. A utf8 parameter rejects a bare
                       binary. is_disjoint / is_subtype use the full lattice.
 
-RUNTIME question   "can these two values be equal? can this pattern match?"
-                   -> brand-BLIND. The runtime erases brands and == compares bytes.
-                      is_value_disjoint uses the brand-erased lattice.
+RUNTIME question   "can these types share a value under strict identity?"
+                   -> brand-BLIND. is_value_disjoint tests runtime upper bounds.
 ```
 
-`is_value_disjoint(a, b)` erases nominal tags from both operands and asks whether the
-results intersect emptily — set-equal to `is_disjoint(erase_nominal(a),
-erase_nominal(b))`. It is the only disjointness that may authorize folding `==`/`!=`
-or pruning a pattern arm. A type variable erases to `any`, as a protocol tag does:
-code compiled for `a` runs with whatever value arrives in its place, so a literal
-clause in a function specialized on a variable is tested when it runs. A `pid`, a
+`is_value_disjoint(a, b)` tests whether conservative bounds for the operands'
+runtime values intersect. The runtime envelope releases brands at positive
+coordinates and reads a free variable, protocol tag or C pointer there as
+`any`. An exclusion uses a lower bound, so a branded coordinate contributes
+no exclusion and unresolved type variables and opaque tags contribute no
+values. A callable's arity survives in positive positions. An exclusion can
+name that arity when it already covers all functions of that arity. Type
+promises for parameters, captures and results do not identify a function.
+This is the disjointness proof for strict identity and pattern matching.
+Loose numeric equality can compare different runtime values as equal. A `pid`, a
 `reference` and a destination are runtime kinds of their own and erase to
 themselves, so a binary, a tuple or a map is value-disjoint from a reference and
 `Types::value_lane` reads such a field as its word under its kind (`Word`). A
