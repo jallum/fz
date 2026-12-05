@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-05T05:26:16Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-9zq.62.20",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Runtime value disjointness must respect nested brands and variables",
   "type": "bug",
-  "updated_at": "2026-12-05T05:26:16Z"
+  "updated_at": "2026-12-05T05:26:38Z"
 }
