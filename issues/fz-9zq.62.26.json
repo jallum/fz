@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T03:07:05Z",
+  "description": "Types::row_dominates compares the flat sets of reachable literal signatures, so swapping the int→int and atom→atom instances of the same closure between tuple fields passes the metadata test. A wider list sibling makes the reported row containment strict. Independently reproduced with real constructors and callable registrations; both crossed signature tuples are producible by type-checked source. Audit input-row absorption with the counterexample and verify retained caller results for both tuples. A source-level wrong return from this row-store operation has not been demonstrated. Independent of runtime dispatch child .24. Evidence: /tmp/fz-dispatch-proof24-crossed.patch, /tmp/fz-dispatch-proof24-source.fz.",
+  "id": "fz-9zq.62.26",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "Preserve the positions of nested closure contracts when one activation input row absorbs another",
+  "type": "bug",
+  "updated_at": "2026-12-05T03:07:05Z"
+}
