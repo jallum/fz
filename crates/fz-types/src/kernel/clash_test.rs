@@ -1144,3 +1144,34 @@ fn one_callers_stack_closes_over_repeated_pushes() {
     let expected = t.tuple(&[value, stack]);
     assert!(t.is_equivalent(&result, &expected), "{}", t.display(&result));
 }
+
+#[test]
+fn a_keyed_use_of_an_existing_frame_does_not_change_the_frames_recursive_references() {
+    let mut t = Types::new();
+    let nil = t.empty_list();
+    let key = t.str_t();
+    let object = t.atom_lit("object");
+    let bare = t.recursive(1, |t, vars| {
+        let keyed = t.cons_cell(key, vars[0]);
+        let parents = t.union(nil, keyed);
+        let saved = t.cons_cell(nil, parents);
+        vec![t.cons_cell(object, saved)]
+    })[0];
+    let keyed = t.cons_cell(key, bare);
+    let phases = t.union(bare, keyed);
+    let a = t.atom_lit("first");
+    let b = t.atom_lit("second");
+    let saved = t.cons_cell(nil, nil);
+    let finite = t.cons_cell(object, saved);
+    let finite_key = t.cons_cell(key, finite);
+    let old_first = t.tuple(&[bare, a]);
+    let second = t.tuple(&[finite_key, b]);
+    let old = t.union(old_first, second);
+    let new_first = t.tuple(&[phases, a]);
+    let next = t.union(new_first, second);
+    let actual = t.clash_fold(old, next).unwrap_or(next);
+    let any = t.any();
+    let legal = t.tuple(&[phases, any]);
+    assert!(t.is_subtype(&next, &actual));
+    assert!(t.is_subtype(&actual, &legal), "{}", t.display(&actual));
+}
