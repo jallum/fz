@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-05T05:08:45Z",
-  "description": "During return folding different activations recreate and solve identical recursive equations. Four hot graphs recur on archived 01860. Test the cache-free reduction in ../fz-probes/row-equation/eq-origin-9854b1a4a, including independent binder/projection and sibling-reference controls, productive ancestor folds, archived traces, and the historical 81-decoder screen. Require unchanged answers, no new rounds, and reduced descriptor work. Evidence on 9854b1a4a: 7,860,686 to 6,861,602 world descriptor reads with identical 13,245 job starts, 1,803 return publications and the existing round-limit diagnostic. The convergence issue remains separate.",
+  "description": "During return folding different activations recreate and solve identical recursive equations. Four hot graphs recur on archived 01860. Test the cache-free reduction in ../fz-probes/row-equation/eq-origin-9854b1a4a, including independent binder/projection and sibling-reference controls, productive ancestor folds, archived traces, and the historical 81-decoder screen. Require unchanged answers, no new rounds, and reduced descriptor work. Evidence on 9854b1a4a: 7,860,686 to 6,861,602 world descriptor reads with identical 13,245 job starts, 1,803 return publications and the existing round-limit diagnostic. The convergence issue remains separate.\n\nPublished draft #1416, head 1968f6324 on develop 9854b1a4a. The initial optimization skipped a real fold on a mutually recursive exact-cell family. A second regression preserves that event. The guarded change uses a one-equation family without exact list tails. Both right-hand sides are compared under the same unguarded binder. Stock and candidate agree for 2,340 independent fold plans, 51 returning decoder controls, 28 established refusal diagnostics, 13,245 archive job starts, 1,803 returns/ascents and 23 fold events. World reads 7,861,034 to 6,860,432, return-fold reads 1,385,957 to 386,383. The archive still reaches its existing refusal. Both historical watchdogs still produce no output. See ../fz-probes/row-equation/eq-origin-9854b1a4a/pr-checks and eq28-decoder-diff.txt.",
   "id": "fz-9zq.62.28",
   "labels": [],
   "parent": "fz-9zq.62",
@@ -11,5 +11,5 @@
   "status": "in_progress",
   "title": "Reuse a closed recursive member when reopening its equation reproduces its existing body",
   "type": "task",
-  "updated_at": "2026-12-05T05:09:10Z"
+  "updated_at": "2026-12-05T05:19:06Z"
 }
