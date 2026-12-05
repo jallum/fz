@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T21:42:18Z",
+  "description": "The reduced escaped string caller sends only a binary but receives int | binary when a second argument is a tuple. The cycle seat suppresses the first argument despite local clause dispatch inspecting it. Observe each actual call return independently. A real list caller must still receive int. Verify no new archived refusals, no pin increases, and unchanged supported outputs. Compare wider .39 and caller-return .62.21. See rel1425/scalar-calls-red.log.",
+  "id": "fz-9zq.62.21.1",
+  "labels": [],
+  "parent": "fz-9zq.62.21",
+  "priority": 1,
+  "status": "open",
+  "title": "Keep a locally inspected scalar argument distinct inside a recursive call with structured arguments",
+  "type": "bug",
+  "updated_at": "2026-12-05T21:42:18Z"
+}
