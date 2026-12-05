@@ -7,9 +7,15 @@
   "id": "fz-t93.10.2",
   "labels": [],
   "parent": "fz-t93.10",
+  "comments": [
+    {
+      "text": "The complete-product candidate retains the separated single-axis case and publishes repeated exact factoring only if an output product spans more than one merged axis. The source grid, missing corner and genuine offers now match their inferred results. Withdrawal and passed evidence are covered by the compiler test. The unrestricted alternative was rejected because it newly refused fold-object-key.fz. Both controls and the archive evidence are in ../fz-probes/row-equation/next-key/cover47/results.md.\n\nArchived 01860 still refuses in OtpJSON.unescape/9. The first subsequent nonbinary object_value input is at telemetry line 74517, before any activation-input budget collapse. The existing residual insertion/transfer issue is separate.",
+      "timestamp": "2026-12-05T20:07:13Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Preserve complete Cartesian products in recursive call inputs when reading across multiple coordinates",
   "type": "bug",
-  "updated_at": "2026-12-05T20:02:11Z"
+  "updated_at": "2026-12-05T20:07:13Z"
 }
