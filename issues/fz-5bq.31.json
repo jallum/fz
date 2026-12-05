@@ -3,13 +3,13 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-04T01:53:01Z",
-  "description": "x = M in a module body fails macro/not-a-defmacro; Elixir accepts. Probe a22. Found by Elixir Parity on a49a57fd6 vs Elixir 1.19.4 (proposal relayed by the Coordinator 2026-12-03; user 'proceed' on the fz-5bq.25-.27 page is relayed, unverified). Rows: /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq25-27/results.md; probes in .../probes/. Owner: Elixir Parity.",
+  "description": "x = M in a module body fails macro/not-a-defmacro; Elixir accepts. Probe a22. Found by Elixir Parity on a49a57fd6 vs Elixir 1.19.4 (proposal relayed by the Coordinator 2026-12-03; user 'proceed' on the fz-5bq.25-.27 page is relayed, unverified). Rows: /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq25-27/results.md; probes in .../probes/. Owner: Elixir Parity.\n\n## 2026-12-05 Scope Measured by Elixir Parity on develop 9854b1a4a vs Elixir 1.19.4, three paths agree (/Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq28-32/results.md). User approval of the page https://claude.ai/artifact/9BDQi89aSeXzv4s6AVFf5z: 'approved', relayed by Parity, unverified by the Coordinator. fz runs no expression in a module body (assignment, IO.puts, if/case/for, pipes, destructuring all refused). PAGE FIRST: no narrow fix for `x = M`; a design page goes to the user before any build. Overlap with open fz-8bz.4 (Module.register_attribute/put_attribute/get_attribute in a module body); no owner is recorded for fz-8bz.4 on the Coordinator ledger.",
   "id": "fz-5bq.31",
   "labels": [],
   "parent": "fz-5bq",
   "priority": 3,
   "status": "open",
-  "title": "A module body can bind a module name to a variable",
+  "title": "A module body runs its expressions, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-04T01:53:01Z"
+  "updated_at": "2026-12-05T04:45:51Z"
 }
