@@ -507,6 +507,49 @@ fn a_map_content_no_test_can_read_leaves_only_the_wider_arm() {
     }
 }
 
+/// Both bodies use the same callback. The body accepting any map can serve
+/// the narrower call when the runtime question cannot distinguish the inputs.
+#[test]
+fn common_callback_contract_covers_a_widened_map_input() {
+    let _tel = ConfiguredTelemetry::new();
+    let mut world = World::new();
+    let (callback, narrow_map, wide_map) = {
+        let types = world.types_mut();
+        let callback = types.closure_lit(ClosureTarget(24), Vec::new(), 1);
+        let int = types.int();
+        let more = crate::ground_value::MapKey::Atom("more".to_string());
+        let narrow_map = types.map(&[(more, int)]);
+        let wide_map = types.map(&[]);
+        (callback, narrow_map, wide_map)
+    };
+    let classify = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "classify", 1);
+    let mut target = |map| CallTargetSummary {
+        selector: None,
+        narrowed: false,
+        callee: SelectedCallee::Function(classify),
+        surface_inputs: vec![world.types_mut().tuple(&[callback, map])],
+        activation: None,
+        activation_inputs: None,
+        extern_params: None,
+        extern_projects: None,
+        return_ty: None,
+    };
+    let narrow = target(narrow_map);
+    let wide = target(wide_map);
+    for arrival in [vec![narrow.clone(), wide.clone()], vec![wide.clone(), narrow]] {
+        let summary = CallSiteSummary {
+            last_resort: None,
+            targets: arrival,
+            return_ty: None,
+        };
+        assert_eq!(
+            call_destinations(world.types_mut(), &summary).expect("map callback dispatch should compile"),
+            CallDestinations::Direct(wide.clone()),
+            "the widened map surface covers the narrow one when callback contracts are shared",
+        );
+    }
+}
+
 /// The precision boundary: the drop never takes an arm the seat would have
 /// put first.
 ///
@@ -1834,7 +1877,8 @@ fn an_untested_position_is_not_a_separation() {
     let narrow = target(ok, carved);
     let wide = target(ok_or_tail, carved);
     let arms = [narrow.clone(), wide.clone()];
-    let observable = observable_inputs(world.types_mut(), &target_surfaces(&arms));
+    let surfaces = target_surfaces(&arms);
+    let observable = observable_inputs(world.types_mut(), &surfaces);
     let questions = runtime_questions(world.types_mut(), &observable);
     assert_eq!(
         dispatch_columns(2, &observable, &questions),
@@ -1858,11 +1902,11 @@ fn an_untested_position_is_not_a_separation() {
              the arm that named its values most tightly",
     );
     assert!(
-        stands_in_for(types, &same_callee(&arms), &observable, &questions, 1, 0),
+        stands_in_for(types, &same_callee(&arms), &surfaces, &questions, 1, 0),
         "the wide arm is the narrow one's stand-in, which is what puts the drop in reach at all",
     );
     assert!(
-        unroutable_alternatives(types, &same_callee(&arms), &observable, &questions).is_empty(),
+        unroutable_alternatives(types, &same_callee(&arms), &surfaces, &observable, &questions).is_empty(),
         "the seat puts the narrow arm FIRST, so the drop may not take it: dropping it would send \
              `(:ok, pair)` to the wide body, which no arrival of these two arms does",
     );
@@ -3240,4 +3284,64 @@ fn three_disjoint_atom_arms_settle_to_one_order_from_every_arrival() {
                  toothless there, so the re-homing is honest",
         );
     }
+}
+
+#[test]
+fn indistinguishable_list_lengths_route_to_the_body_accepting_both() {
+    let mut types = Types::new();
+    let head = types.atom_lit("cell");
+    let nil = types.empty_list();
+    let one = types.cons_cell(head, nil);
+    let two = types.cons_cell(head, one);
+    let both = types.union(one, two);
+    for (surfaces, covering) in [(vec![vec![one], vec![both]], 1), (vec![vec![both], vec![one]], 0)] {
+        let (selected, _) = routable_alternatives(&mut types, 1, &surfaces, &|_, _| true, None).unwrap();
+        assert_eq!(selected, [covering], "the length-one body cannot accept two cells");
+    }
+}
+
+#[test]
+fn closure_contracts_cannot_trade_tuple_positions_in_a_replacement() {
+    use fz_types::Sigma;
+
+    fn instance(types: &mut Types, lambda: Ty, argument: Ty) -> Ty {
+        let arrow = types.arrow(&[argument], argument);
+        let mut sigma = Sigma::default();
+        types.collect_instantiation_subst(&lambda, &arrow, &mut sigma);
+        types.instantiate(&lambda, &sigma)
+    }
+
+    let _tel = ConfiguredTelemetry::new();
+    let mut world = World::new();
+    let ((narrow_pair, wide_pair), (narrow_list, wide_list)) = {
+        let types = world.types_mut();
+        let callable = ClosureTarget(7);
+        types.define_test_callable(callable, "identity", 1);
+        let lambda = types.closure_lit(callable, Vec::new(), 1);
+        let int = types.int();
+        let atom = types.atom_lit("ok");
+        let for_int = instance(types, lambda, int);
+        let for_atom = instance(types, lambda, atom);
+        let narrow = types.tuple(&[for_int, for_atom]);
+        let crossed = types.tuple(&[for_atom, for_int]);
+        let empty = types.empty_list();
+        let one = types.cons_cell(int, empty);
+        let two = types.cons_cell(int, one);
+        let one_or_two = types.union(one, two);
+        ((narrow, crossed), (one, one_or_two))
+    };
+    let narrow = vec![narrow_pair, narrow_list];
+    let wide = vec![wide_pair, wide_list];
+    let observed = observable_inputs(world.types_mut(), &[narrow.clone(), wide.clone()]);
+    let questions = runtime_questions(world.types_mut(), &observed);
+    assert_eq!(questions[0], questions[1]);
+    assert!(!seats_before(world.types(), &questions, &observed, &[0], &[1]));
+    assert_ne!(narrow_pair, wide_pair);
+    let edges = [wrapper_edge(&mut world, narrow), wrapper_edge(&mut world, wide)];
+    let selected = construction_member_selection(world.types_mut(), &edges).unwrap();
+    assert_eq!(
+        selected.members,
+        [0, 1],
+        "the wider list must not let the crossed closure contracts delete the other member"
+    );
 }
