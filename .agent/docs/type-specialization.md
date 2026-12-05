@@ -86,7 +86,11 @@ suffix still uses the element summary unless a callee inspects it.
 When a pattern tests a constructed tail, analysis can apply the test to
 the original list: lists satisfying a tail constraint `T` are cells with
 any head and a tail of type `T`. Intersecting or subtracting that shape
-keeps each key paired with its value through a forwarding call. Unbounded
+keeps each key paired with its value through a forwarding call. If a
+positionally known tail retains a signed exclusion, closing a recursive
+back edge reads the enclosing equation through that tail's head and emptiness
+constraints. For example, a tail that excludes an array marker does not regain
+that marker from an unrelated array frame in the enclosing equation. Unbounded
 list summaries still use the existing projection rules.
 
 There is no separate inference IR and no per-cell solver lattice. `AnalyzeActivation`
