@@ -1310,7 +1310,7 @@ fn compile_object(case: &ObjectCase, schemas: &Rc<RefCell<SchemaRegistry>>) -> C
                 .into_iter()
                 .flat_map(|(held, count)| std::iter::repeat_n(held, count))
                 .collect();
-                place_cont_closure(&mut body, &FrameShape::new(held), id).reference
+                place_cont_closure(&mut body, FrameHome::Heap, &FrameShape::new(held), id).reference
             }
         };
         body.b.ins().return_(&[reference]);
