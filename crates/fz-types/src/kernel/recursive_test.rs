@@ -1234,3 +1234,40 @@ fn nested_tuple_carving_cannot_publish_a_coordinate_through_a_committing_family(
         "once the family is indexed the coordinate can be materialized"
     );
 }
+
+#[test]
+fn forgetting_already_summarized_heads_does_not_reopen_recursive_values() {
+    let mut t = Types::new();
+    let nested = t.recursive(1, |t, me| {
+        let (int, tag) = (t.int(), t.atom_lit("tag"));
+        let list = t.list(me[0]);
+        let tagged = t.tuple(&[tag, me[0]]);
+        let branches = t.union(list, tagged);
+        vec![t.union(int, branches)]
+    })[0];
+    let before = t.interner.recursion.refinements;
+    assert_eq!(t.forget_list_heads(&nested), nested);
+    assert_eq!(
+        t.interner.recursion.refinements, before,
+        "lists whose heads already range over their elements need no new recursive partition"
+    );
+}
+
+#[test]
+fn forgetting_recursive_list_heads_still_widens_positive_head_constraints() {
+    let mut t = Types::new();
+    let int = t.int();
+    let tag = t.atom_lit("tag");
+    let recursive = t.recursive(1, |t, me| {
+        let tail = t.list(me[0]);
+        let headed = t.cons(tag, tail);
+        let leaf = t.union(int, tag);
+        vec![t.union(leaf, headed)]
+    })[0];
+    let widened = t.forget_list_heads(&recursive);
+    let nil = t.empty_list();
+    let other_head = t.cons_cell(int, nil);
+    assert!(t.is_subtype(&recursive, &widened));
+    assert!(t.is_disjoint(&other_head, &recursive));
+    assert!(t.is_subtype(&other_head, &widened));
+}

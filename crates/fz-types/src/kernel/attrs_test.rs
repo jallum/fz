@@ -235,3 +235,18 @@ fn a_choice_of_heads_over_the_same_tail_has_one_spine() {
         assert_eq!(either, built);
     }
 }
+
+#[test]
+fn only_a_list_with_distinct_head_information_marks_a_value_for_head_erasure() {
+    let mut types = Types::new();
+    let empty = types.empty_list();
+    let at_value_position = types.tuple(&[empty]);
+    let head = types.atom_lit("head");
+    let int = types.int();
+    let tail = types.list(int);
+    let summary = types.cons(head, tail);
+    let cx = types.ctx();
+    assert!(!cx.attrs(&empty).has_forgettable_list_head());
+    assert!(!cx.attrs(&at_value_position).has_forgettable_list_head());
+    assert!(cx.attrs(&summary).has_forgettable_list_head());
+}
