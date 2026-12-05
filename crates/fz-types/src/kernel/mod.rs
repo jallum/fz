@@ -1496,9 +1496,9 @@ impl Types {
     /// interned children keeps their handles so finalization can reuse the
     /// typed union's memo or hand it the descriptor the carving already built.
     ///
-    /// While a recursive cluster commits, coordinates take the direct
-    /// interning path. If the carving built a coordinate naming a committing
-    /// member, keep the original clauses.
+    /// While a recursive cluster commits, a carving can reuse recursive
+    /// coordinates that already have handles. Other recursive coordinates
+    /// keep their original rectangles until the cluster is complete.
     fn normalize_tuple_axis(&mut self, d: &mut Descr) {
         let clauses = std::mem::take(&mut d.tuples);
         let mut complex = Vec::with_capacity(clauses.len());
@@ -1516,9 +1516,9 @@ impl Types {
             .iter()
             .map(|elems| elems.iter().map(|ty| Coord::Interned(*ty)).collect())
             .collect();
-        let rects = axis::fuse_tuple_rects(self.ctx(), rects);
+        let mut rects = axis::fuse_tuple_rects(self.ctx(), rects);
         d.tuples = complex;
-        if self.carving_names_committing(&rects) {
+        if !self.interner.recursion.committing.is_empty() && !self.reuse_recursive_coordinates(&mut rects) {
             d.tuples
                 .extend(plain.into_iter().map(|elems| Conj::pos_of(TupleSig::rectangle(elems))));
             return;
@@ -1528,22 +1528,31 @@ impl Types {
                 .into_iter()
                 .map(|coord| match coord {
                     Coord::Interned(ty) => ty,
-                    Coord::TupleUnion { descr, left, right } if self.ctx().recursion.committing.is_empty() => {
-                        self.union_with_descr(left, right, |_| *descr)
-                    }
-                    Coord::Built(descr) | Coord::TupleUnion { descr, .. } => self.intern(*descr),
+                    Coord::TupleUnion { descr, left, right } => self.union_with_descr(left, right, |_| *descr),
+                    Coord::Built(descr) => self.intern(*descr),
                 })
                 .collect();
             d.tuples.push(Conj::pos_of(TupleSig::rectangle(elems)));
         }
     }
 
-    /// Whether interning the coordinates a carving built would build a type
-    /// that names a member of the cluster being committed.
-    fn carving_names_committing(&self, rects: &[axis::Rect]) -> bool {
-        rects.iter().flatten().any(|coord| match coord {
-            Coord::Built(descr) | Coord::TupleUnion { descr, .. } => self.names_committing(descr),
-            Coord::Interned(_) => false,
+    /// A recursive coordinate can normalize back to a member through another
+    /// tuple union even if its immediate children all predate the member.
+    /// During commit, use the existing handle or keep the original rectangles.
+    fn reuse_recursive_coordinates(&self, rects: &mut [axis::Rect]) -> bool {
+        rects.iter_mut().flatten().all(|coord| {
+            let (Coord::Built(d) | Coord::TupleUnion { descr: d, .. }) = coord else {
+                return true;
+            };
+            if !self.ctx().reaches_recursion(d) {
+                return true;
+            }
+            if let Some(ty) = self.interner.lookup_existing(d) {
+                *coord = Coord::Interned(ty);
+                true
+            } else {
+                false
+            }
         })
     }
 
