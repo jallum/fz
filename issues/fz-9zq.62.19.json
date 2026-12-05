@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.19",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "At develop 9854b1a4a the reduced source still offers two exact list alternatives beneath the tuple. A new World input-fact test fails on the base (Ty31 vs Ty28) and passes when normalization preserves constructed list nodes at nesting depth and widens only the ordinary summary in the neighboring tuple field. The compact key remains unchanged. The whole-frame clause control now drops :impossible and retains the genuinely supplied object/empty frame. Independent crossed marginals in the two-binding source remain tracked under .17. Normal-limit gates in progress.",
+      "timestamp": "2026-12-05T04:35:00Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "A positional list retains its cells when passed inside a tuple",
   "type": "bug",
-  "updated_at": "2026-12-05T04:29:08Z"
+  "updated_at": "2026-12-05T04:35:00Z"
 }
