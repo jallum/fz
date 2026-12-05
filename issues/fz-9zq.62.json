@@ -91,11 +91,15 @@
     {
       "text": "On the #1425+protected-insertion+original-member diagnostic the next bare-object/false edge has a directly observed first bad transformation. Default value/6 receives a stack with head binary, still excludes a bare object after addressing. forget_list_heads_the_key_forgot erases the head, admits a bare object from the cell union (before recursive fold). false/6 receives this stack and forwards :false. Evidence next-key/first-false-head-loss.txt; first broad object_value event 75753. This confirms site 3 of JSON handoff on a distinct measured path.",
       "timestamp": "2026-12-05T20:09:59Z"
+    },
+    {
+      "text": "On #1425, source-golden restriction gives 12/12 and 24/24 exact binary object keys but continue/7 refuses at 16. Substituting the complete source stack or payload on compatible rows gets past that refusal. Complete accumulator alone still refuses. Full 90s diagnostic with stack substitution: 38642 jobs, seven pending, no output. Unchanged BEAM output SHA e42c1006ae63d099b6f3694336552a38b9954139b65beab597951439ce5ddfaa. Data in rel1425/subsets.jsonl and rel1425/plan.html. All source-specific injections diagnostic only.",
+      "timestamp": "2026-12-05T21:37:00Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "continue/7 settles within the round bound under V7",
   "type": "bug",
-  "updated_at": "2026-12-05T20:09:59Z"
+  "updated_at": "2026-12-05T21:37:00Z"
 }
