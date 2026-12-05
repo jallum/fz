@@ -67,6 +67,11 @@ type a user could write where there is one (`[any]`, `resource(any)`).
 `display` writes a function type in Elixir's spelling, `(A, B -> R)` and
 `(-> R)`, as source does; the canonical form writes `(A, B) -> R`.
 
+For a positional list cell, display shows the head and the exact tail as
+`[head | tail]`. When the same signature also admits the empty list, it
+prints `([] | [head | tail])` so the choice remains grouped inside an
+intersection or another cell.
+
 Getting there takes normalization, because one type has many descriptors. Each
 step below rewrites a descriptor to a semantically EQUAL one, which is what
 makes "same rendering implies equivalent" true by construction:

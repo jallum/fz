@@ -18,6 +18,8 @@ mod descr;
 mod dnf;
 mod emptiness;
 mod format;
+#[cfg(test)]
+mod format_test;
 mod map_line;
 mod memo;
 mod order;
