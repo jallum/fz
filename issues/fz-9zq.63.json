@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-01T22:09:01Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-9zq",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "01860 normalizes a recursive cluster through a nonmember at bound 64",
   "type": "bug",
-  "updated_at": "2026-12-01T22:09:01Z"
+  "updated_at": "2026-12-05T05:11:46Z"
 }
