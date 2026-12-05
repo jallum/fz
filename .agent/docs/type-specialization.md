@@ -75,8 +75,11 @@ It also keeps the whole suffix when adding one cell to a choice whose positive
 clauses each describe a finite nonempty spine. Signed exclusions can remove
 some of those lists while preserving the finite bound. For example, prefixing
 a binary key to either of two positional object frames keeps the saved
-accumulator in both. Larger prefixes over choices still use the list summary
-at a cycle seat. Outside a cycle seat, a constructed suffix can also describe
+accumulator in both. When adding two cells to a signed tail whose positive
+clauses still bound its length, the constructor uses those positions directly.
+For example, excluding object frames from a finite suffix still lets an object
+marker and its saved accumulator occupy two distinct cells in front of that
+suffix. Outside a cycle seat, a constructed suffix can also describe
 a repeating frame. If prepending the
 new cells produces a type already covered by that suffix, the cells retain
 their exact tail. For example, pushing another array frame onto a stack of
