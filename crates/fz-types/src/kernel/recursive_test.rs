@@ -1133,3 +1133,29 @@ fn nested_operations_solve_the_inner_body_that_refers_back_to_the_outer_one() {
     })[0];
     assert!(t.is_equivalent(&root, &expected));
 }
+
+#[test]
+fn reopening_an_already_solved_list_family_needs_no_new_partition() {
+    let mut t = Types::new();
+    let int = t.int();
+    let binary = t.str_t();
+    let either = t.union(int, binary);
+    let mut wrapped_family = |leaf| {
+        let family = t.recursive(1, |t, vars| {
+            let nested = t.list(vars[0]);
+            vec![t.union(leaf, nested)]
+        })[0];
+        t.tuple(&[family])
+    };
+    let old = wrapped_family(int);
+    let wider = wrapped_family(either);
+    assert!(t.is_subtype(&old, &wider) && !t.is_subtype(&wider, &old));
+    t.forget_list_heads(&old);
+    t.forget_list_heads(&wider);
+    let partitions = t.interner.recursion.refinements;
+    assert_eq!(t.clash_fold(old, wider), None);
+    assert_eq!(
+        t.interner.recursion.refinements, partitions,
+        "the wider family already solves the reopened equation"
+    );
+}
