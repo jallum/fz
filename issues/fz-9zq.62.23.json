@@ -11,11 +11,15 @@
     {
       "text": "Fresh-root rebase audit identifies a second boundary after the receiver. Candidate 233 loses the one-frame B/int input in its analysis, but its published callsite surface re-admits that exact input by merging old and new columns. See array-callsite-store-audit.md (same directory as hand equation). Separate child proposed to the Coordinator. #1411 uses the received surface and does not establish that the publisher gave it the current domain.",
       "timestamp": "2026-12-05T03:36:01Z"
+    },
+    {
+      "text": "On #1428 the unguarded ordinary exact-tail back edge admits two adjacent keys in a direct kernel RED. Reusing projected tail guards restores the phased compiler source and makes 18 previously refusing decoder variants match Elixir, but both two-byte controls need exactly 17 strict updates and newly refuse at the unchanged bound. Receive-only and disjoint-phase policies reproduce the blocker. Signed exclusions form a separately gated slice in .62.23.1. Evidence ../fz-probes/row-equation/receive-fold-77019/results.md.",
+      "timestamp": "2026-12-05T22:05:25Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Closing a recursive list-tail cycle preserves the frame shape at the point of return",
   "type": "bug",
-  "updated_at": "2026-12-05T03:36:01Z"
+  "updated_at": "2026-12-05T22:05:25Z"
 }
