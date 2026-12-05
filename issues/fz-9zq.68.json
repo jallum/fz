@@ -21,11 +21,15 @@
     {
       "text": "Added targeted unit regression in diagnostic commits ba5ca887c (scheduler fix) and dc12ca260 (test). Test: a_queued_partner_reader_with_no_retraction_wait_stays_queued. RED on preimage 0808e2a27 + test cherry-pick bf25f9093: assertion failed at scheduler_test.rs:4797 because queued reader was removed. GREEN on diagnostic arm: cargo test -p fz-engine queued_ -- --nocapture =\u003e 16 passed (includes genuine parked-reader controls). Exact commands and worktrees: /private/tmp/fz-scheduler-red (preimage) and /private/tmp/fz-scheduler-panic-diag (fixed). Fix computes waits before agenda removal and retains queued job when waits are empty.",
       "timestamp": "2026-12-04T23:58:02Z"
+    },
+    {
+      "text": "On develop 9854b1a4a, archived s333/j/01860.fz hits the same satisfied-and-asleep assertion when allowed 64 return ascents and 180 s CLI drive time (exit 101 in 45.78 s, empty stdout). At 64 with the original 15 s timeout it instead reaches 14504 jobs, 5 pending. The exact assertion and Concluded(ReturnType) waits match the symptom; same cause not established. See ../fz-probes/row-equation/01860-round-limit/{diagnostic.patch,64-rounds-180s.stderr}.",
+      "timestamp": "2026-12-05T04:22:18Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A locally-ready reader can remain asleep when its reader-specific concluded wait is withheld",
   "type": "bug",
-  "updated_at": "2026-12-04T23:58:02Z"
+  "updated_at": "2026-12-05T04:22:18Z"
 }
