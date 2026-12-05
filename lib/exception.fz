@@ -1,6 +1,8 @@
 defmodule Exception do
   @moduledoc "Functions for working with exceptions."
 
+  @type t :: %{:__struct__ => atom, :__exception__ => true, optional(atom) => any}
+
   @doc """
   Returns the message of `exception`: what its module's `message/1` answers.
   A term that is not an exception is refused with a `FunctionClauseError`.

@@ -29,6 +29,10 @@ defmodule Range do
 
   @type t :: %Range{first: integer, last: integer, step: integer}
 
+  @type step :: pos_integer | neg_integer
+  @type limit :: integer
+  @type t(first, last) :: %Range{first: first, last: last, step: step}
+
   @doc """
   Creates a new range from `first` to `last`.
 

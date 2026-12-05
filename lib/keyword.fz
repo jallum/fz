@@ -25,6 +25,11 @@ defmodule Keyword do
   constant time of a map lookup.
   """
 
+  @type key :: atom
+  @type value :: any
+  @type t :: [{key, value}]
+  @type t(value) :: [{key, value}]
+
   # A keyword list is an ordered list of 2-tuples whose keys are atoms, and
   # duplicates are allowed. That is what separates it from Map, and every
   # function here is shaped by it:
