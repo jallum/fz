@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.33",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Focused production Rust test fails without the bounded prepend rule and passes with it. The 81-run decoder replay preserves all 51 successful outputs and all 30 prior failure outcomes. Distiller golden and counts 12363/18454/118539 match. Clean PR production worktree is based on #1425, and the workspace gate is underway. Archive still refuses at unescape/9 after the later receiver fold. Evidence in ../fz-probes/row-equation/unescape-equation/results.md.",
+      "timestamp": "2026-12-05T21:36:13Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Keep the saved cell when one value is prepended to bounded recursive frame alternatives",
   "type": "bug",
-  "updated_at": "2026-12-05T21:34:30Z"
+  "updated_at": "2026-12-05T21:36:13Z"
 }
