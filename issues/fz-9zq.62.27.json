@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.27",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Paired replay on #1412 with .23 and nonempty-receiver diagnostic: target 233 is offered Ty280 (one push of G) both ways. Prior publication stores Ty260 (G), corrected rebase stores Ty280 and subsequent cumulative publication keeps Ty280. Both arms still miss exhaustive dispatch at target 233 for the actual pop, so a second routing defect remains. Captured a4-publisher-proof.tsv, old/new backends and stderr in row-equation/01860-round-limit.",
+      "timestamp": "2026-12-05T04:44:46Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "A fresh-root callsite rebase replaces the inputs accepted by its target",
   "type": "bug",
-  "updated_at": "2026-12-05T04:41:48Z"
+  "updated_at": "2026-12-05T04:44:46Z"
 }
