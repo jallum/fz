@@ -24515,6 +24515,30 @@ def main(), do: parse(<<0>>, [])
 }
 
 #[test]
+fn prepending_to_a_signed_frame_keeps_its_saved_cell_outside_the_parent() {
+    let source = r#"
+def step(<<0, rest::binary>>, _), do: push(rest, seed(rest))
+def step(<<>>, stack), do: read_saved(stack)
+def tag(<<1, _::bits>>), do: :object
+def tag(_), do: :array
+def seed(rest), do: [tag(rest), :root | []]
+def push(_, [:object | _]), do: :excluded
+def push(rest, stack), do: step(rest, [:object, :ok | stack])
+def read_saved([_, :array | _]), do: :marker_at_saved_cell
+def read_saved([_, :object | _]), do: :marker_at_saved_cell
+def read_saved([_, saved | _]), do: saved
+def read_saved(_), do: :empty
+def main(), do: step(<<0>>, [])
+"#;
+    let (_, answer) = semantic_reachability_for_source("saved_cell.fz", source, "read_saved", 1);
+    assert_eq!(answer, ":empty | :ok");
+
+    let genuine = source.replace("[:object, :ok | stack]", "[:object, :array | stack]");
+    let (_, answer) = semantic_reachability_for_source("saved_marker.fz", &genuine, "read_saved", 1);
+    assert_eq!(answer, ":empty | :marker_at_saved_cell");
+}
+
+#[test]
 fn wrapping_a_binary_key_keeps_it_distinct_from_the_saved_accumulator() {
     let source = r#"
 def start(saved, tail), do: push("key", [:object, saved | tail])
