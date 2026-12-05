@@ -289,8 +289,12 @@ head apart. Clauses that differ only in
 widens every positive signature's `head` to its `elem`, at any depth through positive
 children, and leaves each subtracted signature as written: a widened subtrahend would
 remove first cells the type holds. An arrow's arguments and result keep their
-heads too: a function over more lists is a smaller set of functions. For one summary signature over
-`E` ending in `L`, the first cell pairs a head in `head` with a tail in
+heads too: a function over more lists is a smaller set of functions.
+The type attributes record whether a positive list signature has a distinct head or
+explicit tail and inherit this fact through value children. A settled value without
+that detail already has its widened form and keeps its id, including a recursive
+value that would otherwise reopen and settle its equations. For one summary signature
+over `E` ending in `L`, the first cell pairs a head in `head` with a tail in
 `cons(E, L) ∪ L`. A non-empty list is that pair, so it is the tuple split above at
 arity two: each subtracted signature is a rectangle (its head set, its tail set),
 and the surviving heads and tails are coordinates 0 and 1 of the pieces.
