@@ -70,9 +70,14 @@ The type interner records finite spines from their immediate tails. A
 one-cell list containing a recursive tree still has length one. A cycle
 reachable by following tails permits unbounded length. A finite choice
 may include an empty branch. At a cycle seat, where a recursive
-call supplies rebuilt arguments, the constructor retains a single known
-spine and uses the ordinary summary for a choice. Outside a cycle seat,
-a constructed suffix can also describe a repeating frame. If prepending the
+call supplies rebuilt arguments, the constructor keeps a single known spine.
+It also keeps the whole suffix when adding one cell to a choice whose positive
+clauses each describe a finite nonempty spine. Signed exclusions can remove
+some of those lists while preserving the finite bound. For example, prefixing
+a binary key to either of two positional object frames keeps the saved
+accumulator in both. Larger prefixes over choices still use the list summary
+at a cycle seat. Outside a cycle seat, a constructed suffix can also describe
+a repeating frame. If prepending the
 new cells produces a type already covered by that suffix, the cells retain
 their exact tail. For example, pushing another array frame onto a stack of
 array frames preserves both the marker and the saved accumulator. A single cell prepended to an empty
