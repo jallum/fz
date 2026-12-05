@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.17",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "General candidate keeps crossed pairs out, including overlapping.fz. Active 01951 now times out on interp/JIT/AOT; one-line postwalk reduction and full trace attached by reference to fz-9zq.38. Discriminator-only alternative restores distiller counts but admits :crossed_array_entries in the genuine control and also times out on 01951. No narrowing of published scope or changes to pins.",
+      "timestamp": "2026-12-05T00:05:19Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Pattern projections from the same tuple and list alternative remain paired",
   "type": "bug",
-  "updated_at": "2026-12-04T23:32:56Z"
+  "updated_at": "2026-12-05T00:05:19Z"
 }
