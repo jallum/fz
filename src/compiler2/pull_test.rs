@@ -3204,6 +3204,148 @@ fn changed_product_authority_discards_pending_reader_snapshots_before_group_sett
 }
 
 #[test]
+fn a_new_fact_answer_keeps_waits_above_its_unanswered_product() {
+    let types = fake_types();
+    let tel = ConfiguredTelemetry::new();
+    let executable = fake_executable_with_function(RootId::for_test(40), 400);
+    let fact = FactKey::TransportBody(executable.clone());
+    let direct_reader = ProductKey::MaterializedExecutable(executable.clone());
+    let waiting_reader = ProductKey::ExecutableEffects(executable);
+
+    for (before, after, keep_waiting_reader) in
+        [(None, Some(1), true), (Some(1), Some(2), false), (Some(1), None, false)]
+    {
+        let mut memo = ProductMemo::default();
+        assert!(memo.begin(direct_reader.clone()));
+        memo.unblock(
+            ProductRequestId(NonZeroU64::MIN),
+            &direct_reader,
+            ProductDependencies {
+                rooted_read: None,
+                products: IndexMap::default(),
+                facts: HashMap::from_iter([(
+                    FactUse::settled(fact.clone()),
+                    FactState {
+                        revision: before,
+                        settled: before.is_some(),
+                    },
+                )]),
+            },
+            HashSet::default(),
+        );
+        assert!(memo.begin(waiting_reader.clone()));
+        memo.unblock(
+            ProductRequestId(NonZeroU64::new(2).unwrap()),
+            &waiting_reader,
+            ProductDependencies {
+                rooted_read: None,
+                products: IndexMap::from_iter([(direct_reader.clone(), None)]),
+                facts: HashMap::default(),
+            },
+            HashSet::default(),
+        );
+
+        memo.reconcile_fact_movements(
+            &tel,
+            &HashMap::from_iter([(
+                fact.clone(),
+                FactState {
+                    revision: after,
+                    settled: after.is_some(),
+                },
+            )]),
+            &types,
+        );
+        assert!(
+            !memo.pending_dependencies.contains_key(&direct_reader),
+            "the direct fact reader must rerun on {before:?} → {after:?}"
+        );
+        assert_eq!(
+            memo.pending_dependencies.contains_key(&waiting_reader),
+            keep_waiting_reader,
+            "the pending effect's dependency is still absent on {before:?} → {after:?}"
+        );
+    }
+}
+
+#[test]
+fn a_fact_publication_keeps_only_waits_whose_readers_had_no_prior_answer() {
+    let types = fake_types();
+    let tel = ConfiguredTelemetry::new();
+    let root = RootId::for_test(40);
+    let published = FactKey::TransportBody(fake_executable_with_function(root, 400));
+    let replaced = FactKey::RootEntry(root);
+    let mut memo = ProductMemo::default();
+    let mut readers = Vec::new();
+
+    for (index, (observed, also_reads_replaced_fact)) in
+        [(None, false), (Some(1), false), (None, true)].into_iter().enumerate()
+    {
+        let executable = fake_executable_with_function(root, 401 + index as u32);
+        let direct = ProductKey::MaterializedExecutable(executable.clone());
+        let waiting = ProductKey::ExecutableEffects(executable);
+        let mut facts = HashMap::from_iter([(
+            FactUse::settled(published.clone()),
+            FactState {
+                revision: observed,
+                settled: observed.is_some(),
+            },
+        )]);
+        if also_reads_replaced_fact {
+            facts.insert(
+                FactUse::settled(replaced.clone()),
+                FactState {
+                    revision: Some(1),
+                    settled: true,
+                },
+            );
+        }
+        memo.unblock(
+            ProductRequestId(NonZeroU64::MIN),
+            &direct,
+            ProductDependencies {
+                rooted_read: None,
+                products: IndexMap::default(),
+                facts,
+            },
+            HashSet::default(),
+        );
+        memo.unblock(
+            ProductRequestId(NonZeroU64::MIN),
+            &waiting,
+            ProductDependencies {
+                rooted_read: None,
+                products: IndexMap::from_iter([(direct.clone(), None)]),
+                facts: HashMap::default(),
+            },
+            HashSet::default(),
+        );
+        readers.push((direct, waiting));
+    }
+
+    let new_state = FactState {
+        revision: Some(2),
+        settled: true,
+    };
+    memo.reconcile_fact_movements(
+        &tel,
+        &HashMap::from_iter([(published, new_state), (replaced, new_state)]),
+        &types,
+    );
+
+    for (direct, _) in &readers {
+        assert!(!memo.pending_dependencies.contains_key(direct));
+    }
+    let retained: Vec<_> = readers
+        .iter()
+        .filter_map(|(_, waiting)| memo.pending_dependencies.contains_key(waiting).then_some(waiting))
+        .collect();
+    assert_eq!(retained, [&readers[0].1]);
+    finish_test_product(&mut memo, &readers[0].0, ProductValue::Unit, []);
+    assert!(!memo.pending_dependencies.contains_key(&readers[0].1));
+}
+
+#[test]
 fn changed_fact_authority_discards_only_pending_readers_of_that_fact() {
     let types = fake_types();
     let root = RootId::for_test(40);
