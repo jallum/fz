@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.35",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Both hosted lint and test checks passed. PR #1438 is ready for review at the verified 67c7b5351 commit.",
+      "timestamp": "2026-12-05T23:07:53Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Fold a recursive publisher’s alternate constructors as one supported equation",
   "type": "bug",
-  "updated_at": "2026-12-05T22:50:00Z"
+  "updated_at": "2026-12-05T23:07:53Z"
 }
