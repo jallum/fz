@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-05T03:07:05Z",
-  "description": "Types::row_dominates compares the flat sets of reachable literal signatures, so swapping the int→int and atom→atom instances of the same closure between tuple fields passes the metadata test. A wider list sibling makes the reported row containment strict. Independently reproduced with real constructors and callable registrations; both crossed signature tuples are producible by type-checked source. Audit input-row absorption with the counterexample and verify retained caller results for both tuples. A source-level wrong return from this row-store operation has not been demonstrated. Independent of runtime dispatch child .24. Evidence: /tmp/fz-dispatch-proof24-crossed.patch, /tmp/fz-dispatch-proof24-source.fz.",
+  "description": "Types::row_dominates compares the flat sets of reachable literal signatures, so swapping the int→int and atom→atom instances of the same closure between tuple fields passes the metadata test. A wider list sibling makes the reported row containment strict. Independently reproduced with real constructors and callable registrations; both crossed signature tuples are producible by type-checked source. Audit input-row absorption with the counterexample and verify retained caller results for both tuples. A source-level wrong return from this row-store operation has not been demonstrated. Independent of runtime dispatch child .24. Evidence: /tmp/fz-dispatch-proof24-crossed.patch, /tmp/fz-dispatch-proof24-source.fz.\n\nActual production ActivationInputAlternatives drops one of two rows on #1408 (test RED, expected 2 got 1). The candidate uses the same containment walk with complete ArrowSig predicates to check positions, and one absorption relation for adding/removing rows and detecting equivalence. Independent recursive, bare-arrow and genuine widening controls pass. Sources/probes in ../fz-probes/row-equation/dispatch-proof24. Both kernel and compiler controls remain visible.",
   "id": "fz-9zq.62.26",
   "labels": [],
   "parent": "fz-9zq.62",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Preserve the positions of nested closure contracts when one activation input row absorbs another",
   "type": "bug",
-  "updated_at": "2026-12-05T03:07:05Z"
+  "updated_at": "2026-12-05T03:20:24Z"
 }
