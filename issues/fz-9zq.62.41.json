@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-05T23:14:58Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-9zq.62",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Recursive re-entry with a different fixed input keeps its original cycle seat",
   "type": "bug",
-  "updated_at": "2026-12-05T23:14:58Z"
+  "updated_at": "2026-12-05T23:14:59Z"
 }
