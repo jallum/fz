@@ -54,8 +54,14 @@ const BOUNDED_SPINE: u16 = 8192;
 const SINGLE_SPINE: u16 = 2048;
 /// A callable clause has a signature here or in a child position.
 const HAS_ARROW_SIGNATURE: u16 = 4096;
+/// A value position holds a positional tail or a head distinct from its cells.
+const HAS_FORGETTABLE_LIST_HEAD: u16 = 1 << 14;
 
 impl TyAttrs {
+    pub(super) fn has_forgettable_list_head(self) -> bool {
+        self.0 & HAS_FORGETTABLE_LIST_HEAD != 0
+    }
+
     pub(super) fn has_arrow_signature(self) -> bool {
         self.0 & HAS_ARROW_SIGNATURE != 0
     }
@@ -147,6 +153,12 @@ pub(super) fn attrs_from(d: &Descr, child_attrs: impl Fn(Ty) -> TyAttrs) -> TyAt
     if d.lists.iter().any(|clause| clause.has_exact_tail()) {
         bits |= HAS_EXACT_TAIL;
     }
+    if d.lists.iter().flat_map(|clause| &clause.pos).any(|sig| {
+        sig.cons
+            .is_some_and(|cons| cons.tail.is_some() || cons.head != cons.elem)
+    }) {
+        bits |= HAS_FORGETTABLE_LIST_HEAD;
+    }
     if d.tuples.iter().any(super::tuple_clause_has_equality) {
         bits |= HAS_TUPLE_EQUALITY;
     }
@@ -176,6 +188,9 @@ pub(super) fn attrs_from(d: &Descr, child_attrs: impl Fn(Ty) -> TyAttrs) -> TyAt
                 | HAS_TUPLE_EQUALITY);
         if compare_runtime {
             bits |= child & HAS_RUNTIME_METADATA;
+        }
+        if role == ChildRole::Value {
+            bits |= child & HAS_FORGETTABLE_LIST_HEAD;
         }
         if role != ChildRole::LiteralSurface {
             bits |= child & HAS_OPEN_VARS;
