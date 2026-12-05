@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T12:34:02Z",
+  "description": "01860 performs 341 recursive equation solves for closed semantic projection across six types. Return the existing type using its variable attribute. Verify unchanged semantic answers, zero envelope solves on the archive, and a recursive variable-bearing control. No new cache or work pins.",
+  "id": "fz-9zq.62.29",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "Semantic projection reuses a type with no free variables",
+  "type": "task",
+  "updated_at": "2026-12-05T12:34:02Z"
+}
