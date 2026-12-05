@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Codex Types",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-05T02:40:15Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-9zq.62",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Closing a recursive list-tail cycle preserves the frame shape at the point of return",
   "type": "bug",
-  "updated_at": "2026-12-05T02:40:15Z"
+  "updated_at": "2026-12-05T02:40:24Z"
 }
