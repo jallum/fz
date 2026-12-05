@@ -837,6 +837,17 @@ impl Coord {
 /// coordinates.
 pub(super) type Rect = Vec<Coord>;
 
+pub(super) fn plain_tuple(clause: &Conj<TupleSig>) -> Option<&[Ty]> {
+    match (clause.pos.as_slice(), clause.neg.as_slice()) {
+        ([sig], []) if sig.equal.is_empty() => Some(&sig.elems),
+        _ => None,
+    }
+}
+
+pub(super) fn tuple_rectangle(elems: Vec<Ty>) -> Conj<TupleSig> {
+    Conj::pos_of(TupleSig::rectangle(elems))
+}
+
 /// One union of rectangles, carved the same way whichever decomposition
 /// arrived.
 ///
@@ -864,7 +875,21 @@ pub(super) fn fuse_tuple_rects(cx: TyCtx<'_>, mut rects: Vec<Rect>) -> Vec<Rect>
         return rects;
     }
     loop {
-        let fused = fuse_one_coordinate_unions(cx, &mut rects);
+        let fused = fuse_one_coordinate_unions(
+            &mut rects,
+            |left, right| left.same_as(right, cx),
+            |left, right| {
+                let descr = Box::new(left.descr(cx).union(cx, right.descr(cx)));
+                Some(match (left, right) {
+                    (Coord::Interned(left), Coord::Interned(right)) => Coord::TupleUnion {
+                        descr,
+                        left: *left,
+                        right: *right,
+                    },
+                    _ => Coord::Built(descr),
+                })
+            },
+        );
         let widened = widen_to_axis_union(cx, &mut rects);
         if !fused && !widened {
             return rects;
@@ -873,41 +898,37 @@ pub(super) fn fuse_tuple_rects(cx: TyCtx<'_>, mut rects: Vec<Rect>) -> Vec<Rect>
 }
 
 /// `{A,C} ∨ {B,C} = {A∨B, C}`, to fixpoint. Reports whether anything merged.
-fn fuse_one_coordinate_unions(cx: TyCtx<'_>, rects: &mut Vec<Rect>) -> bool {
+pub(super) fn fuse_one_coordinate_unions<C>(
+    rects: &mut Vec<Vec<C>>,
+    same: impl Fn(&C, &C) -> bool,
+    mut join: impl FnMut(&C, &C) -> Option<C>,
+) -> bool {
     let mut fused = false;
-    while let Some((left, right, coord)) = next_fusible_pair(cx, rects) {
-        let left_coord = &rects[left][coord];
-        let right_coord = &rects[right][coord];
-        let descr = Box::new(left_coord.descr(cx).union(cx, right_coord.descr(cx)));
-        rects[left][coord] = match (left_coord, right_coord) {
-            (Coord::Interned(left), Coord::Interned(right)) => Coord::TupleUnion {
-                descr,
-                left: *left,
-                right: *right,
-            },
-            _ => Coord::Built(descr),
-        };
+    while let Some((left, right, coord, joined)) = next_fusible_pair(rects, &same, &mut join) {
+        rects[left][coord] = joined;
         rects.remove(right);
         fused = true;
     }
     fused
 }
 
-/// The first pair agreeing on every coordinate but one, with that coordinate.
-/// A pair agreeing on ALL coordinates is a duplicate, which the axis absorber
-/// owns, so it is not reported here.
-fn next_fusible_pair(cx: TyCtx<'_>, rects: &[Rect]) -> Option<(usize, usize, usize)> {
+/// The first pair agreeing on every coordinate but one where a union is known.
+/// The axis absorber owns rectangles that agree on every coordinate.
+fn next_fusible_pair<C>(
+    rects: &[Vec<C>],
+    same: impl Fn(&C, &C) -> bool,
+    mut join: impl FnMut(&C, &C) -> Option<C>,
+) -> Option<(usize, usize, usize, C)> {
     for left in 0..rects.len() {
         for right in (left + 1)..rects.len() {
             if rects[left].len() != rects[right].len() {
                 continue;
             }
-            let mut differing = (0..rects[left].len()).filter(|k| !rects[left][*k].same_as(&rects[right][*k], cx));
-            let Some(coord) = differing.next() else {
-                continue;
-            };
-            if differing.next().is_none() {
-                return Some((left, right, coord));
+            let mut differing = (0..rects[left].len()).filter(|&k| !same(&rects[left][k], &rects[right][k]));
+            if let (Some(coord), None) = (differing.next(), differing.next())
+                && let Some(joined) = join(&rects[left][coord], &rects[right][coord])
+            {
+                return Some((left, right, coord, joined));
             }
         }
     }

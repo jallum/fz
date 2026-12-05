@@ -1085,6 +1085,9 @@ has to stop where it started.
   clauses, and merges nodes that unfold alike by partition refinement. Each
   strongly connected group that remains is a cluster, keyed by its bodies with
   members renamed to canonical binders in an order computed from the bodies.
+  Resolving aliases can expose tuple alternatives with identical siblings.
+  If factoring their closed coordinate gives two members the same body, the
+  solver partitions again before assigning either member a type id.
   Members are indexed like any other descriptor, so one written-out unfolding
   (`:nil | {int, T, T}`) interns to `T`.
 - **Commit window.** `add_cluster` hands every member an id, puts each
