@@ -3052,3 +3052,54 @@ fn a_reach_returns_to_a_caller_it_contains_and_to_no_other() {
         "no reach defined: nothing returns"
     );
 }
+
+#[test]
+fn alternate_pushes_in_one_recursive_step_close_over_the_same_tail() {
+    let mut world = World::new();
+    let root = world.submit_root(None, "scan".to_string(), 1, super::ExecutableNeed::Value);
+    let function = world.root_function(root);
+    world.define_body_keying(
+        function,
+        BodyKeying {
+            recursive: true,
+            consumes_callable_identity: true,
+            cycle_supplied: 0,
+        },
+    );
+    world.define_input_demand(function, unforwarded_demand(vec![DispatchDemand::Whole]));
+    let nil = world.types_mut().empty_list();
+    let key = world.activation_key(root, function, &[nil]);
+    let tags = ["a", "b"].map(|atom| world.types_mut().atom_lit(atom));
+    let saved = ["m", "n"].map(|atom| world.types_mut().atom_lit(atom));
+    let push = |types: &mut Types, tail| {
+        std::array::from_fn::<_, 2, _>(|i| {
+            let payload = types.cons_cell(saved[i], tail);
+            types.cons_cell(tags[i], payload)
+        })
+    };
+    let language = world.types_mut().recursive(1, |types, tail| {
+        let [a, b] = push(types, tail[0]);
+        let frames = types.union(a, b);
+        vec![types.union(nil, frames)]
+    })[0];
+    let publish = |world: &mut World, job, stacks: &[super::Ty]| {
+        world.complete_job(
+            job,
+            JobEffects {
+                activation_input_contributions: stacks.iter().map(|stack| (key.clone(), vec![*stack].into())).collect(),
+                ..JobEffects::default()
+            },
+        );
+    };
+    publish(&mut world, Job::SeedRoot(root), &[nil]);
+    for _ in 0..2 {
+        let prior = world.activation_inputs_joined(&key).unwrap()[0];
+        let alternatives = push(world.types_mut(), prior);
+        publish(&mut world, Job::AnalyzeActivation(key.clone()), &alternatives);
+    }
+    let inferred = world.activation_inputs_joined(&key).unwrap()[0];
+    assert!(
+        world.types_mut().is_equivalent(&inferred, &language),
+        "both pushes use the same stack, so either frame may follow the other at every depth"
+    );
+}

@@ -224,9 +224,19 @@ struct Frame {
     olds: Vec<Ty>,
 }
 
+/// A joint input equation can use its root as a back edge only when the
+/// observed constructor position received the whole preceding input.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReturnSupport {
+    Widen,
+    WholeInput,
+    Incomplete,
+}
+
 struct Walk<'a> {
     types: &'a Types,
     frames: Vec<Frame>,
+    support: ReturnSupport,
     seen: HashMap<(Vec<Ty>, Vec<Ty>, usize), Option<Cut>>,
     path: Vec<u16>,
     folds: Vec<ClashFold>,
@@ -313,6 +323,11 @@ impl Walk<'_> {
         let types = self.types;
         if let Some(depth) = self.returned_ancestor(olds, live) {
             let members: Vec<Ty> = olds.iter().chain(live).copied().collect();
+            if self.support == ReturnSupport::WholeInput
+                && (depth != 0 || self.frames[depth].olds.iter().any(types.outside_slot(&members)))
+            {
+                self.support = ReturnSupport::Incomplete;
+            }
             let kind = if members.iter().any(types.outside_slot(&self.frames[depth].members)) {
                 ClashKind::Replace
             } else {
@@ -326,6 +341,9 @@ impl Walk<'_> {
             return Some(Cut::Fold(kind, depth, self.frames[depth].olds.as_slice().into()));
         }
         if let Some(members) = types.reopened_cluster(olds, live) {
+            if self.support == ReturnSupport::WholeInput {
+                self.support = ReturnSupport::Incomplete;
+            }
             self.folds.push(ClashFold {
                 path: self.path.clone(),
                 kind: ClashKind::Replace,
@@ -570,7 +588,7 @@ impl Types {
         // A stored tail is a constructor coordinate. Flattening it here
         // would allow the cycle to return between the fields of one push.
         if self.ctx().attrs(&new).has_exact_tail() {
-            return self.fold_clash(old, new);
+            return self.fold_clash(old, new, ReturnSupport::Widen);
         }
         // A recursive type climbs along its spine, and a head kept apart there
         // is a second channel the climb never closes: the walk sees the cells
@@ -579,7 +597,7 @@ impl Types {
         // growing on its own and keeps its heads.
         let recursive = self.carries_recursion(&old) || self.carries_recursion(&new);
         let (old, flat) = (self.forget_list_heads(&old), self.forget_list_heads(&new));
-        self.fold_clash(old, flat)
+        self.fold_clash(old, flat, ReturnSupport::Widen)
             .or_else(|| ((recursive || old == flat) && flat != new).then_some(flat))
     }
 
@@ -587,7 +605,19 @@ impl Types {
         self.is_recursive_member(ty) || !self.nested_members(ty).is_empty()
     }
 
-    fn fold_clash(&mut self, old: Ty, new: Ty) -> Option<Ty> {
+    /// Close simultaneous input constructors over a shared domain. Every
+    /// proposed back edge must return to the root and include every old
+    /// alternative there. A branch restricted to a proper subset supplies
+    /// its own evidence and cannot justify closing over its siblings.
+    pub fn fold_joint_input(&mut self, previous: Ty, offered: Ty) -> Option<Ty> {
+        if !self.descr(&previous).has_constructors() || !self.descr(&offered).has_constructors() {
+            return None;
+        }
+        let next = self.union(previous, offered);
+        self.fold_clash(previous, next, ReturnSupport::WholeInput)
+    }
+
+    fn fold_clash(&mut self, old: Ty, new: Ty, support: ReturnSupport) -> Option<Ty> {
         if self.is_empty(&old) || self.is_empty(&new) || self.is_subtype(&new, &old) {
             return None;
         }
@@ -595,6 +625,7 @@ impl Types {
         let mut walk = Walk {
             types: self,
             frames: Vec::new(),
+            support,
             seen: HashMap::default(),
             path: Vec::new(),
             folds: Vec::new(),
@@ -603,7 +634,7 @@ impl Types {
         let (po, pn) = (Pf::of(walk.types, &[old]), Pf::of(walk.types, &[new]));
         let plan = walk.descend(&[old], &[new], &po, &pn);
         let folds = std::mem::take(&mut walk.folds);
-        if plan.cuts.is_empty() {
+        if plan.cuts.is_empty() || walk.support == ReturnSupport::Incomplete {
             return None;
         }
         let folded = self.apply_plan(new, &plan);

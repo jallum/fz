@@ -563,6 +563,17 @@ ancestors already has into a back edge to that ancestor. The answer is a
 recursive type: `build(n) = {n, build(n - 1)}` returns `μR. :start | {int, R}`,
 and a tree insert keyed on `μT. nil | {int, T, T}` returns `{int, T, T}`.
 
+When one analysis publishes several calls back to its own activation, their
+arguments describe one step of the input equation. If just one argument
+varies across the previous and incoming rows, and all rows have the same
+passed-value evidence, that argument can be folded once against the union
+of the new offers. For example, two pushes of distinct complete frames can
+then both lead back to the same stack. Every back edge must receive the whole
+previous input. A branch that pushes only on its own kind of frame cannot
+use that step to claim that either kind can follow the other.
+Rows from different recursive entries
+keep their own evidence.
+
 - The iterates are compared with every list's first cell ranged over its cells
   (`Types::forget_list_heads`): a head kept apart is a second channel a climb
   never closes. A fold is made over the cells alone. An iterate that is

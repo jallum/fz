@@ -1361,6 +1361,16 @@ pub struct ActivationInput {
     pub passed: Vec<MapReach>,
 }
 
+impl ActivationInput {
+    /// Capture entry evidence before canonicalization changes the column types.
+    pub(super) fn record_entry_reach(&mut self, types: &mut Types) {
+        self.passed.resize(self.columns.len(), MapReach::NONE);
+        for (entry, column) in self.passed.iter_mut().zip(&self.columns) {
+            *entry = entry.join(MapReach::of(types, column));
+        }
+    }
+}
+
 impl From<Vec<Ty>> for ActivationInput {
     fn from(columns: Vec<Ty>) -> Self {
         Self {
@@ -1438,6 +1448,39 @@ impl ActivationInputAlternatives {
     /// consumers whose question is genuinely per-column may read it.
     pub fn joined(&self) -> &[Ty] {
         &self.joined
+    }
+
+    /// Alternate recursive calls can grow the same input under different constructors.
+    /// With all sibling inputs and entry evidence fixed, their union is the
+    /// complete step of one equation. Folding the alternatives separately
+    /// instead gives each constructor its own partial recursion.
+    pub(super) fn fold_joint_step<'a>(
+        &self,
+        types: &mut Types,
+        mut offers: impl Iterator<Item = &'a ActivationInput> + Clone,
+    ) -> Option<(usize, Ty)> {
+        let mut distinct = offers.clone();
+        let first = distinct.next()?;
+        let other = distinct.find(|row| row.columns != first.columns)?;
+        let slot = first.columns.iter().zip(&other.columns).position(|(a, b)| a != b)?;
+        let same_context = |columns: &[Ty], entry: &[MapReach]| {
+            first.passed == entry
+                && first.columns[..slot] == columns[..slot]
+                && first.columns[slot + 1..] == columns[slot + 1..]
+        };
+        if !offers.clone().all(|row| same_context(&row.columns, &row.passed))
+            || !self.members.iter().all(|row| same_context(row.columns(), row.entry()))
+        {
+            return None;
+        }
+        let step = offers
+            .clone()
+            .map(|row| row.columns[slot])
+            .reduce(|a, b| types.union(a, b))?;
+        let folded = types.fold_joint_input(self.joined[slot], step)?;
+        offers
+            .all(|row| types.row_column_dominates(&row.columns[slot], &folded))
+            .then_some((slot, folded))
     }
 
     pub fn push_row(&mut self, types: &mut Types, row: ActivationInputRow) {
