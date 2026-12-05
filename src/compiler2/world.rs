@@ -1350,7 +1350,7 @@ impl World {
                 }
                 input.columns[column] = folded;
             } else {
-                self.fold_clashes_against_standing_row(&activation, &mut input.columns);
+                self.fold_clashes_against_standing_row(&activation, &mut input);
             }
             let row = ActivationInputRow::new(input.columns, input.passed);
             match next.entry(activation) {
@@ -1387,12 +1387,14 @@ impl World {
     /// tag fold into one recursive type only when their growth is judged
     /// together, while folding each against its own history leaves two
     /// partial recursive types that no union merges.
-    fn fold_clashes_against_standing_row(&mut self, activation: &ActivationKey, columns: &mut [Ty]) {
+    fn fold_clashes_against_standing_row(&mut self, activation: &ActivationKey, input: &mut ActivationInput) {
         let Some(standing) = self.activation_inputs.get(activation) else {
             return;
         };
-        for (prior, column) in standing.joined().iter().zip(columns.iter_mut()) {
-            if let Some(folded) = self.types.clash_fold_join(*prior, *column) {
+        for (i, (prior, column)) in standing.joined().iter().zip(&mut input.columns).enumerate() {
+            if !input.literals.contains(&i)
+                && let Some(folded) = self.types.clash_fold_join(*prior, *column)
+            {
                 *column = folded;
             }
         }

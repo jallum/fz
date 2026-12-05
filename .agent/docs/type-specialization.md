@@ -558,6 +558,11 @@ ancestors already has into a back edge to that ancestor. The answer is a
 recursive type: `build(n) = {n, build(n - 1)}` returns `μR. :start | {int, R}`,
 and a tree insert keyed on `μT. nil | {int, T, T}` returns `{int, T, T}`.
 
+A literal call argument is a fixed input at that site. Encountering the
+literal `[:a, :a]` after `[:a]` contributes both observed values. Their
+similarity supplies no recursive input equation. When several sites offer
+the same row, a slot is fixed only if every site passed a literal there.
+
 When one analysis publishes several calls back to its own activation, their
 arguments describe one step of the input equation. If just one argument
 varies across the previous and incoming rows, and all rows have the same
