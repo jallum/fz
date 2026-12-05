@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-05T23:14:58Z",
-  "description": "An activation returning to the function that originally entered a cycle can change a nonsupplied slot. call_key currently assigns the original supplied slots but discards the cycle seat even when the completed arrow differs from the entry. In mutual-gated.fz, separately seeded :enter_a and :enter_b helpers both target the unrelated seat-less scan(:halt,[]) activation. All three inferred returns become :empty|:first|:second, while exact source and Elixir give :empty, :first and :second. Done when returning to an identical entry key still reuses it and a changed fixed input retains its original cycle seat. Preserve precise answers in the three-seed controls and pass the existing recursive, decoder, parity and workspace gates. Distinct from .62.37 supplied field discovery and .62.39 transport waits. Evidence ../fz-probes/row-equation/guarded-family/mutual-input/mutual-gated-native.trace and seat-mutual-gated.trace.",
+  "description": "An activation returning to the function that originally entered a cycle can change a nonsupplied slot. call_key currently assigns the original supplied slots but discards the cycle seat even when the completed arrow differs from the entry. In mutual-gated.fz, separately seeded :enter_a and :enter_b helpers both target the unrelated seat-less scan(:halt,[]) activation. All three inferred returns become :empty|:first|:second, while exact source and Elixir give :empty, :first and :second. Done when returning to an identical entry key still reuses it and a changed fixed input retains its original cycle seat. Preserve precise answers in the three-seed controls and pass the existing recursive, decoder, parity and workspace gates. Distinct from .62.37 supplied field discovery and .62.39 transport waits. Evidence ../fz-probes/row-equation/guarded-family/mutual-input/mutual-gated-native.trace and seat-mutual-gated.trace.\n\nIndependent clean-develop RED: mutual-fixed-mode.fz forwards a separate invariant next argument by identity. This keeps the mode fixed by the caller without depending on a literal-handoff rule. Baseline and retained-seat telemetry are fixed-mode-base.trace and fixed-mode-retained.trace under ../fz-probes/row-equation/guarded-family/mutual-input. Baseline gives all three targets :empty|:first|:second. Candidate yields exactly :empty, :first and :second.",
   "id": "fz-9zq.62.41",
   "labels": [],
   "parent": "fz-9zq.62",
@@ -11,5 +11,5 @@
   "status": "in_progress",
   "title": "Recursive re-entry with a different fixed input keeps its original cycle seat",
   "type": "bug",
-  "updated_at": "2026-12-05T23:14:59Z"
+  "updated_at": "2026-12-05T23:18:53Z"
 }
