@@ -33,6 +33,32 @@ fn a_constructed_prefix_keeps_the_finite_spines_of_its_tail_choice() {
 }
 
 #[test]
+fn a_signed_nullable_tail_still_has_a_positive_length_bound() {
+    let mut t = Types::new();
+    let empty = t.empty_list();
+    let left = t.atom_lit("left");
+    let right = t.atom_lit("right");
+    let heads = t.union(left, right);
+    let pair = t.cons_cell(heads, empty);
+    let any = t.any();
+    let remove_left = t.cons(left, any);
+    assert!(!t.has_signed_bounded_spine(pair));
+    let signed = t.difference(pair, remove_left);
+    assert!(t.descr(&signed).lists.iter().any(|clause| !clause.neg.is_empty()));
+    let nullable = t.union(empty, signed);
+    let prefix = t.cons_cell(left, nullable);
+    assert!(t.has_signed_bounded_spine(prefix));
+    assert!(!t.has_finite_spine(prefix));
+
+    let repeated = t.recursive(1, |t, vars| {
+        let more = t.cons_cell(right, vars[0]);
+        vec![t.union(empty, more)]
+    })[0];
+    let bounded_or_repeated = t.union(prefix, repeated);
+    assert!(!t.has_signed_bounded_spine(bounded_or_repeated));
+}
+
+#[test]
 fn a_recursive_value_in_a_list_cell_cannot_lengthen_its_spine() {
     let mut t = Types::new();
     let empty = t.empty_list();

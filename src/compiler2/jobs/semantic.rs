@@ -4481,13 +4481,17 @@ fn list_ty(
     if tail.is_some() && (items.len() > 1 || tail_ty != world.types_mut().empty_list()) {
         let finite_spine = world.types().has_finite_spine(tail_ty)
             && (caller.seat.is_none() || world.types().has_single_spine(tail_ty));
-        let bounded_prepend = !finite_spine && items.len() == 1 && world.types().has_bounded_nonempty_spine(tail_ty);
-        if finite_spine || bounded_prepend || (caller.seat.is_none() && world.types().has_constructed_prefix(&tail_ty))
-        {
+        let preserve_prefix = finite_spine
+            || match items {
+                [_] => world.types().has_bounded_nonempty_spine(tail_ty),
+                [_, _] => world.types().has_signed_bounded_spine(tail_ty),
+                _ => false,
+            };
+        if preserve_prefix || (caller.seat.is_none() && world.types().has_constructed_prefix(&tail_ty)) {
             let prefixed = items.iter().rev().try_fold(tail_ty, |tail, &item| {
                 Some(world.types_mut().cons_cell(value_ty(values, item)?, tail))
             })?;
-            if finite_spine || bounded_prepend || world.types().row_column_dominates(&prefixed, &tail_ty) {
+            if preserve_prefix || world.types().row_column_dominates(&prefixed, &tail_ty) {
                 return Some(prefixed);
             }
         }
