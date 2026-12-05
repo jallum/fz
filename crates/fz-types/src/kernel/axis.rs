@@ -212,24 +212,22 @@ pub(super) enum Coverage {
 /// and that measured well above what the sharper filter saves. A superset
 /// union still proves NOT covered, which is the only verdict this filter is
 /// for.
-fn positionwise_gate(cx: TyCtx<'_>, clause: &[Ty], siblings: &[&[Ty]]) -> Coverage {
-    let same_arity: Vec<&&[Ty]> = siblings
-        .iter()
-        .filter(|sibling| sibling.len() == clause.len())
-        .collect();
+fn positionwise_gate(cx: TyCtx<'_>, clause: &[Ty], mut siblings: Vec<&TupleSig>) -> Coverage {
+    siblings.retain(|sig| sig.elems.len() == clause.len());
+    // Pairwise containment has already ruled out every sibling on its own.
+    if siblings.len() < 2 {
+        return Coverage::NotCovered;
+    }
     for (position, ours) in clause.iter().enumerate() {
-        let reachable = same_arity.iter().fold(Descr::none(), |acc, sibling| {
-            acc.union(cx, cx.descr(&sibling[position]))
+        if siblings.iter().any(|sibling| sibling.elems[position] == *ours) {
+            continue;
+        }
+        let reachable = siblings.iter().fold(Descr::none(), |acc, sibling| {
+            acc.union(cx, cx.descr(&sibling.elems[position]))
         });
         if !cx.descr(ours).is_subtype(cx, &reachable) {
             return Coverage::NotCovered;
         }
-    }
-    // With ONE sibling, "inside the union of the siblings" is "inside that
-    // sibling", which the exact positionwise containment already asked and
-    // answered no — every caller reaches here only after it failed.
-    if siblings.len() == 1 {
-        return Coverage::NotCovered;
     }
     Coverage::Unproven
 }
@@ -298,8 +296,7 @@ pub(super) const TUPLES: AxisView<TupleSig> = AxisView {
         if !ours.equal.is_empty() || theirs.iter().any(|sig| !sig.equal.is_empty()) {
             return Coverage::Unproven;
         }
-        let rects: Vec<&[Ty]> = theirs.iter().map(|sig| sig.elems.as_slice()).collect();
-        positionwise_gate(cx, &ours.elems, &rects)
+        positionwise_gate(cx, &ours.elems, theirs)
     },
     // A positive `TupleSig` fixes an arity, so a union of positive-only
     // clauses reaches finitely many arities, and arity is unbounded.
