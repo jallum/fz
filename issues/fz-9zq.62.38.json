@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-9zq.62",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Keep runtime kind exclusions when routing annotated callbacks",
   "type": "bug",
-  "updated_at": "2026-12-05T22:47:58Z"
+  "updated_at": "2026-12-05T22:48:02Z"
 }
