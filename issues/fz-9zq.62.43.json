@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T23:34:01Z",
+  "description": "A split of (deep, :a | :b) by (deep, :a) already knows both uses of the same borrowed coordinate are inhabited. Preserve the exact piece (deep, :b) while avoiding the redundant descriptor reads for disjointness, cut, and meet. The independent RED measures two reads and the prototype measures zero. A matched 01860 equation diagnostic preserves the ordered 42,125 jobs with nonzero reads and cuts 885,643 of 45,669,265 descriptor reads (1.94%), mainly decoder work. The separately tracked productive Corpus fold remains unchanged. Run standalone Rust/workspace gates and archive oracle before publication. Evidence: ../fz-probes/row-equation/equation-wall/results.md and shared-coordinate-with-test.patch.",
+  "id": "fz-9zq.62.43",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "Borrow shared inhabited coordinates through product subtraction",
+  "type": "task",
+  "updated_at": "2026-12-05T23:34:01Z"
+}
