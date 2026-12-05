@@ -1,0 +1,67 @@
+#---
+# purpose: "`name :: type` annotates a type wherever one is written: @spec and @callback arguments and results, `when` bounds, function types, tuples and @type bodies; the label carries no meaning, as in Elixir"
+# oracle: self
+# oracle.stamp: ee7bf45485f93208
+#---
+defmodule Named do
+  @callback fetch(key :: atom) :: result :: integer
+  @macrocallback build(count :: integer) :: term
+
+  @type pair :: {first :: integer, second :: atom}
+  @type labelled :: n :: integer | atom
+  @type adder :: (n :: integer -> r :: integer)
+
+  @spec plain(n :: integer) :: integer
+  def plain(n), do: n
+
+  @spec two(n :: a, m :: b) :: {a, b} when a: integer, b: atom
+  def two(n, m), do: {n, m}
+
+  @spec result(integer) :: r :: integer
+  def result(n), do: n + 1
+
+  @spec apply_to(adder) :: integer
+  def apply_to(f), do: f.(1)
+
+  @spec swap(pair) :: {atom, integer}
+  def swap({first, second}), do: {second, first}
+
+  @spec odd_labels(1 :: integer, N :: integer, _ :: integer) :: integer
+  def odd_labels(a, b, c), do: a + b + c
+
+  @spec either(labelled) :: labelled
+  def either(x), do: x
+end
+
+defprotocol Sized do
+  @spec size(x :: term) :: integer
+  def size(x)
+end
+
+defimpl Sized, for: List do
+  @spec size(items :: list) :: integer
+  def size(items), do: length(items)
+end
+
+defmodule Outer do
+  defmodule Inner do
+    @spec twice(n :: integer) :: integer
+    def twice(n), do: n * 2
+  end
+end
+
+defmodule Main do
+  def main() do
+    IO.inspect(Named.plain(1))
+    IO.inspect(Named.two(1, :x))
+    IO.inspect(Named.result(1))
+    IO.inspect(Named.apply_to(fn x -> x end))
+    IO.inspect(Named.swap({1, :a}))
+    IO.inspect(Named.odd_labels(1, 2, 3))
+    IO.inspect(Named.either(:z))
+    IO.inspect(Sized.size([1, 2]))
+    IO.inspect(Outer.Inner.twice(4))
+  end
+end
+
+Main.main()

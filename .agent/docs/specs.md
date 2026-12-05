@@ -16,6 +16,14 @@ Compiler2 owns the active contract path:
   `ModuleTypeEnv`. A function type is written Elixir's way, `(A, B -> R)` or
   `(-> R)`, and parses to `TypeExpr::Arrow`. An arrow after the closing
   parenthesis, `(A, B) -> R`, is refused with the Elixir spelling.
+- A type may carry a label, `n :: integer`, in every position that holds one:
+  `@spec` and `@callback` arguments and results, `@type` bodies, `when`
+  bounds, tuple and list elements, struct-record and map values, and a function
+  type's parameters and result. `TypeExprParser::parse_union` reads the label
+  (one name, literal or `_`, then `::`) and parses the type after it, so the
+  one rule covers every position and the label is dropped: `n :: integer |
+  atom` is `integer | atom`, and `@type t :: n :: integer` declares `t` as
+  `integer`. Elixir warns when the label is not a variable; fz does not.
 - A type variable is a one-letter name, and `when` declares every one, as in
   Elixir, for `@spec` and `extern` alike: `a: var` when it links two
   positions, a bound such as `a: term()` otherwise. `World::resolve_spec`
@@ -73,9 +81,8 @@ Compiler2 owns the active contract path:
   `World::resolve_spec_decl`, so a type nothing declares is `resolve/type-alias`
   and a struct field the struct lacks is `resolve/unknown-struct-field`, under the
   name. A module that writes a callback is defined for the check, as one that
-  writes a `@type` is. A callback may name a type declared after it. Not read: a
-  named argument (`run(n :: integer)`, which a `@spec` refuses too), `@callback`
-  in a `defprotocol`, and `@behaviour` conformance.
+  writes a `@type` is. A callback may name a type declared after it. Not read:
+  `@callback` in a `defprotocol`, and `@behaviour` conformance.
 - `compiler2/resolve.rs` resolves names against the namespace captured where a
   declaration appeared and returns hard compiler2 `Ty` values plus parallel
   `ResolvedTypeShape` values.

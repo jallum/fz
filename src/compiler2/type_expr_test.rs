@@ -395,3 +395,54 @@ fn a_struct_record_may_name_its_module_as_the_enclosing_module() {
         }
     );
 }
+
+/// A label before `::` says what a position is for and nothing else: the
+/// labelled type parses to the tree the type alone parses to, wherever a
+/// type is written.
+#[test]
+fn a_label_before_colon_colon_annotates_the_type_after_it() {
+    let labelled = [
+        ("n :: integer", "integer"),
+        ("N :: integer", "integer"),
+        ("1 :: integer", "integer"),
+        ("_ :: integer", "integer"),
+        (":a :: integer", "integer"),
+        ("n :: integer | atom", "integer | atom"),
+        ("{a :: integer, b :: atom}", "{integer, atom}"),
+        ("[e :: integer]", "[integer]"),
+        ("t(x :: integer)", "t(integer)"),
+        ("(n :: integer -> integer)", "(integer -> integer)"),
+        (
+            "(n :: integer, m :: atom -> r :: integer)",
+            "(integer, atom -> integer)",
+        ),
+        ("%{k: v :: integer}", "%{k: integer}"),
+        ("%M{f: v :: integer}", "%M{f: integer}"),
+    ];
+    for (with_label, bare) in labelled {
+        assert_eq!(parse(with_label), parse(bare), "`{with_label}` reads as `{bare}`");
+    }
+}
+
+/// The `::` of an `@type` head is not the body's: the declaration splits it
+/// off first, so a label in the body is still only a label.
+#[test]
+fn a_label_in_a_type_body_leaves_the_declared_type_the_labelled_type() {
+    assert_eq!(parse_body("n :: integer"), parse_body("integer"));
+    assert_eq!(
+        parse_body("opaque n :: integer").map(|body| body.kind),
+        Ok(NominalKind::Opaque)
+    );
+}
+
+#[test]
+fn a_label_without_a_type_after_it_is_refused() {
+    assert!(parse_type_expr(&lex("n ::")).is_err());
+    assert!(parse_type_expr(&lex("n :: :: integer")).is_err());
+}
+
+#[test]
+fn a_name_not_followed_by_colon_colon_is_still_a_type_name() {
+    assert_eq!(parse("n"), name(&["n"], vec![]));
+    assert!(parse_type_expr(&lex("n integer")).is_err());
+}
