@@ -78,11 +78,15 @@
     {
       "text": "After filtering unsupported entry branches the first default OtpJSON.object_value offer still carries general JSON at event 73033. An experimental body-case transfer conditioned on retained offers moves the first error to event 74363 (binary | :false), but pack-value-corrected.fz refuses and 01972-named-parent.fz reaches its drive timeout. Preserve this as a counterexample to the transfer design. Replays: ../fz-probes/row-equation/conditioned-reader/{case-support.patch,case-archive-keys.txt,case-decoder-controls.jsonl}; source oracle ../fz-probes/row-equation/01860-decoder.golden.md.",
       "timestamp": "2026-12-04T23:35:10Z"
+    },
+    {
+      "text": "On develop 9854b1a4a, first overflow at continue/7, update 17: projected normal triple is the identical handle in old/incoming/union/fold. In the suspension, only stack differs between old and new projections. The incoming suspension already equals the union and its folded result. Its printed additional stack alternative contains an object frame with key/value pair accumulation over a keyed parent. First bad default key was already visible at callsite event 73033, earlier than the return refusal. Evidence row-equation/01860-round-limit/{first-delta-comparison.txt,first-delta.err,current-first-object-edges.tsv}.",
+      "timestamp": "2026-12-05T04:35:02Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "continue/7 settles within the round bound under V7",
   "type": "bug",
-  "updated_at": "2026-12-04T23:35:10Z"
+  "updated_at": "2026-12-05T04:35:02Z"
 }
