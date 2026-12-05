@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-05T20:01:55Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-t93.10",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Preserve complete Cartesian products in recursive call inputs when reading across multiple coordinates",
   "type": "bug",
-  "updated_at": "2026-12-05T20:01:55Z"
+  "updated_at": "2026-12-05T20:02:11Z"
 }
