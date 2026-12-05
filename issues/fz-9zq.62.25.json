@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T02:48:13Z",
+  "description": "01869: on the exact proper-list construction experiment the input to Enum.map is a singleton and the callback returns int, yet the inferred result admits two elements. Ordinary map lookup returns int. Replay the recorded constructor, callee and return evidence, repair the first widening that invents cardinality, and check genuine multi-cell input. Probe row-equation/call-answer-edits/single-atom-value/paired-cons/map-length.log and literal-goldens.md.",
+  "id": "fz-9zq.62.25",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "Preserve the singleton result of mapping one input cell",
+  "type": "bug",
+  "updated_at": "2026-12-05T02:48:13Z"
+}
