@@ -879,6 +879,44 @@ fn compiler2_recursive_activation_key_ignores_tuple_accumulator_list_shape() {
 }
 
 #[test]
+fn whole_input_evidence_keeps_wrapped_cells_and_forgets_unobserved_summary_heads() {
+    let _tel = ConfiguredTelemetry::new();
+    let mut world = World::new();
+    let root = world.submit_root(None, "main".into(), 0, super::ExecutableNeed::Value);
+    let function = world.reference_function(ModuleId::GLOBAL, "forward_frame", 1);
+    world.define_body_keying(
+        function,
+        BodyKeying {
+            recursive: false,
+            consumes_callable_identity: false,
+            cycle_supplied: 0,
+        },
+    );
+    world.define_input_demand(function, unforwarded_demand(vec![DispatchDemand::Whole]));
+    let types = world.types_mut();
+    let empty = types.empty_list();
+    let int = types.int();
+    let marker = types.atom_lit("marker");
+    let tail = types.list(int);
+    let payload = types.cons_cell(int, empty);
+    let frame = types.cons_cell(marker, payload);
+    let summary = types.cons(marker, tail);
+    let forgotten = types.forget_list_heads(&summary);
+    assert_ne!(summary, forgotten);
+    let offered = types.tuple(&[frame, summary]);
+    let expected = types.tuple(&[frame, forgotten]);
+    let key = world.activation_key(root, function, &[offered]);
+    world.complete_job(
+        Job::SeedRoot(root),
+        JobEffects {
+            activation_input_contributions: vec![(key.clone(), vec![offered].into())],
+            ..JobEffects::default()
+        },
+    );
+    assert_eq!(world.activation_inputs_joined(&key), Some(&[expected][..]));
+}
+
+#[test]
 fn compiler2_activation_input_join_is_quiet_for_absorbed_list_evidence() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();

@@ -1362,8 +1362,8 @@ impl World {
                 KeySlot::Type(key) => self.types.forget_list_heads(&key) == key,
                 KeySlot::Supplied => true,
             };
-            if forgets && !self.types.has_constructed_prefix(column) {
-                *column = self.types.forget_list_heads(column);
+            if forgets {
+                *column = self.types.forget_summary_heads(column);
             }
         }
     }
