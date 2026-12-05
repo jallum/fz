@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.21.1",
   "labels": [],
   "parent": "fz-9zq.62.21",
+  "comments": [
+    {
+      "text": "Published #1431 on #1425. Both actual callsite return types now exact, 10517 workspace tests passed. Archived 01860 still requires independently deriving and using the input relation.",
+      "timestamp": "2026-12-05T21:52:02Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Keep a locally inspected scalar argument distinct inside a recursive call with structured arguments",
   "type": "bug",
-  "updated_at": "2026-12-05T21:42:19Z"
+  "updated_at": "2026-12-05T21:52:02Z"
 }
