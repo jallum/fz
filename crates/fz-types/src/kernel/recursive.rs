@@ -138,6 +138,7 @@ pub(super) enum Mapper {
     StructuralSurface,
     RuntimeReading,
     ForgetListHeads,
+    ForgetSummaryHeads,
     WidenLiterals,
     EraseClosureIdentity,
     CanonicalClosureSurface,

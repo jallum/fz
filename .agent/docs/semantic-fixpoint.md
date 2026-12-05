@@ -132,6 +132,12 @@ every path at once. A surviving path drops the refused alternatives' claims. A
 definitely non-map base also records a claim after joining the scopes
 that reached the read. Each activation replaces its claims when it reruns.
 
+A shared activation key can forget the first element of a summarized list.
+The input delivered to its body still retains the positions of explicitly
+constructed cells. Wrapping a frame in a tuple or a map preserves that
+evidence. Other summarized lists in the same tuple or map still follow the
+key's head policy.
+
 When a dispatch outcome binds two varying projections from one finite
 constructed list, its input rows preserve the list alternatives. For example,
 in `[_, saved | parent] = frame`, the type of each `saved` is read from the

@@ -261,6 +261,7 @@ pub struct Types {
     /// Memoized `runtime_reading`: each type with its brands erased.
     runtime_readings: TyMemo<Ty>,
     list_head_forgettings: TyMemo<Ty>,
+    input_list_head_forgettings: TyMemo<Ty>,
     /// Memoized `widen_literals`: each type with its finite atom sets widened.
     literal_widenings: TyMemo<Ty>,
     /// Memoized `lane_union`: the lane form of each type, where it has one.
@@ -892,6 +893,7 @@ impl Types {
             structural_surfaces: TyMemo::default(),
             runtime_readings: TyMemo::default(),
             list_head_forgettings: TyMemo::default(),
+            input_list_head_forgettings: TyMemo::default(),
             literal_widenings: TyMemo::default(),
             lane_unions: HashMap::default(),
             self_nested_closure_folds: HashMap::default(),
@@ -4870,7 +4872,27 @@ impl Types {
             |t| &mut t.list_head_forgettings,
             *a,
             |t| {
-                let descr = forget_list_heads(t, *a);
+                let descr = forget_list_heads(t, *a, Types::forget_list_heads);
+                t.intern(descr)
+            },
+        )
+    }
+
+    /// Forget summary heads in a body input while retaining each constructed
+    /// list prefix, including those carried through another value.
+    pub fn forget_summary_heads(&mut self, a: &Ty) -> Ty {
+        if !self.ctx().attrs(a).has_exact_tail() {
+            return self.forget_list_heads(a);
+        }
+        if self.has_constructed_prefix(a) {
+            return *a;
+        }
+        self.memoized(
+            recursive::Mapper::ForgetSummaryHeads,
+            |t| &mut t.input_list_head_forgettings,
+            *a,
+            |t| {
+                let descr = forget_list_heads(t, *a, Types::forget_summary_heads);
                 t.intern(descr)
             },
         )
@@ -6364,7 +6386,7 @@ fn widen_literals(t: &mut Types, a: Ty) -> Descr {
     widened
 }
 
-fn forget_list_heads(t: &mut Types, a: Ty) -> Descr {
+fn forget_list_heads(t: &mut Types, a: Ty, map_value: fn(&mut Types, &Ty) -> Ty) -> Descr {
     let mut forgotten = t.descr(&a).clone();
     if forgotten.looks_empty() {
         return Descr::none();
@@ -6381,7 +6403,7 @@ fn forget_list_heads(t: &mut Types, a: Ty) -> Descr {
         cons.head = cons.elem;
     }
     forgotten.map_positive_children(&mut |ty, role| match role {
-        ChildRole::Value => t.forget_list_heads(&ty),
+        ChildRole::Value => map_value(t, &ty),
         // A function that accepts more is a different, smaller set of
         // functions, so what a callable accepts and returns stays as stated.
         ChildRole::StructModule | ChildRole::Surface | ChildRole::LiteralSurface | ChildRole::Capture { .. } => ty,
