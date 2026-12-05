@@ -882,53 +882,18 @@ impl Descr {
         self == other || (self.is_subtype(cx, other) && other.is_subtype(cx, self))
     }
 
-    pub(super) fn value_disjoint(&self, cx: TyCtx<'_>, other: &Descr) -> bool {
-        self.erase_nominal(cx).intersect(&other.erase_nominal(cx)).is_empty(cx)
-    }
-
-    fn erase_nominal(&self, cx: TyCtx<'_>) -> Descr {
-        // Erasure drops a REFINEMENT, so it can only ever keep or widen the
-        // set — except at a bottom whose emptiness IS the empty slot
-        // (`Meters and Feet` before interning), where releasing the slot would
-        // resurrect the inner as a live `int` and tell the brand-blind runtime
-        // question (`is_value_disjoint`) that an uninhabited type shares
-        // values.
-        if self.looks_empty() {
-            return Descr::none();
-        }
-        let mut d = self.clone();
-        // A brand refines the structure held in this same descriptor, so
-        // dropping the refinement — releasing the slot to top — is the whole
-        // erasure: the inner is already the structural axes, whatever the slot
-        // said. `utf8` erases to `binary`, and `binary` erases to itself.
-        d.brands = FiniteSet::any();
-        let opaques = std::mem::replace(&mut d.opaques, FiniteSet::none());
-        let vars = std::mem::replace(&mut d.vars, FiniteSet::none());
-        // A pid, a reference and a destination are runtime kinds of their
-        // own, so each erases to itself. A C pointer travels as an integer, a
-        // protocol tag carries no embedded inner, and a type variable stands
-        // for whatever value arrives in its place: any of them can hold any
-        // value.
-        match only_runtime_kinds(opaques) {
-            Some(kinds) if vars.is_none() => {
-                d.opaques = kinds;
-                d
-            }
-            _ => d.union(cx, &Descr::any()),
-        }
+    pub(super) fn has_known_runtime_kinds(&self) -> bool {
+        self.vars.is_none() && !self.opaques.cofinite && self.opaques.values.iter().all(is_runtime_kind)
     }
 }
 
-/// The opaque axis when every tag on it names a runtime kind of its own.
-fn only_runtime_kinds(opaques: FiniteSet<OpaqueTag>) -> Option<FiniteSet<OpaqueTag>> {
-    let own_kinds = !opaques.cofinite
-        && opaques.values.iter().all(|tag| {
-            matches!(
-                tag,
-                OpaqueTag::Builtin(BuiltinOpaque::Pid | BuiltinOpaque::Ref | BuiltinOpaque::Destination)
-            )
-        });
-    own_kinds.then_some(opaques)
+/// A C pointer is represented by an integer. These other builtins retain
+/// their distinct kinds when the caller only knows their static type.
+pub(super) fn is_runtime_kind(tag: &OpaqueTag) -> bool {
+    matches!(
+        tag,
+        OpaqueTag::Builtin(BuiltinOpaque::Pid | BuiltinOpaque::Ref | BuiltinOpaque::Destination)
+    )
 }
 
 /// Whether `ours ∧ ¬theirs` is empty on one structural axis. A product is

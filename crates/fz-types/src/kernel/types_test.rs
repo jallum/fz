@@ -1658,6 +1658,141 @@ fn a_type_variable_shares_values_with_every_inhabited_type() {
     );
 }
 
+#[test]
+fn nested_runtime_values_do_not_carry_typing_metadata() {
+    let mut t = Types::new();
+    let int = t.int();
+    let float = t.float();
+    let binary = t.str_t();
+    let left_brand = t.mint_brand(int, "left");
+    let right_brand = t.mint_brand(int, "right");
+    let text_brand = t.mint_brand(binary, "text");
+    let var = t.type_var(TypeVarId(0));
+    let opaque = t.c_pointer();
+    let pid = t.pid();
+    let reference = t.reference();
+    let empty = t.empty_list();
+    let left_tag = t.atom_lit("left");
+    let right_tag = t.atom_lit("right");
+    let tagged_left = t.tuple(&[left_tag, left_brand]);
+    let tagged_right = t.tuple(&[right_tag, right_brand]);
+    let pid_pair = t.tuple(&[pid]);
+    let reference_pair = t.tuple(&[reference]);
+    assert!(t.is_value_disjoint(&tagged_left, &tagged_right), "the tags differ");
+    assert!(
+        t.is_value_disjoint(&pid_pair, &reference_pair),
+        "pids and references retain their kinds"
+    );
+
+    type Nest = fn(&mut Types, Ty, Ty) -> Ty;
+    let nests: [(&str, Nest); 3] = [
+        ("tuple", |types: &mut Types, ty, _| types.tuple(&[ty])),
+        ("list", |types: &mut Types, ty, empty| types.cons_cell(ty, empty)),
+        ("map", |types: &mut Types, ty, _| {
+            types.map_literal(&[(MapKey::Atom("value".into()), ty)])
+        }),
+    ];
+    for (name, nest) in nests {
+        let plain = nest(&mut t, int, empty);
+        let other = nest(&mut t, float, empty);
+        assert!(
+            t.is_value_disjoint(&plain, &other),
+            "{name}: integers and floats differ"
+        );
+        let branded_int = nest(&mut t, left_brand, empty);
+        let branded_text = nest(&mut t, text_brand, empty);
+        assert!(
+            t.is_value_disjoint(&branded_int, &branded_text),
+            "{name}: erasing the brands keeps integer and binary disjoint"
+        );
+        let wrapped_int = nest(&mut t, branded_int, empty);
+        let wrapped_text = nest(&mut t, branded_text, empty);
+        assert!(
+            t.is_value_disjoint(&wrapped_int, &wrapped_text),
+            "{name}: a second layer keeps the same runtime distinction"
+        );
+
+        for (left, right, witness) in [
+            (left_brand, right_brand, "the integer 7 under two brands"),
+            (var, int, "the integer 7 supplied for the variable"),
+            (opaque, int, "the integer word holding a C pointer"),
+        ] {
+            let left = nest(&mut t, left, empty);
+            let right = nest(&mut t, right, empty);
+            assert!(t.is_disjoint(&left, &right), "{name}: the typing sets differ");
+            assert!(!t.is_value_disjoint(&left, &right), "{name}: both admit {witness}");
+            assert!(!t.is_value_disjoint(&right, &left), "{name}: overlap is symmetric");
+        }
+    }
+}
+
+#[test]
+fn runtime_overlap_preserves_values_outside_a_typed_exclusion() {
+    let mut t = Types::new();
+    let int = t.int();
+    let left_brand = t.mint_brand(int, "left");
+    let right_brand = t.mint_brand(int, "right");
+    let accepted = t.atom_lit("accepted");
+    let excluded = t.atom_lit("excluded");
+    let atom = t.atom();
+
+    let left = t.tuple(&[left_brand, atom]);
+    let excluded_within_left = t.tuple(&[left_brand, excluded]);
+    let accepted_with_right_brand = t.tuple(&[right_brand, accepted]);
+    let restricted_left = t.difference(left, excluded_within_left);
+    assert!(t.is_disjoint(&restricted_left, &excluded_within_left));
+    assert!(
+        !t.is_value_disjoint(&restricted_left, &accepted_with_right_brand),
+        "{{7, :accepted}} remains a witness after the typed exclusion"
+    );
+    let any_tuple = t.tuple_top();
+    let excludes_brand = t.difference(any_tuple, excluded_within_left);
+    let excluded_with_right_brand = t.tuple(&[right_brand, excluded]);
+    assert!(
+        !t.is_value_disjoint(&excludes_brand, &excluded_with_right_brand),
+        "the exclusion names only the left brand, so the other brand can still supply the same tuple"
+    );
+    let plain_exclusion = t.tuple(&[int, excluded]);
+    let excludes_value = t.difference(any_tuple, plain_exclusion);
+    assert!(
+        t.is_value_disjoint(&excludes_value, &plain_exclusion),
+        "a structural exclusion still excludes the same runtime value"
+    );
+}
+
+#[test]
+fn callable_value_overlap_uses_arity_instead_of_type_promises() {
+    let mut t = Types::new();
+    let int = t.int();
+    let left = t.mint_brand(int, "left");
+    let right = t.mint_brand(int, "right");
+    let left_contract = t.arrow(&[left], left);
+    let right_contract = t.arrow(&[right], right);
+    let binary_arity = t.arrow(&[left, right], int);
+    let any_function = t.fun_top();
+    let excludes_left_contract = t.difference(any_function, left_contract);
+    let any = t.any();
+    let none = t.none();
+    let any_unary = t.arrow(&[none], any);
+    let excludes_unary = t.difference(any_function, any_unary);
+    assert!(
+        !t.is_value_disjoint(&left_contract, &right_contract),
+        "the same unary identity can carry either parameter and result contract"
+    );
+    assert!(
+        !t.is_value_disjoint(&excludes_left_contract, &right_contract),
+        "a negative type promise cannot exclude all values of an arity"
+    );
+    assert!(
+        t.is_value_disjoint(&left_contract, &binary_arity),
+        "the same function cannot have both arities"
+    );
+    assert!(
+        t.is_value_disjoint(&excludes_unary, &right_contract),
+        "a negative arity constraint excludes every function of that arity"
+    );
+}
+
 /// A pid and a reference are runtime kinds of their own: no binary, number or
 /// tuple is ever one of them. A C pointer travels as an integer, and a
 /// protocol's domain stands for whatever value implements it, so each still

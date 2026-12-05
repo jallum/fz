@@ -239,11 +239,11 @@ pub trait Types {
     /// NEVER use this to decide whether two runtime values can be equal or
     /// whether a pattern can match; use `is_value_disjoint` for that.
     fn is_disjoint(&self, a: &Self::Ty, b: &Self::Ty) -> bool;
-    /// Brand-BLIND disjointness in the runtime-representation model: true iff
-    /// no two runtime values of `a`/`b` can ever be equal / match. The ONLY
-    /// disjointness that may authorize folding `==`/`!=` or pruning a pattern
-    /// arm. The type value carries the nominal structure needed to answer.
-    fn is_value_disjoint(&self, a: &Self::Ty, b: &Self::Ty) -> bool;
+    /// A proof that no runtime value belongs to both types. The proof ignores
+    /// brands and can conservatively retain overlap. It can authorize folding
+    /// strict identity or pruning a pattern arm. Loose numeric equality can
+    /// compare different runtime values as equal.
+    fn is_value_disjoint(&mut self, a: &Self::Ty, b: &Self::Ty) -> bool;
     fn is_equivalent(&self, a: &Self::Ty, b: &Self::Ty) -> bool {
         a == b || (self.is_subtype(a, b) && self.is_subtype(b, a))
     }
