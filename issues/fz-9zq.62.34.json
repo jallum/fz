@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T21:59:36Z",
+  "description": "On dbc411c1f the minimal recursive list identity query partitions a settled value an extra time; the parser-free Corpus report on walker-lit-8 hits its drive guard. Reuse the original handle when the kernel has proved no list head needs rewriting. Preserve true head erasure, closure and negative cases. Verify reader counts and matched local decoder controls. See rel1425-next. The archive has other unmodified return and backend blockers.",
+  "id": "fz-9zq.62.34",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "Forgetting list heads reuses a recursive value with no head detail to remove",
+  "type": "task",
+  "updated_at": "2026-12-05T21:59:36Z"
+}
