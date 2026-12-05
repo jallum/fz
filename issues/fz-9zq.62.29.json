@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-05T12:34:02Z",
-  "description": "01860 performs 341 recursive equation solves for closed semantic projection across six types. Return the existing type using its variable attribute. Verify unchanged semantic answers, zero envelope solves on the archive, and a recursive variable-bearing control. No new cache or work pins.",
+  "description": "01860 performs 341 recursive equation solves for closed semantic projection across six types. Return the existing type using its variable attribute. Verify unchanged semantic answers, zero envelope solves on the archive, and a recursive variable-bearing control. No new cache or work pins.\n\nDraft PR #1424 https://github.com/jallum/fz/pull/1424. Submission archive telemetry agrees with baseline. Workspace, doctests and poison-frame gates passed.",
   "id": "fz-9zq.62.29",
   "labels": [],
   "parent": "fz-9zq.62",
@@ -11,5 +11,5 @@
   "status": "in_progress",
   "title": "Semantic projection reuses a type with no free variables",
   "type": "task",
-  "updated_at": "2026-12-05T12:34:02Z"
+  "updated_at": "2026-12-05T12:39:42Z"
 }
