@@ -1159,3 +1159,46 @@ fn reopening_an_already_solved_list_family_needs_no_new_partition() {
         "the wider family already solves the reopened equation"
     );
 }
+
+#[test]
+fn nested_tuple_carving_cannot_publish_a_coordinate_through_a_committing_family() {
+    let mut t = Types::new();
+    let link = t.atom_lit("link");
+    let left_leaf = t.atom_lit("left");
+    let right_leaf = t.atom_lit("right");
+    let chain = |t: &mut Types, leaf| {
+        t.recursive(1, |t, me| {
+            let pair = t.tuple(&[link, me[0]]);
+            vec![t.union(leaf, pair)]
+        })[0]
+    };
+    let left = chain(&mut t, left_leaf);
+    let right = chain(&mut t, right_leaf);
+    let leaves = t.union(left_leaf, right_leaf);
+    let family = chain(&mut t, leaves);
+    let tag = t.atom_lit("tag");
+    let tagged_left = t.tuple(&[left, tag]);
+    let tagged_right = t.tuple(&[right, tag]);
+    let left_descr = Descr::tuple_of(vec![tagged_left]);
+    let right_descr = Descr::tuple_of(vec![tagged_right]);
+    let offered = left_descr.union(t.ctx(), &right_descr);
+    let start = t.interner.arena.len();
+    t.interner.recursion.committing = vec![family];
+    let result = t.normal_form(offered.clone());
+    t.interner.recursion.committing.clear();
+    let offending = t.interner.arena[start..]
+        .iter()
+        .any(|d| d.children().any(|(child, _)| child == family));
+    assert!(
+        !offending,
+        "the nested union introduced a new coordinate naming the committing family"
+    );
+    assert!(result.is_subtype(t.ctx(), &offered) && offered.is_subtype(t.ctx(), &result));
+    let joined = t.tuple(&[family, tag]);
+    let expected = t.tuple(&[joined]);
+    assert_eq!(
+        t.intern(offered),
+        expected,
+        "once the family is indexed the coordinate can be materialized"
+    );
+}

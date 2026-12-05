@@ -235,11 +235,12 @@ are taken in. When fusion joins two interned coordinates, it retains their handl
 the other rectangles are examined. If that coordinate survives the carving,
 the ordinary typed union supplies its handle. For example, after joining
 `A` and `B`, joining `{tag,A}` and `{tag,B}` can reuse that child result.
-While a recursive cluster is committing, constructed coordinates follow the
-descriptor interning path and its existing cluster check. Below an ordinary type that recursion
-descends and ends; below a recursive type a coordinate can lead back to the
-descriptor being interned, and the in-flight protocol of "Recursive types"
-answers the re-entry.
+During a cluster commit, a new coordinate that reaches recursion needs an
+existing handle. A nested tuple union can rediscover the member being
+committed even when every immediate child of the coordinate predates it.
+If the coordinate lacks a handle, the original rectangles already express
+the exact union. Outside the commit, the in-flight protocol of "Recursive
+types" handles re-entry while materializing the coordinate.
 
 When deciding which list terminators survive a subtraction, the kernel constructs
 the difference between the allowed and excluded element types. A single positive
@@ -1146,8 +1147,7 @@ has to stop where it started.
   coordinate, so a spelling only those steps would recognise can get a second
   id for one meaning. The commit window avoids the second id by not applying
   the rewrite, so a member's descriptor can stay less fused than the same
-  type spelled outside a commit. One shape stays open: a cluster of
-  mutually recursive parser types can still fail `assert_cycles_stay_in_cluster`.
+  type spelled outside a commit.
   The list-terminator fold (`fold_tail`) is the closure over every tail a
   terminator leads to, visited once each, so a tail that comes back to itself
   folds in one step and mints no unfolding of it.
