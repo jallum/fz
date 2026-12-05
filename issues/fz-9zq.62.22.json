@@ -2,6 +2,7 @@
   "assignee": "Codex Types",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-05T05:05:15Z",
   "created": "2026-12-05T02:21:54Z",
   "description": "Golden: T = [:object, [] | ([] or [binary | T])]. A return can contain T or [binary | T]. Neither alternative can begin with two adjacent binaries. On #1407, widening a tuple containing T next to a keyed sibling makes its nested occurrence refer to a new equation that permits [binary,binary|_]. Source trace on 01972 with positional constructor diagnostics: J.continue/4 old and incoming satisfy the hand grammar; its stored 3-field suspension first intersects the forbidden prefix. Isolated kernel regression a_keyed_use_of_an_existing_frame_does_not_change_the_frames_recursive_references reproduces without any compiler work. Verify kernel suite, retained return and frame controls, and workspace. This is the application of a reopen plan to an alternative; a separate ordinary cyclic back edge can exhibit the same forbidden prefix. Evidence ../fz-probes/row-equation/call-answer-edits/single-atom-value/paired-cons/return-fold/. Coordinator proposal 1796436545.\n\nDraft https://github.com/jallum/fz/pull/1408 stacked on #1407, head a3ce9ba95.",
   "id": "fz-9zq.62.22",
@@ -14,8 +15,8 @@
     }
   ],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A use of a recursive frame keeps its original meaning when a sibling return reopens",
   "type": "bug",
-  "updated_at": "2026-12-05T02:39:06Z"
+  "updated_at": "2026-12-05T05:05:15Z"
 }
