@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T22:50:30Z",
+  "description": "The first TransportBody answer for a spoke invalidates its waiting MaterializedExecutable and discards the pending effect graph above it, even though the intermediate product has not been published. A 32-spoke binary-only source drops from 748 to 220 effect evaluations when publication wakes the direct fact reader and leaves the still-absent dependency observations intact. Done when first arrival preserves the outer wait, a revision replacement or removal still invalidates it, mixed subscriber and mixed observation paths stay correct, the parser-free source preserves runtime and settlements, and the typed full archive crosses the unchanged work budget without a semantic or pin regression. Evidence ../fz-probes/row-equation/rel1425-next/backend-budget/discovery. Coordinate the release-boundary work with Engine.",
+  "id": "fz-9zq.62.39",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "A newly available transport body preserves waits on its unanswered product",
+  "type": "bug",
+  "updated_at": "2026-12-05T22:50:30Z"
+}
