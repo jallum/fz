@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-05T21:12:55Z",
@@ -8,7 +8,7 @@
   "labels": [],
   "parent": "fz-9zq.62",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Tuple coverage skips coordinate unions whose answer is already known",
   "type": "task",
   "updated_at": "2026-12-05T21:12:55Z"
