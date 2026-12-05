@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.36",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "TDD on develop dbc411c1f captured seven repeated pulls for already published recursive effect members. Narrow owner-only arm has identical ordered evaluations, settlements and stdout in 2/32/128-spoke parser-free controls, including 19,103→10,591 total requests at 128. The 224-spoke source moves from the unchanged 50,000 request refusal to printing 3 in the ordinary limit. Existing fixture 01868 exact request metric 10,989→8,877, authorized; matched diagnostic CLI replay 11,323→9,211, with precisely 2,112 effect cache hits gone and other observations unchanged. Full evidence in ../fz-probes/row-equation/rel1425-next/backend-budget/results.md.",
+      "timestamp": "2026-12-05T22:29:00Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "A settled executable effect leaves the backend wait owner’s retry set",
   "type": "bug",
-  "updated_at": "2026-12-05T22:23:47Z"
+  "updated_at": "2026-12-05T22:29:00Z"
 }
