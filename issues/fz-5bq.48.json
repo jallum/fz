@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T22:50:16Z",
+  "description": "@type t(v) :: %{optional(v) =\u003e []} is refused: 'a map type key must be a literal or a type of keys; a type variable or a protocol is not a kind of key'. Elixir accepts it. Consequence: MapSet.t(value) is declared (fz-5bq.29, #1439) without tracking value, because its body %MapSet{map: map} cannot carry the parameter, a widening. Done when MapSet.t(value) can carry Elixir's body and a type variable is accepted as a map type key where Elixir accepts it. Related, not duplicate: fz-mue.29 (map type key may be any type, closed). Found by Elixir Parity while building fz-5bq.29. Board searched 2026-12-05 (map type key, type variable, MapSet.t, optional(v)): no open match. Owner: Elixir Parity; map work overlaps the map steward, so tell the map steward before touching map-type code.",
+  "id": "fz-5bq.48",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 3,
+  "status": "open",
+  "title": "[BUG] A map type key may be a type variable, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-12-05T22:50:16Z"
+}
