@@ -47,7 +47,6 @@ use super::identity::{
 use super::incoming_inputs::{IncomingInputSource, IncomingInputSources, InputSlot};
 use super::keying::{BodyKeying, BodyKeyingMap, InputDemand, InputDemandMap, StaticCalleeMap, StaticReachMap};
 use super::macro_run::{ExpansionAnswer, MacroExpansion, MacroRun, MacroRunOutput};
-use super::map_base::MapReach;
 use super::module_interface::{
     InterfaceCallableKind, InterfaceExpectation, InterfaceRequester, ModuleInterface, ModuleReferenceExpectation,
     ModuleReferenceExpectationMap, ReferencingCall,
@@ -1212,7 +1211,7 @@ impl World {
         withdrawn: &HashSet<ActivationKey>,
         reset: &mut RecursiveReset,
     ) -> ContributionReplace<ActivationKey> {
-        let next = self.normalize_contributions(contributions);
+        let next = self.normalize_contributions(job, contributions);
         if rebased || !withdrawn.is_empty() {
             let mut entries = previous_output_keys
                 .iter()
@@ -1312,35 +1311,48 @@ impl World {
         job: &Job,
         contributions: Vec<(ActivationKey, ActivationInput)>,
     ) -> ContributionReplace<ActivationKey> {
-        let next = self.normalize_contributions(contributions);
+        let next = self.normalize_contributions(job, contributions);
         self.activation_inputs.extend(&mut self.types, job.clone(), next)
     }
 
     fn normalize_contributions(
         &mut self,
-        contributions: Vec<(ActivationKey, ActivationInput)>,
+        job: &Job,
+        mut contributions: Vec<(ActivationKey, ActivationInput)>,
     ) -> HashMap<ActivationKey, ActivationInputAlternatives> {
+        for (activation, input) in &mut contributions {
+            input.record_entry_reach(&mut self.types);
+            self.types.address_inputs(&mut input.columns);
+            self.forget_list_heads_the_key_forgot(activation, &mut input.columns);
+            self.types.fold_self_nested_closures_in_inputs(&mut input.columns);
+        }
+        let joint = if let Job::AnalyzeActivation(caller) = job {
+            let offers = contributions
+                .iter()
+                .filter(|(key, _)| key == caller)
+                .map(|(_, row)| row);
+            let fold = self
+                .activation_inputs
+                .get(caller)
+                .and_then(|standing| standing.fold_joint_step(&mut self.types, offers));
+            self.report_clash_folds(ClashSite::Evidence, caller.function);
+            fold.map(|fold| (caller, fold))
+        } else {
+            None
+        };
         let mut next = HashMap::<ActivationKey, ActivationInputAlternatives>::default();
-        for (activation, input) in contributions {
-            let ActivationInput {
-                columns: mut normalized,
-                passed,
-            } = input;
-            let entry = self.entry_reach(&normalized, &passed);
-            // Canonicalize the input evidence the same whole-scope way the key is
-            // built (fz-hwn.27.6, A): one shared addressing pass, so distinct
-            // observed vars stay distinct and the evidence shares the key's
-            // canonical form. Idempotent on already-addressed contributions.
-            // A closure nested inside itself folds as it does in the key, so
-            // the rows under one key cannot grow a tower the key has cut.
-            self.types.address_inputs(&mut normalized);
-            self.forget_list_heads_the_key_forgot(&activation, &mut normalized);
-            self.types.fold_self_nested_closures_in_inputs(&mut normalized);
-            self.fold_clashes_against_standing_row(&activation, &mut normalized);
-            // Each contribution stays one correlated row (fz-9i4.7.10.2):
-            // a publisher's second row for the same activation is an
-            // ALTERNATIVE, never a column-wise blend of the two.
-            let row = ActivationInputRow::new(normalized, entry);
+        for (activation, mut input) in contributions {
+            if let Some((caller, (column, folded))) = joint
+                && caller == &activation
+            {
+                if next.contains_key(caller) {
+                    continue;
+                }
+                input.columns[column] = folded;
+            } else {
+                self.fold_clashes_against_standing_row(&activation, &mut input.columns);
+            }
+            let row = ActivationInputRow::new(input.columns, input.passed);
             match next.entry(activation) {
                 std::collections::hash_map::Entry::Vacant(entry) => {
                     entry.insert(ActivationInputAlternatives::from_row(row));
@@ -1366,19 +1378,6 @@ impl World {
                 *column = self.types.forget_summary_heads(column);
             }
         }
-    }
-
-    /// What each column admitted where the caller passed it: the columns as
-    /// typed, joined with what the caller passed before narrowing them.
-    fn entry_reach(&mut self, columns: &[Ty], passed: &[MapReach]) -> Vec<MapReach> {
-        columns
-            .iter()
-            .enumerate()
-            .map(|(index, column)| {
-                let typed = MapReach::of(&mut self.types, column);
-                passed.get(index).map_or(typed, |passed| typed.join(*passed))
-            })
-            .collect()
     }
 
     /// Fold each column of a new contribution where taking it in would make

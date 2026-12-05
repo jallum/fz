@@ -24612,6 +24612,36 @@ def main(), do: wrap(suffix("abc", []))
 }
 
 #[test]
+fn alternate_recursive_commands_keep_their_own_reachable_answers() {
+    let source = r#"
+def scan(:enter_a, s), do: scan(:halt, [:a, :m | s])
+def scan(:enter_b, s), do: scan(:halt, [:b, :n | s])
+def scan(:pop, [_, _ | s]), do: scan(:halt, s)
+def scan(:halt, []), do: :empty
+def scan(:halt, [:a, :m | _]), do: :first
+def scan(:halt, [:b, :n | _]), do: :second
+def main(), do: {scan(:halt, []), scan(:enter_a, [])}
+"#;
+    let (_, answer) = semantic_reachability_for_source("recursive_commands.fz", source, "main", 0);
+    assert_eq!(answer, "{:empty, :first}");
+}
+
+#[test]
+fn a_guarded_frame_push_does_not_acquire_the_other_branchs_suffixes() {
+    let source = r#"
+def scan(<<0, rest::binary>>, []), do: scan(rest, [:a, :m])
+def scan(<<1, rest::binary>>, []), do: scan(rest, [:b, :n])
+def scan(<<0, rest::binary>>, [:a, :m | _] = s), do: scan(rest, [:a, :m | s])
+def scan(<<1, rest::binary>>, [:b, :n | _] = s), do: scan(rest, [:b, :n | s])
+def scan(<<>>, [:a, :m, :b, :n, :a, :m | _]), do: :cross
+def scan(<<>>, _), do: :done
+def main(), do: scan(<<0, 0>>, [])
+"#;
+    let (_, answer) = semantic_reachability_for_source("guarded_frame_push.fz", source, "scan", 2);
+    assert_eq!(answer, ":done");
+}
+
+#[test]
 fn recursive_array_frames_reach_the_key_clause_only_when_the_stack_contains_a_key() {
     let source = r#"
 def value(0, acc, stack), do: continue(acc, stack, 1)
