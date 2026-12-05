@@ -2,6 +2,7 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-05T12:20:08Z",
   "created": "2026-12-04T23:36:49Z",
   "description": "A caller offers {:frame, [:array, []] | [:object, [{:key, int}]]} with each list stored as two explicit cells. On the .62.18 base, the corresponding helper enters its dispatch with two summarized list alternatives instead. Its tag and accumulator then project an element union that includes values from the wrong positions. Keeping the same wrapper and match in one semantic scope preserves the explicit cells. This happens before the mixed binding split addressed by fz-9zq.62.17.\n\nReproduce with ../fz-probes/row-equation/tuple-binding/tuple-wrapped-list.fz. See the exact source offer and widened push in tuple-wrapped-list-base18.trace at lines 615 and 632, dispatch entry/proof diagnostics in inverse-debug.log, and forget.rs/forget-result.txt for a direct model of the transformation. World::forget_list_heads_the_key_forgot checks positional evidence only at a top-level column before running a recursive forget on the tuple.\n\nDone when the transported tuple preserves the two original tag/accumulator pairs, an ordinary head-insensitive list still shares its current activation policy, and 01972, 01973, the two mini decoder controls, and archived 01860 are replayed. Preserve both true branches, including the genuine object-with-empty-accumulator control.\n\nDraft PR https://github.com/jallum/fz/pull/1412. Fresh worktree based on develop 9854b1a4a. 18/18 active decoder/mode gates and 51 known successful decoder variants pass. Verified production input-fact RED/GREEN. Whole-frame dispatch now excludes the impossible fallback.",
   "id": "fz-9zq.62.19",
@@ -14,8 +15,8 @@
     }
   ],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A positional list retains its cells when passed inside a tuple",
   "type": "bug",
-  "updated_at": "2026-12-05T04:38:17Z"
+  "updated_at": "2026-12-05T12:20:08Z"
 }
