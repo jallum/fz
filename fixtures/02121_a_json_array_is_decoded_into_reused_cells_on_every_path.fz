@@ -9,8 +9,8 @@
 # runs, and the reversal reuses each cell it takes apart. The program prints
 # the number of lists the decode produced and the list cells it allocated:
 # 4 per array and the one cell each array adds to the `Enum.map` result. The
-# native paths allocate 6 cells more than the interpreter at 1,000 lines; the
-# interpreter's figure is in `expected.interp.txt`. The 6 are reuse misses:
+# native paths allocate 2 cells more than the interpreter at 1,000 lines; the
+# interpreter's figure is in `expected.interp.txt`. The 2 are reuse misses:
 # a cell a collection keeps is no longer young, a cell is rewritten in place
 # only while it is young, and so the cells of an array whose reversal a
 # collection interrupts are replaced by new ones. The interpreter never yields, so it is

@@ -28,10 +28,11 @@
 
 use crate::heap::SchemaRegistry;
 use crate::process::{Node, PidId, Process};
+use crate::region::{REGION_CHUNK_BYTES, Region};
+use std::alloc::{Layout, alloc, dealloc};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::fmt;
-use std::mem::MaybeUninit;
 use std::rc::Rc;
 
 /// Bits of a pid that name its slot.
@@ -45,10 +46,10 @@ pub const MAX_SLOTS: usize = 1 << SLOT_BITS;
 pub const FIRST_PID: PidId = 1;
 /// The slots of a table's first array.
 const FIRST_SLOTS: usize = 8;
-/// The shells of a table's first chunk; each chunk after it doubles the last.
-const FIRST_CHUNK_SHELLS: usize = 8;
-/// The most shells one chunk holds.
-const MAX_CHUNK_SHELLS: usize = 256;
+/// The shells of a table's first slab; each slab after it doubles the last.
+const FIRST_SLAB_SHELLS: usize = 8;
+/// The most shells one slab holds.
+const MAX_SLAB_SHELLS: usize = 256;
 
 /// The slot a pid names.
 pub const fn pid_slot(pid: PidId) -> usize {
@@ -76,6 +77,58 @@ impl fmt::Display for TableFull {
     }
 }
 
+/// One allocation that holds many shells and, after them, one continuation
+/// region chunk for each: a process's first frame needs no allocation of its
+/// own. The shells come first, in an array; the chunks follow from the next
+/// `REGION_CHUNK_BYTES` boundary, so the slab wastes less than one chunk in
+/// all.
+struct Slab {
+    base: *mut u8,
+    layout: Layout,
+    shells: usize,
+    chunks_at: usize,
+}
+
+impl Slab {
+    fn new(shells: usize) -> Self {
+        let chunks_at = (shells * std::mem::size_of::<Process>()).next_multiple_of(REGION_CHUNK_BYTES);
+        let align = std::mem::align_of::<Process>().max(REGION_CHUNK_BYTES);
+        let layout = Layout::from_size_align(chunks_at + shells * REGION_CHUNK_BYTES, align).expect("a slab layout");
+        // SAFETY: the layout has a nonzero size.
+        let base = unsafe { alloc(layout) };
+        assert!(!base.is_null(), "a slab of {shells} shells could not be allocated");
+        // SAFETY: the chunks lie inside the allocation.
+        crate::region::debug_register_embedded_chunks(unsafe { base.add(chunks_at) }, shells * REGION_CHUNK_BYTES);
+        Self {
+            base,
+            layout,
+            shells,
+            chunks_at,
+        }
+    }
+
+    /// The memory of shell `index` and of the chunk its region starts on.
+    fn shell_and_chunk(&self, index: usize) -> (*mut Process, *mut u8) {
+        debug_assert!(index < self.shells);
+        // SAFETY: both offsets are inside the allocation.
+        unsafe {
+            (
+                self.base.add(index * std::mem::size_of::<Process>()) as *mut Process,
+                self.base.add(self.chunks_at + index * REGION_CHUNK_BYTES),
+            )
+        }
+    }
+}
+
+impl Drop for Slab {
+    fn drop(&mut self) {
+        // SAFETY: the chunks lie inside the allocation.
+        crate::region::debug_forget_embedded_chunks(unsafe { self.base.add(self.chunks_at) });
+        // SAFETY: `new` allocated this base with this layout.
+        unsafe { dealloc(self.base, self.layout) };
+    }
+}
+
 /// The live processes of one scheduler, by slot, and the shells of the ones
 /// that have exited.
 pub struct ProcTable {
@@ -87,8 +140,8 @@ pub struct ProcTable {
     free_shells: Vec<*mut Process>,
     /// The memory every shell the table ever made lives in; a shell is
     /// initialized once carved.
-    chunks: Vec<Box<[MaybeUninit<Process>]>>,
-    /// The shells of the newest chunk that are not carved yet.
+    slabs: Vec<Slab>,
+    /// The shells of the newest slab that are not carved yet.
     uncarved: usize,
     /// The one process the table holds on loan, which exits do not clean.
     lent: Option<PidId>,
@@ -107,7 +160,7 @@ impl ProcTable {
             slots: Vec::new(),
             free_pids: VecDeque::new(),
             free_shells: Vec::new(),
-            chunks: Vec::new(),
+            slabs: Vec::new(),
             uncarved: 0,
             lent: None,
             live: 0,
@@ -149,19 +202,22 @@ impl ProcTable {
         Ok(self.place(pid, process))
     }
 
-    /// Put `process` in the next uncarved shell, opening a chunk when the
-    /// newest is used up.
+    /// Put `process` in the next uncarved shell, opening a slab when the
+    /// newest is used up. The shell's region starts on the slab's chunk for it.
     fn carve(&mut self, process: Process) -> *mut Process {
         if self.uncarved == 0 {
-            let shells = (FIRST_CHUNK_SHELLS << self.chunks.len().min(16)).min(MAX_CHUNK_SHELLS);
-            self.chunks.push(Box::new_uninit_slice(shells));
+            let shells = (FIRST_SLAB_SHELLS << self.slabs.len().min(16)).min(MAX_SLAB_SHELLS);
+            self.slabs.push(Slab::new(shells));
             self.uncarved = shells;
         }
-        let chunk = self.chunks.last_mut().expect("a chunk was just opened");
-        let shell = chunk[chunk.len() - self.uncarved].as_mut_ptr();
+        let slab = self.slabs.last().expect("a slab was just opened");
+        let index = slab.shells - self.uncarved;
         self.uncarved -= 1;
-        // SAFETY: the shell is uncarved memory of a chunk that never moves.
+        let (shell, chunk) = slab.shell_and_chunk(index);
+        // SAFETY: the shell is uncarved memory of a slab that never moves.
         unsafe { shell.write(process) };
+        // SAFETY: the chunk is the shell's own, aligned and held as long as the slab.
+        unsafe { (*shell).region = Region::on_embedded_chunk(chunk) };
         shell
     }
 

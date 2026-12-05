@@ -1,0 +1,31 @@
+#---
+# purpose: a receive loop that takes a hundred thousand queued messages one after another builds a frame for each receive and releases it before the next, so its continuation region never holds more than one chunk
+# kind: run
+#---
+#
+# Every receive parks its frame in the process's continuation region and its
+# outcome takes the frame's place, so the region's top rises and falls by one
+# frame per message. The program prints the number of messages taken; the test
+# `a_receive_loop_keeps_its_continuation_region_to_one_chunk` reads the region's
+# peak off the process's exit.
+defmodule R do
+  def fill(_me, 0), do: :ok
+
+  def fill(me, n) do
+    send(me, :a)
+    fill(me, n - 1)
+  end
+
+  def take(0, acc), do: acc
+
+  def take(n, acc) do
+    receive do
+      :a -> take(n - 1, acc + 1)
+    end
+  end
+end
+
+def main() do
+  R.fill(self(), 100_000)
+  dbg(R.take(100_000, 0))
+end

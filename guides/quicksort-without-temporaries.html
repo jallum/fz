@@ -53,14 +53,15 @@ allocated copy whose only difference is the tail pointer.</p>
 <h3>3. We box up "what to do next" as a heap object</h3>
 
 <p>A CPS-style lowering represents "what to do when this call returns" as a
-small closure. fz builds every such continuation as a heap frame: inline code
-bumps the heap tip, stores the header, the code address and the captures, and
-the continuation is delivered with an indirect tail call. The statistics count
+small closure. fz builds every such continuation as a frame in the process's
+continuation region: inline code bumps the region's top, stores the header, the
+code address and the captures, and the continuation is delivered with an
+indirect tail call. The statistics count
 these frames in their own row, <code>continuation_allocs</code> and
 <code>continuation_bytes</code>, so the closure rows count only closures the
-program makes. A continuation resumes at most once; when its frame is the
-newest object on the heap at that moment the resume gives the bytes back, and
-otherwise the frame stays until the next collection.</p>
+program makes. A continuation resumes at most once, and a resume releases its
+frame with one store that moves the region's top back to the frame's start, so a
+frame never waits for a collection.</p>
 
 <h3>4. We return a pair through memory instead of through registers</h3>
 
@@ -109,8 +110,8 @@ run (started with <code>--count memory</code>; without it the figures read
 list_cons_bytes  = 176          <span class="note">11 cons cells × 16 bytes each</span>
 struct_bytes     = 0            <span class="note">no tuples allocated</span>
 closure_bytes    = 64           <span class="note">the two closures the scheduler builds to start the program; the program makes none (the interpreter reports 0)</span>
-continuation_allocs = 40        <span class="note">native JIT/AOT only: frames built for the calls that return to a caller (the interpreter builds none)</span>
-continuation_bytes  = 2240      <span class="note">allocated, not live: a frame that resumes as the newest object is given back</span>
+continuation_allocs = 39        <span class="note">native JIT/AOT only: frames built for the calls that return to a caller (the interpreter builds none)</span>
+continuation_bytes  = 1792      <span class="note">frames built, not live: each is released when it resumes</span>
 map_bytes        = 0
 </pre>
 
@@ -128,8 +129,8 @@ been published, the helper allocates a fresh cons instead.</p>
 <p>The numbers that are surprising are the zeros. In this fixture, native
 JIT and AOT allocate no tuple structs and, beyond the two closures the scheduler
 builds to start the program, no closures on the ordinary run. The
-pending work of the recursive calls lives in continuation frames on the heap,
-40 of them, 2240 bytes allocated over the run; the scheduler is not involved
+pending work of the recursive calls lives in continuation frames in the
+process's continuation region, 39 of them, 1792 bytes built over the run; the scheduler is not involved
 unless a yield edge is taken.</p>
 
 <p>The source did not change. We did not add uniqueness annotations,
@@ -196,9 +197,9 @@ scheduler can hold when the process yields or parks. Nothing is converted at a
 yield: the frame a yield needs is the same kind of object every call builds.</p>
 
 <div class="aside">
-The mental model is: every pending call is a small heap frame; a frame that
-resumes as the newest object is given back at once; one that is buried under
-newer objects stays until a collection.
+The mental model is: every pending call is a small frame in the process's
+continuation region; a resume gives its frame back at once, and a collection
+never moves or copies one.
 </div>
 
 <h2>How fz combines older ideas</h2>
@@ -243,11 +244,11 @@ newer objects stays until a collection.
       borrow marker, uniqueness annotation, or refcount syntax. The
       JIT/AOT output pins <code>list_cons_bytes = 176</code>,
       <code>struct_bytes = 0</code>, <code>closure_bytes = 64</code> (the two closures the scheduler builds to start the program), and
-      <code>map_bytes = 0</code>; the continuation row reports 40 frames and
-      2240 bytes on the native paths.</li>
+      <code>map_bytes = 0</code>; the continuation row reports 39 frames and
+      1792 bytes on the native paths.</li>
   <li><strong>One frame, two roles.</strong> The continuation frame is a
       compiler-known native continuation when it resumes at once, and a
-      scheduler-rootable heap object when the process yields or parks. No
+      scheduler-rootable frame when the process yields or parks. No
       conversion happens between the two. The quicksort fixture pins its
       count.</li>
 </ol>
@@ -305,8 +306,7 @@ building:</p>
   <li>the two-field tuple returned by <code>partition/4</code> &mdash; only when
       a caller is not asking for tuple-fields delivery,</li>
   <li>continuation frames, one per call that returns to a caller, reported
-      in their own statistics row; a frame that resumes as the newest object
-      is given back.</li>
+      in their own statistics row; a resume releases its frame at once.</li>
 </ul>
 
 <p>A back-edge yield is the key boundary. The fast path just keeps running:</p>

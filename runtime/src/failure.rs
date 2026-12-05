@@ -47,8 +47,9 @@ use crate::handler_stack::Innermost;
 use crate::heap::{list_head_stored, list_tail_stored};
 use crate::ir_runtime::{fz_tuple_elem, fz_tuple_size};
 use crate::module_name::ModuleName;
-use crate::park::materialize_outcome_closure;
+use crate::park::materialize_outcome_frame;
 use crate::process::{ExitClass, Fallback, Process, Raised};
+use crate::region::Region;
 use crate::sched_core::MAIN_PID;
 use crate::scheduler_hooks::FaultHook;
 use std::io::Write as _;
@@ -623,8 +624,7 @@ fn raise(process: *mut Process, kind: RaiseKind, raised: Stored, reason: Option<
     match handler {
         Innermost::Compiled(image) => {
             // SAFETY: a compiled record is a closure image the collector keeps current.
-            let handler =
-                unsafe { materialize_outcome_closure(&mut process.heap, image, 0, &[kind, raised, reason, name]) };
+            let handler = unsafe { handler_frame(&mut process.region, image, &[kind, raised, reason, name]) };
             process.pop_handler();
             process.deliver_handler(
                 AnyValueRef::from_heap_object(ValueKind::CLOSURE, handler).expect("handler closure ref"),
@@ -642,6 +642,31 @@ fn raise(process: *mut Process, kind: RaiseKind, raised: Stored, reason: Option<
         }
     }
     process.counters.raises_delivered += 1;
+}
+
+/// The frame a delivered handler runs in, made from the handler's record
+/// `image` and the four values a raise hands it.
+///
+/// When the handler's outer continuation is a frame of the region, the frames
+/// made after it were made inside the `try` and are abandoned by the raise:
+/// the handler's frame takes their place. When it is not (a body frame on the
+/// heap, the program's halt, or the cleared continuation of the fallback
+/// handler), nothing says how much of the region the raise abandoned, and the
+/// handler's frame goes on top of what is there.
+///
+/// # Safety
+///
+/// `image` is a handler record's closure image, or the fallback handler's.
+unsafe fn handler_frame(region: &mut Region, image: *mut u8, arguments: &[Stored]) -> *mut u8 {
+    let outer = AnyValueRef::from_raw_word(unsafe { std::ptr::read(continuation_word_slot(image, 0)) });
+    if let Ok(outer) = outer
+        && !outer.is_literal()
+        && let Ok(frame) = outer.closure_addr()
+        && region.contains(frame as u64)
+    {
+        unsafe { region.retain_through(frame) };
+    }
+    unsafe { materialize_outcome_frame(region, image, 0, arguments) }
 }
 
 /// Mark what a raise hands its handler shared: the handler becomes a second
@@ -725,8 +750,7 @@ fn uncaught(process_ptr: *mut Process, kind: RaiseKind, raised: Stored, reason: 
         match process.node.fallback_image() {
             Some(image) => {
                 // SAFETY: the node keeps the image whole for the program's life.
-                let handler =
-                    unsafe { materialize_outcome_closure(&mut process.heap, image, 0, &[kind, raised, reason, name]) };
+                let handler = unsafe { handler_frame(&mut process.region, image, &[kind, raised, reason, name]) };
                 process.deliver_handler(
                     AnyValueRef::from_heap_object(ValueKind::CLOSURE, handler).expect("handler closure ref"),
                 );

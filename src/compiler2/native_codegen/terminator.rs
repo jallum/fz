@@ -133,6 +133,16 @@ fn is_frame_member(env: &CodegenEnv<'_>, sid: u32) -> bool {
     )
 }
 
+/// Where continuation `sid`'s frame lives: a body frame stays on the heap, where
+/// every continuation of the body writes it in place and none releases it; any
+/// other frame is resumed once and lives in the region.
+fn continuation_frame_home(env: &CodegenEnv<'_>, sid: u32) -> FrameHome {
+    match env.body_native(sid).frame {
+        Some(_) => FrameHome::Heap,
+        None => FrameHome::Region,
+    }
+}
+
 /// A member of the running frame is handed exactly the frame: it is pointed at
 /// the member's code and travels as the continuation.
 fn hand_frame_on<M: cranelift_module::Module>(
@@ -173,6 +183,7 @@ fn hand_continuation_on<M: cranelift_module::Module>(
 /// A continuation to build: the code it resumes in, how its frame holds its
 /// slots, and the values it captures, each held as that frame holds it.
 struct ContinuationPayload {
+    home: FrameHome,
     cont_fid: FuncId,
     shape: FrameShape,
     cap_bindings: Vec<ClosureCapture>,
@@ -199,6 +210,7 @@ impl ContinuationPayload {
             })
             .collect();
         Self {
+            home: continuation_frame_home(env, cont_sid),
             cont_fid: *env.fn_ids.get(&cont_sid).expect("cont fn_id missing"),
             shape,
             cap_bindings,
@@ -206,6 +218,11 @@ impl ContinuationPayload {
     }
 
     fn push_handler_record<M: cranelift_module::Module>(&self, body: &mut CodegenFn<'_, '_, M>, cont_param: ir::Value) {
+        assert_eq!(
+            self.home,
+            FrameHome::Region,
+            "a raise rebuilds a handler's frame in the region, so it is no body frame"
+        );
         closure::push_handler_record(body, cont_param, self.cont_fid, &self.shape, &self.cap_bindings);
     }
 
@@ -214,7 +231,14 @@ impl ContinuationPayload {
         body: &mut CodegenFn<'_, '_, M>,
         cont_param: ir::Value,
     ) -> ir::Value {
-        build_cont_closure(body, cont_param, self.cont_fid, &self.shape, &self.cap_bindings)
+        build_cont_closure(
+            body,
+            self.home,
+            cont_param,
+            self.cont_fid,
+            &self.shape,
+            &self.cap_bindings,
+        )
     }
 }
 
@@ -900,7 +924,7 @@ pub(super) fn define_back_edge_yield_stub<M: cranelift_module::Module>(
         let process = body.process_arg();
         runtime_call!(body, fz_yield_slow_path_begin, [process]);
         let shape = FrameShape::of_mid_flight(arg_shapes);
-        let placed = place_cont_closure(&mut body, &shape, resume_id);
+        let placed = place_cont_closure(&mut body, FrameHome::Region, &shape, resume_id);
         for (i, root) in roots.iter().copied().enumerate() {
             let capture = match root {
                 CodegenValue::RawInt(word)
@@ -1151,6 +1175,10 @@ fn build_park_record<M: cranelift_module::Module>(
             .iter()
             .zip(&clause_sids)
             .map(|(clause, sid)| {
+                assert!(
+                    env.body_native(*sid).frame.is_none(),
+                    "the runtime builds a receive outcome's frame in the region, so it is no body frame"
+                );
                 assert_eq!(
                     env.runtime_resume_arguments(*sid),
                     clause.arguments as usize,
@@ -1186,7 +1214,7 @@ fn build_park_record<M: cranelift_module::Module>(
         let [word, kind] = body.value_stored_words(value);
         frame_captures.push(ClosureCapture::Stored { word, kind });
     }
-    let frame = build_cont_closure(body, cont_param, frame_code, &shape, &frame_captures);
+    let frame = build_cont_closure(body, FrameHome::Region, cont_param, frame_code, &shape, &frame_captures);
 
     let after_ms = match after {
         Some(a) => body.as_raw_i64(var_env, a.timeout.0),

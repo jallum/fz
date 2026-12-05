@@ -39,19 +39,19 @@ pub(crate) fn leaked_site(
     }
 }
 
-/// A receive frame on `heap`, laid out the way codegen builds one: a null
+/// A receive frame on `region`, laid out the way codegen builds one: a null
 /// outer continuation and the receive's ref `captures`, then the stored pairs
 /// the receive's pinned values are, then the `raws` the outcome bodies read bare.
-pub(crate) fn frame_of(heap: &mut Heap, captures: &[AnyValueRef], pinned: &[Stored], raws: &[u64]) -> AnyValueRef {
+pub(crate) fn frame_of(region: &mut Region, captures: &[AnyValueRef], pinned: &[Stored], raws: &[u64]) -> AnyValueRef {
     let shape = ContinuationShape {
         words: 1 + captures.len() + 2 * pinned.len() + raws.len(),
         refs: 1 + captures.len(),
         pairs: pinned.len(),
     };
-    let bits = heap.alloc_continuation(shape, 0);
-    let frame = closure_addr_from_tagged(bits).expect("frame ptr");
-    // SAFETY: `frame` is a new continuation of `shape`.
+    let frame = region.push(shape.size());
+    // SAFETY: `frame` is a new region frame of `shape`.
     unsafe {
+        (frame as *mut u64).write(shape.header_word(0));
         let word = |at| continuation_word_slot(frame, at);
         word(0).write(AnyValueRef::null().raw_word());
         for (i, capture) in captures.iter().enumerate() {
@@ -156,7 +156,7 @@ extern "C" fn second_clause(word: u64, kind: u64, _pinned: *const Stored, out: *
 fn the_matcher_reads_the_pinned_values_behind_the_frames_captures() {
     let mut process = fresh_process();
     let site = leaked_site(pinned_eq_matcher, None, 1, pinned_offset(1, 0), &[clause(0x10, 1)]);
-    let frame = frame_of(&mut process.heap, &[AnyValueRef::atom(7)], &[int_stored(42)], &[]);
+    let frame = frame_of(&mut process.region, &[AnyValueRef::atom(7)], &[int_stored(42)], &[]);
     let park = record(site, frame);
 
     let mut roots = Roots::new();
@@ -175,7 +175,7 @@ fn the_matcher_reads_the_pinned_values_behind_the_frames_captures() {
 fn a_hit_hands_back_only_the_winning_clauses_roots() {
     let mut process = fresh_process();
     let site = leaked_site(second_clause, None, 0, 0, &[clause(0x10, 1), clause(0x20, 0)]);
-    let park = record(site, frame_of(&mut process.heap, &[], &[], &[]));
+    let park = record(site, frame_of(&mut process.region, &[], &[], &[]));
 
     let mut roots = Roots::new();
     let (clause_idx, bound) = unsafe { park.try_match(null_mut(), int_stored(99), &mut roots) }.expect("match");
@@ -200,7 +200,7 @@ fn an_outcome_closure_is_the_winning_clauses_code_over_the_frame_without_its_pin
     );
     let kept = int_stored(5);
     let frame = frame_of(
-        &mut process.heap,
+        &mut process.region,
         &[AnyValueRef::atom(7)],
         &[kept, int_stored(42)],
         &[RAW],
@@ -252,7 +252,7 @@ fn an_outcome_closure_holds_the_arguments_the_projector_reads_out_of_the_roots()
         argument_count: 2,
     };
     let site = leaked_site(pinned_eq_matcher, None, 0, 0, &[projecting]);
-    let park = record(site, frame_of(&mut process.heap, &[], &[], &[]));
+    let park = record(site, frame_of(&mut process.region, &[], &[], &[]));
 
     let outcome = park.outcome_closure(&mut process, 0, &[int_stored(1), int_stored(2)]);
 
@@ -270,11 +270,11 @@ fn an_after_closure_is_the_after_bodys_code_over_the_captures() {
         pinned_offset(1, 0),
         &[clause(0x10, 1)],
     );
-    let frame = frame_of(&mut process.heap, &[AnyValueRef::atom(7)], &[int_stored(42)], &[]);
+    let frame = frame_of(&mut process.region, &[AnyValueRef::atom(7)], &[int_stored(42)], &[]);
     let park = record(site, frame);
     assert!(park.has_after());
 
-    let after = park.after_closure(&mut process.heap);
+    let after = park.after_closure(&mut process.region);
 
     assert_eq!(code_of(after), 0xaf7e);
     let shape = shape_of(after);
@@ -286,7 +286,7 @@ fn an_after_closure_is_the_after_bodys_code_over_the_captures() {
 fn a_site_without_an_after_body_says_so() {
     let mut process = fresh_process();
     let site = leaked_site(pinned_eq_matcher, None, 0, 0, &[clause(0x10, 1)]);
-    assert!(!record(site, frame_of(&mut process.heap, &[], &[], &[])).has_after());
+    assert!(!record(site, frame_of(&mut process.region, &[], &[], &[])).has_after());
 }
 
 /// A park record is the site, the frame and the after-timer's two fields, so

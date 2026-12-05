@@ -222,3 +222,69 @@ fn a_process_on_loan_is_not_cleaned_at_exit() {
     assert_eq!(returned.pid, pid);
     assert!(table.get(pid).is_none());
 }
+
+/// A frame pushed onto the region of the process `pid` names.
+fn push_small_frame(table: &mut ProcTable, pid: PidId) {
+    let region = &mut table.get_mut(pid).unwrap().region;
+    let frame = region.push(32);
+    // SAFETY: the frame is 32 bytes of the region.
+    unsafe {
+        (frame as *mut u64).write(
+            crate::any_value::ContinuationShape {
+                words: 2,
+                refs: 0,
+                pairs: 0,
+            }
+            .header_word(0),
+        )
+    };
+}
+
+/// Intent: a process's first frame costs no system allocation, because its
+/// region starts on a chunk of the allocation its shell came in, and a new life
+/// on a retired shell starts on the same chunk, so it costs none either.
+#[test]
+fn a_process_pushes_its_first_frame_on_a_chunk_its_shell_brought() {
+    let fixture = Fixture::new();
+    let mut table = ProcTable::new();
+    let pid = fixture.spawn(&mut table);
+
+    let ((), first) = crate::alloc_probe::allocations_during(|| push_small_frame(&mut table, pid));
+    assert_eq!(first, 0, "a fresh process's first frame");
+
+    table.retire(pid);
+    let again = fixture.spawn(&mut table);
+    let ((), second) = crate::alloc_probe::allocations_during(|| push_small_frame(&mut table, again));
+    assert_eq!(second, 0, "a retired shell's next life");
+}
+
+/// Intent: a frame too large for the shell's chunk takes a chunk of its own,
+/// the shell's chunk stays the first of the region, and nothing the shell
+/// brought is freed on its own when the life ends or the table drops.
+#[test]
+fn a_frame_too_large_for_the_shells_chunk_takes_a_chunk_of_its_own() {
+    let fixture = Fixture::new();
+    let mut table = ProcTable::new();
+    let pid = fixture.spawn(&mut table);
+    let big = crate::any_value::ContinuationShape {
+        words: 2 * REGION_CHUNK_BYTES / 8,
+        refs: 0,
+        pairs: 0,
+    };
+    {
+        let region = &mut table.get_mut(pid).unwrap().region;
+        let frame = region.push(big.size());
+        // SAFETY: the frame is `big.size()` bytes of the region.
+        unsafe { (frame as *mut u64).write(big.header_word(0)) };
+        assert_eq!(region.chunk_count(), 2, "the shell's chunk and the frame's own");
+        region.release(frame);
+    }
+    table.retire(pid);
+    assert_eq!(table.get_ptr(pid), None);
+    let again = fixture.spawn(&mut table);
+    assert_eq!(
+        table.get(again).unwrap().region.chunk_count(),
+        1,
+        "a new life keeps only the shell's chunk"
+    );
+}
