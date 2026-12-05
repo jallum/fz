@@ -701,8 +701,10 @@ pub const CLOSURE_ARITY_LIMIT: u32 = 1 << 12;
 /// parameter count that `Inspect` reports for a fun. Arity is fixed by the
 /// source, so it stays stable under every capture-elision and inlining
 /// decision the environment half records. The high 32 bits are the source
-/// denotation. A live closure's low nibble is clear; only a forwarding
-/// marker sets it.
+/// denotation. A live heap closure's low nibble is clear; only a forwarding
+/// marker sets it. A continuation frame in the region is no heap object: the
+/// collector sets its `WALKED` bit in that nibble once it has forwarded the
+/// frame's slots.
 #[inline]
 pub fn closure_header_word(denotation: ClosureDenotationId, captured_count: u16, halt_kind: u16, arity: u16) -> u64 {
     assert_ne!(

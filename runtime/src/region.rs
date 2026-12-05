@@ -47,10 +47,18 @@
 //! end of a quantum ([`Region::trim`]). A chunk that rests in the pool keeps
 //! its pages.
 //!
-//! The collector never moves a frame. It walks the live frames of every chunk
-//! as roots ([`Region::for_each_frame`]) and forwards their slots in place.
+//! The collector never moves a frame. It walks the live frames as roots
+//! ([`Region::walk_frames`]) and forwards their slots in place. A collection
+//! moves every young object it reaches into an old block, so a frame it has
+//! walked holds nothing a later minor collection moves, and the frame says so:
+//! a frame is born unwalked, and the walk marks it (`WALKED`). The frames of a
+//! region are a stack, so the walked frames are its oldest: a minor collection
+//! walks the chunks from the newest and stops after the first chunk that held a
+//! walked frame. A frame is written only while it is being pushed, so nothing
+//! else can leave a walked frame holding a young reference.
 
 use crate::any_value::closure_size;
+use crate::heap::Generation;
 
 /// The log of a chunk's size. Compiled code and the runtime share this one
 /// constant: the window test of a push is a shift by it.
@@ -69,6 +77,83 @@ const OVERSIZE_TOP_RESIDUE: u64 = 8;
 
 /// What a poisoned frame holds in every word: no ref, kind or code address.
 pub const DEAD_FRAME_WORD: u64 = 0xDEAD_0000_0000_0008;
+
+/// Bit 1 of a frame's header word: a collection has walked the frame and
+/// forwarded its slots. The low nibble of a heap object's header is the
+/// forwarding marker, and a frame is never forwarded, so the nibble is free
+/// here. Every reader of a frame's layout shifts the nibble away
+/// (`closure_flags`, `closure_arity`) or reads the header's high half
+/// (`closure_denotation`), so no reader sees the mark. A push writes the
+/// whole header word, so a frame is never born walked.
+const WALKED: u64 = 0b10;
+
+/// What one walk of a region did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FrameWalk {
+    /// The frames handed to the visitor.
+    pub walked: u64,
+    /// The frames the walk read and skipped because an earlier walk had
+    /// already walked them.
+    pub passed_over: u64,
+}
+
+impl FrameWalk {
+    pub(crate) fn plus(self, other: Self) -> Self {
+        Self {
+            walked: self.walked + other.walked,
+            passed_over: self.passed_over + other.passed_over,
+        }
+    }
+}
+
+/// The frames of `[at, end)`, which hold whole frames, in the order they were pushed.
+struct Frames {
+    at: u64,
+    end: u64,
+}
+
+impl Frames {
+    /// # Safety
+    ///
+    /// `[at, end)` holds whole frames, each initialized.
+    unsafe fn between(at: u64, end: u64) -> Self {
+        Self { at, end }
+    }
+}
+
+impl Iterator for Frames {
+    type Item = *mut u8;
+
+    fn next(&mut self) -> Option<*mut u8> {
+        if self.at >= self.end {
+            debug_assert_eq!(
+                self.at, self.end,
+                "the live frames of a chunk end where the chunk's extent does"
+            );
+            return None;
+        }
+        let frame = self.at as *mut u8;
+        // SAFETY: `between`'s contract: the extent holds whole frames, each sized by its header.
+        self.at += unsafe { closure_size(frame) } as u64;
+        Some(frame)
+    }
+}
+
+/// # Safety
+///
+/// `frame` is an initialized frame of a region.
+unsafe fn is_walked(frame: *const u8) -> bool {
+    // SAFETY: the caller's.
+    unsafe { (frame as *const u64).read() & WALKED != 0 }
+}
+
+/// # Safety
+///
+/// `frame` is an initialized frame of a region.
+unsafe fn mark_walked(frame: *mut u8) {
+    // SAFETY: the caller's.
+    unsafe { (frame as *mut u64).write((frame as *const u64).read() | WALKED) };
+}
 
 /// Whether a push of `size` bytes from `top` ends in `top`'s window, as the
 /// compiled push tests it.
@@ -595,23 +680,38 @@ impl Region {
         }
     }
 
-    /// Hand `each` the address of every live frame, oldest first. The frames
-    /// are the roots of a collection: it forwards their slots and moves none.
+    /// Hand `each` the frames a collection of `generation` must forward, and
+    /// mark each walked. A major collection moves everything it reaches, so it
+    /// walks every frame. A minor collection moves only young objects, which
+    /// no walked frame holds, so it skips the walked frames: it walks the
+    /// chunks from the newest, and since the walked frames are the oldest, it
+    /// stops after the first chunk in which it passed one over.
     ///
     /// # Safety
     ///
     /// Every word of the live extent is a frame, and each frame is initialized.
-    pub unsafe fn for_each_frame(&self, mut each: impl FnMut(*mut u8)) {
-        self.for_each_extent(|base, end| {
-            let mut at = base;
-            while at < end {
-                let frame = at as *mut u8;
-                each(frame);
-                // SAFETY: the extent holds whole frames, each sized by its header.
-                at += unsafe { closure_size(frame) } as u64;
+    pub unsafe fn walk_frames(&self, generation: Generation, mut each: impl FnMut(*mut u8)) -> FrameWalk {
+        let skip_walked = generation == Generation::Minor;
+        let mut total = FrameWalk::default();
+        let top_chunk = self.top_chunk();
+        let mut chunk = top_chunk;
+        while let Some(current) = chunk {
+            let end = if Some(current) == top_chunk {
+                self.live_end(current)
+            } else {
+                current.used_end()
+            };
+            // SAFETY: the caller's: the extent of a chunk with live frames holds whole frames.
+            let walk = unsafe { walk_extent(current.frames_start(), end, skip_walked, &mut each) };
+            total = total.plus(walk);
+            chunk = current.older();
+            if skip_walked && walk.passed_over > 0 {
+                // SAFETY: the caller's.
+                unsafe { assert_every_frame_walked(chunk) };
+                break;
             }
-            debug_assert_eq!(at, end, "the live frames of a chunk end where the chunk's extent does");
-        });
+        }
+        total
     }
 
     /// Where the live frames of `chunk`, the one `top` is in, end.
@@ -675,6 +775,57 @@ impl Region {
         first.header_mut().ledger = Ledger::default().grown(first.windows());
         first.set_used_end(first.frames_start());
         self.top = first.frames_start();
+    }
+}
+
+/// Hand `each` the frames of `[base, end)`, oldest first, that a walk wants,
+/// and mark each walked. A walk that `skip_walked` passes over the walked
+/// frames, which must be the oldest of the extent.
+///
+/// # Safety
+///
+/// `[base, end)` holds whole frames, each initialized.
+unsafe fn walk_extent(base: u64, end: u64, skip_walked: bool, each: &mut impl FnMut(*mut u8)) -> FrameWalk {
+    let mut walk = FrameWalk::default();
+    let mut unwalked_below = false;
+    // SAFETY: the caller's.
+    for frame in unsafe { Frames::between(base, end) } {
+        // SAFETY: the extent's frames are initialized.
+        let walked = unsafe { is_walked(frame) };
+        debug_assert!(
+            !(walked && unwalked_below),
+            "{frame:p} is walked above a frame that is not: the walked frames are a region's oldest"
+        );
+        unwalked_below |= !walked;
+        if walked && skip_walked {
+            walk.passed_over += 1;
+        } else {
+            each(frame);
+            // SAFETY: as above; the collection has forwarded every slot of the frame.
+            unsafe { mark_walked(frame) };
+            walk.walked += 1;
+        }
+    }
+    walk
+}
+
+/// Debug: every frame of `chunk`, the one older than a chunk that held walked
+/// frames, is walked too, as the stop rule of a minor walk assumes.
+///
+/// # Safety
+///
+/// As [`Region::walk_frames`].
+unsafe fn assert_every_frame_walked(chunk: Option<Chunk>) {
+    let Some(chunk) = chunk.filter(|_| cfg!(debug_assertions)) else {
+        return;
+    };
+    // SAFETY: the caller's.
+    for frame in unsafe { Frames::between(chunk.frames_start(), chunk.used_end()) } {
+        // SAFETY: the extent's frames are initialized.
+        assert!(
+            unsafe { is_walked(frame) },
+            "{frame:p} is not walked, in a chunk older than one a minor walk stopped in"
+        );
     }
 }
 
