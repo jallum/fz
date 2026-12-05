@@ -2,14 +2,15 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-05T00:12:32Z",
   "created": "2026-12-04T22:38:39Z",
   "description": "Current develop 1579312af: cons_cell(a|b,[]) minus cons_cell(a,[]) is semantically [b] by both subtype checks, but list_element_type reads a|b from the uncut positive. Factor shared-coordinate positional cell differences while preserving emptiness, variable polarity and recursive commit invariants. Gate the exact cell operations, active decoder and archived 01860, distinguish independent residual errors. Separate from general element projection fz-sc8.380.\n\nPR https://github.com/jallum/fz/pull/1397. Squash merged on develop as 865308aef; local all-targets 10472 passed, 0 failed, 8 ignored.",
   "id": "fz-9zq.62.12",
   "labels": [],
   "parent": "fz-9zq.62",
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Subtracting ground cells with a shared coordinate retains exactly the remaining heads and tails",
   "type": "bug",
-  "updated_at": "2026-12-04T23:02:59Z"
+  "updated_at": "2026-12-05T00:12:32Z"
 }
