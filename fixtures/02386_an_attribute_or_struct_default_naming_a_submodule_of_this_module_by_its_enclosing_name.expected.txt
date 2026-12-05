@@ -1,0 +1,10 @@
+Outer.Inner
+Outer.Inner.Deep
+[Outer.Inner, Outer]
+{Outer.Inner, [k: Outer.Inner]}
+Outer.Missing
+Outer.Inner
+Outer
+Nested.Child.Sub
+%Kind{kind: Kind.Of, other: [Kind.Of]}
+Main

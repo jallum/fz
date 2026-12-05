@@ -1,0 +1,47 @@
+#---
+# purpose: "`__MODULE__.X` in an attribute value or a defstruct default is the module's name, in a nested module, in a list or tuple, for a module that does not exist and when unused, as in Elixir"
+# oracle: self
+# oracle.stamp: 78a8393a7132d99c
+#---
+defmodule Outer do
+  defmodule Inner do
+    defmodule Deep do
+    end
+  end
+
+  @sub __MODULE__.Inner
+  @deep __MODULE__.Inner.Deep
+  @listed [__MODULE__.Inner, __MODULE__]
+  @tupled {__MODULE__.Inner, [k: __MODULE__.Inner]}
+  @missing __MODULE__.Missing
+  @written Outer.Inner
+  @whole __MODULE__
+  @unused __MODULE__.Inner
+
+  def values(), do: [@sub, @deep, @listed, @tupled, @missing, @written, @whole]
+end
+
+defmodule Nested do
+  defmodule Child do
+    @own __MODULE__.Sub
+    def own(), do: @own
+  end
+end
+
+defmodule Kind do
+  defmodule Of do
+  end
+
+  defstruct kind: __MODULE__.Of, other: [__MODULE__.Of]
+end
+
+defmodule Main do
+  def main() do
+    Enum.each(Outer.values(), &IO.inspect/1)
+    IO.inspect(Nested.Child.own())
+    IO.inspect(%Kind{})
+    IO.inspect(__MODULE__)
+  end
+end
+
+Main.main()
