@@ -136,10 +136,16 @@ fn routable_alternatives(
     if last_resort.is_some() && !columns.contains(&0) {
         columns.insert(0, 0);
     }
+    let raw = alternatives
+        .iter()
+        .map(|index| surfaces[*index].as_slice())
+        .collect::<Vec<_>>();
+    let positional = separating_second_cells(types, &raw, &questions);
     let rows = observable
         .iter()
+        .zip(&positional)
         .enumerate()
-        .map(|(index, inputs)| dispatch_row(inputs, arity, &columns, index as PatternBodyId))
+        .map(|(index, (inputs, positional))| dispatch_row(inputs, arity, &columns, positional, index as PatternBodyId))
         .collect::<Vec<_>>();
     let mut source = SourcePatternRows::lexical(arity, rows);
     if let Some(last_resort) = last_resort {
@@ -1465,15 +1471,82 @@ fn separates_some_pair(questions: &[Vec<RuntimeTypePredicate>], input: usize) ->
     })
 }
 
-fn dispatch_row(observable_inputs: &[Ty], arity: usize, columns: &[usize], body_id: PatternBodyId) -> PatternRow<Ty> {
+/// A first-cell question may admit another target's exact two-cell input.
+/// Add a second-cell precondition only when the original surfaces prove both
+/// cells and the actual runtime questions there separate the competing arms.
+fn separating_second_cells(
+    types: &mut Types,
+    surfaces: &[&[Ty]],
+    questions: &[Vec<RuntimeTypePredicate>],
+) -> Vec<Vec<(usize, Ty)>> {
+    let mut selected = vec![Vec::new(); surfaces.len()];
+    for left in 0..surfaces.len() {
+        for right in left + 1..surfaces.len() {
+            if questions[left]
+                .iter()
+                .zip(&questions[right])
+                .any(|(a, b)| separated_at(a, b))
+            {
+                continue;
+            }
+            for (column, (&a, &b)) in surfaces[left].iter().zip(surfaces[right]).enumerate() {
+                if a == b || !types.has_constructed_prefix(&a) || !types.has_constructed_prefix(&b) {
+                    continue;
+                }
+                let any = types.any();
+                let one = types.cons_cell(any, any);
+                let two = types.cons_cell(any, one);
+                if !types.is_subtype(&a, &two) || !types.is_subtype(&b, &two) {
+                    continue;
+                }
+                let tail_a = types.list_tail_type(&a);
+                let tail_b = types.list_tail_type(&b);
+                let second_a = types.list_head_type(&tail_a);
+                let second_b = types.list_head_type(&tail_b);
+                let observed_a = types.runtime_type_test_envelope(second_a);
+                let observed_b = types.runtime_type_test_envelope(second_b);
+                let question_a = types.runtime_type_predicate(&observed_a);
+                let question_b = types.runtime_type_predicate(&observed_b);
+                if !separated_at(&question_a, &question_b) {
+                    continue;
+                }
+                for (row, test) in [(left, observed_a), (right, observed_b)] {
+                    if !selected[row].contains(&(column, test)) {
+                        selected[row].push((column, test));
+                    }
+                }
+                break;
+            }
+        }
+    }
+    selected
+}
+
+fn dispatch_row(
+    observable_inputs: &[Ty],
+    arity: usize,
+    columns: &[usize],
+    positional: &[(usize, Ty)],
+    body_id: PatternBodyId,
+) -> PatternRow<Ty> {
+    let wildcard = || Spanned::new(Pattern::Wildcard, Span::DUMMY);
     let mut patterns = Vec::with_capacity(arity);
-    patterns.resize_with(arity, || Spanned::new(Pattern::Wildcard, Span::DUMMY));
+    patterns.resize_with(arity, wildcard);
+    let mut preconditions = columns
+        .iter()
+        .map(|input| (PatternSubjectRef::Input(*input as u32), observable_inputs[*input]))
+        .collect::<Vec<_>>();
+    for &(input, ty) in positional {
+        patterns[input] = Spanned::new(
+            Pattern::List(vec![wildcard(), wildcard()], Some(Box::new(wildcard()))),
+            Span::DUMMY,
+        );
+        let tail = PatternSubjectRef::ListTail(Box::new(PatternSubjectRef::Input(input as u32)));
+        preconditions.push((PatternSubjectRef::ListHead(Box::new(tail)), ty));
+    }
     PatternRow {
         patterns,
-        preconditions: columns
-            .iter()
-            .map(|input| (PatternSubjectRef::Input(*input as u32), observable_inputs[*input]))
-            .collect(),
+        preconditions,
         guard: None,
         body_id,
     }
