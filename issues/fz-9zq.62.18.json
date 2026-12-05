@@ -2,6 +2,7 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-05T05:05:14Z",
   "created": "2026-12-04T23:31:25Z",
   "description": "",
   "id": "fz-9zq.62.18",
@@ -18,8 +19,8 @@
     }
   ],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Entry dispatch requires a caller row that supports the whole branch",
   "type": "bug",
-  "updated_at": "2026-12-05T00:04:41Z"
+  "updated_at": "2026-12-05T05:05:14Z"
 }
