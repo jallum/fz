@@ -2575,6 +2575,12 @@ impl Types {
         }
     }
 
+    /// A proper list with a signed exclusion along an explicitly bounded positional spine.
+    pub fn has_signed_bounded_spine(&self, ty: Ty) -> bool {
+        let attrs = self.ctx().attrs(&ty);
+        attrs.has_bounded_spine() && !attrs.has_finite_spine()
+    }
+
     /// A constructed proper list, including a finite choice of constructed suffixes.
     pub fn has_finite_spine(&self, ty: Ty) -> bool {
         self.ctx().attrs(&ty).has_finite_spine()
