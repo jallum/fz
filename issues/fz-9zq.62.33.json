@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-05T21:34:29Z",
+  "description": "On #1425 (afb072800), recursive source builds two explicit bare object frames, [:object, :ok | []] and [:object, [], :array, :ok | []], prepends one binary key, and reads its saved cell after forwarding through the cycle. Ordinary construction projects the positional suffix to cells. Inferred returns admit a frame marker as saved data. The matching genuine case really stores that marker and must retain it. Distinct from .62.3 (finite suffix construction elsewhere preserves the older single-spine seat criterion) and .62.7 (binding an already preserved frame). Done when the negative and genuine production telemetry controls pass, the 81 decoder controls preserve runtime outcomes, and workspace, distiller and fixture gates pass without new pins. Archived 01860 event 75589 is the real producer, followed by marker as current accumulator at 75742. A restricted exact prepend delays it to 77019, where a receive clash fold independently reintroduces it. Archive convergence stays on .62. Evidence ../fz-probes/row-equation/unescape-equation/.",
+  "id": "fz-9zq.62.33",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "Keep the saved cell when one value is prepended to bounded recursive frame alternatives",
+  "type": "bug",
+  "updated_at": "2026-12-05T21:34:29Z"
+}
