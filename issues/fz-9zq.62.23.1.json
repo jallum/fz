@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.23.1",
   "labels": [],
   "parent": "fz-9zq.62.23",
+  "comments": [
+    {
+      "text": "Draft #1434, stacked on #1428, head c3704d9e2. Clean workspace 10,518 passed, 9 ignored; both poison tests, quiet output, temp cleanup, fmt, Clippy, docs and doctests passed. Paired saved-phase kernel RED/GREEN, 12 backend control runs, 81 decoder outcomes and distiller 12363/18454/118539 verified. Standard archive still refuses at Continue; first remaining marker comes from an independent two-cell summarized push at 77508. Positive-only back edges remain tracked on .62.23. Evidence ../fz-probes/row-equation/receive-fold-77019/.",
+      "timestamp": "2026-12-05T22:09:40Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Keep a signed list head exclusion on a recursive tail back edge",
   "type": "bug",
-  "updated_at": "2026-12-05T21:57:34Z"
+  "updated_at": "2026-12-05T22:09:40Z"
 }
