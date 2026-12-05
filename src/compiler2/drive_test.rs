@@ -24634,6 +24634,35 @@ def main(), do: wrap(suffix("abc", []))
 }
 
 #[test]
+fn recursive_calls_that_pass_literals_cannot_create_deeper_values() {
+    for (seed, one, two, three) in [
+        ("[]", "[:a]", "[:a, :a]", "[_, _, _ | _]"),
+        (":end", "{:a, :end}", "{:a, {:a, :end}}", "{:a, {:a, {:a, _}}}"),
+    ] {
+        let source = format!(
+            r#"
+def scan(<<0, rest::binary>>, {seed}), do: scan(rest, {one})
+def scan(<<1, rest::binary>>, {one}), do: scan(rest, {two})
+def scan(<<>>, {three}), do: :invented
+def scan(<<>>, _), do: :done
+def main(), do: scan(<<0, 1>>, {seed})
+"#
+        );
+        let (_, answer) = semantic_reachability_for_source("literal_recursive_call.fz", &source, "main", 0);
+        assert_eq!(answer, ":done", "{source}");
+
+        let deep = if seed == "[]" {
+            "[:a, :a, :a]"
+        } else {
+            "{:a, {:a, {:a, :end}}}"
+        };
+        let genuine = source.replace(&format!("scan(<<0, 1>>, {seed})"), &format!("scan(<<>>, {deep})"));
+        let (_, answer) = semantic_reachability_for_source("genuine_deep_argument.fz", &genuine, "main", 0);
+        assert_eq!(answer, ":invented");
+    }
+}
+
+#[test]
 fn alternate_recursive_commands_keep_their_own_reachable_answers() {
     let source = r#"
 def scan(:enter_a, s), do: scan(:halt, [:a, :m | s])

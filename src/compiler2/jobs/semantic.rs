@@ -641,9 +641,8 @@ fn walk_activation(
     // return evidence comes entirely from the contract loop that follows --
     // the declaration is its only witness, so that evidence is set directly
     // rather than refined against a walked observation that does not exist.
-    if !is_extern {
-        let lowered_body = world.lowered_body(function);
-        let LoweredBody::Clauses { clauses, entries, .. } = &*lowered_body;
+    let lowered_body = (!is_extern).then(|| world.lowered_body(function));
+    if let Some(LoweredBody::Clauses { clauses, entries, .. }) = lowered_body.as_deref() {
         for (row_entry, row_clauses) in row_entries.iter().zip(&row_clause_inputs) {
             for (clause_id, paths) in row_clauses {
                 let clause = &clauses[*clause_id as usize];
@@ -759,6 +758,16 @@ fn walk_activation(
             // One analysis is one publisher. The same exact evidence reached
             // through several rows or arms is therefore one contribution,
             // while another row for this key remains a distinct alternative.
+            let literals = lowered_body
+                .as_deref()
+                .map(|body| {
+                    body.literal_call_inputs(
+                        call.key.callsite,
+                        callee_activation.key.function,
+                        callee_activation.inputs.len(),
+                    )
+                })
+                .unwrap_or_default();
             match emitted_activation_inputs.entry((&callee_activation.key, callee_activation.inputs.as_slice())) {
                 Entry::Vacant(slot) => {
                     slot.insert(activation_input_contributions.len());
@@ -767,11 +776,13 @@ fn walk_activation(
                         ActivationInput {
                             columns: callee_activation.inputs.clone(),
                             passed: callee_activation.passed.clone(),
+                            literals,
                         },
                     ));
                 }
                 Entry::Occupied(slot) => {
                     let (_, standing) = &mut activation_input_contributions[*slot.get()];
+                    standing.literals.retain(|i| literals.contains(i));
                     join_passed(&mut standing.passed, &callee_activation.passed);
                 }
             }

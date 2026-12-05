@@ -1359,6 +1359,8 @@ impl ActivationInputRow {
 pub struct ActivationInput {
     pub columns: Vec<Ty>,
     pub passed: Vec<MapReach>,
+    /// Positions whose source operand is a literal at every contributing site.
+    pub(super) literals: smallvec::SmallVec<[usize; 2]>,
 }
 
 impl ActivationInput {
@@ -1376,6 +1378,7 @@ impl From<Vec<Ty>> for ActivationInput {
         Self {
             columns,
             passed: Vec::new(),
+            literals: smallvec::SmallVec::new(),
         }
     }
 }
@@ -1468,7 +1471,9 @@ impl ActivationInputAlternatives {
                 && first.columns[..slot] == columns[..slot]
                 && first.columns[slot + 1..] == columns[slot + 1..]
         };
-        if !offers.clone().all(|row| same_context(&row.columns, &row.passed))
+        if !offers
+            .clone()
+            .all(|row| !row.literals.contains(&slot) && same_context(&row.columns, &row.passed))
             || !self.members.iter().all(|row| same_context(row.columns(), row.entry()))
         {
             return None;

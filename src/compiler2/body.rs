@@ -543,6 +543,31 @@ impl LoweredBody {
         }
     }
 
+    /// Literal operands keep their own type across recursive iterations. Captures
+    /// precede a closure call's arguments and have no operand at this site.
+    pub(super) fn literal_call_inputs(
+        &self,
+        site: CallSiteId,
+        callee: FunctionId,
+        arity: usize,
+    ) -> smallvec::SmallVec<[usize; 2]> {
+        let (mode, args) = match self.callsite_tail(site) {
+            Some(LoweredTail::DirectCall {
+                callee: target, args, ..
+            }) if target.function() == Some(callee) => (CallInputMode::Direct, args),
+            Some(LoweredTail::ClosureCall { args, .. }) => (CallInputMode::Closure, args),
+            _ => return smallvec::SmallVec::new(),
+        };
+        args.iter()
+            .enumerate()
+            .filter_map(|(index, arg)| {
+                matches!(self.value_definition(arg.value), Some(LoweredStep::Const { .. }))
+                    .then(|| mode.semantic_index(arity, args.len(), index))
+                    .flatten()
+            })
+            .collect()
+    }
+
     /// The module value the call at `callsite` reads to choose its target,
     /// when it is a call on a module value.
     pub(crate) fn call_module_value(&self, callsite: CallSiteId) -> Option<ValueId> {
