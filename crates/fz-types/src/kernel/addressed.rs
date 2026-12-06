@@ -31,11 +31,13 @@ use crate::fast_hash::HashMap;
 
 use std::collections::BTreeSet;
 
+use super::closure_surface_var::closure_return_owner;
 use super::conj::Conj;
 use super::descr::Descr;
 use super::sigs::ConsSig;
-use super::{Ty, TypeVarId, Types};
+use super::{Ty, TypeVarId, Types, closure_ret_var_id, pure_var_ids};
 use crate::finite_set::FiniteSet;
+use crate::types::ClosureTarget;
 
 /// One step of a structural address. A full address is a `&[AddrStep]` path
 /// rooted at a parameter or the result slot.
@@ -68,6 +70,8 @@ pub enum AddrStep {
     /// Disambiguator for the `k`-th variable when a single node carries a
     /// union of several variables (rare in signatures).
     VarSlot(u16),
+    /// Provenance carried by an addressed provisional literal result.
+    LiteralReturn(ClosureTarget),
 }
 
 /// Which binder owns addresses encountered while walking a type.
@@ -136,6 +140,18 @@ pub(super) fn address_path(paths: &[Vec<AddrStep>], id: TypeVarId) -> Option<&[A
     paths.get(index).map(Vec::as_slice)
 }
 
+pub(super) fn literal_return_owner_at(paths: &[Vec<AddrStep>], id: TypeVarId) -> Option<ClosureTarget> {
+    match address_path(paths, id).and_then(<[AddrStep]>::last) {
+        Some(AddrStep::LiteralReturn(owner)) => Some(*owner),
+        _ => closure_return_owner(id),
+    }
+}
+
+fn exactly_one<T>(mut values: impl Iterator<Item = T>) -> Option<T> {
+    let value = values.next()?;
+    values.next().is_none().then_some(value)
+}
+
 /// Render a structural address path for display: the root step names the slot
 /// (`a{i}` for parameter `i`, `r0` for the result), and each nested step appends
 /// `_<component>` so `[Param(1), Field(0)]` reads `a1_0` and `[Result, Elem]`
@@ -149,6 +165,7 @@ pub(super) fn format_address(path: &[AddrStep]) -> String {
             (0, AddrStep::Result) => out.push_str("r0"),
             (_, AddrStep::Param(p)) => out.push_str(&format!("_p{p}")),
             (_, AddrStep::Result) => out.push_str("_r"),
+            (_, AddrStep::LiteralReturn(_)) => {}
             (_, AddrStep::Capture(c)) => out.push_str(&format!("_c{c}")),
             // Every path is rooted at a Param or Result slot, so index 0 is
             // always one of the two arms above; nested component steps only ever
@@ -167,6 +184,46 @@ pub(super) fn format_address(path: &[AddrStep]) -> String {
 }
 
 impl Types {
+    pub(super) fn erase_literal_return_owner(&mut self, ret: Ty, target: ClosureTarget) -> Ty {
+        let Some(id) = pure_var_ids(self.descr(&ret)).and_then(exactly_one) else {
+            return ret;
+        };
+        match address_path(&self.address_paths, id).and_then(<[AddrStep]>::split_last) {
+            Some((AddrStep::LiteralReturn(owner), path)) if *owner == target => {
+                if let Some(&id) = self.address_vars.get(path) {
+                    return self.type_var(id);
+                }
+                let path = path.to_vec();
+                self.address_var(&path)
+            }
+            None if closure_return_owner(id) == Some(target) => self.result_alpha(),
+            _ => ret,
+        }
+    }
+
+    fn address_literal_return_at(
+        &mut self,
+        original: TypeVarId,
+        path: &mut Vec<AddrStep>,
+        correlations: &mut AddressCorrelations,
+    ) -> Option<TypeVarId> {
+        let owner = literal_return_owner_at(&self.address_paths, original)?;
+        let source = closure_ret_var_id(owner);
+        let id = if let Some(&existing) = correlations.values.get(&source) {
+            existing
+        } else if address_path(&self.address_paths, original).is_some() {
+            original
+        } else {
+            path.push(AddrStep::LiteralReturn(owner));
+            let id = self.address_id(path);
+            path.pop();
+            id
+        };
+        correlations.values.entry(source).or_insert(id);
+        correlations.values.entry(original).or_insert(id);
+        Some(id)
+    }
+
     /// Intern a structural address to its canonical [`TypeVarId`]. Same address
     /// always yields the same id, so `param_alpha(0)` is stable across every
     /// signature built by this `Types` instance. The id carries `ADDRESS_TAG`
@@ -468,7 +525,9 @@ impl Types {
         let mut set = BTreeSet::new();
         for k in 0..count {
             let original = *self.descr(&ty).vars.values.iter().nth(k).expect("k is below the count");
-            let mapped = if owner == AddressOwner::CallableSurface {
+            let mapped = if let Some(id) = self.address_literal_return_at(original, path, correlations) {
+                id
+            } else if owner == AddressOwner::CallableSurface {
                 let binder = correlations
                     .binders
                     .last_mut()
