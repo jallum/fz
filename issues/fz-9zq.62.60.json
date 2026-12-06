@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.62.63"
+  ],
   "blocks": [],
   "created": "2026-12-06T03:45:28Z",
   "description": "An open f(x,x) dependency check answers Recursive(f), InputDemand(f), but mints three descriptors and two addresses before discarding the key. The prerequisite predicate can inspect input handles directly. Preserve existing canonical addressing, dependencies and incremental answers; pin open and closed cases, run the cumulative archive and workspace gates. Evidence in ../fz-probes/row-equation/fixture-01860-restore/key-prerequisites, Coordinator request 1796528635.",
@@ -11,5 +13,5 @@
   "status": "in_progress",
   "title": "Determine activation prerequisites without constructing a discarded key",
   "type": "bug",
-  "updated_at": "2026-12-06T03:45:29Z"
+  "updated_at": "2026-12-06T03:56:40Z"
 }

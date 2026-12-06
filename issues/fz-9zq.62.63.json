@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.62.60"
+  ],
   "created": "2026-12-06T03:56:32Z",
   "description": "Distinct variables in a list positive signature and a list exclusion are assigned the same element address. As a result int | (list(X) minus list(Y)) becomes int on addressing. Fix the construction root; keep repeated variables correlated, avoid collisions for other signature families, preserve alpha-equivalence and idempotence. Repro and controls in fixture-01860-restore/key-prerequisites/check-address.rs.",
   "id": "fz-9zq.62.63",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Addressing signed container types preserves their distinct variables",
   "type": "bug",
-  "updated_at": "2026-12-06T03:56:32Z"
+  "updated_at": "2026-12-06T03:56:40Z"
 }
