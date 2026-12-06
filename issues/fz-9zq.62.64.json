@@ -13,11 +13,16 @@
     {
       "text": "Verified experimental overlay relative to .63 reserved-slots.patch (04e4721aca7f5f863d0456928e1ed36e952b433a). 702 kernel tests and 91,200 property rows green, both sibling-order singleton controls green. Composed archive and reduced captured-lambda foldl still hit the .63 convergence refusal before readiness, so no push. Source ownership and reproducible patch in fz-probes/row-equation/fixture-01860-restore/binder-ownership/results.md.",
       "timestamp": "2026-12-06T04:28:31Z"
+    },
+    {
+      "text": "Covered by atomic draft #1481 alongside .63 above #1480 in stack #1479. Both sibling orders preserve independent singleton substitutions, and repeat addressing preserves its original sharing. Verified remote 69db8ded54cfbfd7975ceeb56de55013c6fc10f8.",
+      "author": "Codex-Dispatch-Cost",
+      "timestamp": "2026-12-06T05:44:58Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Preserve a shared variable first seen inside a callable when readdressing",
   "type": "bug",
-  "updated_at": "2026-12-06T04:28:31Z"
+  "updated_at": "2026-12-06T05:44:58Z"
 }
