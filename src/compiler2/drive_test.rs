@@ -26400,6 +26400,26 @@ fn compiler2_a_self_call_keeps_its_callers_key_at_a_slot_the_recursion_supplies(
     );
 }
 
+#[test]
+fn a_disjoint_mode_on_cycle_reentry_keeps_the_originating_entry() {
+    let source = r#"
+defmodule Frames do
+  def scan(:enter_a, next, s), do: push_a(next, s)
+  def scan(:enter_b, next, s), do: push_b(next, s)
+  def scan(:pop, next, [_, _ | s]), do: scan(next, next, s)
+  def scan(:halt, _next, []), do: :empty
+  def scan(:halt, _next, [:a, :m | _]), do: :first
+  def scan(:halt, _next, [:b, :n | _]), do: :second
+  def push_a(next, s), do: scan(next, next, [:a, :m | s])
+  def push_b(next, s), do: scan(next, next, [:b, :n | s])
+end
+def observe(), do: {Frames.scan(:halt, :halt, []), Frames.scan(:enter_a, :halt, []), Frames.scan(:enter_b, :halt, [])}
+def main(), do: observe()
+"#;
+    let (_, answer) = semantic_reachability_for_source("retained_entry_seat.fz", source, "observe", 0);
+    assert_eq!(answer, "{:empty, :first, :second}");
+}
+
 /// Keeping the caller's key at a supplied slot must not blend two callers.
 /// Each outside caller seeds `acc` with a list of its own element type, so
 /// each reaches its own activation and its own return: the self calls inside
