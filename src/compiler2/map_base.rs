@@ -36,24 +36,9 @@ impl MapReach {
 
     /// What `ty` admits. A type still carrying variables is not yet known, so
     /// it is dynamic: nothing may be claimed from it.
-    pub(crate) fn of(types: &mut Types, ty: &Ty) -> Self {
-        if types.is_empty(ty) {
-            return Self::NONE;
-        }
-        if types.has_vars(ty) || types.is_top(ty) {
-            return Self {
-                maps: true,
-                others: true,
-                dynamic: true,
-            };
-        }
-        let map_top = types.map_top();
-        let maps = types.intersect(*ty, map_top);
-        Self {
-            maps: !types.is_empty(&maps),
-            others: !types.is_subtype(ty, &map_top),
-            dynamic: false,
-        }
+    pub(crate) fn of(types: &Types, ty: &Ty) -> Self {
+        let (maps, others, dynamic) = types.map_reach(ty);
+        Self { maps, others, dynamic }
     }
 
     pub(crate) fn join(self, other: Self) -> Self {
