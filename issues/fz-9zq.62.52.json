@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-06T02:34:44Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-9zq.62",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Preserve stack and payload correlation when a recursive input exceeds the row budget",
   "type": "bug",
-  "updated_at": "2026-12-06T02:34:44Z"
+  "updated_at": "2026-12-06T02:34:46Z"
 }
