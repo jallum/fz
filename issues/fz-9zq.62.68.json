@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-06T04:29:22Z",
+  "description": "On the independent-variable addressing arm (.62.63), the two-line fixed.fz control publishes seventeen versions of the same closure with the same capture and a fresh return slot each round. The inner closure body is never analysed before refusal. The function target owns one provisional result; preserve distinct variable substitutions and the actual capture-dependent body result when known. Gates include fold of nullary closures capturing binary, byte_size control, same source at integer and binary captures, signed container and sibling callable substitution, archived 01860. Evidence fixture-01860-restore/key-prerequisites/callback-return/golden.md.",
+  "id": "fz-9zq.62.68",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "Keep the same literal return placeholder across recursive accumulator publication",
+  "type": "bug",
+  "updated_at": "2026-12-06T04:29:22Z"
+}
