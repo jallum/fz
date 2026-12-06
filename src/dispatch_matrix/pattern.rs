@@ -597,15 +597,28 @@ impl<TypeHandle> PatternGuardExpr<TypeHandle> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PatternGuardDispatch<TypeHandle> {
     pub(crate) plan: Box<PatternDispatchPlan<TypeHandle>>,
-    pub(crate) bodies: Vec<PatternGuardExpr<TypeHandle>>,
+    bodies: Vec<PatternGuardExpr<TypeHandle>>,
+    body_subjects: Rc<[SubjectId]>,
     /// The clauses as facts, when a call can be unfolded into its caller's
     /// matrix: the helper has no bitstring pattern, whose extraction names
     /// subjects of its own.
     pub(crate) facts: Option<GuardFacts<TypeHandle>>,
 }
 
+#[cfg(test)]
+thread_local! {
+    static GUARD_BODY_SUBJECT_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn guard_body_subject_scans() -> usize {
+    GUARD_BODY_SUBJECT_SCANS.get()
+}
+
 /// The subjects the bodies of a guard helper read when an outcome wins.
-pub(crate) fn guard_body_subjects<TypeHandle>(bodies: &[PatternGuardExpr<TypeHandle>]) -> Vec<SubjectId> {
+fn guard_body_subjects<TypeHandle>(bodies: &[PatternGuardExpr<TypeHandle>]) -> Vec<SubjectId> {
+    #[cfg(test)]
+    GUARD_BODY_SUBJECT_SCANS.set(GUARD_BODY_SUBJECT_SCANS.get() + 1);
     bodies
         .iter()
         .flat_map(PatternGuardExpr::leaves)
@@ -616,7 +629,15 @@ pub(crate) fn guard_body_subjects<TypeHandle>(bodies: &[PatternGuardExpr<TypeHan
         .collect()
 }
 
-impl<TypeHandle> PatternGuardDispatch<TypeHandle> {}
+impl<TypeHandle> PatternGuardDispatch<TypeHandle> {
+    pub(crate) fn bodies(&self) -> &[PatternGuardExpr<TypeHandle>] {
+        &self.bodies
+    }
+
+    pub(crate) fn body_subjects(&self) -> &[SubjectId] {
+        &self.body_subjects
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PatternGuardUnaryOp {
@@ -695,9 +716,11 @@ where
         )?);
     }
 
+    let body_subjects = guard_body_subjects(&bodies).into();
     Ok(PatternGuardDispatch {
         plan: Box::new(plan),
         bodies,
+        body_subjects,
         facts,
     })
 }
