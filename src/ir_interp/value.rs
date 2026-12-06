@@ -1,8 +1,5 @@
-use super::*;
 use crate::ast::BitType;
-use crate::fast_hash::HashMap;
 use crate::fz_ir::{FnId, Module};
-use crate::runtime_type_predicate::RuntimeTypePredicate;
 use fz_runtime::any_value::debug::render_value;
 use fz_runtime::any_value::{
     AnyValue as RuntimeAnyValue, AnyValueRef, FALSE_ATOM_ID, NIL_ATOM_ID, Stored, TRUE_ATOM_ID, ValueKind,
@@ -241,20 +238,6 @@ impl AnyValue {
                 RuntimeAnyValue::from_ref(value.raw()).unwrap_or(RuntimeAnyValue::null()),
             ),
         }
-    }
-}
-
-/// The named-struct schema table a test reads, copied only for a test that
-/// reads it: `RuntimeValueReader` consults it from two places and both are
-/// guarded by the same question this asks.
-pub(super) fn interp_runtime_type_predicate_named_schema_ids(
-    runtime: &IrInterpRuntime,
-    predicate: &RuntimeTypePredicate,
-) -> HashMap<fz_runtime::module_name::ModuleName, u32> {
-    if predicate.reads_named_schemas() {
-        runtime.named_schema_ids().clone()
-    } else {
-        HashMap::default()
     }
 }
 
