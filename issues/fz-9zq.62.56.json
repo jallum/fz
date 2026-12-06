@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-06T02:59:30Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-9zq.62",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Use literal dispatch for strict integer guard disjunctions on bit fields",
   "type": "task",
-  "updated_at": "2026-12-06T02:59:30Z"
+  "updated_at": "2026-12-06T02:59:50Z"
 }
