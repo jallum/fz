@@ -45,7 +45,7 @@ pub struct SignedPrefix {
     pub positive: bool,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct Equation {
     pub empty: bool,
     pub cells: Vec<(LabelId, usize)>,

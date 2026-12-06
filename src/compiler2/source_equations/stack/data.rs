@@ -20,7 +20,7 @@ pub enum DataLabel {
     Unsupported,
 }
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum SiteOperand {
     Label(LabelId),
     /// A nested constructor reached by this same witness.
