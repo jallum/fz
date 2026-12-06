@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-06T00:29:41Z",
+  "description": "Verified on the #1444 publisher integration with archived bad-input.fz. The compiler proves the bare-object branch of J.continue/4 has no source transfer while the generated dispatch still retains its tail entry. Artifact materialization then diagnoses J.object_value/4 as missing, despite real key/3 calls still reaching it and current develop running the program. Add explicit per-analysis tail proof through executable facts, keep missing implementation and ordinary no-target diagnostics, and cover positive, proven-empty, and unproven entries. Repro trace ../fz-probes/row-equation/rel1425/publisher-audit/bad-input-site.trace.",
+  "id": "fz-9zq.62.47",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "Materialize explicitly proven unreachable direct tail calls as unreachable",
+  "type": "bug",
+  "updated_at": "2026-12-06T00:29:41Z"
+}
