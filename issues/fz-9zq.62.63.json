@@ -12,9 +12,16 @@
   "id": "fz-9zq.62.63",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Draft #1481 (69db8ded54cfbfd7975ceeb56de55013c6fc10f8), stack #1479 above #1480. Shares the .64 commit because allocation alone leaks a raw sibling substitution into an existing callable binder. 10,652 tests passed including the separately run stock archived modes and distiller. Quiet/temp, strict Clippy and poison checks green.",
+      "author": "Codex-Dispatch-Cost",
+      "timestamp": "2026-12-06T05:44:57Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Addressing signed container types preserves their distinct variables",
   "type": "bug",
-  "updated_at": "2026-12-06T05:02:44Z"
+  "updated_at": "2026-12-06T05:44:57Z"
 }
