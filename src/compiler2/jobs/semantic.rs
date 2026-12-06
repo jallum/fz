@@ -111,20 +111,20 @@ impl SemanticValues {
 
     /// Binds an input of the row: typed as `ty`, which a clause head may have
     /// narrowed from what the caller `entered` it as.
-    fn bind_input(&mut self, types: &mut Types, value: ValueId, ty: Ty, entered: MapReach) {
+    fn bind_input(&mut self, types: &Types, value: ValueId, ty: Ty, entered: MapReach) {
         self.types.insert(value, ty);
         self.keep_entry(types, value, entered);
     }
 
     /// Narrows a value to `ty` where a decision proved it: the type it was
     /// bound with stays what it entered as.
-    fn narrow(&mut self, types: &mut Types, value: ValueId, ty: Ty) {
+    fn narrow(&mut self, types: &Types, value: ValueId, ty: Ty) {
         let entered = self.entered(types, value);
         self.types.insert(value, ty);
         self.keep_entry(types, value, entered);
     }
 
-    fn keep_entry(&mut self, types: &mut Types, value: ValueId, entered: MapReach) {
+    fn keep_entry(&mut self, types: &Types, value: ValueId, entered: MapReach) {
         let now = self.types.get(&value).map(|ty| MapReach::of(types, ty));
         if now == Some(entered) {
             self.entered.remove(&value);
@@ -135,7 +135,7 @@ impl SemanticValues {
 
     /// What `value` admitted where it entered: its binding for a narrowed
     /// value, its own type for any other.
-    fn entered(&self, types: &mut Types, value: ValueId) -> MapReach {
+    fn entered(&self, types: &Types, value: ValueId) -> MapReach {
         match self.entered.get(&value) {
             Some(entered) => *entered,
             None => self
@@ -665,7 +665,7 @@ fn walk_activation(
                         .zip(clause_inputs.iter().cloned())
                         .zip(row_entry.iter().copied())
                     {
-                        values.bind_input(world.types_mut(), value, ty, entered);
+                        values.bind_input(world.types(), value, ty, entered);
                     }
                     for argument in &clause.arguments {
                         let ty = super::super::dispatch_reachability::project_subject(
@@ -1988,7 +1988,7 @@ fn analyze_tail(
             if let Some(mut emission) = emission {
                 let passed = args
                     .iter()
-                    .map(|arg| values.entered(world.types_mut(), arg.value))
+                    .map(|arg| values.entered(world.types(), arg.value))
                     .collect::<Vec<_>>();
                 emission.passed_as(&passed);
                 calls.push(emission);
@@ -2048,7 +2048,7 @@ fn analyze_tail(
                 }
                 let passed = args
                     .iter()
-                    .map(|arg| values.entered(world.types_mut(), arg.value))
+                    .map(|arg| values.entered(world.types(), arg.value))
                     .collect::<Vec<_>>();
                 emission.passed_as(&passed);
                 calls.push(emission);
@@ -2123,8 +2123,8 @@ fn analyze_tail(
             let pins = pinned_tys(values, &bindings.pinned);
             let reachability = calculate_dispatch_reachability(world.types_mut(), &dispatch.plan, &input_tys, &pins);
             if let Some(site) = &dispatch.map_base {
-                let at_site = MapReach::of(world.types_mut(), &input_tys[0]);
-                let entered = values.entered(world.types_mut(), inputs[0]);
+                let at_site = MapReach::of(world.types(), &input_tys[0]);
+                let entered = values.entered(world.types(), inputs[0]);
                 walks.observe_map_base(
                     world,
                     BaseObservation {
@@ -2168,7 +2168,7 @@ fn analyze_tail(
                         .collect::<Vec<_>>();
                     let mut refined_values = values.clone();
                     for (input, ty) in inputs.iter().copied().zip(refined_inputs) {
-                        refined_values.narrow(world.types_mut(), input, ty);
+                        refined_values.narrow(world.types(), input, ty);
                     }
                     analyze_branch(
                         world,

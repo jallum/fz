@@ -1330,7 +1330,7 @@ impl World {
         mut contributions: Vec<(ActivationKey, ActivationInput)>,
     ) -> HashMap<ActivationKey, ActivationInputAlternatives> {
         for (activation, input) in &mut contributions {
-            input.record_entry_reach(&mut self.types);
+            input.record_entry_reach(&self.types);
             self.types.address_inputs(&mut input.columns);
             self.forget_list_heads_the_key_forgot(activation, &mut input.columns);
             self.types.fold_self_nested_closures_in_inputs(&mut input.columns);
