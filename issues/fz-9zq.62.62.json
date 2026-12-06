@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-06T03:56:08Z",
@@ -8,7 +8,7 @@
   "labels": [],
   "parent": "fz-9zq.62",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Do not rebase a receiver when only unsupported source-stack seeds change",
   "type": "bug",
   "updated_at": "2026-12-06T03:56:08Z"
