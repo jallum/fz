@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-06T04:29:02Z",
+  "description": "The unmodified fixture hashes 3,540,194 bytes. A miniature adds four interpreted calls per byte. A proven integer arithmetic extern retains a zero-question entry dispatch; the interpreter binds and selects against it. Express absence once when building executable facts. Fixture 01113 must keep the check for a received input and omit it for known integers. Verify checked arithmetic, the normal backend suite, and full fixture impact. Findings and RED in fixture-01860-restore/runtime-wide.",
+  "id": "fz-9zq.62.67",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "Materialize an extern entry check only when its inputs need testing",
+  "type": "task",
+  "updated_at": "2026-12-06T04:29:02Z"
+}
