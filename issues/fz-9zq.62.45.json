@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-06T00:00:03Z",
+  "description": "The archived Corpus list/tuple scan introduces two productive but unnecessary recursive input folds. Its direct cycle transfers only constants, original inputs and their projections, with a finite tuple cursor over original fields. Derive the input-growth proof from current lowered call and value origins plus verified tuple enumeration, never from a fixture identity or inferred type equality. Keep normal folds when a cycle constructs or a transfer is unknown. Gate negative cursor mutations, a growing recursive control, incremental source edits and the archive oracle at stock limits. Diagnostic source transfer saves 20.117M of 35.192M reads, with exact interp/JIT/AOT archive output at stock wall. Evidence ../fz-probes/row-equation/equation-wall/results.md.",
+  "id": "fz-9zq.62.45",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "Preserve input types through non-growing recursive source cycles",
+  "type": "task",
+  "updated_at": "2026-12-06T00:00:03Z"
+}
