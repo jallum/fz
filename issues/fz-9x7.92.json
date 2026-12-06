@@ -2,14 +2,15 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-06T05:51:54Z",
   "created": "2026-12-05T21:50:00Z",
   "description": "fz_struct_is_named_ref (runtime/src/ir_runtime.rs:251, recipe at recipe.rs:383) has no emitter and no caller; its last emitter went in d82b5d4f4, as did that of fz_struct_schema_id_ref, which fz-9x7.11.13 (#1430) removes. Remove the extern, the recipe row, its parity entry and the externs.md mention. Done when the workspace tests are green. A removal, so its own commit and PR with no machine-code change (stack on #1430 if it touches the same files). Source: GC found while building fz-9x7.11.13. Board searched 2026-12-05 (struct_is_named, is_named): no duplicate. Owner: GC.",
   "id": "fz-9x7.92",
   "labels": [],
   "parent": "fz-9x7",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "Delete the unused fz_struct_is_named_ref extern and its recipe",
   "type": "task",
-  "updated_at": "2026-12-05T21:50:00Z"
+  "updated_at": "2026-12-06T05:51:54Z"
 }
