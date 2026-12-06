@@ -728,7 +728,7 @@ handler slot (a raise's handler, resumed inside the quantum that raised it, see
 - `cargo test --test fixture_matrix many_senders_into_one_guarded_receive_gift_one_message_each_and_leave_the_misses_queued`
   — fixture 00910, on `run` and `interp`: a hundred senders into a guarded
   receive; fifty misses, the one hit, forty-nine misses, each miss one 80-byte
-  block and the hit 48 bytes, with the same gift bytes on both paths and the
+  block and the hit 32 bytes, with the same gift bytes on both paths and the
   pool census back at its starting value.
 - `cargo test --test fixture_matrix a_large_list_passed_back_and_forth_crosses_as_one_gift_per_message_on_every_path`
   — fixture 00911, on `run` and `interp`: a 20000-element list passed for four
