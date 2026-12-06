@@ -2,14 +2,15 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-06T05:51:56Z",
   "created": "2026-12-04T01:53:00Z",
   "description": "@spec run(Macro.t()) :: Macro.t() fails 'unknown type Macro.t'; Elixir runs. Probes s02, c06. Found by Elixir Parity on a49a57fd6 vs Elixir 1.19.4 (proposal relayed by the Coordinator 2026-12-03; user 'proceed' on the fz-5bq.25-.27 page is relayed, unverified). Rows: /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq25-27/results.md; probes in .../probes/. Owner: Elixir Parity.\n\n## 2026-12-05 Scope Measured by Elixir Parity on develop 9854b1a4a vs Elixir 1.19.4, three paths agree (/Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq28-32/results.md). User approval of the page https://claude.ai/artifact/9BDQi89aSeXzv4s6AVFf5z: 'approved', relayed by Parity, unverified by the Coordinator. Option A (declare the library types) approved as relayed. Census: of 57 remote types Elixir accepts, fz knows 9, 21 are missing declarations in modules fz has (list: fz-parity-shelf/outcomes/5bq28-32/fz-5bq.29/results), 18 name modules fz lacks and stay refused until those modules exist. Misspelt remote types stay compile errors. Lib change is @type declarations only, no @spec changes (spec steward: Elixir Parity; files lib/macro.fz, macro_env.fz, keyword.fz, enum.fz, io.fz, file.fz, exception.fz, access.fz, process.fz, string.fz, range.fz, map_set.fz).",
   "id": "fz-5bq.29",
   "labels": [],
   "parent": "fz-5bq",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "The library modules fz has declare the types Elixir's declare (Macro.t, Keyword.t, Enum.t, IO.device, ...)",
   "type": "bug",
-  "updated_at": "2026-12-05T04:45:46Z"
+  "updated_at": "2026-12-06T05:51:56Z"
 }
