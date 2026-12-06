@@ -7,9 +7,16 @@
   "id": "fz-9zq.62.68",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Kernel RED confirmed on frozen .63/.64. Tagged source-owned result candidate makes the reduced foldl and both capture-dependent runtime controls match Elixir in interpreter/JIT/AOT. Exclusive diff and proof under ../fz-probes/row-equation/fixture-01860-restore/literal-return-owner. Stock archive and final kernel gates in progress; no publication yet.",
+      "author": "Codex-Dispatch-Cost",
+      "timestamp": "2026-12-06T04:39:34Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Keep the same literal return placeholder across recursive accumulator publication",
   "type": "bug",
-  "updated_at": "2026-12-06T04:32:12Z"
+  "updated_at": "2026-12-06T04:39:34Z"
 }
