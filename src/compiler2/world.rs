@@ -1325,6 +1325,7 @@ impl World {
             let ActivationInput {
                 columns: mut normalized,
                 passed,
+                bounded,
             } = input;
             let entry = self.entry_reach(&normalized, &passed);
             // Canonicalize the input evidence the same whole-scope way the key is
@@ -1336,7 +1337,9 @@ impl World {
             self.types.address_inputs(&mut normalized);
             self.forget_list_heads_the_key_forgot(&activation, &mut normalized);
             self.types.fold_self_nested_closures_in_inputs(&mut normalized);
-            self.fold_clashes_against_standing_row(&activation, &mut normalized);
+            if !bounded {
+                self.fold_clashes_against_standing_row(&activation, &mut normalized);
+            }
             // Each contribution stays one correlated row (fz-9i4.7.10.2):
             // a publisher's second row for the same activation is an
             // ALTERNATIVE, never a column-wise blend of the two.

@@ -337,6 +337,18 @@ whole of the rule (`call_key`, `jobs/semantic.rs`):
   input evidence as the ascent state, and the clash fold ends the ascent.
 - Every other slot keys from its argument.
 
+The receive-side clash fold also reads the cycle's lowered input flow. A
+cycle that passes only fixed literals, input values, or their projections
+keeps the call's type as input evidence. A finite cursor is also bounded
+when its lowering starts at the tuple's last field with an empty list,
+prepends one indexed field per decrement, and only returns the
+accumulator. Give a tuple with n fields weight n + 1 plus the sum of the
+field weights, each cons weight one plus head and tail, and the empty list
+weight zero. The cursor then produces a smaller value even when it reads
+every field. The proof follows only resolved direct cycle edges and does
+not claim unknown or dynamic inputs. Unavailable proof facts leave the
+usual fold available and reawaken the reader when published.
+
 The seat (entry and supplied slots) is part of the identity of a non-entry member (`SemanticOrd` of
 `ActivationKey` and `ExecutableSymbol`, `ActivationSymbol`, the transport
 resolution filter, and the public trace's activation identity). It keeps two

@@ -1357,6 +1357,8 @@ impl ActivationInputRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActivationInput {
     pub columns: Vec<Ty>,
+    /// The submitting call is internal to a proved bounded input cycle.
+    pub bounded: bool,
     pub passed: Vec<MapReach>,
 }
 
@@ -1365,6 +1367,7 @@ impl From<Vec<Ty>> for ActivationInput {
         Self {
             columns,
             passed: Vec::new(),
+            bounded: false,
         }
     }
 }
