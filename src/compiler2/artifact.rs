@@ -1288,18 +1288,6 @@ pub struct BackendExecutable {
     pub(crate) boxed_apply_requirements: Box<[super::backend_program::boxed_contract::BoxedApplyRequirement]>,
 }
 
-impl BackendExecutable {
-    /// Whether the executable's entry dispatch asks anything of its inputs
-    /// before it runs a clause.
-    pub(crate) fn asks_anything_of_inputs(&self) -> bool {
-        self.abi
-            .materialized
-            .entry_dispatch
-            .as_ref()
-            .is_some_and(ExecutableDispatch::asks_anything)
-    }
-}
-
 #[cfg(test)]
 impl BackendExecutable {
     /// Hand-built test executables have no lowering to count their values, so they get room for every id a test names.
@@ -1409,6 +1397,7 @@ impl ExecutableDispatch {
 
     /// Whether running this dispatch asks anything of the inputs: a plan that
     /// wins its one outcome at the root tests nothing and only hands over.
+    #[cfg(test)]
     pub(crate) fn asks_anything(&self) -> bool {
         !self.plan.is_direct_outcome()
     }
