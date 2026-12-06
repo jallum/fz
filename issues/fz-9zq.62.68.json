@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Codex-Dispatch-Cost",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-06T04:29:22Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-9zq.62",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Keep the same literal return placeholder across recursive accumulator publication",
   "type": "bug",
-  "updated_at": "2026-12-06T04:29:22Z"
+  "updated_at": "2026-12-06T04:32:12Z"
 }
