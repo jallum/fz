@@ -2419,7 +2419,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     match (return_flow.as_ref(), dest) {
                         (Some(BackendReturnFlow::Continue { source }), ControlDestination::Return) => {
                             let continuation =
-                                self.return_lane_continuation_for_source_payload(ctx, executable, source)?;
+                                self.return_lane_continuation_for_source_payload(ctx, executable, entry_fns, source)?;
                             ctx.set_term(Term::CallClosure {
                                 ident: CallsiteIdent::from_source(Span::DUMMY),
                                 closure,
@@ -3272,7 +3272,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     Ok(())
                 }
                 BackendReturnFlow::Continue { source } => {
-                    let continuation = self.return_lane_continuation_for_source_payload(ctx, executable, source)?;
+                    let continuation =
+                        self.return_lane_continuation_for_source_payload(ctx, executable, entry_fns, source)?;
                     ctx.set_term(Term::Call {
                         ident: CallsiteIdent::from_source(Span::DUMMY),
                         callee,
@@ -3659,8 +3660,29 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         &mut self,
         ctx: &NativeFnCtx,
         executable: &BackendExecutable,
+        entry_fns: &mut EntryFns,
         source_return: &BackendValueLayout,
     ) -> Result<Cont, FatalError> {
+        let by_layout = entry_fns.return_adapters.entry(ctx.fn_id).or_default();
+        let fn_id = if let Some(&id) = by_layout.get(source_return) {
+            id
+        } else {
+            let id = self.lower_return_lane_adapter(ctx, executable, source_return)?;
+            by_layout.insert(source_return.clone(), id);
+            id
+        };
+        Ok(Cont {
+            fn_id,
+            captured: Vec::new(),
+        })
+    }
+
+    fn lower_return_lane_adapter(
+        &mut self,
+        ctx: &NativeFnCtx,
+        executable: &BackendExecutable,
+        source_return: &BackendValueLayout,
+    ) -> Result<FnId, FatalError> {
         let param_tys = &source_return.tys;
         let source_reprs = source_return.reprs.to_vec();
         if param_tys.len() != source_reprs.len() {
@@ -3719,10 +3741,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         )?;
         cont_ctx.set_term(Term::ReturnLanes(return_lanes));
         self.finish_native_fn(cont_ctx);
-        Ok(Cont {
-            fn_id,
-            captured: Vec::new(),
-        })
+        Ok(fn_id)
     }
 
     fn deliver_entry_continuation_for_source(
@@ -6836,6 +6855,8 @@ fn same_entry_capture_contract(left: &BackendEntryCapture, right: &BackendEntryC
 /// own, emitted once.
 #[derive(Default)]
 struct EntryFns {
+    /// Capture-free return adapters share the executable's destination layout; each native owner keeps its own bodies.
+    return_adapters: HashMap<FnId, HashMap<BackendValueLayout, FnId>>,
     ids: HashMap<ControlEntryId, FnId>,
     pending: VecDeque<(ControlEntryId, FnId)>,
     blocks: HashSet<ControlEntryId>,
