@@ -1067,8 +1067,8 @@ mod tests {
         let int = world.types_mut().int();
         let atom = world.types_mut().atom();
         let any = world.types_mut().any();
-        let integer_entry = vec![MapReach::of(world.types_mut(), &int)];
-        let dynamic_entry = vec![MapReach::of(world.types_mut(), &any)];
+        let integer_entry = vec![MapReach::of(world.types(), &int)];
+        let dynamic_entry = vec![MapReach::of(world.types(), &any)];
         let row_of = |column, entry: &Vec<MapReach>| ActivationInputRow::new(vec![column], entry.clone());
 
         let mut rows = ActivationInputAlternatives::from_row(row_of(int, &integer_entry));
@@ -1084,13 +1084,13 @@ mod tests {
         let union = world.types_mut().union(int, atom);
         let wide_row = ActivationInputAlternatives::from_row(ActivationInputRow::new(
             vec![union],
-            vec![MapReach::of(world.types_mut(), &union)],
+            vec![MapReach::of(world.types(), &union)],
         ));
         dominated.join_assign(&wide_row, world.types_mut());
         assert_eq!(dominated.rows().len(), 1, "the wider row covers the narrower one");
         let entered = dominated.rows()[0].entry()[0];
         assert!(
-            !entered.grows_by(MapReach::of(world.types_mut(), &int)),
+            !entered.grows_by(MapReach::of(world.types(), &int)),
             "the row that covered it kept what the dominated row's caller passed"
         );
     }

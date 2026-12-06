@@ -1362,6 +1362,7 @@ fn a_fresh_recursive_input_cannot_support_itself_after_its_seed_withdraws() {
         world.define_body_keying(
             recursive,
             BodyKeying {
+                cycle_inputs_bounded: false,
                 recursive: true,
                 consumes_callable_identity: false,
                 cycle_supplied: 0,
