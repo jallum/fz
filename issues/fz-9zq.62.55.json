@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-06T02:43:36Z",
+  "description": "For a reached type region the interpreter rebuilds the runtime predicate from the same interned type on every new value. With original archived 01860 at PR #1453 this appears in 72/627 execution samples; readiness occurs at 8.018 CPU seconds while running the program exceeds the matrix execution allowance of 20 CPU seconds. Repeated primitive test RED 61 to 62 descriptor reads, despite an unchanged Ty. Done when repeated queries reuse the prepared test but still classify each actual value, schema names are read from the active runtime, and source, fixture and archive comparisons pass. Independent of .62.53 and .62.54. See row-equation/rel1425/interp-envelope.",
+  "id": "fz-9zq.62.55",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "An interpreted run prepares each reached type test once",
+  "type": "bug",
+  "updated_at": "2026-12-06T02:43:36Z"
+}
