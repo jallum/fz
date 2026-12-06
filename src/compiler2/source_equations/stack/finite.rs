@@ -267,3 +267,7 @@ impl<'a> FiniteIndex<'a> {
             .collect()
     }
 }
+
+#[cfg(test)]
+#[path = "advance_test.rs"]
+mod advance_test;
