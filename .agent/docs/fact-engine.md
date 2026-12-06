@@ -1195,10 +1195,11 @@ starting dead waits. A reader wakes if all its waits pass both the local wake
 check and the same reader-specific check used at pop. A locally settled fact
 can therefore wake a partner while an unrelated reader stays parked.
 
-**Aftermath of a drain.** Three debug assertions check what a drain leaves, over
-the blocked jobs only. At each silent drain no blocked, unqueued job has every
+**Aftermath of a drain.** Debug checks cover blocked jobs and dirty claims. At each silent drain no blocked, unqueued job has every
 standing wait met (`assert_no_ready_job_is_asleep`): such a job was never woken
-and nothing will wake it. No blocked job stands on a producer that never ran
+and nothing will wake it. The same check requires each dirty claim to have a
+queued or blocked publisher. Debug builds track the number of claims in the
+per-fact dirty sets, so a clean drain visits zero fact slots. No blocked job stands on a producer that never ran
 and is not queued (`assert_no_blocked_job_stands_on_an_unstarted_producer`):
 recording a wait demands its producer, and nothing takes a demanded producer
 off the agenda without running it. At the end of a drive every blocked job is listed in
