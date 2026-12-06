@@ -2,6 +2,7 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-06T05:51:50Z",
   "created": "2026-12-06T00:25:52Z",
   "description": "Provide the source-stack publisher a kernel operation projecting exactly k available cons cells, existentially discarding the suffix. Enumerate joint head/tail pieces of signed list clauses, preserve alternatives and inhabited improper tails, exclude values with too few cells, and use bounded depth with deterministic per-query sharing. RED [:a,:a] | [:b,:b] cannot admit [:a,:b]; gates for exclusions, improper tails, recursive operands and deterministic work. Parent publisher .62.44 consumes this operation.",
   "id": "fz-9zq.62.46",
@@ -14,8 +15,8 @@
     }
   ],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Project list prefixes without losing cell correlation",
   "type": "task",
-  "updated_at": "2026-12-06T00:34:09Z"
+  "updated_at": "2026-12-06T05:51:50Z"
 }
