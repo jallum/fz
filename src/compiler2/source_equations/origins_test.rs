@@ -201,7 +201,7 @@ fn seed_watches_track_external_entry_activations_across_internal_origin_changes(
     assert!(
         world
             .source_relations
-            .refresh_seed_watches(&inputs, [target])
+            .refresh_seed_watches(&inputs, [target], empty)
             .is_empty()
     );
     assert_eq!(read(&mut world, &inputs), vec![(entry.clone(), vec![empty])]);
@@ -210,14 +210,18 @@ fn seed_watches_track_external_entry_activations_across_internal_origin_changes(
     // Route consumers must be able to abandon the old root's transfers.
     mark(&mut world, &mut inputs, seed.clone(), &[entry], &[right], empty);
     assert_eq!(
-        world.source_relations.refresh_seed_watches(&inputs, [entry, right]),
+        world
+            .source_relations
+            .refresh_seed_watches(&inputs, [entry, right], empty),
         vec![target.clone()],
         "a different entry activation changes routing even with identical seed columns"
     );
     assert_eq!(read(&mut world, &inputs), vec![(right.clone(), vec![empty])]);
     mark(&mut world, &mut inputs, seed.clone(), &[right], &[entry], empty);
     assert_eq!(
-        world.source_relations.refresh_seed_watches(&inputs, [entry, right]),
+        world
+            .source_relations
+            .refresh_seed_watches(&inputs, [entry, right], empty),
         vec![target.clone()]
     );
 
@@ -231,10 +235,43 @@ fn seed_watches_track_external_entry_activations_across_internal_origin_changes(
         distinct,
     );
     assert_eq!(
-        world.source_relations.refresh_seed_watches(&inputs, [unrelated, entry]),
+        world
+            .source_relations
+            .refresh_seed_watches(&inputs, [unrelated, entry], empty),
         vec![target.clone()]
     );
     assert_eq!(read(&mut world, &inputs), vec![(entry.clone(), vec![distinct])]);
+
+    let another_nonempty = world.types_mut().cons_cell(distinct, empty);
+    let replacement = Job::SeedActivation(unrelated.clone());
+    mark(
+        &mut world,
+        &mut inputs,
+        replacement.clone(),
+        &[entry],
+        &[entry],
+        another_nonempty,
+    );
+    assert!(
+        world
+            .source_relations
+            .refresh_seed_watches(&inputs, [entry], empty)
+            .is_empty(),
+        "a different unsupported carrier cannot produce a source certificate"
+    );
+    assert_eq!(read(&mut world, &inputs), vec![(entry.clone(), vec![another_nonempty])]);
+    mark(&mut world, &mut inputs, Job::SeedRoot(root), &[], &[entry], empty);
+    assert_eq!(
+        world.source_relations.refresh_seed_watches(&inputs, [entry], empty),
+        vec![target.clone()],
+        "an eligible seed joining unsupported siblings may change the certificate"
+    );
+    mark(&mut world, &mut inputs, replacement, &[entry], &[entry], distinct);
+    assert_eq!(
+        world.source_relations.refresh_seed_watches(&inputs, [entry], empty),
+        vec![target.clone()],
+        "while an eligible seed is present, its unsupported siblings can affect publication"
+    );
 
     mark(
         &mut world,
@@ -245,7 +282,7 @@ fn seed_watches_track_external_entry_activations_across_internal_origin_changes(
         empty,
     );
     assert_eq!(
-        world.source_relations.refresh_seed_watches(&inputs, [target]),
+        world.source_relations.refresh_seed_watches(&inputs, [target], empty),
         vec![target.clone()]
     );
     assert!(!world.source_relations.seed_watches.contains_key(target));
@@ -289,4 +326,93 @@ fn rediscovering_the_same_static_component_keeps_its_seed_proof() {
         !proof.current(&world, &changed),
         "the result belongs to the original stack equation"
     );
+}
+
+#[test]
+fn origin_fact_rebases_reader_only_when_seed_proof_can_change() {
+    let mut world = World::new();
+    let root = world.submit_root(None, "scan".to_owned(), 1, ExecutableNeed::Value);
+    let function = world.root_function(root);
+    let empty = world.types_mut().empty_list();
+    let first = world.types_mut().atom_lit("first");
+    let second = world.types_mut().cons_cell(first, empty);
+    let key = ActivationKey::from_inputs(root, function, &[empty], world.types_mut());
+    let cycle = Rc::new(Cycle {
+        positions: BTreeMap::from([(function, 0)]),
+        consumers: vec![function],
+        preserved: BTreeSet::new(),
+    });
+    let publisher = Job::SeedRoot(root);
+    let reader = Job::LowerFunction(function);
+    let source = FactKey::StaticReach(function);
+    let publish_source = |world: &mut World| {
+        world.complete_job(
+            Job::DeriveStaticReach(function),
+            JobEffects {
+                outputs: vec![source.clone()],
+                changed: vec![source.clone()],
+                ..JobEffects::default()
+            },
+        );
+    };
+    let feed = |world: &mut World, carrier: Option<Ty>| {
+        world.complete_job(
+            publisher.clone(),
+            JobEffects {
+                reads: vec![FactUse::current(source.clone())],
+                activation_input_contributions: carrier.into_iter().map(|ty| (key.clone(), vec![ty].into())).collect(),
+                ..JobEffects::default()
+            },
+        )
+    };
+    let observe = |world: &mut World, carrier: Option<Ty>| {
+        let mut uses = UseCollector::new(reader.clone());
+        let seeds = world
+            .source_relations
+            .seeds(&world.activation_inputs, &key, &cycle, &mut uses, |fact| {
+                world
+                    .work_graph
+                    .facts()
+                    .revision(&DependencyKey::Fact(fact.clone()))
+                    .is_some()
+            });
+        assert_eq!(
+            seeds,
+            carrier
+                .into_iter()
+                .map(|ty| (key.clone(), vec![ty]))
+                .collect::<Vec<_>>()
+        );
+        let (reads, waits) = uses.into_reads_waits();
+        assert!(waits.is_empty());
+        world.complete_job(
+            reader.clone(),
+            JobEffects {
+                reads,
+                ..JobEffects::default()
+            },
+        );
+        while world.work_graph.pop().is_some() {}
+    };
+
+    publish_source(&mut world);
+    feed(&mut world, Some(first));
+    observe(&mut world, Some(first));
+    feed(&mut world, Some(first));
+    assert!(world.has_fact(&FactKey::StackOrigins(key.clone())));
+    observe(&mut world, Some(first));
+
+    for (carrier, changes) in [
+        (Some(second), false),
+        (Some(empty), true),
+        (None, true),
+        (Some(empty), true),
+    ] {
+        publish_source(&mut world);
+        assert!(world.work_graph.rebased(&publisher));
+        let applied = feed(&mut world, carrier);
+        let wakes = applied.wakes.iter().any(|wake| wake.job == reader);
+        assert_eq!(wakes, changes, "seed replacement {carrier:?}");
+        observe(&mut world, carrier);
+    }
 }

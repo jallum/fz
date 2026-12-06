@@ -930,9 +930,9 @@ impl World {
             .iter()
             .chain(previous_inputs)
             .chain(&recursive_reset.touched_inputs);
-        for target in self
-            .source_relations
-            .refresh_seed_watches(&self.activation_inputs, touched)
+        for target in
+            self.source_relations
+                .refresh_seed_watches(&self.activation_inputs, touched, self.types.empty_list())
         {
             recursive_reset.shifts.extend(self.stack_origin_shift(&target));
         }
