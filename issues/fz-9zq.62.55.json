@@ -15,11 +15,15 @@
     {
       "text": "Published https://github.com/jallum/fz/pull/1457 on #1455 at bf35523cf. Full workspace 10607 green, 9 ignored, both poison tests pass.",
       "timestamp": "2026-12-06T02:58:14Z"
+    },
+    {
+      "text": "Hosted lint and test passed on bf35523cf; #1457 ready for review.",
+      "timestamp": "2026-12-06T03:18:48Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An interpreted run prepares each reached type test once",
   "type": "bug",
-  "updated_at": "2026-12-06T02:58:14Z"
+  "updated_at": "2026-12-06T03:18:48Z"
 }
