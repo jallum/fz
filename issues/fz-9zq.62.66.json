@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.66",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "PR https://github.com/jallum/fz/pull/1466. Remote 25488a7e5b7b1916898d89ed68816e55c7d6487f. Types has the integration head.",
+      "timestamp": "2026-12-06T04:32:17Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Stop rechecking settled tuple rectangles when their inputs are unchanged",
   "type": "task",
-  "updated_at": "2026-12-06T04:28:12Z"
+  "updated_at": "2026-12-06T04:32:17Z"
 }
