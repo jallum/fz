@@ -11,11 +11,15 @@
     {
       "text": "Draft #1478 in stack #1476, parent #1404. 01860 emitted functions 7793 → 7712, return adapters 865 → 784, 50162 expected output bytes. Hosted distiller red is identical to parent (18780 vs 18691). Candidate count uses diagnostic timeout.",
       "timestamp": "2026-12-06T05:17:30Z"
+    },
+    {
+      "text": "Standalone stock AOT confirmed 7712/784 and byte-exact fixture output. Local full gate fails only Distiller ceiling and 01860 three-mode drive timeouts under concurrency.",
+      "timestamp": "2026-12-06T05:19:09Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Reuse same-owner native return-lane continuation adapters",
   "type": "task",
-  "updated_at": "2026-12-06T05:17:30Z"
+  "updated_at": "2026-12-06T05:19:09Z"
 }
