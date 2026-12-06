@@ -492,6 +492,30 @@ impl LoweredBody {
         }
     }
 
+    /// Keep the entry so a shared dispatch can still name it. Only the call
+    /// itself is unreachable; already-lowered work before it stays in place.
+    pub(crate) fn adopt_unreachable_call_tails(&mut self, tails: &[ControlEntryId]) {
+        if tails.is_empty() {
+            return;
+        }
+        let Self::Clauses { entries, tables, .. } = self;
+        for &entry_id in tails {
+            let entry = &mut entries[entry_id.as_u32() as usize];
+            assert!(
+                matches!(
+                    entry.tail,
+                    LoweredTail::DirectCall {
+                        dest: ControlDestination::Return,
+                        ..
+                    }
+                ),
+                "an unreachable-call proof names a direct tail call"
+            );
+            entry.tail = LoweredTail::Unreachable;
+        }
+        *tables = BodyTables::of(entries);
+    }
+
     /// The one way to build a clause body: the tables are recorded here, from
     /// the steps themselves, so they cannot disagree with what they index.
     pub(crate) fn clauses(clauses: Vec<LoweredClause>, entries: Vec<LoweredEntry>, generated: Vec<FunctionId>) -> Self {
