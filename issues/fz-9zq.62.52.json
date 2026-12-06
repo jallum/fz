@@ -15,11 +15,15 @@
     {
       "text": "Clean candidate on exact #1453 bbe4038c0: existing literal stack-head receiver predicate selects retained members only after Widened. Executable regression failed the forbidden object/false assertion on the old reader and passes with the change. All 47 source-equation tests passed. Release archived 01860 matches the 50,162-byte oracle in stock interpreter/JIT/AOT, with the AOT retry passing after a concurrent Rust build contended with the first run. All 75 successful #1453 outputs in the 81-case decoder replay match. Normal workspace and lint gates running. Candidate lower-paths/62.52-consumers.patch.",
       "timestamp": "2026-12-06T02:53:16Z"
+    },
+    {
+      "text": "Draft #1456 https://github.com/jallum/fz/pull/1456 verified at 7b4cd507aadb81bb6024d30f96d21450cd6b2cdd, based on #1453. Full workspace 10,606 passed and 9 ignored; strict Clippy, fmt/check, 2 poison tests and all distiller ceilings pass. Stock release archive is exact in interpreter, JIT and AOT and all 75 successful #1453 outputs in the 81-case replay match. Clean PR worktree and local builds removed after remote verification.",
+      "timestamp": "2026-12-06T02:59:05Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Preserve stack and payload correlation when a recursive input exceeds the row budget",
   "type": "bug",
-  "updated_at": "2026-12-06T02:53:16Z"
+  "updated_at": "2026-12-06T02:59:05Z"
 }
