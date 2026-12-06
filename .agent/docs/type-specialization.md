@@ -337,7 +337,11 @@ whole of the rule (`call_key`, `jobs/semantic.rs`):
 - A call none of whose arguments carries a constructor (`Types::any_carries_constructors`)
   is keyed from its arguments and asks nothing more: only a value built from
   constructors can be a rung of an ascent.
-- Otherwise the call keys the slots the callee's cycle supplies from the cycle's
+- A slot carrying no tuple, list, resource, or map remains an argument of the key
+  when the callee's local dispatch asks about it. For example, one recursive
+  call can dispatch on a binary and another on a list while both receive the
+  same tuple in a second argument. The binary caller keeps its own return.
+- The call keys the remaining slots the callee's cycle supplies from the cycle's
   ENTRY, when the caller runs inside the callee's cycle (the callee reaches the
   caller back). The entry is the activation that entered the cycle, carried on
   every other member's key as the `entry` of its `ActivationKey::seat`. A call back to the entry's
