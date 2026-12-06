@@ -24,7 +24,7 @@ use crate::diag::codes;
 use crate::dispatch_matrix::joins::{ArrivalState, DispatchJoins, DispatchLeaf};
 use crate::dispatch_matrix::pattern::{
     FieldTerm, GuardExtern, LastResort, OutcomeRoots, PatternDispatchPlan, PatternGuardBinOp, PatternGuardExpr,
-    PatternGuardUnaryOp, RaisedField, ReasonTerm, guard_body_subjects,
+    PatternGuardUnaryOp, RaisedField, ReasonTerm,
 };
 use crate::dispatch_matrix::{
     ComparisonValue, DispatchNode, GraphNodeId, ListRegion, OutcomeId, ProjectedProperty, Region, SubjectId,
@@ -5229,7 +5229,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 prepared,
             },
         )
-        .reading(guard_body_subjects(&dispatch.bodies));
+        .reading(dispatch.body_subjects().iter().copied());
         let mut answers = Vec::new();
         self.lower_dispatch_graph(
             ctx,
@@ -5240,7 +5240,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 lowerer.lower_guard_dispatch_leaf(
                     ctx,
                     &dispatch.plan,
-                    &dispatch.bodies,
+                    dispatch.bodies(),
                     leaf,
                     done_b,
                     &mut answers,
