@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-06T04:38:44Z",
+  "description": "The cached C entry allocated twice across one successful and one missing lookup. The interpreter allocated a second CString before each call. Share one resolver for C callers, fixed/variadic interpreter calls and native JIT, borrowing input bytes. Preserve embedded-NUL rejection and miss caching. RED allocation witness, runtime suite, fixed/variadic backend gates, and archive comparison in fixture-01860-restore/symbol-resolution. Coordinator notified.",
+  "id": "fz-9zq.62.69",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "Borrow an extern symbol name when the linker result is already known",
+  "type": "task",
+  "updated_at": "2026-12-06T04:38:44Z"
+}
