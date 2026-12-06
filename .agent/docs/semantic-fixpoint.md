@@ -135,6 +135,10 @@ and judged over all of them: a call whose callee's `@spec` refuses it is a
 every path at once. A surviving path drops the refused alternatives' claims. A
 definitely non-map base also records a claim after joining the scopes
 that reached the read. Each activation replaces its claims when it reruns.
+Map-base diagnostics read whether the site and the incoming type admit maps
+or other values. The kernel reads these facts from the inhabited outer axes
+of the interned type. A type containing variables or denoting every value
+is dynamic.
 
 A shared activation key can forget the first element of a summarized list.
 The input delivered to its body still retains the positions of explicitly
