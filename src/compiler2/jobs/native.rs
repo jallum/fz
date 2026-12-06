@@ -971,7 +971,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         signature: &LoweredExtern,
         entry_vars: &[Var],
     ) -> Result<Option<Var>, FatalError> {
-        if !executable.asks_anything_of_inputs() {
+        if executable.abi.materialized.entry_dispatch.is_none() {
             return self.emit_extern_call(ctx, index, signature, entry_vars).map(Some);
         }
         let entry_tys = self.entry_value_tys(executable);
