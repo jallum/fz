@@ -641,3 +641,35 @@ fn a_prepared_binary_key_two_tests_read_is_built_once() {
         "two questions over one constant are one copy"
     );
 }
+
+#[test]
+fn repeated_dispatch_reads_a_types_descriptor_only_to_prepare_its_first_test() {
+    let mut door = Door::new();
+    let ty = door.world.types_mut().int();
+    let plan = one_input_plan(vec![Pattern::Var(Var::user("x"))]);
+    let subject = input_subject(&plan, 0);
+    let values = DispatchValues::default();
+    let mut check = |value| {
+        let inputs = [Some(BackendBoundValue::Runtime(value))];
+        let mut decision = Dispatch::new(
+            &mut door.runtime,
+            door.world.types(),
+            &door.program,
+            &door.module,
+            &plan,
+            values.over(&door.transport, &inputs),
+        );
+        let matched = decision
+            .region_hit(subject, &Region::Type(ty), &EdgeEvidence::default())
+            .unwrap();
+        (matched, door.world.types().descr_reads())
+    };
+    let (accepted, prepared) = check(AnyValue::Int(17));
+    assert!(accepted);
+    let (rejected, repeated) = check(AnyValue::EmptyList);
+    assert!(!rejected);
+    assert_eq!(
+        repeated, prepared,
+        "the same type test on a different value is already prepared"
+    );
+}

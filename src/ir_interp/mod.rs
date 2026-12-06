@@ -172,6 +172,7 @@ pub(crate) struct IrInterpRuntime {
     schemas: Rc<RefCell<SchemaRegistry>>,
     /// The schema id of each struct the program declares, registered at load.
     named_schema_ids: HashMap<fz_runtime::module_name::ModuleName, u32>,
+    type_tests: HashMap<dispatch_exec::TypeQuestion, crate::runtime_type_predicate::RuntimeTypePredicate>,
     /// The run queue and timer wheel.
     core: SchedulingCore,
     backend_resume: HashMap<u32, BackendResumeEntry>,
@@ -198,6 +199,7 @@ impl IrInterpRuntime {
             tasks: ProcTable::new(),
             schemas: Rc::new(RefCell::new(SchemaRegistry::new())),
             named_schema_ids: HashMap::default(),
+            type_tests: HashMap::default(),
             core: SchedulingCore::new(),
             backend_resume: HashMap::default(),
             backend_parked: HashMap::default(),
@@ -304,10 +306,6 @@ impl IrInterpRuntime {
             .get(module)
             .copied()
             .ok_or_else(|| format!("internal error: the program lacks the struct `{module}`"))
-    }
-
-    fn named_schema_ids(&self) -> &HashMap<fz_runtime::module_name::ModuleName, u32> {
-        &self.named_schema_ids
     }
 
     fn process_ptr(&mut self, pid: u32) -> Option<*mut Process> {
