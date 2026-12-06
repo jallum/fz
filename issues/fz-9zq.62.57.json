@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-06T02:59:31Z",
+  "description": "Engine owner requested. Original 01860 debug compile performs 341096358 clean slot visits over 3386 drains, 51455 jobs. Preserve both dirty orphan and asleep-job checks, including incremental publisher withdrawal and repeated dirty operations. Verify unmodified stock matrix. Evidence rel1425/interp-envelope/debug-drain/report.md. Coordinator request 1796525414-Codex-Types-propose.",
+  "id": "fz-9zq.62.57",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "Check quiescent dirty claims without scanning every clean fact",
+  "type": "task",
+  "updated_at": "2026-12-06T02:59:31Z"
+}
