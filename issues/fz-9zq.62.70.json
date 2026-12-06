@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Codex-Cover47",
   "blocked_by": [
     "fz-9zq.62.56"
   ],
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "Coalesce contiguous strict integer guard members into interval questions",
   "type": "task",
-  "updated_at": "2026-12-06T04:48:54Z"
+  "updated_at": "2026-12-06T04:49:00Z"
 }
