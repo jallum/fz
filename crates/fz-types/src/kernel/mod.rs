@@ -4957,7 +4957,12 @@ impl Types {
     /// whole reads every cell, so it has no use for the first cell's type
     /// apart from the others. Memoized.
     pub fn forget_list_heads(&mut self, a: &Ty) -> Ty {
-        if self.ctx().attrs(a).path_free() {
+        let attrs = self.ctx().attrs(a);
+        if attrs.path_free()
+            || (!attrs.has_forgettable_list_head()
+                && !attrs.unsettled()
+                && self.interner.recursion.committing.is_empty())
+        {
             return *a;
         }
         self.memoized(
