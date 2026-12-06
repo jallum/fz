@@ -18,8 +18,9 @@ use crate::ast::{CallableName, Expr, Pattern, Spanned, UnOp, Var, VarContext};
 use crate::diag::Diagnostic;
 use crate::diag::codes;
 use crate::dispatch_matrix::pattern::{
-    GuardCallee, GuardExtern, LastResort, PatternDispatchError, PatternPinnedInput, PatternRow, PatternSubjectRef,
-    SourcePatternError, SourcePatternRows, guard_dispatch_from_rows, pattern_dispatch_from_source_with_resolver,
+    GuardCallee, GuardExtern, LastResort, PatternDispatchError, PatternGuardDispatch, PatternGuardExpr,
+    PatternPinnedInput, PatternRow, PatternSubjectRef, SourcePatternError, SourcePatternRows, guard_dispatch_from_rows,
+    pattern_dispatch_from_source_with_resolver,
 };
 use crate::function_surface::FunctionSurface;
 use crate::source::Span;
@@ -423,14 +424,65 @@ fn build_guard_dispatch(
         },
     };
     let rows = super::super::dispatch::surface_pattern_rows(&surface, &[]);
-    let callee = GuardCallee::Helper(Rc::new(guard_dispatch_from_rows(
-        surface.as_ref(),
-        rows,
-        &mut resolver,
-    )?));
+    let mut dispatch = guard_dispatch_from_rows(surface.as_ref(), rows, &mut resolver)?;
+    dispatch.integer_identity = is_integer_identity(resolver.world.types_mut(), &dispatch);
+    let callee = GuardCallee::Helper(Rc::new(dispatch));
     stack.pop();
     cache.insert(function, callee.clone());
     Ok(callee)
+}
+
+/// An imported or user-defined operator qualifies only if its actual plan
+/// reaches the integer identity runtime primitive with the two original values.
+fn is_integer_identity(types: &mut crate::compiler2::Types, dispatch: &PatternGuardDispatch<Ty>) -> bool {
+    use crate::dispatch_matrix::{DispatchNode, Region};
+    use crate::fz_ir::{ExternAbi, ExternReturn, ExternTy};
+    let plan = &dispatch.plan;
+    if plan.input_count != 2 || !plan.pinned.is_empty() {
+        return false;
+    }
+    let mut node = plan.graph.root;
+    let outcome = loop {
+        match plan.graph.node(node) {
+            Some(DispatchNode::Outcome { outcome, .. }) => break *outcome,
+            Some(DispatchNode::Test {
+                predicate,
+                on_match,
+                on_miss,
+            }) => {
+                if !matches!(plan.subject_input(predicate.subject), Some(0 | 1)) {
+                    return false;
+                }
+                let Region::Type(ty) = &predicate.region else {
+                    return false;
+                };
+                let integer = types.int();
+                node = if types.is_subtype(&integer, ty) {
+                    on_match.target
+                } else if types.is_disjoint(&integer, ty) {
+                    on_miss.target
+                } else {
+                    return false;
+                };
+            }
+            _ => return false,
+        }
+    };
+    let Some(PatternGuardExpr::Extern { extern_fn, args }) = dispatch.bodies().get(plan.body_id(outcome) as usize)
+    else {
+        return false;
+    };
+    let [PatternGuardExpr::Subject(a), PatternGuardExpr::Subject(b)] = args.as_slice() else {
+        return false;
+    };
+    extern_fn.symbol == "fz_op_identical_ii"
+        && extern_fn.abi == ExternAbi::C
+        && extern_fn.params == [ExternTy::I64, ExternTy::I64]
+        && extern_fn.ret == ExternReturn::Scalar(ExternTy::Bool)
+        && matches!(
+            (plan.subject_input(*a), plan.subject_input(*b)),
+            (Some(0), Some(1)) | (Some(1), Some(0))
+        )
 }
 
 fn entry_source_patterns(

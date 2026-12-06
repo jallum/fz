@@ -29429,3 +29429,104 @@ def main(), do: if Check.seek({[:cold], {:x, :hit}}), do: length(grow(4, [])), e
 }
 #[path = "source_equations/drive_test.rs"]
 mod source_equation_tests;
+
+#[test]
+fn integer_bit_field_guard_disjunction_uses_the_structural_literal_plan() {
+    let tel = ConfiguredTelemetry::new();
+    let functions = FunctionCapture::new();
+    functions.install(&tel);
+    let mut compiler = Compiler2::new(tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some("integer_membership.fz".into()),
+        text: r#"def pick(<<x>>) when x === 32 or 35 === x or x === 66 or x === 127, do: 1
+def pick(_), do: 0
+def pure(x) when x === 32 or x === 35, do: 1
+def pure(_), do: 0
+def loose(x) when x == 32 or x == 35, do: 1
+def loose(_), do: 0
+def fails(), do: raise(:failure)
+def mixed(<<x>>) when (x === 32 or x === 33) or fails() or (x === 35 or x === 36), do: 1
+def mixed(_), do: 0
+def main(), do: 43 + pick(<<32>>) + pick(<<35>>) + pick(<<34>>) + loose(32.0) + pure(32.0) + mixed(<<32>>) + mixed(<<35>>)
+"#.into(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    assert_eq!(compiler.run_root_interp(root), Ok(47));
+    let plan = compiler.world().entry_dispatch(function_id(&functions, "pick", 1));
+    let [PatternGuardExpr::Dispatch { inputs, dispatch, .. }] = &plan.guards[..] else {
+        panic!("integer membership is compiled as a structural dispatch");
+    };
+    assert!(matches!(inputs.as_slice(), [PatternGuardExpr::Subject(_)]));
+    use crate::dispatch_matrix::{ComparisonValue, DispatchNode, GroundValue, Region};
+    let literals = dispatch
+        .plan
+        .graph
+        .nodes
+        .iter()
+        .filter_map(|node| match node {
+            DispatchNode::Test { predicate, .. } => match &predicate.region {
+                Region::Equal(ComparisonValue::Const(GroundValue::Int(value))) => Some(*value),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(literals, [32, 35, 66, 127].into_iter().collect());
+    settle_native_product(&mut compiler, root);
+}
+
+#[test]
+fn editing_an_identity_helper_rebuilds_the_literal_guard_at_the_same_call() {
+    const DRIVER: &str = r#"def pick(<<x>>) when Ops.same(x, 32) or Ops.same(x, 35), do: 1
+def pick(_), do: 0
+def main(), do: pick(<<32>>)
+"#;
+    const IDENTITY: &str = r#"defmodule Ops do
+  extern "C" defp fz_op_identical_ii(integer, integer) :: boolean
+  def same(a, b), do: fz_op_identical_ii(a, b)
+end
+"#;
+    const REPLACED: &str = "defmodule Ops do\n  def same(_, _), do: false\nend\n";
+    const WITHDRAWN: &str = "defmodule Ops do\n  def same(_, _), do: true\nend\n";
+    let run = |edits: &[&str]| {
+        let tel = ConfiguredTelemetry::new();
+        let functions = FunctionCapture::new();
+        functions.install(&tel);
+        let mut compiler = Compiler2::new(tel);
+        compiler.submit_code(CodeSubmission {
+            name: Some("literal_caller.fz".into()),
+            text: DRIVER.into(),
+        });
+        let root = compiler.submit_root(RootSubmission {
+            module_name: None,
+            name: "main".into(),
+            arity: 0,
+            need: ExecutableNeed::Value,
+        });
+        edits
+            .iter()
+            .map(|source| {
+                compiler.submit_code(CodeSubmission {
+                    name: Some("literal_identity_helper.fz".into()),
+                    text: (*source).into(),
+                });
+                compiler.run_root_interp(root).ok().map(|answer| {
+                    let plan = compiler.world().entry_dispatch(function_id(&functions, "pick", 1));
+                    let membership = matches!(&plan.guards[..],
+                    [PatternGuardExpr::Dispatch { inputs, .. }] if inputs.len() == 1);
+                    (answer, membership)
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    let edits = [IDENTITY, REPLACED, WITHDRAWN, IDENTITY];
+    let expected = [Some((1, true)), Some((0, false)), Some((1, false)), Some((1, true))];
+    let fresh = edits.iter().flat_map(|source| run(&[*source])).collect::<Vec<_>>();
+    assert_eq!(fresh, expected);
+    assert_eq!(run(&edits), expected);
+}
