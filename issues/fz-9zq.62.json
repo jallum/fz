@@ -119,11 +119,15 @@
     {
       "text": "Temporary hosted diagnosis scaffold: disposable diagnostic/01860-linux-profile off fixture head f1ec5b546, push-only ubuntu-latest workflow, no proposal PR and no changes to #1461. It captures stock serial/parallel fixture checks, isolated mode timing/readiness, host/cgroup metadata, and profiles of a private build with a longer compiler wall. Download bounded logs/artifacts and delete the diagnostic branch/worktree once retrieved.",
       "timestamp": "2026-12-06T04:01:52Z"
+    },
+    {
+      "text": "Hosted 01860 diagnosis at fixture-only f1ec5b546: AMD EPYC stock dev matrix fails during the 15s compiler drive in all modes serial and parallel, essentially one full logical CPU in serial. Diagnostic raised drive only, all outputs golden, 37.49 CPU interpreter after-ready. Intel Xeon matched unmodified release vs extended-drive dev completed all exact: release/dev interpreter setup 12.44/15.79 CPU, after-ready 16.19/22.11; JIT setup 19.76/26.99 and AOT build/link 20.90/28.58. Both cgroups allow 0-3, cpu.max=max with zero startup throttling. GDB after-readiness concentrated on backend execution/direct-call dispatch, frontend sampled Engine and kernel, AOT Cranelift including egraph. Artifacts https://github.com/jallum/fz/actions/runs/47606254574 and https://github.com/jallum/fz/actions/runs/47607393856. Evidence fixture-01860-restore/hosted-diagnostic/results.md. Temporary push-only workflow and scripts deleted with verified disposable branch deletion; local worktree removed after retrieval. #1461 unchanged.",
+      "timestamp": "2026-12-06T04:27:42Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "continue/7 settles within the round bound under V7",
   "type": "bug",
-  "updated_at": "2026-12-06T04:01:52Z"
+  "updated_at": "2026-12-06T04:27:42Z"
 }
