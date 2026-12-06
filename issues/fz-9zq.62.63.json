@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.62.68"
+  ],
   "blocks": [
     "fz-9zq.62.60",
     "fz-9zq.62.64"
@@ -14,5 +16,5 @@
   "status": "in_progress",
   "title": "Addressing signed container types preserves their distinct variables",
   "type": "bug",
-  "updated_at": "2026-12-06T04:28:30Z"
+  "updated_at": "2026-12-06T05:02:44Z"
 }
