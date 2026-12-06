@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.61",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Draft #1463 on #1461 f1ec5b546, verified 4eef80279400f32b8a8fee0ab3207cad01d9874c. 6,734,676 fewer probe offers across 91 unchanged archive solver results. Workspace 10,618 passed and 5,494 active fixture cases, including all restored 01860 paths. Poison, quiet, temp and strict hooks pass.",
+      "timestamp": "2026-12-06T04:04:26Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Stop stack probes at a mismatched required literal",
   "type": "task",
-  "updated_at": "2026-12-06T03:55:11Z"
+  "updated_at": "2026-12-06T04:04:26Z"
 }
