@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.65",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Draft #1468 at 8e9773c608787607d5f3a7986961ff502a36b507. Matched type-handle A/B and original corpus bytes; retained edit/withdraw/restore and direct warm cache identity regression. 10,617 workspace cases (including isolated stock 01860 all modes), all decoder dispositions, lint, both poison tests. Report in fixture-01860-restore/perf-integration.",
+      "timestamp": "2026-12-06T04:45:48Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Reuse exact type materialization across stack-route revisions",
   "type": "bug",
-  "updated_at": "2026-12-06T04:21:53Z"
+  "updated_at": "2026-12-06T04:45:48Z"
 }
