@@ -219,6 +219,7 @@ fn try_materialize_closure_edge(
         entry_reachability: EntryReachability::new(Vec::new()),
         answering_clauses: Vec::new(),
         reachable_entries: Vec::new(),
+        unreachable_call_tails: Vec::new(),
         callsites: Vec::new(),
         value_types: call_returns.then_some((result_value, int)).into_iter().collect(),
     };
@@ -467,4 +468,91 @@ fn a_case_arm_parameter_the_arm_returns_is_one_lane() {
 #[test]
 fn a_case_arm_is_not_handed_a_rest_nothing_reads() {
     assert_eq!(case_arm_parameter_lanes("c"), [1]);
+}
+
+#[test]
+fn an_explicitly_proven_dead_tail_does_not_need_a_backend_target() {
+    use crate::compiler2::drive_harness::{FunctionCapture, assert_resolved, function_id};
+    use crate::compiler2::{CodeSubmission, Compiler2, Job};
+
+    let telemetry = ConfiguredTelemetry::new();
+    let functions = FunctionCapture::new();
+    functions.install(&telemetry);
+    let mut compiler = Compiler2::new(telemetry);
+    let source = compiler.submit_code(CodeSubmission {
+        name: Some("proven-tail.fz".into()),
+        text: "def caller(), do: target(42)\ndef target(x), do: x\n".into(),
+    });
+    assert_resolved(compiler.drive(), "source indexing");
+    compiler.demand(Job::ScopeCode(source));
+    assert_resolved(compiler.drive(), "function scope");
+    let caller = function_id(&functions, "caller", 0);
+    compiler.demand(Job::LowerFunction(caller));
+    assert_resolved(compiler.drive(), "caller lowering");
+
+    let telemetry = ConfiguredTelemetry::new();
+    let world = compiler.world_mut();
+    let root = world.submit_root(None, "caller".into(), 0, ExecutableNeed::Value);
+    let executable = ExecutableKey {
+        activation: world.activation_key(root, caller, &[]),
+        need: ExecutableNeed::Value,
+    };
+    let entry = ControlEntryId::from_u32(0);
+    let lowered = world.lowered_body(caller);
+    let LoweredBody::Clauses { entries, .. } = &*lowered;
+    let LoweredTail::DirectCall {
+        callsite,
+        dest: ControlDestination::Return,
+        ..
+    } = entries[0].tail
+    else {
+        panic!("control needs a direct tail call");
+    };
+    let analysis = |proven: bool| ActivationAnalysis {
+        trimmed: Default::default(),
+        input_rows: vec![Vec::new()],
+        entry_reachability: EntryReachability::new(vec![0]),
+        answering_clauses: Vec::new(),
+        reachable_entries: vec![entry],
+        unreachable_call_tails: proven.then_some(entry).into_iter().collect(),
+        callsites: Vec::new(),
+        value_types: ValueMap::new(),
+    };
+    let lower_edges = |world: &mut World, analysis: ActivationAnalysis| {
+        let facts =
+            super::super::super::executable_facts::project_executable_facts(world, &telemetry, &executable, analysis);
+        let pruned = facts.pruned_body();
+        let edges = materialize_call_edges(
+            world,
+            &telemetry,
+            root,
+            &TransportLayouts::default(),
+            &executable,
+            facts.analysis(),
+            &HashMap::default(),
+            &HashMap::default(),
+            &pruned.body,
+            &pruned.original_entry_ids,
+        );
+        (facts, edges)
+    };
+    let (live, edges) = lower_edges(world, analysis(false));
+    assert!(live.pruned_body().body.callsite_tail(callsite).is_some());
+    assert!(edges.is_err(), "an unproven missing target is still diagnosed");
+
+    let (proven, edges) = lower_edges(world, analysis(true));
+    assert!(edges.unwrap().unwrap().is_empty());
+    let lowered = &proven.pruned_body().body;
+    let LoweredBody::Clauses {
+        entries: pruned_entries,
+        ..
+    } = lowered;
+    assert_eq!(pruned_entries[0].steps, entries[0].steps);
+    assert!(matches!(pruned_entries[0].tail, LoweredTail::Unreachable));
+    assert!(lowered.callsite_tail(callsite).is_none());
+    assert_eq!(
+        compiler.run_root_interp(root),
+        Ok(42),
+        "a genuine unmarked call still executes"
+    );
 }

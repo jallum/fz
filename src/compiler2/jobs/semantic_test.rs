@@ -1239,6 +1239,7 @@ impl SupersessionFixture {
                 answering_clauses: Vec::new(),
                 trimmed: Default::default(),
                 reachable_entries: Vec::new(),
+                unreachable_call_tails: Vec::new(),
                 callsites: ids
                     .iter()
                     .map(|id| crate::compiler2::body::CallSiteId::from_u32(*id))

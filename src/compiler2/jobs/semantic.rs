@@ -858,6 +858,8 @@ fn walk_activation(
                 entries.sort_by_key(|entry| entry.as_u32());
                 entries
             },
+            unreachable_call_tails: Vec::new(),
+
             // The callsites this analysis RESOLVED. An unresolved edge names
             // no targets, so the products keyed off this list -- materialized
             // call edges, runtime demand, the canonical call-edge snapshot --
