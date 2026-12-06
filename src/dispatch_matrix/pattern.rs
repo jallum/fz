@@ -34,7 +34,8 @@ pub(crate) struct PatternDispatchPlan<TypeHandle> {
     pub(crate) input_count: usize,
     /// Shared by every plan narrowed from this one: narrowing keeps outcome ids.
     pub(crate) outcomes: Rc<[PatternDispatchOutcome]>,
-    pub(crate) guards: Vec<PatternGuardExpr<TypeHandle>>,
+    pub(crate) guards: Rc<[PatternGuardExpr<TypeHandle>]>,
+    guard_leaves: Rc<[Vec<GuardLeaf>]>,
     pub(crate) pinned: Rc<[PatternPinnedInput]>,
     pub(crate) prepared_keys: Vec<GroundValue>,
     /// The exception a decision that ends with no outcome raises, or `None`
@@ -159,12 +160,11 @@ impl<TypeHandle> PatternDispatchPlan<TypeHandle> {
         TypeHandle: Clone + Eq,
     {
         let pinned = self.pinned.iter().map(|pin| pin.input).collect::<Vec<_>>();
-        let guard_leaves = self.guards.iter().map(PatternGuardExpr::leaves).collect::<Vec<_>>();
         let graph = self.graph.trimmed(
             PlanInputs {
                 count: self.input_count,
                 pinned: &pinned,
-                guard_leaves: &guard_leaves,
+                guard_leaves: &self.guard_leaves,
                 literal_blind,
             },
             live,
@@ -176,7 +176,8 @@ impl<TypeHandle> PatternDispatchPlan<TypeHandle> {
             source_matrix: self.source_matrix.clone(),
             input_count: self.input_count,
             outcomes: Rc::clone(&self.outcomes),
-            guards: self.guards.clone(),
+            guards: Rc::clone(&self.guards),
+            guard_leaves: Rc::clone(&self.guard_leaves),
             pinned: Rc::clone(&self.pinned),
             prepared_keys: self.prepared_keys.clone(),
             last_resort: self.last_resort.clone(),
@@ -1184,7 +1185,8 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
             source_matrix,
             input_count: self.input_count,
             outcomes: self.outcomes.into(),
-            guards: self.guards,
+            guards: self.guards.into(),
+            guard_leaves: guard_leaves.into(),
             pinned: self.pinned.into(),
             prepared_keys: self.prepared_keys,
             last_resort: self.last_resort,

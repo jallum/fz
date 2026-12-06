@@ -21461,7 +21461,7 @@ fn compiler2_receive_guard_zero_argument_calls_lower_to_pinned_values() {
         "each zero-argument guard call is evaluated by the receiver before it parks"
     );
     let dispatch = the_receive_plan(&mut compiler, root);
-    for guard in &dispatch.guards {
+    for guard in dispatch.guards.iter() {
         let PatternGuardExpr::Binary { lhs, rhs, .. } = guard else {
             panic!("a comparison guard stays a comparison: {guard:?}")
         };
@@ -21705,7 +21705,7 @@ fn compiler2_entry_dispatch_plans_clause_heads_with_preconditions_and_helper_gua
     );
     assert!(
         matches!(
-            plan.guards.as_slice(),
+            plan.guards.as_ref(),
             [PatternGuardExpr::Binary {
                 op: crate::dispatch_matrix::pattern::PatternGuardBinOp::Gt,
                 ..

@@ -1590,7 +1590,7 @@ fn collect_dispatch_atoms(world: &mut World, plan: &PatternDispatchPlan<Ty>, nam
             }
         }
     }
-    for guard in &plan.guards {
+    for guard in plan.guards.iter() {
         collect_guard_atoms(world, guard, names);
     }
     for node_id in plan.graph.reachable() {
