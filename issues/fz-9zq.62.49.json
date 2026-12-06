@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-06T01:18:17Z",
+  "description": "The closure rewrite unnecessarily opens equations for a type with no closure literal. A develop kernel control spends 23 descriptor reads returning the same recursive tree. In the .44 remove-empty-array replay it also rebuilds the reverse helper input on every hop, enlarging only the terminator and minting fresh activation keys. Use the existing transitive closure-literal attribute to return the original handle before walking. Keep genuine self-nested closure tests green, verify standard workspace and the paired reverse trace. The remaining decoder object-push cost is separate.",
+  "id": "fz-9zq.62.49",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "Leave closure-free recursive types unchanged during nested-closure folding",
+  "type": "bug",
+  "updated_at": "2026-12-06T01:18:17Z"
+}
