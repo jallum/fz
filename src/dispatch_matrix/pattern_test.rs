@@ -346,7 +346,7 @@ fn a_helper_that_answers_true_in_two_clauses_stays_the_guard_it_is() {
         "no one clause states what the call asks"
     );
     assert!(
-        matches!(plan.guards.as_slice(), [PatternGuardExpr::Dispatch { .. }]),
+        matches!(plan.guards.as_ref(), [PatternGuardExpr::Dispatch { .. }]),
         "the guard is exactly ambiguous(x): {:?}",
         plan.guards
     );
@@ -372,7 +372,7 @@ fn a_conjunct_that_cannot_unfold_stays_the_guard_after_the_type_question() {
 
     assert_eq!(type_questions(&plan).len(), 1, "is_int(x) is a type question");
     assert!(
-        matches!(plan.guards.as_slice(), [PatternGuardExpr::Dispatch { .. }]),
+        matches!(plan.guards.as_ref(), [PatternGuardExpr::Dispatch { .. }]),
         "only the other conjunct is left, exactly ambiguous(x): {:?}",
         plan.guards
     );
@@ -620,7 +620,7 @@ fn a_conjunct_the_helper_states_over_its_argument_is_a_guard_over_the_callers_su
 
     assert!(
         matches!(
-            plan.guards.as_slice(),
+            plan.guards.as_ref(),
             [PatternGuardExpr::Binary {
                 op: PatternGuardBinOp::Gt,
                 ..
@@ -639,8 +639,8 @@ fn a_literal_argument_is_substituted_and_a_conjunct_of_constants_is_decided_on_t
 
     assert!(holds.guards.is_empty(), "3 > 0 asks nothing at run time");
     assert_eq!(
-        fails.guards,
-        vec![PatternGuardExpr::Const(GroundValue::Bool(false))],
+        fails.guards.as_ref(),
+        &[PatternGuardExpr::Const(GroundValue::Bool(false))],
         "0 > 0 can never hold"
     );
 }
@@ -655,8 +655,8 @@ fn a_clause_that_raises_contributes_false_so_the_guard_fails() {
     let answering = guard_over_x(&helpers, call("checked", vec![Expr::Int(5)]));
 
     assert_eq!(
-        raising.guards,
-        vec![PatternGuardExpr::Const(GroundValue::Bool(false))],
+        raising.guards.as_ref(),
+        &[PatternGuardExpr::Const(GroundValue::Bool(false))],
         "the argument selects the clause that raises, which fails the guard"
     );
     assert!(
@@ -671,7 +671,7 @@ fn a_clause_that_raises_beside_one_that_answers_stays_a_call_when_the_argument_i
     let plan = guard_over_x(&helpers, call("checked", vec![var("x")]));
 
     assert!(
-        matches!(plan.guards.as_slice(), [PatternGuardExpr::Dispatch { .. }]),
+        matches!(plan.guards.as_ref(), [PatternGuardExpr::Dispatch { .. }]),
         "only a negation could say the answering clause is the rest: {:?}",
         plan.guards
     );
@@ -779,7 +779,7 @@ fn the_empty_list_is_a_guard_operand_on_either_side_of_a_comparison() {
     ] {
         let plan = guard_over_x(&helpers, compare(BinOp::Eq, lhs, rhs));
         assert_eq!(guard_questions(&plan), 1, "the comparison is one guard");
-        let [PatternGuardExpr::Binary { op, lhs, rhs }] = plan.guards.as_slice() else {
+        let [PatternGuardExpr::Binary { op, lhs, rhs }] = plan.guards.as_ref() else {
             panic!("the comparison is the whole guard: {:?}", plan.guards);
         };
         assert_eq!(*op, PatternGuardBinOp::Eq);
@@ -809,7 +809,7 @@ fn a_comparison_with_the_empty_list_may_be_one_alternative_of_an_or() {
             rhs,
             ..
         },
-    ] = plan.guards.as_slice()
+    ] = plan.guards.as_ref()
     else {
         panic!("the `or` stays the guard: {:?}", plan.guards);
     };
@@ -1306,5 +1306,48 @@ fn a_guard_extern_may_return_a_binary_only_on_the_fz_abi() {
     assert!(
         matches!(part(ExternAbi::C), Err(SourcePatternError::GuardExternClass { .. })),
         "a C extern's binary return is not a class a guard carries"
+    );
+}
+
+#[test]
+fn repeated_trimming_keeps_the_guards_that_use_the_original_subject_ids() {
+    let helpers = Helpers::new();
+    let guard = or(
+        call("is_int", vec![var("x")]),
+        or(call("is_float", vec![var("x")]), call("positive", vec![var("x")])),
+    );
+    let plan = helpers.plan(
+        vec![x(), Pattern::Wildcard],
+        vec![(PatternSubjectRef::Input(1), helpers.int)],
+        guard,
+    );
+    let prune = |id| match plan.graph.node(id) {
+        Some(DispatchNode::Test { predicate, .. }) if matches!(predicate.region, Region::Type(_)) => LiveEdges::Match,
+        _ => LiveEdges::Both,
+    };
+    assert_eq!(plan.guards.len(), 1, "the expression survives as a guard");
+    let copies = (0..32)
+        .map(|_| {
+            plan.trimmed(&prune, &|_| false, &|_| false)
+                .expect("the y type test is trimmed")
+        })
+        .collect::<Vec<_>>();
+    assert!(copies.iter().all(|trimmed| {
+        trimmed.input_demand()[0].asks_anything()
+            && !trimmed.input_demand()[1].asks_anything()
+            && trimmed.guards.as_ref() == plan.guards.as_ref()
+    }));
+    let storage = copies
+        .iter()
+        .chain([&plan])
+        .map(|plan| plan.guards.as_ptr())
+        .collect::<BTreeSet<_>>();
+    assert_eq!(storage.len(), 1, "32 trims share the same original guard tree");
+    assert_eq!(plan.guard_leaves[0].len(), 3);
+    assert!(
+        copies
+            .iter()
+            .all(|trimmed| Rc::ptr_eq(&plan.guard_leaves, &trimmed.guard_leaves)),
+        "guard demand uses the original leaves after each trim"
     );
 }
