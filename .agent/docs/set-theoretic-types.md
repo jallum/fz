@@ -1147,7 +1147,9 @@ has to stop where it started.
   reaches recursion through `Types::map_type`, keyed by `recursive::Mapper`:
   the same in-flight protocol as constructions, so the image of a recursive
   type is a recursive type. `Types::memoized` is the memo these readings share,
-  and it does not remember an unfinished image.
+  and it does not remember an unfinished image. Nested-closure folding returns
+  a type unchanged before opening any equations when its settled attributes
+  show that no closure literal occurs.
 - **Paths.** A walker whose answer depends on the path it is at
   (`convergence_class`, `convergence_class_at`, `convergence_collapse_ty`)
   stops at a member (`Types::is_recursive_member`): the member stands whole

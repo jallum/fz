@@ -264,6 +264,19 @@ fn readings_that_change_nothing_return_the_recursive_type() {
 }
 
 #[test]
+fn closure_folding_leaves_closure_free_recursion_unopened() {
+    let mut types = Types::new();
+    let tree = tree(&mut types);
+    let before = types.descr_reads();
+    assert_eq!(types.fold_self_nested_closures(&tree), tree);
+    assert_eq!(
+        types.descr_reads(),
+        before,
+        "a recursive type without closures needs no equation walk"
+    );
+}
+
+#[test]
 fn runtime_value_overlap_reads_labels_through_recursive_unfoldings() {
     let mut t = Types::new();
     let nil = t.nil();
