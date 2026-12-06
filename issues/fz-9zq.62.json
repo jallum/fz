@@ -115,11 +115,15 @@
     {
       "text": "Cumulative AOT replay with the same semantic sources as 272426c23: using semantic.ascents (strict return increases since last rebase), runtime-root OtpJSON.continue/7 peaked at 6 and unescape/9 at 7; the maximum across all runtime-root functions was 8 (Gen.repeat/3), against stock limit 16. The old archive refused continue/7 before main backend generation. Evidence: fixture-01860-restore/job-delta/{cumulative.jsonl.gz,return-ascents.tsv}. Stock four-thread f1ec5b546, including engine .57, passed all 5,494 active fixture cases and 10,617 workspace tests; hosted Linux exact head pending.",
       "timestamp": "2026-12-06T03:50:47Z"
+    },
+    {
+      "text": "Temporary hosted diagnosis scaffold: disposable diagnostic/01860-linux-profile off fixture head f1ec5b546, push-only ubuntu-latest workflow, no proposal PR and no changes to #1461. It captures stock serial/parallel fixture checks, isolated mode timing/readiness, host/cgroup metadata, and profiles of a private build with a longer compiler wall. Download bounded logs/artifacts and delete the diagnostic branch/worktree once retrieved.",
+      "timestamp": "2026-12-06T04:01:52Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "continue/7 settles within the round bound under V7",
   "type": "bug",
-  "updated_at": "2026-12-06T03:50:47Z"
+  "updated_at": "2026-12-06T04:01:52Z"
 }
