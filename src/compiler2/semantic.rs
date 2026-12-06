@@ -1361,6 +1361,8 @@ impl ActivationInputRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActivationInput {
     pub columns: Vec<Ty>,
+    /// The submitting call is internal to a proved bounded input cycle.
+    pub bounded: bool,
     pub passed: Vec<MapReach>,
     /// Positions whose source operand is a literal at every contributing site.
     pub(super) literals: smallvec::SmallVec<[usize; 2]>,
@@ -1382,6 +1384,7 @@ impl From<Vec<Ty>> for ActivationInput {
             columns,
             passed: Vec::new(),
             literals: smallvec::SmallVec::new(),
+            bounded: false,
         }
     }
 }
