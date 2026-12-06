@@ -1331,10 +1331,13 @@ impl World {
                 .iter()
                 .filter(|(key, _)| key == caller)
                 .map(|(_, row)| row);
-            let fold = self
-                .activation_inputs
-                .get(caller)
-                .and_then(|standing| standing.fold_joint_step(&mut self.types, offers));
+            let fold = self.activation_inputs.get(caller).and_then(|standing| {
+                if offers.clone().all(|o| o.bounded) {
+                    None
+                } else {
+                    standing.fold_joint_step(&mut self.types, offers)
+                }
+            });
             self.report_clash_folds(ClashSite::Evidence, caller.function);
             fold.map(|fold| (caller, fold))
         } else {
@@ -1349,7 +1352,7 @@ impl World {
                     continue;
                 }
                 input.columns[column] = folded;
-            } else {
+            } else if !input.bounded {
                 self.fold_clashes_against_standing_row(&activation, &mut input);
             }
             let row = ActivationInputRow::new(input.columns, input.passed);

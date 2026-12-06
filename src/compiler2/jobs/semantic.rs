@@ -768,6 +768,20 @@ fn walk_activation(
                     )
                 })
                 .unwrap_or_default();
+            let callee = callee_activation.key.function;
+            let direct = matches!(
+                lowered_body.as_deref().and_then(|body| body.callsite_tail(call.key.callsite)),
+                Some(LoweredTail::DirectCall { callee: target, .. }) if target.function() == Some(callee)
+            );
+            let bounded = direct
+                && world
+                    .body_keying(callee)
+                    .is_some_and(|keying| keying.cycle_inputs_bounded);
+            if bounded {
+                walk.uses.read(FactKey::Recursive(callee));
+                walk.uses.read(FactKey::StaticReach(callee));
+            }
+            let bounded = bounded && world.reach_returns_to(callee, function);
             match emitted_activation_inputs.entry((&callee_activation.key, callee_activation.inputs.as_slice())) {
                 Entry::Vacant(slot) => {
                     slot.insert(activation_input_contributions.len());
@@ -777,12 +791,14 @@ fn walk_activation(
                             columns: callee_activation.inputs.clone(),
                             passed: callee_activation.passed.clone(),
                             literals,
+                            bounded,
                         },
                     ));
                 }
                 Entry::Occupied(slot) => {
                     let (_, standing) = &mut activation_input_contributions[*slot.get()];
                     standing.literals.retain(|i| literals.contains(i));
+                    standing.bounded &= bounded;
                     join_passed(&mut standing.passed, &callee_activation.passed);
                 }
             }
