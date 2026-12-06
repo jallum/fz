@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-06T04:28:11Z",
+  "description": "A four-row union that fuses to three spends 36 tuple emptiness steps instead of 18 for the same surviving rectangles. At cumulative f1ec5b546 the stopping rule removes 98,262 of 424,783 steps inside path-result joins. Done when the unchanged problem is proved once, widening that enables a subsequent fusion still reaches its canonical result, and the kernel and workspace gates pass. Engine owns this independent PR. Coordinator proposal 1796530764-Codex-Engine-propose.",
+  "id": "fz-9zq.62.66",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "Stop rechecking settled tuple rectangles when their inputs are unchanged",
+  "type": "task",
+  "updated_at": "2026-12-06T04:28:11Z"
+}
