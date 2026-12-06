@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-06T03:10:12Z",
+  "description": "A retained Compiler2 whose entry guard calls Ops.same/2 fails to recover after that exact declaration is removed and restored. The unchanged caller compiles to 1 when Ops.same compares its arguments, to 0 after replacing it with false, and rightly reports a missing helper when an edit removes it. Submitting the original helper again still reports PlanEntryDispatch failed. A fresh compiler under the same restored source returns 1. The control uses ordinary widening equality and has no integer-identity reduction to trigger.\n\nReproduced through the public Compiler2/NullTelemetry API linked to the combined .54+.55 baseline before .62.56 (libfz SHA-256 8fb0916f25c8f8fff3417fc063a5404d16007b6656cec1962d5128c2c1f52b65). Reproducer and output at ../fz-probes/row-equation/rel1425/guard-membership-audit/{helper-removal.rs,helper-removal-parent.log}. The newer .62.56 arm exhibited the same retained missing/restored failure in the exploratory test. This is a separate retained-error recovery defect.\n\nDone when the same compiler retains the genuine unresolved diagnostic while the helper is absent, then replans the unchanged guarded caller and agrees with a new compiler when the helper is restored. Include a negative control with the still-missing helper and verify no fatal result is silently converted to a dead guard.",
+  "id": "fz-9zq.62.59",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "Restore an unchanged guarded caller after its missing helper returns",
+  "type": "bug",
+  "updated_at": "2026-12-06T03:10:12Z"
+}
