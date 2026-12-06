@@ -19,11 +19,15 @@
     {
       "text": "Draft #1456 https://github.com/jallum/fz/pull/1456 verified at 7b4cd507aadb81bb6024d30f96d21450cd6b2cdd, based on #1453. Full workspace 10,606 passed and 9 ignored; strict Clippy, fmt/check, 2 poison tests and all distiller ceilings pass. Stock release archive is exact in interpreter, JIT and AOT and all 75 successful #1453 outputs in the 81-case replay match. Clean PR worktree and local builds removed after remote verification.",
       "timestamp": "2026-12-06T02:59:05Z"
+    },
+    {
+      "text": "Hosted lint and test passed on 7b4cd507a; #1456 ready for review.",
+      "timestamp": "2026-12-06T03:18:49Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Preserve stack and payload correlation when a recursive input exceeds the row budget",
   "type": "bug",
-  "updated_at": "2026-12-06T02:59:05Z"
+  "updated_at": "2026-12-06T03:18:49Z"
 }
