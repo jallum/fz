@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-06T02:59:31Z",
@@ -18,8 +18,8 @@
     }
   ],
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Check quiescent dirty claims without scanning every clean fact",
   "type": "task",
-  "updated_at": "2026-12-06T03:28:28Z"
+  "updated_at": "2026-12-06T03:29:08Z"
 }
