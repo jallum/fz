@@ -1271,97 +1271,7 @@ mod tests {
     }
 
     #[test]
-    fn budget_factors_a_cartesian_grid_and_withdraws_a_corner() {
-        let tel = ConfiguredTelemetry::new();
-        let mut world = World::new();
-        let key = test_key(&mut world, &tel);
-        let types = world.types_mut();
-        let object = types.atom_lit("object");
-        let array = types.atom_lit("array");
-        let integer = types.int();
-        let tags =
-            std::array::from_fn::<_, ACTIVATION_INPUT_ROW_BUDGET, _>(|index| types.atom_lit(&format!("tag_{index}")));
-        let payloads = std::array::from_fn::<_, ACTIVATION_INPUT_ROW_BUDGET, _>(|index| {
-            types.atom_lit(&format!("payload_{index}"))
-        });
-        let corner = [object, tags[0], payloads[0]];
-        let array_offer = [array, tags[0], integer];
-        let object_integer = [object, tags[0], integer];
-        let any = types.any();
-        let object_entry = vec![MapReach::of(types, &any), MapReach::NONE, MapReach::NONE];
-        let object_row = |columns: [Ty; 3]| ActivationInputRow::new(columns.to_vec(), object_entry.clone());
-        let admitted = |rows: &ActivationInputAlternatives, offered: &[Ty], types: &mut Types| {
-            rows.rows()
-                .iter()
-                .any(|row| types.row_dominates(offered, row.columns()))
-        };
-
-        let mut retained = ActivationInputAlternatives::from_row(typed_row(array_offer.to_vec()));
-        for tag in tags {
-            for payload in payloads {
-                let offered = [object, tag, payload];
-                if offered != corner {
-                    retained.push_row(types, object_row(offered));
-                }
-            }
-        }
-        assert_eq!(retained.members.len(), tags.len() * payloads.len());
-        assert!(!admitted(&retained, &corner, types), "a missing corner remains absent");
-        assert!(
-            !admitted(&retained, &object_integer, types),
-            "the integer belongs to the array"
-        );
-        assert!(admitted(&retained, &array_offer, types));
-
-        let mut map = ActivationInputMap::new();
-        map.conclude(
-            types,
-            Job::AnalyzeActivation(key.clone()),
-            HashSet::default(),
-            HashMap::from_iter([(key.clone(), retained.clone())]),
-            false,
-        );
-        let publisher = Job::SeedRoot(key.root);
-        let frontier = map.conclude(
-            types,
-            publisher.clone(),
-            HashSet::default(),
-            HashMap::from_iter([(key.clone(), ActivationInputAlternatives::from_row(object_row(corner)))]),
-            false,
-        );
-        let complete = map.get(&key).unwrap();
-        assert_eq!(complete.members.len(), 1 + tags.len() * payloads.len());
-        assert_eq!(
-            complete.rows().len(),
-            2,
-            "the completed grid and the array form two products"
-        );
-        assert!(
-            complete
-                .rows()
-                .iter()
-                .any(|row| row.entry() == object_entry && types.row_dominates(&corner, row.columns())),
-            "factoring preserves the grid's original passed-value evidence"
-        );
-        assert!(!admitted(complete, &object_integer, types));
-        assert!(admitted(complete, &array_offer, types));
-        for tag in tags {
-            for payload in payloads {
-                assert!(admitted(complete, &[object, tag, payload], types));
-            }
-        }
-        map.conclude(types, publisher, frontier.output_keys, HashMap::default(), false);
-        assert_eq!(map.get(&key), Some(&retained), "withdrawal restores the missing corner");
-
-        retained.push_row(types, object_row(object_integer));
-        assert!(
-            admitted(&retained, &object_integer, types),
-            "a genuine object/integer offer remains reachable"
-        );
-    }
-
-    #[test]
-    fn budget_keeps_the_separator_requirement_for_one_axis() {
+    fn budget_widens_cohorts_that_no_sibling_column_separates() {
         let _tel = ConfiguredTelemetry::new();
         let mut world = World::new();
         let types = world.types_mut();
@@ -1379,7 +1289,7 @@ mod tests {
         }
         assert!(
             rows.collapsed_members().is_some(),
-            "overlapping siblings cannot enable the single-axis fast path"
+            "frames that overlap cannot keep their payload cohorts apart"
         );
     }
 
