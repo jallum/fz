@@ -9,7 +9,11 @@ use crate::compiler2::{ControlEntryId, FunctionId, Ty, World};
 use crate::dispatch_matrix::{ComparisonValue, ListRegion, Region};
 use crate::fast_hash::HashMap;
 use crate::ground_value::GroundValue;
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+};
 
 #[derive(Clone, Debug)]
 pub(super) struct Entry {
@@ -74,9 +78,25 @@ pub(super) struct StackRelation {
 }
 
 struct StackSupport {
-    labels: Vec<Option<Ty>>,
+    labels: Rc<[Option<Ty>]>,
     alternatives: BTreeMap<usize, Vec<Ty>>,
-    states: Vec<Ty>,
+    states: Rc<[Ty]>,
+}
+
+type WitnessLayout = Vec<(LabelId, Vec<SiteOperand>)>;
+
+#[derive(Debug, Eq, Hash, PartialEq)]
+struct LabelMaterialization {
+    requested: Vec<LabelId>,
+    witnesses: Vec<WitnessLayout>,
+}
+
+type StackLabelTables = HashMap<Vec<Ty>, Rc<[Ty]>>;
+
+#[derive(Debug, Default)]
+struct MaterializedTypes {
+    data: HashMap<LabelMaterialization, Rc<[Option<Ty>]>>,
+    stacks: HashMap<Vec<super::stack::Equation>, StackLabelTables>,
 }
 
 #[derive(Debug)]
@@ -94,6 +114,7 @@ pub(super) struct Adapted {
     recipes: Vec<Vec<Recipe>>,
     sites_by_transfer: Vec<PublishingSite>,
     known_sites: BTreeSet<PublishingSite>,
+    materialized: RefCell<MaterializedTypes>,
 }
 
 impl Adapted {
@@ -161,8 +182,8 @@ impl Adapted {
             .iter()
             .flat_map(|control| control.operands.iter().copied())
             .collect();
-        let records = self.site_records(&result, |index| transfers[index]);
-        let support = self.stack_support(world, &result, 0, roots, labels, records)?;
+        let witnesses = self.site_witnesses(&result, |index| transfers[index], 0);
+        let support = self.stack_support(world, &result, roots, labels, witnesses)?;
         let mut rows = super::ReceiverRows::new();
         for (control, root) in result.controls.iter().zip(&result.stacks.entries) {
             let Some(root) = root else { continue };
@@ -180,55 +201,73 @@ impl Adapted {
         Ok(rows)
     }
 
-    fn site_records(&self, result: &FiniteLanguages, transfer_index: impl Fn(usize) -> usize) -> Vec<SiteRecord> {
+    fn site_witnesses(
+        &self,
+        result: &FiniteLanguages,
+        transfer_index: impl Fn(usize) -> usize,
+        seed: usize,
+    ) -> Vec<WitnessLayout> {
         result
             .reached
             .iter()
-            .enumerate()
-            .flat_map(|(witness, hit)| {
+            .filter(|hit| result.controls[hit.source.0].seed == seed)
+            .map(|hit| {
                 let source = &result.controls[hit.source.0];
                 let index = transfer_index(hit.transfer);
                 let slots = &self.graph.functions[self.graph.transfers[index].from.0].live;
                 let recipes = &self.recipes[index];
-                recipes.iter().map(move |recipe| SiteRecord {
-                    seed: source.seed,
-                    witness,
-                    label: recipe.label,
-                    operands: recipe
-                        .operands
-                        .iter()
-                        .enumerate()
-                        .map(|(index, term)| {
-                            if let Some(previous) = recipe.operands[..index]
-                                .iter()
-                                .position(|other| reads_same_value(*other, *term))
-                            {
-                                return SiteOperand::SameValue(previous);
-                            }
-                            match *term {
-                                Term::Label(label) if recipes.iter().any(|r| r.label == label) => {
-                                    SiteOperand::Local(label)
+                recipes
+                    .iter()
+                    .map(|recipe| {
+                        let operands = recipe
+                            .operands
+                            .iter()
+                            .enumerate()
+                            .map(|(index, term)| {
+                                if let Some(previous) = recipe.operands[..index]
+                                    .iter()
+                                    .position(|other| reads_same_value(*other, *term))
+                                {
+                                    return SiteOperand::SameValue(previous);
                                 }
-                                Term::Label(label) => SiteOperand::Label(label),
-                                Term::Argument(index) => {
-                                    SiteOperand::Label(source.operands[slots.binary_search(&index).unwrap()])
+                                match *term {
+                                    Term::Label(label) if recipes.iter().any(|r| r.label == label) => {
+                                        SiteOperand::Local(label)
+                                    }
+                                    Term::Label(label) => SiteOperand::Label(label),
+                                    Term::Argument(index) => {
+                                        SiteOperand::Label(source.operands[slots.binary_search(&index).unwrap()])
+                                    }
+                                    Term::Cell(index) => SiteOperand::Label(hit.heads[index]),
                                 }
-                                Term::Cell(index) => SiteOperand::Label(hit.heads[index]),
-                            }
-                        })
-                        .collect(),
-                })
+                            })
+                            .collect();
+                        (recipe.label, operands)
+                    })
+                    .collect::<BTreeSet<_>>()
+                    .into_iter()
+                    .collect::<Vec<_>>()
             })
+            .filter(|layout| !layout.is_empty())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
             .collect()
     }
 
     fn materialize_label_support(
         &self,
         world: &mut World,
-        records: Vec<SiteRecord>,
-        seed: usize,
+        witnesses: Vec<WitnessLayout>,
         candidates: BTreeSet<LabelId>,
-    ) -> Result<Vec<Option<Ty>>, String> {
+    ) -> Result<Rc<[Option<Ty>]>, String> {
+        let key = LabelMaterialization {
+            requested: candidates.into_iter().collect(),
+            witnesses,
+        };
+        if let Some(answer) = self.materialized.borrow().data.get(&key) {
+            return Ok(answer.clone());
+        }
+
         let labels = self
             .labels
             .iter()
@@ -244,14 +283,14 @@ impl Adapted {
                 Label::Site(SiteKind::Map) | Label::Callable(..) => DataLabel::Unsupported,
             })
             .collect::<Vec<_>>();
-        let candidates = candidates.into_iter().collect::<Vec<_>>();
-        let records = distinct_witnesses(records);
-        let types = world.types_mut();
-        let data = data::materialize_with_optional(types, &labels, &records, seed, &[], &candidates)
+        let records = witness_records(&key.witnesses, 0);
+        let data = data::materialize_with_optional(world.types_mut(), &labels, &records, 0, &[], &key.requested)
             .map_err(|error| format!("finite data equation: {error:?}"))?;
-        Ok((0..self.labels.len())
+        let answer: Rc<[_]> = (0..self.labels.len())
             .map(|id| data.get(&LabelId(id)).copied())
-            .collect())
+            .collect();
+        self.materialized.borrow_mut().data.insert(key, answer.clone());
+        Ok(answer)
     }
 
     pub(super) fn solve(&self, world: &mut World) -> Result<Vec<StackRelation>, String> {
@@ -287,8 +326,8 @@ impl Adapted {
             })
             .flat_map(|control| control.operands.iter().copied())
             .collect();
-        let records = self.site_records(result, |index| index);
-        let support = self.stack_support(world, result, seed, roots, optional, records)?;
+        let witnesses = self.site_witnesses(result, |index| index, seed);
+        let support = self.stack_support(world, result, roots, optional, witnesses)?;
 
         let mut sites = self
             .known_sites
@@ -349,10 +388,9 @@ impl Adapted {
         &self,
         world: &mut World,
         result: &FiniteLanguages,
-        seed: usize,
         site_roots: BTreeSet<usize>,
         mut optional: BTreeSet<LabelId>,
-        records: Vec<SiteRecord>,
+        witnesses: Vec<WitnessLayout>,
     ) -> Result<StackSupport, String> {
         let site_labels = site_roots
             .into_iter()
@@ -363,7 +401,7 @@ impl Adapted {
                 (root, labels)
             })
             .collect::<Vec<_>>();
-        let labels = self.materialize_label_support(world, records, seed, optional)?;
+        let labels = self.materialize_label_support(world, witnesses, optional)?;
         let roots = site_labels
             .into_iter()
             .filter(|(_, needed)| needed.iter().all(|label| labels[label.0].is_some()))
@@ -371,10 +409,30 @@ impl Adapted {
         let types = world.types_mut();
         let none = types.none();
         let table = labels.iter().map(|value| value.unwrap_or(none)).collect::<Vec<_>>();
-        let states = result
+        let cached = self
+            .materialized
+            .borrow()
             .stacks
-            .materialize_equations(types, &table)
-            .map_err(|error| error.to_string())?;
+            .get(result.stacks.equations.as_slice())
+            .and_then(|inputs| inputs.get(table.as_slice()))
+            .cloned();
+        let states = match cached {
+            Some(states) => states,
+            None => {
+                let states: Rc<[_]> = result
+                    .stacks
+                    .materialize_equations(types, &table)
+                    .map_err(|error| error.to_string())?
+                    .into();
+                self.materialized
+                    .borrow_mut()
+                    .stacks
+                    .entry(result.stacks.equations.clone())
+                    .or_default()
+                    .insert(table.clone(), states.clone());
+                states
+            }
+        };
         let empty = types.empty_list();
         let alternatives = roots
             .map(|root| {
@@ -420,25 +478,16 @@ fn stack_labels(result: &FiniteLanguages, roots: impl Iterator<Item = usize>, re
     }
 }
 
-fn distinct_witnesses(records: Vec<SiteRecord>) -> Vec<SiteRecord> {
-    let mut unique = BTreeSet::new();
-    for layout in records.chunk_by(|a, b| a.witness == b.witness) {
-        let seed = layout[0].seed;
-        let rows = layout
-            .iter()
-            .map(|row| (row.label, row.operands.clone()))
-            .collect::<BTreeSet<_>>();
-        unique.insert((seed, rows));
-    }
-    unique
-        .into_iter()
+fn witness_records(layouts: &[WitnessLayout], seed: usize) -> Vec<SiteRecord> {
+    layouts
+        .iter()
         .enumerate()
-        .flat_map(|(witness, (seed, rows))| {
-            rows.into_iter().map(move |(label, operands)| SiteRecord {
+        .flat_map(|(witness, rows)| {
+            rows.iter().map(move |(label, operands)| SiteRecord {
                 seed,
                 witness,
-                label,
-                operands,
+                label: *label,
+                operands: operands.clone(),
             })
         })
         .collect()
@@ -929,6 +978,7 @@ pub(super) fn build(
         transfers,
     };
     Ok(Adapted {
+        materialized: Default::default(),
         graph,
         functions,
         labels: symbols.labels,
@@ -1074,6 +1124,7 @@ mod tests {
             transfers: vec![transfer(short, 1), transfer(long, 2)],
         };
         let adapted = Adapted {
+            materialized: Default::default(),
             graph,
             functions: vec![function],
             labels,
@@ -1141,6 +1192,7 @@ mod tests {
             retain: 0,
         };
         let adapted = Adapted {
+            materialized: Default::default(),
             graph: FiniteGraph {
                 labels: 4,
                 functions: vec![Function { live: vec![1] }, Function { live: vec![0] }],
@@ -1304,7 +1356,9 @@ def walk(<<>>, xs, acc), do: {xs, acc}
         });
         let adapted = build(world, &carriers, &[push_pair], &entries, &[(f, 2)]).unwrap();
         let result = adapted.graph.solve_with_observed_cells(&adapted.widths).unwrap();
-        let records = adapted.site_records(&result, |index| index);
+        let records = (0..2)
+            .flat_map(|seed| witness_records(&adapted.site_witnesses(&result, |index| index, seed), seed))
+            .collect::<Vec<_>>();
         assert_eq!(records.len(), 4);
         for record in records
             .iter()
@@ -1319,5 +1373,36 @@ def walk(<<>>, xs, acc), do: {xs, acc}
                 .unwrap();
             assert_eq!(inner.operands, [SiteOperand::Label(value), SiteOperand::SameValue(0)]);
         }
+
+        let support = |world: &mut World, seed| {
+            let controls = result
+                .controls
+                .iter()
+                .zip(&result.stacks.entries)
+                .filter(|(control, _)| control.seed == seed);
+            let roots = controls.clone().filter_map(|(_, entry)| *entry).collect();
+            let labels = controls
+                .flat_map(|(control, _)| control.operands.iter().copied())
+                .collect();
+            let witnesses = adapted.site_witnesses(&result, |index| index, seed);
+            adapted.stack_support(world, &result, roots, labels, witnesses).unwrap()
+        };
+        let first = support(world, 0);
+        let other_seed = support(world, 1);
+        let repeated = support(world, 0);
+        assert_ne!(
+            first.labels, other_seed.labels,
+            "a different reached constructor uses its own payload"
+        );
+        assert_eq!(first.labels, repeated.labels);
+        assert_eq!(first.states, repeated.states);
+        assert!(
+            std::ptr::eq(first.labels.as_ptr(), repeated.labels.as_ptr()),
+            "the same complete witness layout should reuse the typed data"
+        );
+        assert!(
+            std::ptr::eq(first.states.as_ptr(), repeated.states.as_ptr()),
+            "the same typed equations should reuse the solved states"
+        );
     }
 }
