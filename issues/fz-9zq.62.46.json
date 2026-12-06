@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.46",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Draft #1447 https://github.com/jallum/fz/pull/1447 at fa53d06042439e9f18f289905b538687bad5dcd6, stacked directly on #1444 ba46e4f60. Identical patch on develop and stack passes all 723 fz-types tests. Signed and improper controls pass. Memoized degree-18 recursive control uses 1,279 descriptor reads versus 18,849 when the cache lookup is removed. The lower layer is available to .47/.44.",
+      "timestamp": "2026-12-06T00:34:09Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Project list prefixes without losing cell correlation",
   "type": "task",
-  "updated_at": "2026-12-06T00:26:31Z"
+  "updated_at": "2026-12-06T00:34:09Z"
 }
