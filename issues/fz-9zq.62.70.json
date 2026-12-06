@@ -9,9 +9,15 @@
   "id": "fz-9zq.62.70",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Exact cumulative 654fdb5b0 RED: seven dispatch graph questions. Candidate GREEN: three, preserving sparse members, signed fields, failure short-circuit and binding. All 2,921 compiler library tests pass (one ignored), strict Clippy passes on clean three-file production diff, and all 256 wide/narrow/sparse membership cases match across interp/JIT/AOT and the Elixir relation. Archive output exact in all three modes with diagnostic drive only; native CLIF 2,319,293→1,989,534 and 80 string_ascii bodies 340,425→72,905 instructions. Two local reduced-source interpreter comparisons 3.12→1.20 and 3.11→1.25 CPU seconds. Patch applies to exact #1459 head 3ffa9f3cb. Publication paused pending cumulative stack assembly and review.",
+      "timestamp": "2026-12-06T04:49:31Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "Coalesce contiguous strict integer guard members into interval questions",
   "type": "task",
-  "updated_at": "2026-12-06T04:49:00Z"
+  "updated_at": "2026-12-06T04:49:31Z"
 }
