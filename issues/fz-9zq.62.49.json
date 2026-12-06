@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-06T01:18:17Z",
-  "description": "The closure rewrite unnecessarily opens equations for a type with no closure literal. A develop kernel control spends 23 descriptor reads returning the same recursive tree. In the .44 remove-empty-array replay it also rebuilds the reverse helper input on every hop, enlarging only the terminator and minting fresh activation keys. Use the existing transitive closure-literal attribute to return the original handle before walking. Keep genuine self-nested closure tests green, verify standard workspace and the paired reverse trace. The remaining decoder object-push cost is separate.",
+  "description": "The closure rewrite unnecessarily opens equations for a type with no closure literal. A develop kernel control spends 23 descriptor reads returning the same recursive tree. In the .44 remove-empty-array replay it also rebuilds the reverse helper input on every hop, enlarging only the terminator and minting fresh activation keys. Use the existing transitive closure-literal attribute to return the original handle before walking. Keep genuine self-nested closure tests green, verify standard workspace and the paired reverse trace. The remaining decoder object-push cost is separate.\n\nRemediation, stack tip f4cc51662: the skip is needed (with it reverted the seeded-stack decoder burns 545 CPU s) but covers only closure-free types: decoders/v5c_seeded_stack_closure_value.fz (same decoder plus one clause whose value is a closure) takes 13.05 CPU s on the tip against 3.28 on develop; closure-free v5 is 2.42 on the tip against 0.72 on develop. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/results/.",
   "id": "fz-9zq.62.49",
   "labels": [],
   "parent": "fz-9zq.62",
@@ -17,5 +17,5 @@
   "status": "in_progress",
   "title": "Leave closure-free recursive types unchanged during nested-closure folding",
   "type": "bug",
-  "updated_at": "2026-12-06T01:23:05Z"
+  "updated_at": "2026-12-06T14:50:35Z"
 }
