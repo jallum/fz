@@ -15,11 +15,15 @@
     {
       "text": "Two paired current-develop archive replays produced identical results on both repeats. Both arms made 251147 classifications with identical measured prefix/final histograms. Inside MapReach: 228643 to 222775 descriptor reads and 450 to zero normalizations. Archived 01860 still has the byte-identical 16-round OtpJSON.unescape/9 refusal. Map-access controls 01843, 01848, 02077 and nested 01972 match golden through interpreter, JIT and executed AOT. Evidence in scratch report.",
       "timestamp": "2026-12-06T01:48:25Z"
+    },
+    {
+      "text": "Draft PR #1452 open on develop, 6ad8367e1 verified on GitHub. Local workspace 10518 passed, nine ignored. Quiet, temp hygiene, poison, Clippy, formatting and docs pass. Clean worktree and local build artifacts removed. Hosted CI pending.",
+      "timestamp": "2026-12-06T02:00:34Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Classify map reach directly from inhabited type axes",
   "type": "task",
-  "updated_at": "2026-12-06T01:48:25Z"
+  "updated_at": "2026-12-06T02:00:34Z"
 }
