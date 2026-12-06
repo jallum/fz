@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.47",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Draft PR #1448 at f9cb0ba80b138e86161f8fa52f4a89de52e97b41, stacked on #1447. Independently RED then green on develop, all 14 artifact tests and the backend ordering control pass. Stacked focused case passed; workspace running.",
+      "timestamp": "2026-12-06T00:39:10Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Materialize explicitly proven unreachable direct tail calls as unreachable",
   "type": "bug",
-  "updated_at": "2026-12-06T00:29:54Z"
+  "updated_at": "2026-12-06T00:39:10Z"
 }
