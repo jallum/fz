@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-06T01:30:01Z",
+  "description": "An explicit external publisher retirement can withdraw the last input seed while compiling the first submission. World currently restarts recursive evidence only for activations retained from a prior submission. The surviving self contribution can keep echoing a seed that was removed. The standalone develop regression observes that the last seed leaving still keeps the echo; the integrated 01944 trace demonstrates the same route before the drive limit. Reuse the existing recursive seed narrowing test when a publisher explicitly withdraws, preserve surviving equal or distinct external rows, and keep normal workspace and distiller gates. Related to fz-t93.27; fz-9zq.48 concerns withdrawal not being proposed, whereas the edge here already withdrew.",
+  "id": "fz-9zq.62.50",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "Clear recursive input echoes after a fresh seed withdrawal",
+  "type": "bug",
+  "updated_at": "2026-12-06T01:30:01Z"
+}
