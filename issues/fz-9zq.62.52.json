@@ -11,11 +11,15 @@
     {
       "text": "Integrated #1425 plus .44 same-stage confirmation: accepted-phase-current-one.err lines 719–728 show four legal array_push offers, then the first forbidden Widened aggregate; original members and publishers still keep bare-object stack with a binary key. In the completed same-driver compile 33 widened body walks admit a nonbinary key; the last walk is clean. Disabling .44 family consumption in the same integrated diagnostic binary still produces a forbidden Widened row and later raw feedback, so the mechanism predates .44. The generic existing stack-head consumer selector plus retained members eliminates all forbidden body walks and preserves the one- and seven-case outputs. Full archive at stock limits and clean production gates are in progress.",
       "timestamp": "2026-12-06T02:43:54Z"
+    },
+    {
+      "text": "Clean candidate on exact #1453 bbe4038c0: existing literal stack-head receiver predicate selects retained members only after Widened. Executable regression failed the forbidden object/false assertion on the old reader and passes with the change. All 47 source-equation tests passed. Release archived 01860 matches the 50,162-byte oracle in stock interpreter/JIT/AOT, with the AOT retry passing after a concurrent Rust build contended with the first run. All 75 successful #1453 outputs in the 81-case decoder replay match. Normal workspace and lint gates running. Candidate lower-paths/62.52-consumers.patch.",
+      "timestamp": "2026-12-06T02:53:16Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Preserve stack and payload correlation when a recursive input exceeds the row budget",
   "type": "bug",
-  "updated_at": "2026-12-06T02:43:54Z"
+  "updated_at": "2026-12-06T02:53:16Z"
 }
