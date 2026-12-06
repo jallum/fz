@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-06T02:42:20Z",
+  "description": "A nested guard helper currently walks immutable outcome bodies and allocates its subject list on every interpreter call. Post-ready 01860 sample sees guard-leaf collection while the stock 20-CPU-second execution window is exceeded. Done when the helper prepares these subjects once, interpreter calls borrow the view, native lowering reads the same view, work-count RED/GREEN and semantic controls pass, and the archived execution window is measured without changing the budget. Separate from .62.53 compile-time guard-plan sharing and .62.44 convergence. Evidence: ../fz-probes/row-equation/rel1425/interp-envelope.",
+  "id": "fz-9zq.62.54",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "Reuse guard-helper outcome subjects in the backend interpreter",
+  "type": "task",
+  "updated_at": "2026-12-06T02:42:20Z"
+}
