@@ -144,21 +144,15 @@ fn a_proven_extern_call_has_no_dispatch_and_an_unproven_one_has_one() {
         .executables()
         .iter()
         .filter(|executable| executable.key.activation.function == add)
-        .map(|executable| {
-            executable
-                .abi
-                .materialized
-                .entry_dispatch
-                .as_ref()
-                .is_some_and(|dispatch| dispatch.asks_anything())
-        })
+        .map(|executable| executable.abi.materialized.entry_dispatch.as_ref())
         .collect::<Vec<_>>();
     assert_eq!(rows.len(), 2, "one executable per row: proven and received");
     assert_eq!(
-        rows.iter().filter(|asks| **asks).count(),
+        rows.iter().flatten().count(),
         1,
-        "only the row that carries an `any` asks anything: {rows:?}"
+        "only the received input needs a materialized entry dispatch"
     );
+    assert!(rows.into_iter().flatten().all(|dispatch| dispatch.asks_anything()));
 }
 
 /// The call whose argument is proven an integer is the extern alone; the call

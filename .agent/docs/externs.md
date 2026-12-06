@@ -1088,9 +1088,8 @@ an `any` argument keeps the test:
 - the interpreter runs `select_clause` before `call_lowered_extern`
   (`step_extern_executable`, `ir_interp/backend.rs`) and raises the last resort
   when nothing matches;
-- native lowering emits the dispatch in the executable and tail-calls a
-  `<name>__call` function that holds the extern call
-  (`lower_extern_executable`, `jobs/native.rs`), and `collect_executable_atoms`
+- native lowering emits the remaining tests before the extern call
+  (`lower_extern_here`, `jobs/native.rs`), and `collect_executable_atoms`
   interns the last resort's atoms for an extern as for any clause body.
 
 Which arguments the compiler refuses outright and which it tests at run time is
