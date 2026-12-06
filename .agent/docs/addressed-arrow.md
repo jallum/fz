@@ -32,10 +32,11 @@ in the arrow:
 - parameter `i` → `a{i}`; the result slot → `r0`
 - component `j` of the slot at address `P` → `P_j` (param 1, field 0 → `a1_0`);
   nesting extends the path
-- component `j` inside tuple-union alternative `k` at address `P` →
-  `P_u{k}_{j}`; repeated source names still reuse their first address, but
-  independent variables in different tuple alternatives do not collapse just
-  because they occupy the same field position
+- tuple alternative `k` adds `_u{k}` before its field. When independent variables
+  first occur at the same structural address, the binder assigns them successive
+  variable slots. For example, in `list(X) minus list(Y)` the two list elements
+  keep distinct names. A repeated name uses its original address without taking
+  another slot.
 - capture `j` of a closure literal at address `P` → `P_c{j}`
 - a *name's* canonical id is the address of its **first occurrence** (pre-order:
   params left-to-right, then result); repeats reuse it
@@ -64,8 +65,16 @@ resources, maps, function surfaces, and closure-literal captures.
 Address correlation is lexical. The enclosing value has one map, and every
 `ArrowSig` pushes a fresh frame recording its args/result and captures. A raw
 source generic on a callable surface still consults the enclosing value map, so
-a deliberate source-level arg/result correlation keeps its meaning. A literal
-capture first consults the live args/result maps, from inner to outer, so a
+a deliberate source-level arg/result correlation keeps its meaning. On a
+repeat walk, an established address at the current callable occurrence
+restores the enclosing correlation when that address has no other owner.
+For example, readdressing the inputs `[(a0_p0 -> int), a0_p0]` preserves
+the shared variable. An established address from a different path stays local.
+When fresh allocation would reuse an interned address, the walk checks the
+original input for addresses held by callable surfaces. This keeps an earlier
+signature from assigning its own variable to a slot a later signature retains.
+The retained set is collected on first use. A literal capture first consults
+the live args/result maps, from inner to outer, so a
 generic shared by one callable's arg, result, and capture stays shared. Any
 other capture is re-owned at its exact `Capture(i)` path and recorded in that
 literal's capture map; repeats within that literal reuse it. The frame is popped at

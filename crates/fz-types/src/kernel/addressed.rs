@@ -27,10 +27,12 @@
 //! it lands beside the old per-position normalization and is wired into the
 //! resolver (fz-hwn.27.3) and the activation-key mint (fz-hwn.27.6) later.
 
-use crate::fast_hash::HashMap;
+use crate::fast_hash::{HashMap, HashSet};
 
+use std::cell::OnceCell;
 use std::collections::BTreeSet;
 
+use super::children::ChildRole;
 use super::closure_surface_var::closure_return_owner;
 use super::conj::Conj;
 use super::descr::Descr;
@@ -69,7 +71,7 @@ pub enum AddrStep {
     MapField(u16),
     /// Disambiguator for the `k`-th variable when a single node carries a
     /// union of several variables (rare in signatures).
-    VarSlot(u16),
+    VarSlot(u32),
     /// Provenance carried by an addressed provisional literal result.
     LiteralReturn(ClosureTarget),
 }
@@ -91,7 +93,9 @@ pub(super) enum AddressOwner {
 #[derive(Default)]
 struct AddressCorrelations {
     /// Variables owned by the addressed value surface as a whole.
-    values: HashMap<TypeVarId, TypeVarId>,
+    values: AddressedNames,
+    /// Established callable addresses under the original input being visited.
+    callable_addresses: Option<CallableAddresses>,
     /// One correlation frame per enclosing callable binder.
     binders: Vec<BinderCorrelations>,
 }
@@ -101,7 +105,107 @@ struct BinderCorrelations {
     /// Originals that participate in this arrow's args or result.
     surface: HashMap<TypeVarId, TypeVarId>,
     /// Originals introduced by this arrow's literal captures.
-    captures: HashMap<TypeVarId, TypeVarId>,
+    captures: AddressedNames,
+}
+
+#[derive(Default)]
+struct AddressedNames {
+    originals: HashMap<TypeVarId, TypeVarId>,
+    occurrences: HashMap<TypeVarId, u32>,
+}
+
+/// Existing callable-surface identities retained from one original input.
+struct CallableAddresses {
+    root: Ty,
+    retained: OnceCell<HashSet<TypeVarId>>,
+}
+
+impl CallableAddresses {
+    fn new(root: Ty) -> Self {
+        Self {
+            root,
+            retained: OnceCell::new(),
+        }
+    }
+
+    fn occupies(&self, types: &Types, path: &[AddrStep]) -> bool {
+        let Some(id) = types.address_vars.get(path) else {
+            return false;
+        };
+        self.retained.get_or_init(|| self.collect(types)).contains(id)
+    }
+
+    fn collect(&self, types: &Types) -> HashSet<TypeVarId> {
+        let mut retained = HashSet::default();
+        let mut seen = HashSet::default();
+        let mut pending = vec![(self.root, false)];
+        while let Some((ty, in_surface)) = pending.pop() {
+            if !types.has_vars(&ty) || !seen.insert((ty, in_surface)) {
+                continue;
+            }
+            let descr = types.descr(&ty);
+            if in_surface && !descr.vars.cofinite {
+                retained.extend(descr.vars.values.iter().copied().filter(|id| id.0 & ADDRESS_TAG != 0));
+            }
+            pending.extend(descr.children().map(|(child, role)| {
+                let child_surface = match role {
+                    ChildRole::Surface | ChildRole::LiteralSurface => true,
+                    ChildRole::Capture { .. } => false,
+                    ChildRole::Value | ChildRole::StructModule => in_surface,
+                };
+                (child, child_surface)
+            }));
+        }
+        retained
+    }
+}
+
+impl AddressedNames {
+    fn retain_callable_anchor(&mut self, types: &mut Types, original: TypeVarId, path: &[AddrStep]) {
+        if let Some(slot) = types.slot_at_path(original, path) {
+            let next = self.occurrences.entry(types.address_id(path)).or_default();
+            *next = (*next).max(slot + 1);
+            self.originals.entry(original).or_insert(original);
+        }
+    }
+
+    fn address(
+        &mut self,
+        types: &mut Types,
+        original: TypeVarId,
+        path: &mut Vec<AddrStep>,
+        several: bool,
+    ) -> TypeVarId {
+        self.address_avoiding(types, original, path, several, |_, _| false)
+    }
+
+    fn address_avoiding(
+        &mut self,
+        types: &mut Types,
+        original: TypeVarId,
+        path: &mut Vec<AddrStep>,
+        several: bool,
+        occupied: impl Fn(&Types, &[AddrStep]) -> bool,
+    ) -> TypeVarId {
+        *self.originals.entry(original).or_insert_with(|| {
+            let use_base = !several && !occupied(types, path);
+            let first = types.address_id(path);
+            let count = self.occurrences.entry(first).or_default();
+            if use_base && *count == 0 {
+                *count += 1;
+                return first;
+            }
+            loop {
+                path.push(AddrStep::VarSlot(*count));
+                *count += 1;
+                let address = (!occupied(types, path)).then(|| types.address_id(path));
+                path.pop();
+                if let Some(address) = address {
+                    return address;
+                }
+            }
+        })
+    }
 }
 
 /// The `TypeVarId` space is partitioned by its top bit so a var's KIND is
@@ -196,7 +300,7 @@ impl Types {
     ) -> Option<TypeVarId> {
         let owner = literal_return_owner_at(&self.address_paths, original)?;
         let source = closure_ret_var_id(owner);
-        let id = if let Some(&existing) = correlations.values.get(&source) {
+        let id = if let Some(&existing) = correlations.values.originals.get(&source) {
             existing
         } else if address_path(&self.address_paths, original).is_some() {
             original
@@ -206,9 +310,17 @@ impl Types {
             path.pop();
             id
         };
-        correlations.values.entry(source).or_insert(id);
-        correlations.values.entry(original).or_insert(id);
+        correlations.values.originals.entry(source).or_insert(id);
+        correlations.values.originals.entry(original).or_insert(id);
         Some(id)
+    }
+
+    fn slot_at_path(&self, original: TypeVarId, path: &[AddrStep]) -> Option<u32> {
+        match address_path(&self.address_paths, original)?.strip_prefix(path)? {
+            [] => Some(0),
+            [AddrStep::VarSlot(slot)] => Some(*slot),
+            _ => None,
+        }
     }
 
     /// Intern a structural address to its canonical [`TypeVarId`]. Same address
@@ -333,7 +445,7 @@ impl Types {
             .collect();
         let result = self.address_remap(result, AddrStep::Result, &mut path, &mut correlations);
         let arrow = self.arrow_owned(params, result);
-        (arrow, correlations.values)
+        (arrow, correlations.values.originals)
     }
 
     /// Rewrite every variable in `ty` to its first-occurrence address, threading
@@ -347,6 +459,7 @@ impl Types {
         path: &mut Vec<AddrStep>,
         correlations: &mut AddressCorrelations,
     ) -> Ty {
+        correlations.callable_addresses = Some(CallableAddresses::new(ty));
         self.address_child(ty, root, path, correlations, AddressOwner::EmbeddedValue)
     }
 
@@ -419,12 +532,21 @@ impl Types {
         if vars.cofinite || vars.values.is_empty() {
             return None;
         }
-        let count = vars.values.len();
-        let single = count == 1;
+        let single = vars.values.len() == 1;
+        let first;
+        let mut ordered;
+        let originals = if single {
+            first = *vars.values.first()?;
+            std::slice::from_ref(&first)
+        } else {
+            ordered = vars.values.iter().copied().collect::<Vec<_>>();
+            let order = self.clause_order();
+            ordered.sort_unstable_by(|a, b| order.cmp_var(*a, *b));
+            &ordered
+        };
         let mut changed = false;
         let mut set = BTreeSet::new();
-        for k in 0..count {
-            let original = *self.descr(&ty).vars.values.iter().nth(k).expect("k is below the count");
+        for &original in originals {
             let mapped = if let Some(id) = self.address_literal_return_at(original, path, correlations) {
                 id
             } else if owner == AddressOwner::CallableSurface {
@@ -436,17 +558,15 @@ impl Types {
                     id
                 } else {
                     let id = if address_path(&self.address_paths, original).is_some() {
+                        correlations.values.retain_callable_anchor(self, original, path);
                         original
-                    } else if let Some(&id) = correlations.values.get(&original) {
-                        id
                     } else {
-                        let id = if single {
-                            self.address_id(path)
-                        } else {
-                            self.address_id_at_slot(path, k)
-                        };
-                        correlations.values.insert(original, id);
-                        id
+                        let addresses = correlations.callable_addresses.as_ref().expect("addressed input");
+                        correlations
+                            .values
+                            .address_avoiding(self, original, path, !single, |types, path| {
+                                addresses.occupies(types, path)
+                            })
                     };
                     binder.surface.insert(original, id);
                     id
@@ -460,32 +580,11 @@ impl Types {
             {
                 id
             } else if owner == AddressOwner::CapturedValue
-                && let Some(id) = correlations
-                    .binders
-                    .last()
-                    .and_then(|binder| binder.captures.get(&original).copied())
-            {
-                id
-            } else if owner == AddressOwner::CapturedValue
                 && let Some(binder) = correlations.binders.last_mut()
             {
-                let id = if single {
-                    self.address_id(path)
-                } else {
-                    self.address_id_at_slot(path, k)
-                };
-                binder.captures.insert(original, id);
-                id
-            } else if let Some(&id) = correlations.values.get(&original) {
-                id
+                binder.captures.address(self, original, path, !single)
             } else {
-                let id = if single {
-                    self.address_id(path)
-                } else {
-                    self.address_id_at_slot(path, k)
-                };
-                correlations.values.insert(original, id);
-                id
+                correlations.values.address(self, original, path, !single)
             };
             changed |= mapped != original;
             if !single || mapped != original {
@@ -496,14 +595,6 @@ impl Types {
             values: set,
             cofinite: false,
         })
-    }
-
-    /// The address of the `k`th variable of a union at `path`.
-    fn address_id_at_slot(&mut self, path: &mut Vec<AddrStep>, k: usize) -> TypeVarId {
-        path.push(AddrStep::VarSlot(k as u16));
-        let id = self.address_id(path);
-        path.pop();
-        id
     }
 
     /// Recurse into every tuple field, extending the address path by the
