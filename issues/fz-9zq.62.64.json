@@ -1,6 +1,8 @@
 {
   "assignee": "Codex-Dispatch-Cost",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.62.63"
+  ],
   "blocks": [],
   "created": "2026-12-06T04:04:18Z",
   "description": "On stock f1ec5b546: [arrow([X], int), X] addresses once to [(a0_p0-\u003eint),a0_p0], twice to [(a0_p0-\u003eint),a1]. Reverse argument order stays identical. Separate from signed sibling alias .63. Golden: repeated addressing of the same activation retains the same ordinal and sharing, and independent callable binders still keep their own established addresses. Standalone check-binder.rs under fixture-01860-restore/key-prerequisites.",
@@ -11,5 +13,5 @@
   "status": "in_progress",
   "title": "Preserve a shared variable first seen inside a callable when readdressing",
   "type": "bug",
-  "updated_at": "2026-12-06T04:05:35Z"
+  "updated_at": "2026-12-06T04:28:30Z"
 }
