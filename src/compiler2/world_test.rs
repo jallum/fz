@@ -1348,6 +1348,158 @@ fn compiler2_activation_inputs_retract_one_publishers_stale_contribution() {
     );
 }
 
+#[test]
+fn a_fresh_recursive_input_cannot_support_itself_after_its_seed_withdraws() {
+    for surviving_seed in [None, Some("live"), Some("withdrawing")] {
+        let mut world = World::new();
+        let root = world.submit_root(None, "main".into(), 0, super::ExecutableNeed::Value);
+        let recursive = world.reference_function(ModuleId::GLOBAL, "recursive", 1);
+        let retiring = world.reference_function(ModuleId::GLOBAL, "retiring", 0);
+        let surviving = world.reference_function(ModuleId::GLOBAL, "surviving", 0);
+        world.define_static_reach(recursive, Rc::new([recursive].into_iter().collect()));
+        let withdrawn = world.types_mut().atom_lit("withdrawing");
+        let echo = world.types_mut().atom_lit("echo");
+        world.define_body_keying(
+            recursive,
+            BodyKeying {
+                recursive: true,
+                consumes_callable_identity: false,
+                cycle_supplied: 0,
+            },
+        );
+        world.define_input_demand(recursive, unforwarded_demand(vec![DispatchDemand::Ignore]));
+        let key = world.activation_key(root, recursive, &[withdrawn]);
+        let retiring = Job::AnalyzeActivation(world.activation_key(root, retiring, &[]));
+        let recursive = Job::AnalyzeActivation(key.clone());
+        let publish = |world: &mut World, publisher, input| {
+            world.complete_job(
+                publisher,
+                JobEffects {
+                    outputs: vec![FactKey::Activation(key.clone())],
+                    activation_input_contributions: vec![(key.clone(), vec![input].into())],
+                    ..JobEffects::default()
+                },
+            );
+        };
+        publish(&mut world, retiring.clone(), withdrawn);
+        let surviving = surviving_seed.map(|name| {
+            let input = world.types_mut().atom_lit(name);
+            let job = Job::AnalyzeActivation(world.activation_key(root, surviving, &[]));
+            publish(&mut world, job, input);
+            input
+        });
+        publish(&mut world, recursive, echo);
+        super::drive::ExecutionContext::new(&mut world, &NullTelemetry)
+            .define_activation_return(&key, Some(echo))
+            .unwrap();
+        assert_eq!(
+            world.activation_input_alternatives(&key).unwrap().rows().len(),
+            2 + usize::from(surviving_seed == Some("live")),
+        );
+
+        world.complete_job(
+            retiring,
+            JobEffects {
+                retired: true,
+                withdrawn_activations: vec![key.clone()],
+                ..JobEffects::default()
+            },
+        );
+
+        assert_eq!(
+            world.activation_return_evidence(&key),
+            Some(echo),
+            "a fresh withdrawal preserves the published return during re-analysis",
+        );
+        if surviving == Some(withdrawn) {
+            assert_eq!(
+                world.activation_input_alternatives(&key).unwrap().rows().len(),
+                2,
+                "an equal seed keeps the recursive evidence grounded",
+            );
+        } else {
+            let expected = surviving.into_iter().collect::<Vec<_>>();
+            assert_eq!(
+                world.activation_inputs_joined(&key).unwrap_or_default(),
+                expected,
+                "only external seeds can ground a new recursive walk",
+            );
+        }
+    }
+}
+
+#[test]
+fn an_overlapping_fresh_restart_does_not_hide_a_retained_return_reset() {
+    use super::identity::ActivationKey;
+    use fz_engine::SemanticOrd;
+
+    let mut world = World::new();
+    let root = world.submit_root(None, "main".into(), 0, super::ExecutableNeed::Value);
+    let function = world.reference_function(ModuleId::GLOBAL, "recursive", 1);
+    let publisher = world.reference_function(ModuleId::GLOBAL, "retiring", 0);
+    world.define_static_reach(function, Rc::new([function].into_iter().collect()));
+
+    let a = world.types_mut().atom_lit("a");
+    let b = world.types_mut().atom_lit("b");
+    let first = ActivationKey::from_inputs(root, function, &[a], world.types_mut());
+    let second = ActivationKey::from_inputs(root, function, &[b], world.types_mut());
+    let (fresh, retained, fresh_seed, retained_seed) = if first.semantic_cmp(&second, world.types()).is_lt() {
+        (first, second, a, b)
+    } else {
+        (second, first, b, a)
+    };
+    let echo = world.types_mut().atom_lit("echo");
+    super::drive::ExecutionContext::new(&mut world, &NullTelemetry)
+        .define_activation_return(&retained, Some(echo))
+        .unwrap();
+    world.complete_job(
+        Job::AnalyzeActivation(retained.clone()),
+        JobEffects {
+            outputs: vec![FactKey::ReturnType(retained.clone())],
+            ..JobEffects::default()
+        },
+    );
+    world.submit_code(Some("additional.fz".into()), "def additional(), do: 1".into());
+    super::drive::ExecutionContext::new(&mut world, &NullTelemetry)
+        .define_activation_return(&fresh, Some(echo))
+        .unwrap();
+
+    let publisher = Job::AnalyzeActivation(world.activation_key(root, publisher, &[]));
+    world.complete_job(
+        publisher.clone(),
+        JobEffects {
+            activation_input_contributions: vec![
+                (fresh.clone(), vec![fresh_seed].into()),
+                (retained.clone(), vec![retained_seed].into()),
+            ],
+            ..JobEffects::default()
+        },
+    );
+    world.complete_job(
+        Job::AnalyzeActivation(fresh.clone()),
+        JobEffects {
+            outputs: vec![FactKey::ReturnType(fresh.clone())],
+            activation_input_contributions: vec![(retained.clone(), vec![echo].into())],
+            ..JobEffects::default()
+        },
+    );
+    world.complete_job(
+        publisher,
+        JobEffects {
+            retired: true,
+            withdrawn_activations: vec![fresh.clone(), retained.clone()],
+            ..JobEffects::default()
+        },
+    );
+
+    assert_eq!(world.activation_return_evidence(&fresh), Some(echo));
+    assert_eq!(
+        world.activation_return_evidence(&retained),
+        None,
+        "the retained restart must clear its return even when a fresh one could visit it first",
+    );
+}
+
 /// fz-9i4.7.10.2: two correlated publications stay two whole rows. No row is
 /// ever synthesized by pairing one publication's column with another's — the
 /// Cartesian combination the pointwise join used to invent.

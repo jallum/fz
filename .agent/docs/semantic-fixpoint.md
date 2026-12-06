@@ -495,12 +495,15 @@ handle equality, so representative-only changes do not dirty the scheduler.
 A recursive caller can feed an input row straight back into the activation that
 supplied it. After an edit, that copy can keep a removed callback in the joined
 rows. Each activation records the external submission in which it first accumulated evidence.
-When an input to a retained activation is replaced or withdrawn, the compiler
-checks whether the remaining
-callers outside the cycle still supply the old evidence. When they do not,
-it clears the cycle's feedback contributions and return evidence. Other
-callers' rows stand. The work graph publishes the affected cumulative facts
-at new revisions and their existing readers derive the new result. A rebased
+When a caller explicitly withdraws its input, or a retained activation's input is
+replaced on rebase, the compiler checks whether the remaining callers outside
+the cycle still supply the old evidence. An explicit withdrawal can happen
+during the first submission. If the surviving callers lack the old evidence,
+the compiler clears the cycle's feedback inputs and keeps its live seed rows.
+A restart from a retained activation also clears old return evidence in the
+affected recurrence. During the first submission, published returns remain
+available while the cycle derives new answers. The work graph publishes the affected cumulative facts at new
+revisions and existing readers derive the new result. A rebased
 callsite replaces its resolved input and return snapshot so materialization
 uses the same return as the semantic walk. This decision comes from the work
 graph's `AnalyzeActivation` rebase bit itself: a fresh root may rebase before a
