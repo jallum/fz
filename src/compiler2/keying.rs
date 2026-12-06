@@ -30,6 +30,8 @@ pub(crate) struct BodyKeying {
     /// The whole input slots the function's call cycle supplies, one bit per
     /// slot: each is rebuilt somewhere round the cycle rather than carried.
     pub(crate) cycle_supplied: u64,
+    /// Every direct in-cycle input is a fixed value or bounded view of an input.
+    pub(crate) cycle_inputs_bounded: bool,
 }
 
 /// What one function's inputs are DEMANDED for, as `Job::DeriveInputDemand`
