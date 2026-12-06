@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-06T14:50:19Z",
+  "description": "From Remediation review of the landing stack (tip f4cc51662 over develop 7a4719352); evidence /Users/j5n/Workspace/fz-probes/stack-1476-review/ (decoders/m0_baseline.fz, traces/m0-solver-on.jsonl, m0-solver-off.jsonl). Duplicate search (bw list --all: decoder return type, publishes the return type, hand-written return): no match. Nearest: fz-9zq.65 (reductions that fail to compile; these compile), fz-9zq.62.9/.17/.52 (pairing).\nFault: on the stack tip with the solver on, D.decode/1 in decoders/m0_baseline.fz (27 lines) publishes a type whose accumulator slot admits binary | :array | :object and whose object keys admit :object and saved accumulators (0.25 CPU s, 1,431 jobs, 40 clash folds, 12 budget collapses). First difference at job 279: D.continue/4 publishes {map, binary | :array | :object | ..., bitstring} on the path where object_push pops [_, old | stack]. Solver off: same confusions, 71,854-character type, 10.3 CPU s. Output is correct in every case; the type is wider than the truth.\nDone when a telemetry test on decoders/m0_baseline.fz sees D.decode/1 publish {V, [], bitstring} with V = mu v. int | true | [v] | map, on interp, JIT and AOT, with no name-keyed rule. Fixture number from the fz-9zq block 01960-01979 (01974-01979 free).",
+  "id": "fz-9zq.62.72",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "The reduced JSON decoder publishes the return type written by hand",
+  "type": "bug",
+  "updated_at": "2026-12-06T14:50:19Z"
+}
