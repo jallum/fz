@@ -29310,3 +29310,78 @@ end
         types.display(&actual)
     );
 }
+
+#[test]
+fn recursive_input_folds_leave_a_finite_cursor_but_keep_constructor_growth() {
+    let tel = ConfiguredTelemetry::new();
+    let functions = FunctionCapture::new();
+    functions.install(&tel);
+    let mut compiler = Compiler2::new(tel);
+    let source = r#"
+defmodule Cursor do
+  def view(tuple) when is_tuple(tuple), do: descend(tuple, tuple_size(tuple) - 1, [])
+  defp descend(_tuple, -1, acc), do: acc
+  defp descend(tuple, i, acc), do: descend(tuple, i - 1, [elem(tuple, i) | acc])
+end
+
+defmodule Check do
+  def seek(value) when is_tuple(value), do: scan(Cursor.view(value))
+  def seek(value) when is_list(value), do: scan(value)
+  def seek(:hit), do: true
+  def seek(_), do: false
+  defp scan([head | tail]), do: seek(head) or scan(tail)
+  defp scan([]), do: false
+  defp scan(other), do: seek(other)
+end
+
+def grow(0, acc), do: acc
+def grow(n, acc), do: relay(n - 1, [:grow | acc])
+def relay(n, acc), do: grow(n, acc)
+def main(), do: if Check.seek({[:cold], {:x, :hit}}), do: length(grow(4, [])), else: 0
+"#;
+    let submit = |compiler: &mut Compiler2<_>, text: &str| {
+        compiler.submit_code(CodeSubmission {
+            name: Some("bounded_input_cycle.fz".into()),
+            text: text.into(),
+        });
+    };
+    submit(&mut compiler, source);
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    assert_eq!(compiler.run_root_interp(root), Ok(4));
+    let seek = function_id(&functions, "seek", 1);
+    let grow = function_id(&functions, "grow", 2);
+    let bounded = |compiler: &Compiler2<_>, function| {
+        compiler
+            .world()
+            .body_keying(function)
+            .expect("recursive keying")
+            .cycle_inputs_bounded
+    };
+    assert!(bounded(&compiler, seek));
+    assert!(!bounded(&compiler, grow));
+
+    let duplicate_field = source.replace("[elem(tuple, i) | acc]", "[elem(tuple, i), elem(tuple, i) | acc]");
+    submit(&mut compiler, &duplicate_field);
+    assert_eq!(compiler.run_root_interp(root), Ok(4));
+    assert!(
+        !bounded(&compiler, seek),
+        "the helper now creates more than one cell per tuple field"
+    );
+
+    submit(&mut compiler, source);
+    assert_eq!(compiler.run_root_interp(root), Ok(4));
+    assert!(bounded(&compiler, seek), "source replacement restores the cursor proof");
+
+    let library_cursor = source.replace("Cursor.view(value)", "Tuple.to_list(value)");
+    submit(&mut compiler, &library_cursor);
+    assert_eq!(compiler.run_root_interp(root), Ok(4));
+    assert!(
+        bounded(&compiler, seek),
+        "the same proof recognizes the runtime tuple cursor"
+    );
+}
