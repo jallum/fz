@@ -278,6 +278,11 @@ closure creation registers each used origin from its existing shared allocation;
 loading another backend program extends the registry without renumbering live
 closures or scanning the program's construction inventory.
 
+Unfolding an equation can expose `[]` as its own list alternative. The solver
+uses the ordinary list-axis empty-clause merge before comparing equation
+shapes. Two members that name the same list alternatives then share a class
+and a type id even when one originally allowed `[]` through another binder.
+
 When all solved equation classes form one cyclic component, their global
 class order is already the cluster's canonical order. The solver uses those
 shapes as the interning key. Components embedded in a larger graph get a
