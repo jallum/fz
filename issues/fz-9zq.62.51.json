@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-06T01:44:09Z",
+  "description": "MapReach::of is called on activation and walk inputs. It builds a map intersection, asks map containment and performs a whole-type equivalence test against any. The type interner already normalizes away empty axes. Done when the compiler uses those axes for map and nonmap reach, preserves dynamic any and free-variable behavior, and verifies ordinary map-base verdicts plus a measured archived 01860 comparison. Evidence: ../fz-probes/row-equation/map-reach-cost/report.md. Standalone optimization and no decoder receiver changes.",
+  "id": "fz-9zq.62.51",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "Classify map reach directly from inhabited type axes",
+  "type": "task",
+  "updated_at": "2026-12-06T01:44:09Z"
+}
