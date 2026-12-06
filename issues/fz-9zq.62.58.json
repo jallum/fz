@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-06T03:05:33Z",
+  "description": "Interpreter direct and closure calls repeatedly compare functions by source origin to find the same target. Work oracle compares semantic inventory lookups when running 100 vs 200 items. Preserve fresh-run edits, closures, missing and equivalent keys. In a paired archive diagnostic post-ready CPU fell from 28.50 to 25.07 and stdout remained exact. Request 1796526247-Codex-Dispatch-Cost-propose.",
+  "id": "fz-9zq.62.58",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "Resolve each reached interpreter executable once per closed program",
+  "type": "task",
+  "updated_at": "2026-12-06T03:05:33Z"
+}
