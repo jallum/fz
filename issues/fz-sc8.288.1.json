@@ -2,6 +2,7 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-06T05:51:57Z",
   "created": "2026-12-05T23:08:58Z",
   "description": "Types::map_literal_of_entries([]) currently returns the open plain map, admitting keys an empty construction cannot contain. Fix only construction with zero entries and preserve map-pattern matching, nonempty literal behavior and the existing fallback for a dynamic key with no inferred kinds. Done when the public kernel and lowered source infer only the empty map, 01291 and its historical nonempty-seed and Map.new controls agree with the baseline output, 01972 and 02068 remain green, and full fixture work gates hold. The broader literal rules and parent dependencies stay with .288. Evidence in ../fz-probes/row-equation/rel1425/empty-map.",
   "id": "fz-sc8.288.1",
@@ -14,8 +15,8 @@
     }
   ],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "An empty map literal admits no keys",
   "type": "bug",
-  "updated_at": "2026-12-05T23:15:06Z"
+  "updated_at": "2026-12-06T05:51:57Z"
 }
