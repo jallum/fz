@@ -2485,12 +2485,14 @@ fn write_fact_identity(out: &mut String, fact: &crate::compiler2::FactKey) {
         | FactKey::EntryDispatch(function)
         | FactKey::StaticCallees(function)
         | FactKey::Recursive(function)
+        | FactKey::StackFamily(function)
         | FactKey::StaticReach(function)
         | FactKey::InputDemand(function) => write_function_id(out, *function),
         FactKey::TypeDefined(type_name) => write_type_name(out, type_name),
         FactKey::NameableModules => {}
         FactKey::RootEntry(root) | FactKey::Raisable(root) => write_root_id(out, *root),
         FactKey::Activation(key)
+        | FactKey::StackOrigins(key)
         | FactKey::ActivationInputs(key)
         | FactKey::ActivationAnalyzed(key)
         | FactKey::ReturnType(key) => write_activation_key(out, key),
@@ -2746,6 +2748,7 @@ fn fact_kind(fact: &crate::compiler2::FactKey) -> &'static str {
         FactKey::EntryDispatch(_) => "EntryDispatch",
         FactKey::StaticCallees(_) => "StaticCallees",
         FactKey::Recursive(_) => "Recursive",
+        FactKey::StackFamily(_) => "StackFamily",
         FactKey::StaticReach(_) => "StaticReach",
         FactKey::ExecutableReach(..) => "ExecutableReach",
         FactKey::TransportInterface(_) => "TransportInterface",
@@ -2754,6 +2757,7 @@ fn fact_kind(fact: &crate::compiler2::FactKey) -> &'static str {
         FactKey::RootEntry(_) => "RootEntry",
         FactKey::Activation(_) => "Activation",
         FactKey::ActivationInputs(_) => "ActivationInputs",
+        FactKey::StackOrigins(_) => "StackOrigins",
         FactKey::ActivationAnalyzed(_) => "ActivationAnalyzed",
         FactKey::ReturnType(_) => "ReturnType",
         FactKey::CallSiteTargets(_) => "CallSiteTargets",

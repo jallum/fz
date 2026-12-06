@@ -29385,3 +29385,5 @@ def main(), do: if Check.seek({[:cold], {:x, :hit}}), do: length(grow(4, [])), e
         "the same proof recognizes the runtime tuple cursor"
     );
 }
+#[path = "source_equations/drive_test.rs"]
+mod source_equation_tests;

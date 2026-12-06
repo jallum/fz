@@ -1,0 +1,369 @@
+use super::LabelId;
+use super::data::{DataError, DataLabel as Label, SiteOperand, SiteRecord, materialize, materialize_with_optional};
+use fz_types::{MapDomain, MapTypeEntry, MapTypeKey, Ty, Types};
+
+fn id(index: usize) -> LabelId {
+    LabelId(index)
+}
+
+fn record(witness: usize, output: usize, operands: &[usize]) -> SiteRecord {
+    SiteRecord {
+        seed: 0,
+        witness,
+        label: id(output),
+        operands: operands.iter().map(|&index| SiteOperand::Label(id(index))).collect(),
+    }
+}
+
+fn binary_map(types: &mut Types, values: Ty) -> Ty {
+    types.map_of_entries(&[MapTypeEntry {
+        key: MapTypeKey::Domain(MapDomain::Binary),
+        optional: true,
+        value: values,
+    }])
+}
+
+#[test]
+fn tuple_rows_stay_correlated_within_one_seed() {
+    let types = &mut Types::new();
+    let left = types.atom_lit("left");
+    let right = types.atom_lit("right");
+    let binary = types.str_t();
+    let literal_key = types.atom_lit("literal_key");
+    let labels = [
+        Label::Ground(left),
+        Label::Ground(right),
+        Label::WholeKind(binary),
+        Label::Ground(literal_key),
+        Label::Tuple,
+    ];
+    let records = [
+        record(0, 4, &[2, 0]),
+        record(1, 4, &[3, 1]),
+        SiteRecord {
+            seed: 1,
+            ..record(0, 4, &[3, 0])
+        },
+    ];
+    let result = materialize(types, &labels, &records, 0, &[id(4)]).unwrap()[&id(4)];
+    let legal_left = types.tuple(&[binary, left]);
+    let legal_right = types.tuple(&[literal_key, right]);
+    let expected = types.union(legal_left, legal_right);
+    assert!(types.is_equivalent(&result, &expected));
+    let foreign = types.tuple(&[literal_key, left]);
+    assert!(types.is_disjoint(&result, &foreign));
+}
+
+#[test]
+fn reverse_preserves_the_order_and_cardinality_of_a_heterogeneous_list() {
+    let types = &mut Types::new();
+    let a = types.atom_lit("a");
+    let b = types.atom_lit("b");
+    let labels = [
+        Label::Empty,
+        Label::Ground(a),
+        Label::Ground(b),
+        Label::Cons,
+        Label::Cons,
+        Label::Reverse,
+    ];
+    let records = [record(0, 3, &[2, 0]), record(0, 4, &[1, 3]), record(0, 5, &[4])];
+    let result = materialize(types, &labels, &records, 0, &[id(5)]).unwrap()[&id(5)];
+    let nil = types.empty_list();
+    let tail = types.cons_cell(a, nil);
+    let expected = types.cons_cell(b, tail);
+    assert!(types.is_equivalent(&result, &expected));
+    assert!(types.is_disjoint(&result, &nil));
+}
+
+#[test]
+fn from_list_keeps_actual_binary_keys_genuine_values_and_precise_empty_map() {
+    let types = &mut Types::new();
+    let binary = types.str_t();
+    let yes = types.atom_lit("yes");
+    let no = types.atom_lit("no");
+    let labels = [
+        Label::Empty,
+        Label::EmptyMap,
+        Label::WholeKind(binary),
+        Label::Ground(yes),
+        Label::Ground(no),
+        Label::Tuple,
+        Label::Tuple,
+        Label::Cons,
+        Label::FromList,
+        Label::FromList,
+    ];
+    let records = [
+        record(0, 5, &[2, 3]),
+        record(1, 5, &[2, 4]),
+        record(2, 6, &[2, 3]),
+        record(3, 6, &[2, 4]),
+        record(4, 7, &[5, 0]),
+        record(5, 7, &[6, 7]),
+        record(6, 8, &[7]),
+        record(7, 9, &[7]),
+        record(8, 9, &[0]),
+    ];
+    let result = materialize(types, &labels, &records, 0, &[id(1), id(8), id(9)]).unwrap();
+    let none = types.none();
+    let empty = binary_map(types, none);
+    assert!(types.is_equivalent(&result[&id(1)], &empty));
+    let both = types.union(yes, no);
+    let nullable = binary_map(types, both);
+    assert!(types.is_equivalent(&result[&id(9)], &nullable));
+    let nonempty = types.difference(nullable, empty);
+    assert!(types.is_equivalent(&result[&id(8)], &nonempty));
+    assert!(types.is_disjoint(&result[&id(8)], &empty));
+}
+
+#[test]
+fn from_list_declines_when_a_local_pair_payload_depends_on_its_tail() {
+    let types = &mut Types::new();
+    let binary = types.str_t();
+    let stop = types.atom_lit("stop");
+    let go = types.atom_lit("go");
+    let labels = [
+        Label::Empty,
+        Label::WholeKind(binary),
+        Label::Ground(stop),
+        Label::Ground(go),
+        Label::Tuple,
+        Label::Cons,
+        Label::FromList,
+    ];
+    let local = |witness, tail| SiteRecord {
+        operands: vec![SiteOperand::Local(id(4)), SiteOperand::Label(id(tail))],
+        ..record(witness, 5, &[])
+    };
+    let records = [
+        record(0, 4, &[1, 2]),
+        local(0, 0),
+        record(1, 4, &[1, 3]),
+        local(1, 5),
+        record(2, 6, &[5]),
+    ];
+    assert_eq!(
+        materialize(types, &labels, &records, 0, &[id(6)]),
+        Err(DataError::Unsupported(id(6)))
+    );
+}
+
+#[test]
+fn a_real_nonbinary_key_is_present_in_the_pair_and_prevents_a_binary_map_proof() {
+    let types = &mut Types::new();
+    let binary = types.str_t();
+    let atom_key = types.atom_lit("key");
+    let value = types.int();
+    let labels = [
+        Label::Empty,
+        Label::WholeKind(binary),
+        Label::Ground(atom_key),
+        Label::Ground(value),
+        Label::Tuple,
+        Label::Cons,
+        Label::FromList,
+    ];
+    let records = [
+        record(0, 4, &[1, 3]),
+        record(1, 4, &[2, 3]),
+        record(2, 5, &[4, 0]),
+        record(3, 5, &[4, 5]),
+        record(4, 6, &[5]),
+    ];
+    let pair = materialize(types, &labels, &records, 0, &[id(4)]).unwrap()[&id(4)];
+    let genuine = types.tuple(&[atom_key, value]);
+    assert!(types.is_subtype(&genuine, &pair));
+    assert_eq!(
+        materialize(types, &labels, &records, 0, &[id(6)]),
+        Err(DataError::Unsupported(id(6)))
+    );
+}
+
+#[test]
+fn reverse_keeps_recursive_order_and_genuine_longer_lists() {
+    let types = &mut Types::new();
+    let a = types.atom_lit("a");
+    let b = types.atom_lit("b");
+    let labels = [
+        Label::Empty,
+        Label::Ground(a),
+        Label::Ground(b),
+        Label::Cons,
+        Label::Cons,
+        Label::Reverse,
+    ];
+    let records = [
+        record(0, 3, &[2, 0]),
+        record(1, 3, &[2, 3]),
+        record(2, 4, &[1, 3]),
+        record(3, 5, &[4]),
+    ];
+    let actual = materialize(types, &labels, &records, 0, &[id(5)]).unwrap()[&id(5)];
+    let nil = types.empty_list();
+    let tail = types.cons_cell(a, nil);
+    let base = types.cons_cell(b, tail);
+    let expected = types.recursive(1, |types, binder| {
+        let growth = types.cons_cell(b, binder[0]);
+        vec![types.union(base, growth)]
+    })[0];
+    assert!(types.is_equivalent(&actual, &expected));
+    let genuine_deeper = types.cons_cell(b, base);
+    let non_reversed = types.cons_cell(a, nil);
+    assert!(types.is_subtype(&genuine_deeper, &actual));
+    assert!(types.is_disjoint(&actual, &non_reversed));
+}
+
+#[test]
+fn from_list_joins_all_reached_local_inputs_before_proving_the_language() {
+    let types = &mut Types::new();
+    let binary = types.str_t();
+    let tail = types.atom_lit("one");
+    let stop = types.atom_lit("two");
+    let labels = [
+        Label::Empty,
+        Label::WholeKind(binary),
+        Label::Ground(tail),
+        Label::Ground(stop),
+        Label::Tuple,
+        Label::Cons,
+        Label::Tuple,
+        Label::Cons,
+        Label::FromList,
+    ];
+    let mut records = vec![
+        record(0, 4, &[1, 2]),
+        record(1, 4, &[1, 3]),
+        record(2, 5, &[4, 0]),
+        record(3, 5, &[4, 5]),
+    ];
+    for (number, (payload, tail)) in [(2, 0), (2, 5), (3, 0), (3, 5)].into_iter().enumerate() {
+        let witness = number + 4;
+        records.push(record(witness, 6, &[1, payload]));
+        records.push(SiteRecord {
+            operands: vec![SiteOperand::Local(id(6)), SiteOperand::Label(id(tail))],
+            ..record(witness, 7, &[])
+        });
+        records.push(SiteRecord {
+            operands: vec![SiteOperand::Local(id(7))],
+            ..record(witness, 8, &[])
+        });
+    }
+    let actual = materialize(types, &labels, &records, 0, &[id(8)]).unwrap()[&id(8)];
+    let values = types.union(tail, stop);
+    let map = binary_map(types, values);
+    let none = types.none();
+    let empty = binary_map(types, none);
+    let expected = types.difference(map, empty);
+    assert!(types.is_equivalent(&actual, &expected));
+}
+
+#[test]
+fn reverse_declines_an_improper_tail() {
+    let types = &mut Types::new();
+    let element = types.atom_lit("head");
+    let tail = types.atom_lit("terminator");
+    let labels = [Label::Ground(element), Label::Ground(tail), Label::Cons, Label::Reverse];
+    let records = [record(0, 2, &[0, 1]), record(1, 3, &[2])];
+    assert_eq!(
+        materialize(types, &labels, &records, 0, &[id(3)]),
+        Err(DataError::Unsupported(id(3)))
+    );
+}
+
+#[test]
+fn an_unrepresentable_optional_operand_does_not_drop_the_control() {
+    let types = &mut Types::new();
+    let a = types.atom_lit("a");
+    let b = types.atom_lit("b");
+    let labels = [
+        Label::Ground(a),
+        Label::Ground(b),
+        Label::Unsupported,
+        Label::Tuple,
+        Label::Tuple,
+        Label::Reverse,
+    ];
+    let records = [record(0, 3, &[0, 2]), record(1, 4, &[0, 1]), record(2, 5, &[0])];
+    let actual =
+        materialize_with_optional(types, &labels, &records, 0, &[id(0)], &[id(2), id(3), id(4), id(5)]).unwrap();
+    assert_eq!(actual.len(), 2);
+    assert_eq!(actual[&id(0)], a);
+    let pair = types.tuple(&[a, b]);
+    assert!(types.is_equivalent(&actual[&id(4)], &pair));
+    assert_eq!(
+        materialize(types, &labels, &records, 0, &[id(3)]),
+        Err(DataError::Unsupported(id(2)))
+    );
+}
+
+#[test]
+fn a_literal_binary_key_does_not_prove_the_whole_binary_key_domain() {
+    let types = &mut Types::new();
+    let literal_projection = types.str_t();
+    let value = types.atom_lit("value");
+    let labels = [
+        Label::Empty,
+        Label::Ground(literal_projection),
+        Label::Ground(value),
+        Label::Tuple,
+        Label::Cons,
+        Label::FromList,
+    ];
+    let records = [
+        record(0, 3, &[1, 2]),
+        record(1, 4, &[3, 0]),
+        record(2, 4, &[3, 4]),
+        record(3, 5, &[4]),
+    ];
+    assert_eq!(
+        materialize(types, &labels, &records, 0, &[id(5)]),
+        Err(DataError::Unsupported(id(5)))
+    );
+}
+
+#[test]
+fn a_repeated_operand_retains_value_equality_in_a_tuple() {
+    let types = &mut Types::new();
+    let a = types.atom_lit("a");
+    let b = types.atom_lit("b");
+    let both = types.union(a, b);
+    let labels = [Label::WholeKind(both), Label::Tuple];
+    let records = [SiteRecord {
+        operands: vec![SiteOperand::Label(id(0)), SiteOperand::SameValue(0)],
+        ..record(0, 1, &[])
+    }];
+    let actual = materialize(types, &labels, &records, 0, &[id(1)]).unwrap()[&id(1)];
+    let same_a = types.tuple(&[a, a]);
+    let same_b = types.tuple(&[b, b]);
+    let expected = types.union(same_a, same_b);
+    let crossed = types.tuple(&[a, b]);
+    assert!(types.is_equivalent(&actual, &expected));
+    assert!(types.is_disjoint(&actual, &crossed));
+}
+
+#[test]
+fn a_binary_key_copied_into_the_payload_does_not_prove_an_independent_domain() {
+    let types = &mut Types::new();
+    let binary = types.str_t();
+    let labels = [
+        Label::Empty,
+        Label::WholeKind(binary),
+        Label::Tuple,
+        Label::Cons,
+        Label::FromList,
+    ];
+    let records = [
+        SiteRecord {
+            operands: vec![SiteOperand::Label(id(1)), SiteOperand::SameValue(0)],
+            ..record(0, 2, &[])
+        },
+        record(1, 3, &[2, 0]),
+        record(2, 3, &[2, 3]),
+        record(3, 4, &[3]),
+    ];
+    assert_eq!(
+        materialize(types, &labels, &records, 0, &[id(4)]),
+        Err(DataError::Unsupported(id(4)))
+    );
+}
