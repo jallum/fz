@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-06T05:03:36Z",
+  "description": "A two-branch integer caller emits the same capture-free return adapter twice. Share construction within the same owner and executable when the full source layout agrees; preserve differing lane types, native origins, and call effects. Compare integrated definitions and byte-exact archived output. Cover47 owns measured per-function CPU and verifier checks. Proposal 1796531606-Codex-Engine-propose; user assigned Engine.",
+  "id": "fz-9zq.62.71",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "Reuse same-owner native return-lane continuation adapters",
+  "type": "task",
+  "updated_at": "2026-12-06T05:03:36Z"
+}
