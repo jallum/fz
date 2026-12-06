@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.62",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Draft PR #1464 at 329b3b4349acd31ca7dde8edc4234d24a8e918aa on #1461. Strict subscriber test covers unsupported replacement, empty arrival, withdrawal and restoration. All 10,618 workspace cases across split gate, 81 archived decoder dispositions and the three stock archive modes passed. Exact archived AOT jobs 51,622→51,052 with identical golden.",
+      "timestamp": "2026-12-06T04:09:27Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Do not rebase a receiver when only unsupported source-stack seeds change",
   "type": "bug",
-  "updated_at": "2026-12-06T03:56:08Z"
+  "updated_at": "2026-12-06T04:09:27Z"
 }
