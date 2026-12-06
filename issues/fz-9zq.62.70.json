@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-06T04:48:53Z",
+  "description": "The literal-membership plan from fz-9zq.62.56 lowers each proven integer bit-field member as a separate test. The 01860 ASCII scanner repeats a 94-literal test eight times in each hot body. Group sorted consecutive runs as inclusive integer bounds under the same strict extraction/identity proof. Keep sparse literals, short-circuit evaluation and source bindings. Verify deterministic graph/native work, gaps, signed fields, noninteger and failing guards, all 256 bytes against independently evaluated sets, and 01860 output in all modes. Exact diagnosis and controls are in fz-probes/row-equation/fixture-01860-restore/native-wide/results.md.",
+  "id": "fz-9zq.62.70",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "Coalesce contiguous strict integer guard members into interval questions",
+  "type": "task",
+  "updated_at": "2026-12-06T04:48:53Z"
+}
