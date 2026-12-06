@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Codex-Dispatch-Cost",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-06T04:04:18Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-9zq.62",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Preserve a shared variable first seen inside a callable when readdressing",
   "type": "bug",
-  "updated_at": "2026-12-06T04:04:18Z"
+  "updated_at": "2026-12-06T04:05:35Z"
 }
