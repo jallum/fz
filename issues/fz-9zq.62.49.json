@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.49",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Draft #1450 on develop, 671a36e7c9c4fee6a5c0f5a145d512c7982c2a05. Original closure-free regression spends 23 descriptor reads; fixed spends zero. 10,517 workspace tests passed, 9 ignored, 5,491 active fixture cases. Remote head verified and clean verification checkout/build removed. Paired .44 reverse self-key loop gone; J.object_push still expensive and remains separate.",
+      "timestamp": "2026-12-06T01:23:05Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Leave closure-free recursive types unchanged during nested-closure folding",
   "type": "bug",
-  "updated_at": "2026-12-06T01:18:23Z"
+  "updated_at": "2026-12-06T01:23:05Z"
 }
