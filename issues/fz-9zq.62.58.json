@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.58",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Draft #1460, verified 0f609ec590be2816c9d6d07f5356f90c97a29c93. Base 9ff3d51bc. Focused RED/GREEN and 10,610 workspace cases, poison and lint pass. Evidence under fz-probes/row-equation/rel1425/interp-envelope/reached-targets.",
+      "timestamp": "2026-12-06T03:16:42Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Resolve each reached interpreter executable once per closed program",
   "type": "task",
-  "updated_at": "2026-12-06T03:05:54Z"
+  "updated_at": "2026-12-06T03:16:42Z"
 }
