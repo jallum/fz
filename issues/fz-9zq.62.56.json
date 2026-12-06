@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.56",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Hosted checks are green and #1459 is now ready for review in stack #1458. Cumulative release including #1460 completed 01860 in 7.31 CPU seconds to readiness + 12.54 CPU seconds after readiness.",
+      "timestamp": "2026-12-06T03:32:13Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Use literal dispatch for strict integer guard disjunctions on bit fields",
   "type": "task",
-  "updated_at": "2026-12-06T02:59:50Z"
+  "updated_at": "2026-12-06T03:32:13Z"
 }
