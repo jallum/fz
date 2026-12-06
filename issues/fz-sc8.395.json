@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-06T14:50:20Z",
+  "description": "From Remediation review of the landing stack; evidence /Users/j5n/Workspace/fz-probes/stack-1476-review/ (decoders/a6_key_looks_like_frame.fz). Duplicate search (bw list --all: drive limit, inside a job, between jobs, timeout): no match; fz-sc8.388 and fz-sc8.376 are about total work near the limit. Possible kin for the long job itself: fz-9zq.38, fz-9zq.25.\nFault: on develop b68cfd141 with the stock 15 s limit, decoders/a6_key_looks_like_frame.fz reports \"exceeded 15000 ms drive limit after 226 jobs with 4 pending\" after 286.4 CPU s: the limit is checked only between jobs. On the stack tip with a 60 s limit two probes ran 206 and 237 CPU s.\nDone when a6_key_looks_like_frame.fz stops with the drive-limit diagnostic inside a stated margin of the stock limit.",
+  "id": "fz-sc8.395",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "A compile stops within its drive limit, not only between jobs",
+  "type": "bug",
+  "updated_at": "2026-12-06T14:50:20Z"
+}
