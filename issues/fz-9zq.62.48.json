@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-06T00:54:01Z",
+  "description": "Unfolding a binder can introduce a separate [] list alternative beside the same nonempty lists that a sibling already spells with a nullable flag. Partitioning these before applying the ordinary empty-list clause merge creates two member ids whose descriptors become identical at commit. Public-kernel RED on develop dbc411c1f: L = list(P), R = [] | N, N = non_empty_list(P), P = {L,R}. L and R must share an id. N remains distinct and excludes []. The same collision appears in actual lean-no-map on the .44 parser path, even with exact #1427, whose rewrite covers tuple factoring. Done when the existing list-axis normalization runs before recursive partitioning, the regression and established gates pass, and the compiler witness is rechecked. Evidence in ../fz-probes/row-equation/guarded-family/consumption.",
+  "id": "fz-9zq.62.48",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "Normalize empty-list alternatives before partitioning recursive types",
+  "type": "bug",
+  "updated_at": "2026-12-06T00:54:01Z"
+}
