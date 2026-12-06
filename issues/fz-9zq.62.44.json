@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.44",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Stock integrated experiment passed unchanged archived 01860 on interp, JIT and AOT, each 50162 bytes identical to Elixir. Paired with source descent .45. Production integration and gates in progress.",
+      "timestamp": "2026-12-06T00:09:37Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Derive guarded frame-stack inputs across mutually recursive tail calls",
   "type": "bug",
-  "updated_at": "2026-12-05T23:59:42Z"
+  "updated_at": "2026-12-06T00:09:37Z"
 }
