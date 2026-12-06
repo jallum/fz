@@ -14,11 +14,16 @@
       "text": "Kernel RED confirmed on frozen .63/.64. Tagged source-owned result candidate makes the reduced foldl and both capture-dependent runtime controls match Elixir in interpreter/JIT/AOT. Exclusive diff and proof under ../fz-probes/row-equation/fixture-01860-restore/literal-return-owner. Stock archive and final kernel gates in progress; no publication yet.",
       "author": "Codex-Dispatch-Cost",
       "timestamp": "2026-12-06T04:39:34Z"
+    },
+    {
+      "text": "Correct-first landing model keeps owned provisional results structurally addressed and preserves source provenance within the address. Owner erasure still produces one transport key for same-shape literals. Compiler library is green on the provenance arm; final active fixture, comparator and stock archive gates are running. Local review heads f2d967656 (this layer) and 95942f4ec (atomic .63+.64). Evidence in fixture-01860-restore/literal-return-owner.",
+      "author": "Codex-Dispatch-Cost",
+      "timestamp": "2026-12-06T05:02:45Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Keep the same literal return placeholder across recursive accumulator publication",
   "type": "bug",
-  "updated_at": "2026-12-06T05:02:44Z"
+  "updated_at": "2026-12-06T05:02:45Z"
 }
