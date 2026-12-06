@@ -13830,6 +13830,45 @@ fn compiler2_a_call_through_a_declared_arrow_answers_with_the_arrows_return() {
 }
 
 #[test]
+fn a_declared_callback_arrow_routes_a_nonempty_list_to_the_populated_clause() {
+    let _lock = tests_support_lock().lock().unwrap();
+    tests_support_dtor_reset();
+    let tel = ConfiguredTelemetry::new();
+    let dbg = DbgCapture::new();
+    let mut compiler = Compiler2::new(tel);
+    compiler.set_output(dbg.sink());
+    compiler.submit_code(CodeSubmission {
+        name: Some("recursive_callback.fz".into()),
+        text: r#"
+defmodule Encoder do
+  @spec encode(dynamic(), (dynamic(), dynamic() -> binary())) :: binary()
+  def encode(value, callback), do: callback.(value, callback)
+  def encode_value(value, callback) when is_list(value), do: encode_list(value, callback)
+  def encode_value(_, _), do: "scalar"
+  def encode_list([], _), do: "[]"
+  def encode_list([head | _], callback), do: callback.(head, callback)
+  def custom(value) do
+    encode(value, fn
+      [{_, _} | _], _ -> "pair"
+      other, callback -> encode_value(other, callback)
+    end)
+  end
+end
+IO.inspect(Encoder.custom([[a: 1]]))
+"#
+        .into(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    compiler.run_root_interp(root).unwrap();
+    assert_eq!(dbg.lines(), [r#""pair""#]);
+}
+
+#[test]
 fn compiler2_native_program_resource_fixture_shapes_callable_boundaries_explicitly() {
     let _lock = tests_support_lock().lock().unwrap();
     tests_support_dtor_reset();
@@ -24515,6 +24554,30 @@ def main(), do: parse(<<0>>, [])
 }
 
 #[test]
+fn prepending_to_a_signed_frame_keeps_its_saved_cell_outside_the_parent() {
+    let source = r#"
+def step(<<0, rest::binary>>, _), do: push(rest, seed(rest))
+def step(<<>>, stack), do: read_saved(stack)
+def tag(<<1, _::bits>>), do: :object
+def tag(_), do: :array
+def seed(rest), do: [tag(rest), :root | []]
+def push(_, [:object | _]), do: :excluded
+def push(rest, stack), do: step(rest, [:object, :ok | stack])
+def read_saved([_, :array | _]), do: :marker_at_saved_cell
+def read_saved([_, :object | _]), do: :marker_at_saved_cell
+def read_saved([_, saved | _]), do: saved
+def read_saved(_), do: :empty
+def main(), do: step(<<0>>, [])
+"#;
+    let (_, answer) = semantic_reachability_for_source("saved_cell.fz", source, "read_saved", 1);
+    assert_eq!(answer, ":empty | :ok");
+
+    let genuine = source.replace("[:object, :ok | stack]", "[:object, :array | stack]");
+    let (_, answer) = semantic_reachability_for_source("saved_marker.fz", &genuine, "read_saved", 1);
+    assert_eq!(answer, ":empty | :marker_at_saved_cell");
+}
+
+#[test]
 fn wrapping_a_binary_key_keeps_it_distinct_from_the_saved_accumulator() {
     let source = r#"
 def start(saved, tail), do: push("key", [:object, saved | tail])
@@ -29245,5 +29308,80 @@ end
         types.is_subtype(&actual, &expected) && types.is_subtype(&expected, &actual),
         "the two finite frames contribute only their original bindings, inferred {}",
         types.display(&actual)
+    );
+}
+
+#[test]
+fn recursive_input_folds_leave_a_finite_cursor_but_keep_constructor_growth() {
+    let tel = ConfiguredTelemetry::new();
+    let functions = FunctionCapture::new();
+    functions.install(&tel);
+    let mut compiler = Compiler2::new(tel);
+    let source = r#"
+defmodule Cursor do
+  def view(tuple) when is_tuple(tuple), do: descend(tuple, tuple_size(tuple) - 1, [])
+  defp descend(_tuple, -1, acc), do: acc
+  defp descend(tuple, i, acc), do: descend(tuple, i - 1, [elem(tuple, i) | acc])
+end
+
+defmodule Check do
+  def seek(value) when is_tuple(value), do: scan(Cursor.view(value))
+  def seek(value) when is_list(value), do: scan(value)
+  def seek(:hit), do: true
+  def seek(_), do: false
+  defp scan([head | tail]), do: seek(head) or scan(tail)
+  defp scan([]), do: false
+  defp scan(other), do: seek(other)
+end
+
+def grow(0, acc), do: acc
+def grow(n, acc), do: relay(n - 1, [:grow | acc])
+def relay(n, acc), do: grow(n, acc)
+def main(), do: if Check.seek({[:cold], {:x, :hit}}), do: length(grow(4, [])), else: 0
+"#;
+    let submit = |compiler: &mut Compiler2<_>, text: &str| {
+        compiler.submit_code(CodeSubmission {
+            name: Some("bounded_input_cycle.fz".into()),
+            text: text.into(),
+        });
+    };
+    submit(&mut compiler, source);
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    assert_eq!(compiler.run_root_interp(root), Ok(4));
+    let seek = function_id(&functions, "seek", 1);
+    let grow = function_id(&functions, "grow", 2);
+    let bounded = |compiler: &Compiler2<_>, function| {
+        compiler
+            .world()
+            .body_keying(function)
+            .expect("recursive keying")
+            .cycle_inputs_bounded
+    };
+    assert!(bounded(&compiler, seek));
+    assert!(!bounded(&compiler, grow));
+
+    let duplicate_field = source.replace("[elem(tuple, i) | acc]", "[elem(tuple, i), elem(tuple, i) | acc]");
+    submit(&mut compiler, &duplicate_field);
+    assert_eq!(compiler.run_root_interp(root), Ok(4));
+    assert!(
+        !bounded(&compiler, seek),
+        "the helper now creates more than one cell per tuple field"
+    );
+
+    submit(&mut compiler, source);
+    assert_eq!(compiler.run_root_interp(root), Ok(4));
+    assert!(bounded(&compiler, seek), "source replacement restores the cursor proof");
+
+    let library_cursor = source.replace("Cursor.view(value)", "Tuple.to_list(value)");
+    submit(&mut compiler, &library_cursor);
+    assert_eq!(compiler.run_root_interp(root), Ok(4));
+    assert!(
+        bounded(&compiler, seek),
+        "the same proof recognizes the runtime tuple cursor"
     );
 }

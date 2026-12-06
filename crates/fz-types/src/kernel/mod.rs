@@ -2307,6 +2307,22 @@ impl Types {
         !self.is_empty(ty) && self.is_subtype(ty, &self.core.bitstring)
     }
 
+    /// Whether a type admits maps, admits nonmaps, and is dynamic, respectively.
+    /// A type mentioning variables is treated as dynamic.
+    pub fn map_reach(&self, ty: &Ty) -> (bool, bool, bool) {
+        if self.is_empty(ty) {
+            return (false, false, false);
+        }
+        if self.has_vars(ty) {
+            return (true, true, true);
+        }
+        // The interner and recursive solver drop uninhabited clauses.
+        let descr = self.descr(ty);
+        let maps = !descr.maps.is_empty();
+        let others = !descr.admits_only_maps();
+        (maps, others, descr.is_full(self.ctx()))
+    }
+
     pub fn map_top(&self) -> Ty {
         self.core.map_top
     }
@@ -2588,6 +2604,12 @@ impl Types {
             Some(d) => self.intern(d),
             None => self.any(),
         }
+    }
+
+    /// A proper list with a signed exclusion along an explicitly bounded positional spine.
+    pub fn has_signed_bounded_spine(&self, ty: Ty) -> bool {
+        let attrs = self.ctx().attrs(&ty);
+        attrs.has_bounded_spine() && !attrs.has_finite_spine()
     }
 
     /// A constructed proper list, including a finite choice of constructed suffixes.
@@ -4040,7 +4062,12 @@ impl Types {
 
     fn runtime_type_predicate_reading(&self, a: &Ty, reading: Reading, entered: &mut Vec<Ty>) -> RuntimeTypePredicate {
         let descr = self.descr(a);
-        let widen_non_structs = runtime_type_predicate_widens_non_structs(descr);
+        // A complement of a concrete shape can retain both untouched
+        // universes from `any`. These axes do not admit values of a shape
+        // that the concrete axes excluded.
+        let ambient = descr.opaques.is_any() && descr.vars.is_any() && !descr.looks_full();
+        let widen_opaques = runtime_type_predicate_widens_non_structs(descr);
+        let widen_non_structs = !ambient && widen_opaques;
         let (plain_maps, tagged_structs) = runtime_type_predicate_map_modules(self.ctx(), descr);
         let named_structs = runtime_type_predicate_named_structs(descr, tagged_structs);
         RuntimeTypePredicate {
@@ -4107,7 +4134,7 @@ impl Types {
                 self.runtime_type_predicate_callables(descr, entered)
             },
             resources: widen_non_structs || !descr.resources.is_empty(),
-            opaques: if widen_non_structs {
+            opaques: if widen_opaques {
                 FiniteSet::any()
             } else {
                 descr
@@ -4966,6 +4993,9 @@ impl Types {
     }
 
     fn fold_self_nested_closures_under(&mut self, a: &Ty, enclosing: &[ClosureTarget]) -> Ty {
+        if !self.ctx().attrs(a).mentions_closure_literal() {
+            return *a;
+        }
         let key = (*a, enclosing.to_vec());
         if let Some(&cached) = self.self_nested_closure_folds.get(&key) {
             return cached;
@@ -5009,7 +5039,12 @@ impl Types {
     /// whole reads every cell, so it has no use for the first cell's type
     /// apart from the others. Memoized.
     pub fn forget_list_heads(&mut self, a: &Ty) -> Ty {
-        if self.ctx().attrs(a).path_free() {
+        let attrs = self.ctx().attrs(a);
+        if attrs.path_free()
+            || (!attrs.has_forgettable_list_head()
+                && !attrs.unsettled()
+                && self.interner.recursion.committing.is_empty())
+        {
             return *a;
         }
         self.memoized(

@@ -75,8 +75,11 @@ It also keeps the whole suffix when adding one cell to a choice whose positive
 clauses each describe a finite nonempty spine. Signed exclusions can remove
 some of those lists while preserving the finite bound. For example, prefixing
 a binary key to either of two positional object frames keeps the saved
-accumulator in both. Larger prefixes over choices still use the list summary
-at a cycle seat. Outside a cycle seat, a constructed suffix can also describe
+accumulator in both. When adding two cells to a signed tail whose positive
+clauses still bound its length, the constructor uses those positions directly.
+For example, excluding object frames from a finite suffix still lets an object
+marker and its saved accumulator occupy two distinct cells in front of that
+suffix. Outside a cycle seat, a constructed suffix can also describe
 a repeating frame. If prepending the
 new cells produces a type already covered by that suffix, the cells retain
 their exact tail. For example, pushing another array frame onto a stack of
@@ -86,7 +89,11 @@ suffix still uses the element summary unless a callee inspects it.
 When a pattern tests a constructed tail, analysis can apply the test to
 the original list: lists satisfying a tail constraint `T` are cells with
 any head and a tail of type `T`. Intersecting or subtracting that shape
-keeps each key paired with its value through a forwarding call. Unbounded
+keeps each key paired with its value through a forwarding call. If a
+positionally known tail retains a signed exclusion, closing a recursive
+back edge reads the enclosing equation through that tail's head and emptiness
+constraints. For example, a tail that excludes an array marker does not regain
+that marker from an unrelated array frame in the enclosing equation. Unbounded
 list summaries still use the existing projection rules.
 
 There is no separate inference IR and no per-cell solver lattice. `AnalyzeActivation`
@@ -341,6 +348,18 @@ whole of the rule (`call_key`, `jobs/semantic.rs`):
   carries is the activation's joined input rows. The type the call hands over is not dropped: the argument joins the activation's
   input evidence as the ascent state, and the clash fold ends the ascent.
 - Every other slot keys from its argument.
+
+The receive-side clash fold also reads the cycle's lowered input flow. A
+cycle that passes only fixed literals, input values, or their projections
+keeps the call's type as input evidence. A finite cursor is also bounded
+when its lowering starts at the tuple's last field with an empty list,
+prepends one indexed field per decrement, and only returns the
+accumulator. Give a tuple with n fields weight n + 1 plus the sum of the
+field weights, each cons weight one plus head and tail, and the empty list
+weight zero. The cursor then produces a smaller value even when it reads
+every field. The proof follows only resolved direct cycle edges and does
+not claim unknown or dynamic inputs. Unavailable proof facts leave the
+usual fold available and reawaken the reader when published.
 
 The seat (entry and supplied slots) is part of the identity of a non-entry member (`SemanticOrd` of
 `ActivationKey` and `ExecutableSymbol`, `ActivationSymbol`, the transport
