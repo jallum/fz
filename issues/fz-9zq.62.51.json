@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.51",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Production RED on dbc411c1f: one cold recursive map-or-integer MapReach query uses 83 descriptor reads. Direct kernel classification uses one; same Warn verdict. Focused six map-base tests pass, including a distinct spelling of any and a variable-bearing map. Scratch differential matched all 24 classifier results, all 576 site/entry verdicts, and 209 distinct result types from union/intersection/difference. Full compiler library gate 2841 passed, 1 ignored. Archive and workspace gates still running.",
+      "timestamp": "2026-12-06T01:47:28Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Classify map reach directly from inhabited type axes",
   "type": "task",
-  "updated_at": "2026-12-06T01:44:12Z"
+  "updated_at": "2026-12-06T01:47:28Z"
 }
