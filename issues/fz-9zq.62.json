@@ -103,11 +103,15 @@
     {
       "text": "Typed default corpus proof: two-way kernel equality of the union of whole stack/acc/payload triples from actual Elixir source, independent lowered-program stack graph identical to it, integer callback mutation detected. Seven unchanged default decoder entry cases work in all backends with the derived family. New independent five-clause production RED and two-caller negative control in ../fz-probes/row-equation/rel1425/plan.html. Stock complete archive still refuses. Separate #1434/#1435 address signed tails and redundant recursive input rewriting.",
       "timestamp": "2026-12-05T22:12:56Z"
+    },
+    {
+      "text": "Cumulative review/verification head 272426c233fd52982f4926b41808a437e452d840 (origin/integration/fz-9zq.62-01860-acceptance). All component heads through #1459 and #1460 are actual ancestors. The archived release matches all 50162 bytes. Development stock fixture still verifying; in an initial combined overlay native build exceeded 20 CPU seconds, and JIT/interp reached drive wall before execution.",
+      "timestamp": "2026-12-06T03:16:59Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "continue/7 settles within the round bound under V7",
   "type": "bug",
-  "updated_at": "2026-12-05T22:12:56Z"
+  "updated_at": "2026-12-06T03:16:59Z"
 }
