@@ -11,11 +11,15 @@
     {
       "text": "Production RED on dbc411c1f: one cold recursive map-or-integer MapReach query uses 83 descriptor reads. Direct kernel classification uses one; same Warn verdict. Focused six map-base tests pass, including a distinct spelling of any and a variable-bearing map. Scratch differential matched all 24 classifier results, all 576 site/entry verdicts, and 209 distinct result types from union/intersection/difference. Full compiler library gate 2841 passed, 1 ignored. Archive and workspace gates still running.",
       "timestamp": "2026-12-06T01:47:28Z"
+    },
+    {
+      "text": "Two paired current-develop archive replays produced identical results on both repeats. Both arms made 251147 classifications with identical measured prefix/final histograms. Inside MapReach: 228643 to 222775 descriptor reads and 450 to zero normalizations. Archived 01860 still has the byte-identical 16-round OtpJSON.unescape/9 refusal. Map-access controls 01843, 01848, 02077 and nested 01972 match golden through interpreter, JIT and executed AOT. Evidence in scratch report.",
+      "timestamp": "2026-12-06T01:48:25Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Classify map reach directly from inhabited type axes",
   "type": "task",
-  "updated_at": "2026-12-06T01:47:28Z"
+  "updated_at": "2026-12-06T01:48:25Z"
 }
