@@ -16,6 +16,7 @@ use crate::source::Span;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
+mod integer_membership;
 pub(crate) mod last_resort;
 mod literal_cuts;
 pub(crate) mod roots;
@@ -599,6 +600,8 @@ pub(crate) struct PatternGuardDispatch<TypeHandle> {
     pub(crate) plan: Box<PatternDispatchPlan<TypeHandle>>,
     bodies: Vec<PatternGuardExpr<TypeHandle>>,
     body_subjects: Rc<[SubjectId]>,
+    /// The actual integer/integer dispatch calls runtime integer identity.
+    pub(crate) integer_identity: bool,
     /// The clauses as facts, when a call can be unfolded into its caller's
     /// matrix: the helper has no bitstring pattern, whose extraction names
     /// subjects of its own.
@@ -721,6 +724,7 @@ where
         plan: Box::new(plan),
         bodies,
         body_subjects,
+        integer_identity: false,
         facts,
     })
 }
@@ -1160,7 +1164,9 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
         let pinned_inputs = self.pinned.iter().map(|pin| pin.input).collect::<Vec<_>>();
         // A guard question rides a carrier subject, so only its leaves say
         // which inputs the guard demands.
-        let guard_leaves = self.guards.iter().map(PatternGuardExpr::leaves).collect::<Vec<_>>();
+        let mut guards = self.guards;
+        integer_membership::prepare(&mut guards, &matrix.subjects, resolver)?;
+        let guard_leaves = guards.iter().map(PatternGuardExpr::leaves).collect::<Vec<_>>();
         let inputs = PlanInputs {
             // The DECLARED input count, not the matrix's subject count: a plan
             // that declares no inputs still mints one subject to carry guards.
@@ -1207,7 +1213,7 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
             source_matrix,
             input_count: self.input_count,
             outcomes: self.outcomes.into(),
-            guards: self.guards,
+            guards,
             pinned: self.pinned.into(),
             prepared_keys: self.prepared_keys,
             last_resort: self.last_resort,
