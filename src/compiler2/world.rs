@@ -1370,12 +1370,12 @@ impl World {
 
     /// What each column admitted where the caller passed it: the columns as
     /// typed, joined with what the caller passed before narrowing them.
-    fn entry_reach(&mut self, columns: &[Ty], passed: &[MapReach]) -> Vec<MapReach> {
+    fn entry_reach(&self, columns: &[Ty], passed: &[MapReach]) -> Vec<MapReach> {
         columns
             .iter()
             .enumerate()
             .map(|(index, column)| {
-                let typed = MapReach::of(&mut self.types, column);
+                let typed = MapReach::of(&self.types, column);
                 passed.get(index).map_or(typed, |passed| typed.join(*passed))
             })
             .collect()

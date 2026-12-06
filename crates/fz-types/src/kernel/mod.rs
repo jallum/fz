@@ -2302,6 +2302,22 @@ impl Types {
         !self.is_empty(ty) && self.is_subtype(ty, &self.core.bitstring)
     }
 
+    /// Whether a type admits maps, admits nonmaps, and is dynamic, respectively.
+    /// A type mentioning variables is treated as dynamic.
+    pub fn map_reach(&self, ty: &Ty) -> (bool, bool, bool) {
+        if self.is_empty(ty) {
+            return (false, false, false);
+        }
+        if self.has_vars(ty) {
+            return (true, true, true);
+        }
+        // The interner and recursive solver drop uninhabited clauses.
+        let descr = self.descr(ty);
+        let maps = !descr.maps.is_empty();
+        let others = !descr.admits_only_maps();
+        (maps, others, descr.is_full(self.ctx()))
+    }
+
     pub fn map_top(&self) -> Ty {
         self.core.map_top
     }
