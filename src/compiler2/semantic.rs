@@ -1363,8 +1363,8 @@ pub struct ActivationInput {
     /// The submitting call is internal to a proved bounded input cycle.
     pub bounded: bool,
     pub passed: Vec<MapReach>,
-    /// Positions whose source operand is a literal at every contributing site.
-    pub(super) literals: smallvec::SmallVec<[usize; 2]>,
+    /// Positions whose type is fixed by a literal or solved source equation at every contributing site.
+    pub(super) closed: smallvec::SmallVec<[usize; 2]>,
 }
 
 impl ActivationInput {
@@ -1382,8 +1382,8 @@ impl From<Vec<Ty>> for ActivationInput {
         Self {
             columns,
             passed: Vec::new(),
-            literals: smallvec::SmallVec::new(),
             bounded: false,
+            closed: smallvec::SmallVec::new(),
         }
     }
 }
@@ -1465,7 +1465,7 @@ impl ActivationInputAlternatives {
         };
         if !offers
             .clone()
-            .all(|row| !row.literals.contains(&slot) && same_context(&row.columns, &row.passed))
+            .all(|row| !row.closed.contains(&slot) && same_context(&row.columns, &row.passed))
             || !self.members.iter().all(|row| same_context(row.columns(), row.entry()))
         {
             return None;

@@ -1,0 +1,665 @@
+//! Infer the language of a stack transported around a direct-call cycle.
+//! Each external input seeds equations at its receiving activation. Solving
+//! depends on the function and seed types. Routing also depends on the seed
+//! activation and describes which operands can arrive together at a call site.
+mod adapter;
+mod carrier;
+mod lower;
+#[cfg(test)]
+mod origins_test;
+mod receiver;
+mod routes;
+mod stack;
+use self::adapter::{Entry, PublishingSite, StackRelation, build};
+use self::carrier::{input_uses, spine_components};
+use self::lower::{Edge, ProofReads, Value, operand, templates};
+use super::drive::{DependencyKey, Job, UseCollector};
+use super::semantic::ActivationInputMap;
+use super::{ActivationKey, FactKey, FunctionId, Ty, World};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+};
+
+#[derive(PartialEq, Eq)]
+struct Cycle {
+    positions: BTreeMap<FunctionId, usize>,
+    consumers: Vec<FunctionId>,
+    preserved: BTreeSet<usize>,
+}
+
+struct Description {
+    members: Vec<FunctionId>,
+    cycle: Option<Rc<Cycle>>,
+}
+
+struct Solution {
+    cycle: Rc<Cycle>,
+    rows: Option<Rc<StackRelation>>,
+    reads: Vec<(FactKey, Option<u64>, Option<bool>)>,
+}
+
+impl Solution {
+    fn current(&self, world: &World, cycle: &Cycle) -> bool {
+        self.cycle.as_ref() == cycle
+            && self.reads.iter().all(|(key, revision, settled)| {
+                world.fact_revision(key) == *revision
+                    && settled.is_none_or(|expected| world.fact_is_settled(key) == expected)
+            })
+    }
+
+    fn observe(&self, uses: &mut UseCollector) -> Option<Rc<StackRelation>> {
+        for (key, _, settlement) in &self.reads {
+            if settlement.is_some() {
+                uses.record_read(fz_engine::FactUse::settled(key.clone()));
+            }
+            uses.read(key.clone());
+        }
+        self.rows.clone()
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Relations {
+    descriptions: BTreeMap<FunctionId, Rc<Description>>,
+    published: BTreeMap<FunctionId, Rc<Cycle>>,
+    edges: BTreeMap<FunctionId, BTreeSet<carrier::SpineEdge>>,
+    solutions: BTreeMap<FunctionId, BTreeMap<Vec<Ty>, Solution>>,
+    origins: BTreeMap<ActivationKey, (Rc<Cycle>, Origins)>,
+    seed_watches: BTreeMap<ActivationKey, SeedWatch>,
+    watched_by: BTreeMap<ActivationKey, BTreeSet<ActivationKey>>,
+}
+
+type Route = (ActivationKey, super::ControlEntryId, ActivationKey);
+type ReceiverRows = BTreeMap<ActivationKey, BTreeSet<adapter::RoutedStackRow>>;
+type SeedRows = Vec<(ActivationKey, Vec<Ty>)>;
+
+struct SeedWatch {
+    cycle: Rc<Cycle>,
+    incoming: SeedRows,
+    visited: BTreeSet<ActivationKey>,
+}
+
+#[derive(Default, PartialEq, Eq)]
+struct Origins {
+    callers: BTreeSet<ActivationKey>,
+    seeds: BTreeSet<Vec<Ty>>,
+}
+
+impl Origins {
+    fn read(inputs: &ActivationInputMap<Job>, key: &ActivationKey, cycle: &Cycle) -> Self {
+        let mut origins = Self::default();
+        for (publisher, rows) in inputs.contributors(key) {
+            if rows.rows().is_empty() {
+                continue;
+            }
+            match publisher {
+                Job::AnalyzeActivation(caller)
+                    if caller.root == key.root && cycle.positions.contains_key(&caller.function) =>
+                {
+                    origins.callers.insert(caller.clone());
+                }
+                _ => origins
+                    .seeds
+                    .extend(rows.rows().iter().map(|row| row.columns().to_vec())),
+            }
+        }
+        origins
+    }
+}
+
+impl Relations {
+    #[cfg(test)]
+    pub(super) fn has_stack_family(&self, function: FunctionId) -> bool {
+        self.published.contains_key(&function)
+    }
+
+    pub(super) fn invalidate_member(&mut self, function: FunctionId) {
+        self.edges.remove(&function);
+        if let Some(description) = self.descriptions.remove(&function) {
+            for member in &description.members {
+                self.descriptions.remove(member);
+            }
+        }
+    }
+
+    pub(super) fn invalidate(&mut self) {
+        self.edges.clear();
+        self.descriptions.clear();
+        self.solutions.clear();
+    }
+
+    pub(super) fn refresh_origins(&mut self, inputs: &ActivationInputMap<Job>, key: &ActivationKey) -> Option<bool> {
+        let (cycle, old) = self.origins.get_mut(key)?;
+        let new = Origins::read(inputs, key, cycle);
+        let changed = new != *old;
+        if inputs.get(key).is_none() {
+            self.origins.remove(key);
+        } else if changed {
+            *old = new;
+        }
+        Some(changed)
+    }
+
+    pub(super) fn watches_seed(&self, key: &ActivationKey) -> bool {
+        self.seed_watches.contains_key(key)
+    }
+
+    pub(super) fn refresh_seed_watches<'a>(
+        &mut self,
+        inputs: &ActivationInputMap<Job>,
+        touched: impl IntoIterator<Item = &'a ActivationKey>,
+    ) -> Vec<ActivationKey> {
+        let mut targets = BTreeSet::new();
+        for key in touched {
+            if !self.watched_by.contains_key(key) {
+                continue;
+            }
+            let moved = self.refresh_origins(inputs, key);
+            if moved == Some(true) || moved.is_none() && inputs.get(key).is_some() {
+                targets.extend(self.watched_by[key].iter().cloned());
+            }
+        }
+        targets
+            .into_iter()
+            .filter(|target| {
+                let pending = self
+                    .seed_watches
+                    .remove(target)
+                    .expect("a reverse edge has a seed watch");
+                let mut next = self.walk_origins(inputs, target, pending.cycle.clone());
+                let changed = pending.incoming != next.incoming;
+                if inputs.get(target).is_none() {
+                    next.visited.clear();
+                }
+                self.update_watch(target, Some(&pending), next);
+                changed
+            })
+            .collect()
+    }
+
+    fn update_watch(&mut self, target: &ActivationKey, old: Option<&SeedWatch>, next: SeedWatch) {
+        if let Some(old) = old {
+            for former in old.visited.difference(&next.visited) {
+                if let std::collections::btree_map::Entry::Occupied(mut group) = self.watched_by.entry(former.clone()) {
+                    group.get_mut().remove(target);
+                    if group.get().is_empty() {
+                        group.remove();
+                        self.origins.remove(former);
+                    }
+                }
+            }
+        }
+        for added in next
+            .visited
+            .iter()
+            .filter(|key| old.is_none_or(|prior| !prior.visited.contains(*key)))
+        {
+            self.watched_by.entry(added.clone()).or_default().insert(target.clone());
+        }
+        if !next.visited.is_empty() {
+            self.seed_watches.insert(target.clone(), next);
+        }
+    }
+
+    fn seeds(
+        &mut self,
+        inputs: &ActivationInputMap<Job>,
+        target: &ActivationKey,
+        cycle: &Rc<Cycle>,
+        uses: &mut UseCollector,
+        has_origin_fact: impl Fn(&FactKey) -> bool,
+    ) -> SeedRows {
+        let fact = FactKey::StackOrigins(target.clone());
+        if !has_origin_fact(&fact) {
+            uses.read(FactKey::ActivationInputs(target.clone()));
+        }
+        uses.read(fact);
+        if let Some(watch) = self.seed_watches.get(target)
+            && Rc::ptr_eq(&watch.cycle, cycle)
+        {
+            return watch.incoming.clone();
+        }
+        let next = self.walk_origins(inputs, target, cycle.clone());
+        let incoming = next.incoming.clone();
+        let old = self.seed_watches.remove(target);
+        self.update_watch(target, old.as_ref(), next);
+        incoming
+    }
+
+    fn walk_origins(
+        &mut self,
+        inputs: &ActivationInputMap<Job>,
+        target: &ActivationKey,
+        cycle: Rc<Cycle>,
+    ) -> SeedWatch {
+        let mut visited = BTreeSet::new();
+        let mut pending = vec![target.clone()];
+        let mut seeds = BTreeSet::new();
+        while let Some(key) = pending.pop() {
+            if !visited.insert(key.clone()) || inputs.get(&key).is_none() {
+                continue;
+            }
+            let (description, origins) = self
+                .origins
+                .entry(key.clone())
+                .or_insert_with(|| (cycle.clone(), Origins::read(inputs, &key, &cycle)));
+            if !Rc::ptr_eq(description, &cycle) {
+                *origins = Origins::read(inputs, &key, &cycle);
+                *description = cycle.clone();
+            }
+            pending.extend(origins.callers.iter().cloned());
+            seeds.extend(origins.seeds.iter().map(|seed| (key.clone(), seed.clone())));
+        }
+        SeedWatch {
+            cycle,
+            incoming: seeds.into_iter().collect(),
+            visited,
+        }
+    }
+}
+
+fn cache_edges(world: &mut World, function: FunctionId) -> bool {
+    if !world.source_relations.edges.contains_key(&function) {
+        if !world.has_fact(&FactKey::LoweredBody(function)) {
+            return false;
+        }
+        let edges = carrier::body_edges(function, &world.lowered_body(function));
+        world.source_relations.edges.insert(function, edges);
+    }
+    carrier::possible_at_body(function, &world.source_relations.edges[&function])
+}
+
+/// Publish the stack shape alongside the static reach which owns the edge
+/// walk. Activations can share its subscriptions across all argument rows.
+pub(in crate::compiler2) fn define_stack_family(
+    world: &mut World,
+    function: FunctionId,
+    reach: &BTreeSet<FunctionId>,
+    uses: &mut UseCollector,
+) -> bool {
+    let cycle = if !reach.contains(&function) {
+        None
+    } else if cache_edges(world, function) {
+        describe_reached(world, function, reach, uses)
+    } else {
+        // A lowered body can begin transporting a list while its callees
+        // remain exactly the same.
+        uses.read(FactKey::LoweredBody(function));
+        None
+    };
+    if world.source_relations.published.get(&function) == cycle.as_ref() {
+        return false;
+    }
+    if let Some(cycle) = cycle {
+        world.source_relations.published.insert(function, cycle);
+    } else {
+        world.source_relations.published.remove(&function);
+    }
+    true
+}
+
+fn describe_reached(
+    world: &mut World,
+    function: FunctionId,
+    reach: &BTreeSet<FunctionId>,
+    uses: &mut UseCollector,
+) -> Option<Rc<Cycle>> {
+    let members = super::jobs::keying::cycle_members(world, function, reach);
+    let description = if let Some(cached) = world
+        .source_relations
+        .descriptions
+        .get(&function)
+        .filter(|cached| cached.members == members)
+    {
+        cached.clone()
+    } else {
+        let mut ready = true;
+        for &member in &members {
+            if !world.has_fact(&FactKey::LoweredBody(member)) {
+                uses.read(FactKey::LoweredBody(member));
+                ready = false;
+            }
+        }
+        if !ready {
+            return None;
+        }
+        let mut edges = BTreeSet::new();
+        for &member in &members {
+            cache_edges(world, member);
+            let handoffs = &world.source_relations.edges[&member];
+            if members.len() > 1
+                && !handoffs
+                    .iter()
+                    .any(|(_, (target, _), _)| *target != member && members.binary_search(target).is_ok())
+            {
+                // No transported stack can leave this member and stay in
+                // the component. Only this body can repair that handoff.
+                uses.read(FactKey::LoweredBody(member));
+                return None;
+            }
+            edges.extend(handoffs.iter().copied());
+        }
+        let groups = spine_components(&edges);
+        let cycle = match groups.as_slice() {
+            [group] if group.len() == members.len() => {
+                let positions = group.iter().copied().collect::<BTreeMap<_, _>>();
+                if positions.keys().copied().eq(members.iter().copied()) {
+                    let (consumers, preserved) = input_uses(world, &positions);
+                    Some(Rc::new(Cycle {
+                        positions,
+                        consumers: consumers.into_iter().collect(),
+                        preserved,
+                    }))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        let description = Rc::new(Description { members, cycle });
+        for &member in &description.members {
+            world.source_relations.descriptions.insert(member, description.clone());
+        }
+        description
+    };
+    for &member in &description.members {
+        uses.read(FactKey::LoweredBody(member));
+    }
+    description.cycle.clone()
+}
+fn observable(value: &Value, from: FunctionId, known: &BTreeSet<(FunctionId, usize)>) -> bool {
+    match value {
+        Value::Opaque | Value::Stack(_) => false,
+        Value::Argument(i) => known.contains(&(from, *i)),
+        Value::Tuple(xs) => xs.iter().all(|v| observable(v, from, known)),
+        Value::Cons(p) => observable(&p.0, from, known) && observable(&p.1, from, known),
+        Value::Primitive(_, v) => observable(v, from, known),
+        Value::Map(xs) => xs.is_empty(),
+        _ => true,
+    }
+}
+fn observations(world: &World, cycle: &Cycle, seed: &Entry, edges: &[Edge]) -> Vec<(FunctionId, usize)> {
+    let mut known = cycle
+        .positions
+        .iter()
+        .flat_map(|(&f, &stack)| {
+            (0..world.function_arity(f))
+                .filter(move |i| *i != stack)
+                .map(move |i| (f, i))
+        })
+        .collect::<BTreeSet<_>>();
+    loop {
+        let mut invalid = BTreeSet::new();
+        for (source, destination, operands) in std::iter::once((seed.function, seed.function, &seed.operands))
+            .chain(edges.iter().map(|e| (e.source, e.destination, &e.operands)))
+        {
+            for (i, value) in operands.iter().enumerate() {
+                if !observable(value, source, &known) {
+                    invalid.insert((destination, i));
+                }
+            }
+        }
+        let before = known.len();
+        known.retain(|x| !invalid.contains(x));
+        if known.len() == before {
+            break;
+        }
+    }
+    known
+        .into_iter()
+        .filter(|(f, i)| cycle.consumers.contains(f) && !cycle.preserved.contains(i))
+        .collect()
+}
+fn derive(
+    world: &mut World,
+    cycle: &Cycle,
+    from: FunctionId,
+    seed: &[Ty],
+    reads: &mut ProofReads,
+) -> Result<StackRelation, String> {
+    let values = seed
+        .iter()
+        .map(|ty| operand(world, *ty, &mut BTreeSet::new(), reads))
+        .collect::<Vec<_>>();
+    if values.get(cycle.positions[&from]) != Some(&Value::Empty) {
+        return Err("input stack is not known empty".into());
+    }
+    let start = Entry {
+        function: from,
+        operands: values,
+    };
+    let (edges, scalars) = templates(world, &cycle.positions, from, &start.operands, reads)?;
+    if carrier::has_recursive_payload_growth(&cycle.positions, &edges) {
+        return Err("non-stack payload nests recursively".into());
+    }
+    let observe = observations(world, cycle, &start, &edges);
+    let native = build(world, &cycle.positions, &edges, &[start], &observe)?;
+    let mut relation = native
+        .solve(world)?
+        .pop()
+        .ok_or_else(|| String::from("missing seed language"))?;
+    relation.scalars = scalars;
+    relation.native = Some(Rc::new(native));
+    Ok(relation)
+}
+
+pub(in crate::compiler2) struct FamilyInputs {
+    cycle: Rc<Cycle>,
+    seeds: Vec<(ActivationKey, Vec<Ty>, Option<Rc<StackRelation>>)>,
+}
+
+pub(in crate::compiler2) fn family_inputs(
+    world: &mut World,
+    key: &ActivationKey,
+    uses: &mut UseCollector,
+) -> (Option<FactKey>, Option<FamilyInputs>) {
+    if !cache_edges(world, key.function) {
+        return (None, None);
+    }
+    let fact = FactKey::StackFamily(key.function);
+    let Some(cycle) = world.source_relations.published.get(&key.function).cloned() else {
+        // A reachable tail call may use this conclusion after a peer edit.
+        // A walk consisting solely of terminal paths does not consult it.
+        return (Some(fact), None);
+    };
+    uses.read(fact);
+    let incoming = world
+        .source_relations
+        .seeds(&world.activation_inputs, key, &cycle, uses, |fact| {
+            world
+                .work_graph
+                .facts()
+                .revision(&DependencyKey::Fact(fact.clone()))
+                .is_some()
+        });
+    if incoming.is_empty() {
+        return (None, None);
+    }
+    let mut all = Vec::new();
+    for (root, seed) in incoming {
+        let function = root.function;
+        let existing = world
+            .source_relations
+            .solutions
+            .get(&function)
+            .and_then(|entries| entries.get(&seed));
+        let solution = if let Some(existing) = existing.filter(|existing| existing.current(world, &cycle)) {
+            existing.observe(uses)
+        } else {
+            let mut reads = ProofReads::default();
+            let rows = derive(world, &cycle, function, &seed, &mut reads).ok().map(Rc::new);
+            let reads = reads
+                .facts()
+                .map(|fact| {
+                    let revision = world.fact_revision(&fact);
+                    let settlement = reads.requires_settlement(&fact).then(|| world.fact_is_settled(&fact));
+                    (fact, revision, settlement)
+                })
+                .collect();
+            let result = Solution {
+                cycle: cycle.clone(),
+                rows,
+                reads,
+            };
+            let rows = result.observe(uses);
+            world
+                .source_relations
+                .solutions
+                .entry(function)
+                .or_default()
+                .insert(seed.clone(), result);
+            rows
+        };
+        all.push((root, seed, solution));
+    }
+    (None, Some(FamilyInputs { cycle, seeds: all }))
+}
+
+impl FamilyInputs {
+    pub(in crate::compiler2) fn receiver_products(
+        &self,
+        world: &mut World,
+        key: &ActivationKey,
+        uses: &mut UseCollector,
+    ) -> Vec<(usize, adapter::RoutedStackRow)> {
+        let mut output = Vec::new();
+        let slot = self.cycle.positions[&key.function];
+        let arity = world.function_ref(key.function).arity;
+        for (root, seed, relation) in &self.seeds {
+            let Some(relation) = relation else { continue };
+            let Some(native) = &relation.native else { continue };
+            let solved = relation.routes.rows(world, uses, root, native, &self.cycle);
+            let Some(products) = solved.get(key) else { continue };
+            for product in products {
+                let mut product = product.clone();
+                for i in 0..arity {
+                    if i == slot || product.operands.iter().any(|(j, _)| *j == i) {
+                        continue;
+                    }
+                    let t = relation.scalars.get(key.function, i).or_else(|| {
+                        self.cycle
+                            .preserved
+                            .contains(&i)
+                            .then(|| seed.get(i).copied())
+                            .flatten()
+                    });
+                    if let Some(t) = t {
+                        product.operands.push((i, Some(t)));
+                    }
+                }
+                if !output.iter().any(|(_, p)| p == &product) {
+                    output.push((slot, product));
+                }
+            }
+        }
+        output
+    }
+    pub(in crate::compiler2) fn publish(
+        &self,
+        types: &mut fz_types::Types,
+        site: PublishingSite,
+        source_argument: impl Fn(usize) -> Option<Ty>,
+        actual: &[Ty],
+    ) -> Option<(Option<usize>, Vec<Vec<Ty>>)> {
+        let slot = *self.cycle.positions.get(&site.destination)?;
+        let mut rows = Vec::new();
+        let mut witnessed = false;
+        let mut stack_is_covered = true;
+        let mut last_suffix = None;
+        for (_, seed, relation) in &self.seeds {
+            if self
+                .cycle
+                .preserved
+                .iter()
+                .any(|&i| matches!((source_argument(i),seed.get(i)),(Some(x),Some(y)) if types.is_disjoint(&x,y)))
+            {
+                continue;
+            }
+            let relation = relation.as_ref()?;
+            let alternatives = relation.sites.get(&site)?;
+            witnessed = true;
+            for alternative in alternatives {
+                if alternative.source_operands.iter().any(|&(slot,domain)|
+                    matches!((source_argument(slot),domain),(Some(actual),Some(domain)) if types.is_disjoint(&actual,&domain))) {continue;}
+                let Some(mut candidate) = receiver::publication(types, actual, slot, &alternative.destination) else {
+                    continue;
+                };
+                if alternative.destination.stack.is_some() {
+                    let source = source_argument(self.cycle.positions[&site.source])?;
+                    let transfer = (source, alternative.popped, alternative.written);
+                    let residual = match last_suffix {
+                        Some((previous, suffix)) if previous == transfer => suffix,
+                        _ => {
+                            let suffix =
+                                receiver::transferred_suffix(types, source, alternative.popped, alternative.written);
+                            last_suffix = Some((transfer, suffix));
+                            suffix
+                        }
+                    };
+                    let Some(stack) = receiver::meet(types, candidate[slot], residual) else {
+                        continue;
+                    };
+                    candidate[slot] = stack;
+                } else {
+                    stack_is_covered = false;
+                }
+                if !rows.contains(&candidate) {
+                    rows.push(candidate);
+                }
+            }
+        }
+        witnessed.then_some((stack_is_covered.then_some(slot), rows))
+    }
+}
+
+pub(in crate::compiler2) use adapter::PublishingSite as CallSite;
+
+pub(in crate::compiler2) fn receiver_rows(
+    types: &mut fz_types::Types,
+    row: &[Ty],
+    products: &[(usize, adapter::RoutedStackRow)],
+) -> Vec<Vec<Ty>> {
+    let mut result = Vec::new();
+    for (slot, prod) in products {
+        let slot = *slot;
+        let actual_stack = row[slot];
+        let pieces = prod
+            .partitions
+            .iter()
+            .copied()
+            .filter(|part| types.row_column_dominates(&actual_stack, part))
+            .collect::<Vec<_>>();
+        let covered_part = !pieces.is_empty();
+        for stack in pieces.into_iter().chain((!covered_part).then_some(prod.stack)) {
+            if stack == actual_stack || !covered_part && !types.row_column_dominates(&actual_stack, &stack) {
+                continue;
+            }
+            let actual_product = row
+                .iter()
+                .enumerate()
+                .map(|(column, &actual)| {
+                    if column == slot {
+                        return Some(stack);
+                    }
+                    let domain = prod
+                        .operands
+                        .iter()
+                        .find(|(i, _)| *i == column)
+                        .and_then(|(_, domain)| *domain)
+                        .unwrap_or_else(|| types.any());
+                    types.row_column_dominates(&domain, &actual).then_some(domain)
+                })
+                .collect::<Option<Vec<_>>>();
+            if let Some(product) = actual_product
+                && !result.contains(&product)
+            {
+                result.push(product);
+            }
+        }
+    }
+    if !result.iter().any(|product| types.row_dominates(row, product)) {
+        result.insert(0, row.to_vec());
+    }
+    result
+}

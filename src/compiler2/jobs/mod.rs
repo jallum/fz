@@ -24,7 +24,7 @@ mod dispatch;
 pub(super) use dispatch::is_guard_expr;
 mod executable_facts;
 mod frame_free;
-mod keying;
+pub(super) mod keying;
 mod native;
 mod reach;
 pub(super) use native::produce_native_program;

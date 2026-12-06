@@ -45,6 +45,20 @@ pub(super) fn derive_static_reach(world: &mut World, function: FunctionId) -> Re
     let mut walked = HashSet::from_iter([function]);
     let mut frontier = vec![function];
     while let Some(node) = frontier.pop() {
+        if node != function {
+            let summary = FactKey::StaticReach(node);
+            if world.fact_is_settled(&summary)
+                && let Some(callees) = world.static_reach(node)
+                && !callees.contains(&function)
+            {
+                // A settled closure that cannot return here contains no
+                // member of this function's cycle. Its producer owns the
+                // subscriptions below it.
+                uses.record_read(FactUse::settled(summary));
+                reach.extend(callees.iter().copied());
+                continue;
+            }
+        }
         if matches!(uses.answer(world, FactKey::StaticCallees(node)), AnswerUse::Wait(_)) {
             continue;
         }
@@ -58,13 +72,20 @@ pub(super) fn derive_static_reach(world: &mut World, function: FunctionId) -> Re
     if uses.has_waits() {
         return Ok(waiting_on(uses));
     }
-    let (reads, _) = uses.into_reads_waits();
     let fact = FactKey::StaticReach(function);
-    let changed = world.define_static_reach(function, Rc::new(reach));
+    let family = FactKey::StackFamily(function);
+    let reach = Rc::new(reach);
+    let changed = world.define_static_reach(function, Rc::clone(&reach));
+    let family_changed = super::super::source_equations::define_stack_family(world, function, &reach, &mut uses);
+    let (reads, _) = uses.into_reads_waits();
     Ok(JobEffects {
         reads,
-        outputs: vec![fact.clone()],
-        changed: changed.then_some(fact).into_iter().collect(),
+        outputs: vec![fact.clone(), family.clone()],
+        changed: changed
+            .then_some(fact)
+            .into_iter()
+            .chain(family_changed.then_some(family))
+            .collect(),
         ..JobEffects::default()
     })
 }
@@ -152,4 +173,69 @@ fn read_settled(world: &World, uses: &mut UseCollector, fact: FactKey) -> bool {
         uses.record_wait(FactUse::settled(fact));
     }
     settled
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::compiler2::ModuleId;
+
+    fn publish_edges(world: &mut World, function: FunctionId, callees: Vec<FunctionId>) {
+        let fact = FactKey::StaticCallees(function);
+        assert!(world.define_static_callees(function, callees));
+        world.complete_job(
+            Job::DeriveStaticCallees(function),
+            JobEffects {
+                outputs: vec![fact.clone()],
+                changed: vec![fact],
+                ..JobEffects::default()
+            },
+        );
+    }
+
+    #[test]
+    fn a_settled_callee_closure_owns_the_edges_below_it_until_a_back_edge_appears() {
+        let mut world = World::new();
+        let outer = world.reference_function(ModuleId::GLOBAL, "outer", 0);
+        let inner = world.reference_function(ModuleId::GLOBAL, "inner", 0);
+        let leaf = world.reference_function(ModuleId::GLOBAL, "leaf", 0);
+        publish_edges(&mut world, outer, vec![inner]);
+        publish_edges(&mut world, inner, vec![leaf]);
+        publish_edges(&mut world, leaf, vec![]);
+
+        let inner_facts = derive_static_reach(&mut world, inner).unwrap();
+        world.complete_job(Job::DeriveStaticReach(inner), inner_facts);
+        assert!(world.fact_is_settled(&FactKey::StaticReach(inner)));
+
+        let outer_facts = derive_static_reach(&mut world, outer).unwrap();
+        assert_eq!(
+            world.static_reach(outer).unwrap().as_ref(),
+            &BTreeSet::from([inner, leaf])
+        );
+        assert_eq!(
+            outer_facts.reads,
+            [
+                FactUse::concluded(FactKey::StaticCallees(outer)),
+                FactUse::settled(FactKey::StaticReach(inner)),
+            ],
+            "the parent depends on the closure, whose own reads already cover both descendant edges"
+        );
+        world.complete_job(Job::DeriveStaticReach(outer), outer_facts);
+
+        publish_edges(&mut world, leaf, vec![outer]);
+        let effects = derive_static_reach(&mut world, inner).unwrap();
+        world.complete_job(Job::DeriveStaticReach(inner), effects);
+        let effects = derive_static_reach(&mut world, outer).unwrap();
+        assert_eq!(
+            world.static_reach(outer).unwrap().as_ref(),
+            &BTreeSet::from([outer, inner, leaf])
+        );
+        assert!(
+            effects
+                .reads
+                .iter()
+                .any(|fact| fact.fact() == &FactKey::StaticCallees(leaf)),
+            "when the closure can return to the parent, derive the parent's own cycle from actual edges"
+        );
+    }
 }
