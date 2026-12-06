@@ -15,11 +15,15 @@
     {
       "text": "Production stack with qualified scalar domains matches all 50,162 archived 01860 golden bytes at stock limits in interp/JIT/AOT. The same-site flag witness now preserves both reachable pairings, including swap. AOT 27.13 s, JIT 17.88 s, interp 86.01 s under compile load, inclusive mode times, not isolated benchmarks. Standalone .44 on #1448 still hits the drive guard without other prerequisite PRs. Source equation package and work/compatibility gates are in progress. See rel1425/scalars-archive*.log.",
       "timestamp": "2026-12-06T00:53:14Z"
+    },
+    {
+      "text": "Cumulative base ee026dbc79381d02be6e3373d05cb5039e334633 contains all 18 contributing remote heads. Frozen .44 release f49ce99a27434cfaca48d5dfa8aa70cc82fa0661dd9943a482186444d85b701b matched original archive stdout twice per mode under stock drive and ascending-return limits. AOT build/link 15.21, 15.33s; JIT with execution 14.93, 14.91s; interp with execution 44.11, 45.90s. These are ordinary local elapsed times, no bench-slot claim. Strictly distinguish the separate fixture harness 20s CPU limit. Distiller 116952 reads (ceiling 120711), 12104 requests, 18471 derivations. Original output blob bd2ad1c5f477074fe40bc2cf0a2429b4d877f562. Full workspace gate and cumulative receiver-evidence audit continue. ../fz-probes/row-equation/rel1425/{cumulative-base.md,reach-archive.jsonl,distiller-family/report.md}.",
+      "timestamp": "2026-12-06T02:34:03Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Derive guarded frame-stack inputs across mutually recursive tail calls",
   "type": "bug",
-  "updated_at": "2026-12-06T00:53:14Z"
+  "updated_at": "2026-12-06T02:34:03Z"
 }
