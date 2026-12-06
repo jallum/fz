@@ -647,6 +647,12 @@ receive boundary is the one intentional conversion: it maps the typed plan once
 to runtime predicates and retains that runtime plan in the cross-thread receive
 term.
 
+The backend interpreter prepares a runtime predicate when the running program
+first reaches a type or callable-arity test. It keys that predicate by the
+type ordinal or the arity for the lifetime of the run. Every evaluation
+still reads the actual subject in its current representation. Named-struct
+tests borrow the running program's schema table.
+
 - If a local prerequisite is missing, it returns a `PullWait` for that exact fact
   or product.
 - If a settled callsite is genuinely unresolvable, it is a fatal
