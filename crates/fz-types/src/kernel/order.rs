@@ -374,7 +374,7 @@ impl<'a> ClauseOrder<'a> {
     /// the program's shape decides; the id interned for that path is first-use
     /// order and would not survive a schedule flip. A free var has no such name
     /// — that is the residual this module documents at the top.
-    fn cmp_var(&self, a: TypeVarId, b: TypeVarId) -> Ordering {
+    pub(super) fn cmp_var(&self, a: TypeVarId, b: TypeVarId) -> Ordering {
         if a == b {
             return Ordering::Equal;
         }
