@@ -33,6 +33,7 @@ use std::sync::Arc;
 
 use crate::finite_set::FiniteSet;
 
+use super::addressed::{address_path, literal_return_owner_at};
 use super::axis;
 use super::bits::{self, BasicBits};
 use super::conj::Conj;
@@ -126,6 +127,14 @@ impl<'a> TyCanon<'a> {
         #[cfg(any(test, feature = "test-support"))]
         if let Some(name) = self.structural_alpha_names.get(&id) {
             return name.clone();
+        }
+        if let Some(target) = literal_return_owner_at(cx.addresses, id) {
+            let owner = (self.labels)(target);
+            return if address_path(cx.addresses, id).is_some() {
+                format!("{raw}@return({owner})")
+            } else {
+                format!("return({owner})")
+            };
         }
         #[cfg(any(test, feature = "test-support"))]
         if raw.starts_with('α')

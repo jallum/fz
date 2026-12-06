@@ -98,17 +98,13 @@ signatures build byte-identical arrows.
 
 ## Var ids are partitioned by kind
 
-`TypeVarId` carries its KIND in its top bit, with no out-of-band lookup. Bit 31
-SET means a structural address (minted by `address_id`); bit 31 CLEAR means a
-free var — a closure-surface var (`closure_var_id`, `fn_id*64+pos`), a resolver
-encounter var, or a typedef param. The two kinds densely overlap the low range
-otherwise (`closure_var_id(0,0) == 0 ==` the first address), so the tag is what
-lets display render `a0`/`r0` for addresses and `αN` for free vars without
-guessing. `render_var` reads the tag: an address renders by its path
-(`format_address`), a free var as the bare `αN`. The tag changes only a var's
-*number* — the calculator reads vars by identity, never magnitude — so interning
-and equality are untouched: alpha-equivalent arrows still fold to one identity,
-`(a, b)` still differs from `(a, a)`.
+`TypeVarId` carries its kind in tagged ranges. Bit 31 marks a structural
+address minted by `address_id`. Other reserved ranges hold recursive binders
+and provisional literal results. Closure parameter variables (`fn_id*64+pos`),
+resolver variables, and typedef parameters use the untagged range.
+`render_var` prints an address by its path (`a0`, `r0`), and a free variable as
+`αN`. The calculator reads variables by identity, so alpha-equivalent
+addressed arrows still intern together and `(a, b)` still differs from `(a, a)`.
 
 ## Two binders address; everything downstream reads
 
@@ -193,6 +189,14 @@ the clash fold (`World::fold_clashes_against_standing_row`), which turns the
 repetition into a recursive type. The key collapse is a bounded-specialization
 control, and it is one whole-arrow operation on the interned arrow — not a
 per-input pre-pass.
+
+A literal closure or function reference owns its provisional result variable.
+Construction tags it with the source target. Addressing records that target
+on the result's structural address, so readdressing can recognize the same
+placeholder when an established closure and a fresh copy meet. When the key
+erases a closure's identity, it leaves the structural result address and
+removes the owner. A substituted result uses ordinary addressing. Its
+capture-dependent type comes from analysis of the called activation.
 
 After brand erasure, a slot whose closure literal names a function is read at
 that function's own parameter variables (`closure_var_id`), captures included: a

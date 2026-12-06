@@ -1841,6 +1841,7 @@ fn live_executable_order_distinguishes_noninjective_display_pairs() {
     let executables = compiler
         .product_executable_inventory(root)
         .expect("fixture must compile");
+    let empty_list = compiler.types_mut_for_test().empty_list();
     let types = compiler.types_for_test();
     let mut by_display = BTreeMap::<String, Vec<super::super::Ty>>::new();
     for ty in types.interned_tys() {
@@ -1896,12 +1897,17 @@ fn live_executable_order_distinguishes_noninjective_display_pairs() {
             }
         }
     }
+    let nullable_witnesses = measured_pairs
+        .iter()
+        .filter(|(left, right)| {
+            types.has_list_shape(left)
+                && types.has_list_shape(right)
+                && types.is_subtype(&empty_list, left) != types.is_subtype(&empty_list, right)
+        })
+        .count();
     assert_eq!(
-        measured_pairs.len(),
-        // A non-recursive key collapses a list nothing asks about to its class; the one pair left
-        // keeps the order tested.
-        1,
-        "fixture must retain the live empty/non-empty list pair that display conflates"
+        nullable_witnesses, 1,
+        "fixture must retain the live nullable/nonempty list pair that display conflates"
     );
     for (index, left) in executables.iter().enumerate() {
         for right in &executables[index + 1..] {

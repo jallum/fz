@@ -312,19 +312,14 @@ fn stable_type_text(world: &World, rendered: String) -> String {
 /// Decode a bare free type-variable id (the `N` in a rendered `αN`) into a
 /// STABLE, definition-order-independent label.
 ///
-/// A closure-surface var packs `N = fn_id * 64 + position` (`closure_var_id`),
-/// and `fn_id` is a registration-order counter — so the raw `αN` drifts
-/// whenever an unrelated function is defined ahead of the owning lambda. This
-/// projects the id back onto the owner's stable source provenance (the same
-/// owner-relative coordinate the call-edge labels already use): `α4352` renders
-/// as `main::lambda[@5-20]/1:a0`, and `:r` for the dedicated return slot, so a
-/// snapshot survives id churn.
+/// A closure argument variable packs `N = fn_id * 64 + position`. A tagged
+/// provisional return carries its target directly. Function ids are allocated
+/// in registration order, so both labels project the target back onto its
+/// stable source provenance. For example an argument may render as
+/// `main::lambda[@5-20]/1:a0` and the same literal's result as `:r`.
 ///
-/// A free var whose decoded owner/position does not resolve to a real function
-/// slot with a matching arity is not a closure-surface var we can attribute, so
-/// it keeps the bare `αN`. (A future keying change that tags closure-surface
-/// vars distinctly — as structural addresses already are — would remove that
-/// residual ambiguity; this decoder is the seam such a change would refine.)
+/// The argument encoding shares the ordinary free-variable space. Keep a
+/// bare `αN` when the decoded function or argument position does not exist.
 fn stable_var_label(world: &World, var_id: u32) -> String {
     let bare = || format!("α{var_id}");
     let Some((fn_id, position)) = decode_closure_surface_var(TypeVarId(var_id)) else {
