@@ -154,6 +154,9 @@ pub(crate) struct InterpRan {
     pub(crate) calls: u64,
     /// Frames built, one per clause-backed executable started.
     pub(crate) frames: u64,
+    /// Semantic inventory lookups when a requested executable key is cold.
+    #[cfg(test)]
+    executable_lookups: u64,
 }
 
 /// The reuse sites the interpreter counts at, in the order of the site
@@ -172,6 +175,8 @@ pub(crate) struct IrInterpRuntime {
     schemas: Rc<RefCell<SchemaRegistry>>,
     /// The schema id of each struct the program declares, registered at load.
     named_schema_ids: HashMap<fz_runtime::module_name::ModuleName, u32>,
+    /// Executable keys resolved against this run's immutable backend program.
+    reached_executables: HashMap<crate::compiler2::ExecutableKey, Rc<crate::compiler2::BackendExecutable>>,
     type_tests: HashMap<dispatch_exec::TypeQuestion, crate::runtime_type_predicate::RuntimeTypePredicate>,
     /// The run queue and timer wheel.
     core: SchedulingCore,
@@ -199,6 +204,7 @@ impl IrInterpRuntime {
             tasks: ProcTable::new(),
             schemas: Rc::new(RefCell::new(SchemaRegistry::new())),
             named_schema_ids: HashMap::default(),
+            reached_executables: HashMap::default(),
             type_tests: HashMap::default(),
             core: SchedulingCore::new(),
             backend_resume: HashMap::default(),
