@@ -55,7 +55,7 @@ The receiver first tries the empty and cons alternatives of an individual contro
 
 A seed solution records its cycle shape and the source, body, contract and module-interface facts used to build it. Recomputing static reach for another member can leave all of those facts unchanged. Call-target facts own the validity of the routes within that solution.
 
-The seed records its entry activation. Moving an identical seed to another entry can change which receiver it reaches. Changing an internal path back to the same seed leaves that origin unchanged.
+The seed records its entry activation. Moving an identical seed to another entry can change which receiver it reaches. Changing an internal path back to the same seed leaves that origin unchanged. The source solver currently starts from an exactly empty carrier. When all incoming seeds lack that carrier, the receiver keeps its ordinary input fallback. A replacement among those unsupported seeds leaves that answer unchanged. The origin watch retains the actual seeds so an eligible arrival, a withdrawal of the last seed, or changes to mixed eligible and unsupported seeds still invalidate the answer.
 
 Each publication is one `ActivationInputRow`: columns that arrived together
 from one call analysis and may only be read together. A row also carries `entry`, one `MapReach` per column: what the
