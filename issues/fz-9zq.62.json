@@ -107,11 +107,15 @@
     {
       "text": "Cumulative review/verification head 272426c233fd52982f4926b41808a437e452d840 (origin/integration/fz-9zq.62-01860-acceptance). All component heads through #1459 and #1460 are actual ancestors. The archived release matches all 50162 bytes. Development stock fixture still verifying; in an initial combined overlay native build exceeded 20 CPU seconds, and JIT/interp reached drive wall before execution.",
       "timestamp": "2026-12-06T03:16:59Z"
+    },
+    {
+      "text": "Exact 272426c23 passed the normal dev-profile fixture matrix (JIT, interpreter, AOT) with the two pristine blobs and stock limits. All 3 active, zero ignored, 64.43s total. Evidence fz-probes/row-equation/fixture-01860-restore/272426c-stock-three.log. Loaded overlay failures remain open in the log. Fixture-only restoration and full gates follow.",
+      "timestamp": "2026-12-06T03:21:03Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "continue/7 settles within the round bound under V7",
   "type": "bug",
-  "updated_at": "2026-12-06T03:16:59Z"
+  "updated_at": "2026-12-06T03:21:03Z"
 }
