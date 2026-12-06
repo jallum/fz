@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.55",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "On verified .54 + .55, 01860 emits all 50,162 bytes. Ready after 9.03 CPU seconds; runtime 28.50 CPU seconds. Matched under .54 alone at 37.30 runtime CPU seconds. Single-region TDD and all 44 interpreter unit tests pass, strict lint passes on .55 before stack replay. Cumulative workspace running. Separate debug scheduler finding in Coordinator announce/Codex-Engine-01860-debug-drain.md.",
+      "timestamp": "2026-12-06T02:52:09Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "An interpreted run prepares each reached type test once",
   "type": "bug",
-  "updated_at": "2026-12-06T02:43:38Z"
+  "updated_at": "2026-12-06T02:52:09Z"
 }
