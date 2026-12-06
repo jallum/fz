@@ -23,11 +23,15 @@
     {
       "text": "Draft PR https://github.com/jallum/fz/pull/1453 at bbe4038c09b74f48accd3c20103fa7c79da397c5 on ee026dbc7. Full workspace 10,605 passed, nine ignored, quiet/temp/strict lint green; both poison tests passed separately. 81-case production replay preserves all 51 old successes exactly; 75 now pass. Source family .52 and interpreted execution budget tracked separately.",
       "timestamp": "2026-12-06T02:38:33Z"
+    },
+    {
+      "text": "Hosted lint/test both green on bbe4038c0; #1453 ready for review on cumulative prerequisite branch. Its compiler equation change passes all six release archive replays. Interpreter execution and ordinary debug fixture gates remain separate tracked children.",
+      "timestamp": "2026-12-06T03:00:45Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Derive guarded frame-stack inputs across mutually recursive tail calls",
   "type": "bug",
-  "updated_at": "2026-12-06T02:38:33Z"
+  "updated_at": "2026-12-06T03:00:45Z"
 }
