@@ -4977,6 +4977,9 @@ impl Types {
     }
 
     fn fold_self_nested_closures_under(&mut self, a: &Ty, enclosing: &[ClosureTarget]) -> Ty {
+        if !self.ctx().attrs(a).mentions_closure_literal() {
+            return *a;
+        }
         let key = (*a, enclosing.to_vec());
         if let Some(&cached) = self.self_nested_closure_folds.get(&key) {
             return cached;
