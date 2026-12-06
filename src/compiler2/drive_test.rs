@@ -24828,6 +24828,29 @@ def consume_key(acc, key, stack, value), do: continue([{key, value} | acc], stac
 }
 
 #[test]
+fn a_shared_callsite_distinguishes_exact_frames_with_the_same_first_cell() {
+    let source = r#"
+defmodule Frames do
+  def relay(<<1, rest::binary>>, :initial, []), do: relay(rest, :deep, [:array, [], :array, :ok | []])
+  def relay(<<0, rest::binary>>, :initial, []), do: relay(rest, :base, [:array, :ok | []])
+  def relay(<<2, rest::binary>>, :initial, []), do: relay(rest, :short, [:array | []])
+  def relay(<<>>, _phase, frame), do: take(frame)
+
+  def take([:array, :ok]), do: :base
+  def take([:array, [] | _]), do: :deep
+  def take([:array]), do: :short
+  def take(_), do: :wrong
+end
+
+def main(), do: dbg({Frames.relay(<<0>>, :initial, []), Frames.relay(<<1>>, :initial, []), Frames.relay(<<2>>, :initial, []), Frames.relay(<<>>, :initial, [])})
+"#;
+    let output = dbg_of_run(source, |compiler, root| {
+        compiler.run_root_interp(root).expect("all four frame cases should run");
+    });
+    assert_eq!(output, "{:base, :deep, :short, :wrong}");
+}
+
+#[test]
 fn compiler2_array_frame_pop_positive_control_reaches_the_key_arm() {
     let source = r#"
 defmodule D do
