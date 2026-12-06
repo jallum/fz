@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-06T21:22:04Z",
+  "description": "From Remediation (evidence /Users/j5n/Workspace/fz-probes/stack-1476-review/step4/: witness-predictions.md, gates_develop.py, witness-*.txt, sweep-*.txt). Duplicate search (bw list --all -g multi-axis, Cartesian, factor, dead code): only the closed original fz-t93.10.2.\nFault: on develop 7a4719352 the multi-axis pass of factor_within_budget (commit 70e153b14, fz-t93.10.2) costs about 11.2 of 11.6 CPU s on small decoders: m0_baseline 11.70 s with / 0.38 s without; v3_three_cell_frame 11.65 / 0.40; v4_atom_keys 11.76 / 0.41; same expected output; jobs on m0 1,353 / 1,336. a4d_returns_stack_via_helper does not return with the pass (killed at 3 h 35 min, 60 s drive limit) and refuses in 9.70 s (return-did-not-converge) without. a4_resumed_stack 0.94 / 0.47, a4c 0.79 / 0.28, v5 0.74 / 0.74, v5c 3.40 / 3.39; v8_tuple_frames gets slower 0.63 / 0.83 (fewer analyses, fewer collapses). The published return of D.decode/1 on m0 is wrong both ways, so the pass buys no correctness there. The pass itself totals under 1 ms (26 calls); the time is in eight later analysis jobs over its factored rows (0.58-3.05 s each); which kernel operation is slow is not traced.\nChange: remove the multi-axis pass (reverse of 70e153b14, applies cleanly to 7a4719352); the one-axis pass from fz-t93.10.1 stays. Files: src/compiler2/semantic.rs, semantic_test.rs, .agent/docs/semantic-fixpoint.md.\nRed raised: semantic_test budget_factors_a_cartesian_grid_and_withdraws_a_corner fails at \"a missing corner remains absent\" (semantic_test.rs:1309). Its requirement (the reader never admits a call nobody made) is carried by fz-9zq.62.72 as an acceptance row. budget_keeps_the_separator_requirement_for_one_axis passes.\nDone when m0_baseline, v3_three_cell_frame and v4_atom_keys each compile and run in under 1 CPU s on develop with expected output; a4d ends in a diagnostic instead of not returning; the fixture matrix is green; the red above is listed in the PR as a ledger row. Not yet measured: the fixture matrix on develop with the pass off.\nUser: \"proceed.\" to Remediation's report that offered this removal (relayed, unverified).",
+  "id": "fz-t93.10.3",
+  "labels": [],
+  "parent": "fz-t93.10",
+  "priority": 1,
+  "status": "open",
+  "title": "The reduced JSON decoder compiles in under a second on develop",
+  "type": "bug",
+  "updated_at": "2026-12-06T21:22:04Z"
+}
