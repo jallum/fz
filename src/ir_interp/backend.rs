@@ -121,11 +121,8 @@ pub(crate) fn run_backend_main<T: Telemetry + ?Sized>(
         ..Module::default()
     };
     let outcome = (|| -> Result<i64, RunFailure> {
-        runtime.enqueue_backend_entry(
-            MAIN_PID,
-            backend_executable_ref(program, types, program.entry())?,
-            Lanes::new(),
-        )?;
+        let entry = runtime.backend_executable_ref(program, types, program.entry())?;
+        runtime.enqueue_backend_entry(MAIN_PID, entry, Lanes::new())?;
         drive_backend_until_idle(
             &mut runtime,
             types,
@@ -181,11 +178,8 @@ pub(crate) fn run_backend_entry_on_process<T: Telemetry + ?Sized>(
         ..Module::default()
     };
     let result = (|| {
-        runtime.enqueue_backend_entry(
-            MAIN_PID,
-            backend_executable_ref(program, types, program.entry())?,
-            args.into(),
-        )?;
+        let entry = runtime.backend_executable_ref(program, types, program.entry())?;
+        runtime.enqueue_backend_entry(MAIN_PID, entry, args.into())?;
         drive_backend_until_idle(
             &mut runtime,
             types,
@@ -1484,7 +1478,7 @@ fn step_eval_entry<T: Telemetry + ?Sized>(
             // door emits what that one answer promised, exactly as native does.
             let (executable_target, call_args) = match edge {
                 ClosureCallEdge::Direct { target, capture_count } => {
-                    let callee_executable = backend_executable_ref(program, types, target)?;
+                    let callee_executable = runtime.backend_executable_ref(program, types, target)?;
                     let capture_inputs_end = *capture_count;
                     let captures = match callee_value {
                         Some(BackendBoundValue::Transport { shape, lanes })
@@ -1587,7 +1581,7 @@ fn step_eval_entry<T: Telemetry + ?Sized>(
                     })?;
                     let member =
                         select_construction_member(runtime, types, transport, program, module, wrapper, &arg_values)?;
-                    let callee_executable = backend_executable_ref(program, types, &member.target)?;
+                    let callee_executable = runtime.backend_executable_ref(program, types, &member.target)?;
                     let lanes = ConstructionInputEncoder {
                         runtime,
                         types,
@@ -2430,7 +2424,7 @@ fn eval_backend_direct_call_edge(
 ) -> Result<BackendEvalTransition, String> {
     match callee {
         CallTarget::Local(callee) => {
-            let callee = backend_executable_ref(program, types, callee)?;
+            let callee = runtime.backend_executable_ref(program, types, callee)?;
             eval_direct_call(
                 runtime,
                 types,
@@ -3071,15 +3065,26 @@ fn direct_callable_value(
 
 const CONSTRUCTION_WRAPPER_IDENTITY_BASE: u32 = 0x8000_0000;
 
-fn backend_executable_ref(
-    program: &BackendProgram,
-    types: &crate::compiler2::Types,
-    key: &ExecutableKey,
-) -> Result<Rc<BackendExecutable>, String> {
-    program
-        .executable(key, types)
-        .cloned()
-        .ok_or_else(|| format!("backend executable {key:?} is missing from its program"))
+impl IrInterpRuntime {
+    fn backend_executable_ref(
+        &mut self,
+        program: &BackendProgram,
+        types: &crate::compiler2::Types,
+        key: &ExecutableKey,
+    ) -> Result<Rc<BackendExecutable>, String> {
+        if let Some(executable) = self.reached_executables.get(key) {
+            return Ok(Rc::clone(executable));
+        }
+        #[cfg(test)]
+        {
+            self.counts.executable_lookups += 1;
+        }
+        let executable = program
+            .executable(key, types)
+            .ok_or_else(|| format!("backend executable {key:?} is missing from its program"))?;
+        self.reached_executables.insert(key.clone(), Rc::clone(executable));
+        Ok(Rc::clone(executable))
+    }
 }
 
 fn construction_wrapper_identity_fn(index: usize) -> Result<FnId, String> {
@@ -3225,7 +3230,7 @@ pub(super) fn construction_wrapper_invocation(
     let wrapper = construction_wrapper_for_fn(program, fn_id)
         .ok_or_else(|| format!("backend callable {} has no construction wrapper", fn_id.0))?;
     let member = select_construction_member(runtime, types, transport, program, module, wrapper, args)?;
-    let target = backend_executable_ref(program, types, &member.target)?;
+    let target = runtime.backend_executable_ref(program, types, &member.target)?;
     let executable = target.as_ref();
     let lanes = ConstructionInputEncoder {
         runtime,
