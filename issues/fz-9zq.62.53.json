@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.53",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Coordination from the independent interpreter lane fz-9zq.62.54, stacked on #1453. Its immutable helper-outcome subject view only affects native guard lowering and runtime helper dispatch. git apply --check of the .62.53 candidate.patch against the .54 worktree is clean. .62.53 continues to own sharing across compiler-time trims. Runtime-envelope evidence: ../fz-probes/row-equation/rel1425/interp-envelope/report.md.",
+      "timestamp": "2026-12-06T02:47:21Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Share immutable guard expressions and leaves across pattern dispatch trimming",
   "type": "task",
-  "updated_at": "2026-12-06T02:35:41Z"
+  "updated_at": "2026-12-06T02:47:21Z"
 }
