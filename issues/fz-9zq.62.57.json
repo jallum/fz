@@ -15,11 +15,15 @@
     {
       "text": "Direct Engine owner queue confirmed 01a24965-1cb4-7542-afa3-894a88e052b5. #1461 normal serial 3/3 green; same commit full 4-thread matrix fails only its 3 at 50765,50730,50776 jobs/1 pending. This is a real stock workload blocker. Full controls for dirty validation in debug-drain/report.md.",
       "timestamp": "2026-12-06T03:28:28Z"
+    },
+    {
+      "text": "Draft PR https://github.com/jallum/fz/pull/1462 head f750676a49cbd613601ed548caf4641fed44eef4, parent dbc411c1f2221d67274912e43f4074f84042dd9e. Types has the head for the cumulative replay. Engine tests 152/152.",
+      "timestamp": "2026-12-06T03:42:04Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Check quiescent dirty claims without scanning every clean fact",
   "type": "task",
-  "updated_at": "2026-12-06T03:29:08Z"
+  "updated_at": "2026-12-06T03:42:04Z"
 }
