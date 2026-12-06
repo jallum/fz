@@ -11,11 +11,15 @@
     {
       "text": "Engine handoff posted to fz-coord/announce/Codex-Engine-01860-debug-drain.md. Stock diagnostic bypass reached readiness in 13.99s but deliberately lost the orphan check; do not ship the bypass.",
       "timestamp": "2026-12-06T03:00:01Z"
+    },
+    {
+      "text": "Direct Engine owner queue confirmed 01a24965-1cb4-7542-afa3-894a88e052b5. #1461 normal serial 3/3 green; same commit full 4-thread matrix fails only its 3 at 50765,50730,50776 jobs/1 pending. This is a real stock workload blocker. Full controls for dirty validation in debug-drain/report.md.",
+      "timestamp": "2026-12-06T03:28:28Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Check quiescent dirty claims without scanning every clean fact",
   "type": "task",
-  "updated_at": "2026-12-06T03:00:01Z"
+  "updated_at": "2026-12-06T03:28:28Z"
 }
