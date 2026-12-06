@@ -29481,6 +29481,45 @@ def main(), do: 43 + pick(<<32>>) + pick(<<35>>) + pick(<<34>>) + loose(32.0) + 
 }
 
 #[test]
+fn integer_bit_field_membership_uses_one_question_per_contiguous_run() {
+    let source = r#"def pick(<<x, tail::binary>>) when x === 33 or x === 35 or 36 === x or x === 37 or x === 39 or x === 40 or x === 41, do: {x, tail}
+def pick(_), do: {0, <<>>}
+def main(), do: (if pick(<<35, 55>>) === {35, <<55>>} and pick(<<41, 66>>) === {41, <<66>>} and pick(<<34, 77>>) === {0, <<>>} and pick(<<38, 88>>) === {0, <<>>}, do: 1, else: 0)
+"#;
+    let tel = ConfiguredTelemetry::new();
+    let functions = FunctionCapture::new();
+    functions.install(&tel);
+    let mut compiler = Compiler2::new(tel);
+    compiler.submit_code(CodeSubmission {
+        name: None,
+        text: source.into(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    assert_eq!(compiler.run_root_interp(root), Ok(1));
+    let plan = compiler.world().entry_dispatch(function_id(&functions, "pick", 1));
+    let [PatternGuardExpr::Dispatch { dispatch, .. }] = &plan.guards[..] else {
+        panic!("integer membership is compiled as one shared plan");
+    };
+    let questions = dispatch
+        .plan
+        .graph
+        .nodes
+        .iter()
+        .filter(|node| matches!(node, crate::dispatch_matrix::DispatchNode::Test { .. }))
+        .count();
+    assert_eq!(
+        questions, 3,
+        "two consecutive runs and one isolated literal need three questions"
+    );
+    settle_native_product(&mut compiler, root);
+}
+
+#[test]
 fn editing_an_identity_helper_rebuilds_the_literal_guard_at_the_same_call() {
     const DRIVER: &str = r#"def pick(<<x>>) when Ops.same(x, 32) or Ops.same(x, 35), do: 1
 def pick(_), do: 0
