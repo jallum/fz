@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-06T02:35:39Z",
+  "description": "Repeated trimming of an already-built pattern dispatch plan deep-clones immutable guard expressions and walks every guard to rebuild its subject and pin leaves. Trim keeps those identifiers stable. Share the guard expressions and the derived leaves with each narrowed plan, while charging demand only for tests that remain in its graph.\n\nDone when repeated retaining trims share both allocations and preserve demand, dispatch tests pass, and a paired 01860 replay preserves every logical work observation and the existing diagnostic. Independent of the source-equation PR and based directly on develop.\n\nAt develop dbc411c1f, the focused control held 33 guard allocations across one plan and 32 trims. The archived control made 382 expression-tree copies and 1,246 leaf-list constructions containing 87,166 leaves. Candidate has one shared tree and leaf table in the focused control.",
+  "id": "fz-9zq.62.53",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "Share immutable guard expressions and leaves across pattern dispatch trimming",
+  "type": "task",
+  "updated_at": "2026-12-06T02:35:39Z"
+}
