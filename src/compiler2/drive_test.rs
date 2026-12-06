@@ -24993,6 +24993,61 @@ def main(), do: classify(choose())
 }
 
 #[test]
+fn compiler2_tuple_frame_bindings_keep_the_tag_with_its_accumulator() {
+    let source = r#"
+def seed(<<97, _::binary>>), do: {:array, []}
+def seed(_), do: {:object, [{:key, 1}]}
+def step({tag, acc}), do: push(tag, acc)
+def push(:array, []), do: :array_empty
+def push(:object, [_ | _]), do: :object_entries
+def push(:object, []), do: :object_empty
+def push(:array, [_ | _]), do: :array_entries
+def main(), do: step(seed("input"))
+"#;
+    let (_, answer) = semantic_reachability_for_source("tuple_frame.fz", source, "step", 1);
+    assert_eq!(answer, ":array_empty | :object_entries");
+
+    let genuine = source.replace(
+        "def seed(_)",
+        "def seed(<<98, _::binary>>), do: {:object, []}\ndef seed(_)",
+    );
+    let (_, answer) = semantic_reachability_for_source("tuple_frame_genuine.fz", &genuine, "step", 1);
+    assert_eq!(answer, ":array_empty | :object_empty | :object_entries");
+
+    let nested = source
+        .replace("def step({tag, acc})", "def step({:frame, {tag, acc}})")
+        .replace(
+            "def main(), do: step(seed(\"input\"))",
+            "def main(), do: step({:frame, seed(\"input\")})",
+        );
+    let (_, answer) = semantic_reachability_for_source("tuple_frame_wrapped.fz", &nested, "step", 1);
+    assert_eq!(answer, ":array_empty | :object_entries");
+
+    for tail in ["[]", ":tail"] {
+        let mixed = nested
+            .replace(
+                "def seed(<<97, _::binary>>), do: {:array, []}",
+                &format!("def seed(<<97, _::binary>>), do: [{{:array, []}} | {tail}]"),
+            )
+            .replace(
+                "def seed(_), do: {:object, [{:key, 1}]}",
+                &format!("def seed(_), do: [{{:object, [{{:key, 1}}]}} | {tail}]"),
+            )
+            .replace("def step({:frame, {tag, acc}})", "def step({:frame, [{tag, acc} | _]})");
+        let (_, answer) = semantic_reachability_for_source("tuple_frame_list_wrapped.fz", &mixed, "step", 1);
+        assert_eq!(answer, ":array_empty | :object_entries", "the common tail is {tail}");
+    }
+
+    let list = nested
+        .replace("{:array, []}", "[:array, [] | []]")
+        .replace("{:object, [{:key, 1}]}", "[:object, [{:key, 1}] | []]")
+        .replace("def step({:frame, {tag, acc}}), do: push(tag, acc)", "def step(input) do\n  case {:frame, seed(input)} do\n    {:frame, [tag, acc | _]} -> push(tag, acc)\n  end\nend")
+        .replace("def main(), do: step({:frame, seed(\"input\")})", "def main(), do: step(\"input\")");
+    let (_, answer) = semantic_reachability_for_source("list_frame_tuple_wrapped.fz", &list, "step", 1);
+    assert_eq!(answer, ":array_empty | :object_entries");
+}
+
+#[test]
 fn compiler2_dispatch_uses_literal_positions_and_keeps_unknown_guards_reachable() {
     let list_positions = reachable_clauses_for_source(
         "list_position_dispatch.fz",
@@ -27128,11 +27183,10 @@ fn only_erlang_error_normalises_and_a_rescue_converts_nothing() {
 
 /// The built-in exceptions are library modules, defined when something names
 /// them. An uncaught exception is asked for its message through its module, so
-/// a program defines the exceptions it can raise: here the `KeyError` it
-/// writes and the four the library code it reaches can raise (the update
-/// that raises it can raise `BadMapError` too), and none of the other
-/// seventeen. `Exception.message` is called on the `KeyError` alone, so
-/// no module without `message/1` is a target of its call.
+/// a program defines the exceptions it can raise. The known keyword pairs
+/// update declared fields of the `KeyError` struct, so that update cannot
+/// raise `BadMapError`. `Exception.message` is called on the `KeyError`
+/// alone, so no module without `message/1` is a target of its call.
 #[test]
 fn a_program_defines_only_the_exception_modules_it_can_raise() {
     let settled = Drive::fixture(1152).settle();
@@ -27141,11 +27195,17 @@ fn a_program_defines_only_the_exception_modules_it_can_raise() {
         [
             "ArgumentError",
             "ArithmeticError",
-            "BadMapError",
             "KeyError",
             "Protocol.UndefinedError"
         ]
     );
+
+    let nonmap = Drive::source(
+        "nonmap_update_failure.fz",
+        "def main(), do: Map.update_failure(:not_a_map, [:key])\n",
+    )
+    .settle();
+    assert!(defined_exceptions(&nonmap).contains(&"BadMapError".to_string()));
 }
 
 /// A map update's failure arm calls `Map.update_failure/2`. When the types
