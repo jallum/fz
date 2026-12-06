@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.48",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Hosted lint and tests passed on exact head 5033ad0fa20bc87c63b5a13cd077d7b41d2c2003 in PR #1449. The clean PR worktree and local build artifacts were removed.",
+      "timestamp": "2026-12-06T01:30:02Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Normalize empty-list alternatives before partitioning recursive types",
   "type": "bug",
-  "updated_at": "2026-12-06T01:02:12Z"
+  "updated_at": "2026-12-06T01:30:02Z"
 }
