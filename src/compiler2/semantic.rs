@@ -1105,6 +1105,9 @@ pub struct ActivationAnalysis {
     /// The dispatch plans these inputs leave.
     pub(crate) trimmed: TrimmedPlans,
     pub reachable_entries: Vec<ControlEntryId>,
+    /// Tail entries whose direct call was explicitly proved unreachable by
+    /// source analysis, even though the generated dispatch can name them.
+    pub unreachable_call_tails: Vec<ControlEntryId>,
     pub callsites: Vec<CallSiteId>,
     pub value_types: ValueMap<Ty>,
 }

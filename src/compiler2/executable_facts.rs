@@ -432,6 +432,7 @@ pub(crate) fn project_executable_facts(
     } else {
         let mut body = (*world.lowered_body(activation.function)).clone();
         body.adopt_trimmed_plans(&analysis.trimmed.cases);
+        body.adopt_unreachable_call_tails(&analysis.unreachable_call_tails);
         (body, None)
     };
     let callsites = settled_callsites(world, activation, &analysis);
