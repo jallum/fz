@@ -5292,3 +5292,16 @@ fn what_a_reader_is_told_about_two_producers_does_not_depend_on_which_it_asks_fi
         "(partner of 1, partner of 3) and who is grouped with 9, whichever is asked first"
     );
 }
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "has a publisher neither queued nor blocked")]
+fn an_orphan_dirty_claim_fails_the_drain_check() {
+    let mut scheduler = TestScheduler::new();
+    publish_changed(&mut scheduler, 1, "orphaned dirty output");
+    assert!(!scheduler.is_queued(&1));
+    let outputs = crate::ordered_set::OrderedSet::from_iter(["orphaned dirty output"]);
+    let changes = scheduler.facts.mark_dirty(&1, &outputs);
+    assert_eq!(changes.len(), 1);
+    scheduler.assert_no_ready_job_is_asleep(&crate::scheduler::NoExternalDependencyStates);
+}

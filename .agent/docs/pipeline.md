@@ -647,6 +647,12 @@ receive boundary is the one intentional conversion: it maps the typed plan once
 to runtime predicates and retains that runtime plan in the cross-thread receive
 term.
 
+The backend interpreter prepares a runtime predicate when the running program
+first reaches a type or callable-arity test. It keys that predicate by the
+type ordinal or the arity for the lifetime of the run. Every evaluation
+still reads the actual subject in its current representation. Named-struct
+tests borrow the running program's schema table.
+
 - If a local prerequisite is missing, it returns a `PullWait` for that exact fact
   or product.
 - If a settled callsite is genuinely unresolvable, it is a fatal
@@ -1365,10 +1371,14 @@ or cloning them; `PullSession` has no artifact mirrors or mirror invalidation.
 `BackendProgram` owns a private entry key and persistent ordered inventories of
 shared members. Semantic key comparison supplies lookup and order; subtree
 counts supply ordinal projection at consumer boundaries. Body references remain
-typed keys even when membership order changes. Interpreter continuations and
-parked receives retain their body allocation, so local execution does not look
-it up again. Consumers do not scan a retained memo's historical products to
-rediscover the current root closure.
+typed keys even when membership order changes. On the first use of an
+executable key, the interpreter resolves it against the running program's
+semantic inventory. The interpreter keeps that allocation for the rest of the
+run and shares it across direct and closure calls. Each run owns its table,
+including a macro invocation that borrows an existing process. Interpreter
+continuations and parked receives retain their body allocation, so local
+execution needs no key lookup. Consumers do not scan a retained memo's
+historical products to rediscover the current root closure.
 
 `RootBackendProduct(root)` preserves one `BackendConstructionWrapper` per
 positioned owner whose exact product contains a first-class construction. It

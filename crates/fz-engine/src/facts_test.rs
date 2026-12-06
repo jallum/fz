@@ -186,3 +186,29 @@ fn shifting_a_replacing_fact_moves_its_value_and_keeps_the_claims() {
     assert_eq!(facts.revision(&"shared"), Some(before + 1));
     assert_eq!(facts.publishers(&"shared").count(), 2);
 }
+
+#[cfg(debug_assertions)]
+#[test]
+fn drain_enumeration_ends_as_soon_as_all_dirty_claims_are_accounted_for() {
+    let mut facts = TestFacts::new();
+    let outputs = OrderedSet::from_iter(["shared", "withdrawn"]);
+    facts.extend_outputs(&1, vec!["shared", "withdrawn"], vec![], false);
+    facts.mark_dirty(&1, &outputs);
+    facts.extend_outputs(&2, vec!["shared"], vec![], false);
+    facts.extend_outputs(&2, vec!["shared"], vec![], false);
+    let mut claims: Vec<_> = facts.dirty_claims().map(|(key, owner)| (*key, *owner)).collect();
+    claims.sort_unstable();
+    assert_eq!(claims, [("shared", 1), ("shared", 2), ("withdrawn", 1)]);
+
+    facts.replace_outputs(&1, &outputs, vec!["shared"], vec![], false);
+    assert_eq!(facts.dirty_claims().collect::<Vec<_>>(), [(&"shared", &2)]);
+    let shared = OrderedSet::from_iter(["shared"]);
+    facts.replace_outputs(&2, &shared, vec![], vec![], false);
+    assert!(facts.is_settled(&"shared"));
+    assert_eq!(facts.dirty_claims().size_hint().1, Some(0));
+
+    facts.mark_dirty(&1, &shared);
+    assert_eq!(facts.dirty_claims().collect::<Vec<_>>(), [(&"shared", &1)]);
+    facts.replace_outputs(&1, &shared, vec!["shared"], vec![], false);
+    assert_eq!(facts.dirty_claims().size_hint().1, Some(0));
+}

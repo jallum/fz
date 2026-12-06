@@ -24,7 +24,9 @@ described in full in `.agent/docs/fact-engine.md`.
   standing waits do not hold for it. `assert_no_ready_job_is_asleep`,
   `assert_no_blocked_job_stands_on_an_unstarted_producer` and
   `assert_every_blocked_job_is_waited` are the debug checks of what a drain
-  leaves. A dirty claim always has a queued or blocked publisher.
+  leaves. A dirty claim always has a queued or blocked publisher. Debug builds
+  count dirty claims as publishers enter and leave the per-fact sets. Once the
+  count reaches zero, the drain can check that invariant without visiting any fact slots.
   `DriveOutcome`, `FatalError`, `WorkStart` and `WorkStartTally` are the
   vocabulary a drive loop reports in. The engine originates one work-start
   reason itself, `WorkStart::ChangedRevisionWake` (a wake); every other
