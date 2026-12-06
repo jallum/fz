@@ -1410,6 +1410,10 @@ decision catches it like any raise; with no handler the process prints Elixir's
 line for that exception and ends, and drivers read `Process.failed`, never
 `halt_value`. See [exceptions](exceptions.md).
 
+Narrowing keeps the plan's subject, guard and pin identifiers. The original and
+trimmed plans share immutable guard expressions and the leaves they read.
+Rebuilding the graph charges leaves only for retained guard tests.
+
 A plan also records the tuple arity every outcome proves each input to have
 (`PatternDispatchPlan::proven_tuple_arity`), read from the graph as built so a
 later narrowing that drops the arity question keeps the proof. An inline

@@ -1562,8 +1562,8 @@ fn pattern_dispatch_matrix_preserves_pins_guards_and_preconditions_as_questions(
 
     assert_eq!(plan.pinned[0].name.name, "want");
     assert_eq!(
-        plan.guards,
-        vec![pattern::PatternGuardExpr::Const(GroundValue::Bool(true))]
+        plan.guards.as_ref(),
+        &[pattern::PatternGuardExpr::Const(GroundValue::Bool(true))]
     );
     assert!(has_region(&plan, |region| {
         matches!(region, Region::Equal(ComparisonValue::Pinned(PinnedValueId(0))))
