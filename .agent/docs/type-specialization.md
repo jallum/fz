@@ -70,9 +70,17 @@ The type interner records finite spines from their immediate tails. A
 one-cell list containing a recursive tree still has length one. A cycle
 reachable by following tails permits unbounded length. A finite choice
 may include an empty branch. At a cycle seat, where a recursive
-call supplies rebuilt arguments, the constructor retains a single known
-spine and uses the ordinary summary for a choice. Outside a cycle seat,
-a constructed suffix can also describe a repeating frame. If prepending the
+call supplies rebuilt arguments, the constructor keeps a single known spine.
+It also keeps the whole suffix when adding one cell to a choice whose positive
+clauses each describe a finite nonempty spine. Signed exclusions can remove
+some of those lists while preserving the finite bound. For example, prefixing
+a binary key to either of two positional object frames keeps the saved
+accumulator in both. When adding two cells to a signed tail whose positive
+clauses still bound its length, the constructor uses those positions directly.
+For example, excluding object frames from a finite suffix still lets an object
+marker and its saved accumulator occupy two distinct cells in front of that
+suffix. Outside a cycle seat, a constructed suffix can also describe
+a repeating frame. If prepending the
 new cells produces a type already covered by that suffix, the cells retain
 their exact tail. For example, pushing another array frame onto a stack of
 array frames preserves both the marker and the saved accumulator. A single cell prepended to an empty
@@ -81,7 +89,11 @@ suffix still uses the element summary unless a callee inspects it.
 When a pattern tests a constructed tail, analysis can apply the test to
 the original list: lists satisfying a tail constraint `T` are cells with
 any head and a tail of type `T`. Intersecting or subtracting that shape
-keeps each key paired with its value through a forwarding call. Unbounded
+keeps each key paired with its value through a forwarding call. If a
+positionally known tail retains a signed exclusion, closing a recursive
+back edge reads the enclosing equation through that tail's head and emptiness
+constraints. For example, a tail that excludes an array marker does not regain
+that marker from an unrelated array frame in the enclosing equation. Unbounded
 list summaries still use the existing projection rules.
 
 There is no separate inference IR and no per-cell solver lattice. `AnalyzeActivation`

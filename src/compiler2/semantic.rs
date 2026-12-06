@@ -7,6 +7,7 @@ use super::SourceOwner;
 use super::target::{CodeTarget, Host};
 use crate::compiler2::ValueMap;
 use crate::fast_hash::{HashMap, HashSet};
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
@@ -1407,6 +1408,19 @@ enum BudgetedInputRows {
     Widened(ActivationInputRow),
 }
 
+#[derive(Clone, Copy)]
+enum FactoredAxes {
+    Original,
+    One(usize),
+    Multiple,
+}
+
+#[derive(Clone)]
+struct InputProduct<'a> {
+    row: Cow<'a, ActivationInputRow>,
+    axes: FactoredAxes,
+}
+
 impl ActivationInputAlternatives {
     pub fn from_row(row: ActivationInputRow) -> Self {
         Self {
@@ -1566,53 +1580,102 @@ impl ActivationInputAlternatives {
         )));
     }
 
-    /// Factor a coordinate only when the other columns and entry evidence
-    /// agree within each cohort, and a common sibling separates the cohorts.
+    /// Try separated cohorts before looking for a product of multiple axes.
     fn factor_within_budget(&self, types: &mut Types) -> Option<Vec<ActivationInputRow>> {
-        (0..self.joined.len())
-            .filter_map(|column| self.factor_at(types, column))
-            .min_by_key(Vec::len)
+        let mut rows: Vec<_> = self
+            .members
+            .iter()
+            .map(|row| InputProduct {
+                row: Cow::Borrowed(row),
+                axes: FactoredAxes::Original,
+            })
+            .collect();
+        let first_pass = (0..self.joined.len())
+            .filter_map(|column| self.factor_at(types, &rows, column, true))
+            .min_by_key(Vec::len);
+        if let Some(factored) = first_pass {
+            return Some(factored.into_iter().map(|product| product.row.into_owned()).collect());
+        }
+
+        while rows.len() > ACTIVATION_INPUT_ROW_BUDGET {
+            rows = (0..self.joined.len())
+                .filter_map(|column| self.factor_at(types, &rows, column, false))
+                .filter(|factored| factored.len() < rows.len())
+                .min_by_key(Vec::len)?;
+        }
+        rows.iter()
+            .any(|product| matches!(product.axes, FactoredAxes::Multiple))
+            .then(|| rows.into_iter().map(|product| product.row.into_owned()).collect())
     }
 
-    fn factor_at(&self, types: &mut Types, column: usize) -> Option<Vec<ActivationInputRow>> {
-        let mut groups = Vec::<Vec<&ActivationInputRow>>::new();
+    fn factor_at<'a>(
+        &self,
+        types: &mut Types,
+        members: &[InputProduct<'a>],
+        column: usize,
+        separated_only: bool,
+    ) -> Option<Vec<InputProduct<'a>>> {
+        let mut groups = Vec::<Vec<&InputProduct>>::new();
         let mut by_siblings = HashMap::default();
-        for row in &self.members {
+        for member in members {
+            let row = &member.row;
             let key = (&row.columns[..column], &row.columns[column + 1..], &row.entry);
             let group = *by_siblings.entry(key).or_insert(groups.len());
             if group == groups.len() {
                 groups.push(Vec::new());
             }
-            groups[group].push(row);
+            groups[group].push(member);
         }
-        if groups.len() < 2 || groups.len() > ACTIVATION_INPUT_ROW_BUDGET {
+        if groups.len() == members.len()
+            || (separated_only && (groups.len() < 2 || groups.len() > ACTIVATION_INPUT_ROW_BUDGET))
+        {
             return None;
         }
-        let separated = (0..self.joined.len()).filter(|&axis| axis != column).any(|axis| {
-            groups.iter().enumerate().all(|(index, left)| {
-                groups[..index].iter().all(|right| {
-                    let left = left[0].columns();
-                    let right = right[0].columns();
-                    types.is_disjoint(&left[axis], &right[axis])
-                        || (left[..column] == right[..column] && left[column + 1..] == right[column + 1..])
+        let separated = !separated_only
+            || (0..self.joined.len()).filter(|&axis| axis != column).any(|axis| {
+                groups.iter().enumerate().all(|(index, left)| {
+                    groups[..index].iter().all(|right| {
+                        let left = left[0].row.columns();
+                        let right = right[0].row.columns();
+                        types.is_disjoint(&left[axis], &right[axis])
+                            || (left[..column] == right[..column] && left[column + 1..] == right[column + 1..])
+                    })
                 })
-            })
-        });
+            });
         if !separated {
             return None;
         }
         let mut rows = Vec::with_capacity(groups.len());
         for group in groups {
             if group.len() > 1
-                && let Some(joined) = types.exact_ground_union(group.iter().map(|row| row.columns[column]))
+                && let Some(joined) = types.exact_ground_union(group.iter().map(|product| product.row.columns[column]))
             {
-                let mut row = group[0].clone();
+                let first = group[0];
+                let mut row = first.row.as_ref().clone();
                 row.columns[column] = joined;
-                rows.push(row);
+                let spans_column = group
+                    .iter()
+                    .any(|product| product.row.columns[column] != first.row.columns[column]);
+                let spans_sibling = group.iter().any(|product| match product.axes {
+                    FactoredAxes::Original => false,
+                    FactoredAxes::One(axis) => axis != column,
+                    FactoredAxes::Multiple => true,
+                });
+                let axes = if !spans_column {
+                    first.axes
+                } else if spans_sibling {
+                    FactoredAxes::Multiple
+                } else {
+                    FactoredAxes::One(column)
+                };
+                rows.push(InputProduct {
+                    row: Cow::Owned(row),
+                    axes,
+                });
             } else {
                 rows.extend(group.into_iter().cloned());
             }
-            if rows.len() > ACTIVATION_INPUT_ROW_BUDGET {
+            if separated_only && rows.len() > ACTIVATION_INPUT_ROW_BUDGET {
                 return None;
             }
         }

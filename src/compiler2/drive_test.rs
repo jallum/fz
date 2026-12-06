@@ -24493,6 +24493,52 @@ def main(), do: build(:saved, [])
 }
 
 #[test]
+fn prepending_over_two_positional_frames_keeps_the_saved_values() {
+    let source = r#"
+def parse(<<0, rest::binary>>, _), do: push_key(rest, seed(rest))
+def parse("", stack), do: pop_key(stack)
+def seed(<<0, _::binary>>), do: [:object, :ok | []]
+def seed(_), do: [:object, [], :array, :ok | []]
+def push_key(rest, stack), do: parse(rest, ["k" | stack])
+def pop_key([_key, _, :object | _]), do: :marker_at_saved_cell
+def pop_key([_key, _, :array | _]), do: :marker_at_saved_cell
+def pop_key([_key, _, saved | _]), do: saved
+def pop_key(_), do: :other
+def main(), do: parse(<<0>>, [])
+"#;
+    let (_, answer) = semantic_reachability_for_source("saved_frame_choice.fz", source, "pop_key", 1);
+    assert_eq!(answer, ":ok | :other | []");
+
+    let genuine = source.replace(":object, [], :array", ":object, :object, :array");
+    let (_, answer) = semantic_reachability_for_source("saved_frame_marker.fz", &genuine, "pop_key", 1);
+    assert_eq!(answer, ":marker_at_saved_cell | :ok | :other");
+}
+
+#[test]
+fn prepending_to_a_signed_frame_keeps_its_saved_cell_outside_the_parent() {
+    let source = r#"
+def step(<<0, rest::binary>>, _), do: push(rest, seed(rest))
+def step(<<>>, stack), do: read_saved(stack)
+def tag(<<1, _::bits>>), do: :object
+def tag(_), do: :array
+def seed(rest), do: [tag(rest), :root | []]
+def push(_, [:object | _]), do: :excluded
+def push(rest, stack), do: step(rest, [:object, :ok | stack])
+def read_saved([_, :array | _]), do: :marker_at_saved_cell
+def read_saved([_, :object | _]), do: :marker_at_saved_cell
+def read_saved([_, saved | _]), do: saved
+def read_saved(_), do: :empty
+def main(), do: step(<<0>>, [])
+"#;
+    let (_, answer) = semantic_reachability_for_source("saved_cell.fz", source, "read_saved", 1);
+    assert_eq!(answer, ":empty | :ok");
+
+    let genuine = source.replace("[:object, :ok | stack]", "[:object, :array | stack]");
+    let (_, answer) = semantic_reachability_for_source("saved_marker.fz", &genuine, "read_saved", 1);
+    assert_eq!(answer, ":empty | :marker_at_saved_cell");
+}
+
+#[test]
 fn wrapping_a_binary_key_keeps_it_distinct_from_the_saved_accumulator() {
     let source = r#"
 def start(saved, tail), do: push("key", [:object, saved | tail])
