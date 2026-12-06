@@ -286,6 +286,18 @@ struct Plan<'a> {
     observation: Option<ObservationPlan>,
 }
 
+impl Plan<'_> {
+    fn rejects_cell(&self, depth: usize, label: LabelId) -> bool {
+        self.tests.iter().any(|test| {
+            test.positive
+                && matches!(
+                    depth.checked_sub(test.offset).and_then(|position| test.cells.get(position)),
+                    Some(MatchCell::Exact(expected)) if *expected != label
+                )
+        })
+    }
+}
+
 #[derive(Clone)]
 struct PlannedTarget {
     seed: usize,
@@ -411,6 +423,9 @@ impl<'a> Saturation<'a> {
     fn advance(&mut self, probe: Probe, edge: Edge) {
         let prefix = match edge.symbol {
             Symbol::Epsilon => probe.prefix,
+            Symbol::Cell(label) if self.plans[probe.rule].rejects_cell(self.prefixes.length(probe.prefix), label) => {
+                return;
+            }
             cell => self.prefixes.append(probe.prefix, cell),
         };
         self.offer(Probe {

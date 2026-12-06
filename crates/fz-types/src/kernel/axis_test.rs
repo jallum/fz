@@ -329,3 +329,54 @@ fn tuple_coverage_uses_the_pairwise_result_and_existing_coordinate_witnesses() {
     let split = t.tuple(&[a, either]);
     assert!(t.is_subtype(&split, &covered));
 }
+
+#[test]
+fn fusing_a_pair_requires_only_one_proof_that_the_remaining_rectangles_cannot_grow() {
+    let mut t = Types::new();
+    let a = t.atom_lit("a");
+    let b = t.atom_lit("b");
+    let ab = t.union(a, b);
+    let i = t.int();
+    let f = t.float();
+    let s = t.str_t();
+    let row = |x, y| vec![Coord::Interned(x), Coord::Interned(y)];
+    let cost = |rows| {
+        let before = t.interning_work_stats().tuple_emptiness_steps;
+        let result = fuse_tuple_rects(t.ctx(), rows);
+        assert_eq!(result.len(), 3);
+        t.interning_work_stats().tuple_emptiness_steps - before
+    };
+    let settled = cost(vec![row(ab, i), row(i, f), row(f, s)]);
+    assert!(settled > 0);
+    assert_eq!(cost(vec![row(a, i), row(b, i), row(i, f), row(f, s)]), settled);
+}
+
+#[test]
+fn widening_can_make_two_previously_distinct_rows_fusible() {
+    let mut types = Types::new();
+    let a = types.atom_lit("a");
+    let b = types.atom_lit("b");
+    let ab = types.union(a, b);
+    let int = types.int();
+    let float = types.float();
+    let binary = types.str_t();
+    let numbers = types.union(int, float);
+    let int_or_binary = types.union(int, binary);
+    let all_values = types.union(numbers, binary);
+    let row = |x, y| vec![Coord::Interned(x), Coord::Interned(y)];
+    let cx = types.ctx();
+
+    let result = fuse_tuple_rects(cx, vec![row(a, int), row(b, numbers), row(ab, binary)]);
+    assert_eq!(
+        result.len(),
+        2,
+        "widening the integer row to both tags enables fusion with the binary row"
+    );
+    for (tag, value) in [(ab, int_or_binary), (b, all_values)] {
+        assert!(
+            result
+                .iter()
+                .any(|row| row[0].descr(cx) == cx.descr(&tag) && row[1].descr(cx) == cx.descr(&value))
+        );
+    }
+}
