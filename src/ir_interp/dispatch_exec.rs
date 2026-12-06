@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::rc::Rc;
 
@@ -12,7 +13,6 @@ use crate::compiler2::transport::{ShapeId, TransportLayout, TransportStore};
 use crate::compiler2::{BackendProgram, DispatchBindings, Ty, Types, ValueId};
 use crate::dispatch_matrix::pattern::{
     PatternDispatchPlan, PatternGuardBinOp, PatternGuardExpr, PatternGuardUnaryOp, PatternPinnedInput,
-    guard_body_subjects,
 };
 use crate::dispatch_matrix::{
     BitstringFieldSize, BitstringShape, ComparisonValue, DispatchNode, EdgeEvidence, GraphNodeId, GroundValue,
@@ -422,7 +422,7 @@ pub(super) struct Dispatch<'a> {
     state: DispatchExecState,
     /// The subjects the winning outcome reads, beyond what the decision asks.
     /// A bitstring field outside both is checked for fit and never built.
-    outcome_reads: Vec<SubjectId>,
+    outcome_reads: Cow<'a, [SubjectId]>,
 }
 
 impl<'a> Dispatch<'a> {
@@ -442,13 +442,18 @@ impl<'a> Dispatch<'a> {
             plan,
             operands,
             state: DispatchExecState::new(plan.graph.subjects.len()),
-            outcome_reads: Vec::new(),
+            outcome_reads: Cow::Borrowed(&[]),
         }
     }
 
     /// This run, told which subjects its caller reads off the winning outcome.
     pub(super) fn reading(mut self, subjects: impl IntoIterator<Item = SubjectId>) -> Self {
-        self.outcome_reads.extend(subjects);
+        self.outcome_reads.to_mut().extend(subjects);
+        self
+    }
+
+    fn reading_guard_body(mut self, subjects: &'a [SubjectId]) -> Self {
+        self.outcome_reads = Cow::Borrowed(subjects);
         self
     }
 
@@ -946,11 +951,11 @@ impl<'a> Dispatch<'a> {
                     &dispatch.plan,
                     helper_values.over(self.operands.transport, &values),
                 )
-                .reading(guard_body_subjects(&dispatch.bodies));
+                .reading_guard_body(dispatch.body_subjects());
                 // A helper that matches nothing answers no value, which is a
                 // guard that does not hold.
                 let mut decided = required(helper.run().map_err(DispatchStop::Broken)?)?;
-                let body = required(dispatch.bodies.get(dispatch.plan.body_id(decided.outcome()) as usize))?;
+                let body = required(dispatch.bodies().get(dispatch.plan.body_id(decided.outcome()) as usize))?;
                 decided.run.eval_guard(body)?
             }
             PatternGuardExpr::Fails => return Err(DispatchStop::NoMatch),

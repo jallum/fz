@@ -1655,7 +1655,7 @@ fn collect_guard_atoms(world: &mut World, expr: &PatternGuardExpr<Ty>, names: &m
 
 fn collect_guard_dispatch_atoms(world: &mut World, dispatch: &PatternGuardDispatch<Ty>, names: &mut ExecutableNames) {
     collect_dispatch_atoms(world, &dispatch.plan, names);
-    for body in &dispatch.bodies {
+    for body in dispatch.bodies() {
         collect_guard_atoms(world, body, names);
     }
 }

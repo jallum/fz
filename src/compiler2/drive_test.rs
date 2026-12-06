@@ -21249,6 +21249,48 @@ fn compiler2_guard_dispatch_reifies_single_clause_and_transitive_helpers() {
 }
 
 #[test]
+fn interpreter_guard_calls_do_not_scan_the_helper_bodies_at_runtime() {
+    use crate::dispatch_matrix::pattern::guard_body_subject_scans;
+    use std::cell::Cell;
+
+    let tel = ConfiguredTelemetry::new();
+    let at_execution = Rc::new(Cell::new(None));
+    let start = Rc::clone(&at_execution);
+    tel.attach_raw_event0(&["fz", "runtime", "execution_ready"], move |_, _, _| {
+        start.set(Some(guard_body_subject_scans()));
+    });
+    let mut compiler = Compiler2::new(tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some("guard_body_subjects.fz".to_string()),
+        text: r#"
+defmodule GuardRepeat do
+  defguardp plain(b) when b === 1 or b === 2 or b === 3
+  defp check(<<byte>>), do: plain(byte)
+  defp check(_), do: false
+  defp score(value) when check(value), do: 1
+  defp score(_), do: 0
+  def count(0, acc), do: acc
+  def count(n, acc), do: count(n - 1, acc + score(<<n>>))
+end
+def main(), do: GuardRepeat.count(6, 0)
+"#
+        .to_string(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".to_string(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    assert_eq!(compiler.run_root_interp(root), Ok(3));
+    assert_eq!(
+        Some(guard_body_subject_scans()),
+        at_execution.get(),
+        "running nested bitstring guard helpers should reuse their planned outcome subjects"
+    );
+}
+
+#[test]
 fn compiler2_guard_dispatch_threads_call_arguments_and_destructuring() {
     let tel = ConfiguredTelemetry::new();
     let capture = Capture::new();
@@ -21292,7 +21334,7 @@ fn compiler2_guard_dispatch_threads_call_arguments_and_destructuring() {
     );
     let wanted_dispatch = guard_dispatch(&guard_defs, wanted_id);
     assert_eq!(
-        wanted_dispatch.bodies.len(),
+        wanted_dispatch.bodies().len(),
         2,
         "multi-clause helper reification should preserve one body per clause"
     );
@@ -21587,7 +21629,7 @@ fn compiler2_nested_guard_bindings_preserve_owner_ids() {
         &[PreparedKeyId(1)],
         "helper key is caller key one, not caller key zero"
     );
-    let PatternGuardExpr::Dispatch { prepared, .. } = &child.bodies[0] else {
+    let PatternGuardExpr::Dispatch { prepared, .. } = &child.bodies()[0] else {
         panic!("wanted edge")
     };
     assert_eq!(
@@ -23528,7 +23570,7 @@ fn plan_body_has_type_question(plan: &PatternDispatchPlan<Ty>, body_id: u32) -> 
 }
 
 fn guard_dispatch_has_nested_dispatch(dispatch: &PatternGuardDispatch<Ty>) -> bool {
-    dispatch.plan.guards.iter().any(expr_has_nested_dispatch) || dispatch.bodies.iter().any(expr_has_nested_dispatch)
+    dispatch.plan.guards.iter().any(expr_has_nested_dispatch) || dispatch.bodies().iter().any(expr_has_nested_dispatch)
 }
 
 fn expr_has_nested_dispatch(expr: &PatternGuardExpr<Ty>) -> bool {
@@ -23546,7 +23588,7 @@ fn expr_has_nested_dispatch(expr: &PatternGuardExpr<Ty>) -> bool {
 }
 
 fn guard_dispatch_has_computed_nested_input(dispatch: &PatternGuardDispatch<Ty>) -> bool {
-    dispatch.bodies.iter().any(expr_has_computed_nested_input)
+    dispatch.bodies().iter().any(expr_has_computed_nested_input)
 }
 
 fn expr_has_computed_nested_input(expr: &PatternGuardExpr<Ty>) -> bool {
@@ -23560,7 +23602,7 @@ fn expr_has_computed_nested_input(expr: &PatternGuardExpr<Ty>) -> bool {
                         | PatternGuardExpr::EmptyList
                         | PatternGuardExpr::Pinned(_)
                 )
-            }) || dispatch.bodies.iter().any(expr_has_computed_nested_input)
+            }) || dispatch.bodies().iter().any(expr_has_computed_nested_input)
                 || dispatch.plan.guards.iter().any(expr_has_computed_nested_input)
         }
         PatternGuardExpr::Unary { expr, .. } => expr_has_computed_nested_input(expr),
