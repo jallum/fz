@@ -1,0 +1,292 @@
+use super::*;
+use crate::compiler2::ExecutableNeed;
+use crate::compiler2::drive::JobEffects;
+use fz_engine::FactUse;
+
+#[test]
+fn an_omitted_root_seed_withdraws_its_stack_origin() {
+    for (recursive_echo, rebase) in [(false, false), (true, false), (false, true), (true, true)] {
+        verify_seed_withdrawal(recursive_echo, rebase);
+    }
+}
+
+fn verify_seed_withdrawal(recursive_echo: bool, rebase: bool) {
+    let mut world = World::new();
+    let root = world.submit_root(None, "scan".to_owned(), 1, ExecutableNeed::Value);
+    let function = world.root_function(root);
+    let empty = world.types_mut().empty_list();
+    let key = ActivationKey::from_inputs(root, function, &[empty], world.types_mut());
+    let cycle = Rc::new(Cycle {
+        positions: BTreeMap::from([(function, 0)]),
+        consumers: vec![function],
+        preserved: BTreeSet::new(),
+    });
+    let publisher = Job::SeedRoot(root);
+    let ground = FactKey::StaticReach(function);
+    let publish_ground = |world: &mut World| {
+        world.complete_job(
+            Job::DeriveStaticReach(function),
+            JobEffects {
+                outputs: vec![ground.clone()],
+                changed: vec![ground.clone()],
+                ..JobEffects::default()
+            },
+        );
+    };
+    let feed = || vec![(key.clone(), vec![empty].into())];
+    let seed = || JobEffects {
+        reads: vec![FactUse::current(ground.clone())],
+        activation_input_contributions: feed(),
+        ..JobEffects::default()
+    };
+    let reader = Job::LowerFunction(function);
+    let read = |world: &mut World, uses: &mut UseCollector| {
+        world
+            .source_relations
+            .seeds(&world.activation_inputs, &key, &cycle, uses, |fact| {
+                world
+                    .work_graph
+                    .facts()
+                    .revision(&DependencyKey::Fact(fact.clone()))
+                    .is_some()
+            })
+    };
+
+    publish_ground(&mut world);
+    world.complete_job(publisher.clone(), seed());
+    if recursive_echo {
+        world.complete_job(
+            Job::AnalyzeActivation(key.clone()),
+            JobEffects {
+                activation_input_contributions: feed(),
+                ..JobEffects::default()
+            },
+        );
+    }
+    let mut uses = UseCollector::new(reader.clone());
+    assert_eq!(read(&mut world, &mut uses), vec![(key.clone(), vec![empty])]);
+    if rebase {
+        // Republishing after the first observation establishes the origin
+        // fact itself. The other cases observe only its bootstrap claim.
+        world.complete_job(publisher.clone(), seed());
+    }
+    assert_eq!(world.has_fact(&FactKey::StackOrigins(key.clone())), rebase);
+    let mut uses = UseCollector::new(reader.clone());
+    read(&mut world, &mut uses);
+    let (reads, waits) = uses.into_reads_waits();
+    assert!(waits.is_empty());
+    world.complete_job(
+        reader.clone(),
+        JobEffects {
+            reads,
+            ..JobEffects::default()
+        },
+    );
+    if rebase {
+        publish_ground(&mut world);
+        assert!(world.work_graph.rebased(&publisher));
+    }
+    while world.work_graph.pop().is_some() {}
+
+    let step = world.complete_job(publisher.clone(), JobEffects::default());
+    assert_eq!(world.activation_inputs_joined(&key).is_some(), recursive_echo);
+    assert_eq!(world.source_relations.origins.contains_key(&key), recursive_echo);
+    let mut uses = UseCollector::new(reader.clone());
+    assert!(
+        read(&mut world, &mut uses).is_empty(),
+        "the withdrawn seed is no longer an origin"
+    );
+    assert!(step.wakes.iter().any(|wake| wake.job == reader && wake.shift));
+
+    world.complete_job(publisher, seed());
+    assert_eq!(read(&mut world, &mut uses), vec![(key.clone(), vec![empty])]);
+}
+
+#[test]
+fn seed_watches_track_external_entry_activations_across_internal_origin_changes() {
+    use crate::compiler2::map_base::MapReach;
+    use crate::compiler2::semantic::{ActivationInputAlternatives, ActivationInputRow};
+    use crate::fast_hash::{HashMap, HashSet};
+
+    let mut world = World::new();
+    let root = world.submit_root(None, "scan".to_owned(), 1, ExecutableNeed::Value);
+    let function = world.root_function(root);
+    let empty = world.types_mut().empty_list();
+    let keys = ["target", "left", "right", "root", "unrelated"].map(|name| {
+        let ty = world.types_mut().atom_lit(name);
+        ActivationKey::from_inputs(root, function, &[ty], world.types_mut())
+    });
+    let [target, left, right, entry, unrelated] = &keys;
+    let cycle = Rc::new(Cycle {
+        positions: BTreeMap::from([(function, 0)]),
+        consumers: vec![function],
+        preserved: BTreeSet::new(),
+    });
+    let observer = Job::AnalyzeActivation(target.clone());
+    let mut inputs = ActivationInputMap::new();
+    let mark = |world: &mut World,
+                inputs: &mut ActivationInputMap<Job>,
+                publisher,
+                before: &[&ActivationKey],
+                after: &[&ActivationKey],
+                ty| {
+        let next = after
+            .iter()
+            .map(|&key| {
+                let reach = MapReach::NONE;
+                let row = ActivationInputRow::new(vec![ty], vec![reach]);
+                (key.clone(), ActivationInputAlternatives::from_row(row))
+            })
+            .collect::<HashMap<_, _>>();
+        inputs.conclude_exact(
+            world.types_mut(),
+            publisher,
+            before.iter().map(|&key| key.clone()).collect::<HashSet<_>>(),
+            next,
+        );
+    };
+    let read = |world: &mut World, inputs: &ActivationInputMap<Job>| {
+        let mut uses = UseCollector::new(observer.clone());
+        world
+            .source_relations
+            .seeds(inputs, target, &cycle, &mut uses, |_| true)
+    };
+
+    let seed = Job::SeedRoot(root);
+    let unrelated_seed = Job::SeedActivation(unrelated.clone());
+    let distinct = world.types_mut().atom_lit("distinct");
+    mark(&mut world, &mut inputs, seed.clone(), &[], &[entry], empty);
+    mark(
+        &mut world,
+        &mut inputs,
+        unrelated_seed.clone(),
+        &[],
+        &[unrelated],
+        distinct,
+    );
+    mark(
+        &mut world,
+        &mut inputs,
+        Job::AnalyzeActivation(entry.clone()),
+        &[],
+        &[left, right],
+        empty,
+    );
+    mark(
+        &mut world,
+        &mut inputs,
+        Job::AnalyzeActivation(left.clone()),
+        &[],
+        &[target],
+        empty,
+    );
+    assert_eq!(read(&mut world, &inputs), vec![(entry.clone(), vec![empty])]);
+
+    mark(
+        &mut world,
+        &mut inputs,
+        Job::AnalyzeActivation(left.clone()),
+        &[target],
+        &[],
+        empty,
+    );
+    mark(
+        &mut world,
+        &mut inputs,
+        Job::AnalyzeActivation(right.clone()),
+        &[],
+        &[target],
+        empty,
+    );
+    assert!(
+        world
+            .source_relations
+            .refresh_seed_watches(&inputs, [target])
+            .is_empty()
+    );
+    assert_eq!(read(&mut world, &inputs), vec![(entry.clone(), vec![empty])]);
+
+    // The same seed row now enters at a different activation of scan/1.
+    // Route consumers must be able to abandon the old root's transfers.
+    mark(&mut world, &mut inputs, seed.clone(), &[entry], &[right], empty);
+    assert_eq!(
+        world.source_relations.refresh_seed_watches(&inputs, [entry, right]),
+        vec![target.clone()],
+        "a different entry activation changes routing even with identical seed columns"
+    );
+    assert_eq!(read(&mut world, &inputs), vec![(right.clone(), vec![empty])]);
+    mark(&mut world, &mut inputs, seed.clone(), &[right], &[entry], empty);
+    assert_eq!(
+        world.source_relations.refresh_seed_watches(&inputs, [entry, right]),
+        vec![target.clone()]
+    );
+
+    mark(&mut world, &mut inputs, seed, &[entry], &[], empty);
+    mark(
+        &mut world,
+        &mut inputs,
+        unrelated_seed,
+        &[unrelated],
+        &[entry],
+        distinct,
+    );
+    assert_eq!(
+        world.source_relations.refresh_seed_watches(&inputs, [unrelated, entry]),
+        vec![target.clone()]
+    );
+    assert_eq!(read(&mut world, &inputs), vec![(entry.clone(), vec![distinct])]);
+
+    mark(
+        &mut world,
+        &mut inputs,
+        Job::AnalyzeActivation(right.clone()),
+        &[target],
+        &[],
+        empty,
+    );
+    assert_eq!(
+        world.source_relations.refresh_seed_watches(&inputs, [target]),
+        vec![target.clone()]
+    );
+    assert!(!world.source_relations.seed_watches.contains_key(target));
+    assert!(!world.source_relations.watched_by.contains_key(right));
+}
+
+#[test]
+fn rediscovering_the_same_static_component_keeps_its_seed_proof() {
+    let mut world = World::new();
+    let root = world.submit_root(None, "scan".to_owned(), 1, ExecutableNeed::Value);
+    let function = world.root_function(root);
+    let empty = world.types_mut().empty_list();
+    let cycle = Rc::new(Cycle {
+        positions: BTreeMap::from([(function, 0)]),
+        consumers: vec![function],
+        preserved: BTreeSet::new(),
+    });
+    let description = Description {
+        members: vec![function],
+        cycle: Some(cycle.clone()),
+    };
+    let relations = &mut world.source_relations;
+    relations.descriptions.insert(function, Rc::new(description));
+    relations.solutions.entry(function).or_default().insert(
+        vec![empty],
+        Solution {
+            cycle: cycle.clone(),
+            rows: None,
+            reads: vec![],
+        },
+    );
+    relations.invalidate_member(function);
+    let proof = &world.source_relations.solutions[&function][&vec![empty]];
+    assert!(proof.current(&world, &cycle));
+    let changed = Cycle {
+        positions: cycle.positions.clone(),
+        consumers: vec![],
+        preserved: BTreeSet::new(),
+    };
+    assert!(
+        !proof.current(&world, &changed),
+        "the result belongs to the original stack equation"
+    );
+}

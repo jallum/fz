@@ -376,6 +376,7 @@ pub enum FactKey {
     Recursive(FunctionId),
     /// Every function a function reaches over one or more static call edges.
     StaticReach(FunctionId),
+    StackFamily(FunctionId),
     /// Every executable an executable reaches over one or more call edges of
     /// the chain.
     ExecutableReach(ReachSeed),
@@ -383,6 +384,8 @@ pub enum FactKey {
     RootEntry(RootId),
     Activation(ActivationKey),
     ActivationInputs(ActivationKey),
+    /// The internal callers and external seed rows of a transported stack.
+    StackOrigins(ActivationKey),
     ActivationAnalyzed(ActivationKey),
     ReturnType(ActivationKey),
     CallSiteTargets(CallSiteKey),
@@ -439,12 +442,14 @@ impl FactKey {
             FactKey::EntryDispatch(_) => "a function's entry dispatch",
             FactKey::StaticCallees(_) => "a function's static callees",
             FactKey::Recursive(_) => "a function's recursion analysis",
+            FactKey::StackFamily(_) => "a function's recursive stack family",
             FactKey::StaticReach(_) => "a function's static reach",
             FactKey::ExecutableReach(..) => "an executable's reach",
             FactKey::InputDemand(_) => "a function's input demand",
             FactKey::RootEntry(_) => "a root's entry point",
             FactKey::Activation(_) => "a call's activation",
             FactKey::ActivationInputs(_) => "a call's activation inputs",
+            FactKey::StackOrigins(_) => "the calls feeding a recursive stack",
             FactKey::ActivationAnalyzed(_) => "a call's activation analysis",
             FactKey::ReturnType(_) => "a call's return type",
             FactKey::CallSiteTargets(_) => "a call site's targets",
@@ -482,12 +487,14 @@ impl FactKey {
             | (FactKey::StaticCallees(left), FactKey::StaticCallees(right))
             | (FactKey::InputDemand(left), FactKey::InputDemand(right))
             | (FactKey::StaticReach(left), FactKey::StaticReach(right))
+            | (FactKey::StackFamily(left), FactKey::StackFamily(right))
             | (FactKey::Recursive(left), FactKey::Recursive(right)) => left.cmp(right),
             (FactKey::TypeDefined(left), FactKey::TypeDefined(right)) => left.cmp(right),
             (FactKey::IncomingInputSlot(left), FactKey::IncomingInputSlot(right)) => left.semantic_cmp(right, types),
             (FactKey::RootEntry(left), FactKey::RootEntry(right)) => left.cmp(right),
             (FactKey::Activation(left), FactKey::Activation(right))
             | (FactKey::ActivationInputs(left), FactKey::ActivationInputs(right))
+            | (FactKey::StackOrigins(left), FactKey::StackOrigins(right))
             | (FactKey::ActivationAnalyzed(left), FactKey::ActivationAnalyzed(right))
             | (FactKey::ReturnType(left), FactKey::ReturnType(right)) => left.semantic_cmp(right, types),
             (FactKey::CallSiteTargets(left), FactKey::CallSiteTargets(right))
@@ -550,6 +557,8 @@ fn fact_diagnostic_rank(fact: &FactKey) -> u8 {
         FactKey::ExecutableReach(..) => 41,
         FactKey::TransportInterface(_) => 42,
         FactKey::TransportBody(_) => 43,
+        FactKey::StackOrigins(_) => 44,
+        FactKey::StackFamily(_) => 45,
     }
 }
 
@@ -1189,7 +1198,7 @@ impl World {
             }
             FactKey::StaticCallees(function) => Some(Job::DeriveStaticCallees(*function)),
             FactKey::Recursive(function) => Some(Job::DeriveRecursive(*function)),
-            FactKey::StaticReach(function) => Some(Job::DeriveStaticReach(*function)),
+            FactKey::StaticReach(function) | FactKey::StackFamily(function) => Some(Job::DeriveStaticReach(*function)),
             FactKey::ExecutableReach(seed) => Some(Job::DeriveExecutableReach(seed.clone())),
             FactKey::TransportInterface(executable) => Some(Job::DeriveTransportInterface(executable.clone())),
             FactKey::TransportBody(executable) => Some(Job::DeriveTransportBody(executable.clone())),
