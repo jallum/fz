@@ -313,15 +313,43 @@ impl<P> FactSlot<P> {
     }
 }
 
+#[derive(Debug, Default)]
+struct DirtyClaimCount {
+    #[cfg(debug_assertions)]
+    total: usize,
+}
+
+impl DirtyClaimCount {
+    fn insert<P: Eq + Hash>(&mut self, publishers: &mut HashSet<P>, publisher: P) -> bool {
+        let inserted = publishers.insert(publisher);
+        #[cfg(debug_assertions)]
+        if inserted {
+            self.total += 1;
+        }
+        inserted
+    }
+
+    fn remove<P: Eq + Hash>(&mut self, publishers: &mut HashSet<P>, publisher: &P) {
+        if publishers.remove(publisher) {
+            #[cfg(debug_assertions)]
+            {
+                self.total -= 1;
+            }
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct FactTable<P, F> {
     slots: HashMap<F, FactSlot<P>>,
+    dirty_claim_count: DirtyClaimCount,
 }
 
 impl<P, F> Default for FactTable<P, F> {
     fn default() -> Self {
         Self {
             slots: HashMap::default(),
+            dirty_claim_count: DirtyClaimCount::default(),
         }
     }
 }
@@ -395,9 +423,12 @@ where
 
     #[cfg(debug_assertions)]
     pub(crate) fn dirty_claims(&self) -> impl Iterator<Item = (&F, &P)> {
-        self.slots
-            .iter()
+        let occupied = (self.dirty_claim_count.total != 0).then(|| self.slots.iter());
+        occupied
+            .into_iter()
+            .flatten()
             .flat_map(|(key, slot)| slot.dirty_publishers.iter().map(move |publisher| (key, publisher)))
+            .take(self.dirty_claim_count.total)
     }
 
     pub fn keys(&self) -> impl Iterator<Item = &F> {
@@ -486,11 +517,11 @@ where
             let old_concluded = slot.is_locally_settled();
             let withdrew_publisher = !publishes && slot.publishers.contains(publisher);
 
+            self.dirty_claim_count.remove(&mut slot.dirty_publishers, publisher);
             if publishes {
                 let was_absent = slot.publishers.is_empty();
                 let changed_listed = changed_keys_set.remove(key);
                 slot.publishers.insert(publisher.clone());
-                slot.dirty_publishers.remove(publisher);
                 set_membership(&mut slot.unfinal_publishers, publisher, publisher_unfinal);
                 if was_absent {
                     slot.revision = appearance_revision(key, changed_listed);
@@ -499,7 +530,6 @@ where
                 }
             } else {
                 slot.publishers.remove(publisher);
-                slot.dirty_publishers.remove(publisher);
                 slot.unfinal_publishers.remove(publisher);
                 if changed_keys_set.remove(key) && !slot.publishers.is_empty() {
                     slot.revision += 1;
@@ -587,7 +617,8 @@ where
             let was_absent = slot.publishers.is_empty();
             let changed_listed = changed_keys_set.remove(key);
             slot.publishers.insert(publisher.clone());
-            slot.dirty_publishers.insert(publisher.clone());
+            self.dirty_claim_count
+                .insert(&mut slot.dirty_publishers, publisher.clone());
             set_membership(&mut slot.unfinal_publishers, publisher, publisher_unfinal);
             if was_absent {
                 slot.revision = appearance_revision(key, changed_listed);
@@ -719,7 +750,10 @@ where
             let old_revision = slot.revision();
             let old_settled = slot.is_settled();
             let old_concluded = slot.is_locally_settled();
-            if !slot.dirty_publishers.insert(publisher.clone()) {
+            if !self
+                .dirty_claim_count
+                .insert(&mut slot.dirty_publishers, publisher.clone())
+            {
                 continue;
             }
             let new_revision = slot.revision();
