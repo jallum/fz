@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-06T02:34:44Z",
+  "description": "The source-equation receiver can walk a column-wise widened input even when the exact retained members exclude a forbidden pair. The f9cb+B archive and default-only decoder show bare [:object,:ok] with false only after activation row budget widening. The object-key source phase allows binary alone. Confirm the reviewed integrated baseline with #1425, then use an exact bounded product or stored member evidence where a source proof depends on multiple coordinates. Keep genuine binary and nonbinary source cases and validate stock-limit decoder, incremental, and fixture controls. Evidence: fz-probes/row-equation/lower-paths/continue-equation.md and producer-default.err.",
+  "id": "fz-9zq.62.52",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "Preserve stack and payload correlation when a recursive input exceeds the row budget",
+  "type": "bug",
+  "updated_at": "2026-12-06T02:34:44Z"
+}
