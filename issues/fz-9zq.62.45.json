@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.45",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Draft #1446 https://github.com/jallum/fz/pull/1446, exact head 91744a0b312909634004595afcb42ec46e3dbdef, based on develop. Focused renamed and stdlib cursor, incremental duplicated-field rejection, and real constructor growth pass. Workspace 10,517 passed with 9 ignored, strict Clippy passes, all 81 paired decoder statuses/output match. Frozen corrected integration matches archived oracle at stock prior guard in interpreter, JIT and quiet clean AOT. Evidence in equation-wall/results.md.",
+      "timestamp": "2026-12-06T00:21:34Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Preserve input types through non-growing recursive source cycles",
   "type": "task",
-  "updated_at": "2026-12-06T00:09:12Z"
+  "updated_at": "2026-12-06T00:21:34Z"
 }
