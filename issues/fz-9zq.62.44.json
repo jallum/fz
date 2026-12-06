@@ -11,11 +11,15 @@
     {
       "text": "Stock integrated experiment passed unchanged archived 01860 on interp, JIT and AOT, each 50162 bytes identical to Elixir. Paired with source descent .45. Production integration and gates in progress.",
       "timestamp": "2026-12-06T00:09:37Z"
+    },
+    {
+      "text": "Production stack with qualified scalar domains matches all 50,162 archived 01860 golden bytes at stock limits in interp/JIT/AOT. The same-site flag witness now preserves both reachable pairings, including swap. AOT 27.13 s, JIT 17.88 s, interp 86.01 s under compile load, inclusive mode times, not isolated benchmarks. Standalone .44 on #1448 still hits the drive guard without other prerequisite PRs. Source equation package and work/compatibility gates are in progress. See rel1425/scalars-archive*.log.",
+      "timestamp": "2026-12-06T00:53:14Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Derive guarded frame-stack inputs across mutually recursive tail calls",
   "type": "bug",
-  "updated_at": "2026-12-06T00:09:37Z"
+  "updated_at": "2026-12-06T00:53:14Z"
 }
