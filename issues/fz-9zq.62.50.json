@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.50",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Draft PR #1451 targets develop at aa35d5cf16af5e0abfd3cf4530bcee8dc85de398. Fresh withdrawals clear input echoes while preserving published returns during the replay. Retained restarts lead overlapping traversals and clear their return evidence. Standalone workspace 10,518 passed, 9 ignored, and integrated 01944 matches the golden in interpreter, JIT and linked executable. https://github.com/jallum/fz/pull/1451",
+      "timestamp": "2026-12-06T02:00:24Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Clear recursive input echoes after a fresh seed withdrawal",
   "type": "bug",
-  "updated_at": "2026-12-06T01:30:05Z"
+  "updated_at": "2026-12-06T02:00:24Z"
 }
