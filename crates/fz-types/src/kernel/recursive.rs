@@ -786,6 +786,7 @@ impl Types {
         let none = self.core.none;
         let mut d = cx.descr(&ty).clone();
         axis::drop_empty_clauses(cx, &mut d, &|coordinate| *coordinate == none);
+        axis::merge_empty_list_clause(&mut d.lists);
         let subtype = &|narrower: &Ty, wider: &Ty| cx.descr(narrower).is_subtype(cx, cx.descr(wider));
         let covers = &|wider: &Descr, narrower: &Descr| narrower.is_subtype(cx, wider);
         axis::absorb_axis(cx, &mut d.tuples, subtype, covers, &axis::TUPLES);
