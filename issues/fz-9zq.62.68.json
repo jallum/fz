@@ -19,11 +19,16 @@
       "text": "Correct-first landing model keeps owned provisional results structurally addressed and preserves source provenance within the address. Owner erasure still produces one transport key for same-shape literals. Compiler library is green on the provenance arm; final active fixture, comparator and stock archive gates are running. Local review heads f2d967656 (this layer) and 95942f4ec (atomic .63+.64). Evidence in fixture-01860-restore/literal-return-owner.",
       "author": "Codex-Dispatch-Cost",
       "timestamp": "2026-12-06T05:02:45Z"
+    },
+    {
+      "text": "Draft #1480 (6ab844aec2dfde184006bc1f67557e13f6d5f9c7), stack #1479 immediately above #1478. Scope is source-owned provisional literal result addresses and owner erasure. Rebased library and all archived modes passed, and exact standalone verification totals 10,621 tests. Distiller decreases by nine derivations and 140 reads. Evidence under fixture-01860-restore/literal-return-owner.",
+      "author": "Codex-Dispatch-Cost",
+      "timestamp": "2026-12-06T05:44:56Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Keep the same literal return placeholder across recursive accumulator publication",
   "type": "bug",
-  "updated_at": "2026-12-06T05:02:45Z"
+  "updated_at": "2026-12-06T05:44:56Z"
 }
