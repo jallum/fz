@@ -1081,7 +1081,11 @@ type CyclePosition = (FunctionId, usize, Vec<DemandPathStep>);
 /// The functions of `function`'s call cycle that have a body: those of its
 /// reach that reach it back, walked over the static call edges its reach
 /// fact already read.
-fn cycle_members(world: &World, function: FunctionId, reach: &BTreeSet<FunctionId>) -> Vec<FunctionId> {
+pub(in crate::compiler2) fn cycle_members(
+    world: &World,
+    function: FunctionId,
+    reach: &BTreeSet<FunctionId>,
+) -> Vec<FunctionId> {
     let reaches_back = |from: FunctionId| {
         let mut seen: HashSet<FunctionId> = HashSet::default();
         let mut pending = vec![from];
