@@ -119,18 +119,22 @@ fn membership<TypeHandle: Clone + Eq>(
     let subject = producer.guard_subject;
     let yes = producer.builder.add_outcome(OutcomeMultiplicity::Shared);
     let no = producer.builder.add_outcome(OutcomeMultiplicity::Unique);
-    for &value in values {
-        producer
-            .builder
-            .add_arm_questions(
-                vec![RegionQuestion::new(RegionPredicate::new(
-                    subject,
-                    Region::Equal(ComparisonValue::Const(GroundValue::Int(value))),
-                ))],
-                EdgeEvidence::empty(),
-                yes,
-            )
-            .map_err(PatternDispatchError::MatrixBuild)?;
+    for run in values.chunk_by(|left, right| left.checked_add(1) == Some(*right)) {
+        if run.len() > 2 {
+            // The only caller is a decision about an already extracted integer
+            // bit field. For that subject, the inclusive bounds cover exactly
+            // the same integers as the original strict equalities.
+            let guard = GuardId(producer.guards.len() as u32);
+            producer
+                .guards
+                .push(inclusive_bounds(subject, run[0], run[run.len() - 1]));
+            add_member_question(&mut producer, subject, Region::Guard(guard), yes)?;
+        } else {
+            for &value in run {
+                let region = Region::Equal(ComparisonValue::Const(GroundValue::Int(value)));
+                add_member_question(&mut producer, subject, region, yes)?;
+            }
+        }
     }
     producer
         .builder
@@ -154,4 +158,37 @@ fn membership<TypeHandle: Clone + Eq>(
         integer_identity: false,
         facts,
     })
+}
+
+fn add_member_question<TypeHandle: Clone + Eq>(
+    producer: &mut PatternDispatchProducer<TypeHandle>,
+    subject: SubjectId,
+    region: Region<TypeHandle>,
+    outcome: OutcomeId,
+) -> Result<(), PatternDispatchError> {
+    producer
+        .builder
+        .add_arm_questions(
+            vec![RegionQuestion::new(RegionPredicate::new(subject, region))],
+            EdgeEvidence::empty(),
+            outcome,
+        )
+        .map_err(PatternDispatchError::MatrixBuild)?;
+    Ok(())
+}
+
+fn inclusive_bounds<TypeHandle>(subject: SubjectId, lower: i64, upper: i64) -> PatternGuardExpr<TypeHandle> {
+    use PatternGuardExpr::{Binary, Const, Subject};
+    let bound = |op, value| {
+        Box::new(Binary {
+            op,
+            lhs: Box::new(Subject(subject)),
+            rhs: Box::new(Const(GroundValue::Int(value))),
+        })
+    };
+    Binary {
+        op: PatternGuardBinOp::And,
+        lhs: bound(PatternGuardBinOp::GtEq, lower),
+        rhs: bound(PatternGuardBinOp::LtEq, upper),
+    }
 }
