@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-06T03:55:10Z",
+  "description": "Skip a stack probe before interning or enqueueing when the current cell contradicts a positive exact-literal test at that offset. Matching, wildcard, unobserved offsets and negated tests keep their possible branches. Exact cumulative archive diagnostic removed 6,734,676 of 8,436,530 offers with all 91 solver results intact. Done when focused RED/GREEN and archive/workspace gates pass. Coordinator request 1796529158. Evidence fz-probes/row-equation/fixture-01860-restore/frontend-272426c.",
+  "id": "fz-9zq.62.61",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "Stop stack probes at a mismatched required literal",
+  "type": "task",
+  "updated_at": "2026-12-06T03:55:10Z"
+}
