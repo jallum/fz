@@ -517,7 +517,9 @@ impl Types {
         let single = vars.values.len() == 1;
         let mut set = BTreeSet::new();
         for (k, &original) in vars.values.iter().enumerate() {
-            let mapped = if owner == AddressOwner::CallableSurface {
+            let mapped = if let Some(id) = self.address_literal_return_at(original, path, correlations) {
+                id
+            } else if owner == AddressOwner::CallableSurface {
                 let binder = correlations
                     .binders
                     .last_mut()
@@ -770,4 +772,154 @@ fn an_address_asked_for_again_is_the_variable_interned_for_its_id() {
     }
     assert_eq!(t.result_alpha(), t.address_var(&[AddrStep::Result]));
     assert_ne!(t.param_alpha(0), t.param_alpha(1));
+}
+
+#[test]
+fn literal_result_stays_owned_by_its_source_at_different_input_paths() {
+    let mut t = Types::new();
+    let capture = t.atom_lit("capture");
+    let target = ClosureTarget(266);
+    let literal = t.closure_lit(target, vec![capture], 0);
+    let plain = t.int();
+    let first_tuple = t.tuple(&[literal, plain]);
+    let second_tuple = t.tuple(&[plain, literal]);
+    let first = addressed_inputs(&mut t, &[first_tuple])[0];
+    for mut inputs in [[first, second_tuple], [second_tuple, first]] {
+        t.address_inputs(&mut inputs);
+        let vars = inputs.map(|ty| t.free_var_ids(&ty));
+        assert_eq!(
+            vars[0], vars[1],
+            "an unresolved result keeps its source owner when it moves"
+        );
+        assert_eq!(vars[0].len(), 1);
+        assert_eq!(
+            literal_return_owner_at(&t.address_paths, *vars[0].first().unwrap()),
+            Some(target)
+        );
+    }
+}
+
+#[test]
+fn ordinary_and_resolved_literal_results_keep_normal_substitution() {
+    use crate::types::Sigma;
+
+    let mut t = Types::new();
+    let owner = ClosureTarget(266);
+    let int = t.int();
+    let literal = t.closure_lit(owner, vec![int], 0);
+    let old_slot = var(&mut t, 266 * 64 + 63);
+    let mut ret_sig = t.descr(&literal).funcs[0].pos[0].clone();
+    let provisional = ret_sig.ret;
+    assert_ne!(
+        provisional, old_slot,
+        "an ordinary free variable can use the old raw id"
+    );
+    let wide = t.closure_lit(owner, vec![int], 64);
+    let wide = &t.descr(&wide).funcs[0].pos[0];
+    assert_eq!(wide.ret, provisional);
+    assert_ne!(
+        wide.args[63], provisional,
+        "the final argument is independent of the result"
+    );
+
+    ret_sig.ret = old_slot;
+    let independent = t.intern(Descr {
+        funcs: vec![Conj::pos_of(ret_sig)],
+        ..Descr::unbranded()
+    });
+    let [actual, addressed] = addressed_inputs(&mut t, &[independent, old_slot]).try_into().unwrap();
+    let addressed_id = *t.free_var_ids(&addressed).first().unwrap();
+    let singleton = t.atom_lit("ordinary");
+    let instantiated = t.instantiate(&actual, &Sigma::from_iter([(addressed_id, singleton)]));
+    assert_eq!(t.descr(&instantiated).funcs[0].pos[0].ret, singleton);
+
+    let id = *t.free_var_ids(&provisional).first().unwrap();
+    let resolved = t.instantiate(&literal, &Sigma::from_iter([(id, int)]));
+    assert_eq!(t.descr(&resolved).funcs[0].pos[0].ret, int);
+    assert_eq!(addressed_inputs(&mut t, &[resolved]), [resolved]);
+}
+
+#[test]
+fn literal_result_uses_the_source_order_across_worlds() {
+    use std::cmp::Ordering;
+
+    let mut canonical = None;
+    for (first, second) in [
+        (ClosureTarget(267), ClosureTarget(268)),
+        (ClosureTarget(268), ClosureTarget(267)),
+    ] {
+        let mut t = Types::new();
+        let first_target = first;
+        let second_target = second;
+        let (lower_middle, upper_middle) = (ClosureTarget(269), ClosureTarget(270));
+        t.define_test_callable(first, "a", 0);
+        t.define_test_callable(lower_middle, "m", 0);
+        t.define_test_callable(upper_middle, "n", 0);
+        t.define_test_callable(second, "z", 0);
+        let first = t.closure_lit(first, vec![], 0);
+        let lower_middle = t.closure_lit(lower_middle, vec![], 0);
+        let upper_middle = t.closure_lit(upper_middle, vec![], 0);
+        let second = t.closure_lit(second, vec![], 0);
+        let result = |types: &Types, literal| types.descr(&literal).funcs[0].pos[0].ret;
+        let (a, m, n, z) = (
+            result(&t, first),
+            result(&t, lower_middle),
+            result(&t, upper_middle),
+            result(&t, second),
+        );
+        assert_ne!(a, z, "two source owners have two independent provisional answers");
+        assert_eq!(t.cmp_activation_ty(a, z), Ordering::Less);
+        assert_eq!(t.cmp_activation_ty(first, second), Ordering::Less);
+        let az = t.union(a, z);
+        let mn = t.union(m, n);
+        assert_eq!(t.cmp_activation_ty(az, mn), Ordering::Less);
+
+        let order = if first_target.0 < second_target.0 {
+            [first, lower_middle, upper_middle, second]
+        } else {
+            [second, lower_middle, upper_middle, first]
+        };
+        for literal in order {
+            addressed_inputs(&mut t, &[literal]);
+        }
+        let [a, m, n, z] = [first, lower_middle, upper_middle, second].map(|literal| {
+            let addressed = addressed_inputs(&mut t, &[literal])[0];
+            result(&t, addressed)
+        });
+        let az = t.union(a, z);
+        let mn = t.union(m, n);
+        assert_eq!(t.cmp_activation_ty(az, mn), Ordering::Less);
+        assert_eq!(t.cmp_activation_ty(a, z), Ordering::Less);
+        let labels = |owner| {
+            match owner {
+                owner if owner == first_target => "a",
+                owner if owner == second_target => "z",
+                _ => unreachable!("only the two source results are rendered"),
+            }
+            .to_owned()
+        };
+        let mut canon = crate::kernel::TyCanon::new(&labels);
+        let forms = [canon.render(&t, a), canon.render(&t, z)];
+        assert_ne!(
+            forms[0], forms[1],
+            "the same path in different source binders names distinct variables"
+        );
+        if let Some(prior) = &canonical {
+            assert_eq!(prior, &forms);
+        }
+        canonical = Some(forms);
+    }
+}
+
+#[test]
+fn shape_only_keys_can_erase_a_literal_result_owner() {
+    let mut t = Types::new();
+    let first = t.closure_lit(ClosureTarget(265), vec![], 0);
+    let second = t.closure_lit(ClosureTarget(266), vec![], 0);
+    let first = t.activation_arrow(&[first]);
+    let second = t.activation_arrow(&[second]);
+    assert_ne!(first, second, "identity-reading keys can distinguish literals");
+    let first = t.arrow_params(&first)[0];
+    let second = t.arrow_params(&second)[0];
+    assert_eq!(t.erase_closure_identity(&first), t.erase_closure_identity(&second));
 }
