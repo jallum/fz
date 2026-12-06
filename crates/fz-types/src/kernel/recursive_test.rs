@@ -1341,3 +1341,32 @@ fn forgetting_recursive_list_heads_still_widens_positive_head_constraints() {
     assert!(t.is_disjoint(&other_head, &recursive));
     assert!(t.is_subtype(&other_head, &widened));
 }
+
+#[test]
+fn recursive_members_share_an_id_when_an_unfolded_empty_list_moves_into_their_clause() {
+    let mut t = Types::new();
+    let solved = t.recursive(4, |t, vars| {
+        let [left, right, nonempty, pair] = <[Ty; 4]>::try_from(vars).unwrap();
+        let nullable = t.list(pair);
+        let empty = t.empty_list();
+        let separately_nullable = t.union(nonempty, empty);
+        let nonempty_pairs = t.non_empty_list(pair);
+        let both = t.tuple(&[left, right]);
+        vec![nullable, separately_nullable, nonempty_pairs, both]
+    });
+    assert_eq!(
+        solved[0], solved[1],
+        "both sides admit empty and the same nonempty lists"
+    );
+    assert_ne!(solved[0], solved[2], "the nonempty equation retains its exclusion");
+    let empty = t.empty_list();
+    assert!(t.is_subtype(&empty, &solved[0]));
+    assert!(t.is_disjoint(&empty, &solved[2]));
+    assert!(t.is_subtype(&solved[2], &solved[0]));
+    let pair = t.tuple(&[empty, empty]);
+    let one_pair = t.cons_cell(pair, empty);
+    assert!(
+        t.is_subtype(&one_pair, &solved[2]),
+        "the nonempty member still contains lists"
+    );
+}
