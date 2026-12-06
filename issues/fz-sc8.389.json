@@ -2,14 +2,15 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-06T05:51:55Z",
   "created": "2026-12-03T22:25:14Z",
   "description": "From Callables (fz-mue.132 gaps), 2026-12-03. Duplicate search (bw list --all, 'resource', 'spawn'): no match; nearby fz-nml.20 (closed, destructor is a code reference), fz-xxd.9 (closed). Fault: Kernel.make_resource(1, arrive(\u0026dtor/1)) with the destructor arriving by message, or a capturing closure as destructor, stops with an internal error: interp 'reached entry 1, which analysis proved unreachable'; run and build exit 132. Same on develop. Likely the 'nil -\u003e raise(ArgumentError)' arm at lib/kernel.fz:898. Elixir has no make_resource; the rule is OTP's resource semantics, an unknown destructor must be accepted if it is a function of the right arity, else a proven or run-time ArgumentError. Repro: scratchpad mue132/gaps/res3.fz and res_capturing.fz (Callables' scratchpad). Done when: both programs print the same result on interp, run and build, as a fixture, with no internal error. Owner: Callables (found it, owns fz-mue.132's callee-check work).",
   "id": "fz-sc8.389",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A resource whose destructor is not statically known is made, not an internal error",
   "type": "bug",
-  "updated_at": "2026-12-03T22:25:14Z"
+  "updated_at": "2026-12-06T05:51:55Z"
 }
