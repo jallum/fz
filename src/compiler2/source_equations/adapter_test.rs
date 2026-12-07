@@ -178,7 +178,10 @@ fn typed_stack_rows_keep_control_operands_and_preserve_an_opaque_column() {
         let [row] = rows[&site].as_slice() else {
             panic!("expected one reached site row");
         };
-        assert_eq!(row.destination.operands, [(1, Some(tag)), (3, None)]);
+        assert_eq!(
+            row.destination.operands,
+            [(ArgumentSlot(1), Some(tag)), (ArgumentSlot(3), None)]
+        );
         assert!(types.is_equivalent(&row.destination.stack.unwrap(), &expected));
         assert!(types.is_disjoint(&row.destination.stack.unwrap(), &wrong));
     }
@@ -258,8 +261,8 @@ fn publishing_sites_keep_sibling_stacks_separate_at_one_target_control() {
         let [row] = sites_by_key[&site].as_slice() else {
             panic!("expected one witnessed publication")
         };
-        assert_eq!(row.source_operands, [(1, Some(input))]);
-        assert_eq!(row.destination.operands, [(0, Some(output))]);
+        assert_eq!(row.source_operands, [(ArgumentSlot(1), Some(input))]);
+        assert_eq!(row.destination.operands, [(ArgumentSlot(0), Some(output))]);
         assert_eq!(row.written, length);
         assert!(types.is_equivalent(&row.destination.stack.unwrap(), &correct));
         assert!(types.is_disjoint(&row.destination.stack.unwrap(), &wrong));
@@ -271,16 +274,20 @@ fn publishing_sites_keep_sibling_stacks_separate_at_one_target_control() {
     assert!(
         unknown_stack
             .iter()
-            .any(|row| row.destination.operands == [(0, Some(output))])
+            .any(|row| row.destination.operands == [(ArgumentSlot(0), Some(output))])
     );
-    assert!(unknown_stack.iter().any(|row| row.destination.operands == [(0, None)]));
+    assert!(
+        unknown_stack
+            .iter()
+            .any(|row| row.destination.operands == [(ArgumentSlot(0), None)])
+    );
 
     let genuine = types.atom_lit("genuine");
     let actual_key = types.union(output, genuine);
     let actual_stack = types.union(nil, one);
     let family = super::super::FamilyInputs {
         cycle: std::rc::Rc::new(super::super::Cycle {
-            positions: BTreeMap::from([(source, 0), (destination, 1)]),
+            positions: BTreeMap::from([(source, ArgumentSlot(0)), (destination, ArgumentSlot(1))]),
             consumers: vec![destination],
             preserved: BTreeSet::new(),
         }),
@@ -338,9 +345,9 @@ def walk(<<>>, xs, acc), do: {xs, acc}
         function: f,
         operands: original.clone(),
     };
-    let carriers = BTreeMap::from([(f, 1)]);
+    let carriers = BTreeMap::from([(f, ArgumentSlot(1))]);
     let (edges, _) = templates(world, &carriers, f, &original, &mut ProofReads::default()).unwrap();
-    let adapted = build(world, &carriers, &edges, &[entry], &[(f, 2)]).unwrap();
+    let adapted = build(world, &carriers, &edges, &[entry], &[(f, ArgumentSlot(2))]).unwrap();
     let relation = adapted.solve(world).unwrap().pop().unwrap();
     let rows = || relation.sites.values().flatten().map(|row| &row.destination);
     let types = world.types_mut();
@@ -352,10 +359,12 @@ def walk(<<>>, xs, acc), do: {xs, acc}
     let ends_in_saved = types.cons_cell(saved, unknown);
     let pushed = types.cons_cell(frame, ends_in_saved);
     assert!(rows().any(|row| {
-        row.operands.contains(&(2, Some(saved))) && row.stack.is_some_and(|stack| types.is_equivalent(&stack, &nil))
+        row.operands.contains(&(ArgumentSlot(2), Some(saved)))
+            && row.stack.is_some_and(|stack| types.is_equivalent(&stack, &nil))
     }));
     assert!(rows().any(|row| {
-        row.operands.contains(&(2, Some(inside))) && row.stack.is_some_and(|stack| types.is_subtype(&stack, &pushed))
+        row.operands.contains(&(ArgumentSlot(2), Some(inside)))
+            && row.stack.is_some_and(|stack| types.is_subtype(&stack, &pushed))
     }));
 
     let push_pair = Edge {
@@ -379,7 +388,7 @@ def walk(<<>>, xs, acc), do: {xs, acc}
         function: f,
         operands: vec![Value::Kind(world.types_mut().str_t()), Value::Empty, atom(name)],
     });
-    let adapted = build(world, &carriers, &[push_pair], &entries, &[(f, 2)]).unwrap();
+    let adapted = build(world, &carriers, &[push_pair], &entries, &[(f, ArgumentSlot(2))]).unwrap();
     let result = adapted.graph.solve_with_observed_cells(&adapted.widths).unwrap();
     let records = (0..2)
         .map(SeedIndex)

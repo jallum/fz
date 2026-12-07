@@ -43,13 +43,13 @@ enum Label {
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(in crate::compiler2) struct TypedStackRow {
-    pub operands: Vec<(usize, Option<Ty>)>,
+    pub operands: Vec<(ArgumentSlot, Option<Ty>)>,
     pub stack: Option<Ty>,
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(in crate::compiler2) struct RoutedStackRow {
-    pub operands: Vec<(usize, Option<Ty>)>,
+    pub operands: Vec<(ArgumentSlot, Option<Ty>)>,
     pub stack: Ty,
     pub partitions: Vec<Ty>,
 }
@@ -63,7 +63,7 @@ pub(in crate::compiler2) struct PublishingSite {
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) struct PublishedStackRow {
-    pub source_operands: Vec<(usize, Option<Ty>)>,
+    pub source_operands: Vec<(ArgumentSlot, Option<Ty>)>,
     pub destination: TypedStackRow,
     pub written: usize,
     pub popped: usize,
@@ -377,11 +377,11 @@ impl Adapted {
         function: FiniteFunction,
         operands: &[LabelId],
         support: &StackSupport,
-    ) -> Vec<(usize, Option<Ty>)> {
+    ) -> Vec<(ArgumentSlot, Option<Ty>)> {
         self.graph.functions[function.0]
             .live
             .iter()
-            .map(|slot| slot.0)
+            .copied()
             .zip(operands.iter().map(|label| support.labels[label.0]))
             .collect()
     }
@@ -585,8 +585,8 @@ impl Symbols {
     }
 }
 
-fn field(operands: &[Value], index: usize) -> Result<&Value, StackProofFailure> {
-    operands.get(index).ok_or(StackProofFailure::OperandIndexOutOfRange)
+fn field(operands: &[Value], slot: ArgumentSlot) -> Result<&Value, StackProofFailure> {
+    operands.get(slot.0).ok_or(StackProofFailure::OperandIndexOutOfRange)
 }
 
 fn stack_parts(mut value: &Value) -> (Vec<&Value>, &Value) {
@@ -618,9 +618,9 @@ fn arguments(value: &Value, live: &mut BTreeSet<ArgumentSlot>) {
 }
 
 fn liveness(
-    carriers: &BTreeMap<FunctionId, usize>,
+    carriers: &BTreeMap<FunctionId, ArgumentSlot>,
     edges: &[Edge],
-    observe: &[(FunctionId, usize)],
+    observe: &[(FunctionId, ArgumentSlot)],
 ) -> Result<BTreeMap<FunctionId, BTreeSet<ArgumentSlot>>, StackProofFailure> {
     let mut live = carriers
         .keys()
@@ -629,7 +629,7 @@ fn liveness(
     for &(function, index) in observe {
         live.get_mut(&function)
             .ok_or(StackProofFailure::ObservedFunctionOutsideGraph)?
-            .insert(ArgumentSlot(index));
+            .insert(index);
     }
     for edge in edges {
         if !carriers.contains_key(&edge.destination) {
@@ -649,12 +649,8 @@ fn liveness(
         for edge in edges {
             let target = &live[&edge.destination];
             let mut reads = BTreeSet::new();
-            for index in target
-                .iter()
-                .copied()
-                .chain([ArgumentSlot(carriers[&edge.destination])])
-            {
-                arguments(field(&edge.operands, index.0)?, &mut reads);
+            for index in target.iter().copied().chain([carriers[&edge.destination]]) {
+                arguments(field(&edge.operands, index)?, &mut reads);
             }
             let source = live.get_mut(&edge.source).unwrap();
             let before = source.len();
@@ -665,10 +661,7 @@ fn liveness(
             break;
         }
     }
-    if live
-        .iter()
-        .any(|(function, slots)| slots.contains(&ArgumentSlot(carriers[function])))
-    {
+    if live.iter().any(|(function, slots)| slots.contains(&carriers[function])) {
         return Err(StackProofFailure::CarrierInFiniteControl);
     }
     Ok(live)
@@ -825,10 +818,10 @@ fn guards(
 
 pub(super) fn build(
     world: &mut World,
-    carriers: &BTreeMap<FunctionId, usize>,
+    carriers: &BTreeMap<FunctionId, ArgumentSlot>,
     edges: &[Edge],
     entries: &[Entry],
-    observe: &[(FunctionId, usize)],
+    observe: &[(FunctionId, ArgumentSlot)],
 ) -> Result<Adapted, StackProofFailure> {
     if entries.is_empty() {
         return Err(StackProofFailure::MissingEntryEvidence);
@@ -846,7 +839,7 @@ pub(super) fn build(
     let functions = carriers.keys().copied().collect::<Vec<_>>();
     for (&function, &carrier) in carriers {
         let arity = world.function_arity(function);
-        if carrier >= arity || live[&function].iter().any(|&index| index.0 >= arity) {
+        if carrier.0 >= arity || live[&function].iter().any(|&index| index.0 >= arity) {
             return Err(StackProofFailure::OperandOutsideArity);
         }
     }
@@ -872,7 +865,7 @@ pub(super) fn build(
             function: ids[&function],
             operands: live[&function]
                 .iter()
-                .map(|&i| symbols.ordinary(field(&entry.operands, i.0)?))
+                .map(|&i| symbols.ordinary(field(&entry.operands, i)?))
                 .collect::<Result<_, _>>()?,
             stack: heads
                 .into_iter()
@@ -896,11 +889,11 @@ pub(super) fn build(
         let prefix = heads
             .into_iter()
             .enumerate()
-            .map(|(index, head)| symbols.term(head, site.operand(carrier).operand(index), &mut recipes))
+            .map(|(index, head)| symbols.term(head, site.operand(carrier.0).operand(index), &mut recipes))
             .collect::<Result<_, _>>()?;
         let destination = live[&edge.destination]
             .iter()
-            .map(|&i| symbols.term(field(&edge.operands, i.0)?, site.operand(i.0), &mut recipes))
+            .map(|&i| symbols.term(field(&edge.operands, i)?, site.operand(i.0), &mut recipes))
             .collect::<Result<_, _>>()?;
         let read_cells = recipes
             .iter()

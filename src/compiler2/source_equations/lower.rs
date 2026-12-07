@@ -755,14 +755,14 @@ impl ArgumentFact {
 pub(super) struct ScalarBounds(BTreeMap<FunctionId, Vec<Option<Ty>>>);
 
 impl ScalarBounds {
-    pub(super) fn get(&self, function: FunctionId, slot: usize) -> Option<Ty> {
-        self.0.get(&function)?.get(slot).copied().flatten()
+    pub(super) fn get(&self, function: FunctionId, slot: ArgumentSlot) -> Option<Ty> {
+        self.0.get(&function)?.get(slot.0).copied().flatten()
     }
 }
 
 pub(super) fn templates(
     world: &mut World,
-    members: &BTreeMap<FunctionId, usize>,
+    members: &BTreeMap<FunctionId, ArgumentSlot>,
     from: FunctionId,
     operands: &[Value],
     reads: &mut ProofReads,
@@ -784,7 +784,7 @@ pub(super) fn templates(
             .collect::<Vec<_>>();
         let carrier = *members.get(&function).ok_or(StackProofFailure::EntryOutsideComponent)?;
         *arguments
-            .get_mut(carrier)
+            .get_mut(carrier.0)
             .ok_or(StackProofFailure::CarrierOutsideArity)? = Value::Stack(CellIndex(0));
         let rows = extract(world, function, &arguments, &group, inputs, reads)?;
         let incoming = rows

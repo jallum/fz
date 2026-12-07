@@ -15,6 +15,7 @@ use self::adapter::{Entry, StackRelation, build};
 use self::carrier::{input_uses, spine_components};
 use self::lower::{Edge, ProofReads, StackProofFailure, Value, operand, templates};
 use self::reads::RecordedReads;
+use self::stack::ArgumentSlot;
 use super::drive::{DependencyKey, Job, UseCollector};
 use super::semantic::ActivationInputMap;
 use super::{ActivationKey, FactKey, FunctionId, Ty, World};
@@ -25,16 +26,16 @@ use std::{
 
 #[derive(PartialEq, Eq)]
 struct Cycle {
-    positions: BTreeMap<FunctionId, usize>,
+    positions: BTreeMap<FunctionId, ArgumentSlot>,
     consumers: Vec<FunctionId>,
-    preserved: BTreeSet<usize>,
+    preserved: BTreeSet<ArgumentSlot>,
 }
 
 impl Cycle {
     fn starts_with_empty_stack(&self, function: FunctionId, seed: &[Ty], empty: Ty) -> bool {
         self.positions
             .get(&function)
-            .and_then(|&slot| seed.get(slot))
+            .and_then(|&slot| seed.get(slot.0))
             .is_some_and(|&ty| ty == empty)
     }
 }
@@ -449,10 +450,10 @@ fn describe_reached(
     }
     description.cycle.clone()
 }
-fn observable(value: &Value, from: FunctionId, known: &BTreeSet<(FunctionId, usize)>) -> bool {
+fn observable(value: &Value, from: FunctionId, known: &BTreeSet<(FunctionId, ArgumentSlot)>) -> bool {
     match value {
         Value::Opaque | Value::Stack(_) => false,
-        Value::Argument(i) => known.contains(&(from, i.0)),
+        Value::Argument(i) => known.contains(&(from, *i)),
         Value::Tuple(xs) => xs.iter().all(|v| observable(v, from, known)),
         Value::Cons(p) => observable(&p.0, from, known) && observable(&p.1, from, known),
         Value::Primitive(_, v) => observable(v, from, known),
@@ -460,12 +461,13 @@ fn observable(value: &Value, from: FunctionId, known: &BTreeSet<(FunctionId, usi
         _ => true,
     }
 }
-fn observations(world: &World, cycle: &Cycle, seed: &Entry, edges: &[Edge]) -> Vec<(FunctionId, usize)> {
+fn observations(world: &World, cycle: &Cycle, seed: &Entry, edges: &[Edge]) -> Vec<(FunctionId, ArgumentSlot)> {
     let mut known = cycle
         .positions
         .iter()
         .flat_map(|(&f, &stack)| {
             (0..world.function_arity(f))
+                .map(ArgumentSlot)
                 .filter(move |i| *i != stack)
                 .map(move |i| (f, i))
         })
@@ -477,7 +479,7 @@ fn observations(world: &World, cycle: &Cycle, seed: &Entry, edges: &[Edge]) -> V
         {
             for (i, value) in operands.iter().enumerate() {
                 if !observable(value, source, &known) {
-                    invalid.insert((destination, i));
+                    invalid.insert((destination, ArgumentSlot(i)));
                 }
             }
         }
@@ -614,7 +616,7 @@ impl FamilyInputs {
         world: &mut World,
         key: &ActivationKey,
         uses: &mut UseCollector,
-    ) -> Vec<(usize, adapter::RoutedStackRow)> {
+    ) -> Vec<(ArgumentSlot, adapter::RoutedStackRow)> {
         let mut output = Vec::new();
         let slot = self.cycle.positions[&key.function];
         let arity = world.function_ref(key.function).arity;
@@ -625,7 +627,7 @@ impl FamilyInputs {
             let Some(products) = solved.get(key) else { continue };
             for product in products {
                 let mut product = product.clone();
-                for i in 0..arity {
+                for i in (0..arity).map(ArgumentSlot) {
                     if i == slot || product.operands.iter().any(|(j, _)| *j == i) {
                         continue;
                     }
@@ -633,7 +635,7 @@ impl FamilyInputs {
                         self.cycle
                             .preserved
                             .contains(&i)
-                            .then(|| seed.get(i).copied())
+                            .then(|| seed.get(i.0).copied())
                             .flatten()
                     });
                     if let Some(t) = t {
@@ -664,7 +666,7 @@ impl FamilyInputs {
                 .cycle
                 .preserved
                 .iter()
-                .any(|&i| matches!((source_argument(i),seed.get(i)),(Some(x),Some(y)) if types.is_disjoint(&x,y)))
+                .any(|&i| matches!((source_argument(i.0),seed.get(i.0)),(Some(x),Some(y)) if types.is_disjoint(&x,y)))
             {
                 continue;
             }
@@ -673,12 +675,12 @@ impl FamilyInputs {
             witnessed = true;
             for alternative in alternatives {
                 if alternative.source_operands.iter().any(|&(slot,domain)|
-                    matches!((source_argument(slot),domain),(Some(actual),Some(domain)) if types.is_disjoint(&actual,&domain))) {continue;}
+                    matches!((source_argument(slot.0),domain),(Some(actual),Some(domain)) if types.is_disjoint(&actual,&domain))) {continue;}
                 let Some(mut candidate) = receiver::publication(types, actual, slot, &alternative.destination) else {
                     continue;
                 };
                 if alternative.destination.stack.is_some() {
-                    let source = source_argument(self.cycle.positions[&site.source])?;
+                    let source = source_argument(self.cycle.positions[&site.source].0)?;
                     let transfer = (source, alternative.popped, alternative.written);
                     let residual = match last_suffix {
                         Some((previous, suffix)) if previous == transfer => suffix,
@@ -689,10 +691,10 @@ impl FamilyInputs {
                             suffix
                         }
                     };
-                    let Some(stack) = receiver::meet(types, candidate[slot], residual) else {
+                    let Some(stack) = receiver::meet(types, candidate[slot.0], residual) else {
                         continue;
                     };
-                    candidate[slot] = stack;
+                    candidate[slot.0] = stack;
                 } else {
                     stack_is_covered = false;
                 }
@@ -711,7 +713,7 @@ impl FamilyInputs {
 /// The argument rows a call site receives from a cycle's solved stacks.
 pub(in crate::compiler2) struct PublishedRows {
     /// The stack slot every row narrows, when each alternative carried a stack.
-    pub(in crate::compiler2) solved_stack: Option<usize>,
+    pub(in crate::compiler2) solved_stack: Option<ArgumentSlot>,
     pub(in crate::compiler2) rows: Vec<Vec<Ty>>,
 }
 
@@ -720,12 +722,12 @@ pub(in crate::compiler2) use adapter::PublishingSite;
 pub(in crate::compiler2) fn receiver_rows(
     types: &mut fz_types::Types,
     row: &[Ty],
-    products: &[(usize, adapter::RoutedStackRow)],
+    products: &[(ArgumentSlot, adapter::RoutedStackRow)],
 ) -> Vec<Vec<Ty>> {
     let mut result = Vec::new();
     for (slot, prod) in products {
         let slot = *slot;
-        let actual_stack = row[slot];
+        let actual_stack = row[slot.0];
         let pieces = prod
             .partitions
             .iter()
@@ -741,13 +743,13 @@ pub(in crate::compiler2) fn receiver_rows(
                 .iter()
                 .enumerate()
                 .map(|(column, &actual)| {
-                    if column == slot {
+                    if ArgumentSlot(column) == slot {
                         return Some(stack);
                     }
                     let domain = prod
                         .operands
                         .iter()
-                        .find(|(i, _)| *i == column)
+                        .find(|(i, _)| *i == ArgumentSlot(column))
                         .and_then(|(_, domain)| *domain)
                         .unwrap_or_else(|| types.any());
                     types.row_column_dominates(&domain, &actual).then_some(domain)
