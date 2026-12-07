@@ -23,9 +23,9 @@ fn extract_scan(source: &str, arity: usize) -> Vec<Edge> {
     let Some(NamespaceSymbol::Function(scan)) = world.lookup_module_callable(module, "scan", arity) else {
         panic!("expected the lowered scanner");
     };
-    let mut args = vec![Value::Argument(0), Value::Stack(0)];
+    let mut args = vec![Value::Argument(ArgumentSlot(0)), Value::Stack(CellIndex(0))];
     if arity == 3 {
-        args.push(Value::Argument(2));
+        args.push(Value::Argument(ArgumentSlot(2)));
     }
     extract(
         world,
@@ -113,7 +113,7 @@ fn delivered_joins_share_only_equal_live_values_and_guards() {
                     return None;
                 };
                 let branch = edge.tests.iter().find_map(|guard| match guard {
-                    Guard(Value::Stack(0), Region::List(ListRegion::Empty), pass) => Some(*pass),
+                    Guard(Value::Stack(CellIndex(0)), Region::List(ListRegion::Empty), pass) => Some(*pass),
                     _ => None,
                 })?;
                 Some((marker.clone(), branch))
@@ -139,7 +139,7 @@ fn arrivals_can_lose_the_literal_while_preserving_or_losing_its_type() {
     assert_eq!(fact.literal, None);
     assert_eq!(fact.scalar, Some(world.types_mut().int()));
 
-    let inherited = ArgumentFact::of(world, &Value::Argument(0), std::slice::from_ref(&fact));
+    let inherited = ArgumentFact::of(world, &Value::Argument(ArgumentSlot(0)), std::slice::from_ref(&fact));
     assert!(!fact.add_arrival(inherited));
     let unrelated = ArgumentFact::of(world, &Value::Literal(GroundValue::Atom("done".into())), &[]);
     assert!(fact.add_arrival(unrelated));

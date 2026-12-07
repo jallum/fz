@@ -554,8 +554,8 @@ impl Symbols {
 
     fn term(&mut self, value: &Value, site: Site, recipes: &mut Vec<Recipe>) -> Result<Term, StackProofFailure> {
         let (kind, values) = match value {
-            Value::Argument(index) => return Ok(Term::Argument(ArgumentSlot(*index))),
-            Value::Cell(index) => return Ok(Term::Cell(CellIndex(*index))),
+            Value::Argument(index) => return Ok(Term::Argument(*index)),
+            Value::Cell(index) => return Ok(Term::Cell(*index)),
             Value::Tuple(fields) => (SiteKind::Tuple, fields.iter().collect::<Vec<_>>()),
             Value::Cons(pair) => (SiteKind::Cons, vec![&pair.0, &pair.1]),
             Value::Map(fields) if !fields.is_empty() => (
@@ -598,7 +598,7 @@ fn stack_parts(mut value: &Value) -> (Vec<&Value>, &Value) {
     (heads, value)
 }
 
-fn arguments(value: &Value, live: &mut BTreeSet<usize>) {
+fn arguments(value: &Value, live: &mut BTreeSet<ArgumentSlot>) {
     match value {
         Value::Argument(index) => {
             live.insert(*index);
@@ -621,7 +621,7 @@ fn liveness(
     carriers: &BTreeMap<FunctionId, usize>,
     edges: &[Edge],
     observe: &[(FunctionId, usize)],
-) -> Result<BTreeMap<FunctionId, BTreeSet<usize>>, StackProofFailure> {
+) -> Result<BTreeMap<FunctionId, BTreeSet<ArgumentSlot>>, StackProofFailure> {
     let mut live = carriers
         .keys()
         .map(|&function| (function, BTreeSet::new()))
@@ -629,7 +629,7 @@ fn liveness(
     for &(function, index) in observe {
         live.get_mut(&function)
             .ok_or(StackProofFailure::ObservedFunctionOutsideGraph)?
-            .insert(index);
+            .insert(ArgumentSlot(index));
     }
     for edge in edges {
         if !carriers.contains_key(&edge.destination) {
@@ -649,8 +649,12 @@ fn liveness(
         for edge in edges {
             let target = &live[&edge.destination];
             let mut reads = BTreeSet::new();
-            for index in target.iter().copied().chain([carriers[&edge.destination]]) {
-                arguments(field(&edge.operands, index)?, &mut reads);
+            for index in target
+                .iter()
+                .copied()
+                .chain([ArgumentSlot(carriers[&edge.destination])])
+            {
+                arguments(field(&edge.operands, index.0)?, &mut reads);
             }
             let source = live.get_mut(&edge.source).unwrap();
             let before = source.len();
@@ -661,7 +665,10 @@ fn liveness(
             break;
         }
     }
-    if live.iter().any(|(function, slots)| slots.contains(&carriers[function])) {
+    if live
+        .iter()
+        .any(|(function, slots)| slots.contains(&ArgumentSlot(carriers[function])))
+    {
         return Err(StackProofFailure::CarrierInFiniteControl);
     }
     Ok(live)
@@ -731,11 +738,11 @@ fn guards(
     tests: &[Guard],
     mut transfer: Transfer,
 ) -> Result<Vec<Transfer>, StackProofFailure> {
-    let mut cells = BTreeMap::<usize, (Vec<LabelId>, bool)>::new();
+    let mut cells = BTreeMap::<CellIndex, (Vec<LabelId>, bool)>::new();
     for Guard(subject, region, pass) in tests {
         match subject {
             Value::Stack(offset) => {
-                let mut test = present(*offset);
+                let mut test = present(offset.0);
                 test.positive = *pass;
                 match region {
                     Region::List(ListRegion::Empty) => {
@@ -748,7 +755,7 @@ fn guards(
                 transfer.stack.push(test);
             }
             Value::Argument(argument) => transfer.operands.push(OperandFilter {
-                argument: ArgumentSlot(*argument),
+                argument: *argument,
                 permitted: permitted(world, labels, region, *pass),
             }),
             Value::Cell(index) => {
@@ -782,18 +789,19 @@ fn guards(
     let mut missing = Vec::new();
     for (offset, (allowed, admits_absence)) in cells {
         // Once this cell is absent, every later cell is absent as well.
-        if admits_absence && offset >= required_length && last_required_cell.is_none_or(|required| required < offset) {
+        if admits_absence && offset.0 >= required_length && last_required_cell.is_none_or(|required| required < offset)
+        {
             missing.extend(alternatives.iter().cloned().map(|mut branch| {
                 branch.stack.push(SignedPrefix {
                     positive: false,
-                    ..present(offset)
+                    ..present(offset.0)
                 });
                 branch
             }));
         }
         if allowed.len() == labels.len() {
             for transfer in &mut alternatives {
-                transfer.stack.push(present(offset));
+                transfer.stack.push(present(offset.0));
             }
         } else {
             alternatives = alternatives
@@ -803,7 +811,7 @@ fn guards(
                         let mut transfer = transfer.clone();
                         transfer.stack.push(SignedPrefix {
                             cells: vec![MatchCell::Exact(*label)],
-                            ..present(offset)
+                            ..present(offset.0)
                         });
                         transfer
                     })
@@ -838,7 +846,7 @@ pub(super) fn build(
     let functions = carriers.keys().copied().collect::<Vec<_>>();
     for (&function, &carrier) in carriers {
         let arity = world.function_arity(function);
-        if carrier >= arity || live[&function].iter().any(|&index| index >= arity) {
+        if carrier >= arity || live[&function].iter().any(|&index| index.0 >= arity) {
             return Err(StackProofFailure::OperandOutsideArity);
         }
     }
@@ -864,7 +872,7 @@ pub(super) fn build(
             function: ids[&function],
             operands: live[&function]
                 .iter()
-                .map(|&i| symbols.ordinary(field(&entry.operands, i)?))
+                .map(|&i| symbols.ordinary(field(&entry.operands, i.0)?))
                 .collect::<Result<_, _>>()?,
             stack: heads
                 .into_iter()
@@ -876,7 +884,7 @@ pub(super) fn build(
     for edge in edges {
         let carrier = carriers[&edge.destination];
         let (heads, tail) = stack_parts(field(&edge.operands, carrier)?);
-        let Value::Stack(retain) = *tail else {
+        let Value::Stack(CellIndex(retain)) = *tail else {
             return Err(StackProofFailure::OutgoingStackReplacesSuffix);
         };
         let mut recipes = Vec::new();
@@ -892,21 +900,21 @@ pub(super) fn build(
             .collect::<Result<_, _>>()?;
         let destination = live[&edge.destination]
             .iter()
-            .map(|&i| symbols.term(field(&edge.operands, i)?, site.operand(i), &mut recipes))
+            .map(|&i| symbols.term(field(&edge.operands, i.0)?, site.operand(i.0), &mut recipes))
             .collect::<Result<_, _>>()?;
         let read_cells = recipes
             .iter()
             .flat_map(|recipe| &recipe.operands)
             .filter_map(|term| {
                 if let Term::Cell(index) = term {
-                    Some(index.0)
+                    Some(*index)
                 } else {
                     None
                 }
             })
             .collect::<BTreeSet<_>>();
-        let width = read_cells.last().map_or(0, |index| index + 1);
-        let stack = read_cells.into_iter().map(present).collect();
+        let width = read_cells.last().map_or(0, |index| index.0 + 1);
+        let stack = read_cells.into_iter().map(|index| present(index.0)).collect();
         pending.push((
             edge,
             Transfer {
@@ -947,7 +955,7 @@ pub(super) fn build(
         functions: functions
             .iter()
             .map(|f| Function {
-                live: live[f].iter().copied().map(ArgumentSlot).collect(),
+                live: live[f].iter().copied().collect(),
             })
             .collect(),
         seeds,

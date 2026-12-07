@@ -234,7 +234,7 @@ pub(super) fn has_recursive_payload_growth(positions: &BTreeMap<FunctionId, usiz
     fn visit(value: &Value, nested: bool, out: &mut BTreeSet<(usize, bool)>) {
         match value {
             Value::Argument(slot) => {
-                out.insert((*slot, nested));
+                out.insert((slot.0, nested));
             }
             Value::Cons(pair) => {
                 visit(&pair.0, true, out);

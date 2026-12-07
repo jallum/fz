@@ -452,7 +452,7 @@ fn describe_reached(
 fn observable(value: &Value, from: FunctionId, known: &BTreeSet<(FunctionId, usize)>) -> bool {
     match value {
         Value::Opaque | Value::Stack(_) => false,
-        Value::Argument(i) => known.contains(&(from, *i)),
+        Value::Argument(i) => known.contains(&(from, i.0)),
         Value::Tuple(xs) => xs.iter().all(|v| observable(v, from, known)),
         Value::Cons(p) => observable(&p.0, from, known) && observable(&p.1, from, known),
         Value::Primitive(_, v) => observable(v, from, known),

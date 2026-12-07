@@ -60,7 +60,7 @@ fn a_negative_projected_test_also_accepts_a_missing_cell() {
         &mut world,
         &labels,
         &[Guard(
-            Value::Cell(0),
+            Value::Cell(CellIndex(0)),
             Region::Equal(ComparisonValue::Const(GroundValue::Atom("wanted".into()))),
             false,
         )],
@@ -362,15 +362,15 @@ def walk(<<>>, xs, acc), do: {xs, acc}
         source: f,
         destination: f,
         site: ControlEntryId::from_u32(1),
-        tests: vec![Guard(Value::Stack(0), Region::List(ListRegion::Empty), true)],
+        tests: vec![Guard(Value::Stack(CellIndex(0)), Region::List(ListRegion::Empty), true)],
         operands: vec![
             Value::Kind(world.types_mut().str_t()),
             Value::Cons(std::rc::Rc::new((
                 Value::Tuple(vec![
-                    Value::Tuple(vec![Value::Argument(2), Value::Argument(2)]),
-                    Value::Argument(2),
+                    Value::Tuple(vec![Value::Argument(ArgumentSlot(2)), Value::Argument(ArgumentSlot(2))]),
+                    Value::Argument(ArgumentSlot(2)),
                 ]),
-                Value::Stack(0),
+                Value::Stack(CellIndex(0)),
             ))),
             atom("inside"),
         ],
