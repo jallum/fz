@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T13:22:42Z",
+  "description": "From Remediation (probes in /Users/j5n/Workspace/fz-probes/stack-1476-review/decoders/, expectations in the .expect files and results/probes-base.txt). Duplicate search (bw list --all -g probe, reduced decoder, m0_baseline, fixtures): nearest fz-9zq.65 (reductions that FAIL to compile; its fixtures are those reproducers; 01973 is b3), fz-9zq.62.72 (the red telemetry test), fz-t93.10.3; none moves the PASSING probes into the repository.\nWhy: every figure on the remediation page comes from programs that live outside the repository, so CI holds none of them; the removals (#1482, #1483) and any step-5 change need them as a standing signal. On develop 7a4719352 m0_baseline, v3_three_cell_frame and v4_atom_keys take 11.45-11.64 CPU s (77% of the 15 s limit) and would fail under load; on the stack of #1482 they take about 0.4 s.\nDone when each probe in that folder that matches Elixir's output on interp, JIT and AOT on the PR's base is a numbered fixture with that output as its expectation; a number block is claimed in .agent/docs/fixtures.md (fz-9zq block 01960-01979 has six free numbers 01974-01979; the corpus has twelve programs); probes that do not pass are listed in this ticket with their present behaviour and stay outside until the commit that makes them pass. No compiler source changes. Base: stacked on #1483. Owner: Remediation (Sonnet builder, own worktree and target dir; diff reviewed before push as a draft).\nUser, to Remediation: \"I prefer to continue the remediation here, using sonnet subagents and your fable review. Codex types has had its turn.\" (relayed, unverified; ticket owner for fz-9zq.62.72 unchanged until confirmed).",
+  "id": "fz-9zq.62.74",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "The reduced JSON decoder and its passing variations are fixtures on the matrix",
+  "type": "task",
+  "updated_at": "2026-12-07T13:22:42Z"
+}
