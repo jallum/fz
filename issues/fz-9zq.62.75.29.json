@@ -3,13 +3,13 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-07T18:56:18Z",
-  "description": "Pure refactor, cut D2 of the trim. Done when the tree is behaviour-identical: balance tiers K1-K4 unchanged, tests green. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/D2/ and the D2 row of /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Owner: Remediation.",
+  "description": "Pure refactor, cut D2 of the trim. Done when the tree is behaviour-identical: balance tiers K1-K4 unchanged, tests green. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/D2/ and the D2 row of /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Owner: Remediation.\n\nPR #1495 (draft, stacked above #1481), commit ff6a49681.",
   "id": "fz-9zq.62.75.29",
   "labels": [],
   "parent": "fz-9zq.62.75",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A ground value's type is written once",
   "type": "task",
-  "updated_at": "2026-12-07T18:56:18Z"
+  "updated_at": "2026-12-07T18:58:26Z"
 }
