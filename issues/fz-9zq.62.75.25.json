@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T18:18:19Z",
+  "description": "Pure refactor, cut C11a2 of the trim. Done when the tree is behaviour-identical: balance tiers K1-K4 unchanged, tests green. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/C11a2/ and the C11a2 row of /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Owner: Remediation.",
+  "id": "fz-9zq.62.75.25",
+  "labels": [],
+  "parent": "fz-9zq.62.75",
+  "priority": 2,
+  "status": "open",
+  "title": "The stack automaton's prefix id is a PrefixId, and no prefix is None",
+  "type": "task",
+  "updated_at": "2026-12-07T18:18:19Z"
+}
