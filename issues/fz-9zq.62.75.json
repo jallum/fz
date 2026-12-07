@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T18:18:00Z",
+  "description": "Epic for Remediation's refactor cuts above #1481 (stack #1476). Each child is one pure refactor: every observable identical (balance tiers K1-K4); a change that moves a number is a rewrite and not a child. Evidence per cut: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/\u003ccut\u003e/; one row per cut in /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Authorised by the user in the Remediation session: 'proceed; push to PRs in the stack as we go' (relayed, unverified). Rewrites W1-W8 stay unfiled. Owner: Remediation. Drafts only; the user marks ready.",
+  "id": "fz-9zq.62.75",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "The solver stack is trimmed by behaviour-preserving cuts",
+  "type": "task",
+  "updated_at": "2026-12-07T18:18:00Z"
+}
