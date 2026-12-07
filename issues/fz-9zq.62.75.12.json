@@ -3,13 +3,13 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-07T18:18:09Z",
-  "description": "Pure refactor, cut C3 of the trim. Done when the tree is behaviour-identical: balance tiers K1-K4 unchanged, tests green. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/C3/ and the C3 row of /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Owner: Remediation.",
+  "description": "Pure refactor, cut C3 of the trim. Done when the tree is behaviour-identical: balance tiers K1-K4 unchanged, tests green. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/C3/ and the C3 row of /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Owner: Remediation.\n\nPR #1491 (draft, stacked above #1481), commit 5409c710c.",
   "id": "fz-9zq.62.75.12",
   "labels": [],
   "parent": "fz-9zq.62.75",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A solver primitive is an enum variant, not a string",
   "type": "task",
-  "updated_at": "2026-12-07T18:18:09Z"
+  "updated_at": "2026-12-07T18:22:33Z"
 }
