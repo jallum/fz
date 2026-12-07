@@ -3,13 +3,13 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-07T18:18:11Z",
-  "description": "Pure refactor, cut C5b of the trim. Done when the tree is behaviour-identical: balance tiers K1-K4 unchanged, tests green. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/C5b/ and the C5b row of /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Owner: Remediation.",
+  "description": "Pure refactor, cut C5b of the trim. Done when the tree is behaviour-identical: balance tiers K1-K4 unchanged, tests green. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/C5b/ and the C5b row of /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Owner: Remediation.\n\nPR #1491 (draft, stacked above #1481), commit 62db6c6f4.",
   "id": "fz-9zq.62.75.15",
   "labels": [],
   "parent": "fz-9zq.62.75",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A type's map reach is asked for in one way",
   "type": "task",
-  "updated_at": "2026-12-07T18:18:11Z"
+  "updated_at": "2026-12-07T18:22:35Z"
 }
