@@ -116,17 +116,19 @@ fn typed_stack_rows_keep_control_operands_and_preserve_an_opaque_column() {
         from: f,
         to: f,
         operands: vec![OperandFilter {
-            argument: 1,
+            argument: ArgumentSlot(1),
             permitted: vec![initial],
         }],
         stack: Vec::new(),
-        destination: vec![Term::Label(destination), Term::Argument(3)],
+        destination: vec![Term::Label(destination), Term::Argument(ArgumentSlot(3))],
         prefix: vec![Term::Label(frame); length],
         retain: 0,
     };
     let graph = FiniteGraph {
         labels: labels.len(),
-        functions: vec![Function { live: vec![1, 3] }],
+        functions: vec![Function {
+            live: vec![ArgumentSlot(1), ArgumentSlot(3)],
+        }],
         seeds: vec![FiniteSeed {
             function: f,
             operands: vec![initial, opaque],
@@ -206,7 +208,14 @@ fn publishing_sites_keep_sibling_stacks_separate_at_one_target_control() {
         materialized: Default::default(),
         graph: FiniteGraph {
             labels: 4,
-            functions: vec![Function { live: vec![1] }, Function { live: vec![0] }],
+            functions: vec![
+                Function {
+                    live: vec![ArgumentSlot(1)],
+                },
+                Function {
+                    live: vec![ArgumentSlot(0)],
+                },
+            ],
             seeds: vec![FiniteSeed {
                 function: FiniteFunction(0),
                 operands: vec![input],

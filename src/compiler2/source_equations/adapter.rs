@@ -2,8 +2,9 @@
 use super::lower::{Edge, Guard, GuardAnswer, SolverPrimitive, StackProofFailure, Value, ground_type, runtime_literal};
 use super::stack::data::{self, DataLabel, SiteOperand, SiteRecord};
 use super::stack::{
-    EquationId, FiniteGraph, FiniteLanguages, FiniteSeed, Function, FunctionId as FiniteFunction, LabelId, MatchCell,
-    OperandFilter, SeedIndex, SignedPrefix, Term, Transfer, TransferIndex,
+    ArgumentSlot, CellIndex, EquationId, FiniteGraph, FiniteLanguages, FiniteSeed, Function,
+    FunctionId as FiniteFunction, LabelId, MatchCell, OperandFilter, SeedIndex, SignedPrefix, Term, Transfer,
+    TransferIndex,
 };
 use crate::compiler2::{ControlEntryId, FunctionId, Ty, Types, World};
 use crate::dispatch_matrix::{ComparisonValue, ListRegion, Region};
@@ -238,7 +239,7 @@ impl Adapted {
                                     Term::Argument(index) => {
                                         SiteOperand::Label(source.operands[slots.binary_search(&index).unwrap()])
                                     }
-                                    Term::Cell(index) => SiteOperand::Label(hit.heads[index]),
+                                    Term::Cell(index) => SiteOperand::Label(hit.heads[index.0]),
                                 }
                             })
                             .collect();
@@ -380,7 +381,7 @@ impl Adapted {
         self.graph.functions[function.0]
             .live
             .iter()
-            .copied()
+            .map(|slot| slot.0)
             .zip(operands.iter().map(|label| support.labels[label.0]))
             .collect()
     }
@@ -461,7 +462,8 @@ impl Adapted {
 
 fn reads_same_value(left: Term, right: Term) -> bool {
     match (left, right) {
-        (Term::Argument(a), Term::Argument(b)) | (Term::Cell(a), Term::Cell(b)) => a == b,
+        (Term::Argument(a), Term::Argument(b)) => a == b,
+        (Term::Cell(a), Term::Cell(b)) => a == b,
         _ => false,
     }
 }
@@ -552,8 +554,8 @@ impl Symbols {
 
     fn term(&mut self, value: &Value, site: Site, recipes: &mut Vec<Recipe>) -> Result<Term, StackProofFailure> {
         let (kind, values) = match value {
-            Value::Argument(index) => return Ok(Term::Argument(*index)),
-            Value::Cell(index) => return Ok(Term::Cell(*index)),
+            Value::Argument(index) => return Ok(Term::Argument(ArgumentSlot(*index))),
+            Value::Cell(index) => return Ok(Term::Cell(CellIndex(*index))),
             Value::Tuple(fields) => (SiteKind::Tuple, fields.iter().collect::<Vec<_>>()),
             Value::Cons(pair) => (SiteKind::Cons, vec![&pair.0, &pair.1]),
             Value::Map(fields) if !fields.is_empty() => (
@@ -746,7 +748,7 @@ fn guards(
                 transfer.stack.push(test);
             }
             Value::Argument(argument) => transfer.operands.push(OperandFilter {
-                argument: *argument,
+                argument: ArgumentSlot(*argument),
                 permitted: permitted(world, labels, region, *pass),
             }),
             Value::Cell(index) => {
@@ -897,7 +899,7 @@ pub(super) fn build(
             .flat_map(|recipe| &recipe.operands)
             .filter_map(|term| {
                 if let Term::Cell(index) = term {
-                    Some(*index)
+                    Some(index.0)
                 } else {
                     None
                 }
@@ -945,7 +947,7 @@ pub(super) fn build(
         functions: functions
             .iter()
             .map(|f| Function {
-                live: live[f].iter().copied().collect(),
+                live: live[f].iter().copied().map(ArgumentSlot).collect(),
             })
             .collect(),
         seeds,
