@@ -318,7 +318,6 @@ fn rediscovering_the_same_static_component_keeps_its_seed_proof() {
             cycle: cycle.clone(),
             rows: None,
             reads: RecordedReads::default(),
-            settlements: vec![],
         },
     );
     relations.invalidate_member(function);

@@ -69,7 +69,7 @@ fn reachable(world: &World, root: &ActivationKey, cycle: &Cycle) -> (RecordedRea
                 activation: source.clone(),
                 callsite: *callsite,
             };
-            reads.record(world, FactKey::CallSiteTargets(site.clone()));
+            reads.record(world, FactKey::CallSiteTargets(site.clone()), ());
             let Some(targets) = world.callsite_targets(&site) else {
                 continue;
             };

@@ -82,9 +82,7 @@ impl Settlement {
 struct Solution {
     cycle: Rc<Cycle>,
     rows: Option<Rc<StackRelation>>,
-    reads: RecordedReads,
-    /// One per fact of `reads`, in the same order.
-    settlements: Vec<Settlement>,
+    reads: RecordedReads<Settlement>,
 }
 
 impl Solution {
@@ -93,13 +91,12 @@ impl Solution {
             && self.reads.unchanged(world)
             && self
                 .reads
-                .facts()
-                .zip(&self.settlements)
+                .entries()
                 .all(|(key, settlement)| settlement.holds(|| world.fact_is_settled(key)))
     }
 
     fn observe(&self, uses: &mut UseCollector) -> Option<Rc<StackRelation>> {
-        for (key, settlement) in self.reads.facts().zip(&self.settlements) {
+        for (key, settlement) in self.reads.entries() {
             if settlement.is_required() {
                 uses.record_read(fz_engine::FactUse::settled(key.clone()));
             }
@@ -574,18 +571,15 @@ pub(in crate::compiler2) fn family_inputs(
             let mut reads = ProofReads::default();
             let rows = derive(world, &cycle, function, &seed, &mut reads).ok().map(Rc::new);
             let mut recorded = RecordedReads::default();
-            let mut settlements = Vec::new();
             for fact in reads.facts() {
-                settlements.push(Settlement::recorded(reads.requires_settlement(&fact), || {
-                    world.fact_is_settled(&fact)
-                }));
-                recorded.record(world, fact);
+                let settlement =
+                    Settlement::recorded(reads.requires_settlement(&fact), || world.fact_is_settled(&fact));
+                recorded.record(world, fact, settlement);
             }
             let result = Solution {
                 cycle: cycle.clone(),
                 rows,
                 reads: recorded,
-                settlements,
             };
             let rows = result.observe(uses);
             world
