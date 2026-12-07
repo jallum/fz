@@ -715,18 +715,13 @@ fn verdict(world: &mut World, label: &Label, region: &Region<Ty>) -> Option<bool
     }
 }
 
-fn permitted(
-    world: &mut World,
-    labels: &[Label],
-    region: &Region<Ty>,
-    pass: bool,
-) -> Result<Vec<LabelId>, &'static str> {
+fn permitted(world: &mut World, labels: &[Label], region: &Region<Ty>, pass: bool) -> Vec<LabelId> {
     labels
         .iter()
         .enumerate()
         .filter_map(|(i, label)| match verdict(world, label, region) {
             Some(value) if value != pass => None,
-            _ => Some(Ok(LabelId(i))),
+            _ => Some(LabelId(i)),
         })
         .collect()
 }
@@ -764,10 +759,10 @@ fn guards(
             }
             Value::Argument(argument) => transfer.operands.push(OperandFilter {
                 argument: *argument,
-                permitted: permitted(world, labels, region, *pass)?,
+                permitted: permitted(world, labels, region, *pass),
             }),
             Value::Cell(index) => {
-                let allowed = permitted(world, labels, region, *pass)?;
+                let allowed = permitted(world, labels, region, *pass);
                 // Most projected questions fail if the cell cannot be
                 // resolved. A general guard can read other subjects.
                 let admits_absence = !pass || matches!(region, Region::Guard(_));
