@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-07T14:09:25Z",
@@ -7,8 +7,8 @@
   "id": "fz-slq",
   "labels": [],
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "A test run prints no \"deadlock in SIGSEGV handler\" line",
   "type": "bug",
-  "updated_at": "2026-12-07T14:09:25Z"
+  "updated_at": "2026-12-07T14:10:26Z"
 }
