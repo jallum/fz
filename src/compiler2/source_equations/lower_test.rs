@@ -1,5 +1,6 @@
 use super::*;
-use crate::compiler2::{CodeSubmission, Compiler2, ExecutableNeed, RootSubmission};
+use crate::compiler2::drive_harness::{FunctionCapture, assert_resolved, function_id};
+use crate::compiler2::{CodeSubmission, Compiler2, ExecutableNeed, Job, RootSubmission};
 use crate::telemetry::ConfiguredTelemetry;
 
 fn extract_scan(source: &str, arity: usize) -> Vec<Edge> {
@@ -127,4 +128,104 @@ fn delivered_joins_share_only_equal_live_values_and_guards() {
     ]);
     assert_eq!(push_products(&few), expected);
     assert_eq!(push_products(&many), expected);
+}
+
+#[test]
+fn arrivals_can_lose_the_literal_while_preserving_or_losing_its_type() {
+    let world = &mut World::new();
+    let mut fact = ArgumentFact::of(world, &Value::Literal(GroundValue::Int(1)), &[]);
+    let next = ArgumentFact::of(world, &Value::Literal(GroundValue::Int(2)), &[]);
+    assert!(fact.add_arrival(next));
+    assert_eq!(fact.literal, None);
+    assert_eq!(fact.scalar, Some(world.types_mut().int()));
+
+    let inherited = ArgumentFact::of(world, &Value::Argument(0), std::slice::from_ref(&fact));
+    assert!(!fact.add_arrival(inherited));
+    let unrelated = ArgumentFact::of(world, &Value::Literal(GroundValue::Atom("done".into())), &[]);
+    assert!(fact.add_arrival(unrelated));
+    assert_eq!(fact.scalar, None);
+}
+
+#[test]
+fn a_user_bound_function_does_not_inherit_library_primitive_semantics() {
+    let telemetry = ConfiguredTelemetry::new();
+    let functions = FunctionCapture::new();
+    functions.install(&telemetry);
+    let mut compiler = Compiler2::new(telemetry);
+    let source = compiler.submit_code(CodeSubmission {
+        name: Some("local-reverse.fz".into()),
+        text: "def reverse(_value), do: :user_defined".into(),
+    });
+    assert_resolved(compiler.drive(), "source indexing");
+    compiler.demand(Job::ScopeCode(source));
+    assert_resolved(compiler.drive(), "function scope");
+    let reverse = function_id(&functions, "reverse", 1);
+    let world = compiler.world_mut();
+    assert!(world.function_source(reverse).is_some());
+    let mut reads = ProofReads::default();
+    assert!(builtin_name(world, reverse, &mut reads).is_none());
+    assert_eq!(
+        call_result(reverse, &[Value::Empty], &[], world, &mut reads),
+        Some(Value::Opaque)
+    );
+    assert_eq!(reads.facts().collect::<Vec<_>>(), [FactKey::FunctionSource(reverse)]);
+}
+
+#[test]
+fn a_settled_nullary_constant_can_supply_a_scalar_operand() {
+    let telemetry = ConfiguredTelemetry::new();
+    let functions = FunctionCapture::new();
+    functions.install(&telemetry);
+    let mut compiler = Compiler2::new(telemetry);
+    let source = compiler.submit_code(CodeSubmission {
+        name: Some("constant-operand.fz".into()),
+        text: "def constant_key(), do: :key\ndef computed_key(), do: constant_key()".into(),
+    });
+    assert_resolved(compiler.drive(), "source indexing");
+    compiler.demand(Job::ScopeCode(source));
+    assert_resolved(compiler.drive(), "function scope");
+    let constant = function_id(&functions, "constant_key", 0);
+    let computed = function_id(&functions, "computed_key", 0);
+    let mut reads = ProofReads::default();
+    assert_eq!(constant_helper(compiler.world_mut(), constant, &mut reads), None);
+    assert_eq!(reads.facts().collect::<Vec<_>>(), [FactKey::LoweredBody(constant)]);
+    compiler.demand(Job::LowerFunction(constant));
+    compiler.demand(Job::LowerFunction(computed));
+    assert_resolved(compiler.drive(), "helper body lowering");
+    let world = compiler.world_mut();
+    assert_eq!(
+        call_result(constant, &[], &[], world, &mut reads),
+        Some(Value::Literal(GroundValue::Atom("key".into())))
+    );
+    assert_eq!(call_result(computed, &[], &[], world, &mut reads), Some(Value::Opaque));
+}
+
+#[test]
+fn a_missing_dynamic_module_interface_is_recorded_before_declining() {
+    let mut world = World::new();
+    let atom = "source_equations_missing_module";
+    let name = ModuleName::from_atom_name(atom).unwrap();
+    assert!(world.module_named(&name).is_none());
+    let value = ValueId::from_u32(0);
+    let mut env = ValueMap::with_capacity(1);
+    env.insert(value, Value::Literal(GroundValue::Atom(atom.into())));
+    let callee = DirectCallee::ModuleValue {
+        module: value,
+        function: "reverse".into(),
+    };
+    let mut reads = ProofReads::default();
+    assert_eq!(
+        fixed_callee(&mut world, &callee, &env, 1, &mut reads),
+        Err("module expression has no settled interface")
+    );
+    let module = world
+        .module_named(&name)
+        .expect("the missing interface has its own stable address");
+    assert_eq!(reads.facts().collect::<Vec<_>>(), [FactKey::ModuleInterface(module)]);
+}
+
+#[test]
+fn an_unresolved_callable_does_not_complete_a_transfer() {
+    assert!(closure_callee(Value::Opaque, 1).is_err());
+    assert_eq!(closure_callee(Value::Empty, 1), Ok(None));
 }
