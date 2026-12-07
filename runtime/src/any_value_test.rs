@@ -1898,6 +1898,13 @@ fn the_widest_count_and_the_largest_schema_id_keep_to_their_fields() {
     assert_eq!(tuple & (STRUCT_HEADER_NAMED_MASK | STRUCT_HEADER_SHARED_MASK | 0xF), 0);
 }
 
+/// Schema field 0 is a tuple's, so no named struct's header may hold it.
+#[test]
+#[should_panic(expected = "schema field 0 is a tuple's: named schema ids start at 1")]
+fn a_named_struct_of_schema_zero_is_refused() {
+    StructShape::Named { schema: 0, fields: 0 }.header_word();
+}
+
 #[test]
 #[should_panic(expected = "a struct schema id fits its header field")]
 fn a_schema_id_past_its_field_is_refused() {
@@ -1929,7 +1936,11 @@ fn a_tuple_is_recognised_by_its_arity_under_the_tuple_test_mask() {
     let tuple = StructShape::Tuple(2).shared_header_word();
     assert_eq!(tuple & TUPLE_TEST_MASK, tuple_test_word(2));
     assert_ne!(tuple & TUPLE_TEST_MASK, tuple_test_word(3));
-    let named = StructShape::Named { schema: 0, fields: 2 }.header_word();
+    let named = StructShape::Named {
+        schema: FIRST_NAMED_SCHEMA_ID,
+        fields: 2,
+    }
+    .header_word();
     assert_ne!(
         named & TUPLE_TEST_MASK,
         tuple_test_word(2),

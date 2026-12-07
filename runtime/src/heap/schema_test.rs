@@ -1,5 +1,7 @@
 use super::schema::{Schema, SchemaRegistry};
-use crate::any_value::{STRUCT_HEADER_SCHEMA_SHIFT, StructShape, struct_layout_of_header, struct_map_key_count};
+use crate::any_value::{
+    FIRST_NAMED_SCHEMA_ID, STRUCT_HEADER_SCHEMA_SHIFT, StructShape, struct_layout_of_header, struct_map_key_count,
+};
 use crate::module_name::ModuleName;
 
 #[test]
@@ -9,14 +11,39 @@ fn a_new_registry_holds_no_schema() {
     assert_eq!(registry.len(), 0);
 }
 
+/// The first named schema takes id 1, not 0: 0 is a tuple's schema field, so
+/// a test of a header's schema field alone never mistakes a tuple for a named
+/// struct.
 #[test]
-fn schemas_take_ids_in_registration_order() {
+fn schemas_take_ids_in_registration_order_from_one() {
     let mut registry = SchemaRegistry::new();
 
-    assert_eq!(registry.register(named("A", 3)), 0);
-    assert_eq!(registry.register(named("B", 1)), 1);
-    assert_eq!(registry.get(0).field_count(), 3);
-    assert_eq!(registry.get(1).field_count(), 1);
+    assert_eq!(registry.register(named("A", 3)), FIRST_NAMED_SCHEMA_ID);
+    assert_eq!(registry.register(named("B", 1)), FIRST_NAMED_SCHEMA_ID + 1);
+    assert_eq!(FIRST_NAMED_SCHEMA_ID, 1);
+    assert_eq!(registry.get(1).field_count(), 3);
+    assert_eq!(registry.get(2).field_count(), 1);
+    assert_eq!(registry.ids(), 1..3);
+}
+
+/// A tuple's header's schema field is 0, which is no named schema's id.
+#[test]
+fn a_tuple_header_schema_field_is_no_registered_id() {
+    let mut registry = SchemaRegistry::new();
+    registry.register(named("A", 2));
+
+    let tuple_schema_field = (StructShape::Tuple(2).header_word() >> STRUCT_HEADER_SCHEMA_SHIFT) as u32;
+    assert_eq!(tuple_schema_field, 0);
+    assert!(!registry.ids().contains(&tuple_schema_field));
+}
+
+#[test]
+#[should_panic(expected = "schema id 0 is a tuple's and names no schema")]
+fn schema_id_zero_names_no_schema() {
+    let mut registry = SchemaRegistry::new();
+    registry.register(named("A", 2));
+
+    registry.get(0);
 }
 
 #[test]
@@ -46,7 +73,7 @@ fn every_registered_schemas_header_answers_what_the_schema_answers() {
     for fields in [0, 1, 2, 5, 9, 100, 4100, 7000, 7300, 8189, 8190, 8191, 10000] {
         registry.register(named(&format!("S{fields}"), fields));
     }
-    for id in 0..registry.len() as u32 {
+    for id in registry.ids() {
         let schema = registry.get(id);
         let header = registry.struct_header(id);
         let name = schema.module();

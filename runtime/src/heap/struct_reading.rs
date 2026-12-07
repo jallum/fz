@@ -11,7 +11,7 @@
 //! reference to the reading and reads entries through it.
 
 use super::grow_only::GrowOnly;
-use super::schema::{Schema, SchemaRegistry, StructKey};
+use super::schema::{Schema, SchemaRegistry, StructKey, slot_of};
 use crate::any_value::{AnyValue, SlotLayout, Stored, ValueKind};
 use crate::module_name::STRUCT_MODULE_FIELD;
 use crate::process::Node;
@@ -168,7 +168,7 @@ impl StructReading {
     }
 }
 
-/// A node's struct readings, indexed by schema id. The table only grows, and
+/// A node's struct readings, in schema id order. The table only grows, and
 /// a reading never moves once built, so a reading is read through `&` with
 /// nothing to borrow-check.
 #[derive(Debug, Default)]
@@ -179,7 +179,7 @@ pub(crate) struct StructReadings {
 impl StructReadings {
     /// Reads every named schema `schemas` registered since the last call.
     pub(crate) fn read_registered(&self, node: &Node, schemas: &SchemaRegistry) {
-        for id in self.by_schema.len() as u32..schemas.len() as u32 {
+        for id in schemas.ids().skip(self.by_schema.len()) {
             let reading = StructReading::build(node, schemas.get(id), schemas.map_keys(id));
             self.by_schema.push(Some(reading));
         }
@@ -187,7 +187,9 @@ impl StructReadings {
 
     /// The reading of schema `id`.
     pub(crate) fn of(&self, id: u32) -> &StructReading {
-        self.by_schema.get(id as usize).unwrap_or_else(|| missing(id))
+        slot_of(id)
+            .and_then(|slot| self.by_schema.get(slot))
+            .unwrap_or_else(|| missing(id))
     }
 
     /// The key `key` of a struct of schema `id`, when it has one.

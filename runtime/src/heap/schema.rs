@@ -2,7 +2,7 @@
 //! per-process registry of them. A tuple has no schema: its first word holds
 //! its arity (`StructShape::Tuple`).
 
-use crate::any_value::{SlotLayout, StructShape, named_struct_key_count};
+use crate::any_value::{FIRST_NAMED_SCHEMA_ID, SlotLayout, StructShape, named_struct_key_count};
 use crate::module_name::{ModuleName, STRUCT_MODULE_FIELD};
 use std::collections::HashMap;
 
@@ -145,7 +145,7 @@ impl SchemaRegistry {
             assert_eq!(self.get(id), &schema, "one struct module must have one layout");
             return id;
         }
-        let id = self.schemas.len() as u32;
+        let id = FIRST_NAMED_SCHEMA_ID + self.schemas.len() as u32;
         self.ids.insert(schema.module.clone(), id);
         self.map_keys.push(schema.map_keys());
         self.headers.push(schema.shape(id).header_word());
@@ -165,16 +165,21 @@ impl SchemaRegistry {
     /// The first word of a struct of schema `id`, worked out once when the schema was
     /// registered: every struct copy and allocation writes it.
     pub fn struct_header(&self, id: u32) -> u64 {
-        self.headers[id as usize]
+        self.headers[slot(id)]
     }
 
     pub fn get(&self, id: u32) -> &Schema {
-        &self.schemas[id as usize]
+        &self.schemas[slot(id)]
     }
 
     /// The keys of schema `id`'s values read as maps, in map key order.
     pub fn map_keys(&self, id: u32) -> &[StructKey] {
-        &self.map_keys[id as usize]
+        &self.map_keys[slot(id)]
+    }
+
+    /// Every registered schema's id, in registration order.
+    pub fn ids(&self) -> std::ops::Range<u32> {
+        FIRST_NAMED_SCHEMA_ID..FIRST_NAMED_SCHEMA_ID + self.schemas.len() as u32
     }
 
     pub fn len(&self) -> usize {
@@ -184,6 +189,16 @@ impl SchemaRegistry {
     pub fn is_empty(&self) -> bool {
         self.schemas.is_empty()
     }
+}
+
+/// Where a table in schema id order keeps schema `id`'s entry; `None` for the
+/// tuple's schema field 0, which names no schema.
+pub(crate) fn slot_of(id: u32) -> Option<usize> {
+    id.checked_sub(FIRST_NAMED_SCHEMA_ID).map(|slot| slot as usize)
+}
+
+fn slot(id: u32) -> usize {
+    slot_of(id).expect("schema id 0 is a tuple's and names no schema")
 }
 
 impl Default for SchemaRegistry {

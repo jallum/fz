@@ -1601,6 +1601,9 @@ impl StructShape {
     /// fits; registration keeps every schema id below `STRUCT_SCHEMA_ID_LIMIT`.
     /// The named bit tells a tuple from a named struct in the same word, so
     /// "is this a tuple of arity n" is one masked compare (`tuple_test_word`).
+    /// Named schema ids start at `FIRST_NAMED_SCHEMA_ID`, so a tuple's zero
+    /// schema field names no schema and "is this a named struct of schema s"
+    /// is the schema field alone: `header >> STRUCT_HEADER_SCHEMA_SHIFT == s`.
     #[inline]
     pub const fn header_word(self) -> u64 {
         let fields = self.fields();
@@ -1612,6 +1615,10 @@ impl StructShape {
         match self {
             Self::Tuple(_) => count,
             Self::Named { schema, .. } => {
+                assert!(
+                    schema >= FIRST_NAMED_SCHEMA_ID,
+                    "schema field 0 is a tuple's: named schema ids start at 1"
+                );
                 assert!(
                     schema < STRUCT_SCHEMA_ID_LIMIT,
                     "a struct schema id fits its header field"
@@ -1655,23 +1662,15 @@ pub const fn tuple_test_word(arity: usize) -> u64 {
     StructShape::Tuple(arity).header_word() & TUPLE_TEST_MASK
 }
 
-/// The bits of a struct's first word that tell its shape when it is a named
-/// struct: its schema id and the named bit. A tuple's schema field is zero
-/// like schema 0's, so the named bit is part of the test.
-pub const NAMED_STRUCT_TEST_MASK: u64 = !((1 << STRUCT_HEADER_SCHEMA_SHIFT) - 1) | STRUCT_HEADER_NAMED_MASK;
-
-/// What a named struct of schema `schema`'s first word holds under
-/// `NAMED_STRUCT_TEST_MASK`.
-#[inline]
-pub const fn named_struct_test_word(schema: u32) -> u64 {
-    ((schema as u64) << STRUCT_HEADER_SCHEMA_SHIFT) | STRUCT_HEADER_NAMED_MASK
-}
-
 /// Where a struct's first word keeps its schema id.
 pub const STRUCT_HEADER_SCHEMA_SHIFT: u32 = 40;
 
 /// Every struct schema id is below this: the bits above the field count.
 pub const STRUCT_SCHEMA_ID_LIMIT: u32 = 1 << (u64::BITS - STRUCT_HEADER_SCHEMA_SHIFT);
+
+/// The first named schema's id. A tuple's schema field is 0, so no named
+/// struct's header shares a schema field with a tuple's.
+pub const FIRST_NAMED_SCHEMA_ID: u32 = 1;
 
 /// Where a struct's first word keeps its field count.
 pub const STRUCT_HEADER_COUNT_SHIFT: u32 = 6;

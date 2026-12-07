@@ -862,7 +862,10 @@ its `StructShape` (`StructShape::header_word`) and copied verbatim. Bits 6 to
 39 (`STRUCT_HEADER_COUNT_SHIFT`, `STRUCT_HEADER_COUNT_BITS`) hold it. A named
 struct's schema id sits above it in bits 40 to 63
 (`STRUCT_HEADER_SCHEMA_SHIFT`; every id is below `STRUCT_SCHEMA_ID_LIMIT`); a
-tuple has no schema, and its schema field is zero. `StructShape::of_header`
+tuple has no schema, and its schema field is zero. Named schema ids start at
+`FIRST_NAMED_SCHEMA_ID` (1), so no named struct's schema field is a tuple's:
+the registry numbers schemas from 1, `StructShape::header_word` refuses a
+named schema 0, and `SchemaRegistry::get(0)` panics. `StructShape::of_header`
 reads the word back as `Tuple(arity)` or `Named { schema, fields }`. The count says where everything in the
 object lies (`struct_layout_of_header` is `SlotLayout::of` of it), so the
 collector, the send measurement and the copy size and walk a struct from the
@@ -883,8 +886,9 @@ bit is written by every constructor (`StructShape::header_word` sets it for
 a registered schema's word) and never changes, so a copy or a collection keeps
 it. "A tuple of arity n" is one masked compare of the word
 (`header & TUPLE_TEST_MASK == tuple_test_word(n)`: named bit clear, count n),
-and "a named struct of schema s" is another (`NAMED_STRUCT_TEST_MASK`,
-`named_struct_test_word(s)`). No tuple arity is registered anywhere, so a
+and "a named struct of schema s" is the schema field alone
+(`header >> STRUCT_HEADER_SCHEMA_SHIFT == s`, a shift and a compare with an
+immediate), since s is never a tuple's 0. No tuple arity is registered anywhere, so a
 program carries no table of arities and a test may ask any arity. A value of kind `MAP` is asked by `Heap::named_schema`: it passes the `maps` axis where it names no
 module and the `named_structs` axis where the module it names is admitted, so
 a struct grown by a put of a new key still passes its struct's test. The
