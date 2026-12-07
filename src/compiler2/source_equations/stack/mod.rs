@@ -208,7 +208,7 @@ struct Edge {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 struct Probe {
     rule: usize,
-    prefix: usize,
+    prefix: Option<PrefixId>,
     state: State,
 }
 
@@ -218,38 +218,42 @@ enum Work {
     Added(Edge),
 }
 
+/// A node of the `Prefixes` trie. No node is the empty prefix.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+struct PrefixId(usize);
+
 /// A trie gives a bounded stack prefix one ID across epsilon paths and
 /// rules. Probe deduplication costs a few integers, even for long patterns.
 #[derive(Default)]
 struct Prefixes {
-    links: HashMap<(usize, Symbol), usize>,
-    nodes: Vec<(usize, Symbol, usize)>,
+    links: HashMap<(Option<PrefixId>, Symbol), PrefixId>,
+    nodes: Vec<(Option<PrefixId>, Symbol, usize)>,
 }
 
 impl Prefixes {
-    fn append(&mut self, prefix: usize, symbol: Symbol) -> usize {
+    fn append(&mut self, prefix: Option<PrefixId>, symbol: Symbol) -> PrefixId {
         if let Some(id) = self.links.get(&(prefix, symbol)) {
             return *id;
         }
-        let id = self.nodes.len() + 1;
+        let id = PrefixId(self.nodes.len());
         let len = self.length(prefix) + 1;
         self.nodes.push((prefix, symbol, len));
         self.links.insert((prefix, symbol), id);
         id
     }
 
-    fn length(&self, prefix: usize) -> usize {
-        if prefix == 0 { 0 } else { self.nodes[prefix - 1].2 }
+    fn length(&self, prefix: Option<PrefixId>) -> usize {
+        prefix.map_or(0, |id| self.nodes[id.0].2)
     }
 
-    fn ends(&self, prefix: usize) -> bool {
-        prefix != 0 && self.nodes[prefix - 1].1 == Symbol::Bottom
+    fn ends(&self, prefix: Option<PrefixId>) -> bool {
+        prefix.is_some_and(|id| self.nodes[id.0].1 == Symbol::Bottom)
     }
 
-    fn word(&self, mut prefix: usize) -> Vec<Symbol> {
+    fn word(&self, mut prefix: Option<PrefixId>) -> Vec<Symbol> {
         let mut word = Vec::with_capacity(self.length(prefix));
-        while prefix != 0 {
-            let (parent, symbol, _) = self.nodes[prefix - 1];
+        while let Some(id) = prefix {
+            let (parent, symbol, _) = self.nodes[id.0];
             prefix = parent;
             word.push(symbol);
         }
@@ -323,7 +327,7 @@ struct Saturation<'a> {
     probes: HashSet<Probe>,
     work: VecDeque<Work>,
     prefixes: Prefixes,
-    writes: HashMap<(usize, usize), Option<WritePath>>,
+    writes: HashMap<(usize, Option<PrefixId>), Option<WritePath>>,
     observations: Vec<(Probe, ControlId)>,
 }
 
@@ -390,7 +394,7 @@ impl<'a> Saturation<'a> {
                     self.plans.push(plan);
                     self.offer(Probe {
                         rule,
-                        prefix: 0,
+                        prefix: None,
                         state: from,
                     });
                 }
@@ -410,7 +414,7 @@ impl<'a> Saturation<'a> {
             Symbol::Cell(label) if self.plans[probe.rule].rejects_cell(self.prefixes.length(probe.prefix), label) => {
                 return;
             }
-            cell => self.prefixes.append(probe.prefix, cell),
+            cell => Some(self.prefixes.append(probe.prefix, cell)),
         };
         self.offer(Probe {
             prefix,

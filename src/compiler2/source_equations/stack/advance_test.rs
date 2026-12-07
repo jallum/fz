@@ -14,7 +14,7 @@ fn only_a_positive_literal_mismatch_prevents_offering_a_probed_prefix() {
     let target = solver.new_state();
     let a = LabelId(0);
     let b = LabelId(1);
-    let prefix = solver.prefixes.append(0, Symbol::Cell(b));
+    let prefix = Some(solver.prefixes.append(None, Symbol::Cell(b)));
     let tests = [
         (1, true, MatchCell::Exact(a)),
         (1, true, MatchCell::Exact(b)),
