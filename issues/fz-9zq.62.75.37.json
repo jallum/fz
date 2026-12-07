@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T20:00:41Z",
+  "description": "Pure refactor, cut E7 of the trim. Done when the tree is behaviour-identical: balance tiers K1-K4 unchanged, tests green. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/E7/ and the E7 row of /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Owner: Remediation.",
+  "id": "fz-9zq.62.75.37",
+  "labels": [],
+  "parent": "fz-9zq.62.75",
+  "priority": 2,
+  "status": "open",
+  "title": "The solver is named by one import where the stack spelled a path chain",
+  "type": "task",
+  "updated_at": "2026-12-07T20:00:41Z"
+}
