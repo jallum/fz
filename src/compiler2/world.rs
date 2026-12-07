@@ -2330,11 +2330,7 @@ impl World {
     /// reachability question -- walks these instead of re-extracting edges
     /// from the bodies it can reach.
     pub(crate) fn define_static_callees(&mut self, function: FunctionId, callees: Vec<FunctionId>) -> bool {
-        let changed = self.static_callees.define(function, callees);
-        if changed {
-            self.source_relations.invalidate_member(function);
-        }
-        changed
+        self.define_member(function, |world| world.static_callees.define(function, callees))
     }
 
     pub(crate) fn define_static_reach(
@@ -2342,11 +2338,7 @@ impl World {
         function: FunctionId,
         reach: std::rc::Rc<BTreeSet<FunctionId>>,
     ) -> bool {
-        let changed = self.static_reach.define(function, reach);
-        if changed {
-            self.source_relations.invalidate_member(function);
-        }
-        changed
+        self.define_member(function, |world| world.static_reach.define(function, reach))
     }
 
     pub(crate) fn static_reach(&self, function: FunctionId) -> Option<&std::rc::Rc<BTreeSet<FunctionId>>> {
@@ -4411,6 +4403,16 @@ fn builtin_value_family_ty(t: &mut Types, family: BuiltinValueFamily) -> Ty {
 }
 
 impl World {
+    /// Runs `define`, which publishes a fact about `function`; a change to it
+    /// drops what the source relations derived from the function.
+    fn define_member(&mut self, function: FunctionId, define: impl FnOnce(&mut Self) -> bool) -> bool {
+        let changed = define(self);
+        if changed {
+            self.source_relations.invalidate_member(function);
+        }
+        changed
+    }
+
     fn register_code(&mut self, name: Option<String>, text: String) -> SourceOwner {
         self.code.define(name, text)
     }
@@ -4877,11 +4879,7 @@ impl World {
     }
 
     pub(crate) fn define_lowered_body(&mut self, function: FunctionId, body: LoweredBody) -> bool {
-        let changed = self.bodies.define(function, body);
-        if changed {
-            self.source_relations.invalidate_member(function);
-        }
-        changed
+        self.define_member(function, |world| world.bodies.define(function, body))
     }
 
     pub(crate) fn define_guard_dispatch(&mut self, function: FunctionId, dispatch: GuardCallee<Ty>) -> bool {
