@@ -96,7 +96,7 @@ fn a_negative_projected_test_also_accepts_a_missing_cell() {
         .iter()
         .map(|publication| result.controls[publication.target.0].seed)
         .collect::<BTreeSet<_>>();
-    assert_eq!(admitted, BTreeSet::from([0, 2]));
+    assert_eq!(admitted, BTreeSet::from([SeedIndex(0), SeedIndex(2)]));
 }
 
 #[test]
@@ -373,6 +373,7 @@ def walk(<<>>, xs, acc), do: {xs, acc}
     let adapted = build(world, &carriers, &[push_pair], &entries, &[(f, 2)]).unwrap();
     let result = adapted.graph.solve_with_observed_cells(&adapted.widths).unwrap();
     let records = (0..2)
+        .map(SeedIndex)
         .flat_map(|seed| witness_records(&adapted.site_witnesses(&result, |index| index, seed), seed))
         .collect::<Vec<_>>();
     assert_eq!(records.len(), 4);
@@ -403,9 +404,9 @@ def walk(<<>>, xs, acc), do: {xs, acc}
         let witnesses = adapted.site_witnesses(&result, |index| index, seed);
         adapted.stack_support(world, &result, roots, labels, witnesses).unwrap()
     };
-    let first = support(world, 0);
-    let other_seed = support(world, 1);
-    let repeated = support(world, 0);
+    let first = support(world, SeedIndex(0));
+    let other_seed = support(world, SeedIndex(1));
+    let repeated = support(world, SeedIndex(0));
     assert_ne!(
         first.labels, other_seed.labels,
         "a different reached constructor uses its own payload"

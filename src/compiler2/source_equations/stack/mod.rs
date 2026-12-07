@@ -23,6 +23,18 @@ pub struct ControlId(pub usize);
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct LabelId(pub usize);
 
+/// Position of a transfer in `FiniteGraph::transfers`.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct TransferIndex(pub usize);
+
+/// Position of a seed in `FiniteGraph::seeds`.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct SeedIndex(pub usize);
+
+/// Position of an equation in `StackLanguages::equations`; a root names one.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct EquationId(pub usize);
+
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum MatchCell {
     Any,
@@ -48,12 +60,12 @@ pub struct SignedPrefix {
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct Equation {
     pub empty: bool,
-    pub cells: Vec<(LabelId, usize)>,
+    pub cells: Vec<(LabelId, EquationId)>,
 }
 
 #[derive(Debug)]
 pub struct StackLanguages {
-    pub entries: Vec<Option<usize>>,
+    pub entries: Vec<Option<EquationId>>,
     pub equations: Vec<Equation>,
     labels: usize,
 }
@@ -165,7 +177,7 @@ impl StackLanguages {
                             types.none()
                         };
                         for &(label, next) in &equation.cells {
-                            let cell = types.cons_cell(labels[label.0], binders[next]);
+                            let cell = types.cons_cell(labels[label.0], binders[next.0]);
                             body = types.union(body, cell);
                         }
                         body
@@ -176,7 +188,8 @@ impl StackLanguages {
     }
 }
 
-type State = usize;
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+struct State(usize);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum Symbol {
@@ -271,7 +284,7 @@ impl Plan<'_> {
 
 #[derive(Clone)]
 struct PlannedTarget {
-    seed: usize,
+    seed: SeedIndex,
     function: FunctionId,
     operands: Vec<WriteCell>,
 }
@@ -279,7 +292,7 @@ struct PlannedTarget {
 #[derive(Clone, Copy)]
 struct ObservationPlan {
     source: ControlId,
-    transfer: usize,
+    transfer: TransferIndex,
 }
 
 #[derive(Clone, Copy)]
@@ -293,7 +306,7 @@ struct WritePath {
 #[derive(Clone, Copy, Eq, Hash, Ord, PartialEq, PartialOrd)]
 struct Publication {
     source: ControlId,
-    transfer: usize,
+    transfer: TransferIndex,
     target: ControlId,
 }
 
@@ -318,7 +331,7 @@ impl<'a> Saturation<'a> {
     fn new(labels: usize, finite: FiniteIndex<'a>) -> Self {
         Self {
             labels,
-            accept: 0,
+            accept: State(0),
             controls: Vec::new(),
             plans: Vec::new(),
             finite,
@@ -342,7 +355,7 @@ impl<'a> Saturation<'a> {
         }
         let state = self.new_state();
         self.controls.push(state);
-        self.unstarted[state] = Some(id);
+        self.unstarted[state.0] = Some(id);
         id
     }
 
@@ -357,7 +370,7 @@ impl<'a> Saturation<'a> {
     }
 
     fn new_state(&mut self) -> State {
-        let state = self.outgoing.len();
+        let state = State(self.outgoing.len());
         self.outgoing.push(Vec::new());
         self.subscriptions.push(Vec::new());
         self.unstarted.push(None);
@@ -367,11 +380,11 @@ impl<'a> Saturation<'a> {
     fn insert(&mut self, from: State, symbol: Symbol, to: State) {
         let edge = Edge { from, symbol, to };
         if self.edges.insert(edge) {
-            self.outgoing[from].push(edge);
+            self.outgoing[from.0].push(edge);
             self.work.push_back(Work::Added(edge));
             // A rule can acquire stacks only after its source has an edge.
             // A coarser finite control adapter may name many unused sources.
-            if let Some(control) = self.unstarted[from].take() {
+            if let Some(control) = self.unstarted[from.0].take() {
                 for plan in self.finite.plans(control) {
                     let rule = self.plans.len();
                     self.plans.push(plan);
@@ -415,15 +428,15 @@ impl<'a> Saturation<'a> {
                     {
                         self.complete(probe);
                     } else {
-                        self.subscriptions[probe.state].push(probe);
-                        for index in 0..self.outgoing[probe.state].len() {
-                            self.advance(probe, self.outgoing[probe.state][index]);
+                        self.subscriptions[probe.state.0].push(probe);
+                        for index in 0..self.outgoing[probe.state.0].len() {
+                            self.advance(probe, self.outgoing[probe.state.0][index]);
                         }
                     }
                 }
                 Work::Added(edge) => {
-                    for index in 0..self.subscriptions[edge.from].len() {
-                        self.advance(self.subscriptions[edge.from][index], edge);
+                    for index in 0..self.subscriptions[edge.from.0].len() {
+                        self.advance(self.subscriptions[edge.from.0][index], edge);
                     }
                 }
             }
@@ -502,15 +515,15 @@ impl<'a> Saturation<'a> {
     fn productive(&self) -> Vec<bool> {
         let mut inbound = vec![Vec::new(); self.outgoing.len()];
         for edge in self.outgoing.iter().flatten() {
-            inbound[edge.to].push(edge.from);
+            inbound[edge.to.0].push(edge.from);
         }
         let mut live = vec![false; self.outgoing.len()];
-        live[self.accept] = true;
+        live[self.accept.0] = true;
         let mut pending = vec![self.accept];
         while let Some(state) = pending.pop() {
-            for &source in &inbound[state] {
-                if !live[source] {
-                    live[source] = true;
+            for &source in &inbound[state.0] {
+                if !live[source.0] {
+                    live[source.0] = true;
                     pending.push(source);
                 }
             }
@@ -523,7 +536,7 @@ impl<'a> Saturation<'a> {
         self.observations
             .iter()
             .filter_map(|&(probe, target)| {
-                if !live[probe.state] || !seen.insert((probe.rule, probe.prefix)) {
+                if !live[probe.state.0] || !seen.insert((probe.rule, probe.prefix)) {
                     return None;
                 }
                 let origin = self.plans[probe.rule].observation.unwrap();
@@ -556,7 +569,7 @@ impl<'a> Saturation<'a> {
         // These roots are outside saturation. They share the productive
         // writer path but are never a source of an ordinary stack fact.
         for &(probe, target) in &self.observations {
-            if !live[probe.state] || !targets.contains(&self.finite.controls[target.0].function) {
+            if !live[probe.state.0] || !targets.contains(&self.finite.controls[target.0].function) {
                 continue;
             }
             let origin = self.plans[probe.rule].observation.unwrap();
@@ -566,7 +579,7 @@ impl<'a> Saturation<'a> {
                 target,
             };
             let from = *states.entry(key).or_insert_with(|| {
-                let state = self.outgoing.len();
+                let state = State(self.outgoing.len());
                 self.outgoing.push(Vec::new());
                 live.push(true);
                 state
@@ -575,7 +588,7 @@ impl<'a> Saturation<'a> {
             let (symbol, to) = write.first_edge.unwrap_or((write.symbol, probe.state));
             let edge = Edge { from, symbol, to };
             if seen.insert(edge) {
-                self.outgoing[from].push(edge);
+                self.outgoing[from.0].push(edge);
             }
         }
         states
@@ -647,7 +660,7 @@ struct Determinize<'a> {
     live: Vec<bool>,
     marked: Vec<bool>,
     sets: Vec<Vec<State>>,
-    ids: HashMap<Vec<State>, usize>,
+    ids: HashMap<Vec<State>, EquationId>,
     equations: Vec<Equation>,
 }
 
@@ -664,27 +677,27 @@ impl<'a> Determinize<'a> {
         }
     }
 
-    fn intern(&mut self, seeds: impl IntoIterator<Item = State>) -> Option<usize> {
+    fn intern(&mut self, seeds: impl IntoIterator<Item = State>) -> Option<EquationId> {
         let mut members = Vec::new();
         for state in seeds {
-            if self.live[state] && !self.marked[state] {
-                self.marked[state] = true;
+            if self.live[state.0] && !self.marked[state.0] {
+                self.marked[state.0] = true;
                 members.push(state);
             }
         }
         let mut cursor = 0;
         while cursor < members.len() {
             let state = members[cursor];
-            for edge in &self.outgoing[state] {
-                if edge.symbol == Symbol::Epsilon && self.live[edge.to] && !self.marked[edge.to] {
-                    self.marked[edge.to] = true;
+            for edge in &self.outgoing[state.0] {
+                if edge.symbol == Symbol::Epsilon && self.live[edge.to.0] && !self.marked[edge.to.0] {
+                    self.marked[edge.to.0] = true;
                     members.push(edge.to);
                 }
             }
             cursor += 1;
         }
         for &state in &members {
-            self.marked[state] = false;
+            self.marked[state.0] = false;
         }
         if members.is_empty() {
             return None;
@@ -693,7 +706,7 @@ impl<'a> Determinize<'a> {
         if let Some(&id) = self.ids.get(&members) {
             return Some(id);
         }
-        let id = self.sets.len();
+        let id = EquationId(self.sets.len());
         self.ids.insert(members.clone(), id);
         self.sets.push(members);
         Some(id)
@@ -704,7 +717,7 @@ impl<'a> Determinize<'a> {
             let mut targets: BTreeMap<LabelId, Vec<State>> = BTreeMap::new();
             let mut endings = Vec::new();
             for &state in &self.sets[self.equations.len()] {
-                for edge in &self.outgoing[state] {
+                for edge in &self.outgoing[state.0] {
                     match edge.symbol {
                         Symbol::Cell(label) => targets.entry(label).or_default().push(edge.to),
                         Symbol::Bottom => endings.push(edge.to),
@@ -726,11 +739,11 @@ impl<'a> Determinize<'a> {
         let mut result = false;
         while cursor < pending.len() && !result {
             let state = pending[cursor];
-            if !self.marked[state] {
-                self.marked[state] = true;
+            if !self.marked[state.0] {
+                self.marked[state.0] = true;
                 result = state == self.accept;
                 pending.extend(
-                    self.outgoing[state]
+                    self.outgoing[state.0]
                         .iter()
                         .filter_map(|edge| (edge.symbol == Symbol::Epsilon).then_some(edge.to)),
                 );
@@ -738,14 +751,14 @@ impl<'a> Determinize<'a> {
             cursor += 1;
         }
         for state in pending {
-            self.marked[state] = false;
+            self.marked[state.0] = false;
         }
         result
     }
 }
 
-fn minimize(entries: Vec<Option<usize>>, equations: Vec<Equation>) -> (Vec<Option<usize>>, Vec<Equation>) {
-    let mut classes = vec![0; equations.len()];
+fn minimize(entries: Vec<Option<EquationId>>, equations: Vec<Equation>) -> (Vec<Option<EquationId>>, Vec<Equation>) {
+    let mut classes = vec![EquationId(0); equations.len()];
     loop {
         let mut partition = HashMap::default();
         let next: Vec<_> = equations
@@ -756,29 +769,29 @@ fn minimize(entries: Vec<Option<usize>>, equations: Vec<Equation>) -> (Vec<Optio
                     equation
                         .cells
                         .iter()
-                        .map(|&(label, next)| (label, classes[next]))
+                        .map(|&(label, next)| (label, classes[next.0]))
                         .collect::<Vec<_>>(),
                 );
-                let ordinal = partition.len();
+                let ordinal = EquationId(partition.len());
                 *partition.entry(key).or_insert(ordinal)
             })
             .collect();
         if classes == next {
             let mut representatives: Vec<Equation> = Vec::new();
             for (id, equation) in equations.into_iter().enumerate() {
-                if classes[id] == representatives.len() {
+                if classes[id].0 == representatives.len() {
                     representatives.push(Equation {
                         empty: equation.empty,
                         cells: equation
                             .cells
                             .into_iter()
-                            .map(|(label, next)| (label, classes[next]))
+                            .map(|(label, next)| (label, classes[next.0]))
                             .collect(),
                     });
                 }
             }
             return (
-                entries.into_iter().map(|id| id.map(|id| classes[id])).collect(),
+                entries.into_iter().map(|id| id.map(|id| classes[id.0])).collect(),
                 representatives,
             );
         }

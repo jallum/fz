@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use fz_types::{MapDomain, MapTypeEntry, MapTypeKey, Ty, Types};
 
-use super::LabelId;
+use super::{LabelId, SeedIndex};
 
 #[derive(Clone, Copy, Debug)]
 pub enum DataLabel {
@@ -31,7 +31,7 @@ pub enum SiteOperand {
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct SiteRecord {
-    pub seed: usize,
+    pub seed: SeedIndex,
     pub witness: usize,
     pub label: LabelId,
     pub operands: Vec<SiteOperand>,
@@ -51,7 +51,7 @@ pub fn materialize_with_optional(
     types: &mut Types,
     labels: &[DataLabel],
     records: &[SiteRecord],
-    seed: usize,
+    seed: SeedIndex,
     required: &[LabelId],
     optional: &[LabelId],
 ) -> Result<BTreeMap<LabelId, Ty>, DataError> {
@@ -67,7 +67,7 @@ struct ReachedSites<'a> {
 }
 
 impl<'a> ReachedSites<'a> {
-    fn new(records: &'a [SiteRecord], seed: usize) -> Result<Self, DataError> {
+    fn new(records: &'a [SiteRecord], seed: SeedIndex) -> Result<Self, DataError> {
         let mut reached = Self::default();
         for record in records.iter().filter(|record| record.seed == seed) {
             let key = (record.witness, record.label);

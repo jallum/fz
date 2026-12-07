@@ -39,7 +39,7 @@ fn only_a_positive_literal_mismatch_prevents_offering_a_probed_prefix() {
                 retain: 0,
                 prefix: Vec::new(),
                 target: PlannedTarget {
-                    seed: 0,
+                    seed: SeedIndex(0),
                     function: FunctionId(0),
                     operands: Vec::new(),
                 },

@@ -1,8 +1,8 @@
 use crate::fast_hash::IndexSet;
 
 use super::{
-    ControlId, Error, LabelId, ObservationPlan, Plan, PlannedTarget, Saturation, SignedPrefix, StackLanguages,
-    WriteCell, checked_cell, checked_label, test_width,
+    ControlId, EquationId, Error, LabelId, ObservationPlan, Plan, PlannedTarget, Saturation, SeedIndex, SignedPrefix,
+    StackLanguages, TransferIndex, WriteCell, checked_cell, checked_label, test_width,
 };
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -59,7 +59,7 @@ pub struct FiniteGraph {
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct FiniteControl {
     /// Seed declaration index. Two external seeds never share a control.
-    pub seed: usize,
+    pub seed: SeedIndex,
     pub function: FunctionId,
     pub operands: Vec<LabelId>,
 }
@@ -75,7 +75,7 @@ pub struct FiniteLanguages {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReachedTransfer {
     pub source: ControlId,
-    pub transfer: usize,
+    pub transfer: TransferIndex,
     pub target: ControlId,
     pub heads: Vec<LabelId>,
     /// True when the probe saw the end of the stack. A false flag only
@@ -88,9 +88,9 @@ pub struct ReachedTransfer {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PublishedStack {
     pub source: ControlId,
-    pub transfer: usize,
+    pub transfer: TransferIndex,
     pub target: ControlId,
-    pub root: usize,
+    pub root: EquationId,
 }
 
 impl FiniteGraph {
@@ -193,7 +193,7 @@ impl FiniteGraph {
         let mut saturation = Saturation::new(self.labels, finite);
         for (index, seed) in self.seeds.iter().enumerate() {
             let control = saturation.intern(FiniteControl {
-                seed: index,
+                seed: SeedIndex(index),
                 function: seed.function,
                 operands: seed.operands.clone(),
             });
@@ -207,7 +207,7 @@ impl FiniteGraph {
 
 pub(super) struct FiniteIndex<'a> {
     graph: &'a FiniteGraph,
-    transfers: Vec<Vec<(usize, &'a Transfer, usize)>>,
+    transfers: Vec<Vec<(TransferIndex, &'a Transfer, usize)>>,
     observe: bool,
     pub(super) controls: IndexSet<FiniteControl>,
 }
@@ -216,7 +216,7 @@ impl<'a> FiniteIndex<'a> {
     fn new(graph: &'a FiniteGraph, widths: Vec<usize>, observe: bool) -> Self {
         let mut transfers = vec![Vec::new(); graph.functions.len()];
         for (id, (transfer, width)) in graph.transfers.iter().zip(widths).enumerate() {
-            transfers[transfer.from.0].push((id, transfer, width));
+            transfers[transfer.from.0].push((TransferIndex(id), transfer, width));
         }
         Self {
             graph,

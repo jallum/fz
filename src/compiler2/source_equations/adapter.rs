@@ -2,8 +2,8 @@
 use super::lower::{Edge, Guard, GuardAnswer, SolverPrimitive, StackProofFailure, Value, runtime_literal};
 use super::stack::data::{self, DataLabel, SiteOperand, SiteRecord};
 use super::stack::{
-    FiniteGraph, FiniteLanguages, FiniteSeed, Function, FunctionId as FiniteFunction, LabelId, MatchCell,
-    OperandFilter, SignedPrefix, Term, Transfer,
+    EquationId, FiniteGraph, FiniteLanguages, FiniteSeed, Function, FunctionId as FiniteFunction, LabelId, MatchCell,
+    OperandFilter, SeedIndex, SignedPrefix, Term, Transfer, TransferIndex,
 };
 use crate::compiler2::{ControlEntryId, FunctionId, Ty, World};
 use crate::dispatch_matrix::{ComparisonValue, ListRegion, Region};
@@ -79,7 +79,7 @@ pub(super) struct StackRelation {
 
 struct StackSupport {
     labels: Rc<[Option<Ty>]>,
-    alternatives: BTreeMap<usize, Vec<Ty>>,
+    alternatives: BTreeMap<EquationId, Vec<Ty>>,
     states: Rc<[Ty]>,
 }
 
@@ -170,7 +170,7 @@ impl Adapted {
                     ..transfer
                 });
                 widths.push(self.widths[index]);
-                transfers.push(index);
+                transfers.push(TransferIndex(index));
             }
         }
         let result = graph
@@ -182,7 +182,7 @@ impl Adapted {
             .iter()
             .flat_map(|control| control.operands.iter().copied())
             .collect();
-        let witnesses = self.site_witnesses(&result, |index| transfers[index], 0);
+        let witnesses = self.site_witnesses(&result, |index| transfers[index.0], SeedIndex(0));
         let support = self.stack_support(world, &result, roots, labels, witnesses)?;
         let mut rows = super::ReceiverRows::new();
         for (control, root) in result.controls.iter().zip(&result.stacks.entries) {
@@ -193,7 +193,7 @@ impl Adapted {
             if let Some(parts) = support.alternatives.get(root) {
                 next.insert(RoutedStackRow {
                     operands,
-                    stack: support.states[*root],
+                    stack: support.states[root.0],
                     partitions: parts.clone(),
                 });
             }
@@ -204,8 +204,8 @@ impl Adapted {
     fn site_witnesses(
         &self,
         result: &FiniteLanguages,
-        transfer_index: impl Fn(usize) -> usize,
-        seed: usize,
+        transfer_index: impl Fn(TransferIndex) -> TransferIndex,
+        seed: SeedIndex,
     ) -> Vec<WitnessLayout> {
         result
             .reached
@@ -214,8 +214,8 @@ impl Adapted {
             .map(|hit| {
                 let source = &result.controls[hit.source.0];
                 let index = transfer_index(hit.transfer);
-                let slots = &self.graph.functions[self.graph.transfers[index].from.0].live;
-                let recipes = &self.recipes[index];
+                let slots = &self.graph.functions[self.graph.transfers[index.0].from.0].live;
+                let recipes = &self.recipes[index.0];
                 recipes
                     .iter()
                     .map(|recipe| {
@@ -283,9 +283,10 @@ impl Adapted {
                 Label::Site(SiteKind::Map) | Label::Callable(..) => DataLabel::Unsupported,
             })
             .collect::<Vec<_>>();
-        let records = witness_records(&key.witnesses, 0);
-        let data = data::materialize_with_optional(world.types_mut(), &labels, &records, 0, &[], &key.requested)
-            .map_err(StackProofFailure::Data)?;
+        let records = witness_records(&key.witnesses, SeedIndex(0));
+        let data =
+            data::materialize_with_optional(world.types_mut(), &labels, &records, SeedIndex(0), &[], &key.requested)
+                .map_err(StackProofFailure::Data)?;
         let answer: Rc<[_]> = (0..self.labels.len())
             .map(|id| data.get(&LabelId(id)).copied())
             .collect();
@@ -300,7 +301,7 @@ impl Adapted {
             .solve_with_publications(&self.widths, &targets)
             .map_err(StackProofFailure::Stack)?;
         (0..self.graph.seeds.len())
-            .map(|seed| self.typed_publications(world, &languages, seed))
+            .map(|seed| self.typed_publications(world, &languages, SeedIndex(seed)))
             .collect()
     }
 
@@ -308,7 +309,7 @@ impl Adapted {
         &self,
         world: &mut World,
         result: &FiniteLanguages,
-        seed: usize,
+        seed: SeedIndex,
     ) -> Result<StackRelation, StackProofFailure> {
         let publications = result
             .publications
@@ -335,7 +336,7 @@ impl Adapted {
             .map(|&site| (site, BTreeSet::new()))
             .collect::<BTreeMap<_, _>>();
         for publication in publications {
-            let site = self.sites_by_transfer[publication.transfer];
+            let site = self.sites_by_transfer[publication.transfer.0];
             // An unavailable type for a saved stack element does not erase
             // the finite control's scalar operands or its reachability.
             let stacks = support.alternatives.get(&publication.root);
@@ -343,7 +344,7 @@ impl Adapted {
             let target = &result.controls[publication.target.0];
             let source_operands = self.typed_operands(source.function, &source.operands, &support);
             let operands = self.typed_operands(target.function, &target.operands, &support);
-            let written = self.graph.transfers[publication.transfer].prefix.len();
+            let written = self.graph.transfers[publication.transfer.0].prefix.len();
             let available_stacks = stacks.into_iter().flatten().copied().map(Some);
             let fallback = stacks.is_none().then_some(None);
             sites
@@ -356,7 +357,7 @@ impl Adapted {
                         stack,
                     },
                     written,
-                    popped: self.graph.transfers[publication.transfer].retain,
+                    popped: self.graph.transfers[publication.transfer.0].retain,
                 }));
         }
         Ok(StackRelation {
@@ -388,7 +389,7 @@ impl Adapted {
         &self,
         world: &mut World,
         result: &FiniteLanguages,
-        site_roots: BTreeSet<usize>,
+        site_roots: BTreeSet<EquationId>,
         mut optional: BTreeSet<LabelId>,
         witnesses: Vec<WitnessLayout>,
     ) -> Result<StackSupport, StackProofFailure> {
@@ -436,7 +437,7 @@ impl Adapted {
         let empty = types.empty_list();
         let alternatives = roots
             .map(|root| {
-                let equation = &result.stacks.equations[root];
+                let equation = &result.stacks.equations[root.0];
                 let mut parts = Vec::new();
                 if equation.empty {
                     parts.push(empty);
@@ -445,7 +446,7 @@ impl Adapted {
                     equation
                         .cells
                         .iter()
-                        .map(|&(label, tail)| types.cons_cell(table[label.0], states[tail])),
+                        .map(|&(label, tail)| types.cons_cell(table[label.0], states[tail.0])),
                 );
                 (root, parts)
             })
@@ -465,12 +466,12 @@ fn reads_same_value(left: Term, right: Term) -> bool {
     }
 }
 
-fn stack_labels(result: &FiniteLanguages, roots: impl Iterator<Item = usize>, requested: &mut BTreeSet<LabelId>) {
+fn stack_labels(result: &FiniteLanguages, roots: impl Iterator<Item = EquationId>, requested: &mut BTreeSet<LabelId>) {
     let mut pending = roots.collect::<Vec<_>>();
     let mut seen = BTreeSet::new();
     while let Some(eq) = pending.pop() {
         if seen.insert(eq) {
-            for &(label, next) in &result.stacks.equations[eq].cells {
+            for &(label, next) in &result.stacks.equations[eq.0].cells {
                 requested.insert(label);
                 pending.push(next);
             }
@@ -478,7 +479,7 @@ fn stack_labels(result: &FiniteLanguages, roots: impl Iterator<Item = usize>, re
     }
 }
 
-fn witness_records(layouts: &[WitnessLayout], seed: usize) -> Vec<SiteRecord> {
+fn witness_records(layouts: &[WitnessLayout], seed: SeedIndex) -> Vec<SiteRecord> {
     layouts
         .iter()
         .enumerate()
