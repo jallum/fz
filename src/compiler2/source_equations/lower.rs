@@ -759,4 +759,4 @@ pub(super) fn operand(world: &mut World, ty: Ty, open: &mut BTreeSet<Ty>, reads:
 
 #[cfg(test)]
 #[path = "lower_test.rs"]
-mod path_tests;
+mod lower_test;

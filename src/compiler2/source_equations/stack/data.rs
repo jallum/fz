@@ -554,3 +554,6 @@ fn homogeneous_alphabet<E>(
     }
     Ok(Some(alphabet.unwrap_or_default()))
 }
+#[cfg(test)]
+#[path = "data_test.rs"]
+mod data_test;

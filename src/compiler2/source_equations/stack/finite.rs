@@ -271,3 +271,6 @@ impl<'a> FiniteIndex<'a> {
 #[cfg(test)]
 #[path = "advance_test.rs"]
 mod advance_test;
+#[cfg(test)]
+#[path = "finite_test.rs"]
+mod finite_test;

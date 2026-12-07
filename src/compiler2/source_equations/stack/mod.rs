@@ -816,11 +816,5 @@ fn minimize(entries: Vec<Option<usize>>, equations: Vec<Equation>) -> (Vec<Optio
 }
 
 #[cfg(test)]
-#[path = "data_test.rs"]
-mod data_test;
-#[cfg(test)]
-#[path = "finite_test.rs"]
-mod finite_test;
-#[cfg(test)]
 #[path = "stack_test.rs"]
 mod stack_test;

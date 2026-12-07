@@ -90,4 +90,4 @@ fn reachable(world: &World, root: &ActivationKey, cycle: &Cycle) -> (Vec<(FactKe
 
 #[cfg(test)]
 #[path = "routes_test.rs"]
-mod tests;
+mod routes_test;

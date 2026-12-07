@@ -1,5 +1,5 @@
 use super::LabelId;
-use super::data::{DataError, DataLabel as Label, SiteOperand, SiteRecord, materialize, materialize_with_optional};
+use super::{DataError, DataLabel as Label, SiteOperand, SiteRecord, materialize, materialize_with_optional};
 use fz_types::{MapDomain, MapTypeEntry, MapTypeKey, Ty, Types};
 
 fn id(index: usize) -> LabelId {
