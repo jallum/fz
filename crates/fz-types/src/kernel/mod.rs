@@ -137,12 +137,6 @@ impl MapReach {
         dynamic: false,
     };
 
-    /// What `ty` admits. A type still carrying variables is not yet known, so
-    /// it is dynamic: nothing may be claimed from it.
-    pub fn of(types: &Types, ty: &Ty) -> Self {
-        types.map_reach(ty)
-    }
-
     pub fn join(self, other: Self) -> Self {
         Self {
             maps: self.maps || other.maps,
