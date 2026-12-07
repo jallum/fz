@@ -4265,13 +4265,15 @@ fn cycle_supplied_slots(world: &World, caller: &ActivationKey, function: Functio
     }
     let in_cycle = world.reach_returns_to(function, caller.function);
     let mask = if in_cycle {
-        world.body_keying(function).map_or(0, |keying| keying.cycle_supplied)
+        world
+            .body_keying(function)
+            .map_or(SuppliedSlots::default(), |keying| keying.cycle_supplied)
     } else {
-        0
+        SuppliedSlots::default()
     };
     let demand = world.input_demand(function);
     (0..arg_types.len().min(u64::BITS as usize))
-        .filter(|slot| mask & (1 << slot) != 0)
+        .filter(|&slot| mask.contains(slot))
         .filter(|&slot| {
             let inspected = demand
                 .and_then(|d| d.local_dispatch.get(slot))

@@ -13,7 +13,7 @@ use super::super::body::{
     ValueId,
 };
 use super::super::drive::{AnswerUse, FactKey, Job, JobEffects, UseCollector, current_uses};
-use super::super::identity::{FunctionId, ModuleId};
+use super::super::identity::{FunctionId, ModuleId, SuppliedSlots};
 use super::super::keying::{BodyKeying, InputDemand};
 use super::super::world::{BodyShape, World};
 use crate::telemetry::TelemetryExt as _;
@@ -234,7 +234,7 @@ pub(super) fn derive_recursive(world: &mut World, function: FunctionId) -> Resul
             BodyKeying {
                 recursive: false,
                 consumes_callable_identity: false,
-                cycle_supplied: 0,
+                cycle_supplied: SuppliedSlots::default(),
                 cycle_inputs_bounded: false,
             },
             Vec::new(),
@@ -1111,11 +1111,13 @@ pub(in crate::compiler2) fn cycle_members(
 
 /// The whole input slots of `callee` that its call cycle supplies, one bit
 /// per slot.
-fn cycle_supplied_mask(world: &World, callee: FunctionId, members: &[FunctionId]) -> u64 {
-    supplied_positions(&cycle_handoffs(world, members))
-        .into_iter()
-        .filter(|(function, slot, path)| *function == callee && path.is_empty() && *slot < u64::BITS as usize)
-        .fold(0, |mask, (_, slot, _)| mask | (1 << slot))
+fn cycle_supplied_mask(world: &World, callee: FunctionId, members: &[FunctionId]) -> SuppliedSlots {
+    SuppliedSlots::from_slots(
+        supplied_positions(&cycle_handoffs(world, members))
+            .into_iter()
+            .filter(|(function, slot, path)| *function == callee && path.is_empty() && *slot < u64::BITS as usize)
+            .map(|(_, slot, _)| slot),
+    )
 }
 
 /// One "this call hands `position` a value" record of a call between members
