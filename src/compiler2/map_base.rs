@@ -13,47 +13,11 @@
 //! by `or`, which is monotone and finite, and so rows and walk scopes can carry
 //! them without the towers a carried `Ty` would grow.
 
+pub(crate) use super::types::MapReach;
 use super::types::{Ty, Types};
 use crate::diag::{Diagnostic, codes};
 
 use super::body::{MapAccess, MapBaseSite};
-
-/// What a type admits, as far as "is it a map?" asks.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub(crate) struct MapReach {
-    maps: bool,
-    others: bool,
-    dynamic: bool,
-}
-
-impl MapReach {
-    /// A value of no type: it never arrives.
-    pub(crate) const NONE: Self = Self {
-        maps: false,
-        others: false,
-        dynamic: false,
-    };
-
-    /// What `ty` admits. A type still carrying variables is not yet known, so
-    /// it is dynamic: nothing may be claimed from it.
-    pub(crate) fn of(types: &Types, ty: &Ty) -> Self {
-        let (maps, others, dynamic) = types.map_reach(ty);
-        Self { maps, others, dynamic }
-    }
-
-    pub(crate) fn join(self, other: Self) -> Self {
-        Self {
-            maps: self.maps || other.maps,
-            others: self.others || other.others,
-            dynamic: self.dynamic || other.dynamic,
-        }
-    }
-
-    /// Whether `other` adds anything to `self`.
-    pub(crate) fn grows_by(self, other: Self) -> bool {
-        self.join(other) != self
-    }
-}
 
 /// Column-wise join of two equally long reach rows.
 pub(crate) fn join_reach_rows(into: &mut [MapReach], other: &[MapReach]) -> bool {
