@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T20:14:51Z",
+  "description": "Pure refactor, cut D5 of the trim. Done when the tree is behaviour-identical: balance tiers K1-K4 unchanged, tests green. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/D5/ and the D5 row of /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Owner: Remediation.",
+  "id": "fz-9zq.62.75.38",
+  "labels": [],
+  "parent": "fz-9zq.62.75",
+  "priority": 2,
+  "status": "open",
+  "title": "The solver's primitive operations are one enum",
+  "type": "task",
+  "updated_at": "2026-12-07T20:14:51Z"
+}
