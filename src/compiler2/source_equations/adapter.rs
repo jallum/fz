@@ -1,5 +1,5 @@
 //! Finite symbolic operands and witness-local constructor evidence for lowered transfers.
-use super::lower::{Edge, Guard, GuardAnswer, SolverPrimitive, StackProofFailure, Value, runtime_literal};
+use super::lower::{Edge, Guard, GuardAnswer, SolverPrimitive, StackProofFailure, Value, ground_type, runtime_literal};
 use super::stack::data::{self, DataLabel, SiteOperand, SiteRecord};
 use super::stack::{
     EquationId, FiniteGraph, FiniteLanguages, FiniteSeed, Function, FunctionId as FiniteFunction, LabelId, MatchCell,
@@ -667,12 +667,7 @@ fn liveness(
 
 fn category(types: &mut Types, label: &Label) -> Option<Ty> {
     Some(match label {
-        Label::Ground(GroundValue::Int(_)) => types.int(),
-        Label::Ground(GroundValue::Float(_)) => types.float(),
-        Label::Ground(GroundValue::Atom(name)) => types.atom_lit(name),
-        Label::Ground(GroundValue::Bool(value)) => types.bool_lit(*value),
-        Label::Ground(GroundValue::Nil) => types.nil(),
-        Label::Ground(GroundValue::Binary(_) | GroundValue::Utf8Binary(_)) => types.str_t(),
+        Label::Ground(value) => ground_type(types, value),
         Label::Empty => types.empty_list(),
         Label::Kind(ty) => *ty,
         Label::Callable(arity) => types.fun_of_arity(*arity),

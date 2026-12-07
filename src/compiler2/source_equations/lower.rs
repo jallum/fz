@@ -195,12 +195,7 @@ impl Value {
         Some(match self {
             Self::Kind(ty) => *ty,
             Self::Callable(_, arity) => t.fun_of_arity(*arity),
-            Self::Literal(GroundValue::Int(_)) => t.int(),
-            Self::Literal(GroundValue::Float(_)) => t.float(),
-            Self::Literal(GroundValue::Atom(a)) => t.atom_lit(a),
-            Self::Literal(GroundValue::Bool(b)) => t.bool_lit(*b),
-            Self::Literal(GroundValue::Nil) => t.nil(),
-            Self::Literal(GroundValue::Binary(_) | GroundValue::Utf8Binary(_)) => t.str_t(),
+            Self::Literal(value) => ground_type(t, value),
             Self::Map(_) => t.map_top(),
             Self::Empty => t.empty_list(),
             Self::Tuple(xs) => {
@@ -220,6 +215,19 @@ impl Value {
             Self::Tuple(xs) => xs.iter().all(Self::ground),
             _ => false,
         }
+    }
+}
+
+/// The type a ground value is classified under: its own atom, boolean or nil,
+/// but the whole kind for numbers and binaries.
+pub(super) fn ground_type(types: &mut Types, value: &GroundValue) -> Ty {
+    match value {
+        GroundValue::Int(_) => types.int(),
+        GroundValue::Float(_) => types.float(),
+        GroundValue::Atom(name) => types.atom_lit(name),
+        GroundValue::Bool(value) => types.bool_lit(*value),
+        GroundValue::Nil => types.nil(),
+        GroundValue::Binary(_) | GroundValue::Utf8Binary(_) => types.str_t(),
     }
 }
 
