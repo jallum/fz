@@ -1,5 +1,14 @@
-use super::{ControlId, Error, FiniteGraph, FiniteSeed, Function, FunctionId, LabelId, OperandFilter, Term, Transfer};
+use super::{
+    ControlId, Error, FiniteGraph, FiniteLanguages, FiniteSeed, Function, FunctionId, LabelId, OperandFilter, Term,
+    Transfer,
+};
 use fz_types::Types;
+
+impl FiniteGraph {
+    pub fn solve(&self) -> Result<FiniteLanguages, Error> {
+        self.solve_observing(None, &[], true)
+    }
+}
 
 #[test]
 fn a_matched_cell_can_select_the_target_without_merging_external_seeds() {
