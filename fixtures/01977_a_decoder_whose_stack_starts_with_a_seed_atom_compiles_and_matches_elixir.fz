@@ -1,0 +1,33 @@
+#---
+# purpose: "A mini JSON decoder whose stack starts with a seed atom compiles, and matches Elixir"
+# kind: run
+# oracle: self
+# oracle.stamp: 144f036216fa2067
+#---
+defmodule D do
+  def decode(bin), do: value(bin, [], [:top])
+
+  def value(<<"[", rest::bits>>, acc, stack), do: value(rest, [], [:array, acc | stack])
+  def value(<<"{", rest::bits>>, acc, stack), do: key(rest, [], [:object, acc | stack])
+  def value(<<"1", rest::bits>>, acc, stack), do: continue(rest, acc, stack, 1)
+  def value(<<"t", rest::bits>>, acc, stack), do: continue(rest, acc, stack, true)
+
+  def key(<<"k", rest::bits>>, acc, stack), do: value(rest, acc, ["k" | stack])
+
+  def continue(rest, acc, [:top], value), do: {value, acc, rest}
+  def continue(rest, acc, [:array | _] = stack, value), do: array_push(rest, acc, stack, value)
+  def continue(rest, acc, [key | stack], value), do: object_push(rest, acc, stack, value, key)
+
+  def array_push(<<",", rest::bits>>, acc, stack, value), do: value(rest, [value | acc], stack)
+
+  def array_push(<<"]", rest::bits>>, acc, [_, old | stack], value),
+    do: continue(rest, old, stack, :lists.reverse([value | acc]))
+
+  def object_push(<<",", rest::bits>>, acc, stack, value, key), do: key(rest, [{key, value} | acc], stack)
+
+  def object_push(<<"}", rest::bits>>, acc, [_, old | stack], value, key),
+    do: continue(rest, old, stack, :maps.from_list([{key, value} | acc]))
+
+end
+
+IO.inspect(D.decode("[1,{k1,kt},[t,[1]],{k{k[1,t]}}]"))
