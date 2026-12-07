@@ -1,6 +1,6 @@
 //! Finite symbolic operands and witness-local constructor evidence for lowered transfers.
-use super::lower::{Edge, Guard, GuardAnswer, SolverPrimitive, StackProofFailure, Value, ground_type, runtime_literal};
-use super::stack::data::{self, DataLabel, SiteOperand, SiteRecord};
+use super::lower::{Edge, Guard, GuardAnswer, StackProofFailure, Value, ground_type, runtime_literal};
+use super::stack::data::{self, DataLabel, Primitive, SiteOperand, SiteRecord};
 use super::stack::{
     ArgumentSlot, CellIndex, EquationId, FiniteGraph, FiniteLanguages, FiniteSeed, Function,
     FunctionId as FiniteFunction, LabelId, MatchCell, OperandFilter, SeedIndex, SignedPrefix, Term, Transfer,
@@ -562,8 +562,8 @@ impl Symbols {
                 SiteKind::Map,
                 fields.iter().flat_map(|(key, value)| [key, value]).collect(),
             ),
-            Value::Primitive(SolverPrimitive::Reverse, arg) => (SiteKind::Reverse, vec![arg.as_ref()]),
-            Value::Primitive(SolverPrimitive::FromList, arg) => (SiteKind::FromList, vec![arg.as_ref()]),
+            Value::Primitive(Primitive::Reverse, arg) => (SiteKind::Reverse, vec![arg.as_ref()]),
+            Value::Primitive(Primitive::FromList, arg) => (SiteKind::FromList, vec![arg.as_ref()]),
             _ => return self.ordinary(value).map(Term::Label),
         };
         let operands = values
