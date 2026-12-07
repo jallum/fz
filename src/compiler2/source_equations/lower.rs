@@ -1,8 +1,8 @@
 use crate::ast::BitType;
 use crate::compiler2::body::{ControlDestination, DirectCallee, SubjectOwner};
 use crate::compiler2::{
-    ControlEntryId, FactKey, FunctionId, LoweredBody, LoweredStep, LoweredTail, ModuleId, NamespaceSymbol, Ty, ValueId,
-    ValueMap, World,
+    ControlEntryId, FactKey, FunctionId, LibraryModule, LoweredBody, LoweredStep, LoweredTail, ModuleId,
+    NamespaceSymbol, Ty, ValueId, ValueMap, World,
 };
 use crate::dispatch_matrix::pattern::PatternDispatchPlan;
 use crate::dispatch_matrix::{
@@ -347,13 +347,17 @@ fn known_guard(world: &mut World, subject: &Value, region: &Region<Ty>) -> Guard
     }
 }
 
-fn builtin_name<'a>(world: &'a World, function: FunctionId, reads: &mut ProofReads) -> Option<(String, &'a str)> {
+fn builtin_name<'a>(
+    world: &'a World,
+    function: FunctionId,
+    reads: &mut ProofReads,
+) -> Option<(Option<LibraryModule>, &'a str)> {
     reads.sources.insert(function);
     let source = world.function_source(function)?;
     if !world.is_bootstrap(source.owner) || source.variadic || source.declared_root().is_none() {
         return None;
     }
-    let module = world.module_name(source.owner_module)?.dotted();
+    let module = LibraryModule::of(world.module_name(source.owner_module)?);
     let name = world.function_ref(function).source_name()?;
     Some((module, name))
 }
@@ -478,20 +482,25 @@ fn call_result(
     let Some((module, name)) = builtin_name(world, function, reads) else {
         return Some(constant_helper(world, function, reads).unwrap_or(Value::Opaque));
     };
-    let result = match (module.trim_start_matches(':'), name, args) {
-        ("Kernel", "__construction_failed__", _) | ("erlang", "error" | "raise", _) => return None,
-        ("erlang", "element", [Value::Literal(GroundValue::Int(i)), v]) if *i > 0 => v.field((*i - 1) as usize),
-        ("erlang", "setelement", [Value::Literal(GroundValue::Int(i)), Value::Tuple(xs), v]) => {
+    let result = match (module, name, args) {
+        (Some(LibraryModule::Kernel), "__construction_failed__", _)
+        | (Some(LibraryModule::Erlang), "error" | "raise", _) => return None,
+        (Some(LibraryModule::Erlang), "element", [Value::Literal(GroundValue::Int(i)), v]) if *i > 0 => {
+            v.field((*i - 1) as usize)
+        }
+        (Some(LibraryModule::Erlang), "setelement", [Value::Literal(GroundValue::Int(i)), Value::Tuple(xs), v]) => {
             let mut xs = xs.clone();
             let index = usize::try_from(*i).ok()?.checked_sub(1)?;
             *xs.get_mut(index)? = v.clone();
             Value::Tuple(xs)
         }
-        ("erlang", "binary_part" | "iolist_to_binary", _) => Value::Kind(world.types_mut().str_t()),
-        ("erlang", "binary_to_integer", _) => Value::Kind(world.types_mut().int()),
-        ("erlang", "binary_to_float", _) => Value::Kind(world.types_mut().float()),
-        ("lists", "reverse", [v]) => Value::Primitive(SolverPrimitive::Reverse, Rc::new(v.clone())),
-        ("maps", "from_list", [v]) => Value::Primitive(SolverPrimitive::FromList, Rc::new(v.clone())),
+        (Some(LibraryModule::Erlang), "binary_part" | "iolist_to_binary", _) => Value::Kind(world.types_mut().str_t()),
+        (Some(LibraryModule::Erlang), "binary_to_integer", _) => Value::Kind(world.types_mut().int()),
+        (Some(LibraryModule::Erlang), "binary_to_float", _) => Value::Kind(world.types_mut().float()),
+        (Some(LibraryModule::Lists), "reverse", [v]) => Value::Primitive(SolverPrimitive::Reverse, Rc::new(v.clone())),
+        (Some(LibraryModule::Maps), "from_list", [v]) => {
+            Value::Primitive(SolverPrimitive::FromList, Rc::new(v.clone()))
+        }
         _ => scalar_contract(world, reads, function, args, input_bounds)
             .map(Value::Kind)
             .unwrap_or(Value::Opaque),
