@@ -7,12 +7,14 @@ mod carrier;
 mod lower;
 #[cfg(test)]
 mod origins_test;
+mod reads;
 mod receiver;
 mod routes;
 mod stack;
 use self::adapter::{Entry, StackRelation, build};
 use self::carrier::{input_uses, spine_components};
 use self::lower::{Edge, ProofReads, StackProofFailure, Value, operand, templates};
+use self::reads::RecordedReads;
 use super::drive::{DependencyKey, Job, UseCollector};
 use super::semantic::ActivationInputMap;
 use super::{ActivationKey, FactKey, FunctionId, Ty, World};
@@ -80,19 +82,24 @@ impl Settlement {
 struct Solution {
     cycle: Rc<Cycle>,
     rows: Option<Rc<StackRelation>>,
-    reads: Vec<(FactKey, Option<u64>, Settlement)>,
+    reads: RecordedReads,
+    /// One per fact of `reads`, in the same order.
+    settlements: Vec<Settlement>,
 }
 
 impl Solution {
     fn current(&self, world: &World, cycle: &Cycle) -> bool {
         self.cycle.as_ref() == cycle
-            && self.reads.iter().all(|(key, revision, settlement)| {
-                world.fact_revision(key) == *revision && settlement.holds(|| world.fact_is_settled(key))
-            })
+            && self.reads.unchanged(world)
+            && self
+                .reads
+                .facts()
+                .zip(&self.settlements)
+                .all(|(key, settlement)| settlement.holds(|| world.fact_is_settled(key)))
     }
 
     fn observe(&self, uses: &mut UseCollector) -> Option<Rc<StackRelation>> {
-        for (key, _, settlement) in &self.reads {
+        for (key, settlement) in self.reads.facts().zip(&self.settlements) {
             if settlement.is_required() {
                 uses.record_read(fz_engine::FactUse::settled(key.clone()));
             }
@@ -566,19 +573,19 @@ pub(in crate::compiler2) fn family_inputs(
         } else {
             let mut reads = ProofReads::default();
             let rows = derive(world, &cycle, function, &seed, &mut reads).ok().map(Rc::new);
-            let reads = reads
-                .facts()
-                .map(|fact| {
-                    let revision = world.fact_revision(&fact);
-                    let settlement =
-                        Settlement::recorded(reads.requires_settlement(&fact), || world.fact_is_settled(&fact));
-                    (fact, revision, settlement)
-                })
-                .collect();
+            let mut recorded = RecordedReads::default();
+            let mut settlements = Vec::new();
+            for fact in reads.facts() {
+                settlements.push(Settlement::recorded(reads.requires_settlement(&fact), || {
+                    world.fact_is_settled(&fact)
+                }));
+                recorded.record(world, fact);
+            }
             let result = Solution {
                 cycle: cycle.clone(),
                 rows,
-                reads,
+                reads: recorded,
+                settlements,
             };
             let rows = result.observe(uses);
             world

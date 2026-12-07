@@ -317,7 +317,8 @@ fn rediscovering_the_same_static_component_keeps_its_seed_proof() {
         Solution {
             cycle: cycle.clone(),
             rows: None,
-            reads: vec![],
+            reads: RecordedReads::default(),
+            settlements: vec![],
         },
     );
     relations.invalidate_member(function);
