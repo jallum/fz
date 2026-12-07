@@ -17,6 +17,13 @@ use std::{
     rc::Rc,
 };
 
+/// The library calls the solver follows as operations on their argument.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub(super) enum SolverPrimitive {
+    Reverse,
+    FromList,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub(super) enum Value {
     Literal(GroundValue),
@@ -29,7 +36,7 @@ pub(super) enum Value {
     Argument(usize),
     Stack(usize),
     Cell(usize),
-    Primitive(&'static str, Rc<Value>),
+    Primitive(SolverPrimitive, Rc<Value>),
     Opaque,
 }
 #[derive(Default)]
@@ -387,8 +394,8 @@ fn call_result(
         ("erlang", "binary_part" | "iolist_to_binary", _) => Value::Kind(world.types_mut().str_t()),
         ("erlang", "binary_to_integer", _) => Value::Kind(world.types_mut().int()),
         ("erlang", "binary_to_float", _) => Value::Kind(world.types_mut().float()),
-        ("lists", "reverse", [v]) => Value::Primitive("reverse", Rc::new(v.clone())),
-        ("maps", "from_list", [v]) => Value::Primitive("from_list", Rc::new(v.clone())),
+        ("lists", "reverse", [v]) => Value::Primitive(SolverPrimitive::Reverse, Rc::new(v.clone())),
+        ("maps", "from_list", [v]) => Value::Primitive(SolverPrimitive::FromList, Rc::new(v.clone())),
         _ => scalar_contract(world, reads, function, args, input_bounds)
             .map(Value::Kind)
             .unwrap_or(Value::Opaque),
