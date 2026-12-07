@@ -388,7 +388,7 @@ fn describe_reached(
     reach: &BTreeSet<FunctionId>,
     uses: &mut UseCollector,
 ) -> Option<Rc<Cycle>> {
-    let members = super::jobs::keying::cycle_members(world, function, reach);
+    let members = world.cycle_members(function, reach);
     let description = if let Some(cached) = world
         .source_relations
         .descriptions

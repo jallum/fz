@@ -2359,6 +2359,33 @@ impl World {
         self.static_reach.returns_to(callee, caller)
     }
 
+    /// The functions of `function`'s call cycle that have a body: those of its
+    /// reach that reach it back, walked over the static call edges its reach
+    /// fact already read.
+    pub(crate) fn cycle_members(&self, function: FunctionId, reach: &BTreeSet<FunctionId>) -> Vec<FunctionId> {
+        let reaches_back = |from: FunctionId| {
+            let mut seen: HashSet<FunctionId> = HashSet::default();
+            let mut pending = vec![from];
+            while let Some(next) = pending.pop() {
+                if !seen.insert(next) || !reach.contains(&next) {
+                    continue;
+                }
+                for &edge in self.static_callees(next) {
+                    if edge == function {
+                        return true;
+                    }
+                    pending.push(edge);
+                }
+            }
+            false
+        };
+        reach
+            .iter()
+            .copied()
+            .filter(|member| reaches_back(*member) && matches!(self.function_body_shape(*member), BodyShape::Clauses))
+            .collect()
+    }
+
     #[cfg(test)]
     pub(crate) fn static_reach_entries(&self) -> Vec<(FunctionId, std::rc::Rc<BTreeSet<FunctionId>>)> {
         self.static_reach
