@@ -57,7 +57,7 @@ fn a_negative_projected_test_also_accepts_a_missing_cell() {
         Label::Ground(GroundValue::Atom("other".into())),
     ];
     let transfers = guards(
-        &mut world,
+        world.types_mut(),
         &labels,
         &[Guard(
             Value::Cell(CellIndex(0)),
