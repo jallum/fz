@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T18:16:43Z",
+  "description": "Proposed by GC; filed by the Coordinator on GC's relay of the user's answer \"File the fix ticket (Recommended)\" (relayed, unverified). Owner: GC. Follows from fz-9x7.11.13's post-merge bench (c134; #1430 merged as dbc411c1f): trickle instructions +0.62% (+2.56M per run) and msg cycles +1.5% (p\u003c0.01).\nFault: a tuple's schema field is 0, and so is the first named schema's id, which is why the named-struct test needed the named bit and a non-immediate mask: has_struct_layout's `header \u0026 NAMED_STRUCT_TEST_MASK == named_struct_test_word(s)`. Neither constant encodes as an arm64 immediate, so each test is 6 instructions where the old `lsr #40; cmp #id` was 2 (seen in fz_fn_5_to_list's %Range{} checks, +104 bytes). If named ids start at 1, \"named struct of schema s\" is `header \u003e\u003e 40 == s` again (2 instructions; s \u003e= 1 never matches a tuple).\nChange: named schema ids start at 1; the registry maps id to schemas[id-1]. Removes NAMED_STRUCT_TEST_MASK, named_struct_test_word, StructReads.schema_bits, and the mask compare in has_struct_layout.\nDone when: tests green; trickle's instructions back to the base's within 0.05%; a cycles-first bench against the exact base (identical-binary noise arm; fz-9x7.91 fixed pre-launch state). msg's register-allocation effect may or may not move with it; the bench says. fz-9x7.11.13 stays open until this fix's bench.",
+  "id": "fz-9x7.11.16",
+  "labels": [],
+  "parent": "fz-9x7.11",
+  "priority": 2,
+  "status": "open",
+  "title": "A tuple's zero schema field names no schema: named schema ids start at 1",
+  "type": "bug",
+  "updated_at": "2026-12-07T18:16:43Z"
+}
