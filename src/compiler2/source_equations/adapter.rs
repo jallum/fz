@@ -1,5 +1,5 @@
 //! Finite symbolic operands and witness-local constructor evidence for lowered transfers.
-use super::lower::{Edge, Guard, SolverPrimitive, Value, runtime_literal};
+use super::lower::{Edge, Guard, SolverPrimitive, StackProofFailure, Value, runtime_literal};
 use super::stack::data::{self, DataLabel, SiteOperand, SiteRecord};
 use super::stack::{
     FiniteGraph, FiniteLanguages, FiniteSeed, Function, FunctionId as FiniteFunction, LabelId, MatchCell,
@@ -127,7 +127,7 @@ impl Adapted {
             ControlEntryId,
             crate::compiler2::ActivationKey,
         )>,
-    ) -> Result<super::ReceiverRows, String> {
+    ) -> Result<super::ReceiverRows, StackProofFailure> {
         let mut nodes = vec![start.clone()];
         let mut positions = BTreeMap::from([(start.clone(), FiniteFunction(0))]);
         let mut at = 0;
@@ -175,7 +175,7 @@ impl Adapted {
         }
         let result = graph
             .solve_with_observed_cells(&widths)
-            .map_err(|error| error.to_string())?;
+            .map_err(StackProofFailure::Stack)?;
         let roots = result.stacks.entries.iter().copied().flatten().collect();
         let labels = result
             .controls
@@ -259,7 +259,7 @@ impl Adapted {
         world: &mut World,
         witnesses: Vec<WitnessLayout>,
         candidates: BTreeSet<LabelId>,
-    ) -> Result<Rc<[Option<Ty>]>, String> {
+    ) -> Result<Rc<[Option<Ty>]>, StackProofFailure> {
         let key = LabelMaterialization {
             requested: candidates.into_iter().collect(),
             witnesses,
@@ -285,7 +285,7 @@ impl Adapted {
             .collect::<Vec<_>>();
         let records = witness_records(&key.witnesses, 0);
         let data = data::materialize_with_optional(world.types_mut(), &labels, &records, 0, &[], &key.requested)
-            .map_err(|error| format!("finite data equation: {error:?}"))?;
+            .map_err(StackProofFailure::Data)?;
         let answer: Rc<[_]> = (0..self.labels.len())
             .map(|id| data.get(&LabelId(id)).copied())
             .collect();
@@ -293,12 +293,12 @@ impl Adapted {
         Ok(answer)
     }
 
-    pub(super) fn solve(&self, world: &mut World) -> Result<Vec<StackRelation>, String> {
+    pub(super) fn solve(&self, world: &mut World) -> Result<Vec<StackRelation>, StackProofFailure> {
         let targets = (0..self.functions.len()).map(FiniteFunction).collect::<Vec<_>>();
         let languages = self
             .graph
             .solve_with_publications(&self.widths, &targets)
-            .map_err(|error| error.to_string())?;
+            .map_err(StackProofFailure::Stack)?;
         (0..self.graph.seeds.len())
             .map(|seed| self.typed_publications(world, &languages, seed))
             .collect()
@@ -309,7 +309,7 @@ impl Adapted {
         world: &mut World,
         result: &FiniteLanguages,
         seed: usize,
-    ) -> Result<StackRelation, String> {
+    ) -> Result<StackRelation, StackProofFailure> {
         let publications = result
             .publications
             .iter()
@@ -391,7 +391,7 @@ impl Adapted {
         site_roots: BTreeSet<usize>,
         mut optional: BTreeSet<LabelId>,
         witnesses: Vec<WitnessLayout>,
-    ) -> Result<StackSupport, String> {
+    ) -> Result<StackSupport, StackProofFailure> {
         let site_labels = site_roots
             .into_iter()
             .map(|root| {
@@ -422,7 +422,7 @@ impl Adapted {
                 let states: Rc<[_]> = result
                     .stacks
                     .materialize_equations(types, &table)
-                    .map_err(|error| error.to_string())?
+                    .map_err(StackProofFailure::Stack)?
                     .into();
                 self.materialized
                     .borrow_mut()
@@ -525,7 +525,7 @@ impl Symbols {
         id
     }
 
-    fn ordinary(&mut self, value: &Value) -> Result<LabelId, &'static str> {
+    fn ordinary(&mut self, value: &Value) -> Result<LabelId, StackProofFailure> {
         let normalized;
         let value = if let Value::Literal(g) = value {
             normalized = Value::Literal(runtime_literal(g));
@@ -542,14 +542,14 @@ impl Symbols {
             Value::Empty => Label::Empty,
             Value::Map(entries) if entries.is_empty() => Label::EmptyMap,
             Value::Callable(_, arity) => Label::Callable(*arity),
-            _ => return Err("unsupported finite seed or scalar"),
+            _ => return Err(StackProofFailure::UnsupportedFiniteOperand),
         };
         let id = self.push(label);
         self.ordinary.insert(value.clone(), id);
         Ok(id)
     }
 
-    fn term(&mut self, value: &Value, site: Site, recipes: &mut Vec<Recipe>) -> Result<Term, &'static str> {
+    fn term(&mut self, value: &Value, site: Site, recipes: &mut Vec<Recipe>) -> Result<Term, StackProofFailure> {
         let (kind, values) = match value {
             Value::Argument(index) => return Ok(Term::Argument(*index)),
             Value::Cell(index) => return Ok(Term::Cell(*index)),
@@ -582,8 +582,8 @@ impl Symbols {
     }
 }
 
-fn field(operands: &[Value], index: usize) -> Result<&Value, &'static str> {
-    operands.get(index).ok_or("finite operand index out of range")
+fn field(operands: &[Value], index: usize) -> Result<&Value, StackProofFailure> {
+    operands.get(index).ok_or(StackProofFailure::OperandIndexOutOfRange)
 }
 
 fn stack_parts(mut value: &Value) -> (Vec<&Value>, &Value) {
@@ -618,21 +618,23 @@ fn liveness(
     carriers: &BTreeMap<FunctionId, usize>,
     edges: &[Edge],
     observe: &[(FunctionId, usize)],
-) -> Result<BTreeMap<FunctionId, BTreeSet<usize>>, &'static str> {
+) -> Result<BTreeMap<FunctionId, BTreeSet<usize>>, StackProofFailure> {
     let mut live = carriers
         .keys()
         .map(|&function| (function, BTreeSet::new()))
         .collect::<BTreeMap<_, _>>();
     for &(function, index) in observe {
         live.get_mut(&function)
-            .ok_or("observed function outside stack graph")?
+            .ok_or(StackProofFailure::ObservedFunctionOutsideGraph)?
             .insert(index);
     }
     for edge in edges {
         if !carriers.contains_key(&edge.destination) {
-            return Err("edge destination outside stack graph");
+            return Err(StackProofFailure::EdgeDestinationOutsideGraph);
         }
-        let source = live.get_mut(&edge.source).ok_or("edge source outside stack graph")?;
+        let source = live
+            .get_mut(&edge.source)
+            .ok_or(StackProofFailure::EdgeSourceOutsideGraph)?;
         for Guard(subject, _, _) in &edge.tests {
             if let Value::Argument(index) = subject {
                 source.insert(*index);
@@ -657,7 +659,7 @@ fn liveness(
         }
     }
     if live.iter().any(|(function, slots)| slots.contains(&carriers[function])) {
-        return Err("stack carrier appears in finite operand control");
+        return Err(StackProofFailure::CarrierInFiniteControl);
     }
     Ok(live)
 }
@@ -740,7 +742,7 @@ fn guards(
     labels: &[Label],
     tests: &[Guard],
     mut transfer: Transfer,
-) -> Result<Vec<Transfer>, &'static str> {
+) -> Result<Vec<Transfer>, StackProofFailure> {
     let mut cells = BTreeMap::<usize, (Vec<LabelId>, bool)>::new();
     for Guard(subject, region, pass) in tests {
         match subject {
@@ -753,7 +755,7 @@ fn guards(
                         test.exact = true;
                     }
                     Region::List(ListRegion::Cons) => {}
-                    _ => return Err("unsupported guard on whole stack suffix"),
+                    _ => return Err(StackProofFailure::UnsupportedStackGuard),
                 }
                 transfer.stack.push(test);
             }
@@ -774,7 +776,7 @@ fn guards(
                     })
                     .or_insert((allowed, admits_absence));
             }
-            _ => return Err("unsupported guarded expression"),
+            _ => return Err(StackProofFailure::UnsupportedGuardSubject),
         }
     }
     let required_length = transfer
@@ -831,9 +833,9 @@ pub(super) fn build(
     edges: &[Edge],
     entries: &[Entry],
     observe: &[(FunctionId, usize)],
-) -> Result<Adapted, &'static str> {
+) -> Result<Adapted, StackProofFailure> {
     if entries.is_empty() {
-        return Err("stack graph requires external entry evidence");
+        return Err(StackProofFailure::MissingEntryEvidence);
     }
     let live = liveness(carriers, edges, observe)?;
     if edges
@@ -843,13 +845,13 @@ pub(super) fn build(
             !carriers.contains_key(&entry.function) || entry.operands.len() != world.function_arity(entry.function)
         })
     {
-        return Err("transfer or entry operand count differs from function arity");
+        return Err(StackProofFailure::OperandCountDiffersFromArity);
     }
     let functions = carriers.keys().copied().collect::<Vec<_>>();
     for (&function, &carrier) in carriers {
         let arity = world.function_arity(function);
         if carrier >= arity || live[&function].iter().any(|&index| index >= arity) {
-            return Err("stack or finite operand outside declared function arity");
+            return Err(StackProofFailure::OperandOutsideArity);
         }
     }
     let ids = functions
@@ -865,10 +867,10 @@ pub(super) fn build(
     let mut seeds = Vec::new();
     for entry in entries {
         let function = entry.function;
-        let carrier = *carriers.get(&function).ok_or("entry outside stack graph")?;
+        let carrier = *carriers.get(&function).ok_or(StackProofFailure::EntryOutsideGraph)?;
         let (heads, tail) = stack_parts(field(&entry.operands, carrier)?);
         if *tail != Value::Empty {
-            return Err("entry stack must be a finite proper list");
+            return Err(StackProofFailure::EntryStackNotFiniteList);
         }
         seeds.push(FiniteSeed {
             function: ids[&function],
@@ -887,7 +889,7 @@ pub(super) fn build(
         let carrier = carriers[&edge.destination];
         let (heads, tail) = stack_parts(field(&edge.operands, carrier)?);
         let Value::Stack(retain) = *tail else {
-            return Err("outgoing stack replaces the preserved suffix");
+            return Err(StackProofFailure::OutgoingStackReplacesSuffix);
         };
         let mut recipes = Vec::new();
         let site = Site {

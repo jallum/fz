@@ -12,7 +12,7 @@ mod routes;
 mod stack;
 use self::adapter::{Entry, StackRelation, build};
 use self::carrier::{input_uses, spine_components};
-use self::lower::{Edge, ProofReads, Value, operand, templates};
+use self::lower::{Edge, ProofReads, StackProofFailure, Value, operand, templates};
 use super::drive::{DependencyKey, Job, UseCollector};
 use super::semantic::ActivationInputMap;
 use super::{ActivationKey, FactKey, FunctionId, Ty, World};
@@ -440,9 +440,9 @@ fn derive(
     from: FunctionId,
     seed: &[Ty],
     reads: &mut ProofReads,
-) -> Result<StackRelation, String> {
+) -> Result<StackRelation, StackProofFailure> {
     if !cycle.starts_with_empty_stack(from, seed, world.types_mut().empty_list()) {
-        return Err("input stack is not known empty".into());
+        return Err(StackProofFailure::InputStackNotEmpty);
     }
     let values = seed
         .iter()
@@ -454,14 +454,14 @@ fn derive(
     };
     let (edges, scalars) = templates(world, &cycle.positions, from, &start.operands, reads)?;
     if carrier::has_recursive_payload_growth(&cycle.positions, &edges) {
-        return Err("non-stack payload nests recursively".into());
+        return Err(StackProofFailure::PayloadNestsRecursively);
     }
     let observe = observations(world, cycle, &start, &edges);
     let native = build(world, &cycle.positions, &edges, &[start], &observe)?;
     let mut relation = native
         .solve(world)?
         .pop()
-        .ok_or_else(|| String::from("missing seed language"))?;
+        .ok_or(StackProofFailure::MissingSeedLanguage)?;
     relation.scalars = scalars;
     relation.native = Some(Rc::new(native));
     Ok(relation)
