@@ -3,13 +3,13 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-07T18:18:11Z",
-  "description": "Pure refactor, cut C6 of the trim. Done when the tree is behaviour-identical: balance tiers K1-K4 unchanged, tests green. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/C6/ and the C6 row of /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Owner: Remediation.",
+  "description": "Pure refactor, cut C6 of the trim. Done when the tree is behaviour-identical: balance tiers K1-K4 unchanged, tests green. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/C6/ and the C6 row of /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Owner: Remediation.\n\nPR #1491 (draft, stacked above #1481), commit 6a62bba53.",
   "id": "fz-9zq.62.75.14",
   "labels": [],
   "parent": "fz-9zq.62.75",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A second-cell test names its column and type",
   "type": "task",
-  "updated_at": "2026-12-07T18:18:11Z"
+  "updated_at": "2026-12-07T18:22:35Z"
 }
