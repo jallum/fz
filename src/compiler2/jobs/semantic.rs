@@ -2018,14 +2018,20 @@ fn analyze_tail(
                         if proof_site {
                             walks.observe_call_tail(
                                 entry_id,
-                                alternatives.as_ref().is_some_and(|(_, rows)| rows.is_empty()),
+                                alternatives.as_ref().is_some_and(|published| published.rows.is_empty()),
                             );
                         }
                         let mut resolution = walk.call(*callsite, values);
                         match alternatives {
-                            Some((slot, rows)) => {
-                                resolve_stack_call(world, tel, activation, *callee, slot, rows, &mut resolution)?
-                            }
+                            Some(published) => resolve_stack_call(
+                                world,
+                                tel,
+                                activation,
+                                *callee,
+                                published.solved_stack,
+                                published.rows,
+                                &mut resolution,
+                            )?,
                             None => resolve_direct_call(
                                 world,
                                 tel,
@@ -2567,7 +2573,7 @@ impl super::super::source_equations::FamilyInputs {
         site: super::super::source_equations::PublishingSite,
         values: &SemanticValues,
         actual: &[Ty],
-    ) -> Option<(Option<usize>, Vec<Vec<Ty>>)> {
+    ) -> Option<super::super::source_equations::PublishedRows> {
         let (clause, inputs) = values.source.as_ref()?;
         let body = world.lowered_body(caller.function);
         let LoweredBody::Clauses { clauses, .. } = &*body;

@@ -42,24 +42,58 @@ struct Description {
     cycle: Option<Rc<Cycle>>,
 }
 
+/// Whether a solution depends on a read fact being settled, and which way it was.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Settlement {
+    /// Only the fact's revision mattered.
+    NotRequired,
+    /// The fact was settled when read, and must still be.
+    WasSettled,
+    /// The fact was unsettled when read, and must still be.
+    WasUnsettled,
+}
+
+impl Settlement {
+    fn recorded(required: bool, settled: impl FnOnce() -> bool) -> Self {
+        if !required {
+            Self::NotRequired
+        } else if settled() {
+            Self::WasSettled
+        } else {
+            Self::WasUnsettled
+        }
+    }
+
+    fn is_required(self) -> bool {
+        self != Self::NotRequired
+    }
+
+    fn holds(self, settled_now: impl FnOnce() -> bool) -> bool {
+        match self {
+            Self::NotRequired => true,
+            Self::WasSettled => settled_now(),
+            Self::WasUnsettled => !settled_now(),
+        }
+    }
+}
+
 struct Solution {
     cycle: Rc<Cycle>,
     rows: Option<Rc<StackRelation>>,
-    reads: Vec<(FactKey, Option<u64>, Option<bool>)>,
+    reads: Vec<(FactKey, Option<u64>, Settlement)>,
 }
 
 impl Solution {
     fn current(&self, world: &World, cycle: &Cycle) -> bool {
         self.cycle.as_ref() == cycle
-            && self.reads.iter().all(|(key, revision, settled)| {
-                world.fact_revision(key) == *revision
-                    && settled.is_none_or(|expected| world.fact_is_settled(key) == expected)
+            && self.reads.iter().all(|(key, revision, settlement)| {
+                world.fact_revision(key) == *revision && settlement.holds(|| world.fact_is_settled(key))
             })
     }
 
     fn observe(&self, uses: &mut UseCollector) -> Option<Rc<StackRelation>> {
         for (key, _, settlement) in &self.reads {
-            if settlement.is_some() {
+            if settlement.is_required() {
                 uses.record_read(fz_engine::FactUse::settled(key.clone()));
             }
             uses.read(key.clone());
@@ -135,6 +169,16 @@ impl Origins {
     }
 }
 
+/// What refreshing an activation's recorded origins found.
+pub(super) enum OriginsRefresh {
+    /// No origins are recorded for the activation.
+    NotWatched,
+    /// The recorded origins differ from the current ones.
+    Changed,
+    /// The recorded origins are still current.
+    Unchanged,
+}
+
 impl Relations {
     pub(super) fn invalidate_member(&mut self, function: FunctionId) {
         self.edges.remove(&function);
@@ -151,8 +195,10 @@ impl Relations {
         self.solutions.clear();
     }
 
-    pub(super) fn refresh_origins(&mut self, inputs: &ActivationInputMap<Job>, key: &ActivationKey) -> Option<bool> {
-        let (cycle, old) = self.origins.get_mut(key)?;
+    pub(super) fn refresh_origins(&mut self, inputs: &ActivationInputMap<Job>, key: &ActivationKey) -> OriginsRefresh {
+        let Some((cycle, old)) = self.origins.get_mut(key) else {
+            return OriginsRefresh::NotWatched;
+        };
         let new = Origins::read(inputs, key, cycle);
         let changed = new != *old;
         if inputs.get(key).is_none() {
@@ -160,7 +206,11 @@ impl Relations {
         } else if changed {
             *old = new;
         }
-        Some(changed)
+        if changed {
+            OriginsRefresh::Changed
+        } else {
+            OriginsRefresh::Unchanged
+        }
     }
 
     pub(super) fn watches_seed(&self, key: &ActivationKey) -> bool {
@@ -178,8 +228,12 @@ impl Relations {
             if !self.watched_by.contains_key(key) {
                 continue;
             }
-            let moved = self.refresh_origins(inputs, key);
-            if moved == Some(true) || moved.is_none() && inputs.get(key).is_some() {
+            let moves_watchers = match self.refresh_origins(inputs, key) {
+                OriginsRefresh::Changed => true,
+                OriginsRefresh::NotWatched => inputs.get(key).is_some(),
+                OriginsRefresh::Unchanged => false,
+            };
+            if moves_watchers {
                 targets.extend(self.watched_by[key].iter().cloned());
             }
         }
@@ -516,7 +570,8 @@ pub(in crate::compiler2) fn family_inputs(
                 .facts()
                 .map(|fact| {
                     let revision = world.fact_revision(&fact);
-                    let settlement = reads.requires_settlement(&fact).then(|| world.fact_is_settled(&fact));
+                    let settlement =
+                        Settlement::recorded(reads.requires_settlement(&fact), || world.fact_is_settled(&fact));
                     (fact, revision, settlement)
                 })
                 .collect();
@@ -597,7 +652,7 @@ impl FamilyInputs {
         site: PublishingSite,
         source_argument: impl Fn(usize) -> Option<Ty>,
         actual: &[Ty],
-    ) -> Option<(Option<usize>, Vec<Vec<Ty>>)> {
+    ) -> Option<PublishedRows> {
         let slot = *self.cycle.positions.get(&site.destination)?;
         let mut rows = Vec::new();
         let mut witnessed = false;
@@ -645,8 +700,18 @@ impl FamilyInputs {
                 }
             }
         }
-        witnessed.then_some((stack_is_covered.then_some(slot), rows))
+        witnessed.then_some(PublishedRows {
+            solved_stack: stack_is_covered.then_some(slot),
+            rows,
+        })
     }
+}
+
+/// The argument rows a call site receives from a cycle's solved stacks.
+pub(in crate::compiler2) struct PublishedRows {
+    /// The stack slot every row narrows, when each alternative carried a stack.
+    pub(in crate::compiler2) solved_stack: Option<usize>,
+    pub(in crate::compiler2) rows: Vec<Vec<Ty>>,
 }
 
 pub(in crate::compiler2) use adapter::PublishingSite;

@@ -223,6 +223,28 @@ impl Value {
     }
 }
 
+/// What the solver knows of whether a value passes a guard's region.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum GuardAnswer {
+    /// Neither outcome is proven.
+    Unknown,
+    /// The value passes the region.
+    Holds,
+    /// The value fails the region.
+    Fails,
+}
+
+impl GuardAnswer {
+    pub(super) fn proven(holds: bool) -> Self {
+        if holds { Self::Holds } else { Self::Fails }
+    }
+
+    /// Whether the branch taken when the guard's outcome is `pass` cannot be taken.
+    pub(super) fn rules_out(self, pass: bool) -> bool {
+        matches!((self, pass), (Self::Holds, false) | (Self::Fails, true))
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub(super) struct Guard(pub Value, pub Region<Ty>, pub bool);
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -269,7 +291,7 @@ fn decide(world: &mut World, plan: &PatternDispatchPlan<Ty>, inputs: &[Value]) -
                 let region = &predicate.region;
                 let known = known_guard(world, subject, region);
                 for (branch, pass) in [(on_miss, false), (on_match, true)] {
-                    if known == Some(!pass) {
+                    if known.rules_out(pass) {
                         continue;
                     }
                     let mut next = tests.clone();
@@ -285,37 +307,43 @@ fn decide(world: &mut World, plan: &PatternDispatchPlan<Ty>, inputs: &[Value]) -
     DecisionPaths { subjects, branches }
 }
 
-fn known_guard(world: &mut World, subject: &Value, region: &Region<Ty>) -> Option<bool> {
+fn known_guard(world: &mut World, subject: &Value, region: &Region<Ty>) -> GuardAnswer {
     match (subject, region) {
-        (Value::Literal(v), Region::Equal(ComparisonValue::Const(x))) => Some(runtime_literal(v) == runtime_literal(x)),
-        (Value::Tuple(xs), Region::TupleArity(k)) => Some(xs.len() == *k as usize),
-        (Value::Callable(_, actual), Region::Arity(k)) => Some(*actual == *k as usize),
-        (Value::Empty | Value::Cons(_), Region::List(kind)) => Some(matches!(
+        (Value::Literal(v), Region::Equal(ComparisonValue::Const(x))) => {
+            GuardAnswer::proven(runtime_literal(v) == runtime_literal(x))
+        }
+        (Value::Tuple(xs), Region::TupleArity(k)) => GuardAnswer::proven(xs.len() == *k as usize),
+        (Value::Callable(_, actual), Region::Arity(k)) => GuardAnswer::proven(*actual == *k as usize),
+        (Value::Empty | Value::Cons(_), Region::List(kind)) => GuardAnswer::proven(matches!(
             (subject, kind),
             (Value::Empty, ListRegion::Empty) | (Value::Cons(_), ListRegion::Cons)
         )),
-        (v, Region::Type(k)) => v.category(world).and_then(|t| {
-            let types = world.types_mut();
-            if types.is_subtype(&t, k) {
-                Some(true)
-            } else if types.is_disjoint(&t, k) {
-                Some(false)
-            } else {
-                None
-            }
-        }),
+        (v, Region::Type(k)) => v
+            .category(world)
+            .map(|t| {
+                let types = world.types_mut();
+                if types.is_subtype(&t, k) {
+                    GuardAnswer::Holds
+                } else if types.is_disjoint(&t, k) {
+                    GuardAnswer::Fails
+                } else {
+                    GuardAnswer::Unknown
+                }
+            })
+            .unwrap_or(GuardAnswer::Unknown),
         (Value::Kind(ty), Region::Equal(ComparisonValue::Const(g))) => Value::Literal(g.clone())
             .category(world)
-            .and_then(|t| world.types_mut().is_disjoint(ty, &t).then_some(false)),
+            .filter(|t| world.types_mut().is_disjoint(ty, t))
+            .map_or(GuardAnswer::Unknown, |_| GuardAnswer::Fails),
         (Value::Literal(_) | Value::Empty | Value::Tuple(_) | Value::Cons(_) | Value::Map(_), Region::Arity(_)) => {
-            Some(false)
+            GuardAnswer::Fails
         }
-        (Value::Literal(_) | Value::Callable(..), Region::TupleArity(_) | Region::List(_)) => Some(false),
+        (Value::Literal(_) | Value::Callable(..), Region::TupleArity(_) | Region::List(_)) => GuardAnswer::Fails,
         (
             Value::Callable(..) | Value::Tuple(_) | Value::Cons(_) | Value::Empty | Value::Map(_),
             Region::Equal(ComparisonValue::Const(_)),
-        ) => Some(false),
-        _ => None,
+        ) => GuardAnswer::Fails,
+        _ => GuardAnswer::Unknown,
     }
 }
 

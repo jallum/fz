@@ -1,5 +1,5 @@
 //! Finite symbolic operands and witness-local constructor evidence for lowered transfers.
-use super::lower::{Edge, Guard, SolverPrimitive, StackProofFailure, Value, runtime_literal};
+use super::lower::{Edge, Guard, GuardAnswer, SolverPrimitive, StackProofFailure, Value, runtime_literal};
 use super::stack::data::{self, DataLabel, SiteOperand, SiteRecord};
 use super::stack::{
     FiniteGraph, FiniteLanguages, FiniteSeed, Function, FunctionId as FiniteFunction, LabelId, MatchCell,
@@ -685,35 +685,38 @@ fn category(world: &mut World, label: &Label) -> Option<Ty> {
     })
 }
 
-fn verdict(world: &mut World, label: &Label, region: &Region<Ty>) -> Option<bool> {
+fn verdict(world: &mut World, label: &Label, region: &Region<Ty>) -> GuardAnswer {
     match region {
-        Region::Type(guard) => category(world, label).and_then(|ty| {
-            let types = world.types_mut();
-            if types.is_subtype(&ty, guard) {
-                Some(true)
-            } else if types.is_disjoint(&ty, guard) {
-                Some(false)
-            } else {
-                None
-            }
-        }),
+        Region::Type(guard) => category(world, label)
+            .map(|ty| {
+                let types = world.types_mut();
+                if types.is_subtype(&ty, guard) {
+                    GuardAnswer::Holds
+                } else if types.is_disjoint(&ty, guard) {
+                    GuardAnswer::Fails
+                } else {
+                    GuardAnswer::Unknown
+                }
+            })
+            .unwrap_or(GuardAnswer::Unknown),
         Region::Equal(ComparisonValue::Const(value)) => match label {
-            Label::Ground(actual) => Some(*actual == runtime_literal(value)),
+            Label::Ground(actual) => GuardAnswer::proven(*actual == runtime_literal(value)),
             Label::Site(SiteKind::Tuple | SiteKind::Cons | SiteKind::Map | SiteKind::Reverse | SiteKind::FromList)
             | Label::Empty
             | Label::EmptyMap
-            | Label::Callable(..) => Some(false),
+            | Label::Callable(..) => GuardAnswer::Fails,
             Label::Kind(_) => category(world, label)
                 .zip(category(world, &Label::Ground(value.clone())))
-                .and_then(|(actual, singleton)| world.types_mut().is_disjoint(&actual, &singleton).then_some(false)),
+                .filter(|(actual, singleton)| world.types_mut().is_disjoint(actual, singleton))
+                .map_or(GuardAnswer::Unknown, |_| GuardAnswer::Fails),
         },
         Region::List(kind) => match label {
-            Label::Empty => Some(matches!(kind, ListRegion::Empty)),
-            Label::Site(SiteKind::Cons) => Some(matches!(kind, ListRegion::Cons)),
-            Label::Kind(_) | Label::Site(SiteKind::Reverse) => None,
-            _ => Some(false),
+            Label::Empty => GuardAnswer::proven(matches!(kind, ListRegion::Empty)),
+            Label::Site(SiteKind::Cons) => GuardAnswer::proven(matches!(kind, ListRegion::Cons)),
+            Label::Kind(_) | Label::Site(SiteKind::Reverse) => GuardAnswer::Unknown,
+            _ => GuardAnswer::Fails,
         },
-        _ => None,
+        _ => GuardAnswer::Unknown,
     }
 }
 
@@ -721,10 +724,7 @@ fn permitted(world: &mut World, labels: &[Label], region: &Region<Ty>, pass: boo
     labels
         .iter()
         .enumerate()
-        .filter_map(|(i, label)| match verdict(world, label, region) {
-            Some(value) if value != pass => None,
-            _ => Some(LabelId(i)),
-        })
+        .filter_map(|(i, label)| (!verdict(world, label, region).rules_out(pass)).then_some(LabelId(i)))
         .collect()
 }
 
