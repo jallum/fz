@@ -99,7 +99,7 @@ struct MaterializedTypes {
     stacks: HashMap<Vec<super::stack::Equation>, StackLabelTables>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Recipe {
     label: LabelId,
     operands: Vec<Term>,
@@ -954,15 +954,7 @@ pub(super) fn build(
             transfers.push(transfer);
             sites_by_transfer.push(site);
             widths.push(width);
-            recipes_by_transfer.push(
-                recipes
-                    .iter()
-                    .map(|recipe| Recipe {
-                        label: recipe.label,
-                        operands: recipe.operands.clone(),
-                    })
-                    .collect(),
-            );
+            recipes_by_transfer.push(recipes.clone());
         }
     }
     let graph = FiniteGraph {
