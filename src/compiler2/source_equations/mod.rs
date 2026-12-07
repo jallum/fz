@@ -546,7 +546,7 @@ impl FamilyInputs {
         key: &ActivationKey,
     ) -> Option<&'a [super::semantic::ActivationInputRow]> {
         // The stack-head branch uses the other operands from the same row.
-        // A Cartesian budget row no longer proves that relationship.
+        // A widened budget row does not prove that relationship.
         if !self.cycle.consumers.contains(&key.function) {
             return None;
         }
