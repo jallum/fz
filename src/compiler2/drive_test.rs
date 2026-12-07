@@ -13940,16 +13940,39 @@ fn compiler2_native_program_resource_fixture_shapes_callable_boundaries_explicit
 /// Whether storing one byte through `address` kills the writer with a memory
 /// fault. The store runs in a forked child, so the fault ends the child and
 /// the parent reads how it died.
+///
+/// The child is a copy of one thread of a test process that has many. A
+/// handler the parent installed for memory faults can depend on locks another
+/// thread held at the fork, which nothing in the child will ever release, so
+/// the child puts the default action back before it stores and the fault ends
+/// it at once. The child's stderr is a pipe the parent reads, and the probe
+/// fails if the child wrote anything.
 fn writing_through_faults(address: u64) -> bool {
+    use std::io::Read as _;
+    use std::os::fd::AsRawFd as _;
+    let (mut printed_by_child, stderr_of_child) = std::io::pipe().expect("pipe failed");
     match unsafe { libc::fork() } {
         -1 => panic!("fork failed"),
         0 => unsafe {
+            libc::dup2(stderr_of_child.as_raw_fd(), libc::STDERR_FILENO);
+            libc::signal(libc::SIGSEGV, libc::SIG_DFL);
+            libc::signal(libc::SIGBUS, libc::SIG_DFL);
             std::ptr::write_volatile(address as *mut u8, 0);
             libc::_exit(0);
         },
         child => {
+            drop(stderr_of_child);
+            let mut printed = Vec::new();
+            printed_by_child
+                .read_to_end(&mut printed)
+                .expect("read what the child printed");
             let mut status = 0;
             assert_eq!(unsafe { libc::waitpid(child, &mut status, 0) }, child);
+            assert!(
+                printed.is_empty(),
+                "the probe's child printed: {}",
+                String::from_utf8_lossy(&printed)
+            );
             libc::WIFSIGNALED(status) && matches!(libc::WTERMSIG(status), libc::SIGSEGV | libc::SIGBUS)
         }
     }
@@ -29246,4 +29269,45 @@ end
         "the two finite frames contribute only their original bindings, inferred {}",
         types.display(&actual)
     );
+}
+
+/// Says it ran, then puts the default action back so the fault that is
+/// retried on return ends the process.
+extern "C" fn speaking_fault_handler(signal: libc::c_int) {
+    const SPOKEN: &[u8] = b"a handler ran in the child";
+    unsafe {
+        libc::write(libc::STDERR_FILENO, SPOKEN.as_ptr().cast(), SPOKEN.len());
+        libc::signal(signal, libc::SIG_DFL);
+    }
+}
+
+/// The action the process takes on `signal` is `handler` until this goes out
+/// of scope, and what it was before after that.
+struct FaultActionForScope {
+    signal: libc::c_int,
+    before: libc::sigaction,
+}
+
+impl FaultActionForScope {
+    fn install(signal: libc::c_int, handler: extern "C" fn(libc::c_int)) -> Self {
+        let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
+        action.sa_sigaction = handler as usize;
+        let mut before: libc::sigaction = unsafe { std::mem::zeroed() };
+        assert_eq!(unsafe { libc::sigaction(signal, &action, &mut before) }, 0);
+        Self { signal, before }
+    }
+}
+
+impl Drop for FaultActionForScope {
+    fn drop(&mut self) {
+        unsafe { libc::sigaction(self.signal, &self.before, std::ptr::null_mut()) };
+    }
+}
+
+#[test]
+fn a_fault_handler_of_the_test_process_does_not_run_in_the_probes_child() {
+    static READ_ONLY: [u8; 16] = [0; 16];
+    let _segv = FaultActionForScope::install(libc::SIGSEGV, speaking_fault_handler);
+    let _bus = FaultActionForScope::install(libc::SIGBUS, speaking_fault_handler);
+    assert!(writing_through_faults(READ_ONLY.as_ptr() as u64));
 }
