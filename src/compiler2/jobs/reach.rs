@@ -12,6 +12,7 @@ use std::rc::Rc;
 use super::super::drive::{AnswerUse, FactKey, Job, JobEffects, UseCollector};
 use super::super::identity::FunctionId;
 use super::super::reach::{CallEdges, ExecutableGraph, ReachSeed, executable_calls};
+use super::super::source_equations::define_stack_family;
 use super::super::world::World;
 use fz_engine::{FactUse, FatalError, SemanticOrd};
 
@@ -76,7 +77,7 @@ pub(super) fn derive_static_reach(world: &mut World, function: FunctionId) -> Re
     let family = FactKey::StackFamily(function);
     let reach = Rc::new(reach);
     let changed = world.define_static_reach(function, Rc::clone(&reach));
-    let family_changed = super::super::source_equations::define_stack_family(world, function, &reach, &mut uses);
+    let family_changed = define_stack_family(world, function, &reach, &mut uses);
     let (reads, _) = uses.into_reads_waits();
     Ok(JobEffects {
         reads,

@@ -40,6 +40,7 @@ use super::super::semantic::{
     UndefinedFunction, Verdict,
 };
 use super::super::semantic::{callee_check, callee_takes_no_call_of_arity};
+use super::super::source_equations::{FamilyInputs, PublishedRows, PublishingSite, family_inputs};
 use super::super::types::{ClosureTarget, KeyAt, MapKey, MapTypeEntry, MapTypeKey, Ty, Types};
 use super::super::world::{BodyShape, World};
 use super::super::{Namespace, SourceOwner};
@@ -597,7 +598,7 @@ fn walk_activation(
     let dispatch_fact = FactKey::EntryDispatch(function);
 
     let mut uses = UseCollector::new(Job::AnalyzeActivation(activation.clone()));
-    let (possible_family, family) = super::super::source_equations::family_inputs(world, activation, &mut uses);
+    let (possible_family, family) = family_inputs(world, activation, &mut uses);
     if let Some(family) = &family {
         (input_rows, row_entries) = family.split_receiver_rows(world, activation, &mut uses, input_rows, row_entries);
     }
@@ -1071,7 +1072,7 @@ fn emit_semantic_walk(
 /// for the rest of this activation's analysis.
 struct SemanticWalk<'a> {
     possible_family: Option<FactKey>,
-    family: Option<super::super::source_equations::FamilyInputs>,
+    family: Option<FamilyInputs>,
     uses: &'a mut UseCollector,
     reached_unknown: bool,
     claims: WalkClaims,
@@ -1990,7 +1991,7 @@ fn analyze_tail(
             } else {
                 match callee {
                     DirectCallee::Function(callee) => {
-                        let site = super::super::source_equations::PublishingSite {
+                        let site = PublishingSite {
                             source: activation.function,
                             entry: entry_id,
                             destination: *callee,
@@ -2550,13 +2551,13 @@ fn reached_but_unresolved(activation: &ActivationKey, callsite: CallSiteId) -> C
 }
 
 fn call_rows(
-    family: &super::super::source_equations::FamilyInputs,
+    family: &FamilyInputs,
     world: &mut World,
     caller: &ActivationKey,
-    site: super::super::source_equations::PublishingSite,
+    site: PublishingSite,
     values: &SemanticValues,
     actual: &[Ty],
-) -> Option<super::super::source_equations::PublishedRows> {
+) -> Option<PublishedRows> {
     let (clause, inputs) = values.source.as_ref()?;
     let body = world.lowered_body(caller.function);
     let LoweredBody::Clauses { clauses, .. } = &*body;
