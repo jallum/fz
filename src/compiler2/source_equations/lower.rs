@@ -2,7 +2,7 @@ use crate::ast::BitType;
 use crate::compiler2::body::{ControlDestination, DirectCallee, SubjectOwner};
 use crate::compiler2::{
     ControlEntryId, FactKey, FunctionId, LibraryModule, LoweredBody, LoweredStep, LoweredTail, ModuleId,
-    NamespaceSymbol, Ty, ValueId, ValueMap, World,
+    NamespaceSymbol, Ty, Types, ValueId, ValueMap, World,
 };
 use crate::dispatch_matrix::pattern::PatternDispatchPlan;
 use crate::dispatch_matrix::{
@@ -239,6 +239,17 @@ impl GuardAnswer {
         if holds { Self::Holds } else { Self::Fails }
     }
 
+    /// What the guard type `guard` says of a value known to have type `ty`.
+    pub(super) fn of_type(types: &mut Types, ty: &Ty, guard: &Ty) -> Self {
+        if types.is_subtype(ty, guard) {
+            Self::Holds
+        } else if types.is_disjoint(ty, guard) {
+            Self::Fails
+        } else {
+            Self::Unknown
+        }
+    }
+
     /// Whether the branch taken when the guard's outcome is `pass` cannot be taken.
     pub(super) fn rules_out(self, pass: bool) -> bool {
         matches!((self, pass), (Self::Holds, false) | (Self::Fails, true))
@@ -320,16 +331,7 @@ fn known_guard(world: &mut World, subject: &Value, region: &Region<Ty>) -> Guard
         )),
         (v, Region::Type(k)) => v
             .category(world)
-            .map(|t| {
-                let types = world.types_mut();
-                if types.is_subtype(&t, k) {
-                    GuardAnswer::Holds
-                } else if types.is_disjoint(&t, k) {
-                    GuardAnswer::Fails
-                } else {
-                    GuardAnswer::Unknown
-                }
-            })
+            .map(|t| GuardAnswer::of_type(world.types_mut(), &t, k))
             .unwrap_or(GuardAnswer::Unknown),
         (Value::Kind(ty), Region::Equal(ComparisonValue::Const(g))) => Value::Literal(g.clone())
             .category(world)

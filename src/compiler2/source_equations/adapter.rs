@@ -688,15 +688,7 @@ fn category(types: &mut Types, label: &Label) -> Option<Ty> {
 fn verdict(types: &mut Types, label: &Label, region: &Region<Ty>) -> GuardAnswer {
     match region {
         Region::Type(guard) => category(types, label)
-            .map(|ty| {
-                if types.is_subtype(&ty, guard) {
-                    GuardAnswer::Holds
-                } else if types.is_disjoint(&ty, guard) {
-                    GuardAnswer::Fails
-                } else {
-                    GuardAnswer::Unknown
-                }
-            })
+            .map(|ty| GuardAnswer::of_type(types, &ty, guard))
             .unwrap_or(GuardAnswer::Unknown),
         Region::Equal(ComparisonValue::Const(value)) => match label {
             Label::Ground(actual) => GuardAnswer::proven(*actual == runtime_literal(value)),
