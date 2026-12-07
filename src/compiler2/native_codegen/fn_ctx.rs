@@ -18,8 +18,8 @@ use cranelift_frontend::FunctionBuilder;
 use cranelift_module::{DataId, FuncId, Module};
 use fz_runtime::any_value::{
     AnyValueRef, BINARY_SHARED_MASK, CLOSURE_CAPTURES_OFFSET, CLOSURE_CODE_OFFSET, CLOSURE_FLAGS_CAPTURED_MASK,
-    CLOSURE_LAYOUT_FLAGS_SHIFT, FALSE_ATOM_ID, NAMED_STRUCT_TEST_MASK, NIL_ATOM_ID, STRUCT_HEADER_SHARED_MASK,
-    SlotLayout, StructShape, ValueKind, map_header_word, map_size_for_count, named_struct_test_word, ref_word,
+    CLOSURE_LAYOUT_FLAGS_SHIFT, FALSE_ATOM_ID, NIL_ATOM_ID, STRUCT_HEADER_SCHEMA_SHIFT, STRUCT_HEADER_SHARED_MASK,
+    SlotLayout, StructShape, ValueKind, map_header_word, map_size_for_count, ref_word,
 };
 use fz_runtime::heap::{AGE_GRANULE_SHIFT, FieldDestination, INLINE_ALLOC_LAYOUT, Layout, OPEN_FIELD};
 use fz_runtime::ir_runtime::{
@@ -133,11 +133,8 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
             .icmp_imm_s(IntCC::Equal, kind, ValueKind::STRUCT.tag() as i64);
         let object = access_pointer(self.b, value_ref);
         let header = self.b.ins().load(types::I64, MemFlagsData::new(), object, 0);
-        let shape = self.b.ins().band_imm_u(header, NAMED_STRUCT_TEST_MASK as i64);
-        let is_schema = self
-            .b
-            .ins()
-            .icmp_imm_s(IntCC::Equal, shape, named_struct_test_word(schema_id) as i64);
+        let schema = self.b.ins().ushr_imm_u(header, i64::from(STRUCT_HEADER_SCHEMA_SHIFT));
+        let is_schema = self.b.ins().icmp_imm_s(IntCC::Equal, schema, i64::from(schema_id));
         self.b.ins().band(is_struct, is_schema)
     }
 

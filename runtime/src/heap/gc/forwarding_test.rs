@@ -96,7 +96,7 @@ fn the_predicate_reads_only_the_kinds_marker_word() {
 
 #[test]
 fn live_headers_of_every_kind_have_a_clear_low_nibble() {
-    for schema in [0, 1, 8, 24, 40, STRUCT_SCHEMA_ID_LIMIT - 1] {
+    for schema in [1, 8, 24, 40, STRUCT_SCHEMA_ID_LIMIT - 1] {
         for shape in [StructShape::Named { schema, fields: 3 }, StructShape::Tuple(3)] {
             assert_eq!(shape.header_word() & LOW_NIBBLE, 0, "struct {shape:?}");
         }

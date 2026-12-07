@@ -175,7 +175,7 @@ fn map_publication_collapses_independently_allocated_structural_keys_last_wins()
 #[test]
 fn closure_allocation_does_not_change_struct_schema_identity() {
     let registry = fresh_registry();
-    let first_free_id = registry.borrow().len() as u32;
+    let first_free_id = registry.borrow().ids().end;
     let mut heap = Heap::new(SIZE_TABLE[0], Rc::clone(&registry));
     heap.alloc_closure_slots(crate::any_value::ClosureDenotationId::user(0), 1, 2, 0);
     assert_eq!(
@@ -710,7 +710,7 @@ fn schema_identity_cannot_silently_replace_its_published_layout() {
 #[test]
 fn schema_registry_register_and_get() {
     let mut reg = SchemaRegistry::new();
-    let first_free_id = reg.len() as u32;
+    let first_free_id = reg.ids().end;
     let named = |name: &str, fields: usize| {
         Schema::named_struct(
             crate::module_name::ModuleName::from_segments(vec![name.into()]),

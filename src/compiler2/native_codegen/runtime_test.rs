@@ -52,9 +52,7 @@ use crate::fz_ir::ModuleAtoms;
 
 use cranelift_codegen::ir::{self, BlockArg, InstBuilder, condcodes::IntCC, types};
 use cranelift_frontend::FunctionBuilder;
-use fz_runtime::any_value::{
-    NAMED_STRUCT_TEST_MASK, TUPLE_TEST_MASK, ValueKind, named_struct_test_word, tuple_test_word,
-};
+use fz_runtime::any_value::{STRUCT_HEADER_SCHEMA_SHIFT, TUPLE_TEST_MASK, ValueKind, tuple_test_word};
 use fz_runtime::heap::NamedSchema;
 
 use crate::finite_set::FiniteSet;
@@ -655,7 +653,7 @@ struct StructReads<V> {
     value: V,
     header: Option<ir::Value>,
     arity_bits: Option<ir::Value>,
-    schema_bits: Option<ir::Value>,
+    schema: Option<ir::Value>,
     named: Option<ir::Value>,
 }
 
@@ -665,7 +663,7 @@ impl<V: Copy> StructReads<V> {
             value,
             header: None,
             arity_bits: None,
-            schema_bits: None,
+            schema: None,
             named: None,
         }
     }
@@ -691,16 +689,19 @@ impl<V: Copy> StructReads<V> {
         Ok(bits)
     }
 
-    /// The header under `NAMED_STRUCT_TEST_MASK`, which equals
-    /// `named_struct_test_word(s)` exactly when the struct is named of schema s.
-    fn schema_bits<'f, E: RuntimeTestEmitter<'f, Value = V>>(&mut self, e: &mut E) -> Result<ir::Value, CodegenError> {
-        if let Some(bits) = self.schema_bits {
-            return Ok(bits);
+    /// The header's schema field, which is `s` exactly when the struct is
+    /// named of schema s: a tuple's is 0, and no named schema's id is.
+    fn schema<'f, E: RuntimeTestEmitter<'f, Value = V>>(&mut self, e: &mut E) -> Result<ir::Value, CodegenError> {
+        if let Some(schema) = self.schema {
+            return Ok(schema);
         }
         let header = self.header(e)?;
-        let bits = e.builder().ins().band_imm_u(header, NAMED_STRUCT_TEST_MASK as i64);
-        self.schema_bits = Some(bits);
-        Ok(bits)
+        let schema = e
+            .builder()
+            .ins()
+            .ushr_imm_u(header, i64::from(STRUCT_HEADER_SCHEMA_SHIFT));
+        self.schema = Some(schema);
+        Ok(schema)
     }
 
     /// The `I8` flag that says the struct is a named struct.
@@ -760,7 +761,7 @@ fn emit_entries_map_axes<'f, E: RuntimeTestEmitter<'f>>(
         let names_none = b
             .ins()
             .icmp_imm_s(IntCC::Equal, named, i64::from(NamedSchema::NONE_WORD));
-        let is_listed = emit_any_schema_id_match(b, named, listed);
+        let is_listed = emit_any_word_match(b, named, listed.into_iter().map(u64::from));
         let module_admitted = if names_cofinite {
             let unlisted = b.ins().bxor_imm_u(is_listed, 1);
             let names_some = b.ins().bxor_imm_u(names_none, 1);
@@ -904,12 +905,8 @@ fn emit_named_struct_axis<'f, E: RuntimeTestEmitter<'f>>(
         .iter()
         .filter_map(|name| e.named_schema_ids().get(name).copied())
         .collect();
-    let schema_bits = reads.schema_bits(e)?;
-    let matched = emit_any_word_match(
-        e.builder(),
-        schema_bits,
-        relevant.into_iter().map(named_struct_test_word),
-    );
+    let schema = reads.schema(e)?;
+    let matched = emit_any_word_match(e.builder(), schema, relevant.into_iter().map(u64::from));
     if !names.cofinite {
         return Ok(matched);
     }
@@ -917,20 +914,6 @@ fn emit_named_struct_axis<'f, E: RuntimeTestEmitter<'f>>(
     let b = e.builder();
     let not_excluded = b.ins().icmp_imm_s(IntCC::Equal, matched, 0);
     Ok(b.ins().band(is_named, not_excluded))
-}
-
-pub(super) fn emit_any_schema_id_match(
-    b: &mut FunctionBuilder<'_>,
-    schema: ir::Value,
-    ids: impl IntoIterator<Item = u32>,
-) -> ir::Value {
-    let mut matched = b.ins().iconst(types::I8, 0);
-    for id in ids {
-        let want = b.ins().iconst(types::I64, i64::from(id));
-        let next = b.ins().icmp(IntCC::Equal, schema, want);
-        matched = b.ins().bor(matched, next);
-    }
-    matched
 }
 
 /// Per-value membership check, shared by two callers: atom membership

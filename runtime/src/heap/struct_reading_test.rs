@@ -33,7 +33,7 @@ fn every_registered_schema_reads_as_its_schema_and_its_slot_layout() {
 
     let schemas = heap.schemas_registry();
     let schemas = schemas.borrow();
-    for id in 0..schemas.len() as u32 {
+    for id in schemas.ids() {
         let schema = schemas.get(id);
         let keys = schemas.map_keys(id);
         let reading = node.struct_readings().of(id);
