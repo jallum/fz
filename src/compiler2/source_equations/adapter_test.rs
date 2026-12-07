@@ -33,15 +33,15 @@ fn guard_labels_respect_runtime_atom_equality_and_binary_alignment() {
     let partial_byte = types.bitstring_of_len(Some(1));
     let by_type = Region::Type(binary);
     assert_eq!(
-        verdict(&mut world, &symbols.labels[bytes.0], &by_type),
+        verdict(world.types_mut(), &symbols.labels[bytes.0], &by_type),
         GuardAnswer::Holds
     );
     assert_eq!(
-        verdict(&mut world, &Label::Kind(partial_byte), &by_type),
+        verdict(world.types_mut(), &Label::Kind(partial_byte), &by_type),
         GuardAnswer::Fails
     );
     assert_eq!(
-        verdict(&mut world, &Label::Kind(broad_bits), &by_type),
+        verdict(world.types_mut(), &Label::Kind(broad_bits), &by_type),
         GuardAnswer::Unknown
     );
     assert!(symbols.ordinary(&Value::Opaque).is_err());
