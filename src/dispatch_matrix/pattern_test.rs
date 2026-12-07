@@ -883,7 +883,10 @@ fn a_plan_caches_the_deepest_list_prefix_and_shares_it_when_trimmed() {
         },
     ]);
 
-    assert_eq!(plan.inspected_list_prefixes(), &[(0, 2)]);
+    assert_eq!(
+        plan.inspected_list_prefixes(),
+        &[InspectedListPrefix { input: 0, depth: 2 }]
+    );
 
     let trimmed = plan
         .trimmed(&|_| crate::dispatch_matrix::LiveEdges::Match, &|_| false, &|_| false)

@@ -48,9 +48,16 @@ pub(crate) struct PatternDispatchPlan<TypeHandle> {
     /// graph as built. Narrowing may later drop the question that proved it,
     /// because the input's type already answers it; the proof still holds.
     proven_tuple_arities: Vec<Option<u32>>,
-    /// Sparse `(input ordinal, cell depth)` pairs for list-tail tests.
+    /// Sparse list-tail evidence, one entry per inspected list input.
     /// Narrowed plans retain the original plan's evidence.
-    inspected_list_prefixes: Option<Rc<[(usize, usize)]>>,
+    inspected_list_prefixes: Option<Rc<[InspectedListPrefix]>>,
+}
+
+/// How many cells deep a plan's tests look into one list input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct InspectedListPrefix {
+    pub(crate) input: usize,
+    pub(crate) depth: usize,
 }
 
 impl<TypeHandle> PatternDispatchPlan<TypeHandle> {
@@ -106,8 +113,8 @@ impl<TypeHandle> PatternDispatchPlan<TypeHandle> {
         &self.graph.input_demand
     }
 
-    /// Sparse `(input ordinal, cell depth)` pairs computed from the original plan.
-    pub(crate) fn inspected_list_prefixes(&self) -> &[(usize, usize)] {
+    /// Sparse list-tail evidence computed from the original plan.
+    pub(crate) fn inspected_list_prefixes(&self) -> &[InspectedListPrefix] {
         self.inspected_list_prefixes.as_deref().unwrap_or_default()
     }
 
@@ -188,7 +195,10 @@ impl<TypeHandle> PatternDispatchPlan<TypeHandle> {
     }
 }
 
-fn inspected_list_prefixes<TypeHandle>(graph: &DispatchGraph<TypeHandle>, input_count: usize) -> Vec<(usize, usize)> {
+fn inspected_list_prefixes<TypeHandle>(
+    graph: &DispatchGraph<TypeHandle>,
+    input_count: usize,
+) -> Vec<InspectedListPrefix> {
     let mut tests = graph
         .nodes
         .iter()
@@ -233,6 +243,7 @@ fn inspected_list_prefixes<TypeHandle>(graph: &DispatchGraph<TypeHandle>, input_
         .into_iter()
         .enumerate()
         .filter(|(_, depth)| *depth > 0)
+        .map(|(input, depth)| InspectedListPrefix { input, depth })
         .collect()
 }
 
