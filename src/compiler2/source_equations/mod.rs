@@ -19,6 +19,7 @@ use self::stack::ArgumentSlot;
 use super::drive::{DependencyKey, Job, UseCollector};
 use super::semantic::ActivationInputMap;
 use super::{ActivationKey, FactKey, FunctionId, Ty, World};
+use fz_types::MapReach;
 use std::{
     collections::{BTreeMap, BTreeSet},
     rc::Rc,
@@ -598,7 +599,7 @@ pub(in crate::compiler2) fn family_inputs(
 }
 
 impl FamilyInputs {
-    pub(in crate::compiler2) fn retained_receiver_rows<'a>(
+    fn retained_receiver_rows<'a>(
         &self,
         world: &'a World,
         key: &ActivationKey,
@@ -611,7 +612,7 @@ impl FamilyInputs {
         world.activation_input_alternatives(key)?.collapsed_members()
     }
 
-    pub(in crate::compiler2) fn receiver_products(
+    fn receiver_products(
         &self,
         world: &mut World,
         key: &ActivationKey,
@@ -649,6 +650,32 @@ impl FamilyInputs {
         }
         output
     }
+    pub(in crate::compiler2) fn split_receiver_rows(
+        &self,
+        world: &mut World,
+        key: &ActivationKey,
+        uses: &mut UseCollector,
+        mut input_rows: Vec<Vec<Ty>>,
+        mut row_entries: Vec<Rc<[MapReach]>>,
+    ) -> (Vec<Vec<Ty>>, Vec<Rc<[MapReach]>>) {
+        if let Some(members) = self.retained_receiver_rows(world, key) {
+            input_rows = members.iter().map(|row| row.columns().to_vec()).collect();
+            row_entries = members.iter().map(|row| row.entry().into()).collect();
+        }
+        let products = self.receiver_products(world, key, uses);
+        let mut inputs = Vec::new();
+        let mut entries = Vec::new();
+        for (row, entry) in input_rows.iter().zip(&row_entries) {
+            for split in receiver_rows(world.types_mut(), row, &products) {
+                if !inputs.iter().zip(&entries).any(|(r, e)| r == &split && e == entry) {
+                    inputs.push(split);
+                    entries.push(entry.clone());
+                }
+            }
+        }
+        (inputs, entries)
+    }
+
     pub(in crate::compiler2) fn publish(
         &self,
         types: &mut fz_types::Types,
@@ -719,7 +746,7 @@ pub(in crate::compiler2) struct PublishedRows {
 
 pub(in crate::compiler2) use adapter::PublishingSite;
 
-pub(in crate::compiler2) fn receiver_rows(
+fn receiver_rows(
     types: &mut fz_types::Types,
     row: &[Ty],
     products: &[(ArgumentSlot, adapter::RoutedStackRow)],
