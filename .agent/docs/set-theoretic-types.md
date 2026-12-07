@@ -177,14 +177,6 @@ its negatives leave every field unconstrained, so the field is `any`. For
 example, the union of `tuple() \ {:a, any}` and `{:a, :a}` still admits
 `{:b, :c}`.
 
-A list prefix uses the same walk over joint head/tail pieces. For each
-inhabited piece it prepends the head to the projected tail, preserving the
-choice of which heads and tails came together. At the requested depth it
-replaces an inhabited suffix with `any`. A cell that ends in a non-list
-there still supplies the prefix, while a value with fewer requested cells
-supplies none. Recursive operands are read only to that depth, and repeated
-subqueries share their result by type and remaining depth.
-
 A map clause is the same product (`crates/fz-types/src/kernel/map_line.rs`).
 Its positive signatures meet in a `MapLine`: the entry (a type, and whether the
 key may be absent) at each key the line names, and one type per kind of key.

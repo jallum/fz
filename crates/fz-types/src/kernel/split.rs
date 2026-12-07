@@ -327,24 +327,6 @@ pub(super) fn list_clause_pieces<V: Pieces<Descr>>(
     inhabited_pieces(cx, &[&heads, &tails], &cuts, visitor)
 }
 
-/// The inhabited head/tail products before either coordinate is projected.
-#[derive(Default)]
-pub(super) struct ListCellPieces(pub(super) Vec<[Descr; 2]>);
-
-impl Pieces<Descr> for ListCellPieces {
-    fn count_step(cx: TyCtx<'_>) {
-        Descr::count_projection_step(cx);
-    }
-
-    fn piece(&mut self, _product: &[&Descr], piece: &[&Descr]) -> ControlFlow<()> {
-        let [head, tail] = piece else {
-            unreachable!("a cell is a pair")
-        };
-        self.0.push([(*head).clone(), (*tail).clone()]);
-        ControlFlow::Continue(())
-    }
-}
-
 fn list_clause_coordinate(cx: TyCtx<'_>, clause: &Conj<ListSig>, coordinate: usize) -> Descr {
     let mut projection = Projection::new(cx, vec![coordinate]);
     let _ = list_clause_pieces(cx, clause, &mut projection);
