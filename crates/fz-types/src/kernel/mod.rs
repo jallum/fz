@@ -2478,58 +2478,6 @@ impl Types {
         (empty_required_fields == 0).then_some(final_fields)
     }
 
-    /// Keep the joint first `cells` cells of every value that has that many,
-    /// with an arbitrary suffix. Values with fewer cells contribute nothing.
-    /// At depth zero every inhabited input contributes the empty prefix.
-    pub fn list_prefix(&mut self, list: Ty, cells: usize) -> Ty {
-        self.project_list_prefix(list, cells, &mut HashMap::default())
-    }
-
-    fn project_list_prefix(&mut self, list: Ty, cells: usize, memo: &mut HashMap<(Ty, usize), Ty>) -> Ty {
-        if cells == 0 {
-            return if self.is_empty(&list) { self.none() } else { self.any() };
-        }
-        if let Some(&prefix) = memo.get(&(list, cells)) {
-            return prefix;
-        }
-        if cells == 1 {
-            let cx = self.ctx();
-            let head = split::list_heads(cx, cx.descr(&list)).map_or(self.none(), |head| self.intern(head));
-            let prefix = self.cons_cell(head, self.core.any);
-            memo.insert((list, cells), prefix);
-            return prefix;
-        }
-        let mut pairs = Vec::new();
-        let mut pieces = split::ListCellPieces::default();
-        {
-            let cx = self.ctx();
-            for clause in &cx.descr(&list).lists {
-                if let Some(cons) = axis::plain_cons(clause).and_then(|sig| sig.cons)
-                    && let Some(tail) = cons.tail
-                {
-                    pairs.push((cons.head, tail));
-                } else {
-                    let _ = split::list_clause_pieces(cx, clause, &mut pieces);
-                }
-            }
-        }
-        pairs.extend(
-            pieces
-                .0
-                .into_iter()
-                .map(|[head, tail]| (self.intern(head), self.intern(tail))),
-        );
-
-        let mut prefix = self.none();
-        for (head, tail) in pairs {
-            let projected = self.project_list_prefix(tail, cells - 1, memo);
-            let cell = self.cons_cell(head, projected);
-            prefix = self.union(prefix, cell);
-        }
-        memo.insert((list, cells), prefix);
-        prefix
-    }
-
     /// The type of the first cell of `a`'s non-empty lists: the head
     /// coordinate of the pair a list is, after every subtraction. Every value
     /// when `a` has no list axis.
@@ -6895,8 +6843,6 @@ mod map_domains_test;
 
 #[cfg(test)]
 mod list_head_test;
-#[cfg(test)]
-mod list_prefix_test;
 
 #[cfg(test)]
 mod widening_test;
