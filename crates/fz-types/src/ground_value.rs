@@ -120,6 +120,17 @@ impl GroundValue {
         matches!(self, GroundValue::Atom(_) | GroundValue::Bool(_) | GroundValue::Nil)
     }
 
+    /// The ground value of the atom called `name`: `true` and `false` are
+    /// `Bool`, `nil` is `Nil`, and every other name is `Atom`.
+    pub fn from_atom_name(name: &str) -> Self {
+        match name {
+            "true" => GroundValue::Bool(true),
+            "false" => GroundValue::Bool(false),
+            "nil" => GroundValue::Nil,
+            _ => GroundValue::Atom(name.to_string()),
+        }
+    }
+
     pub fn from_f64(value: f64) -> Self {
         GroundValue::Float(value.to_bits())
     }

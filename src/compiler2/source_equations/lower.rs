@@ -61,9 +61,7 @@ impl ProofReads {
 // An arbitrary bitstring is still a separate abstract type, never a literal.
 pub(super) fn runtime_literal(value: &GroundValue) -> GroundValue {
     match value {
-        GroundValue::Atom(name) if name == "true" => GroundValue::Bool(true),
-        GroundValue::Atom(name) if name == "false" => GroundValue::Bool(false),
-        GroundValue::Atom(name) if name == "nil" => GroundValue::Nil,
+        GroundValue::Atom(name) => GroundValue::from_atom_name(name),
         GroundValue::Utf8Binary(bytes) => GroundValue::Binary(bytes.clone()),
         _ => value.clone(),
     }
@@ -730,12 +728,7 @@ pub(super) fn operand(world: &mut World, ty: Ty, open: &mut BTreeSet<Ty>, reads:
     if let [atom] = atoms.as_slice() {
         let value = world.types_mut().atom_lit(atom);
         if world.types().is_equivalent(&ty, &value) {
-            return Value::Literal(match atom.as_str() {
-                "true" => GroundValue::Bool(true),
-                "false" => GroundValue::Bool(false),
-                "nil" => GroundValue::Nil,
-                _ => GroundValue::Atom(atom.clone()),
-            });
+            return Value::Literal(GroundValue::from_atom_name(atom));
         }
     }
     if let Some(arity) = world.types().exact_tuple_arity(&ty)
