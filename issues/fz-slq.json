@@ -2,13 +2,14 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-07T19:23:02Z",
   "created": "2026-12-07T14:09:25Z",
   "description": "Found by the Coordinator on CI. Duplicate search (bw list --all -g SIGSEGV, quiet-output, deadlock): no match.\nFault: the test job's quiet-output gate (.github/scripts/quiet-output) fails when a test run prints anything beyond progress and summary lines; on #1486 (Cargo.lock-only PR, run 47834239997, 2026-12-07, after cargo audit passed) the test log carries \"deadlock in SIGSEGV handler\" between progress dots at test 1305/2847 of the lib run, and the job exits 1 at the gate (\"quiet-output: a test run printed more than progress and summary lines\"). The same line failed the gate once earlier on #1422's PR run. A PR that touches no source fails on it, so it is flaky or load-dependent, not a PR's fault. Which test prints it and which handler emits it is not yet identified.\nDone when the line's source is named (test and handler), the cause is fixed or the output is captured by the test that provokes it (per the quiet-tests rule: assert what is needed, silence the rest; unredirectable output means minimal library support, not a test workaround), and CI's quiet-output gate passes on repeated runs of an unrelated PR. Do not re-run CI to fish.",
   "id": "fz-slq",
   "labels": [],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A test run prints no \"deadlock in SIGSEGV handler\" line",
   "type": "bug",
-  "updated_at": "2026-12-07T14:10:26Z"
+  "updated_at": "2026-12-07T19:23:02Z"
 }
