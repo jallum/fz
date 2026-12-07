@@ -2,13 +2,14 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-07T19:23:01Z",
   "created": "2026-12-07T13:42:33Z",
   "description": "Found by the Coordinator on #1485's CI (run 47832785350, 2026-12-07): the test job fails at \"Run cargo audit\": 2 vulnerabilities in serde_json 1.0.150 (Cargo.lock:918; workspace dependency \"1\" at Cargo.toml:46): RUSTSEC-2026-0649 (Deserializing RawValue from Map skips JSON validation) and RUSTSEC-2026-0650 (Parsing Value from untrusted input can overflow stack); both fixed in \u003e=1.0.157. Two yanked-crate warnings also print (clipboard-win 5.4.1, pin-project-lite 0.2.17; warnings only). New advisories, not a change in the PR: every PR's and develop's next CI run fails at this step. Duplicate search (bw list --all -g serde_json, RUSTSEC, audit): no match; fz-3iv (closed) was the earlier shipped-dependency fix.\nDone when Cargo.lock resolves serde_json \u003e=1.0.157, `cargo audit` exits 0 in CI, and the two yanked warnings are either cleared by the same lock update or named here with their owners. Dependency bump only; no source change unless the update demands one.",
   "id": "fz-t2u",
   "labels": [],
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "cargo audit passes: serde_json is updated past RUSTSEC-2026-0649 and -0650",
   "type": "bug",
-  "updated_at": "2026-12-07T13:42:33Z"
+  "updated_at": "2026-12-07T19:23:01Z"
 }
