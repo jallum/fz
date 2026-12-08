@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T07:11:41Z",
+  "description": "Proposed by Remediation (review-only count on 01860 at the top of its perf series; paper /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/perf/reruns.md 'Count: settling waits at quiescence'). settle_waits is 7.5% of samples; Scheduler::settle_quiescent_ordered_with_external is 4.6% of that, World::settle_quiescent_with_sessions the rest. The agenda calls it 3,792 times; 3,747 calls move nothing and cost 75 ms in all; twelve calls cost 63-89 ms each, about 1.0 s together (6% of the run), all with the same three questions. Jobs run before each of the twelve: 39,197; 41,518; 49,735; 50,199; 50,604; 50,902; 50,966; 51,044; 51,122; 51,539; 51,675; 53,805. Seven follow fewer than 500 new jobs and two follow 78 each, yet each costs about 81 ms: a constant cost per settle regardless of what moved reads as a walk of the whole cone each time (mechanism NOT confirmed: the engine code has not been read). Done when: the cost of a settle is proportional to what became quiet since the last one, shown by the same count; outputs and job identities unchanged; no figure worse. Engine area: Codex Engine owns the decision (and may fold it into fz-t93). Remediation can build if asked.",
+  "id": "fz-9zq.62.77.6",
+  "labels": [],
+  "parent": "fz-9zq.62.77",
+  "priority": 2,
+  "status": "open",
+  "title": "Settling waits at quiescence costs the same whatever moved since the last settle",
+  "type": "task",
+  "updated_at": "2026-12-08T07:11:41Z"
+}
