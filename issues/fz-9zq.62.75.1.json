@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-07T18:18:01Z",
-  "description": "Pure refactor, cut A1 of the trim. Done when the tree is behaviour-identical: balance tiers K1-K4 unchanged, tests green. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/A1/ and the A1 row of /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Owner: Remediation.\n\nPR #1489 (draft, stacked above #1481), commit bbe450ba3.",
+  "description": "Pure refactor, cut A1 of the trim. Done when the tree is behaviour-identical: balance tiers K1-K4 unchanged, tests green. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/A1/ and the A1 row of /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Owner: Remediation.\n\nPR #1489 (draft, stacked above #1481), commit 354fd68eb (was bbe450ba3 before the stack was rebased onto develop 718a6dcb3 on 2026-12-07).",
   "id": "fz-9zq.62.75.1",
   "labels": [],
   "parent": "fz-9zq.62.75",
@@ -11,5 +11,5 @@
   "status": "in_progress",
   "title": "The solver's and reach's inline test modules are sibling test files",
   "type": "task",
-  "updated_at": "2026-12-07T18:22:24Z"
+  "updated_at": "2026-12-08T00:31:39Z"
 }
