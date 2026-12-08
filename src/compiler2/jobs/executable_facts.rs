@@ -3,7 +3,6 @@
 use super::super::drive::{FactKey, JobEffects, settled_uses};
 use super::super::executable_facts::{field_filling_reaches, out_of_cycle_callee_facts, project_executable_facts};
 use super::super::identity::ExecutableKey;
-use super::super::semantic::CallSiteKey;
 use super::super::world::World;
 use fz_engine::FatalError;
 
@@ -42,12 +41,6 @@ pub(super) fn derive_executable_facts(
         // on has settled.
         prerequisites.push(FactKey::LoweredBody(activation.function));
     }
-    prerequisites.extend(analysis.callsites.iter().map(|callsite| {
-        FactKey::CallSiteSummary(CallSiteKey {
-            activation: activation.clone(),
-            callsite: *callsite,
-        })
-    }));
     let waits = prerequisites
         .iter()
         .filter(|fact| !world.fact_is_settled(fact))

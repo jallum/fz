@@ -757,10 +757,6 @@ fn a_reached_callsite_no_implementation_takes_publishes_a_raise_only_summary() {
         callsite,
     };
 
-    assert!(
-        world.has_fact(&FactKey::CallSiteSummary(key.clone())),
-        "a reached callsite publishes its edge even when no implementation takes its receiver"
-    );
     let summary = world
         .callsite_summary(&key)
         .expect("a callsite whose receiver no implementation takes resolves to a raise");

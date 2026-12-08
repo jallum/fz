@@ -136,8 +136,8 @@ pub(super) fn seed_root(
 ///
 /// `AnalyzeActivation` is not pushed as a follow-up: this job is itself only
 /// ever demanded by `World::demand_fact_producer`'s `Activation`/
-/// `ActivationInputs`, `ActivationAnalyzed`/`ReturnType`, or
-/// `CallSiteSummary`/`CallSiteTargets` arms, and every one of those arms that
+/// `ActivationInputs`, `ActivationAnalyzed`/`ReturnType`/`CallSiteTargets`
+/// arms, and every one of those arms that
 /// reaches here also demands `AnalyzeActivation` for this same activation in
 /// the very same call -- co-demanded, not chained through a push. First-run
 /// demand is genuinely pulled by whichever fact wait triggered the seed.

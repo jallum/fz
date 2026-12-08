@@ -75,8 +75,8 @@ changed     FactKey             -> stored content that actually moved
 ```
 
 `AnalyzeActivation(a)`, for instance, might conclude with
-`reads: [LoweredBody(add)]`, `outputs: [CallSiteSummary(a)]`, and
-`changed: [CallSiteSummary(a)]` if its answer moved — or `changed: []` if it
+`reads: [LoweredBody(add)]`, `outputs: [ActivationAnalyzed(a)]`, and
+`changed: [ActivationAnalyzed(a)]` if its answer moved — or `changed: []` if it
 re-derived the exact answer it published last time. (A handful of
 domain-specific fields ride alongside this core shape — product reads and
 waits for the artifact-pull subsystem, and the contribution-map fields
@@ -209,9 +209,9 @@ A completion's meaning depends on whether its run concluded
   facts are never settled. Pausing is not recanting; a transient wait
   cannot destroy still-valid published work.
 
-If `AnalyzeActivation(a)` had already published `CallSiteSummary(a)` once and
+If `AnalyzeActivation(a)` had already published `ActivationAnalyzed(a)` once and
 now blocks on some other fact before it can re-derive an answer, that prior
-claim on `CallSiteSummary(a)` stays published — dirty, not settled, but not
+claim on `ActivationAnalyzed(a)` stays published — dirty, not settled, but not
 retracted either. Only a *concluded* run can drop a claim it does not re-list.
 
 ### One block per prerequisite set
@@ -246,7 +246,7 @@ and `ActivationInputs` are **cumulative**: their `World` stores maintain a
 join, so content only grows between ground shifts. The one exception is
 knowledge: a publisher that learns it no longer feeds an activation withdraws
 its row (*Retraction and preservation*). Every other
-fact — `LoweredBody`, `CallSiteSummary`, `CallSiteTargets`, and the rest — is
+fact — `LoweredBody`, `CallSiteTargets`, and the rest — is
 **replacing**: a publisher's latest conclusion simply overwrites the fact's
 current content.
 
@@ -284,8 +284,8 @@ absorbs the return, so neither a bottom claim nor a content one is made, and
 the previous claim, if any, simply stands (`jobs/semantic.rs::analyze_activation`).
 
 A REPLACING fact has no bottom to be at, so this never applies to one: whatever
-it says on arrival is content a reader can see and act on — `CallSiteSummary`
-and `CallSiteTargets`' `Unresolved` IS a reader-visible answer, not the absence
+it says on arrival is content a reader can see and act on — `CallSiteTargets`'
+`Unresolved` IS a reader-visible answer, not the absence
 of one — and it appears at revision 1 and wakes. The existence facts
 (`Activation`, `Executable`) are the same: their readers are gated on presence.
 
@@ -353,11 +353,10 @@ leave (`JobEffects::withdrawn_activations`). A rebased conclusion's rows replace
 rather than join. A (publisher, callee) pair withdrawn once and added back is
 never withdrawn again, so a callsite whose targets move back and forth cannot
 make a row come and go forever; `World` owns that record and each refusal is
-the event `fz.compiler2.activation_inputs.withdrawal_refused`. Its `CallSiteSummary` and
-`CallSiteTargets` claims are on the other side of the line: the walk publishes
+the event `fz.compiler2.activation_inputs.withdrawal_refused`. Its `CallSiteTargets` claims are on the other side of the line: the walk publishes
 an edge for EVERY callsite it reaches, unresolved and all
 (`CallSiteResolution`, [`semantic-fixpoint`](semantic-fixpoint.md)), so silence
-about one really is knowledge and nothing about those kinds is preserved. A
+about one really is knowledge and nothing about that kind is preserved. A
 preserved claim is RE-LISTED, never re-published: its revision does not move, its stored
 value is untouched, and no `Current` reader wakes (a readiness flip on a
 re-listed key is representable and reaches only jobs parked on a `Settled`
@@ -466,9 +465,10 @@ caused it.
 One job may own more than one fact when both follow from its answer.
 `Job::AnalyzeActivation` walks one activation's dispatch-reachable clauses
 once and publishes `ActivationAnalyzed`, `ReturnType`, and a
-`CallSiteSummary`/`CallSiteTargets` pair per callsite it names, all from that
+`CallSiteTargets` per callsite it names, all from that
 one walk. They stay distinct facts, not one value: a return type moving and a
-callsite's targets moving wake different readers. `World::demand_fact_producer`
+callsite's targets moving wake different readers. A callsite's `CallSiteSummary`
+is world data defined by the same walk; a change to one moves `ActivationAnalyzed`. `World::demand_fact_producer`
 maps every one of those keys to the one job, exactly as `Activation`/
 `ActivationInputs` both map to `SeedActivation` when that job is their
 producer at all (see *One activation, one existence producer*).
@@ -1129,8 +1129,7 @@ because its arrow received a different arena handle.
 `DeriveExecutableFacts(E)`
 publishes its World-owned immutable value after settled reads of
 `ActivationAnalyzed(E.activation)`, `LoweredBody(E.function)`,
-`EntryDispatch(E.function)`, and the exact `CallSiteSummary` facts named by the
-analysis. `DeriveRuntimeDemand(E)` waits for that fact's first settled value,
+`EntryDispatch(E.function)`. `DeriveRuntimeDemand(E)` waits for that fact's first settled value,
 then subscribes to its Current content, its exact caller-owned input cell, and
 the `RuntimeDemandInputs(target)` sub-facts named by direct or first-class
 callable edges. `CallableConstructionTarget(owner, value, surface)` supplies an
