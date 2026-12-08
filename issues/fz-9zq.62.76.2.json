@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-08T05:32:26Z",
-  "description": "Strict cleanup, cut CL3: removes Plan::rejects_cell and its use (18 production lines in source_equations/stack/finite.rs and stack/mod.rs), the unit test that called it directly (only_a_positive_literal_mismatch_prevents_offering_a_probed_prefix, 77 lines), and corrects one line in .agent/docs/semantic-fixpoint.md. Measured strict by the builder: balance identical including 01860 job identities, lib 2,933 passed / 0 failed / 1 ignored, clippy clean; independent local branch off 639f1b609. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/clean/CL3. A removal in its own commit. Owner: Remediation.",
+  "description": "Strict cleanup, cut CL3: removes Plan::rejects_cell and its use (18 production lines in source_equations/stack/finite.rs and stack/mod.rs), the unit test that called it directly (only_a_positive_literal_mismatch_prevents_offering_a_probed_prefix, 77 lines), and corrects one line in .agent/docs/semantic-fixpoint.md. Measured strict by the builder: balance identical including 01860 job identities, lib 2,933 passed / 0 failed / 1 ignored, clippy clean; independent local branch off 639f1b609. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/clean/CL3. A removal in its own commit. Owner: Remediation. Re-gated 2026-12-08 on 49a3b509c (series top): NOT strict. 01860 costs 223.6, 223.7, 223.8 G with the early stop removed against 222.6, 222.7, 222.9, 223.0 G with it (+1.0 G, 0.45%); same job multiset, entries and reads. The early stop earns its keep. Not committed, not pushed; proposed for closing as not strict unless the user prefers the simpler code at that cost. Paper: trim/perf/reruns.md, 'Re-gating the two held removals'.",
   "id": "fz-9zq.62.76.2",
   "labels": [],
   "parent": "fz-9zq.62.76",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Stack probes no longer stop early at a mismatched required literal",
   "type": "task",
-  "updated_at": "2026-12-08T05:32:26Z"
+  "updated_at": "2026-12-08T07:23:11Z"
 }
