@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T05:42:52Z",
+  "description": "Experiment 13 (/Users/j5n/Workspace/fz-probes/stack-1476-review/trim/perf/reruns.md; patch for reference /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/perf/x14/review-x14.patch; review-only, nothing pushed): in jobs/runtime_demand.rs a caller publishes an IncomingInputSlot source for a callee input only when that input's demand holds a callable, and an executable publishes its own empty entry only for such inputs (the one reader, produce_generic_callable_owner, reads the fact only for such inputs). Captures unchanged. Measured: 01860 252.5-252.8 G -\u003e 248.5-248.6 G instructions (3 timed runs each), peak memory 1,580 -\u003e 1,434 MB; IncomingInputSlot entries applied 67,815 -\u003e 4,440; same 61,584 jobs; the reader's received sources at its 1,717 reads are identical in both builds; same stdout. OPEN DESIGN QUESTION (must be answered before the change lands): the review build looks up the callee's demand without recording a read; DeriveRuntimeDemand already reads RuntimeDemandInputs(callee) for callees it asks; whether that covers every target a source is published for is not established. Combined with .77.2/.77.3/.77.4: 222.7 G (-11.1%); with the user-decision Cranelift verifier change: 196.6 G (-21.5%). Area: Callables' (runtime_demand.rs); Callables reviews. Owner: Remediation (Coordinator ruling).",
+  "id": "fz-9zq.62.77.5",
+  "labels": [],
+  "parent": "fz-9zq.62.77",
+  "priority": 1,
+  "status": "open",
+  "title": "An input's sources are published where the input can hold a callable",
+  "type": "task",
+  "updated_at": "2026-12-08T05:42:52Z"
+}
