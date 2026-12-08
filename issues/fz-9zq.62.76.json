@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T04:20:13Z",
+  "description": "Epic for Remediation's cleanup phase on the 01860 stack, opened by the user in the Remediation session: 'As we've refactored, we've passed up opportunities to clean things up that would introduce changes. We can shift gears into cleanup where we make strict improvements.' (relayed, unverified). Remediation's reading (its own): changes where nothing observable gets worse and something gets better: every passing test, fixture and probe still passes with the same output; no compile-job count rises; production code does not grow. Anything that makes a figure worse goes back to the user, not into a PR. Does not reopen step 5. Each child: one ticket = one commit, labelled a rewrite with its movement stated; removals in their own commits; draft PRs stacked above #1498. Signal: trim/tools/improve.py over balance.py's figures against trim/rebase-718a/top-figures.json. Children are filed only once a cleanup has measured as strict, with its figures. Sibling: fz-9zq.62.75 (the refactor cuts). Owner: Remediation.",
+  "id": "fz-9zq.62.76",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "01860 stack: cleanups that are strict improvements",
+  "type": "task",
+  "updated_at": "2026-12-08T04:20:13Z"
+}
