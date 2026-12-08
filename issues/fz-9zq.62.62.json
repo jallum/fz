@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-06T03:56:08Z",
-  "description": "StackOrigins currently rebases receivers when all prior and replacement seeds are ineligible because their carrier is not exactly []. Keep watch topology, actual seed rows, no-incoming versus fallback, and supported or mixed-seed invalidation. Qualify the exact empty carrier through one predicate shared with derivation. The one-line Unicode take control falls from 7,798 to 6,003 jobs with Elixir-equivalent output. Coordinator proposal 1796529360-ci2068-propose; diagnostics and tests in ../fz-probes/row-equation/fixture-01860-restore/job-delta.",
+  "description": "StackOrigins currently rebases receivers when all prior and replacement seeds are ineligible because their carrier is not exactly []. Keep watch topology, actual seed rows, no-incoming versus fallback, and supported or mixed-seed invalidation. Qualify the exact empty carrier through one predicate shared with derivation. The one-line Unicode take control falls from 7,798 to 6,003 jobs with Elixir-equivalent output. Coordinator proposal 1796529360-ci2068-propose; diagnostics and tests in ../fz-probes/row-equation/fixture-01860-restore/job-delta.\n\nFrom Remediation's perf census (trim/perf/README.md, 2026-12-07, relayed via Coordinator): 730 analysis re-runs on 01860 woken by StackOrigins / CallSiteTargets change nothing when applied (574 of 737 and 156 of 167). Folded here from epic fz-9zq.62.76's sibling perf epic; same rule as this ticket (a wake that changes nothing should not rebase).",
   "id": "fz-9zq.62.62",
   "labels": [],
   "parent": "fz-9zq.62",
@@ -17,5 +17,5 @@
   "status": "in_progress",
   "title": "Do not rebase a receiver when only unsupported source-stack seeds change",
   "type": "bug",
-  "updated_at": "2026-12-06T04:09:27Z"
+  "updated_at": "2026-12-08T04:41:08Z"
 }
