@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-07T18:18:07Z",
-  "description": "Pure refactor, cut B6 of the trim. Done when the tree is behaviour-identical: balance tiers K1-K4 unchanged, tests green. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/B6/ and the B6 row of /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Owner: Remediation.\n\nPR #1490 (draft, stacked above #1481), commit bf4d365c5.",
+  "description": "Pure refactor, cut B6 of the trim. Done when the tree is behaviour-identical: balance tiers K1-K4 unchanged, tests green. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/B6/ and the B6 row of /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Owner: Remediation.\n\nPR #1490 (draft, stacked above #1481), commit de8553f19 (was bf4d365c5 before the stack was rebased onto develop 718a6dcb3 on 2026-12-07).",
   "id": "fz-9zq.62.75.9",
   "labels": [],
   "parent": "fz-9zq.62.75",
@@ -11,5 +11,5 @@
   "status": "in_progress",
   "title": "`Recipe` is cloned, not rebuilt field by field",
   "type": "task",
-  "updated_at": "2026-12-07T18:22:31Z"
+  "updated_at": "2026-12-08T00:31:45Z"
 }
