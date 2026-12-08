@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T05:32:25Z",
+  "description": "Strict cleanup, cut CL2: removes 3 lines in src/compiler2/source_equations/lower.rs; no test removed. Measured strict by the builder: balance identical including 01860 job identities, lib 2,934 passed / 0 failed / 1 ignored, clippy clean; independent local branch off 639f1b609. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/clean/CL2. A removal in its own commit. Owner: Remediation.",
+  "id": "fz-9zq.62.76.1",
+  "labels": [],
+  "parent": "fz-9zq.62.76",
+  "priority": 2,
+  "status": "open",
+  "title": "Binary conversion calls no longer get a fixed result kind in the source-equation lowering",
+  "type": "task",
+  "updated_at": "2026-12-08T05:32:25Z"
+}
