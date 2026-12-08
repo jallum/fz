@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T08:01:20Z",
+  "description": "World::key_probes_as_itself asks the kernel six questions per input slot and is asked twice per call (require_activation_key_facts, then canonical_activation_key). 200.9 G -\u003e 199.1 G (-1.7 G; predicted 1 to 1.7). Measured by Remediation on top of #1503 (6cdf1a6d6), review builds, two runs each, same stdout, built 01860 binary byte-identical (sha256 66a82f386578) in every build; paper /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/perf/reruns.md experiments 16, 17, 18 and the count before them; patch review-x30-lane-clash-probe.patch. One idea (the user's contention: the kernel is fast, it is being called many times unnecessarily): a kernel answer that depends on type handles alone is asked again and again. All compiler2 in Remediation's proposal; no crates/fz-types or engine change proposed. PLACEMENT (Coordinator, user's standing rule 'Types is the calculator': type relationships live in memoized methods on Types, never reimplemented in a consumer): the paper must say why a World-owned table (working name HandleAnswers) is preferable to a memoized Types method; the kernel already memoizes value_lane_repr per handle. Kernel changes need Codex Types and fz-engine told first and the paper read before the PR. Draft PR above #1503, one commit per ticket, test first. Owner: Remediation.",
+  "id": "fz-9zq.62.77.10",
+  "labels": [],
+  "parent": "fz-9zq.62.77",
+  "priority": 1,
+  "status": "open",
+  "title": "Whether a key keys as itself is asked once per key arrow",
+  "type": "task",
+  "updated_at": "2026-12-08T08:01:20Z"
+}
