@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-07T18:18:02Z",
-  "description": "Pure refactor, cut A3 of the trim. Done when the tree is behaviour-identical: balance tiers K1-K4 unchanged, tests green. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/A3/ and the A3 row of /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Owner: Remediation.\n\nPR #1489 (draft, stacked above #1481), commit fc9ec2d05.",
+  "description": "Pure refactor, cut A3 of the trim. Done when the tree is behaviour-identical: balance tiers K1-K4 unchanged, tests green. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/A3/ and the A3 row of /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Owner: Remediation.\n\nPR #1489 (draft, stacked above #1481), commit a136355ef (was fc9ec2d05 before the stack was rebased onto develop 718a6dcb3 on 2026-12-07).",
   "id": "fz-9zq.62.75.3",
   "labels": [],
   "parent": "fz-9zq.62.75",
@@ -11,5 +11,5 @@
   "status": "in_progress",
   "title": "Test-only helpers live in the tests that use them",
   "type": "task",
-  "updated_at": "2026-12-07T18:22:26Z"
+  "updated_at": "2026-12-08T00:31:41Z"
 }
