@@ -354,7 +354,7 @@ rather than join. A (publisher, callee) pair withdrawn once and added back is
 never withdrawn again, so a callsite whose targets move back and forth cannot
 make a row come and go forever; `World` owns that record and each refusal is
 the event `fz.compiler2.activation_inputs.withdrawal_refused`. Its `CallSiteTargets` claims are on the other side of the line: the walk publishes
-an edge for EVERY callsite it reaches, unresolved and all
+an edge for EVERY reached callsite a stack family follows, unresolved and all
 (`CallSiteResolution`, [`semantic-fixpoint`](semantic-fixpoint.md)), so silence
 about one really is knowledge and nothing about that kind is preserved. A
 preserved claim is RE-LISTED, never re-published: its revision does not move, its stored
@@ -465,10 +465,15 @@ caused it.
 One job may own more than one fact when both follow from its answer.
 `Job::AnalyzeActivation` walks one activation's dispatch-reachable clauses
 once and publishes `ActivationAnalyzed`, `ReturnType`, and a
-`CallSiteTargets` per callsite it names, all from that
-one walk. They stay distinct facts, not one value: a return type moving and a
-callsite's targets moving wake different readers. A callsite's `CallSiteSummary`
-is world data defined by the same walk; a change to one moves `ActivationAnalyzed`. `World::demand_fact_producer`
+`CallSiteTargets` per followed callsite, all from that
+one walk. A followed callsite is a direct tail call that returns to the caller's
+caller, into a member of the function's published stack family
+(`source_equations::follows_call_site`); the solver's routes are its one reader.
+They stay distinct facts, not one value: a return type moving and a
+followed callsite's targets moving wake different readers. Every reached
+callsite's `CallSiteSummary` and `CallSiteTargets` are world data defined by the
+same walk; a change to a summary moves `ActivationAnalyzed`, the one fact its
+readers wait on. `World::demand_fact_producer`
 maps every one of those keys to the one job, exactly as `Activation`/
 `ActivationInputs` both map to `SeedActivation` when that job is their
 producer at all (see *One activation, one existence producer*).

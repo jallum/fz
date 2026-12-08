@@ -1791,7 +1791,9 @@ fn deriving_recursion_from_call_graph_facts_extracts_each_body_once() {
 struct AnalysisClaimRatchet {
     fixture: &'static str,
     activations: FactLifecycle,
-    /// Pinned once: the `CallSiteTargets` claims of every analysis.
+    /// Pinned once: the `CallSiteTargets` claims of every analysis. Only a
+    /// call site a stack family follows is a claim, so a compile without one
+    /// pins none.
     callsites: FactLifecycle,
     shifts: ShiftWork,
     analyze_evaluations: u64,
@@ -1824,7 +1826,7 @@ const ANALYSIS_CLAIM_RATCHET: [AnalysisClaimRatchet; 3] = [
     AnalysisClaimRatchet {
         fixture: "fixtures/00567_fz_f98_range_map_converges.fz",
         activations: lifecycle(56, 56, 0),
-        callsites: lifecycle(60, 60, 0),
+        callsites: lifecycle(0, 0, 0),
         shifts: shifts(2, 8),
         analyze_evaluations: 158,
         analyze_zero_change: 6,
@@ -1834,7 +1836,7 @@ const ANALYSIS_CLAIM_RATCHET: [AnalysisClaimRatchet; 3] = [
     AnalysisClaimRatchet {
         fixture: "fixtures/00571_enum_predicate_search.fz",
         activations: lifecycle(195, 195, 0),
-        callsites: lifecycle(248, 248, 0),
+        callsites: lifecycle(0, 0, 0),
         shifts: shifts(25, 75),
         analyze_evaluations: 591,
         analyze_zero_change: 25,
@@ -1843,7 +1845,7 @@ const ANALYSIS_CLAIM_RATCHET: [AnalysisClaimRatchet; 3] = [
     AnalysisClaimRatchet {
         fixture: "fixtures/00420_enum_take_drop_split.fz",
         activations: lifecycle(222, 222, 0),
-        callsites: lifecycle(383, 383, 0),
+        callsites: lifecycle(0, 0, 0),
         shifts: shifts(40, 66),
         analyze_evaluations: 633,
         analyze_zero_change: 22,
