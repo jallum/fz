@@ -884,3 +884,130 @@ mod physical_layout_equality {
         );
     }
 }
+
+/// Sibling executables of one function, each a single body that tail-calls a
+/// closure forwarded through a block parameter. `repr` is the entry
+/// parameter's representation and `ty` the type recorded for both variables.
+struct SiblingSpec {
+    repr: AbiValueRepr,
+    ty: Ty,
+}
+
+fn sibling_program(types: &mut Types, siblings: &[SiblingSpec]) -> NativeProgram {
+    let int = types.int();
+    let (_, _, activation) = stub_activation_key(types, vec![int]);
+    let mut module = Module::default();
+    let mut executable_entries = Vec::new();
+    let mut bodies = Vec::new();
+    for (index, sibling) in siblings.iter().enumerate() {
+        let fn_id = FnId(index as u32);
+        let mut function = forwarded_callee_function(false).0;
+        function.id = fn_id;
+        module.fn_idx.insert(fn_id, module.fns.len());
+        module.fns.push(function);
+        let key = ExecutableKey {
+            activation: activation.clone(),
+            need: ExecutableNeed::TupleFields(index),
+        };
+        executable_entries.push(NativeExecutableEntry {
+            key: key.clone(),
+            fn_id,
+        });
+        bodies.push(NativeBody {
+            fn_id,
+            origin: NativeBodyOrigin::Executable(key),
+            entry_abi: NativeEntryAbi::Direct,
+            param_reprs: vec![sibling.repr],
+            return_ty: int,
+            return_reprs: Vec::new(),
+            block_param_reprs: HashMap::from_iter([(Var(0), AbiValueRepr::ValueRef), (Var(1), AbiValueRepr::ValueRef)]),
+            value_types: HashMap::from_iter([(Var(0), sibling.ty), (Var(1), sibling.ty)]),
+            extern_marshals: HashMap::default(),
+            effects: EffectSummary::default(),
+            frame: None,
+        });
+    }
+    NativeProgram {
+        entry: FnId(0),
+        module,
+        executable_entries,
+        bodies,
+        callable_boundaries: Vec::new(),
+    }
+}
+
+fn body_ids(program: &NativeProgram) -> Vec<FnId> {
+    program.bodies.iter().map(|body| body.fn_id).collect()
+}
+
+#[test]
+fn siblings_that_differ_in_a_fact_needing_no_ir_are_told_apart_without_copying_ir() {
+    let mut types = Types::new();
+    let int = types.int();
+    let mut program = sibling_program(
+        &mut types,
+        &[
+            SiblingSpec {
+                repr: AbiValueRepr::ValueRef,
+                ty: int,
+            },
+            SiblingSpec {
+                repr: AbiValueRepr::RawInt,
+                ty: int,
+            },
+        ],
+    );
+    let work = program.deduplicate_equivalent_sibling_graphs();
+    assert_eq!(
+        body_ids(&program),
+        [FnId(0), FnId(1)],
+        "differing parameter representations are not shared"
+    );
+    assert_eq!(work.body_comparisons, 1, "the one pair is compared");
+    assert_eq!(
+        work.body_copies, 0,
+        "a fact that differs needs no copy of the right-hand IR"
+    );
+}
+
+#[test]
+fn opaque_variables_are_worked_out_at_most_once_per_body_however_many_pairs_it_is_in() {
+    let mut types = Types::new();
+    let tys = ["a", "b", "c", "d"].map(|name| types.atom_lit(name));
+    let siblings = tys.map(|ty| SiblingSpec {
+        repr: AbiValueRepr::ValueRef,
+        ty,
+    });
+    let mut program = sibling_program(&mut types, &siblings);
+    let work = program.deduplicate_equivalent_sibling_graphs();
+    assert_eq!(
+        work.body_comparisons, 3,
+        "the first sibling is compared with each of the others"
+    );
+    assert!(
+        work.opaque_var_sets <= siblings.len(),
+        "four bodies in three pairs need at most four opaque-variable sets, not two per pair; got {}",
+        work.opaque_var_sets,
+    );
+}
+
+#[test]
+fn equal_siblings_are_shared_and_the_first_survives() {
+    let mut types = Types::new();
+    let int = types.int();
+    let spec = || SiblingSpec {
+        repr: AbiValueRepr::ValueRef,
+        ty: int,
+    };
+    let mut program = sibling_program(&mut types, &[spec(), spec(), spec()]);
+    program.deduplicate_equivalent_sibling_graphs();
+    assert_eq!(
+        body_ids(&program),
+        [FnId(0)],
+        "three equal siblings leave one body, the first"
+    );
+    assert!(
+        program.executable_entries.iter().all(|entry| entry.fn_id == FnId(0)),
+        "every executable now enters the surviving body",
+    );
+}
