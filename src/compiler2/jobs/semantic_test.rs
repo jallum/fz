@@ -2199,3 +2199,142 @@ fn a_dynamic_map_key_without_a_kind_keeps_the_plain_map_approximation() {
 
     assert_eq!(map_ty(&mut world, &values, &entries), Some(world.types().plain_map()));
 }
+
+/// What one analysis run reported about the clause-reachability questions it
+/// asked: how many, how many were answered from memory, how many answers the
+/// world held when it ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ReachabilityReport {
+    asks: u64,
+    repeats: u64,
+    live: u64,
+}
+
+struct ReachabilityFixture {
+    world: World,
+    tel: ConfiguredTelemetry,
+    capture: crate::telemetry::Capture,
+    activation: ActivationKey,
+    pick: FunctionId,
+}
+
+impl ReachabilityFixture {
+    /// A settled program whose `pick/1` has an entry plan and an in-body `case`.
+    fn settled() -> Self {
+        let tel = ConfiguredTelemetry::new();
+        let capture = crate::telemetry::Capture::new();
+        capture.install(&tel, &["fz", "compiler2", "semantic", "walk"]);
+        let starts = JobStarts::install(&tel);
+        let mut world = World::new();
+        world.submit_code(
+            Some("reachability_answers.fz".to_string()),
+            r#"
+def pick(x) do
+  case x do
+    1 -> :one
+    _ -> :other
+  end
+end
+
+def main(), do: pick(1)
+"#
+            .to_string(),
+        );
+        world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
+        assert!(matches!(
+            ExecutionContext::new(&mut world, &tel).drive(),
+            DriveOutcome::Resolved
+        ));
+        let pick = world.reference_function(ModuleId::GLOBAL, "pick", 1);
+        let activation = starts
+            .activations(pick)
+            .into_iter()
+            .next()
+            .expect("the drive analyses pick");
+        Self {
+            world,
+            tel,
+            capture,
+            activation,
+            pick,
+        }
+    }
+
+    /// Runs one analysis of `pick` and reports its reachability asks.
+    fn analyze(&mut self) -> ReachabilityReport {
+        analyze_activation(&mut self.world, &self.tel, &self.activation).expect("pick's analysis concludes");
+        let events = self.capture.events();
+        let event = events.last().expect("the run emits its walk event");
+        let count = |name: &str| match event.measurements.get(name) {
+            Some(crate::telemetry::Value::U64(count)) => *count,
+            other => panic!("the walk event carries {name}, not {other:?}"),
+        };
+        ReachabilityReport {
+            asks: count("reachability_asks"),
+            repeats: count("reachability_repeats"),
+            live: count("reachability_live"),
+        }
+    }
+
+    /// Redefines `pick`'s lowered body with every entry's tail unreachable.
+    fn redefine_body(&mut self) {
+        let LoweredBody::Clauses {
+            clauses,
+            entries,
+            generated,
+            ..
+        } = (*self.world.lowered_body(self.pick)).clone();
+        let withdrawn = entries
+            .into_iter()
+            .map(|entry| LoweredEntry {
+                steps: Vec::new(),
+                tail: LoweredTail::Unreachable,
+                ..entry
+            })
+            .collect();
+        assert!(
+            self.world
+                .define_lowered_body(self.pick, LoweredBody::clauses(clauses, withdrawn, generated))
+        );
+    }
+}
+
+#[test]
+fn an_analysis_run_over_an_unchanged_body_asks_nothing_new() {
+    let mut fixture = ReachabilityFixture::settled();
+    let first = fixture.analyze();
+    let second = fixture.analyze();
+    assert!(first.asks > 0, "the entry plan and the case are asked about");
+    assert_eq!(
+        (second.asks, second.repeats),
+        (first.asks, first.asks),
+        "every question of the second run was answered by the first"
+    );
+    assert_eq!(second.live, first.live, "a repeat adds no answer");
+}
+
+#[test]
+fn defining_a_body_again_drops_the_answers_kept_for_its_plans() {
+    let mut fixture = ReachabilityFixture::settled();
+    let before = fixture.analyze().live;
+    fixture.redefine_body();
+    assert!(
+        fixture.world.take_reachability_tally().live < before,
+        "the answers of the replaced body's plans are gone"
+    );
+    let rerun = fixture.analyze();
+    assert_eq!(rerun.repeats, 0, "asking again computes again");
+}
+
+#[test]
+fn defining_an_entry_dispatch_again_drops_the_answers_kept_for_it() {
+    let mut fixture = ReachabilityFixture::settled();
+    let before = fixture.analyze().live;
+    let main = fixture.world.reference_function(ModuleId::GLOBAL, "main", 0);
+    let other_plan = fixture.world.entry_dispatch(main);
+    assert!(fixture.world.define_entry_dispatch(fixture.pick, other_plan));
+    assert!(
+        fixture.world.take_reachability_tally().live < before,
+        "the answers of the replaced entry plan are gone"
+    );
+}

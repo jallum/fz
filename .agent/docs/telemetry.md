@@ -866,6 +866,11 @@ counts group members, input answers cleared, and internal contribution resets
 that changed a callee’s aggregate demand. The walk event reports
 `standing_demands_kept` when a group member retains part of its previous answer.
 
+Each `fz.compiler2.semantic.walk` event reports `reachability_asks`,
+`reachability_repeats` and `reachability_live`: how many clause-reachability
+questions the analysis run asked, how many the world answered from memory, and
+how many remembered answers the world holds when the run ends.
+
 ## Telemetry In Tests
 
 The bus is the test seam for "did the compiler make the decision I expected?"

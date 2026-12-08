@@ -28,7 +28,7 @@ pub(crate) struct DispatchReachability {
 
 /// Tested coordinates where offers differ. A path through a joined row needs
 /// a single original offer intersecting all of its refined coordinates.
-#[derive(Default)]
+#[derive(Default, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct RowSupport {
     slots: Vec<usize>,
     offers: Vec<Vec<Ty>>,
