@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T05:32:26Z",
+  "description": "Strict cleanup, cut CL3: removes Plan::rejects_cell and its use (18 production lines in source_equations/stack/finite.rs and stack/mod.rs), the unit test that called it directly (only_a_positive_literal_mismatch_prevents_offering_a_probed_prefix, 77 lines), and corrects one line in .agent/docs/semantic-fixpoint.md. Measured strict by the builder: balance identical including 01860 job identities, lib 2,933 passed / 0 failed / 1 ignored, clippy clean; independent local branch off 639f1b609. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/clean/CL3. A removal in its own commit. Owner: Remediation.",
+  "id": "fz-9zq.62.76.2",
+  "labels": [],
+  "parent": "fz-9zq.62.76",
+  "priority": 2,
+  "status": "open",
+  "title": "Stack probes no longer stop early at a mismatched required literal",
+  "type": "task",
+  "updated_at": "2026-12-08T05:32:26Z"
+}
