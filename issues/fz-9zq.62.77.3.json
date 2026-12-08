@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-08T05:31:42Z",
-  "description": "A call site's CallSiteTargets fact is published only where the stack solver's routes follow the site (one shared predicate in source_equations used by routes and by the analysis). Of 22,366 keys published today, 186 are ever read. Evidence: experiment 6 in /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/perf/reruns.md (on top of .77.2): 242.1 G -\u003e 236.4 G, same jobs in the same order. src/compiler2 only. Ordering depends on the summary ticket in the stack only. Related, not a duplicate: fz-9zq.62.62 (no rebase when only unsupported seeds change) and fz-9zq.62.65 (reuse of exact type materialization across route revisions); the owner checks the overlap before building. Owner: Remediation.",
+  "description": "A call site's CallSiteTargets fact is published only where the stack solver's routes follow the site (one shared predicate in source_equations used by routes and by the analysis). Of 22,366 keys published today, 186 are ever read. Evidence: experiment 6 in /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/perf/reruns.md (on top of .77.2): 242.1 G -\u003e 236.4 G, same jobs in the same order. src/compiler2 only. Ordering depends on the summary ticket in the stack only. Related, not a duplicate: fz-9zq.62.62 (no rebase when only unsupported seeds change) and fz-9zq.62.65 (reuse of exact type materialization across route revisions); the owner checks the overlap before building. Owner: Remediation.\n\nDraft PR #1500 at c21c37f18, stacked on stack 1479 (2026-12-08). Measured on the commit: 01860 242.1 G -\u003e 236.7 G instructions, same output, same 61,584 jobs. Local gate green (fmt, clippy, lib, fz2_cli, entry_capture; 01860 fixture cases alone).",
   "id": "fz-9zq.62.77.3",
   "labels": [],
   "parent": "fz-9zq.62.77",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A call site's targets are published where the solver follows the site",
   "type": "task",
-  "updated_at": "2026-12-08T05:31:42Z"
+  "updated_at": "2026-12-08T06:07:20Z"
 }
