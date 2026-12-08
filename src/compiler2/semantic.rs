@@ -804,6 +804,16 @@ impl RuntimeDemand {
         !self.callable.is_empty()
     }
 
+    /// Whether a callable can arrive in this demand, whole or inside a tuple
+    /// field.
+    pub fn holds_callable(&self) -> bool {
+        self.is_callable()
+            || match &self.shape {
+                ShapeDemand::TupleFields(fields) => fields.iter().any(Self::holds_callable),
+                ShapeDemand::Ignore | ShapeDemand::Whole | ShapeDemand::Matched | ShapeDemand::Projected(_) => false,
+            }
+    }
+
     pub fn join(&self, other: &Self) -> Self {
         let mut joined = self.clone();
         joined.join_assign(other);

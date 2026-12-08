@@ -407,6 +407,9 @@ reached input edit, and the owner keeps its allocation.
 not a product projection. `DeriveRuntimeDemand` completions name its exact
 publisher, content revision, readiness movements, and changed source ownership.
 Callable-construction product evaluations record the exact settled slot read.
+Call arguments and the executable's own empty entry reach a slot only where
+the demand for that input holds a callable; callable captures reach the slot of
+every captured input.
 Pair those records with the retained source allocation and the consumer's
 generation: an equal publication preserves the fact allocation and revision,
 while an unrelated edge names neither that slot nor its reader closure. There

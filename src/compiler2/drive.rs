@@ -401,6 +401,9 @@ pub enum FactKey {
     /// The layouts of every other position an executable owns, which nothing
     /// outside it reads.
     TransportBody(ExecutableKey),
+    /// The sources of one executable input. Call arguments and the executable's
+    /// own empty entry are published only where the demand for that input holds
+    /// a callable; callable captures are published for every captured input.
     IncomingInputSlot(super::incoming_inputs::InputSlot),
 }
 

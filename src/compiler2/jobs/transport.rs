@@ -274,7 +274,7 @@ fn produce_generic_callable_owner(
         && runtime
             .input_demands
             .get(*semantic_index)
-            .is_some_and(demand_contains_callable)
+            .is_some_and(RuntimeDemand::holds_callable)
     {
         let fact = FactUse::settled(FactKey::IncomingInputSlot(InputSlot {
             executable: executable.clone(),
@@ -311,7 +311,7 @@ fn produce_generic_callable_owner(
     }
     let (ty, demand) = owner_ty_and_demand(world, executable, facts, runtime, position);
     let mut source_positions = Vec::new();
-    if demand_contains_callable(&demand) {
+    if demand.holds_callable() {
         match position {
             TransportPosition::ExecutableInput { semantic_index, .. } => {
                 let slot = InputSlot {
@@ -644,14 +644,6 @@ fn owner_ty_and_demand<'a>(
     let ty = position_ty(world, executable, facts, position)
         .expect("a position with no type has the bottom layout, which returns before an owner is derived");
     (ty, position_demand(facts, runtime, position))
-}
-
-fn demand_contains_callable(demand: &RuntimeDemand) -> bool {
-    demand.is_callable()
-        || match &demand.shape {
-            ShapeDemand::TupleFields(fields) => fields.iter().any(demand_contains_callable),
-            ShapeDemand::Ignore | ShapeDemand::Whole | ShapeDemand::Matched | ShapeDemand::Projected(_) => false,
-        }
 }
 
 fn project_generic_owner_facts(

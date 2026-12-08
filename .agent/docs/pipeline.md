@@ -698,9 +698,16 @@ states before the next pull.
 
 Input-source ownership is exact and root-local. `DeriveRuntimeDemand(E)`
 contributes each call argument or callable capture to its destination
-`IncomingInputSlot(slot)` fact through the ordinary contribution ledger.
-The executable identity includes the root. Each target formula also claims
-its own empty input slots, so an input with no sources has a settled answer.
+`IncomingInputSlot(slot)` fact through the ordinary contribution ledger. A
+call argument is contributed only where the destination input's demand holds a
+callable (`RuntimeDemand::holds_callable`), judged against the callee's demand
+as the run read it (a callee the run still waits for contributes nothing, and
+the run starts again when it concludes; a call to itself uses the run's own
+final demand). A callable capture is contributed for every captured input. The
+executable identity includes the root. Each target formula also claims its own
+empty slot for each input whose final demand, standing answer included, holds a
+callable, so such an input with no sources has a settled answer. The one reader
+asks for exactly those inputs.
 The scheduler owns the publisher frontier: waiting preserves unrefuted
 contributions; concluding replacement withdraws only that publisher's obsolete
 edges. Callable construction reads the exact settled slot fact directly,
