@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-07T18:32:39Z",
-  "description": "Pure refactor, cut D1 of the trim. Done when the tree is behaviour-identical: balance tiers K1-K4 unchanged, tests green. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/D1/ and the D1 row of /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Owner: Remediation.\n\nPR #1495 (draft, stacked above #1481), commit f21453eec.",
+  "description": "Pure refactor, cut D1 of the trim. Done when the tree is behaviour-identical: balance tiers K1-K4 unchanged, tests green. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/D1/ and the D1 row of /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Owner: Remediation.\n\nPR #1495 (draft, stacked above #1481), commit eac50206d (was f21453eec before the stack was rebased onto develop 718a6dcb3 on 2026-12-07).",
   "id": "fz-9zq.62.75.28",
   "labels": [],
   "parent": "fz-9zq.62.75",
@@ -11,5 +11,5 @@
   "status": "in_progress",
   "title": "A guard's verdict on a type is written once",
   "type": "task",
-  "updated_at": "2026-12-07T18:35:07Z"
+  "updated_at": "2026-12-08T00:31:59Z"
 }
