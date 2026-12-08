@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-07T18:18:02Z",
-  "description": "Pure refactor, cut A2 of the trim. Done when the tree is behaviour-identical: balance tiers K1-K4 unchanged, tests green. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/A2/ and the A2 row of /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Owner: Remediation.\n\nPR #1489 (draft, stacked above #1481), commit 1e1d07103.",
+  "description": "Pure refactor, cut A2 of the trim. Done when the tree is behaviour-identical: balance tiers K1-K4 unchanged, tests green. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/A2/ and the A2 row of /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Owner: Remediation.\n\nPR #1489 (draft, stacked above #1481), commit b01254137 (was 1e1d07103 before the stack was rebased onto develop 718a6dcb3 on 2026-12-07).",
   "id": "fz-9zq.62.75.2",
   "labels": [],
   "parent": "fz-9zq.62.75",
@@ -11,5 +11,5 @@
   "status": "in_progress",
   "title": "Each solver test file is mounted from the module it tests",
   "type": "task",
-  "updated_at": "2026-12-07T18:22:25Z"
+  "updated_at": "2026-12-08T00:31:40Z"
 }
