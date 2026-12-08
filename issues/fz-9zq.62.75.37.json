@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-07T20:00:41Z",
-  "description": "Pure refactor, cut E7 of the trim. Done when the tree is behaviour-identical: balance tiers K1-K4 unchanged, tests green. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/E7/ and the E7 row of /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Owner: Remediation.\n\nPR #1497 (draft, stacked above #1481), commit f7edb284d.",
+  "description": "Pure refactor, cut E7 of the trim. Done when the tree is behaviour-identical: balance tiers K1-K4 unchanged, tests green. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/E7/ and the E7 row of /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Owner: Remediation.\n\nPR #1497 (draft, stacked above #1481), commit f5a32c072 (was f7edb284d before the stack was rebased onto develop 718a6dcb3 on 2026-12-07).",
   "id": "fz-9zq.62.75.37",
   "labels": [],
   "parent": "fz-9zq.62.75",
@@ -11,5 +11,5 @@
   "status": "in_progress",
   "title": "The solver is named by one import where the stack spelled a path chain",
   "type": "task",
-  "updated_at": "2026-12-07T20:01:33Z"
+  "updated_at": "2026-12-08T00:32:05Z"
 }
