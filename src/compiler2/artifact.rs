@@ -1791,7 +1791,7 @@ impl AbiValueRepr {
     /// with every ref lane boxed as the one word. This is the single rule
     /// every lane repr is read from.
     pub(crate) fn for_ty(world: &mut super::world::World, ty: Ty) -> Self {
-        use crate::types::{Types as _, ValueLane};
+        use crate::types::ValueLane;
         match world.types_mut().value_lane(&ty) {
             ValueLane::Float => Self::RawF64,
             ValueLane::Int => Self::RawInt,

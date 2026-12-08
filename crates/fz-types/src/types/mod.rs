@@ -347,42 +347,6 @@ pub trait Types {
 
     // ---- lanes ----------------------------------------------------------
 
-    /// The lane a value of `ty` travels in. A type that is one scalar kind has
-    /// a raw lane; a type that admits a number or a reference
-    /// beside another kind is stored as its word and kind; every other type is
-    /// a ref, in a finer lane when the type says what the ref need not decide
-    /// at run time.
-    ///
-    /// The empty type is a subtype of every scalar, so subtyping alone would
-    /// hand it a raw lane. No value of it ever exists, so it names no scalar
-    /// kind and rides as a ref, which every raw lane converts to and from.
-    fn value_lane(&mut self, ty: &Self::Ty) -> ValueLane {
-        if self.is_empty(ty) {
-            return ValueLane::Word;
-        }
-        if self.is_floating(ty) {
-            return ValueLane::Float;
-        }
-        if self.is_integer(ty) {
-            return ValueLane::Int;
-        }
-        let destination = self.destination();
-        if *ty == destination {
-            return ValueLane::Destination;
-        }
-        let atom = self.atom();
-        if self.is_subtype(ty, &atom) {
-            return ValueLane::Atom;
-        }
-        let numbers = [self.int(), self.float(), self.reference()];
-        if numbers.iter().any(|number| !self.is_value_disjoint(ty, number)) {
-            return ValueLane::Stored;
-        }
-        let list = self.any_list();
-        if self.is_subtype(ty, &list) {
-            ValueLane::List
-        } else {
-            ValueLane::Word
-        }
-    }
+    /// The lane a value of `ty` travels in.
+    fn value_lane(&mut self, ty: &Self::Ty) -> ValueLane;
 }

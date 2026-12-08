@@ -106,7 +106,12 @@ records; current producers do not emit them.
 **Drive spend.** The public `fz.compiler2.drive` span covers the fact jobs,
 macro requests, shared schema requests and root product for one compilation
 request. `pull.drive.finished` reports its requested product, the number of
-producer pulls (including memo hits), and its product budget. Each
+producer pulls (including memo hits), and its product budget. It also carries
+the type kernel's per-handle answer counts since the previous drive ended:
+`lane_asks` (calls to `Types::value_lane`), `lane_repeats` (those answered from
+memory) and `lane_live` (the lanes the kernel holds, one per type handle).
+`Types::take_handle_answer_tally` reads them; asks and repeats restart when
+taken, live does not. Each
 `pull.product.requested` accounts for one such pull. The distiller compile
 test measures these events and the derivations and reads that job completions
 report. Its ceilings combine the checked-in bases with each ticket's measured

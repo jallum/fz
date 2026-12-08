@@ -6719,3 +6719,55 @@ fn list_row_fusion_preserves_ground_arrows_in_their_cell_positions() {
         "matching list projections do not preserve which cell has which arrow contract",
     );
 }
+
+#[test]
+fn a_lane_asked_twice_is_worked_out_once() {
+    let mut types = Types::new();
+    let float = types.float();
+    let int = types.int();
+
+    types.value_lane(&float);
+    types.value_lane(&float);
+    let tally = types.take_handle_answer_tally().lane;
+    assert_eq!(
+        (tally.asks, tally.repeats, tally.live),
+        (2, 1, 1),
+        "the second ask of one type is answered from memory"
+    );
+
+    types.value_lane(&int);
+    let tally = types.take_handle_answer_tally().lane;
+    assert_eq!(
+        (tally.asks, tally.repeats, tally.live),
+        (1, 0, 2),
+        "a different type is worked out once more, and the answers held do not restart"
+    );
+}
+
+#[test]
+fn a_remembered_lane_is_the_lane_the_rule_gives() {
+    use crate::types::ValueLane;
+    let mut types = Types::new();
+    let float = types.float();
+    let int = types.int();
+    let atom = types.atom();
+    let destination = types.destination();
+    let reference = types.reference();
+    let list = types.any_list();
+    let binary = types.str_t();
+    let empty = types.none();
+    let cases = [
+        (float, ValueLane::Float),
+        (int, ValueLane::Int),
+        (atom, ValueLane::Atom),
+        (destination, ValueLane::Destination),
+        (reference, ValueLane::Stored),
+        (list, ValueLane::List),
+        (binary, ValueLane::Word),
+        (empty, ValueLane::Word),
+    ];
+    for (ty, lane) in cases {
+        assert_eq!(types.value_lane(&ty), lane, "{} on the first ask", types.display(&ty));
+        assert_eq!(types.value_lane(&ty), lane, "{} on the second ask", types.display(&ty));
+    }
+}

@@ -531,7 +531,13 @@ pub(super) fn run<'t, T: RawSpanTelemetry, E: ProductDriveError>(
     }
     if let Some((task, driver)) = target.as_mut() {
         task.finish(driver, context.world, tel);
-        ProductDriveReport { requests, budget }.report(tel, &task.key);
+        let answers = context.world.types_mut().take_handle_answer_tally();
+        ProductDriveReport {
+            requests,
+            budget,
+            answers,
+        }
+        .report(tel, &task.key);
     }
     let session = target.as_ref().map(|(_, driver)| driver.session());
     let backend = match (value.as_ref(), scope, session.as_ref()) {
