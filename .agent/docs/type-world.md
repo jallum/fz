@@ -116,7 +116,8 @@ keeps for the life of the `Types`, builds no type, and so has no unfinished form
 withhold. `Types::clash_fold_join` is kept per ordered pair of handles with the folds its walk
 noted, which a repeat notes again; its walks finish before it returns, so its answer
 never names a construction in flight (a debug assertion states that it is not asked from
-inside one). `Types::take_handle_answer_tally` counts each fact's asks, repeats and
+inside one). `Types::probe_keys_as_itself` keeps its verdict per type and slot on the
+same ground. `Types::take_handle_answer_tally` counts each fact's asks, repeats and
 answers held. A walker that only reads children visits each
 handle once (`Types::reachable`). Every walk over a descriptor's child types asks
 `Descr::children` / `Descr::map_children` (`crates/fz-types/src/kernel/children.rs`), which name each

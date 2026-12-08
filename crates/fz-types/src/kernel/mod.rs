@@ -353,6 +353,8 @@ pub struct Types {
     /// Memoized `clash_fold_join`: the answer for each ordered pair of handles
     /// and the folds its walk noted.
     clash_fold_joins: HashMap<(Ty, Ty), clash::ClashFoldJoin>,
+    /// Memoized `probe_keys_as_itself`: the verdict for each type at each slot.
+    self_key_probes: HashMap<(Ty, u16), bool>,
 }
 
 /// The operand-free types every [`Types`] world knows from birth.
@@ -953,6 +955,7 @@ impl Types {
             activation_input_collapses: 0,
             clash_folds: Vec::new(),
             clash_fold_joins: HashMap::default(),
+            self_key_probes: HashMap::default(),
         };
         types.core.plain_map = types.plain_map_difference();
         types.binary_type_operations = BinaryTypeOperationResults::default();
@@ -1815,6 +1818,7 @@ impl Types {
         HandleAnswerTally {
             lane: self.answers_asked.lane.taken(self.value_lanes.len()),
             clash_fold: self.answers_asked.clash_fold.taken(self.clash_fold_joins.len()),
+            self_key: self.answers_asked.self_key.taken(self.self_key_probes.len()),
         }
     }
 
@@ -3009,7 +3013,26 @@ impl Types {
     /// ground record is: it collapses only where demand finds it unread, and
     /// learning that costs a demand derivation along the forwarding chain,
     /// which outweighs the activations the collapse saves.
+    ///
+    /// The verdict for a type at a slot is worked out once. The walks it
+    /// compares against finish before it returns, so it never rests on a
+    /// construction in flight.
     pub fn probe_keys_as_itself(&mut self, a: &Ty, slot: usize) -> bool {
+        debug_assert!(
+            !self.interner.recursion.construction_in_flight(),
+            "a key is probed as itself over finished types, not from inside a construction"
+        );
+        let key = (*a, slot as u16);
+        let remembered = self.self_key_probes.get(&key).copied();
+        self.answers_asked.self_key.ask(remembered.is_some());
+        remembered.unwrap_or_else(|| {
+            let verdict = self.keys_as_itself_at(a, slot);
+            self.self_key_probes.insert(key, verdict);
+            verdict
+        })
+    }
+
+    fn keys_as_itself_at(&mut self, a: &Ty, slot: usize) -> bool {
         let path = [AddrStep::Param(slot as u16)];
         !self.ctx().attrs(a).has_exact_tail()
             && !self.has_vars(a)
