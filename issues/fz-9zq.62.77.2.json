@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-08T05:31:41Z",
-  "description": "Remove FactKey::CallSiteSummary: an analysis run stops publishing a CallSiteSummary fact per call site; a changed summary marks ActivationAnalyzed changed. The kind was 120,981 of 494,242 applied fact entries and has one reader (DeriveExecutableFacts), which reads it only after ActivationAnalyzed settles. Evidence: experiment 4 in /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/perf/reruns.md: 250.4 G -\u003e 242.1 G instructions, same 61,584 jobs, same stdout. src/compiler2 only. Done when: instruction drop reproduced at the rebased tip, job identities identical, no figure worse, TDD test of the intent, production code shrinks. Owner: Remediation.",
+  "description": "Remove FactKey::CallSiteSummary: an analysis run stops publishing a CallSiteSummary fact per call site; a changed summary marks ActivationAnalyzed changed. The kind was 120,981 of 494,242 applied fact entries and has one reader (DeriveExecutableFacts), which reads it only after ActivationAnalyzed settles. Evidence: experiment 4 in /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/perf/reruns.md: 250.4 G -\u003e 242.1 G instructions, same 61,584 jobs, same stdout. src/compiler2 only. Done when: instruction drop reproduced at the rebased tip, job identities identical, no figure worse, TDD test of the intent, production code shrinks. Owner: Remediation.\n\nDraft PR #1499 at 6e4aecda8, stacked on stack 1479 (2026-12-08). Measured on the commit: 01860 250.4 G -\u003e 242.1 G instructions, same output, same 61,584 jobs. Local gate green (fmt, clippy, lib, fz2_cli, entry_capture; 01860 fixture cases alone).",
   "id": "fz-9zq.62.77.2",
   "labels": [],
   "parent": "fz-9zq.62.77",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A call site's summary is data, not a scheduling fact",
   "type": "task",
-  "updated_at": "2026-12-08T05:31:41Z"
+  "updated_at": "2026-12-08T06:07:17Z"
 }
