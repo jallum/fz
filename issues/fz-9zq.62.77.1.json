@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T04:41:06Z",
+  "description": "Kernel: answer subtype / disjoint / emptiness questions between two settled interned handles from a handle-keyed table that outlives the root question (today they are keyed by whole descriptors and forgotten when the outermost question closes; ComparisonCache serves only the public is_subtype / is_disjoint). Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/perf/README.md and the epic fz-9zq.62.77. Done when: instructions on 01860 and the four slow reduced decoders fall (figures stated), outputs and job identities identical, no figure worse, production code does not grow beyond what the table needs. Paper and counts first. Owner: Remediation.",
+  "id": "fz-9zq.62.77.1",
+  "labels": [],
+  "parent": "fz-9zq.62.77",
+  "priority": 1,
+  "status": "open",
+  "title": "A subtype, disjoint or emptiness question between two settled handles is answered once, from a table that outlives the root question",
+  "type": "task",
+  "updated_at": "2026-12-08T04:41:06Z"
+}
