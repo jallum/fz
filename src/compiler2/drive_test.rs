@@ -29828,3 +29828,38 @@ def main(), do: IO.inspect(Choices.choose(length(System.argv())))
         assert_eq!(adapters, expected, "second return expression: {second}");
     }
 }
+
+/// A fold the standing-row fold makes is reported once, at the evidence site,
+/// with the slot it folded at.
+#[test]
+fn a_fold_against_the_standing_row_is_reported_once_at_the_evidence_site() {
+    let tel = ConfiguredTelemetry::new();
+    let reports = Rc::new(RefCell::new(Vec::<String>::new()));
+    let sink = Rc::clone(&reports);
+    tel.attach(
+        &["fz", "compiler2", "type", "clash_folded"],
+        Box::new(move |event: &crate::telemetry::handler::Event<'_, '_, '_>| {
+            sink.borrow_mut().push(format!(
+                "{:?} {:?} path {:?} {:?}",
+                event.metadata.get("site"),
+                event.metadata.get("kind"),
+                event.metadata.get("path"),
+                event.measurements,
+            ));
+        }),
+    );
+    let source = "def wrap(x, 0), do: x\ndef wrap(x, n), do: wrap({x}, n - 1)\ndef main(), do: wrap(1, 3)\n";
+    let (mut compiler, root) = submit_main_root(tel, "standing_row_fold.fz", source);
+    compiler
+        .drive_root_to_dump_stage(root, super::dump::DumpStage::Backend)
+        .expect("the wrapping loop reaches a backend program");
+    assert_eq!(
+        *reports.borrow(),
+        vec![
+            "Some(Str(\"evidence\")) Some(Str(\"cycle\")) path Some(Str(\"0\")) \
+             Measurements([(\"ancestor_depth\", U64(0)), (\"path_len\", U64(1))])"
+                .to_string()
+        ],
+        "one tuple wrapped in itself folds once, at slot 0 of the standing column"
+    );
+}

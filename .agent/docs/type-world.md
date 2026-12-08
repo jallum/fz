@@ -113,7 +113,11 @@ layer memoizes its own whole-value lane counts in `World`. A fact about a handle
 is not itself a type (`Types::value_lane`, the lane a value travels in) is kept in a
 `TyMemo` of its own answer: it is computed from comparison answers the kernel already
 keeps for the life of the `Types`, builds no type, and so has no unfinished form to
-withhold. `Types::take_handle_answer_tally` counts its asks, repeats and answers held. A walker that only reads children visits each
+withhold. `Types::clash_fold_join` is kept per ordered pair of handles with the folds its walk
+noted, which a repeat notes again; its walks finish before it returns, so its answer
+never names a construction in flight (a debug assertion states that it is not asked from
+inside one). `Types::take_handle_answer_tally` counts each fact's asks, repeats and
+answers held. A walker that only reads children visits each
 handle once (`Types::reachable`). Every walk over a descriptor's child types asks
 `Descr::children` / `Descr::map_children` (`crates/fz-types/src/kernel/children.rs`), which name each
 child with its `ChildRole`, so no walker restates the five axes. The cost of
