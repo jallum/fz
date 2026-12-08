@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-11-28T21:35:14Z",
-  "description": "Found by the Test Hygiene agent (fz-afu.26, PR #1096, 2026-11-28), which deleted the ignored measurement test measure_native_cps_sharing_corpus (fz-kdt.163) and its output file: it failed on develop with `reproduced.bodies != after.bodies`, and nothing read its output.\n\nThe pass it measured is still live: deduplicate_equivalent_sibling_graphs (src/compiler2/artifact.rs:481, a `while ... _once` fixpoint over the whole root) called from src/compiler2/jobs/native.rs. .agent/measurements/fz-tfn.30-stacked-replay.txt says a later step (fz-tfn.13, no longer on the board) was to replace it with stable body/content identity.\n\nQuestions (paper first): what the pass still saves today (bodies and bytes on the corpus and the distiller, measured with it on and off); whether body/content identity already makes it redundant; it is a whole-root rescan, so under the no-pass rule it must either be shown necessary or be replaced by identity at construction.\n\nDone when: either the pass is deleted with no rise in emitted bodies / build time beyond what the user accepts, or the paper shows why it must stay and names its replacement ticket. Its test (artifact_test.rs ~316) follows the decision.",
+  "description": "Found by the Test Hygiene agent (fz-afu.26, PR #1096, 2026-11-28), which deleted the ignored measurement test measure_native_cps_sharing_corpus (fz-kdt.163) and its output file: it failed on develop with `reproduced.bodies != after.bodies`, and nothing read its output.\n\nThe pass it measured is still live: deduplicate_equivalent_sibling_graphs (src/compiler2/artifact.rs:481, a `while ... _once` fixpoint over the whole root) called from src/compiler2/jobs/native.rs. .agent/measurements/fz-tfn.30-stacked-replay.txt says a later step (fz-tfn.13, no longer on the board) was to replace it with stable body/content identity.\n\nQuestions (paper first): what the pass still saves today (bodies and bytes on the corpus and the distiller, measured with it on and off); whether body/content identity already makes it redundant; it is a whole-root rescan, so under the no-pass rule it must either be shown necessary or be replaced by identity at construction.\n\nDone when: either the pass is deleted with no rise in emitted bodies / build time beyond what the user accepts, or the paper shows why it must stay and names its replacement ticket. Its test (artifact_test.rs ~316) follows the decision.\n\nFrom Remediation's perf census (trim/perf/README.md, relayed): at stack top 639f1b609, deduplicate_equivalent_sibling_graphs is 5.6% of 01860's samples. Evidence for the \"proven necessary or removed\" question; see the perf epic for the rest.",
   "id": "fz-sc8.313",
   "labels": [],
   "parent": "fz-sc8",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "The whole-root sibling-graph sharing pass is proven necessary or removed",
   "type": "task",
-  "updated_at": "2026-11-28T21:35:15Z"
+  "updated_at": "2026-12-08T04:41:09Z"
 }
