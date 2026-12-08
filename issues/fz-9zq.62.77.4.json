@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-08T05:31:43Z",
-  "description": "The answer to 'which clauses does this row reach' is remembered per (plan, inputs, pins, row support) in a World-owned table; 87% of 58,000 asks repeat. Evidence: experiment 11 in /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/perf/reruns.md (with .77.2 and .77.3): 236.4 G -\u003e 227.0 G (-9.3% overall), same jobs, same type handles. The table is keyed by plan identity, not address: the review build keyed by address and got wrong hits from temporary plans in dispatch.rs (corrected, re-measured). Needs a short design for plan identity and invalidation before a builder (paper first). Owner: Remediation.",
+  "description": "The answer to 'which clauses does this row reach' is remembered per (plan, inputs, pins, row support) in a World-owned table; 87% of 58,000 asks repeat. Evidence: experiment 11 in /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/perf/reruns.md (with .77.2 and .77.3): 236.4 G -\u003e 227.0 G (-9.3% overall), same jobs, same type handles. The table is keyed by plan identity, not address: the review build keyed by address and got wrong hits from temporary plans in dispatch.rs (corrected, re-measured). Needs a short design for plan identity and invalidation before a builder (paper first). Owner: Remediation.\n\nTable versus activation state (Remediation, counted with a review build, nothing pushed; trim/perf/dispatch-answers.md): of 52,000 repeated dispatch questions on 01860, 43,966 (84.5%) come from an activation that asked the same question before and 8,034 (15.5%) from a different activation (prediction was at least 85%; missed by half a point). Keeping answers in activation state reaches 84.5% of repeats and does not remove the lifetime question (an activation outlives a redefinition of its function's body, so a kept answer must still prove it belongs to the plan in force: the same Rc comparison). Keeping answers on the plan needs no lifetime rule but puts mutable state inside an otherwise immutable shared value and makes dispatch_matrix's plan type hold a compiler2 answer type. The World table keyed by the plan's Rc reaches every repeat, keeps the plan immutable, and its lifetime rule is for memory only: Remediation's proposal. The PR body lays out all three with these figures for the user. The change carries a test stating the lifetime rule and telemetry counts of asks, repeats and live answers. Builder: after .77.2 (committed locally) and .77.3 (in progress).",
   "id": "fz-9zq.62.77.4",
   "labels": [],
   "parent": "fz-9zq.62.77",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Which clauses a row reaches is asked once",
   "type": "task",
-  "updated_at": "2026-12-08T05:31:43Z"
+  "updated_at": "2026-12-08T05:46:06Z"
 }
