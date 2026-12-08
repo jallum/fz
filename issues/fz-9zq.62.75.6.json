@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-07T18:18:05Z",
-  "description": "Pure refactor, cut B3 of the trim. Done when the tree is behaviour-identical: balance tiers K1-K4 unchanged, tests green. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/B3/ and the B3 row of /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Owner: Remediation.\n\nPR #1490 (draft, stacked above #1481), commit faf761bf9.",
+  "description": "Pure refactor, cut B3 of the trim. Done when the tree is behaviour-identical: balance tiers K1-K4 unchanged, tests green. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/B3/ and the B3 row of /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/cutlist.md. Owner: Remediation.\n\nPR #1490 (draft, stacked above #1481), commit b9183c207 (was faf761bf9 before the stack was rebased onto develop 718a6dcb3 on 2026-12-07).",
   "id": "fz-9zq.62.75.6",
   "labels": [],
   "parent": "fz-9zq.62.75",
@@ -11,5 +11,5 @@
   "status": "in_progress",
   "title": "A solver call site has one name",
   "type": "task",
-  "updated_at": "2026-12-07T18:22:29Z"
+  "updated_at": "2026-12-08T00:31:43Z"
 }
