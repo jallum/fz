@@ -2,14 +2,15 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-09T17:54:51Z",
   "created": "2026-12-07T00:56:19Z",
   "description": "From Remediation (evidence /Users/j5n/Workspace/fz-probes/stack-1476-review/step4/). Duplicate search (bw list --all -g list_prefix, list prefix): only the closed original fz-9zq.62.46.\nFault: Types::list_prefix has no caller outside its own test file on develop 7a4719352, on the stack tip f4cc51662, or on #1480 and #1481 (git grep list_prefix over src and crates). Reverted on the old stack tip dfe7e1d18: 01860 job count identical (54,136). fz-9zq.62.46 said \"Parent publisher .62.44 consumes this operation\"; nothing consumes it. If Codex Types has a caller coming, the function returns with that caller; the PR re-checks the heads of #1469-#1475, #1480, #1481 before pushing.\nChange: reverse of f9e515428: Types::list_prefix, project_list_prefix, split::ListCellPieces, kernel/list_prefix_test.rs, and the paragraph in .agent/docs/set-theoretic-types.md (about -219 lines). Stacked on fz-t93.10.3's branch.\nDone when those are gone and the fz-types tests pass. Reds raised: none (its only tests are deleted).\nUser: \"Proceed. Stack against as you continue.\" to Remediation's report on #1482 (relayed, unverified).",
   "id": "fz-9zq.62.73",
   "labels": [],
   "parent": "fz-9zq.62",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "The kernel carries no list-prefix projection without a caller",
   "type": "task",
-  "updated_at": "2026-12-07T01:06:12Z"
+  "updated_at": "2026-12-09T17:54:51Z"
 }
