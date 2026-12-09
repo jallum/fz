@@ -12,7 +12,7 @@
     "fz-9x7.7"
   ],
   "created": "2026-11-18T23:59:21Z",
-  "description": "User approved 2026-11-18, verbatim via GC: \"agreed; proceed\". Step P of fz-9x7.11 page v4 (https://claude.ai/artifact/BB1FpQ1Cf7Jd5spZeLEWtg). One commit, judged on bench. Builder: GC. This is the old fz-9x7.11 policy round: the three block ages and the pre-registered experiment are in the parent's previous description. fz-9x7.14, .15, .23 and .8 block this step only.\n\n2026-12-09 DONE-WHEN ADDED (Coordinator, on GC's relay of the user's ruling \"Land the sweep; rule in .11.10 (Recommended)\", relayed, unverified; proposal page https://claude.ai/artifact/XhdX65HGzow9vysK1gwLUM): every arm reports the rhythm sweep (peak/P and copied/P per list length, from bench/gc/rhythm.exs via bench/gc/rhythm-sweep, added by fz-9x7.11.15); the user sets the spread threshold after the arms are measured. The candidate rules are the five rows on the page.",
+  "description": "User approved 2026-11-18, verbatim via GC: \"agreed; proceed\". Step P of fz-9x7.11 page v4 (https://claude.ai/artifact/BB1FpQ1Cf7Jd5spZeLEWtg). One commit, judged on bench. Builder: GC. This is the old fz-9x7.11 policy round: the three block ages and the pre-registered experiment are in the parent's previous description. fz-9x7.14, .15, .23 and .8 block this step only.\n\n2026-12-09 DONE-WHEN ADDED (Coordinator, on GC's relay of the user's ruling \"Land the sweep; rule in .11.10 (Recommended)\", relayed, unverified; proposal page https://claude.ai/artifact/XhdX65HGzow9vysK1gwLUM): every arm reports the rhythm sweep (peak/P and copied/P per list length, from bench/gc/rhythm.exs via bench/gc/rhythm-sweep, added by fz-9x7.11.15); the user sets the spread threshold after the arms are measured. The candidate rules are the five rows on the page.\n\n2026-12-09 USER ANSWER on the round-six page (relayed by GC, unverified): \"Science,\" (free text, not one of the options). GC reads it as: build the arms as experiments (hypothesis, prediction, result for each) and bring measured figures in place of the page's model-only rows before any bench request. Order: A1 first, with survive on A1 explained from its telemetry before anything else. No bench slot until all four arms have deterministic counts. Worktree fz-9x7-11-10.",
   "id": "fz-9x7.11.10",
   "labels": [],
   "parent": "fz-9x7.11",
@@ -20,5 +20,5 @@
   "status": "open",
   "title": "A value becomes old only after it survives two collections (the policy round)",
   "type": "task",
-  "updated_at": "2026-12-09T17:13:53Z"
+  "updated_at": "2026-12-09T23:42:05Z"
 }
