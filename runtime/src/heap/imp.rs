@@ -232,10 +232,12 @@ impl Heap {
     }
 
     /// The young bytes the heap allocates before a collection is due: as many
-    /// as it holds old, and never more than the largest pooled block. A larger
-    /// young generation would be a block made and released at every collection,
-    /// and it keeps nothing more from being copied: what
-    /// dies young is already dead well inside that many bytes.
+    /// as it holds old, and never more than the largest pooled block (about
+    /// 7 MiB). A larger young generation collects less often and copies less,
+    /// but runs slower: on the distiller's full trace, caps of 32 MiB, 128 MiB
+    /// and none cut minor collections from 262 to 112, 83 and 79, and took
+    /// 1.04, 1.13 and 1.15 times the cycles, the extra being back-end stalls
+    /// that grow with the young generation's size.
     fn young_budget(&self) -> usize {
         self.live_baseline.min(SIZE_TABLE[SIZE_TABLE.len() - 1])
     }
