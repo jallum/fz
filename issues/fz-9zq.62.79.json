@@ -9,7 +9,7 @@
   "parent": "fz-9zq.62",
   "priority": 1,
   "status": "open",
-  "title": "A call cycle that passes a map, list, tuple or closure through at different argument positions finishes compiling",
+  "title": "A call cycle's stack is bounded whatever its other arguments are",
   "type": "bug",
-  "updated_at": "2026-12-09T21:00:22Z"
+  "updated_at": "2026-12-09T21:46:59Z"
 }
