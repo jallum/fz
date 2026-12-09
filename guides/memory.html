@@ -590,9 +590,10 @@ fill of the old blocks: a collection sets it to the bytes that survived, and
 allocation and <code>graft</code> leave it alone. The young blocks include the
 blocks of the messages receives have taken.
 A heap holding N old bytes is therefore due a collection once it has allocated
-or received N more, and never more than the largest pooled block (about 7.4 MB): a large
-heap keeps its young data in one pooled block, so a collection neither obtains
-nor returns a large block. A collection that reclaims those bytes answers the question by itself;
+or received N more, and never more than the largest pooled block (about 7.4 MB).
+A larger young generation would collect less often and copy less, but measured
+on a large program it ran slower: up to 1.15 times the cycles with no cap at all.
+A collection that reclaims those bytes answers the question by itself;
 nothing is cleared. If an allocation no longer fits in the current
 block, the heap parks it in <code>young_blocks</code> for the next Cheney pass and
 installs a tip one step up, unless the object is larger than that step: then
