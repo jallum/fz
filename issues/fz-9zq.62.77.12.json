@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-09T20:12:45Z",
+  "description": "Proposed by Remediation; filed by the Coordinator after a duplicate search (list_clause_ending, list_clause, split: none open). Owner: the kernel owner (Types), decision requested. User answer, relayed by Remediation and unverified (2026-12-09): \"yes, but the fact that two failed attempts have already been made kind of points to the fact that the problem is not completely understood. driving the change up the stack will make it plain where our misunderstanding (or bugs) are jamming up the works.\"\nFinding: under review switch X27=r, fixture 01860 recurses without bound through list_clause_ending -\u003e ending_of_tail -\u003e nested_clause_ending (crates/fz-types/src/kernel/split.rs:343-372) until the stack overflows. Reproduces only under that review switch; not known to be reachable by an unmodified compiler.\nEvidence (under /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/perf/): x27/lldb.out, x27/review-x27.diff, bin-x27-fz2.\nDone when: finding a list clause's ending terminates on every list type, shown by 01860 under the review switch (or an equivalent test on the kernel) no longer recursing without bound; or the finding is shown unreachable and the unbounded path removed. No figure worse. Related: fz-9zq.20 (the design this was found under).",
+  "id": "fz-9zq.62.77.12",
+  "labels": [],
+  "parent": "fz-9zq.62.77",
+  "priority": 2,
+  "status": "open",
+  "title": "Finding a list clause's ending terminates on every list type",
+  "type": "bug",
+  "updated_at": "2026-12-09T20:12:45Z"
+}
