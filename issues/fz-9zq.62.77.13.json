@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-09T20:12:46Z",
+  "description": "Proposed by Remediation; filed by the Coordinator after a duplicate search (is_disjoint_walked: none open). Owner: the kernel owner (Types), decision requested. User answer, relayed by Remediation and unverified (2026-12-09): see fz-9zq.62.77.12.\nFinding: under review switch X28, x26/freight.fz (a two-function cycle called with accumulators :a, :b, :c that neither asks about) does not finish; 99% of samples are in is_disjoint_walked / is_subtype_walked -\u003e split::split -\u003e list_clause_pieces -\u003e list_clause_empty, entered from FamilyInputs::publish. Reproduces only under that review switch; not known to be reachable by an unmodified compiler.\nEvidence (under /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/perf/): x28/review-x28.diff, x28/prof/, bin-x28-fz2, x26/freight.fz.\nDone when: a type variable in a call cycle's input row is split in bounded time, shown by x26/freight.fz finishing under the review switch with the by-hand work (4 executables, about 1,030 jobs); or the finding is shown unreachable. No figure worse. Related: fz-9zq.20, fz-9zq.62.78.",
+  "id": "fz-9zq.62.77.13",
+  "labels": [],
+  "parent": "fz-9zq.62.77",
+  "priority": 2,
+  "status": "open",
+  "title": "A type variable in a call cycle's input row is split in bounded time",
+  "type": "bug",
+  "updated_at": "2026-12-09T20:12:46Z"
+}
