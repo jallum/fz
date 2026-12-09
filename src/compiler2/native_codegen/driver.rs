@@ -896,17 +896,38 @@ pub(crate) fn compile_with_backend_surface<
     // Parent linkage is threaded by the bus from the open-span stack, so every
     // phase span below nests under this one automatically.
     let _compile_span = tel.raw_span1_0(&["fz", "codegen", "compile"], surface.module);
-    let declare_span = tel.raw_span1_0(&["fz", "codegen", "declare"], surface.module);
-    let locals = declare_local_bodies(backend.module_mut())?;
+    let (counting, linkage) = (backend.counted(), backend.fn_linkage());
+    let code = OncePerShape::new(backend.module_mut());
+    let metadata = define_program(t, surface, code, counting, linkage, tel, output)?;
 
+    let finalize_span = tel.raw_span1_0(&["fz", "codegen", "finalize"], surface.module);
+    backend.emit_metadata_carriers(&mut FunctionBuilderContext::new(), &metadata)?;
+    let output = backend.finalize(metadata)?;
+    drop(finalize_span);
+    Ok(output)
+}
+
+/// Declares and defines everything `surface` asks for in `code`: the entry
+/// shims, each function body, and the runtime's helpers.
+fn define_program<M: ClModule, T: Types<Ty = Ty> + ClosureTypes + LiteralTypes + RenderTypes>(
+    t: &mut T,
+    surface: &NativeCodegenSurface<'_>,
+    mut code: OncePerShape<M>,
+    counting: fz_runtime::counting::Counting,
+    linkage: Linkage,
+    tel: &impl RawSpanTelemetry,
+    output: &mut dyn super::super::dump::RequestedOutputSink,
+) -> Result<CompiledMetadata, CodegenError> {
     let mut fbctx = FunctionBuilderContext::new();
-    let counting = backend.counted();
-    let site_table = RefCell::new(SiteTable::declare(backend.module_mut(), counting)?);
+    let declare_span = tel.raw_span1_0(&["fz", "codegen", "declare"], surface.module);
+    let locals = declare_local_bodies(&mut code)?;
 
-    emit_main_trampoline(backend.module_mut(), &mut fbctx, &site_table, &locals)?;
-    emit_drain_dtor_entry(backend.module_mut(), &mut fbctx, &site_table, &locals)?;
-    emit_entry_thunk(backend.module_mut(), &mut fbctx, &site_table, &locals)?;
-    emit_halt_cont_bodies(backend.module_mut(), &mut fbctx, &site_table, &locals)?;
+    let site_table = RefCell::new(SiteTable::declare(&mut code, counting)?);
+
+    emit_main_trampoline(&mut code, &mut fbctx, &site_table, &locals)?;
+    emit_drain_dtor_entry(&mut code, &mut fbctx, &site_table, &locals)?;
+    emit_entry_thunk(&mut code, &mut fbctx, &site_table, &locals)?;
+    emit_halt_cont_bodies(&mut code, &mut fbctx, &site_table, &locals)?;
 
     let user_schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
     let named_schema_ids = {
@@ -922,14 +943,12 @@ pub(crate) fn compile_with_backend_surface<
     let module = surface.module;
     let body_slots = &surface.body_slots;
 
-    let fn_sigs = build_fn_sigs(backend.module_mut(), surface);
+    let fn_sigs = build_fn_sigs(&mut code, surface);
 
-    let linkage = backend.fn_linkage();
-    let fn_ids = declare_spec_fns(backend.module_mut(), linkage, body_slots, &fn_sigs)?;
-    let callable_boundary_fn_ids = declare_callable_boundary_fns(backend.module_mut(), surface)?;
-    let static_closure_data_ids =
-        define_zero_capture_closures(backend.module_mut(), surface, &callable_boundary_fn_ids)?;
-    let mid_flight_cont_tail_fn_ids = declare_mid_flight_conts(backend.module_mut(), surface)?;
+    let fn_ids = declare_spec_fns(&mut code, linkage, body_slots, &fn_sigs)?;
+    let callable_boundary_fn_ids = declare_callable_boundary_fns(&mut code, surface)?;
+    let static_closure_data_ids = define_zero_capture_closures(&mut code, surface, &callable_boundary_fn_ids)?;
+    let mid_flight_cont_tail_fn_ids = declare_mid_flight_conts(&mut code, surface)?;
 
     let bitstring_literals = RefCell::new(BitstringLiterals::default());
     let verifier_isa = host_isa_for(CodeHome::ThisProcess);
@@ -941,7 +960,7 @@ pub(crate) fn compile_with_backend_surface<
         };
         let sid = body_slot.codegen_id;
         let func_id = *fn_ids.get(&sid).unwrap();
-        let mut ctx = backend.module_mut().make_context();
+        let mut ctx = code.make_context();
         ctx.func.signature = fn_sigs[sid as usize].clone();
 
         let f = body_slot.body;
@@ -968,25 +987,15 @@ pub(crate) fn compile_with_backend_surface<
         };
         {
             let _span = tel.raw_span2_0(&["fz", "codegen", "lower_function"], module, &body_slot.fn_id);
-            compile_fn(
-                backend.module_mut(),
-                t,
-                &mut ctx,
-                &mut fbctx,
-                &cg_env,
-                f,
-                sid,
-                &module.source,
-            )?;
+            compile_fn(&mut code, t, &mut ctx, &mut fbctx, &cg_env, f, sid, &module.source)?;
         }
         let fn_span = module.source.fn_span_of(f.id);
-        // The native-compile step: verify the lowered Cranelift IR, then hand it
-        // to the backend to produce machine code. This is the dominant per-spec
-        // cost and was previously the unattributed gap between `lower_function`
-        // spans; its stop payload carries the emitted code size.
+        // The native-compile step: verify the lowered Cranelift IR, then define
+        // the function, compiling it when its shape is new. Its stop payload
+        // says which happened and carries the code size.
         let define_span = tel.raw_span1_1(&["fz", "codegen", "define_function"], &body_slot.fn_id);
         if output.wants_clif() {
-            let text = crate::compiler2::dump::clif_text(&ctx.func, backend.module_mut().declarations());
+            let text = crate::compiler2::dump::clif_text(&ctx.func, code.declarations());
             output.clif(module, body_slot.fn_id, &text);
         }
         cranelift_codegen::verifier::verify_function(&ctx.func, verifier_isa.as_ref()).map_err(|e| {
@@ -998,35 +1007,34 @@ pub(crate) fn compile_with_backend_surface<
             ))
             .with_span(fn_span)
         })?;
-        backend
-            .module_mut()
-            .define_function(func_id, &mut ctx)
+        let defined = code
+            .define(func_id, &mut ctx)
             .map_err(|e| CodegenError::new(format!("define {}: {}", display_name, e)).with_span(fn_span))?;
-        define_span.stop1(&ctx);
-        backend.module_mut().clear_context(&mut ctx);
+        define_span.stop1(&defined);
+        code.clear_context(&mut ctx);
     }
 
     let emit_runtime_span = tel.raw_span1_0(&["fz", "codegen", "emit_runtime"], module);
     emit_mid_flight_cont_bodies(
-        backend.module_mut(),
+        &mut code,
         &mut fbctx,
         &site_table,
         &fn_ids,
         &mid_flight_cont_tail_fn_ids,
     )?;
     emit_callable_boundary_bodies(
-        backend.module_mut(),
+        &mut code,
         &mut fbctx,
         &site_table,
         &fn_ids,
         &callable_boundary_fn_ids,
         surface,
     )?;
-    let resume_id = emit_resume(backend.module_mut(), &mut fbctx, &site_table)?;
+    let resume_id = emit_resume(&mut code, &mut fbctx, &site_table)?;
     drop(emit_runtime_span);
 
-    let (site_counts, sites) = site_table.into_inner().define(backend.module_mut())?;
-    let metadata = CompiledMetadata {
+    let (site_counts, sites) = site_table.into_inner().define(&mut code)?;
+    Ok(CompiledMetadata {
         counting,
         site_counts,
         sites,
@@ -1050,13 +1058,7 @@ pub(crate) fn compile_with_backend_surface<
         drain_dtor_entry_id: locals.drain_dtor_entry_id,
         fn_halt_kinds: surface.fn_halt_kinds.clone(),
         resume_id,
-    };
-
-    let finalize_span = tel.raw_span1_0(&["fz", "codegen", "finalize"], module);
-    backend.emit_metadata_carriers(&mut fbctx, &metadata)?;
-    let output = backend.finalize(metadata)?;
-    drop(finalize_span);
-    Ok(output)
+    })
 }
 
 #[cfg(test)]

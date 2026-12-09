@@ -851,9 +851,10 @@ an unattributed gap.
 Compiler2-native codegen keeps topology and timing on the
 `fz.codegen.compile`, `declare`, `lower_function`, `define_function`,
 `emit_runtime`, and `finalize` spans. Their starts carry no reconstructed
-program summary. The `define_function` span stop carries the raw
-Cranelift `Context`; handlers derive compiled code size while that context is
-valid.
+program summary. The `define_function` span stop carries a `Defined`: the
+function's code size in bytes, and whether its machine code was compiled or
+reused from an earlier function of the same shape. The JSONL trace writes them
+as `code_bytes` and `machine_code` (`compiled` or `reused`).
 
 ABI, callable-boundary, and closure-call correctness belong to the published
 `NativeProgram`, generated CLIF, and runtime behavior. Compiler2-native does
