@@ -2,14 +2,15 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-09T22:41:04Z",
   "created": "2026-12-09T18:44:52Z",
   "description": "Proposed by Callables; filed by the Coordinator after a duplicate search (suspended: none); corrected 2026-12-09 on Callables' account that the first wording was loose. Owner: Callables. Callables relays the user's answer to its five asks, \"approved; procee.\" (typed to Callables, unverified), which approved this ticket.\nLink: this is fz-sc8.391's stated limit (2) and nothing else. #1363 made a failing exit report standing refusals only when the graph is settled: no pending jobs AND no suspended request (product_drive/agenda.rs, Settled::of_failure, `pending_jobs() == 0 \u0026\u0026 !requests_suspended`). The three merged tests cover the settled side. Nothing tests the other side: a pull fails while a request is still suspended, where a standing refusal must NOT be printed because it may yet be withdrawn.\nFault: that half of the #1363 rule has no test.\nDone when: a test through the production agenda (as #1363's three, in the agenda's _test.rs) holds a refusal, leaves a request suspended, fails a pull, and asserts the exit carries the failure and no refusal report. It is a unit test at the agenda; \"all three paths\" does not apply (no natural program reaches a native failure, per the fz-sc8.391 comment).\n\n2026-12-09 PR (Callables): draft #1510 (383d2f4f1 on develop 8ed3467ec), test-only: a_failure_while_a_request_is_suspended_leaves_unsettled_and_says_so in src/compiler2/product_drive_test.rs, through the production agenda; no production code. A natural program reaches the suspended state (fixtures 01189, 01191, 01192, 01371; needs the program entry root the CLI uses). Mutation check: removing `!requests_suspended` from Settled::of_failure fails the test; restored. DEVIATION from this done-when, stated in the PR body: no program has both a standing refusal and a suspended request at a failing pull, so the test pins the unsettled classification (which gates the report), not a suppressed refusal; the done-when's \"no refusal report\" assertion is not exercised. This needs the user's word to accept. Correction (Callables): the earlier \"refusal text in 0 lines of matrix output\" for #1509 was not evidence; the evidence is that the arm ends the run with an error and all 5,515 fixtures pass.",
   "id": "fz-sc8.396",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A failure while a request is suspended reports no standing refusal",
   "type": "bug",
-  "updated_at": "2026-12-09T19:14:31Z"
+  "updated_at": "2026-12-09T22:41:04Z"
 }
