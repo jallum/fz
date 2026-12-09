@@ -4373,7 +4373,12 @@ mod failed_requests {
 
     /// Drives `main`'s backend product for `source`; `fail_after` decides, from
     /// the real pull's answer, whether the producer then reports `Failed`.
-    fn drive_failing(source: &str, mut fail: impl FnMut(&PullOutcome, &World) -> bool) -> Run {
+    fn drive_failing(source: &str, fail: impl FnMut(&PullOutcome, &World) -> bool) -> Run {
+        drive_failing_from("main", source, fail)
+    }
+
+    /// As `drive_failing`, for the backend product of the root named `entry`.
+    fn drive_failing_from(entry: &str, source: &str, mut fail: impl FnMut(&PullOutcome, &World) -> bool) -> Run {
         let tel = ConfiguredTelemetry::new();
         let capture = Capture::new();
         capture.install(&tel, &["fz", "diag"]);
@@ -4385,7 +4390,7 @@ mod failed_requests {
         );
         let mut world = World::new();
         world.submit_code(Some("failed_request.fz".to_string()), source.to_string());
-        let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
+        let root = world.submit_root(None, entry.to_string(), 0, ExecutableNeed::Value);
         let scope = ProductScope::Root(root);
         let root_key = ProductKey::RootBackendProduct(root);
         let key = root_key.clone();
@@ -4484,6 +4489,44 @@ mod failed_requests {
             run.unsettled,
             [crate::compiler2::FailedUnsettled { failure: "product" }],
             "the exit names that it left with work queued",
+        );
+    }
+
+    /// `Helper.make` is a macro whose helper calls into `M`, the module that
+    /// uses the macro: the macro's program waits on `M` and `M` waits on the
+    /// macro. That request is set aside with nothing left to run, and the
+    /// program's own request goes on pulling beside it.
+    const A_REQUEST_LEFT_SUSPENDED: &str = "defmodule Helper do\n  def g(), do: M.seven()\n\n  \
+                                            defmacro make() do\n    n = g()\n    quote do\n      \
+                                            def f(), do: unquote(n)\n    end\n  end\nend\n\n\
+                                            defmodule M do\n  import Helper\n  def seven(), do: 7\n  make()\nend\n\n\
+                                            def main() do\n  dbg(M.f())\nend\n";
+
+    #[test]
+    fn a_failure_while_a_request_is_suspended_leaves_unsettled_and_says_so() {
+        let mut pulls_with_nothing_queued = 0;
+        let run = drive_failing_from(
+            crate::compiler2::source_publish::PROGRAM_ENTRY,
+            A_REQUEST_LEFT_SUSPENDED,
+            |_, world| {
+                let nothing_queued = world.work_graph.pending_jobs() == 0;
+                pulls_with_nothing_queued += usize::from(nothing_queued);
+                nothing_queued
+            },
+        );
+        assert_eq!(
+            pulls_with_nothing_queued, 1,
+            "the failure came on a pull made with no job queued, so only a suspended request leaves the drive unsettled",
+        );
+        assert!(
+            matches!(run.ended, Ended::Product(_)),
+            "a suspended request may still withdraw what stands, so the failure stands",
+        );
+        assert!(run.codes.is_empty(), "nothing is reported: {:?}", run.codes);
+        assert_eq!(
+            run.unsettled,
+            [crate::compiler2::FailedUnsettled { failure: "product" }],
+            "the exit is unsettled, which is what keeps a standing refusal from being reported",
         );
     }
 }
