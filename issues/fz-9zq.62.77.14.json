@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-09T20:28:10Z",
+  "description": "Proposed by Remediation (design page https://claude.ai/artifact/PgGJy3qiEWijbMKpHrRZu2, design D; source /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/perf/x31/fz9zq20-design.html, squeeze.md experiments 27 to 34); filed by the Coordinator after a duplicate search (compiled once, function shape: none open). Owner: Remediation, one commit. Folds the page's design D; fz-9zq.20 stays open for the root fix (design B).\nUser order of work, relayed by Remediation and unverified (2026-12-09): \"let's get those kernel issues fixed, first. lock in the gains, and then proceed up the stack.\" So this ticket is committed after fz-9zq.62.77.12 and .77.13 (the kernel findings), not before.\nMechanism: a map from Cranelift's FunctionStencil to its compiled stencil; a repeat is defined from stored bytes with its own names. Measured on 01860 (review builds): 158.5 G against 199.1 G (-20.4%); 5,811 of 7,733 functions hit, 61.8% of define time; build writes a byte-identical binary (155.9 G against 196.0 G); a one-line program costs the same; peak memory +70 MB; about 45 lines. Rung 1 census: 7,725 bodies, 1,916 distinct stencils.\nChoices that need the user (not decided): in-memory map (uses Context::compile_stencil, documented \"Public only for testing and fuzzing purposes\") against Cranelift's incremental-cache cargo feature (163.6 G, adds serde, postcard, sha2); the +70 MB peak memory is a rise. Remediation recommends the in-memory map without the sibling pass removal (fz-sc8.313) and without decision B (the per-pass verifier), and will say so in the PR.\nDone when: each distinct function shape is compiled once; 01860 run lands at the page's prediction (about 158.5 G, same output); build output is byte-identical to before; a one-line program costs the same; every other fixture's output is unchanged; the figures and the memory rise are in the PR; lib tests and the fixture matrix green; no figure worse.",
+  "id": "fz-9zq.62.77.14",
+  "labels": [],
+  "parent": "fz-9zq.62.77",
+  "priority": 2,
+  "status": "open",
+  "title": "Each distinct function shape is compiled once",
+  "type": "task",
+  "updated_at": "2026-12-09T20:28:10Z"
+}
