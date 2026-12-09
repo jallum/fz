@@ -631,9 +631,13 @@ hand-written arm64 sequences over the flat map layout. `bench/maps/probes.py bui
 builds them; `measure` prints instructions per iteration for each. `bench/maps/README.md` says
 what each probe does and records the figures.
 
-`bench/gc/` holds fifteen whole programs that each lean on one part of the collector, the heap
+`bench/gc/` holds sixteen whole programs that each lean on one part of the collector, the heap
 pool or message passing: off-heap binaries that die young or survive, gifts between processes,
-rings and fan-in, list and map churn, and a loop that allocates nothing. Each prints one answer,
+rings and fan-in, list and map churn, a loop that allocates nothing, and `rhythm`, a loop that
+builds and drops one list. Each prints one answer,
 the same on Elixir and on `fz2 interp`, `run` and `build`. `bench/gc/README.md` lists them with
 their answers and says how a built one is measured: cycles and page reclaims from
 `/usr/bin/time -l`, in-use bytes from the `FZ_LOG_TELEMETRY` events.
+`bench/gc/rhythm_sweep.py` runs a built `rhythm` across list lengths and prints, per length,
+peak in-use and bytes copied as multiples of one list, which shows how much the collection
+schedule depends on where its collections fall in the loop.
