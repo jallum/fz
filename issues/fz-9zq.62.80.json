@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-09T23:07:23Z",
+  "description": "Proposed by Remediation (page https://claude.ai/artifact/MiXuEpp6vtJVRPEeTehFdC; evidence squeeze.md experiment 62 under /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/perf/; x61/through.py over x59/t.jsonl and x61/o.err); filed by the Coordinator after a duplicate search (nearest: fz-9zq.54 \"One more callee in a function re-analyses no unrelated function\", fz-9zq.62.11 \"Equivalent return handles must not consume ascent budget\", fz-t93.36 \"Results arriving in a different order cause no extra work\": all different faults). Owner: Remediation for the design page; fz-engine reviews (the semantic fixpoint and the fact engine are engine surface, not the type kernel). Design first, then build.\nEvidence at c1f81cdc1 (#1513), trace of fixture 01860, telemetry on: whole compile 12.49 s; analysing activations 7.83 s in 28,286 runs of 5,135 activations; code generation 1.89 s. 14,877 runs (4.58 s) are started by a return type changing. 11,148 of the 28,286 runs (3.78 s of 12.5 s) are started by the return type of a function whose result the body returns as it is. For 9,556 of them (2.59 s) the outcome is at most the body's own return type; 2,511 of those are an activation woken by its own return that then changes nothing. 174 activations (3.4%) run 17 times or more and take 4.92 s.\nFault: a return is stored as one finished type, so the relation \"my return includes that call's return\" is kept true only by walking the body again.\nRefuted (Remediation): a call cycle costs members times exits (a ring of 4 to 64 tail-calling functions grows by 3.5 analysis runs per function, linearly). What makes a decoder return rise about 45 times is not yet found.\nDone when: a design page states how the relation is held as data, with a predicted trace; the gate is the 01860 count of such runs (11,148 now). Output and job identities unchanged; no figure worse.",
+  "id": "fz-9zq.62.80",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "A body that only passes a call's result on is not analysed again when that result's type changes",
+  "type": "task",
+  "updated_at": "2026-12-09T23:07:23Z"
+}
