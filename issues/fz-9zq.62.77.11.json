@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-09T17:28:52Z",
+  "description": "Proposed by Remediation (paper /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/perf/squeeze.md); filed by the Coordinator after a duplicate search (address_inputs, 01978: only closed fz-y11.20/.25 adjacent). Owner: the kernel owner (Types), decision requested; placement per the \"Types is the calculator\" rule.\nFault: in the 01978 profile Types::address_inputs is 55% of the run (address_remap_with -\u003e map_type -\u003e recursive_operation -\u003e solve_equations); it is 0.7% on 01860. Addressing an input that holds a closure inside a recursive list re-solves the recursion per call key. Also explains why 34 lines of 01978 cost 60 G on develop today (60.2 G, 3.5 s).\nDone when: addressing such an input solves the recursion once (not per call key) by the same count; 01978 on develop's figure falls with outputs and job identities unchanged; no figure worse.",
+  "id": "fz-9zq.62.77.11",
+  "labels": [],
+  "parent": "fz-9zq.62.77",
+  "priority": 2,
+  "status": "open",
+  "title": "Addressing an input that holds a closure inside a recursive list does not re-solve the recursion per call key",
+  "type": "bug",
+  "updated_at": "2026-12-09T17:28:52Z"
+}
