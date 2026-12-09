@@ -3415,14 +3415,10 @@ pub(super) fn materialize_transport_value(
                     .copied()
                     .ok_or_else(|| format!("backend generic callable shape {shape:?} has no published lane"));
             };
-            if callable.capture_layouts.is_empty() {
-                return Ok(AnyValue::FnRef(
-                    FnId(function.as_u32()),
-                    callable.arity,
-                    function.denotation(),
-                ));
-            }
-            Err("direct-only callable transport has no published runtime environment".into())
+            Err(format!(
+                "interpreter attempted to materialize direct-only callable {function:?}/{}: a callable that travels as a value is built by a construction and arrives in a lane",
+                callable.arity
+            ))
         }
     }
 }
