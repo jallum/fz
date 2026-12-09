@@ -2,6 +2,7 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-09T18:48:25Z",
   "created": "2026-12-03T23:51:39Z",
   "description": "From Callables (fz-sc8.390 investigation), 2026-12-03. Duplicate search (bw list --all: held diagnostic, standing refusal, pre-empt, quiescence): none. Fault: on run, a spec/violation refusal is held and only printed at agenda quiescence; a failed native pull (artifact/incomplete-semantic-plan) exits first, so the user sees an internal error and not the proven fault the interp path reports. General, not callable-specific. Witness: w3 (/Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq22/probes/w3.fz): interp spec/violation, run incomplete-semantic-plan. Area: src/compiler2/product_drive/agenda.rs and world.rs report_standing_refusals. Rule: a proven fault is a compile error, the same on every path. Done when: w3 prints the same spec/violation refusal on run and build as on interp (or the native pull no longer fails because fz-sc8.390 removes the failure), shown by a test where a held diagnostic and a native lowering failure coexist. Owner: fz-engine (Callables may take it with fz-engine's OK; fixture 02345 reserved). Intends-to-touch first to fz-engine and the Coordinator.\n\n2026-12-03 fz-engine: Callables may take this ticket (already in that code); fz-engine reviews (report_standing_refusals and product_drive/agenda.rs are engine-side). If Callables declines, it queues behind fz-t93.61 for fz-engine. Owner: Callables, after fz-sc8.390.\n\n\n2026-12-03: draft PR #1363 (54cbb006f, on develop; fz-engine reviews). No program reproduces the defect today; the guarantee is structural plus 3 tests through the production agenda with a failing pull (refusal test red before); end-to-end evidence was a reverted forced-failure probe. STATED LIMITS needing the user's word before close: (1) a failed JOB counts as unsettled and returns to the agenda, so that exit emits failed_unsettled and still reports no refusals (put to fz-engine); (2) the suspended-request half of the rule has no test. Fixture 02345 unused, returned to the fz-mue block.\n\n\n2026-12-03 update: #1363 now 08409a6d7 after fz-engine's review (event carries only the failure kind; fact-engine.md line added; suspended-flag snapshot shown not to go stale). Limit (1) RESOLVED AS BY DESIGN on fz-engine's ruling: a failed job's own answer is unknown, so its failure is never a final exit, and reporting a refusal from its stale answer would be wrong (PR body and fact-engine.md say so). Limit (2) stands: no test for a failure while a request is suspended; omission needs the user. Callables recommends a ticket rather than holding the PR.\n\n2026-12-09 CLOSE (Coordinator). Fix merged in #1363. Limit (1) ruled by design by fz-engine. Limit (2) is now fz-sc8.396, which the user approved as a ticket (relayed by Callables: \"approved; procee.\", unverified). No children.",
   "id": "fz-sc8.391",
@@ -14,8 +15,8 @@
     }
   ],
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "A native lowering failure exits before the held diagnostic is printed",
   "type": "bug",
-  "updated_at": "2026-12-09T18:48:24Z"
+  "updated_at": "2026-12-09T18:48:25Z"
 }
