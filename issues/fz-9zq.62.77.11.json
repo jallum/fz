@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-09T17:28:52Z",
-  "description": "Proposed by Remediation (paper /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/perf/squeeze.md); filed by the Coordinator after a duplicate search (address_inputs, 01978: only closed fz-y11.20/.25 adjacent). Owner: the kernel owner (Types), decision requested; placement per the \"Types is the calculator\" rule.\nFault: in the 01978 profile Types::address_inputs is 55% of the run (address_remap_with -\u003e map_type -\u003e recursive_operation -\u003e solve_equations); it is 0.7% on 01860. Addressing an input that holds a closure inside a recursive list re-solves the recursion per call key. Also explains why 34 lines of 01978 cost 60 G on develop today (60.2 G, 3.5 s).\nDone when: addressing such an input solves the recursion once (not per call key) by the same count; 01978 on develop's figure falls with outputs and job identities unchanged; no figure worse.",
+  "description": "Proposed by Remediation (paper /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/perf/squeeze.md); filed by the Coordinator after a duplicate search (address_inputs, 01978: only closed fz-y11.20/.25 adjacent). Owner: the kernel owner (Types), decision requested; placement per the \"Types is the calculator\" rule.\nFault: in the 01978 profile Types::address_inputs is 55% of the run (address_remap_with -\u003e map_type -\u003e recursive_operation -\u003e solve_equations); it is 0.7% on 01860. Addressing an input that holds a closure inside a recursive list re-solves the recursion per call key. Also explains why 34 lines of 01978 cost 60 G on develop today (60.2 G, 3.5 s).\nDone when: addressing such an input solves the recursion once (not per call key) by the same count; 01978 on develop's figure falls with outputs and job identities unchanged; no figure worse.\n\n2026-12-09 DEVELOP CI RED (Coordinator, run 48377187228 on 8ed3467ec, merged #1507 and #1508 which touch no compiler code): the test job fails only fixture 01978 (run, interp, build): \"compiler2 root 0 exceeded 15000 ms drive limit after 400 jobs with 4 pending\". Lint green. The previous develop run on 16b81ea5a, same fixture, was green (run time 45 min vs 46 min, so not a visibly slower runner). Locally 01978 is 60.2 G / 3.5 s on develop, so on the amd64 CI runner it sits close enough to 15 s to flip. Cause per Remediation's profile: Types::address_inputs is 55% of that run. This makes develop itself red on a fixture whose cost is this ticket's ground; no re-run.",
   "id": "fz-9zq.62.77.11",
   "labels": [],
   "parent": "fz-9zq.62.77",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Addressing an input that holds a closure inside a recursive list does not re-solve the recursion per call key",
   "type": "bug",
-  "updated_at": "2026-12-09T17:28:52Z"
+  "updated_at": "2026-12-09T19:33:14Z"
 }
