@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-09T18:44:52Z",
+  "description": "Proposed by Callables; filed by the Coordinator after a duplicate search (suspended, \"fails while it is suspended\": none). Owner: Callables. Placed next to fz-sc8.391 at Callables' request. Callables relays the user's answer to its five asks, \"approved; procee.\" (typed to Callables, unverified), which takes its recommendation on each.\nFault: #1363 merged without a test for a failure that arrives while a request is suspended.\nDone when: a test on the production path drives a request to suspension, makes it fail there, and asserts what the caller observes on all three paths (interp, run, build).\nCoordinator note: Callables says fz-sc8.391 can close once this exists. fz-sc8.391 as written is a different fault (a native lowering failure exits before the held diagnostic is printed); I do not close it on this ticket. Callables to state the link or fz-sc8.391 closes on its own done-when.",
+  "id": "fz-sc8.396",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "A request that fails while it is suspended is reported to its caller",
+  "type": "bug",
+  "updated_at": "2026-12-09T18:44:52Z"
+}
