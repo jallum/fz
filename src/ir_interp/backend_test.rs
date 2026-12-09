@@ -601,7 +601,7 @@ fn zero_lane_inputs_preserve_tuple_structure_without_inventing_absence() {
         );
     }
     runtime.current_proc = runtime.process_ptr(1).unwrap();
-    for structural in [callable, tuple] {
+    for structural in [callable, tuple, empty_tuple] {
         Rc::make_mut(&mut executable.abi).return_layout.layout.structural = structural;
         let entries = [BackendEntry {
             span: crate::source::Span::DUMMY,
@@ -629,10 +629,20 @@ fn zero_lane_inputs_preserve_tuple_structure_without_inventing_absence() {
             Frame::sized(crate::compiler2::BackendExecutable::TEST_VALUE_COUNT),
             Vec::new(),
         );
-        assert!(
-            matches!(result, Ok(BackendEvalTransition::Done(_))),
-            "a zero-lane return decodes its concrete contract without reading the missing value"
-        );
+        if structural == empty_tuple {
+            assert!(
+                matches!(result, Ok(BackendEvalTransition::Done(_))),
+                "a zero-lane tuple return decodes its concrete contract without reading the missing value"
+            );
+        } else {
+            let refusal = result
+                .err()
+                .expect("a callable no construction built has no value to return, alone or inside a tuple");
+            assert!(
+                format!("{refusal:?}").contains("direct-only callable"),
+                "the refusal names the state: {refusal:?}"
+            );
+        }
     }
 }
 
@@ -1213,6 +1223,29 @@ fn direct_callable_lanes_cannot_be_published_as_a_runtime_environment() {
         materialize_transport_value(&transport, &mut process, shape, &[]).is_err(),
         "an elided capture has no value to publish; the source construction must retain it",
     );
+}
+
+/// A callable that is called directly travels in no lane. One that has to
+/// become a value is built by a construction, which publishes a lane; with
+/// neither, there is nothing to hand over, captures or not, and the
+/// interpreter says so by name as the native backend does.
+#[test]
+fn a_capture_free_callable_with_no_construction_is_refused_by_name() {
+    let mut transport = TransportStore::new(&mut crate::compiler2::Types::new());
+    let callable = transport
+        .interners_mut()
+        .intern_callable(crate::compiler2::transport::CallableDescr {
+            function: Some(FunctionId::from_fn_id(FnId(123))),
+            arity: 1,
+            capture_layouts: Box::new([]),
+        });
+    let shape = transport.interners_mut().intern_shape(ShapeDescr::Callable(callable));
+    let mut process = IrInterpRuntime::fresh_with_atoms(Vec::new(), Counting::MEMORY)
+        .take_process(1)
+        .unwrap();
+    let refusal = materialize_transport_value(&transport, &mut process, shape, &[])
+        .expect_err("no construction built this callable, so no value stands for it");
+    assert!(refusal.contains("direct-only callable"), "{refusal}");
 }
 
 #[test]

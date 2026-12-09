@@ -762,7 +762,9 @@ target's recipe, so that callee stays a separate, earlier wait.
 `CallableConstruction(position)` uses the same position-owned
 layout and carries direct callable and boundary facts independently of wrapper
 authority. A direct-only local producer owns `construction: None`; a first-class
-producer owns `Some` with at least one exact executable member. There is no root
+producer owns `Some` with at least one exact executable member. A direct-only
+callable has no word: a backend asked to turn one into a value, alone or inside
+a tuple, refuses by name on every path, captures or not. There is no root
 solve, component inventory, or absence-provenance side channel.
 The ABI uses the same local-producer selector as callable construction. These
 local flow owners retain lexical metadata independently of their physical
