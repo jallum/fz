@@ -1,4 +1,3 @@
-use super::super::PublishedRows;
 use super::super::adapter::RoutedStackRow;
 use super::super::receiver_rows;
 use super::super::stack::ArgumentSlot;
@@ -182,7 +181,7 @@ fn a_supplied_stack_keeps_a_callers_suffix_even_without_a_scalar_discriminator()
         )],
     };
     for (actual, excluded) in [(one, two), (two, one)] {
-        let PublishedRows { rows, .. } = family.publish(types, site, |_| Some(both), &[actual]).unwrap();
+        let rows = family.publish(types, site, |_| Some(both), &[actual]).unwrap();
         assert_eq!(rows.len(), 1);
         assert!(types.is_subtype(&actual, &rows[0][0]));
         assert!(types.is_disjoint(&rows[0][0], &excluded));
