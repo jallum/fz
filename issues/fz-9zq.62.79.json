@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-09T21:00:22Z",
+  "description": "Proposed by Remediation (paper /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/perf/squeeze.md, experiments 35 to 39; evidence under .../trim/perf/x38 and x39); filed by the Coordinator after a duplicate search (none open). Owner: Remediation (same code it has open). Found while refuting fz-9zq.62.77.13.\nFault, reachable by an unmodified compiler on the stack (not on develop): a call cycle that passes a map, list, tuple or closure through at different argument positions does not compile. Programs x38/v_map.fz, v_list.fz, v_tuple.fz, v_fn.fz (x26/freight.fz with one call and that accumulator). develop 718a6dcb3: 1.27 to 1.28 G, right output. Stack (fe22bfbf6, and earlier builds R16 and P6): drive limit at about 304 G, 525 to 527 jobs. With an atom, string or float accumulator the stack is 1.22 to 1.30 G and right. The rule arrived in 023129c16 (fz-9zq.62.44), stack only. Elixir prints {%{k: 1}, [:array]}.\nMechanism (Remediation): in source_equations::receiver_rows a column the solver put no bound on is read as any, and any fits only a column that is itself any. A column gets a bound only if its value is an integer, float, bitstring or atom (lower::scalar_bound) or every cycle call passes it at the same argument position (carrier::input_uses). The receiver then refuses the solver's row (\"product refused at column 1: domain any does not fit actual a1\", 437 lines).\nExperiment (review switch X39, not the fix): a column with no bound keeps the row's own value. All four programs compile at 1.31 G with the right output; 01972 and 01974 to 01978 identical in output and instruction count; 01860 same output and same 10,564 functions but +1.7% (217.3 G against 213.7 G on the census build, twice each); the rise is not explained yet.\nImpact: blocks the stack from fz-9zq.62.44 up (#1499 to #1506 sit above it): a 10-line program does not compile. It is not fz-9zq.62.78 (01978 does not move under X39).\nDone when: the four programs are fixtures that match Elixir; no fixture output changes; the cost on 01860 is explained and stated.",
+  "id": "fz-9zq.62.79",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "A call cycle that passes a map, list, tuple or closure through at different argument positions finishes compiling",
+  "type": "bug",
+  "updated_at": "2026-12-09T21:00:22Z"
+}
