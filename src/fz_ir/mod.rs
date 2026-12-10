@@ -357,13 +357,6 @@ pub struct OwnershipUse<T> {
 }
 
 impl<T> OwnershipUse<T> {
-    pub fn transfer(value: T) -> Self {
-        Self {
-            value,
-            mode: OwnershipMode::Transfer,
-        }
-    }
-
     pub fn share(value: T) -> Self {
         Self {
             value,

@@ -1262,12 +1262,6 @@ impl AbiReadyCallEdge {
             Self::Named { target, .. } | Self::Closure { target, .. } => target,
         }
     }
-
-    pub fn return_ty(&self) -> Ty {
-        match self {
-            Self::Named { return_ty, .. } | Self::Closure { return_ty, .. } => *return_ty,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
