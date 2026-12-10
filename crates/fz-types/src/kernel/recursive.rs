@@ -377,6 +377,11 @@ impl Recursion {
         self.active
     }
 
+    /// Whether a construction over recursive types is in flight.
+    pub(super) fn construction_in_flight(&self) -> bool {
+        !self.open.is_empty()
+    }
+
     /// Decide `question`, assuming it holds wherever deciding it arrives back
     /// at it.
     pub(super) fn assume(&self, question: Question<&Descr>, decide: impl FnOnce() -> bool) -> bool {
