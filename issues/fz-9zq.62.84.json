@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-10T15:27:31Z",
+  "description": "Proposed by Remediation (same dig); filed by the Coordinator after the same duplicate search. Authorised per Remediation (relayed). Owner: Remediation after the first ticket of this trio lands. Dig first.\nFault: 01979 sees ModuleInterfaceUnsettled twice, then UnsupportedFiniteOperand, and never succeeds; the solver does not follow tuple stack frames. Which operand is the unsupported one is not yet known.\nDone when: a dig names the operand and the missing support; then either the solver follows tuple stack frames and 01979 compiles on all three paths with 0 invented keys, or the dig shows the program must be refused (a proven fault is a compile error, otherwise Elixir's result), recorded here. The first ModuleInterfaceUnsettled wait is the first ticket's work and is out of scope here.",
+  "id": "fz-9zq.62.84",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "The stack solver follows tuple stack frames",
+  "type": "task",
+  "updated_at": "2026-12-10T15:27:31Z"
+}
