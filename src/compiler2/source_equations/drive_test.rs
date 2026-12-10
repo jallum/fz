@@ -23,6 +23,37 @@ def main(), do: Frames.scan(<<0,1,3>>, [])
     }
 }
 
+/// A stack cycle that calls a library function while it pops a frame cannot be
+/// solved until that library module's interface is known. The analysis waits
+/// for it rather than typing the stack as a plain list in the meantime: a plain
+/// list forgets which cells were pushed together, so `[:a, :n | _]` would look
+/// reachable, and the rows built on it would stay. No analysis of `scan`, early
+/// or late, may see that clause.
+#[test]
+fn a_stack_cycle_waits_for_the_interface_of_a_library_call_it_makes() {
+    let source = r#"defmodule Frames do
+  def scan(<<0, rest::binary>>, acc, s), do: push_a(rest, acc, s)
+  def scan(<<1, rest::binary>>, acc, s), do: push_b(rest, acc, s)
+  def scan(<<2, rest::binary>>, acc, [:a, :m | s]), do: scan(rest, :lists.reverse(acc), s)
+  def scan(<<3, rest::binary>>, acc, [:b, :n | s]), do: scan(rest, :lists.reverse(acc), s)
+  def scan(<<>>, _, [:a, :n | _]), do: :mixed
+  def scan(<<>>, _, _), do: :done
+  def push_a(rest, acc, s), do: scan(rest, [1 | acc], [:a, :m | s])
+  def push_b(rest, acc, s), do: scan(rest, [2 | acc], [:b, :n | s])
+end
+def main(), do: Frames.scan(<<0, 1, 3>>, [], [])
+"#;
+    const MIXED: u32 = 4;
+    let (analyses, answer) = semantic_analyses_for_source("library_call_frames.fz", source, "scan", 3);
+    for (n, reachable) in analyses.iter().enumerate() {
+        assert!(
+            !reachable.contains(&MIXED),
+            "analysis {n} of scan/3 saw the never-pushed frame [:a, :n] as reachable: {reachable:?}"
+        );
+    }
+    assert_eq!(answer, ":done");
+}
+
 #[test]
 fn source_relation_seed_withdrawal_matches_a_fresh_world_in_both_orders() {
     const FRAMES: &str = r#"defmodule Frames do
