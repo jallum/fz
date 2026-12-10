@@ -24,12 +24,6 @@ pub enum EventKind {
     SpanException,
 }
 
-impl EventKind {
-    pub fn is_span(self) -> bool {
-        !matches!(self, EventKind::Event)
-    }
-}
-
 /// One observable thing the compiler emitted. Borrowed view — handlers
 /// that retain events (e.g. the test `Capture`) must clone into owned form.
 #[derive(Debug)]

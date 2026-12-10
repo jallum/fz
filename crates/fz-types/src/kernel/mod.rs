@@ -4690,14 +4690,6 @@ impl Types {
         let mut walk = SubstWalk::new(target, sigma);
         walk.collect(self, *pattern, *witness, side);
     }
-
-    pub fn grounded_callable_args(&mut self, template_args: &[Ty], surface_inputs: &[Ty]) -> Vec<Ty> {
-        let mut sigma = Sigma::default();
-        for (pattern, witness) in template_args.iter().zip(surface_inputs.iter()) {
-            self.collect_instantiation_subst(pattern, witness, &mut sigma);
-        }
-        template_args.iter().map(|arg| self.instantiate(arg, &sigma)).collect()
-    }
 }
 
 impl Types {

@@ -1084,10 +1084,6 @@ impl World {
         }
     }
 
-    pub fn code_name(&self, id: SourceOwner) -> Option<std::sync::Arc<str>> {
-        self.code.name(id)
-    }
-
     pub fn code_text(&self, id: SourceOwner) -> std::sync::Arc<str> {
         #[cfg(test)]
         self.telemetry_query_count.set(self.telemetry_query_count.get() + 1);
@@ -1426,11 +1422,6 @@ impl World {
     /// See [`World::callsite_summary`].
     pub fn callsite_targets(&self, key: &CallSiteKey) -> Option<&CallSiteTargets> {
         self.callsite_targets.resolved(key)
-    }
-
-    /// See [`World::callsite_resolution`].
-    pub fn callsite_target_resolution(&self, key: &CallSiteKey) -> Option<&CallSiteResolution<CallSiteTargets>> {
-        self.callsite_targets.get(key)
     }
 
     pub(crate) fn executable_facts(
