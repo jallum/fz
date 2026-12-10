@@ -261,3 +261,35 @@ fn addressing_an_input_vector_again_rebuilds_no_type() {
         "the second addressing of one vector is answered from the first"
     );
 }
+
+/// A descriptor's normal form depends on the descriptor alone, so one
+/// written the same way twice is normalized once. Where it reaches a
+/// recursive type, normalizing is a recursive operation, and arriving again
+/// at a type that already exists is the dear way to learn nothing.
+#[test]
+fn a_spelling_that_reaches_recursion_is_normalized_once() {
+    let mut t = Types::new();
+    let (left, right) = (t.atom_lit("left"), t.atom_lit("right"));
+    let tree = t.recursive(1, |t, me| {
+        let child = t.non_empty_list(me[0]);
+        vec![t.union(left, child)]
+    })[0];
+    let (a, b) = (t.tuple(&[left, tree]), t.tuple(&[right, tree]));
+    let spelling = t.descr(&a).union(t.ctx(), t.descr(&b));
+
+    let first = t.intern(spelling.clone());
+    assert_ne!(*t.descr(&first), spelling, "the spelling is not its own normal form");
+    let before = t.interning_work_stats();
+    let again = t.intern(spelling);
+    let after = t.interning_work_stats();
+
+    assert_eq!(again, first);
+    assert_eq!(
+        (
+            after.normalizations - before.normalizations,
+            after.inserted - before.inserted
+        ),
+        (0, 0),
+        "the second interning of one spelling is answered from the first"
+    );
+}
