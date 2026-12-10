@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-10T16:09:57Z",
+  "description": "Proposed by Remediation (probes fz-probes/stack-1476-review/trim/perf/x131/dig/v1978_*.fz; scratch tree on #1538 with the fz-9zq.62.83 design applied); filed by the Coordinator after a duplicate search (callable value, closure value, stack cycle, rows bounded: nothing equal; nearest fz-9zq.62.79, ruled out below). Owner: Remediation, after fz-9zq.62.83. Dig first.\nFault: fixture 01978 runs away even when its stack starts at [] (15.8 s, rows up to 261 in array_push, the solver succeeding): not a seed fault (fz-9zq.62.83) and not fz-9zq.62.79's.\nWhy not .62.79: (1) .79's commit ac85e9101 is in #1538's history (checked by the Coordinator: ancestor of PR #1538's head) and solved_stack is gone; 01978 runs away on top of it. (2) Remediation applied the X39 switch verbatim (x39/review-x39.diff) to receiver_rows on the B experiment: 01978 drive limit at 327.5 G off, 429.6 G on; 01978 with stack starting [] 302.9 G off, 399.2 G on; zero \"refused\" lines in either run, where .79's mark was 437 \"product refused\" lines. (3) .79's fixtures 02403/02407 (a closure beside the stack) pass.\nShrink: 01978 differs from 01977 by one line, value(\u003c\u003c\"f\",..\u003e\u003e) -\u003e continue(rest, acc, stack, fn -\u003e 1 end). That value as :f compiles in 0.13 s, 1.90 G; as \u0026one/0 (a named capture, no closure) it hits the drive limit at 327.5 G, the same as fn -\u003e 1 end. So the trigger is a callable value in the value column, which flows into acc and from there into the pushed frames ([:array, acc | stack]); the callable ends up inside stack cells.\nDone when: a dig names why a callable inside stack cells makes the rows grow (and which part of the solver, receiver or fold does not bound them); then a fix with 01978 compiling on run, interp and build at a figure the dig sets, outputs equal to Elixir, no other fixture's output or counters moved (or any move reported as a rewrite). Overlap guards: .62.79 (ruled out above), .62.78 (cycle receiver walks bounded rows; moot as worded after fz-t93.10), .62.83 (finite seed: covers 01977 only without this ticket).",
+  "id": "fz-9zq.62.85",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "A stack cycle whose frames hold a callable value keeps its rows bounded",
+  "type": "bug",
+  "updated_at": "2026-12-10T16:09:57Z"
+}
