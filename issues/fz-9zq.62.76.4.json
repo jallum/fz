@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-10T05:36:20Z",
+  "description": "Proposed by Remediation (stacked on #1520, in src/compiler2/source_equations/, which is stack-only code); filed by the Coordinator after a duplicate search (Determinize, solve_observing, source equations: nothing equal). Owner: Remediation, one commit. A strict, behaviour-preserving cleanup.\nCandidates (each verified by Remediation by reading; anything that fails verification while building is dropped and reported, never forced; a candidate verified from two of N sites is not verified):\n- Determinize (stack/mod.rs) keeps every state set twice, in sets: Vec and ids: HashMap, with a clone per new set. One IndexSet gives the same ids (insertion index).\n- extract (lower.rs) has two identical arms for If and Try: one or-pattern.\n- DataLabel::Reverse and DataLabel::FromList are mapped to Primitive in two places (data.rs): one DataLabel::Primitive(Primitive).\n- Small spellings: the Route alias exists and adapter.rs writes the tuple out; Cycle.consumers is a Vec built from a set and only asked .contains; extract takes a set built from a map only to ask .contains.\nDone when: outputs and job counts identical on 01860, 01951, 01978, 01977, 01974; instructions inside the control's spread; fz --lib, fmt, clippy, matrix slices 018/019 green; no test text changes beyond constructor spellings. If any figure moves it is a rewrite: stop and tell the Coordinator.",
+  "id": "fz-9zq.62.76.4",
+  "labels": [],
+  "parent": "fz-9zq.62.76",
+  "priority": 2,
+  "status": "open",
+  "title": "Source equations say each thing once",
+  "type": "task",
+  "updated_at": "2026-12-10T05:36:20Z"
+}
