@@ -7452,10 +7452,6 @@ fn compiler2_native_program_keeps_grounded_predicates_distinct_without_boxed_cap
         reducers.iter().map(|entry| entry.fn_id).collect::<HashSet<_>>().len(),
         2
     );
-    assert!(
-        !program.native_cps_graphs_equivalent(&reducers[0].key, &reducers[1].key),
-        "different direct predicate calls are not interchangeable native graphs",
-    );
     let expected_predicates = program
         .executable_entries
         .iter()
@@ -7475,7 +7471,7 @@ fn compiler2_native_program_keeps_grounded_predicates_distinct_without_boxed_cap
             "entry and accumulator are the only runtime inputs; the predicate is grounded",
         );
         let mut graph_predicates = HashSet::default();
-        for fn_id in program.native_graph_fn_ids(&reducer.key) {
+        for fn_id in owned_native_bodies(&program, reducer.fn_id) {
             for block in &program.module.fn_by_id(fn_id).blocks {
                 assert!(
                     !matches!(
@@ -7513,17 +7509,21 @@ fn compiler2_native_program_keeps_grounded_predicates_distinct_without_boxed_cap
 }
 
 #[test]
-fn compiler2_native_program_shares_runtime_selected_predicate_invocation_only() {
+fn reducers_over_different_boxed_predicates_keep_a_body_each_and_are_compiled_once() {
+    use crate::compiler2::native_codegen::{Defined, MachineCode};
     let tel = ConfiguredTelemetry::new();
     let functions = FunctionCapture::new();
     functions.install(&tel);
     let native = NativeProgramCapture::new();
     native.install(&tel);
-    let before = Rc::new(RefCell::new(None::<NativeProgram>));
-    let observed = Rc::clone(&before);
-    tel.attach_raw_event2::<crate::compiler2::RootId, NativeProgram, _>(
-        &["fz", "compiler2", "native_program", "before_sharing"],
-        move |_, _, _, _, program| *observed.borrow_mut() = Some(program.clone()),
+    let defined = Rc::new(RefCell::new(Vec::new()));
+    let outcomes = Rc::new(RefCell::new(Vec::new()));
+    let (defined_sink, outcome_sink) = (Rc::clone(&defined), Rc::clone(&outcomes));
+    tel.attach_raw_span1_1::<crate::fz_ir::FnId, Defined, _, _, _>(
+        &["fz", "codegen", "define_function"],
+        move |_, _, _, function| defined_sink.borrow_mut().push(*function),
+        move |_, _, _, _, outcome| outcome_sink.borrow_mut().push(*outcome),
+        |_, _, _, _| {},
     );
     let mut compiler = Compiler2::new(tel);
     compiler.submit_code(CodeSubmission {
@@ -7544,61 +7544,61 @@ fn compiler2_native_program_shares_runtime_selected_predicate_invocation_only() 
         .find(|record| record.arity == 2)
         .expect("reducer lambda")
         .function_id;
-    let before = before.borrow();
-    let before = before.as_ref().expect("pre-sharing native program");
-    let entries = before
+    let program = native.last(root).program;
+    let _compiled = jit_compile_native_program(&mut compiler, &program);
+
+    // Intent: `left` and `right` are one lambda over two different unions of
+    // predicates. The predicate is a boxed callee, so the two specializations
+    // differ in a type no instruction depends on. Each keeps its own body in
+    // the native program, and the second body takes the first one's machine
+    // code instead of being compiled again.
+    let bodies: Vec<_> = program
         .executable_entries
         .iter()
         .filter(|entry| entry.key.activation.function == reducer)
-        .collect::<Vec<_>>();
-    assert_eq!(
-        entries.len(),
-        2,
-        "different predicate unions retain distinct semantic keys"
-    );
-    assert_ne!(entries[0].key, entries[1].key);
-    assert_ne!(entries[0].fn_id, entries[1].fn_id);
-    let body = |id| {
-        before
-            .bodies
-            .iter()
-            .find(|body| body.fn_id == id)
-            .expect("reducer body")
+        .map(|entry| entry.fn_id)
+        .collect();
+    let [first, second] = bodies[..] else {
+        panic!("one executable per predicate union: {bodies:?}");
     };
-    let (left, right) = (body(entries[0].fn_id), body(entries[1].fn_id));
-    let differing = left
-        .value_types
-        .iter()
-        .filter_map(|(var, ty)| (right.value_types.get(var) != Some(ty)).then_some(*var))
-        .collect::<HashSet<_>>();
-    let left_callees = crate::compiler2::artifact::indirect_callee_only_vars(before.module.fn_by_id(left.fn_id));
-    let right_callees = crate::compiler2::artifact::indirect_callee_only_vars(before.module.fn_by_id(right.fn_id));
-    assert!(
-        !differing.is_empty(),
-        "the positive proof exercises the boxed-callee type exception"
-    );
-    assert!(
-        differing.iter().all(|var| left_callees.contains(var)
-            && right_callees.contains(var)
-            && left.block_param_reprs.get(var) == Some(&AbiValueRepr::ValueRef)
-            && right.block_param_reprs.get(var) == Some(&AbiValueRepr::ValueRef)),
-        "only actual ValueRef indirect callees may differ in type"
-    );
-    assert!(before.native_cps_graphs_equivalent(&entries[0].key, &entries[1].key));
-    let after = native.last(root).program;
+    assert_ne!(first, second, "each semantic identity keeps its own body");
+    let outcome_of = |body| {
+        std::iter::zip(defined.borrow().iter(), outcomes.borrow().iter())
+            .find(|(function, _)| **function == body)
+            .map(|(_, outcome)| *outcome)
+            .expect("the reducer's body is defined")
+    };
+    let mut machine_code = [outcome_of(first), outcome_of(second)];
+    machine_code.sort_by_key(|outcome| outcome.machine_code == MachineCode::Reused);
     assert_eq!(
-        entries
-            .iter()
-            .map(|entry| after.executable_fn(&entry.key).expect("retained semantic entry"))
-            .collect::<HashSet<_>>()
-            .len(),
-        1,
-        "one equivalent invocation graph serves both retained semantic identities",
+        machine_code.map(|outcome| outcome.machine_code),
+        [MachineCode::Compiled, MachineCode::Reused],
+        "one reducer is compiled and the other takes its code"
     );
+    assert_eq!(machine_code[0].code_bytes, machine_code[1].code_bytes);
     assert_eq!(compiler.run_root_interp(root), Ok(2));
     compiler
         .run_root_jit(root)
-        .expect("shared predicate invocation preserves the asserted result");
+        .expect("each reducer invokes its own runtime predicate");
+}
+
+/// The bodies an executable owns: its own, and every continuation owned by
+/// one of them.
+fn owned_native_bodies(program: &NativeProgram, entry: crate::fz_ir::FnId) -> HashSet<crate::fz_ir::FnId> {
+    let mut owned = HashSet::from_iter([entry]);
+    loop {
+        let before = owned.len();
+        for body in &program.bodies {
+            if let NativeBodyOrigin::Continuation { owner } = &body.origin
+                && owned.contains(owner)
+            {
+                owned.insert(body.fn_id);
+            }
+        }
+        if owned.len() == before {
+            return owned;
+        }
+    }
 }
 
 fn assert_native_helpers_are_referenced(source: &str) {
@@ -9599,30 +9599,27 @@ fn compiler2_native_stored_value_result_read_as_any_is_a_word_and_a_kind() {
 fn compiler2_native_mixed_head_is_read_without_choosing_a_ref_to_the_cell() {
     let (path, _) = super::drive_harness::locate_fixture(2132);
     let source = std::fs::read_to_string(&path).expect("fixture 02132 is readable");
-    let clif = lowered_clif_of(&source, "tally");
-    let cells: Vec<&str> = clif
-        .lines()
-        .filter_map(|line| {
-            line.split_once(" = load.i64 ")?
-                .1
-                .rsplit(' ')
-                .next()?
-                .strip_suffix("+8")
-        })
-        .collect();
-    assert!(
-        !cells.is_empty(),
-        "tally loads a cell's link:
-{clif}"
-    );
-    let chooses_a_cell = |line: &str| {
-        line.split_once(" = select ")
-            .is_some_and(|(_, operands)| operands.split(", ").any(|operand| cells.contains(&operand.trim())))
-    };
-    assert!(
-        !clif.lines().any(chooses_a_cell),
-        "a mixed head is the cell's word and kind, not a ref chosen from the cell's address:\n{clif}"
-    );
+    for clif in lowered_clifs_of(&source, "tally") {
+        let cells: Vec<&str> = clif
+            .lines()
+            .filter_map(|line| {
+                line.split_once(" = load.i64 ")?
+                    .1
+                    .rsplit(' ')
+                    .next()?
+                    .strip_suffix("+8")
+            })
+            .collect();
+        assert!(!cells.is_empty(), "tally loads a cell's link:\n{clif}");
+        let chooses_a_cell = |line: &str| {
+            line.split_once(" = select ")
+                .is_some_and(|(_, operands)| operands.split(", ").any(|operand| cells.contains(&operand.trim())))
+        };
+        assert!(
+            !clif.lines().any(chooses_a_cell),
+            "a mixed head is the cell's word and kind, not a ref chosen from the cell's address:\n{clif}"
+        );
+    }
 }
 
 /// A partition step over a list the plan proves holds integers calls no

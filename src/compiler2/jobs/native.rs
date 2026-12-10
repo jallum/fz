@@ -428,13 +428,6 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             bodies: self.native_bodies,
             callable_boundaries: self.callable_boundaries,
         };
-        #[cfg(test)]
-        self.telemetry.raw_event2(
-            &["fz", "compiler2", "native_program", "before_sharing"],
-            &self.root_id,
-            &program,
-        );
-        program.deduplicate_equivalent_sibling_graphs();
         let any = self.world.types_mut().any();
         for refused in super::super::native_body_frame::frame_bodies(&mut program, any) {
             self.telemetry.raw_event2(
