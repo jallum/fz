@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-10T14:55:37Z",
+  "description": "Proposed by Remediation (census at bbb61df77); filed by the Coordinator after a duplicate search (for telemetry, loan, handler, telemetry: nothing equal). Owner: Remediation, one ticket per producer below, each its own commit and draft PR; engine/kernel surfaces reviewed by fz-engine (Codex Engine) and Codex Types.\nRule (relayed by Remediation as the user's, 10 Dec; NOT seen by the Coordinator in any message to this session; the user is asked to confirm): \"we should never produce a value for telemetry. we should loan the raw data to the telemetry event and the handler (if one is installed) can do with that what it wishes. we should never, ever construct or calculate something for telemetry.\"\nCensus (Remediation's, at bbb61df77): producer-side work done only for an event.\n(a) World::note_widened_literals (world.rs ~3479): widens the full evidence and the key per slot, keeps a dedupe set (widened_literal_slots) and a queue (unreported_literal_slots); emit_literal_widenings builds two display strings per event whether or not a handler is installed. Measured with no row budget: skipping it halves 01977 (898 G -\u003e 470 G). Cost at the shipped budget not measured.\n(b) clash_folded: the Types::clash_folds tally, World::report_clash_folds queue (ClashReport) and a path_label() string built at emit.\n(c) Counters kept for events: ReachabilityAnswers' AnswerCounts (take_reachability_tally, read in jobs/semantic.rs ~856); Types::take_handle_answer_tally (product_drive/agenda.rs ~534).\n(d) withdrawal_refused already loans raw data (raw_event3); the refusal queue (row_withdrawals.take_refused) may exist only for the event: unverified.\n(e) #1537 (fz-t93.10) already deletes one such tally (budget_collapsed).\nRules from the project that bind this work: tests observe telemetry, so a test that reads a removed counter/string reads the loaned data through a handler instead; the handler computes the widening/label/count; no new test-only helper in production. Any observable that moves (job counts, ceilings, census pins) is a rewrite with its own label and goes to the user per pin rules; a refactor that moves none stays a refactor.\nDone when: each event loans data the code already holds; no widening, display string, label or count is computed outside a handler; (a)-(d) each re-verified at cut time (the census is a lead, not a proof); every figure measured at the exact commit; CI green on develop.\nOrdering: after #1537 (fz-t93.10) lands or is decided, since (a) is cheaper to measure without the budget and both touch world.rs.",
+  "id": "fz-9zq.62.81",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "No value is computed for telemetry",
+  "type": "task",
+  "updated_at": "2026-12-10T14:55:37Z"
+}
