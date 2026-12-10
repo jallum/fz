@@ -27,8 +27,6 @@ pub(super) enum StackProofFailure {
     InputStackNotEmpty,
     /// A payload that is not the stack nests recursively.
     PayloadNestsRecursively,
-    /// The solved graph has no language for the seed.
-    MissingSeedLanguage,
     /// A module expression is not a known atom.
     ModuleExpressionUnknown,
     /// A module expression's atom is not a module name.
@@ -69,8 +67,6 @@ pub(super) enum StackProofFailure {
     UnsupportedStackGuard,
     /// A guard's subject is not a stack, argument or cell.
     UnsupportedGuardSubject,
-    /// The stack graph has no external entry.
-    MissingEntryEvidence,
     /// A transfer or entry has a different operand count than its function's arity.
     OperandCountDiffersFromArity,
     /// The carrier or a live operand slot is beyond the function's arity.

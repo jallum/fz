@@ -75,28 +75,24 @@ fn a_negative_projected_test_also_accepts_a_missing_cell() {
         },
     )
     .unwrap();
-    let graph = FiniteGraph {
-        labels: labels.len(),
-        functions: vec![Function { live: Vec::new() }, Function { live: Vec::new() }],
-        seeds: [vec![], vec![LabelId(0)], vec![LabelId(1)]]
-            .into_iter()
-            .map(|stack| FiniteSeed {
+    let wanted = LabelId(0);
+    for stack in [vec![], vec![wanted], vec![LabelId(1)]] {
+        let admitted = stack != [wanted];
+        let graph = FiniteGraph {
+            labels: labels.len(),
+            functions: vec![Function { live: Vec::new() }, Function { live: Vec::new() }],
+            seed: FiniteSeed {
                 function: from,
                 operands: Vec::new(),
                 stack,
-            })
-            .collect(),
-        transfers,
-    };
-    let result = graph
-        .solve_with_publications(&vec![0; graph.transfers.len()], &[to])
-        .unwrap();
-    let admitted = result
-        .publications
-        .iter()
-        .map(|publication| result.controls[publication.target.0].seed)
-        .collect::<BTreeSet<_>>();
-    assert_eq!(admitted, BTreeSet::from([SeedIndex(0), SeedIndex(2)]));
+            },
+            transfers: transfers.clone(),
+        };
+        let result = graph
+            .solve_with_publications(&vec![0; graph.transfers.len()], &[to])
+            .unwrap();
+        assert_eq!(!result.publications.is_empty(), admitted);
+    }
 }
 
 #[test]
@@ -129,11 +125,11 @@ fn typed_stack_rows_keep_control_operands_and_preserve_an_opaque_column() {
         functions: vec![Function {
             live: vec![ArgumentSlot(1), ArgumentSlot(3)],
         }],
-        seeds: vec![FiniteSeed {
+        seed: FiniteSeed {
             function: f,
             operands: vec![initial, opaque],
             stack: Vec::new(),
-        }],
+        },
         transfers: vec![transfer(short, 1), transfer(long, 2)],
     };
     let adapted = Adapted {
@@ -160,7 +156,7 @@ fn typed_stack_rows_keep_control_operands_and_preserve_an_opaque_column() {
             .collect(),
     };
     let typed = adapted.solve(&mut world).unwrap();
-    let rows = &typed[0].sites;
+    let rows = &typed.sites;
     let types = world.types_mut();
     let short = types.atom_lit("short");
     let long = types.atom_lit("long");
@@ -219,11 +215,11 @@ fn publishing_sites_keep_sibling_stacks_separate_at_one_target_control() {
                     live: vec![ArgumentSlot(0)],
                 },
             ],
-            seeds: vec![FiniteSeed {
+            seed: FiniteSeed {
                 function: FiniteFunction(0),
                 operands: vec![input],
                 stack: Vec::new(),
-            }],
+            },
             transfers: vec![
                 transfer(vec![Term::Label(frame)]),
                 transfer(vec![Term::Label(frame); 2]),
@@ -248,8 +244,8 @@ fn publishing_sites_keep_sibling_stacks_separate_at_one_target_control() {
     };
     // The aggregate destination additionally carries an unmaterializable
     // stack. That site cannot erase the siblings' independent proofs.
-    let mut relations = adapted.solve(&mut world).unwrap();
-    let sites_by_key = &relations[0].sites;
+    let relation = adapted.solve(&mut world).unwrap();
+    let sites_by_key = &relation.sites;
     let types = world.types_mut();
     let input = types.atom_lit("input");
     let output = types.atom_lit("output");
@@ -294,7 +290,7 @@ fn publishing_sites_keep_sibling_stacks_separate_at_one_target_control() {
         seeds: vec![(
             crate::compiler2::ActivationKey::from_inputs(crate::compiler2::RootId::for_test(0), source, &[], types),
             Vec::new(),
-            Some(std::rc::Rc::new(relations.remove(0))),
+            Some(std::rc::Rc::new(relation)),
         )],
     };
     let rows = family
@@ -340,8 +336,8 @@ def walk(<<>>, xs, acc), do: {xs, acc}
     };
     let carriers = BTreeMap::from([(f, ArgumentSlot(1))]);
     let (edges, _) = templates(world, &carriers, f, &original, &mut ProofReads::default()).unwrap();
-    let adapted = build(world, &carriers, &edges, &[entry], &[(f, ArgumentSlot(2))]).unwrap();
-    let relation = adapted.solve(world).unwrap().pop().unwrap();
+    let adapted = build(world, &carriers, &edges, &entry, &[(f, ArgumentSlot(2))]).unwrap();
+    let relation = adapted.solve(world).unwrap();
     let rows = || relation.sites.values().flatten().map(|row| &row.destination);
     let types = world.types_mut();
     let saved = types.atom_lit("saved");
@@ -377,52 +373,44 @@ def walk(<<>>, xs, acc), do: {xs, acc}
             atom("inside"),
         ],
     };
-    let entries = ["one", "two"].map(|name| Entry {
+    let entry = Entry {
         function: f,
-        operands: vec![Value::Kind(world.types_mut().str_t()), Value::Empty, atom(name)],
-    });
-    let adapted = build(world, &carriers, &[push_pair], &entries, &[(f, ArgumentSlot(2))]).unwrap();
+        operands: vec![Value::Kind(world.types_mut().str_t()), Value::Empty, atom("one")],
+    };
+    let adapted = build(world, &carriers, &[push_pair], &entry, &[(f, ArgumentSlot(2))]).unwrap();
     let result = adapted.graph.solve_with_observed_cells(&adapted.widths).unwrap();
-    let records_of_each_seed = (0..2)
-        .map(SeedIndex)
-        .map(|seed| witness_records(&adapted.site_witnesses(&result, |index| index, seed)))
-        .collect::<Vec<_>>();
-    assert_eq!(records_of_each_seed.iter().map(Vec::len).sum::<usize>(), 4);
-    for records in &records_of_each_seed {
-        for record in records
+    let witnesses = || adapted.site_witnesses(&result, |index| index);
+    let records = witness_records(&witnesses());
+    assert_eq!(records.len(), 2);
+    for record in records
+        .iter()
+        .filter(|record| matches!(record.operands.first(), Some(SiteOperand::Local(_))))
+    {
+        let [SiteOperand::Local(inner), SiteOperand::Label(value)] = record.operands[..] else {
+            panic!("nested local construction lost its witness");
+        };
+        let inner = records
             .iter()
-            .filter(|record| matches!(record.operands.first(), Some(SiteOperand::Local(_))))
-        {
-            let [SiteOperand::Local(inner), SiteOperand::Label(value)] = record.operands[..] else {
-                panic!("nested local construction lost its witness");
-            };
-            let inner = records
-                .iter()
-                .find(|entry| entry.witness == record.witness && entry.label == inner)
-                .unwrap();
-            assert_eq!(inner.operands, [SiteOperand::Label(value), SiteOperand::SameValue(0)]);
-        }
+            .find(|entry| entry.witness == record.witness && entry.label == inner)
+            .unwrap();
+        assert_eq!(inner.operands, [SiteOperand::Label(value), SiteOperand::SameValue(0)]);
     }
 
-    let support = |world: &mut World, seed| {
-        let controls = result
+    let support = |world: &mut World, witnesses| {
+        let roots = result.stacks.entries.iter().copied().flatten().collect();
+        let labels = result
             .controls
             .iter()
-            .zip(&result.stacks.entries)
-            .filter(|(control, _)| control.seed == seed);
-        let roots = controls.clone().filter_map(|(_, entry)| *entry).collect();
-        let labels = controls
-            .flat_map(|(control, _)| control.operands.iter().copied())
+            .flat_map(|control| control.operands.iter().copied())
             .collect();
-        let witnesses = adapted.site_witnesses(&result, |index| index, seed);
         adapted.stack_support(world, &result, roots, labels, witnesses).unwrap()
     };
-    let first = support(world, SeedIndex(0));
-    let other_seed = support(world, SeedIndex(1));
-    let repeated = support(world, SeedIndex(0));
+    let first = support(world, witnesses());
+    let without_witnesses = support(world, Vec::new());
+    let repeated = support(world, witnesses());
     assert_ne!(
-        first.labels, other_seed.labels,
-        "a different reached constructor uses its own payload"
+        first.labels, without_witnesses.labels,
+        "a different witness layout is typed on its own"
     );
     assert_eq!(first.labels, repeated.labels);
     assert_eq!(first.states, repeated.states);

@@ -1,6 +1,6 @@
 //! Exact regular languages for a finite-control, single-stack component.
 //!
-//! Saturation preserves the seed and control operands. Its productive
+//! Saturation preserves the control operands. Its productive
 //! observations supply the jointly reached constructor rows to `data`.
 
 use std::collections::{BTreeMap, VecDeque};
@@ -34,10 +34,6 @@ pub struct CellIndex(pub usize);
 /// Position of a transfer in `FiniteGraph::transfers`.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct TransferIndex(pub usize);
-
-/// Position of a seed in `FiniteGraph::seeds`.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct SeedIndex(pub usize);
 
 /// Position of an equation in `StackLanguages::equations`; a root names one.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -300,7 +296,6 @@ impl Plan<'_> {
 
 #[derive(Clone)]
 struct PlannedTarget {
-    seed: SeedIndex,
     function: FunctionId,
     operands: Vec<WriteCell>,
 }
@@ -498,7 +493,6 @@ impl<'a> Saturation<'a> {
         }
         write.extend_from_slice(&word[rule.retain..]);
         let target = self.intern(FiniteControl {
-            seed: rule.target.seed,
             function: rule.target.function,
             operands: rule.target.operands.iter().copied().map(read).collect::<Option<_>>()?,
         });

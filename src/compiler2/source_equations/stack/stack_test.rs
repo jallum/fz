@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 
 use super::{
     CellIndex, ControlId, Error, FiniteGraph, FiniteLanguages, FiniteSeed, Function, FunctionId, LabelId, MatchCell,
-    SeedIndex, SignedPrefix, StackLanguages, Term, Transfer, WriteCell,
+    SignedPrefix, StackLanguages, Term, Transfer, WriteCell,
 };
 use fz_types::{Ty, Types};
 
@@ -36,9 +36,10 @@ impl StackLanguages {
     }
 }
 
-// The examples name abstract control states directly. Solve them through
-// the same finite adapter used by the compiler, then observe the union of
-// independently seeded states for each function in the example.
+// The examples name abstract control states directly. Solve each seed
+// through the same finite adapter used by the compiler, one graph per seed
+// as the compiler does, then observe the union of the seeded states for
+// each function in the example.
 struct Graph {
     controls: usize,
     labels: usize,
@@ -61,18 +62,25 @@ struct Seed {
 
 impl Graph {
     fn solve(&self) -> Result<ExampleLanguages, Error> {
-        let graph = FiniteGraph {
-            labels: self.labels,
-            functions: (0..self.controls).map(|_| Function { live: Vec::new() }).collect(),
-            seeds: self
+        Ok(ExampleLanguages {
+            solved: self
                 .seeds
                 .iter()
-                .map(|seed| FiniteSeed {
-                    function: FunctionId(seed.control.0),
-                    operands: Vec::new(),
-                    stack: seed.word.clone(),
-                })
-                .collect(),
+                .map(|seed| self.seeded(seed).solve())
+                .collect::<Result<_, _>>()?,
+            functions: self.controls,
+        })
+    }
+
+    fn seeded(&self, seed: &Seed) -> FiniteGraph {
+        FiniteGraph {
+            labels: self.labels,
+            functions: (0..self.controls).map(|_| Function { live: Vec::new() }).collect(),
+            seed: FiniteSeed {
+                function: FunctionId(seed.control.0),
+                operands: Vec::new(),
+                stack: seed.word.clone(),
+            },
             transfers: self
                 .rules
                 .iter()
@@ -93,32 +101,36 @@ impl Graph {
                     retain: rule.retain,
                 })
                 .collect(),
-        };
-        Ok(ExampleLanguages {
-            solved: graph.solve()?,
-            functions: self.controls,
-        })
+        }
     }
 }
 
 struct ExampleLanguages {
-    solved: FiniteLanguages,
+    solved: Vec<FiniteLanguages>,
     functions: usize,
+}
+
+fn admits(solved: &FiniteLanguages, function: ControlId, word: &[LabelId]) -> bool {
+    solved
+        .controls
+        .iter()
+        .enumerate()
+        .any(|(index, control)| control.function.0 == function.0 && solved.stacks.admits(ControlId(index), word))
 }
 
 impl ExampleLanguages {
     fn admits(&self, function: ControlId, word: &[LabelId]) -> bool {
-        self.solved.controls.iter().enumerate().any(|(index, control)| {
-            control.function.0 == function.0 && self.solved.stacks.admits(ControlId(index), word)
-        })
+        self.solved.iter().any(|solved| admits(solved, function, word))
     }
 
     fn materialize(&self, types: &mut Types, labels: &[Ty]) -> Result<Vec<Ty>, Error> {
-        let alternatives = self.solved.stacks.materialize(types, labels)?;
         let mut answers = vec![types.none(); self.functions];
-        for (control, stack) in self.solved.controls.iter().zip(alternatives) {
-            let answer = &mut answers[control.function.0];
-            *answer = types.union(*answer, stack);
+        for solved in &self.solved {
+            let alternatives = solved.stacks.materialize(types, labels)?;
+            for (control, stack) in solved.controls.iter().zip(alternatives) {
+                let answer = &mut answers[control.function.0];
+                *answer = types.union(*answer, stack);
+            }
         }
         Ok(answers)
     }
@@ -396,13 +408,8 @@ fn saturation_equals_every_concrete_stack_on_finite_small_graphs() {
             let expected = concrete(&graph, seed);
             for function in (0..graph.controls).map(ControlId) {
                 for word in &words {
-                    let admitted = actual.solved.controls.iter().enumerate().any(|(index, control)| {
-                        control.seed == SeedIndex(origin)
-                            && control.function.0 == function.0
-                            && actual.solved.stacks.admits(ControlId(index), word)
-                    });
                     assert_eq!(
-                        admitted,
+                        admits(&actual.solved[origin], function, word),
                         expected.contains(&(function, word.clone())),
                         "{case} seed {origin} {function:?} {word:?}"
                     );
