@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use crate::fast_hash::{HashMap, HashSet};
+use crate::fast_hash::{HashMap, HashSet, IndexSet};
 use std::fmt;
 
 use fz_types::{Ty, Types};
@@ -675,8 +675,7 @@ struct Determinize<'a> {
     accept: State,
     live: Vec<bool>,
     marked: Vec<bool>,
-    sets: Vec<Vec<State>>,
-    ids: HashMap<Vec<State>, EquationId>,
+    sets: IndexSet<Vec<State>>,
     equations: Vec<Equation>,
 }
 
@@ -687,8 +686,7 @@ impl<'a> Determinize<'a> {
             accept,
             live,
             marked: vec![false; outgoing.len()],
-            sets: Vec::new(),
-            ids: HashMap::default(),
+            sets: IndexSet::default(),
             equations: Vec::new(),
         }
     }
@@ -719,13 +717,7 @@ impl<'a> Determinize<'a> {
             return None;
         }
         members.sort_unstable();
-        if let Some(&id) = self.ids.get(&members) {
-            return Some(id);
-        }
-        let id = EquationId(self.sets.len());
-        self.ids.insert(members.clone(), id);
-        self.sets.push(members);
-        Some(id)
+        Some(EquationId(self.sets.insert_full(members).0))
     }
 
     fn build(&mut self) {
