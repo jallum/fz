@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-10T15:27:30Z",
+  "description": "Proposed by Remediation (paper squeeze.md \"Dig\"; probes on #1537 bbb61df77); filed by the Coordinator after a duplicate search (InputStackNotEmpty, ModuleInterfaceUnsettled, UnsupportedFiniteOperand, family_inputs, waits on a fact: nothing equal; nearest fz-9zq.62.62, .77.3, .76.5). Filing authorised by the user per Remediation (\"proceed.\" after the proposal; relayed, not seen by the Coordinator). Owner: Remediation, now; stacked on #1537 (fz-t93.10), own draft PR. Rule: unknown is not none.\nFault: derive's ModuleInterfaceUnsettled (a not-yet read: the :lists / :maps interfaces are not settled yet) becomes \"no solution\" in family_inputs (`.ok()`); the analysis runs on plain list typing and the invented-key rows it publishes never leave. Fixtures 01974, 01975, 01976 and decoders/m0_baseline.\nMeasured (Remediation): probe that makes the analysis wait on FactKey::ModuleInterface: the four compile in 0.12-0.13 s, 1.96-1.97 G, 1,385 jobs, 0 invented keys (60 of 161 object_push rows before), outputs = #1525's; #1537 alone hits the drive limit; #1525 0.19-0.26 s, 3.1-3.2 G.\nDesign: the solver reports pending-on-fact separately from failure (covering every not-yet read: interfaces and constant_helper's settled bodies); the analysis waits on it; no wait may cycle back to itself. Removal: pending read as none.\nDone when: 01974, 01975, 01976 and m0_baseline are green on run, interp and build at these figures or better; no wait cycles; the telemetry shows a wait, not a fallback; CI green on the PR. Any observable that moves elsewhere is reported as a rewrite.",
+  "id": "fz-9zq.62.82",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "A stack proof that waits on a fact makes the analysis wait, not fall back",
+  "type": "bug",
+  "updated_at": "2026-12-10T15:27:30Z"
+}
