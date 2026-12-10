@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-10T02:50:04Z",
+  "description": "Proposed by Remediation (stacked on #1517); filed by the Coordinator after a duplicate search (normal form, spelling, intern: only closed fz-9zq.45 \"an already-interned descriptor does not re-run its normal form\" is adjacent; it covers descriptors that ARE interned, this covers a spelling that is not). Owner: Remediation, draft PR stacked on #1517. Kernel surface: Codex Types reviews.\nFault: Types::intern looks a descriptor up as written; on a miss it normalizes it, which for a descriptor reaching recursion is a recursive operation. Callers build the same un-normalized spelling repeatedly; each time the kernel normalizes it to a type that already exists, and each arrival leaves new arena slots behind.\nMeasured at 896f30171 (every interning miss logged, review build, reverted): 01978: 101,902 recursive misses, 31,647 distinct spellings, 70,255 repeats; 4,419 ms of 6,925 ms of all interning is repeats; one type reached 26 times from 3 spellings at ~200 ms each, 710 slots left each time. 01977: 1,931 repeats, 216 of 818 ms. 01860: 30,095 repeats, 147 of 1,255 ms. 01951: 19 of 1,853 ms. 01974: 8 of 60 ms.\nChange: the interner keeps spelling -\u003e type for descriptors that reach recursion. Guard (solver reuses node ids): an entry is read or written only when the descriptor names finished types (no child unsettled, no cluster committing; the rule ElementDifferences::is_empty already uses) and written only when the result is finished. Keys are descriptors over interned handles, never node ids.\nPrediction (written first): 01978 123.9 G -\u003e ~46 G (40-55); 01977 27.6 -\u003e ~23.5 G; 01860 148.5 -\u003e 146-148 G; 01951/01974 within 1%; outputs and job counts identical.\nVerification beyond the red test: a review build that recomputes on every hit and compares, over kernel tests and fixture slices, before committing.\nDone when: a repeat of a spelling normalizes nothing and inserts nothing (kernel work counters); the five fixtures at the exact base, two runs each; outputs and job identities unchanged; no figure worse (peak included; a peak rise is reported as the user's to accept).",
+  "id": "fz-9zq.62.77.16",
+  "labels": [],
+  "parent": "fz-9zq.62.77",
+  "priority": 1,
+  "status": "open",
+  "title": "A descriptor that reaches a recursive type is put in normal form once",
+  "type": "task",
+  "updated_at": "2026-12-10T02:50:04Z"
+}
