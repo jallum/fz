@@ -610,7 +610,6 @@ impl<T: Telemetry + ?Sized> Scheduler for BackendSchedulerAdapter<T> {
             runtime,
             unsafe { &mut *self.types },
             unsafe { &*self.transport },
-            unsafe { &*self.tel },
             unsafe { &*self.program },
             unsafe { &*self.module },
             closure,
@@ -787,7 +786,7 @@ fn drive_backend_until_idle<T: Telemetry + ?Sized>(
                 .expect("backend pid in run queue with no backend resume");
             let stack_marker = 0u8;
             unsafe { (*proc_ptr).stack_base = &stack_marker as *const u8 as usize };
-            let step = run_backend_resume(runtime, types, transport, tel, program, module, resume);
+            let step = run_backend_resume(runtime, types, transport, program, module, resume);
             unsafe { (*proc_ptr).stack_base = 0 };
             step
         };
@@ -823,11 +822,10 @@ fn drive_backend_until_idle<T: Telemetry + ?Sized>(
     Ok(kept_completion)
 }
 
-fn run_backend_resume<T: Telemetry + ?Sized>(
+fn run_backend_resume(
     runtime: &mut IrInterpRuntime,
     types: &mut crate::compiler2::Types,
     transport: &TransportStore,
-    tel: &T,
     program: &BackendProgram,
     module: &Module,
     resume: BackendResumeEntry,
@@ -865,7 +863,6 @@ fn run_backend_resume<T: Telemetry + ?Sized>(
                 runtime,
                 types,
                 transport,
-                tel,
                 program,
                 module,
                 executable,
@@ -886,7 +883,6 @@ fn run_backend_resume<T: Telemetry + ?Sized>(
                     runtime,
                     types,
                     transport,
-                    tel,
                     program,
                     module,
                     &executable,
@@ -954,11 +950,10 @@ fn continue_backend_value(
     }))
 }
 
-fn step_backend_executable<T: Telemetry + ?Sized>(
+fn step_backend_executable(
     runtime: &mut IrInterpRuntime,
     types: &mut crate::compiler2::Types,
     transport: &TransportStore,
-    tel: &T,
     program: &BackendProgram,
     module: &Module,
     executable: Rc<BackendExecutable>,
@@ -980,7 +975,7 @@ fn step_backend_executable<T: Telemetry + ?Sized>(
             continuations,
         ),
         BackendBody::Clauses { clauses, entries, .. } => {
-            let semantic_inputs = bind_executable_inputs(transport, types, runtime, &executable, &args)?;
+            let semantic_inputs = bind_executable_inputs(transport, types, &executable, &args)?;
             let Some(dispatch) = &executable.abi.materialized.entry_dispatch else {
                 return Err(format!(
                     "backend executable {:?} has {} clauses but no settled entry dispatch",
@@ -1033,7 +1028,6 @@ fn step_backend_executable<T: Telemetry + ?Sized>(
                 runtime,
                 types,
                 transport,
-                tel,
                 program,
                 module,
                 &executable,
@@ -1063,7 +1057,7 @@ fn step_extern_executable(
     continuations: Vec<BackendContinuation>,
 ) -> Result<BackendEvalTransition, String> {
     if let Some(dispatch) = &executable.abi.materialized.entry_dispatch {
-        let semantic_inputs = bind_executable_inputs(transport, types, runtime, executable, args)?;
+        let semantic_inputs = bind_executable_inputs(transport, types, executable, args)?;
         if select_clause(
             runtime,
             types,
@@ -1285,11 +1279,10 @@ fn backend_callable_function(transport: &TransportStore, program: &BackendProgra
     }
 }
 
-fn step_eval_entry<T: Telemetry + ?Sized>(
+fn step_eval_entry(
     runtime: &mut IrInterpRuntime,
     types: &mut crate::compiler2::Types,
     transport: &TransportStore,
-    tel: &T,
     program: &BackendProgram,
     module: &Module,
     executable: &Rc<BackendExecutable>,
@@ -1305,7 +1298,6 @@ fn step_eval_entry<T: Telemetry + ?Sized>(
     eval_steps(
         runtime,
         types,
-        tel,
         transport,
         program,
         module,
@@ -1900,10 +1892,9 @@ fn project_receive_arguments(
         .collect()
 }
 
-fn eval_steps<T: Telemetry + ?Sized>(
+fn eval_steps(
     runtime: &mut IrInterpRuntime,
     types: &mut crate::compiler2::Types,
-    _tel: &T,
     transport: &TransportStore,
     program: &BackendProgram,
     module: &Module,
@@ -2927,7 +2918,6 @@ fn env_get_value(env: &Frame, value: ValueId) -> Result<&BackendBoundValue, Stri
 fn bind_executable_inputs(
     transport: &TransportStore,
     types: &crate::compiler2::Types,
-    _runtime: &mut IrInterpRuntime,
     executable: &BackendExecutable,
     args: &[AnyValue],
 ) -> Result<Vec<Option<BackendBoundValue>>, String> {
@@ -4317,11 +4307,10 @@ fn make_closure(
     make_closure_on_proc(runtime.cur_proc(), code, denotation, arity, captures)
 }
 
-fn run_pending_dtor<T: Telemetry + ?Sized>(
+fn run_pending_dtor(
     runtime: &mut IrInterpRuntime,
     types: &mut crate::compiler2::Types,
     transport: &TransportStore,
-    tel: &T,
     program: &BackendProgram,
     module: &Module,
     closure_bits: u64,
@@ -4342,7 +4331,6 @@ fn run_pending_dtor<T: Telemetry + ?Sized>(
         runtime,
         types,
         transport,
-        tel,
         program,
         module,
         BackendResumeEntry::Executable {

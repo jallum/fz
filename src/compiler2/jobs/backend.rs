@@ -1494,11 +1494,11 @@ fn slot_of(fields: &[String], field: &str) -> Option<u32> {
 }
 
 fn collect_entry_atoms(world: &mut World, entry: &BackendEntry, names: &mut ExecutableNames) {
-    collect_step_atoms(world, &entry.steps, names);
+    collect_step_atoms(&entry.steps, names);
     collect_tail_atoms(world, &entry.tail, names);
 }
 
-fn collect_step_atoms(_world: &mut World, steps: &[BackendStep], names: &mut ExecutableNames) {
+fn collect_step_atoms(steps: &[BackendStep], names: &mut ExecutableNames) {
     for step in steps {
         match step {
             BackendStep::Const { literal, .. } => {

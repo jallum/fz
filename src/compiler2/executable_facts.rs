@@ -376,7 +376,7 @@ pub(crate) fn field_filling_reaches(
         caller: activation.function,
         any_list,
     };
-    let mut callees = context.field_filling_callees(&body, executable.need);
+    let mut callees = context.field_filling_callees(&body);
     callees.sort_unstable();
     callees.dedup();
     callees.into_iter().map(FactKey::StaticReach).collect()
