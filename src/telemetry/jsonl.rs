@@ -1375,7 +1375,6 @@ fn is_public_compiler2_trace_event(ev: &Event<'_, '_, '_>) -> bool {
             | ["fz", "compiler2", "job", "retired"]
             | ["fz", "compiler2", "job", "reparked"]
             | ["fz", "compiler2", "work_graph", "applied"]
-            | ["fz", "compiler2", "activation_inputs", "budget_collapsed"]
             | ["fz", "compiler2", "activation_inputs", "withdrawal_refused"]
             | ["fz", "compiler2", "type", "clash_folded"]
             | ["fz", "compiler2", "work_graph", "quiesced"]

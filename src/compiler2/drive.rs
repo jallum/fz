@@ -57,7 +57,6 @@ impl<'a, T: crate::telemetry::Telemetry> ExecutionContext<'a, T> {
     pub(crate) fn complete_job(&mut self, job: Job, effects: JobEffects) -> super::JobCompletion {
         let completion = self.apply_completion(job, effects);
         self.emit_job_completion(&completion);
-        self.emit_activation_input_budget_collapses();
         self.emit_literal_widenings();
         self.emit_clash_folds();
         self.emit_refused_withdrawals();
@@ -146,30 +145,6 @@ impl<'a, T: crate::telemetry::Telemetry> ExecutionContext<'a, T> {
         self.telemetry
             .raw_event1(&["fz", "compiler2", "work_graph", "dependencies_moved"], &step);
         self.publish_dependency_movements(&step.movements);
-    }
-
-    /// Report the correlated-input row sets this completion widened to their
-    /// column-wise join because they crossed `ACTIVATION_INPUT_ROW_BUDGET`
-    /// (fz-0xp).
-    ///
-    /// A collapse throws away the correlation its publishers took the trouble
-    /// to keep, so one wide activation key stands where several narrow ones
-    /// would have; it is the compiler's own admission that it is specializing
-    /// on accumulated history rather than on the program. Whether a set collapses
-    /// is a function of the rows its publishers contributed, never of their
-    /// arrival order. Ascent ladders are absorbed, so most programs produce
-    /// none; a program with wide correlation, such as the distiller, produces
-    /// dozens.
-    fn emit_activation_input_budget_collapses(&mut self) {
-        let collapses = self.world.take_activation_input_collapses();
-        if collapses == 0 {
-            return;
-        }
-        self.telemetry.dispatch(
-            &["fz", "compiler2", "activation_inputs", "budget_collapsed"],
-            &crate::measurements! { collapses: collapses },
-            &crate::telemetry::Metadata::new(),
-        );
     }
 
     /// Report each clash fold the fixpoint made: a type that repeated itself

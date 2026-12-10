@@ -53,7 +53,7 @@ The solver's rows narrow a stack column. They do not exempt it from the ordinary
 
 A receiver follows its contributing callers back to the external seeds. Each seed supplies a graph of reached direct calls between actual activation keys. The target facts at those call sites determine which recursive transfers can share a receiver. The finite equation solver can summarize arbitrarily many iterations of a reached loop.
 
-The receiver first tries the empty and cons alternatives of an individual control. A nullable input can span several alternatives. In that case the complete stack equation for that same control can cover it. Each other argument must fit the entering row. The receiver walks the original row as well whenever a single supported product cannot cover the entire contribution. Every walk retains the diagnostic entry evidence of the caller that supplied it. An edge absent from this partial graph cannot establish that a call is unreachable. If a receiver compares the transported stack head to a literal, it uses the retained input members when the row budget would otherwise combine independent columns. Exact factored input rows remain sufficient.
+The receiver first tries the empty and cons alternatives of an individual control. A nullable input can span several alternatives. In that case the complete stack equation for that same control can cover it. Each other argument must fit the entering row. The receiver walks the original row as well whenever a single supported product cannot cover the entire contribution. Every walk retains the diagnostic entry evidence of the caller that supplied it. An edge absent from this partial graph cannot establish that a call is unreachable.
 
 A seed solution records its cycle shape and the source, body, contract and module-interface facts used to build it. Recomputing static reach for another member can leave all of those facts unchanged. Call-target facts own the validity of the routes within that solution. A changed route can reach the same complete constructor witness layouts or produce the same stack equations over the same typed labels. The source proof retains those materialized types. It still recomputes reachability on changed links and checks the exact layouts and equations before reusing types. Replacing the source proof also replaces its materialization table.
 
@@ -63,7 +63,7 @@ Each publication is one `ActivationInputRow`: columns that arrived together
 from one call analysis and may only be read together. A row also carries `entry`, one `MapReach` per column: what the
 column's value admitted where the caller passed it, before any narrowing (see
 [exceptions](exceptions.md) for how a map update or a field read reads it). Rows that merge by
-equivalence, dominance, list fusion or the budget collapse join their
+equivalence, dominance or list fusion join their
 entries. The column antichain remains the row-insertion identity (so equal
 columns absorb a caller's new entry evidence), but aggregate equivalence also
 compares each row's entry: replacing or withdrawing a publisher must wake
@@ -111,24 +111,17 @@ arrow from `fn_id` and captures alone and would otherwise let a template row
 absorb its own ground instances. The relation's own doc records that its
 termination argument is empirical, not proven.
 
-`ActivationInputAlternatives` stores the whole antichain as `members`; the rows
-analysis reads are derived from it. Above `ACTIVATION_INPUT_ROW_BUDGET`,
-the reader can group rows along one coordinate when all other columns and
-passed-value evidence match within each group. Groups with different sibling
-columns must have a common sibling coordinate that keeps them disjoint. Only
-ground columns without arrow signatures can merge, and only when their union
-preserves the original descriptor clauses. If the
-factored rows still exceed the budget, analysis reads the column-wise join.
-For such a widened row, when entry dispatch tests two or more coordinates that
-vary across members, a refined branch survives only if an original member
-overlaps all of those coordinates. Factoring and widening both leave the
-stored members intact so withdrawn publisher contributions can be recomputed.
-`ExecutionContext::complete_job` reports each widening as
-`fz.compiler2.activation_inputs.budget_collapsed` carrying the count.
-`correlated_input_rows_never_reach_the_widening_budget_on_the_lenses` GATES
-four fixtures at zero collapses; a sweep of all 577 `fixtures2` fixtures at
-fz-kdt.106 also found zero, but that number is a point-in-time measurement, not
-something the suite holds.
+`ActivationInputAlternatives` stores the whole antichain as `members`, and
+analysis reads each member as its own row. No count of rows joins their
+columns, so a row never pairs one caller's column with another caller's.
+`compiler2_activation_input_rows_are_never_joined_by_count` holds this for nine
+rows. Nothing bounds how many rows one key holds: equivalence, dominance, list
+fusion and the clash fold are what keep the set finite, and where a program's
+rows form an antichain that keeps growing, its compile does not finish and
+stops at the drive limit. A stack typed as one list whose element type grows
+with each pass is such a program: `[key | stack]` admits every element type as
+the key, each new key builds a new row, and the new row grows the element
+type again.
 
 `the_backend_plan_is_the_same_whichever_order_the_agenda_pops_jobs` compiles
 fixtures to their backend plan with the agenda popping first-in-first-out,

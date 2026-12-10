@@ -1681,11 +1681,11 @@ fn compiler2_withdrawing_a_publisher_retracts_only_its_rows() {
     );
 }
 
-/// The alternatives antichain is finite by construction — past
-/// `ACTIVATION_INPUT_ROW_BUDGET` rows it widens to its single column-wise
-/// joined row.
+/// However many incomparable rows arrive, each stays its own row: nothing
+/// joins their columns, so no row pairs a column of one caller with a column
+/// of another.
 #[test]
-fn compiler2_activation_input_rows_widen_past_the_budget() {
+fn compiler2_activation_input_rows_are_never_joined_by_count() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
     let root = world.submit_root(None, "main".to_string(), 0, super::ExecutableNeed::Value);
@@ -1701,7 +1701,7 @@ fn compiler2_activation_input_rows_widen_past_the_budget() {
     ));
     assert!(world.define_input_demand(function, unforwarded_demand(vec![DispatchDemand::Whole])));
 
-    let inputs = (0..=super::semantic::ACTIVATION_INPUT_ROW_BUDGET)
+    let inputs = (0..9)
         .map(|index| world.types_mut().atom_lit(&format!("row_{index}")))
         .collect::<Vec<_>>();
     let key = world.activation_key(root, function, &[inputs[0]]);
@@ -1716,18 +1716,15 @@ fn compiler2_activation_input_rows_widen_past_the_budget() {
 
     let alternatives = world
         .activation_input_alternatives(&key)
-        .expect("budget-overflowing contributions should still publish")
-        .clone();
-    assert_eq!(
-        alternatives.rows().len(),
-        1,
-        "past the row budget the antichain should widen to one joined row",
-    );
-    assert_eq!(
-        alternatives.rows()[0].columns(),
-        alternatives.joined(),
-        "the widened row should be the joined projection itself",
-    );
+        .expect("nine contributions should publish");
+    let analyzed = alternatives
+        .rows()
+        .iter()
+        .map(|row| row.columns()[0])
+        .collect::<Vec<_>>();
+    let mut offered = inputs;
+    offered.sort_by(|left, right| world.types().cmp_activation_tys(&[*left], &[*right]));
+    assert_eq!(analyzed, offered, "each of the nine offers is analyzed as its own row");
 }
 
 #[test]

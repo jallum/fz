@@ -29,8 +29,8 @@ fn asking_the_same_question_twice_computes_it_once() {
     let plan = atom_plan();
     let input = types.atom_lit("a");
     let mut answers = ReachabilityAnswers::default();
-    let first = answers.ask(&mut types, owner, &plan, &[input], &[], &RowSupport::default());
-    let second = answers.ask(&mut types, owner, &plan, &[input], &[], &RowSupport::default());
+    let first = answers.ask(&mut types, owner, &plan, &[input], &[]);
+    let second = answers.ask(&mut types, owner, &plan, &[input], &[]);
     assert!(Rc::ptr_eq(&first, &second), "a repeat returns the remembered answer");
     assert_eq!(
         answers.take_tally(),
@@ -55,8 +55,8 @@ fn a_plan_is_named_by_identity_and_every_answer_equals_a_fresh_computation() {
     let mut live = 0;
     for plan in [&left, &right, &left, &right] {
         for input in [a, b] {
-            let remembered = answers.ask(&mut types, owner, plan, &[input], &[], &RowSupport::default());
-            let fresh = calculate_supported_dispatch(&mut types, plan, &[input], &[], &RowSupport::default());
+            let remembered = answers.ask(&mut types, owner, plan, &[input], &[]);
+            let fresh = calculate_dispatch_reachability(&mut types, plan, &[input], &[]);
             assert_eq!(*remembered, fresh);
         }
         live = answers.take_tally().live;
@@ -72,11 +72,11 @@ fn forgetting_an_owner_drops_only_its_answers() {
     let input = types.atom_lit("a");
     let mut answers = ReachabilityAnswers::default();
     for function in [first, second] {
-        answers.ask(&mut types, function, &plan, &[input], &[], &RowSupport::default());
+        answers.ask(&mut types, function, &plan, &[input], &[]);
     }
     answers.forget(first);
     assert_eq!(answers.take_tally().live, 1);
-    answers.ask(&mut types, first, &plan, &[input], &[], &RowSupport::default());
+    answers.ask(&mut types, first, &plan, &[input], &[]);
     assert_eq!(
         answers.take_tally().repeats,
         0,
