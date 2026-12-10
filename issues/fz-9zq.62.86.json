@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.62.83"
+  ],
   "created": "2026-12-10T22:22:30Z",
   "description": "Proposed by Remediation; filed by the Coordinator after a duplicate search (as telemetry, reports its decisions, source_equations: nothing equal). Authorisation relayed by Remediation as the user's (\"1-3, 4 can wait or be assigned to another agent\", 10 Dec; not seen by the Coordinator). Owner: Remediation, stacked on #1538; BLOCKS fz-9zq.62.83 (paused; its work sits uncommitted in its worktree, nothing pushed), which then rebuilds with tests written against these events. Companion rule: fz-9zq.62.81 (no value is computed for telemetry): events here loan data the code already holds.\nWhy: the user's framing (relayed): \"we've closed off whole avenues of investigation and knowledge while we're trying to figure out what's wrong.\" src/compiler2/source_equations (checked by the Coordinator on PR #1538's tree) holds no telemetry handle: no module there takes one, and telemetry.md names none. The .82/.83 digs needed scratch eprintln probes. origins_test hand-builds a Cycle and calls private methods, so tests assert only consequences.\nScope: events that lend raw data (never compute for telemetry): family published (cycle, carrier slot); seed solved (the seed, the Result or refusal reason, the awaited facts); seed watcher judgement (eligibility, readers woken); receiver takes/refuses solver rows. The solver's tests move to observing these events through real compiles; the tests that poke internals go (removal of tests named plainly as a pin removal list in the PR, each justified by an event assertion that replaces it); telemetry.md documents the events.\nDone when: each decision above is an event with a stated payload; the .82 and .83 behaviours are asserted by events through a real compile; no scratch probe is needed to see why the solver took or refused a seed; no value is built only for an event (fz-9zq.62.81 census applied to the new code); CI green on the PR.\nRelated, not filed (the user: \"can wait or be assigned to another agent\"): a census ticket \"Every subsystem that makes decisions emits them as telemetry\": list the modules that decide and hold no telemetry handle, by grep, not guessed. The Coordinator holds it until the user names a time or an agent.",
   "id": "fz-9zq.62.86",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "The stack solver reports its decisions as telemetry",
   "type": "task",
-  "updated_at": "2026-12-10T22:22:30Z"
+  "updated_at": "2026-12-10T22:22:34Z"
 }

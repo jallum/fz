@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.62.86"
+  ],
   "blocks": [],
   "created": "2026-12-10T15:27:30Z",
   "description": "Proposed by Remediation (same dig); filed by the Coordinator after the same duplicate search. Authorised per Remediation (relayed). Owner: the owner of fz-9zq.62.62 (concordant: its empty-carrier predicate decides which seed stacks the solver accepts; one predicate shared with derivation) - the Coordinator asks Remediation, who holds the dig, to design first. Design before code.\nFault: 01977 and 01978 fail with InputStackNotEmpty on the seed stack [:top]; the cycle stack solver never runs there, so their decoders fall to the budgetless row enumeration that invents keys ({:top, _}, {[], _} pairs; at run time the key is always \"k\").\nDone when: a design page (what a finite non-empty seed stack means to the solver, how it composes with .62.62's predicate and the stack-head retained-member question) is approved; then 01977 and 01978 reach the solver and compile at or below their #1525 figures on all three paths with 0 invented keys. Depends on the user's reading of the design; nothing is built before it.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "The stack solver starts from any finite seed stack",
   "type": "task",
-  "updated_at": "2026-12-10T15:27:30Z"
+  "updated_at": "2026-12-10T22:22:34Z"
 }
