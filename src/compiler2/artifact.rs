@@ -55,12 +55,6 @@ impl<T> CallTarget<T> {
     }
 }
 
-impl<T: Copy> CallTarget<T> {
-    pub fn copied_local(&self) -> Option<T> {
-        self.local().copied()
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackendConstructionWrapper {
     pub identity: TransportPosition,

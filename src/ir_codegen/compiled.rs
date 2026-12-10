@@ -20,12 +20,11 @@ pub struct CompiledModule {
     pub(super) _module: JITModule,
     /// fz_fn_id -> compiled fn ptr.
     pub(super) fn_ptrs: HashMap<u32, *const u8>,
-    /// User-data SchemaRegistry. Shared with every Process built by
-    /// `make_process()` through its Heap.
+    /// User-data SchemaRegistry. Shared with every Process `spawn_process`
+    /// starts, through its Heap.
     pub(crate) user_schemas: Rc<RefCell<SchemaRegistry>>,
-    /// Node-global state shared by every Process `make_process` builds.
+    /// Node-global state shared by every Process `spawn_process` starts.
     pub(crate) node: Rc<Node>,
-    pub(crate) diagnostics: Diagnostics,
     /// Tail-CC `fz_entry_thunk(self) -> i64` body.
     pub(crate) entry_thunk_addr: *const u8,
     /// Tail-CC `fz_main_trampoline(self, cont) -> i64` body.
@@ -38,28 +37,11 @@ pub struct CompiledModule {
     pub(crate) resume_addr: *const u8,
 }
 
-impl CompiledModule {
-    /// Typer-side diagnostics collected during `compile`.
-    pub fn diagnostics(&self) -> &Diagnostics {
-        &self.diagnostics
-    }
-}
-
 unsafe impl Send for CompiledModule {}
 
 impl CompiledModule {
     pub fn fn_ptr(&self, fn_id: FnId) -> Option<*const u8> {
         self.fn_ptrs.get(&fn_id.0).copied()
-    }
-
-    /// Construct a fresh Process bound to this module's compile-time data.
-    pub fn make_process(&self) -> Process {
-        Process::with_node(
-            Rc::clone(&self.node),
-            Rc::clone(&self.user_schemas),
-            0,
-            DEFAULT_REDUCTIONS_PER_QUANTUM,
-        )
     }
 
     /// Start a process bound to this module's compile-time data in `table`.

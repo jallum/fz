@@ -161,7 +161,6 @@ impl Backend for JitBackend {
             fn_ptrs,
             user_schemas: meta.user_schemas,
             node,
-            diagnostics: meta.diagnostics,
             entry_thunk_addr,
             main_trampoline_addr,
             drain_dtor_entry_addr,
