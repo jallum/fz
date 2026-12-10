@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-10T00:03:00Z",
+  "description": "Proposed by Remediation (fz-9zq.62.80 revision 2, https://claude.ai/artifact/VcekzTKiwTkPSoEcVej6zS); filed by the Coordinator after a duplicate search (\"walk and a conclusion\": none). Owner: Remediation. One commit, a refactor under the rule that a refactor changes nothing observable.\nChange: inside the one analysis job, the walk records the calls whose result it passes on, and a conclusion computes four things from that record: the call site's return, the type of the value the call produces, whether the clause answers, and the activation's return. Same reads, same runs, same facts.\nDone when: every fixture's output, every pin and every job count is identical before and after (a refactor that moves a number, even down, is a rewrite: own ticket, labelled); the walk no longer reads a passed-on return directly; tests beside the code; .agent/docs/semantic-fixpoint.md states the split. Engine surface: src/compiler2/jobs/semantic.rs (around the DirectCall tail and the end of walk_activation); fz-engine reviews. Collision check: Codex Engine's fz-t93.61 worktree (/Users/j5n/Workspace/fz-t93-61) has staged changes in src/compiler2/semantic.rs, world.rs and one line of jobs/semantic.rs (call_key, line 4064).",
+  "id": "fz-9zq.62.80.1",
+  "labels": [],
+  "parent": "fz-9zq.62.80",
+  "priority": 2,
+  "status": "open",
+  "title": "An activation's analysis is a walk and a conclusion",
+  "type": "task",
+  "updated_at": "2026-12-10T00:03:00Z"
+}
