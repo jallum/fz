@@ -599,7 +599,7 @@ fn derive(
     reads: &mut ProofReads,
 ) -> Result<StackRelation, StackProofFailure> {
     if !cycle.starts_with_finite_stack(from, seed, world.types_mut()) {
-        return Err(StackProofFailure::InputStackNotEmpty);
+        return Err(StackProofFailure::EntryStackNotFiniteList);
     }
     let values = seed
         .iter()
