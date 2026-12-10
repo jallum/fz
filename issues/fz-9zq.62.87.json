@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-10T22:59:03Z",
+  "description": "Proposed by Remediation while converting fz-9zq.62.86's tests; filed by the Coordinator after a duplicate search (refuses, still finishes, stack seed: nothing equal; nearest fz-9zq.62.83 (finite seeds the solver accepts), .62.85 (callable in stack frames), .62.62 (unsupported seeds do not rebase)). The user's direction, relayed by Remediation and not seen by the Coordinator (10 Dec): \"no hand-drives of analysis. add tickets to this arc for each uncovered as we fix the tests.\" Owner: Remediation; unknown-is-not-none applies; dig first.\nFact (Remediation, fresh fz2 run on #1538, the Frames cycle from the .86 tests): scan(\u003c\u003c0,1,3\u003e\u003e, []) compiles in 0.13 s and returns :done; scan(\u003c\u003c0,1,3\u003e\u003e, :first) hits the drive limit at 15.55 s with no output. The program is valid: its pushes build [:a, :m | :first]; Elixir returns :done.\nReading (to verify, not a fact yet): the solver rightly refuses a non-list seed; the analysis then falls back to the plain-list stack, and its rows grow without bound, the runaway the 8-row budget hid (fz-t93.10, #1537).\nWhy now: it blocks two of fz-9zq.62.86's replacements: seed_watches_track_external_entry_activations_across_internal_origin_changes and origin_fact_rebases_reader_only_when_seed_proof_can_change. Both pin behaviour for unsupported seeds and passed only because they hand-drive the engine without running analysis. Under the relayed direction those two hand-driven tests are deleted in .62.86 (a pin removal, named plainly in that PR with the reason); their compile-based replacements are written red first and carried by THIS ticket.\nDone when: a dig confirms or corrects the reading and names the part that does not bound the rows; scan(\u003c\u003c0,1,3\u003e\u003e, :first) compiles on run, interp and build with Elixir's result :done, well under the drive limit; the two replacement tests (compile-based, assert events from fz-9zq.62.86) pass; no fixture's output or counters move elsewhere (or the move is reported as a rewrite); a proven fault is a compile error, otherwise Elixir's result.\nSeries note: Remediation expects more tickets of this kind as the remaining .86 conversions run; each comes with its evidence and its own duplicate search.",
+  "id": "fz-9zq.62.87",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "A stack cycle whose seed the solver refuses still finishes compiling",
+  "type": "bug",
+  "updated_at": "2026-12-10T22:59:03Z"
+}
