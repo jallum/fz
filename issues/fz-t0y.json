@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-10T10:35:30Z",
+  "description": "Found by Remediation on #1527's CI; every run below re-read by the Coordinator from `gh run view`. Filed after a duplicate search (01978, drive limit: no ticket says it). Blocks no one by itself, but develop is not reliably green.\nFact: matrix::01978_a_decoder_with_a_seeded_stack_and_a_closure_value_compiles_and_matches_elixir (run, interp, build) fails with \"compiler2 root 0 exceeded 15000 ms drive limit\" (limit: src/compiler2/cli.rs:30, wall clock). develop push runs: 14f4ed725 (run 48404233106) FAIL \"after 400 jobs with 4 pending\"; 8ed3467ec (48377187228) FAIL same; f677ee4b1 (48404274507) pass; 9ec1e5696 (48377078452) pass. So two of develop's last four runs are red on this fixture alone. PR #1527 (run 48522392479, 0cb93dd39) fails the same three tests only; #1527 is counter-identical to develop on 01978 (Remediation, measured before the push), so it is not the cause. #1526 (48517183439) passed.\nCost: locally 01978 on develop is 60.1 G instructions, 3.4 s; CI runs the test step under coverage instrumentation with a wall-clock limit and a runner whose speed varies ~2x, so the fixture sits at the limit.\nFix on the table: on the stack-top build (#1525 + the dead-function removal) 01978 costs 13.8 G instructions, 0.8 s locally, 4.4x less than develop. The 01860 stack (fz-9zq.62.76, .77) removes this failure when it merges; its own remaining red is 01860 alone. Other ways out (the drive limit, or how CI applies it under coverage) are the user's decision; nobody touches either.\nDone when: develop's CI is green on 01978 without a re-run, by the stack merging or by a user ruling on the limit. Close this ticket then and name which.",
+  "id": "fz-t0y",
+  "labels": [],
+  "priority": 1,
+  "status": "open",
+  "title": "[BUG] 01978 reaches the drive limit on develop's CI in about half the runs",
+  "type": "bug",
+  "updated_at": "2026-12-10T10:35:30Z"
+}
