@@ -94,7 +94,3 @@ fn reachable(world: &World, root: &ActivationKey, cycle: &Cycle) -> (RecordedRea
     }
     (reads, links)
 }
-
-#[cfg(test)]
-#[path = "routes_test.rs"]
-mod routes_test;

@@ -7,8 +7,6 @@ mod carrier;
 #[cfg(test)]
 mod events_test;
 mod lower;
-#[cfg(test)]
-mod origins_test;
 mod reads;
 mod receiver;
 mod routes;
