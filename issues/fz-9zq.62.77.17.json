@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-10T03:13:39Z",
+  "description": "Proposed by Remediation (stacked on #1518); filed by the Coordinator after a duplicate search (address_inputs, addressed: only fz-9zq.62.77.11 (draft #1517), whose first-call remainder this is). Owner: Remediation, draft PR stacked on #1518. Kernel surface: Codex Types reviews.\nFault: the first time Types::address_inputs sees a vector it rebuilds every recursive type in it that holds a variable, through the in-flight protocol, even when no variable moves. On 01978 at 28e644000 (59.8 G) that is 40.2% of the run: of 520 first calls, 501 return the vector unchanged and cost 1,248 ms; the 19 that change it cost 77 ms.\nChange: address_inputs first reads the vector. An arrival back at a type in flight is answered with that type itself and nothing is interned. If no variable would move, the vector is returned as it is; only otherwise is it rebuilt, by the code that exists now. No new table. Same answer because, with no variable moved, the rebuild writes each recursive member again with a binder where the member stood, which are the member's own equations, whose solution is the member.\nPrediction (written first): 01978 59.8 G -\u003e ~37 G (34-42); 01977, 01860, 01951, 01974 within 0.5%; outputs and job counts identical.\nVerification before commit: a comparing review build that also rebuilds every vector the reading called unchanged and checks the rebuild returns the same handles, over the five fixtures, kernel and compiler unit tests and fixture-matrix slices. Red test: an_addressed_vector_is_recognised_without_rebuilding_a_type (second addressing today normalizes 2, inserts 2).\nDone when: an addressed vector not seen before is recognised with zero normalizations and zero inserts; five fixtures at the exact base, two runs each, peaks included; outputs and job identities unchanged; no figure worse. Review question for the PR: once the first call is cheap, is the per-vector memo from fz-9zq.62.77.11 still earned? If not, it comes out in its own commit.",
+  "id": "fz-9zq.62.77.17",
+  "labels": [],
+  "parent": "fz-9zq.62.77",
+  "priority": 1,
+  "status": "open",
+  "title": "An addressed input vector is recognised by reading it",
+  "type": "task",
+  "updated_at": "2026-12-10T03:13:39Z"
+}
