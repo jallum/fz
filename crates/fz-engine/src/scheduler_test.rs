@@ -2195,6 +2195,105 @@ fn compiler2_scheduler_readiness_only_movement_evaluates_nobody() {
     assert_eq!(scheduler.pending_jobs(), 0, "nothing may be left to evaluate");
 }
 
+/// Records every job the engine asks the calculator to put in order.
+#[derive(Default)]
+struct OrderedJobs(std::cell::RefCell<std::collections::BTreeSet<u32>>);
+
+impl OrderedJobs {
+    fn readers(&self) -> Vec<u32> {
+        self.0.borrow().iter().copied().filter(|job| *job >= 10).collect()
+    }
+}
+
+impl SemanticOrd<OrderedJobs> for u32 {
+    fn semantic_cmp(&self, other: &Self, ctx: &OrderedJobs) -> std::cmp::Ordering {
+        ctx.0.borrow_mut().extend([*self, *other]);
+        self.cmp(other)
+    }
+}
+
+impl SemanticOrd<OrderedJobs> for &'static str {
+    fn semantic_cmp(&self, other: &Self, _ctx: &OrderedJobs) -> std::cmp::Ordering {
+        self.cmp(other)
+    }
+}
+
+/// A fact that turns quiet or unquiet tells every reader, and only a reader
+/// whose own finality flips has anything to emit. The engine puts the readers
+/// that emit in order; a reader that keeps its state is never compared.
+#[test]
+fn a_quiet_wave_orders_only_the_readers_whose_finality_flips() {
+    const OPEN_SEED: u32 = 5;
+    const OPEN: u32 = 6;
+    const FLIPPING: [(u32, &str); 3] = [(10, "f0"), (11, "f1"), (12, "f2")];
+    const HELD: [(u32, &str); 5] = [(20, "h0"), (21, "h1"), (22, "h2"), (23, "h3"), (24, "h4")];
+    let no_facts = HashSet::default;
+    let mut scheduler = TestScheduler::new();
+    complete(&mut scheduler, UPSTREAM, no_facts(), no_facts(), vec!["u"], vec!["u"]);
+    let reads_u = || HashSet::from_iter([current("u")]);
+    complete(&mut scheduler, JOB_A, reads_u(), no_facts(), vec!["a"], vec!["a"]);
+    // `open` stays unquiet throughout: its publisher's ground moved and it
+    // does not run again.
+    complete(
+        &mut scheduler,
+        OPEN_SEED,
+        no_facts(),
+        no_facts(),
+        vec!["seed"],
+        vec!["seed"],
+    );
+    let reads_seed = HashSet::from_iter([current("seed")]);
+    complete(&mut scheduler, OPEN, reads_seed, no_facts(), vec!["open"], vec!["open"]);
+    complete(
+        &mut scheduler,
+        OPEN_SEED,
+        no_facts(),
+        no_facts(),
+        vec!["seed"],
+        vec!["seed"],
+    );
+    for (job, answer) in FLIPPING {
+        let reads = HashSet::from_iter([current("a")]);
+        complete(&mut scheduler, job, reads, no_facts(), vec![answer], vec![answer]);
+    }
+    for (job, answer) in HELD {
+        let reads = HashSet::from_iter([current("a"), current("open")]);
+        complete(&mut scheduler, job, reads, no_facts(), vec![answer], vec![answer]);
+    }
+    while popped_job(&mut scheduler).is_some() {}
+    let settled = |scheduler: &TestScheduler, readers: &[(u32, &'static str)]| {
+        readers
+            .iter()
+            .map(|(_, answer)| scheduler.facts().is_settled(answer))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(settled(&scheduler, &FLIPPING), [true; 3]);
+    assert_eq!(settled(&scheduler, &HELD), [false; 5], "each also reads `open`");
+    let flipping_jobs = FLIPPING.map(|(job, _)| job);
+
+    let unquiet = OrderedJobs::default();
+    let moved_upstream = CompletionEffects::single(UPSTREAM, no_facts(), external_waits([]), vec!["u"], vec!["u"]);
+    scheduler.complete_ordered(&UPSTREAM, moved_upstream, &unquiet);
+    assert_eq!(settled(&scheduler, &FLIPPING), [false; 3], "`a` can move again");
+    assert_eq!(
+        unquiet.readers(),
+        flipping_jobs,
+        "five readers were already unfinal, so the unquiet wave has nothing to order them for",
+    );
+
+    while popped_job(&mut scheduler).is_some() {}
+    let quiet = OrderedJobs::default();
+    let unchanged = CompletionEffects::single(JOB_A, reads_u(), external_waits([]), vec!["a"], Vec::new());
+    scheduler.complete_ordered(&JOB_A, unchanged, &quiet);
+    assert_eq!(settled(&scheduler, &FLIPPING), [true; 3], "`a` concluded unchanged");
+    assert_eq!(settled(&scheduler, &HELD), [false; 5], "`open` still holds them");
+    assert_eq!(
+        quiet.readers(),
+        flipping_jobs,
+        "five readers stay unfinal, so the quiet wave has nothing to order them for",
+    );
+}
+
 /// A readiness flip at an unchanged revision reaches the jobs parked on a
 /// `Settled` wait and nobody else: the parked job is the only one that has not
 /// yet seen the fact, while a completed `Settled` subscriber already holds the
