@@ -3,12 +3,12 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-10T10:31:37Z",
-  "description": "Found by Remediation while cutting fz-9zq.62.76.11 (reproduced on unchanged develop f677ee4b1); filed by the Coordinator after a duplicate search (loom: nothing). Owner: GC (runtime/bits). Blocks nothing.\nFact: with RUSTFLAGS=\"--cfg loom\" the runtime library compiles, but the loom TEST build does not: runtime/src/bits_test.rs:421 (build_loom_sharedbin) initialises SharedBin without its `room` field (bits.rs:87, error E0063). Verified by reading both sites: the struct has refcount, bytes_ptr, bytes_len, destructor, room; the initialiser has the first four. So the loom model-check tests for SharedBin retain/release cannot run, and CI does not build that configuration (no loom mention under .github), so nothing told anyone.\nDone when: the initialiser carries `room` (the value a bin with no spare room holds: 0); the loom tests run once and pass under --cfg loom, result recorded here; the loom test build is compiled by CI (or the ticket says why it cannot be) so it cannot rot silently.",
+  "description": "Found by Remediation while cutting fz-9zq.62.76.11 (reproduced on unchanged develop f677ee4b1); filed by the Coordinator after a duplicate search (loom: nothing). Owner: GC (runtime/bits). Blocks nothing.\nFact: with RUSTFLAGS=\"--cfg loom\" the runtime library compiles, but the loom TEST build does not: runtime/src/bits_test.rs:421 (build_loom_sharedbin) initialises SharedBin without its `room` field (bits.rs:87, error E0063). Verified by reading both sites: the struct has refcount, bytes_ptr, bytes_len, destructor, room; the initialiser has the first four. So the loom model-check tests for SharedBin retain/release cannot run, and CI does not build that configuration (no loom mention under .github), so nothing told anyone.\nDone when: the initialiser carries `room` (the value a bin with no spare room holds: 0); the loom tests run once and pass under --cfg loom, result recorded here; the loom test build is compiled by CI (or the ticket says why it cannot be) so it cannot rot silently.\n\n2026-12-10 GC: draft PR #1531. Under RUSTFLAGS=\"--cfg loom -D warnings\", the release run of loom_retain_release_two_threads passes (1 passed, the only loom test) with no warnings. CI's test job gains the step, built into target/loom.",
   "id": "fz-nfv",
   "labels": [],
   "priority": 2,
   "status": "open",
   "title": "The loom test build compiles again",
   "type": "bug",
-  "updated_at": "2026-12-10T10:31:37Z"
+  "updated_at": "2026-12-10T10:34:10Z"
 }
