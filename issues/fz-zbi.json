@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-10T14:56:10Z",
+  "description": "Found by Remediation at 3cfc21626 (#1525's head); both lines re-read by the Coordinator at that commit. Filed after a duplicate search (exception cost, 40/41: nothing equal). Owner: Bugs and Cleanup; one commit; a docs-only change.\nFact: .agent/docs/exceptions.md:1035 says \"An exception type that is declared and raised once costs 40\" with a table summing to 40 (raising function 15, exception/1 7, message/1 16, module 1, Exception.message/1 1; last written by fz-3sy.29, 515033ca0). tests/exception_cost_test.rs:133 says \"An exception type costs 41 jobs: 16 for the function that raises it, 7 for ...\" and asserts 5 * 41 at :148 (and the per-count formula at :160); that changed at fz-t93.46 (d2206a6dd, 2026-12-01), which did not update the doc. The doc describes a cost the test no longer asserts.\nDone when: the doc's figure and table match what the test asserts, grounded in a run that names each of the 41 jobs (the raising function's 15 vs 16 is the visible difference), and nothing else in that doc cites 40. Docs-only: no code or test moves. Predates #1537 (fz-t93.10), which edits only the later paragraph about the budget; if that PR merges first, rebase.",
+  "id": "fz-zbi",
+  "labels": [],
+  "priority": 3,
+  "status": "open",
+  "title": "The exception-cost doc states the cost the test asserts",
+  "type": "bug",
+  "updated_at": "2026-12-10T14:56:10Z"
+}
