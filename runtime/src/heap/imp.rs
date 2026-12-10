@@ -668,13 +668,6 @@ impl Heap {
         AnyValueRef::from_heap_object(ValueKind::LIST, list_addr)
     }
 
-    pub fn alloc_list_cons_atom(&mut self, atom_id: u32, tail: AnyValueRef) -> Result<AnyValueRef, AnyValueRefError> {
-        let tail_bits = list_tail_bits_from_ref(tail)?;
-        let list_bits = self.alloc_list_cons_slot(AnyValue::atom(atom_id), tail_bits);
-        let list_addr = list_addr_from_tagged(list_bits).expect("new list addr");
-        AnyValueRef::from_heap_object(ValueKind::LIST, list_addr)
-    }
-
     pub fn contains_heap_addr(&self, p: *mut u8) -> bool {
         ptr_in_ranges(p, self.block_ranges())
     }
