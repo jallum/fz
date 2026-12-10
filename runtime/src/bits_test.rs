@@ -415,7 +415,7 @@ mod loom_tests {
     /// itself is also leaked at end of model iteration. Each loom
     /// model run allocates a fresh one, which is acceptable: loom
     /// runs are tens of thousands of iterations, each allocating one
-    /// 40-byte bin and one Box that loom_dtor leaves intact.
+    /// 48-byte bin and one Box that loom_dtor leaves intact.
     fn build_loom_sharedbin() -> *mut SharedBin {
         static PAYLOAD: [u8; 4] = [0, 0, 0, 0];
         let bin = Box::new(SharedBin {
@@ -423,6 +423,7 @@ mod loom_tests {
             bytes_ptr: PAYLOAD.as_ptr(),
             bytes_len: PAYLOAD.len(),
             destructor: loom_dtor,
+            room: 0,
         });
         Box::into_raw(bin)
     }

@@ -69,6 +69,14 @@ jobs:
       - name: Test dead continuation frames under poison
         if: github.event_name == 'pull_request'
         run: cargo test --features poison_dead_frames --test poison_dead_frames
+      - name: Model-check SharedBin retain and release under loom
+        if: github.event_name == 'pull_request'
+        # `--cfg loom` swaps the runtime's atomics for loom's, so it builds into
+        # a target directory of its own instead of rebuilding the main one.
+        run: cargo test --release -p fz-runtime --lib loom_
+        env:
+          RUSTFLAGS: --cfg loom -D warnings
+          CARGO_TARGET_DIR: target/loom
       - name: Oracle check when the pinned Elixir or OTP changes
         if: github.event_name == 'pull_request'
         run: |
