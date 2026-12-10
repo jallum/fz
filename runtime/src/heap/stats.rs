@@ -12,10 +12,6 @@ impl AllocStat {
         self.bytes += other.bytes;
     }
 
-    pub fn record(&mut self, bytes: u64) {
-        self.record_run(1, bytes);
-    }
-
     /// `count` placements of `bytes` each.
     pub fn record_run(&mut self, count: u64, bytes: u64) {
         self.allocs += count;
