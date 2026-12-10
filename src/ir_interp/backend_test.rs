@@ -534,8 +534,7 @@ fn zero_lane_inputs_preserve_tuple_structure_without_inventing_absence() {
         })
         .collect();
     let mut runtime = IrInterpRuntime::fresh_with_atoms(Vec::new(), Counting::MEMORY);
-    let bound =
-        bind_executable_inputs(&transport, world.types(), &mut runtime, &executable, &[]).expect("zero physical lanes");
+    let bound = bind_executable_inputs(&transport, world.types(), &executable, &[]).expect("zero physical lanes");
     assert!(
         matches!(&bound[0], Some(BackendBoundValue::Absent)),
         "a published Nothing layout carries explicit absence"
@@ -620,7 +619,6 @@ fn zero_lane_inputs_preserve_tuple_structure_without_inventing_absence() {
             &mut runtime,
             world.types_mut(),
             &transport,
-            &crate::telemetry::ConfiguredTelemetry::new(),
             &empty_backend_program(),
             &Module::default(),
             &Rc::new(executable.clone()),
@@ -723,7 +721,6 @@ fn entry_dispatch_does_not_materialize_unneeded_structural_inputs() {
         &mut runtime,
         world.types_mut(),
         &transport,
-        &crate::telemetry::ConfiguredTelemetry::new(),
         &empty_backend_program(),
         &Module::default(),
         Rc::new(executable),
@@ -851,7 +848,6 @@ fn entry_dispatch_decides_a_lane_form_tuple_from_its_lanes() {
         &mut runtime,
         world.types_mut(),
         &transport,
-        &crate::telemetry::ConfiguredTelemetry::new(),
         &empty_backend_program(),
         &Module::default(),
         Rc::new(executable),
@@ -950,7 +946,6 @@ fn continuations_and_local_resumes_execute_the_retained_body_without_inventory_l
         &mut runtime,
         world.types_mut(),
         &transport,
-        &crate::telemetry::ConfiguredTelemetry::new(),
         &program,
         &Module::default(),
         resume,
@@ -1306,7 +1301,6 @@ struct DirectClosureEdge {
     world: World,
     runtime: IrInterpRuntime,
     transport: TransportStore,
-    tel: ConfiguredTelemetry,
     program: BackendProgram,
     executable: Rc<BackendExecutable>,
     entries: [BackendEntry; 1],
@@ -1382,7 +1376,6 @@ impl DirectClosureEdge {
             world,
             runtime,
             transport: TransportStore::new(&mut crate::compiler2::Types::new()),
-            tel: ConfiguredTelemetry::new(),
             program,
             executable,
             entries,
@@ -1396,7 +1389,6 @@ impl DirectClosureEdge {
             &mut self.runtime,
             self.world.types_mut(),
             &self.transport,
-            &self.tel,
             &self.program,
             &Module::default(),
             &self.executable,

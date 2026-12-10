@@ -1346,7 +1346,6 @@ fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaI
         let mut live = walk_entries(
             &mut DemandWalk {
                 types,
-                executable,
                 entries: entries.as_slice(),
                 outgoing_demand: &demands.own_return_demand,
                 facts,
@@ -1415,7 +1414,6 @@ fn extern_param_demand(wire: ExternTy, projects: Option<ProjectedProperty>) -> R
 /// `outgoing_demand`, the demand on the executable's own return.
 struct DemandWalk<'a, 'f> {
     types: &'a Types,
-    executable: &'a ExecutableKey,
     entries: &'a [LoweredEntry],
     outgoing_demand: &'a RuntimeDemand,
     facts: &'a RuntimeDemandFacts<'f>,
@@ -1591,15 +1589,7 @@ impl DemandWalk<'_, '_> {
     /// it names.
     fn direct_call(&mut self, live: &mut LiveDemands, callsite: CallSiteId, callee: &DirectCallee, args: &[CallArg]) {
         let facts = self.facts;
-        let arg_demands = direct_call_arg_demands(
-            self.types,
-            self.executable,
-            callsite,
-            args,
-            facts,
-            self.demands,
-            self.callable_flows,
-        );
+        let arg_demands = direct_call_arg_demands(self.types, callsite, args, facts, self.demands, self.callable_flows);
         record_call_arg_demands(self.out, callsite, arg_demands.as_slice());
         for (arg, demand) in args.iter().zip(arg_demands) {
             note_live_demand(facts, self.out, live, arg.value, demand);
@@ -1656,15 +1646,8 @@ impl DemandWalk<'_, '_> {
         self.callable_flows.record_direct_demand(facts, callee, &callee_demand);
         record_first_class_boundary_demand(facts, self.callable_flows, callee, &callee_demand, None);
         note_live_demand(facts, self.out, live, callee, callee_demand);
-        let arg_demands = closure_call_arg_demands(
-            self.types,
-            self.executable,
-            callsite,
-            args,
-            facts,
-            self.demands,
-            self.callable_flows,
-        );
+        let arg_demands =
+            closure_call_arg_demands(self.types, callsite, args, facts, self.demands, self.callable_flows);
         record_call_arg_demands(self.out, callsite, arg_demands.as_slice());
         for (arg, demand) in args.iter().zip(arg_demands) {
             note_live_demand(facts, self.out, live, arg.value, demand);
@@ -2371,7 +2354,6 @@ fn direct_only_capture_callable_demand(
 
 fn direct_call_arg_demands(
     types: &Types,
-    executable: &ExecutableKey,
     callsite: CallSiteId,
     args: &[CallArg],
     facts: &RuntimeDemandFacts<'_>,
@@ -2380,7 +2362,6 @@ fn direct_call_arg_demands(
 ) -> Vec<RuntimeDemand> {
     arg_demands_for_summary(
         types,
-        executable,
         callsite,
         args,
         CallInputMode::Direct,
@@ -2392,7 +2373,6 @@ fn direct_call_arg_demands(
 
 fn closure_call_arg_demands(
     types: &Types,
-    executable: &ExecutableKey,
     callsite: CallSiteId,
     args: &[CallArg],
     facts: &RuntimeDemandFacts<'_>,
@@ -2401,7 +2381,6 @@ fn closure_call_arg_demands(
 ) -> Vec<RuntimeDemand> {
     arg_demands_for_summary(
         types,
-        executable,
         callsite,
         args,
         CallInputMode::Closure,
@@ -2413,7 +2392,6 @@ fn closure_call_arg_demands(
 
 fn arg_demands_for_summary(
     types: &Types,
-    _executable: &ExecutableKey,
     callsite: CallSiteId,
     args: &[CallArg],
     input_mode: CallInputMode,
