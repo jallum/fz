@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-10T08:13:28Z",
+  "description": "Proposed by Remediation (stacked on #1524); filed by the Coordinator after a duplicate search (AnswerCounts, ReachabilityTally, remembered answers: nothing equal). Owner: Remediation, one commit. Strict refactor, one concept fewer (\"what a remembered-answers table did\").\nWhy: the stack added two types that are the same thing. fz_types::AnswerCounts (crates/fz-types/src/kernel/memo.rs:15) is {asks, repeats, live} with ask(repeated) and taken(live). ReachabilityTally (src/compiler2/reachability_answers.rs:51, added by fz-9zq.62.77.4) is {asks, repeats, live} again with the same doc comments, and ReachabilityAnswers re-implements ask and taken by hand (asks += 1, repeats += 1, take_tally).\nChange: ReachabilityAnswers holds an AnswerCounts, calls .ask(repeated) and returns .taken(live); ReachabilityTally is deleted. AnswerCounts::ask and ::taken go from pub(super) to pub (the type and fields are already public and re-exported at fz-types/src/lib.rs:21). Field names unchanged: readers keep reading .asks, .repeats, .live.\nEvery use read by Remediation: world.rs:1209 (return type); jobs/semantic.rs:35 and :1048 (import, field type), :859 (the call); tests reachability_answers_test.rs:36-37 (one struct literal, type name only), :62/:78/:81 and semantic_test.rs:2322/:2337 (field reads). No Ord/Hash on either type; both derive Debug, Clone, Copy, Default, PartialEq, Eq. Re-read each site against the tree before editing; any additional use found is named in the PR.\nDone when: outputs, job counts and every stats counter identical on 01860, 01951, 01978, 01977, 01974 (except the known job.reparked variation, fz-t93.31); instructions inside the control's spread; fz --lib green with no test deleted and no assertion changed; ~17 production lines out. If any figure moves it is a rewrite: stop and tell the Coordinator.\nContext: from a second independent subagent read of the ~1,400 stack-added lines outside source_equations; of its four candidates this one verified; its top candidate (collapse LibraryModule to a Kernel check) was REFUTED (source_equations/lower.rs:487-499 matches Erlang/Lists/Maps); the other two were cosmetic and are not proposed. No dead code or bugs found.",
+  "id": "fz-9zq.62.76.7",
+  "labels": [],
+  "parent": "fz-9zq.62.76",
+  "priority": 2,
+  "status": "open",
+  "title": "A table of remembered answers counts itself one way",
+  "type": "task",
+  "updated_at": "2026-12-10T08:13:28Z"
+}
