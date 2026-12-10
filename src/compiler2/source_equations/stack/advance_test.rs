@@ -9,7 +9,7 @@ fn only_a_positive_literal_mismatch_prevents_offering_a_probed_prefix() {
         seeds: Vec::new(),
         transfers: Vec::new(),
     };
-    let mut solver = Saturation::new(2, FiniteIndex::new(&graph, Vec::new(), false));
+    let mut solver = Saturation::new(2, FiniteIndex::new(&graph, Vec::new()));
     let source = solver.new_state();
     let target = solver.new_state();
     let a = LabelId(0);
@@ -43,7 +43,10 @@ fn only_a_positive_literal_mismatch_prevents_offering_a_probed_prefix() {
                     function: FunctionId(0),
                     operands: Vec::new(),
                 },
-                observation: None,
+                observation: ObservationPlan {
+                    source: ControlId(0),
+                    transfer: TransferIndex(0),
+                },
             });
             solver.advance(
                 Probe {

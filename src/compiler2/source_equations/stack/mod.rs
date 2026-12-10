@@ -283,7 +283,7 @@ struct Plan<'a> {
     retain: usize,
     prefix: Vec<WriteCell>,
     target: PlannedTarget,
-    observation: Option<ObservationPlan>,
+    observation: ObservationPlan,
 }
 
 impl Plan<'_> {
@@ -470,9 +470,7 @@ impl<'a> Saturation<'a> {
             }
         };
         if let Some(path) = ending {
-            if self.plans[probe.rule].observation.is_some() {
-                self.observations.push((probe, path.target));
-            }
+            self.observations.push((probe, path.target));
             self.insert(path.from, path.symbol, probe.state);
         }
     }
@@ -551,11 +549,11 @@ impl<'a> Saturation<'a> {
         let mut seen = HashSet::default();
         self.observations
             .iter()
-            .filter_map(|&(probe, target)| {
+            .filter_map(|&(probe, _)| {
                 if !live[probe.state.0] || !seen.insert((probe.rule, probe.prefix)) {
                     return None;
                 }
-                let origin = self.plans[probe.rule].observation.unwrap();
+                let origin = self.plans[probe.rule].observation;
                 let heads = self
                     .prefixes
                     .word(probe.prefix)
@@ -568,9 +566,7 @@ impl<'a> Saturation<'a> {
                 Some(ReachedTransfer {
                     source: origin.source,
                     transfer: origin.transfer,
-                    target,
                     heads,
-                    ended: self.prefixes.ends(probe.prefix),
                 })
             })
             .collect()
@@ -588,7 +584,7 @@ impl<'a> Saturation<'a> {
             if !live[probe.state.0] || !targets.contains(&self.finite.controls[target.0].function) {
                 continue;
             }
-            let origin = self.plans[probe.rule].observation.unwrap();
+            let origin = self.plans[probe.rule].observation;
             let key = Publication {
                 source: origin.source,
                 transfer: origin.transfer,
