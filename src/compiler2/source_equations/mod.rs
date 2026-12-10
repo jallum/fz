@@ -18,12 +18,12 @@ use self::lower::{Edge, ProofReads, StackProofFailure, Value, operand, templates
 use self::reads::RecordedReads;
 use self::stack::ArgumentSlot;
 use super::body::{ControlDestination, DirectCallee};
-use super::drive::{DependencyKey, Job, UseCollector};
+use super::drive::{AnswerUse, DependencyKey, Job, UseCollector};
 use super::semantic::ActivationInputMap;
 use super::{ActivationKey, FactKey, FunctionId, LoweredTail, Ty, World};
 use crate::telemetry::{Telemetry, TelemetryExt as _};
 use fz_engine::FactUse;
-use fz_types::MapReach;
+use fz_types::{MapReach, Types};
 use std::{
     collections::{BTreeMap, BTreeSet},
     rc::Rc,
@@ -55,11 +55,13 @@ impl Cycle {
         )
     }
 
-    fn starts_with_empty_stack(&self, function: FunctionId, seed: &[Ty], empty: Ty) -> bool {
+    /// Whether a seed entering at `function` carries a stack of known cells,
+    /// the only start the solver can take.
+    fn starts_with_finite_stack(&self, function: FunctionId, seed: &[Ty], types: &mut Types) -> bool {
         self.positions
             .get(&function)
             .and_then(|&slot| seed.get(slot.0))
-            .is_some_and(|&ty| ty == empty)
+            .is_some_and(|ty| types.exact_list_cells(ty).is_some())
     }
 }
 
@@ -179,18 +181,18 @@ struct SeedWatch {
 }
 
 impl SeedWatch {
-    fn changed_answer(&self, next: &Self, empty: Ty) -> bool {
+    fn changed_answer(&self, next: &Self, types: &mut Types) -> bool {
         if self.incoming == next.incoming {
             return false;
         }
         // A nonempty set of unsupported seeds still supplies the family
         // fallback. None can contribute a receiver or publication proof.
-        let needs_exact_incoming = |watch: &Self| {
+        let mut needs_exact_incoming = |watch: &Self| {
             watch.incoming.is_empty()
                 || watch
                     .incoming
                     .iter()
-                    .any(|(key, row)| watch.cycle.starts_with_empty_stack(key.function, row, empty))
+                    .any(|(key, row)| watch.cycle.starts_with_finite_stack(key.function, row, types))
         };
         needs_exact_incoming(self) || needs_exact_incoming(next)
     }
@@ -286,7 +288,7 @@ impl Relations {
         &mut self,
         inputs: &ActivationInputMap<Job>,
         touched: impl IntoIterator<Item = &'a ActivationKey>,
-        empty: Ty,
+        types: &mut Types,
     ) -> Vec<ActivationKey> {
         let mut targets = BTreeSet::new();
         for key in touched {
@@ -310,7 +312,7 @@ impl Relations {
                     .remove(target)
                     .expect("a reverse edge has a seed watch");
                 let mut next = self.walk_origins(inputs, target, pending.cycle.clone());
-                let changed = pending.changed_answer(&next, empty);
+                let changed = pending.changed_answer(&next, types);
                 if inputs.get(target).is_none() {
                     next.visited.clear();
                 }
@@ -410,6 +412,29 @@ fn cache_edges(world: &mut World, function: FunctionId) -> bool {
         world.source_relations.edges.insert(function, edges);
     }
     carrier::possible_at_body(function, &world.source_relations.edges[&function])
+}
+
+/// The argument a call into `function` passes its stack family's stack in:
+/// `None` when `function` is in no published family. A literal list passed
+/// there must keep its cells, because the solver can start only from a stack
+/// whose cells it knows. `Err` holds the family fact still to wait for.
+pub(in crate::compiler2) fn stack_carrier(
+    world: &mut World,
+    function: FunctionId,
+    uses: &mut UseCollector,
+) -> Result<Option<usize>, AwaitedFacts> {
+    if !cache_edges(world, function) {
+        return Ok(None);
+    }
+    match uses.classify(world, FactKey::StackFamily(function)) {
+        AnswerUse::Wait(wait) => return Err(vec![wait]),
+        AnswerUse::Partner(read) | AnswerUse::Concluded(read) => uses.record_read(read),
+    }
+    Ok(world
+        .stack_relations()
+        .family(function)
+        .and_then(|cycle| cycle.positions.get(&function))
+        .map(|slot| slot.0))
 }
 
 /// Whether the routes of `function`'s published stack family follow `tail`.
@@ -573,7 +598,7 @@ fn derive(
     seed: &[Ty],
     reads: &mut ProofReads,
 ) -> Result<StackRelation, StackProofFailure> {
-    if !cycle.starts_with_empty_stack(from, seed, world.types_mut().empty_list()) {
+    if !cycle.starts_with_finite_stack(from, seed, world.types_mut()) {
         return Err(StackProofFailure::InputStackNotEmpty);
     }
     let values = seed

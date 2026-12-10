@@ -4279,6 +4279,32 @@ impl Types {
         only_tuples.then_some(arity)
     }
 
+    /// The cells of `a` when every value of `a` is a list of the same length:
+    /// one sequence of cells ending in `[]`, each cell `cons_cell(head, tail)`.
+    /// `None` for any other type, including a list whose length is open, such
+    /// as `cons(head, [])`, which is how a written literal like `[:top]` is
+    /// typed.
+    pub fn exact_list_cells(&mut self, a: &Ty) -> Option<Vec<Ty>> {
+        let empty = self.empty_list();
+        let mut ty = *a;
+        let mut cells = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        while ty != empty {
+            if !seen.insert(ty) {
+                return None;
+            }
+            let head = self.list_head_type(&ty);
+            let tail = self.list_tail_type(&ty);
+            let cell = self.cons_cell(head, tail);
+            if !self.is_equivalent(&ty, &cell) {
+                return None;
+            }
+            cells.push(head);
+            ty = tail;
+        }
+        Some(cells)
+    }
+
     /// The lane form of a union whose members tell themselves apart by one
     /// atom: tuples whose first field is a literal atom, and bare atoms. A
     /// union qualifies when every member is one of those, no two members share

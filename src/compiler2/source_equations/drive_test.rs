@@ -54,6 +54,37 @@ def main(), do: Frames.scan(<<0, 1, 3>>, [], [])
     assert_eq!(answer, ":done");
 }
 
+/// A stack seeded with a literal list starts from exactly those cells: here one
+/// `:top` under every frame. A list type of unknown length would let a pop see
+/// `:top` twice, or a frame never pushed, so neither clause may ever look
+/// reachable.
+#[test]
+fn a_stack_cycle_seeded_with_a_literal_list_starts_from_its_cells() {
+    let source = r#"defmodule Frames do
+  def scan(<<0, rest::binary>>, s), do: push_a(rest, s)
+  def scan(<<1, rest::binary>>, s), do: push_b(rest, s)
+  def scan(<<2, rest::binary>>, [:a, :m | s]), do: scan(rest, s)
+  def scan(<<3, rest::binary>>, [:b, :n | s]), do: scan(rest, s)
+  def scan(<<>>, [:a, :n | _]), do: :mixed
+  def scan(<<>>, [:top, :top | _]), do: :doubled
+  def scan(<<>>, _), do: :done
+  def push_a(rest, s), do: scan(rest, [:a, :m | s])
+  def push_b(rest, s), do: scan(rest, [:b, :n | s])
+end
+def main(), do: Frames.scan(<<0, 1, 3>>, [:top])
+"#;
+    const MIXED: u32 = 4;
+    const DOUBLED: u32 = 5;
+    let (analyses, answer) = semantic_analyses_for_source("seeded_frames.fz", source, "scan", 2);
+    for (n, reachable) in analyses.iter().enumerate() {
+        assert!(
+            !reachable.contains(&MIXED) && !reachable.contains(&DOUBLED),
+            "analysis {n} of scan/2 saw a stack the seed [:top] cannot reach: {reachable:?}"
+        );
+    }
+    assert_eq!(answer, ":done");
+}
+
 #[test]
 fn source_relation_seed_withdrawal_matches_a_fresh_world_in_both_orders() {
     const FRAMES: &str = r#"defmodule Frames do

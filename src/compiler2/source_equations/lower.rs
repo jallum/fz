@@ -855,6 +855,13 @@ pub(super) fn operand(world: &mut World, ty: Ty, open: &mut BTreeSet<Ty>, reads:
         open.remove(&ty);
         return value;
     }
+    if let Some(cells) = world.types_mut().exact_list_cells(&ty) {
+        let cells = cells
+            .into_iter()
+            .map(|cell| operand(world, cell, open, reads))
+            .collect::<Vec<_>>();
+        return Value::list(cells.into_iter(), Value::Empty);
+    }
     Value::Kind(ty)
 }
 
