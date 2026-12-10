@@ -90,6 +90,19 @@ struct AddressCorrelations {
     values: HashMap<TypeVarId, TypeVarId>,
     /// One correlation frame per enclosing callable binder.
     binders: Vec<BinderCorrelations>,
+    /// Present while the walk only reads: it builds no type.
+    reading: Option<Reading>,
+}
+
+/// A walk that asks whether any variable would move, and builds nothing.
+#[derive(Default)]
+struct Reading {
+    /// The recursive types the walk is below. One met again below itself is
+    /// taken as unchanged: if no variable moves, its members' equations are
+    /// the ones they already solve.
+    below: Vec<(AddressOwner, Ty)>,
+    /// Whether a variable would move.
+    moved: bool,
 }
 
 #[derive(Default)]
@@ -227,7 +240,9 @@ impl Types {
     /// caller and cannot collide with an input address.
     ///
     /// The answer depends on the vector alone, so it is found once for each
-    /// vector. An answer that still names a recursive construction in flight
+    /// vector. A vector whose variables already sit at their addresses is
+    /// read and returned as it is; only one with a variable to move is
+    /// rebuilt. An answer that still names a recursive construction in flight
     /// stands for something unfinished and is not remembered.
     pub fn address_inputs(&mut self, inputs: &mut [Ty]) {
         if let Some(addressed) = self.addressed_inputs.get(&*inputs) {
@@ -235,6 +250,27 @@ impl Types {
             return;
         }
         let asked: Box<[Ty]> = inputs.into();
+        if self.is_addressed(inputs) || self.readdress(inputs) {
+            self.addressed_inputs.insert(asked, inputs.into());
+        }
+    }
+
+    /// Whether every variable of `inputs` already sits at its address.
+    fn is_addressed(&mut self, inputs: &[Ty]) -> bool {
+        let mut correlations = AddressCorrelations {
+            reading: Some(Reading::default()),
+            ..AddressCorrelations::default()
+        };
+        let mut path = Vec::new();
+        for (i, input) in inputs.iter().enumerate() {
+            self.address_remap(*input, AddrStep::Param(i as u16), &mut path, &mut correlations);
+        }
+        !correlations.reading.is_some_and(|reading| reading.moved)
+    }
+
+    /// Rebuilds `inputs` with their variables at their addresses, and says
+    /// whether the result is finished.
+    fn readdress(&mut self, inputs: &mut [Ty]) -> bool {
         let mut correlations = AddressCorrelations::default();
         let mut path = Vec::new();
         let mut settled = true;
@@ -244,9 +280,7 @@ impl Types {
             *input = addressed;
             settled &= finished;
         }
-        if settled {
-            self.addressed_inputs.insert(asked, inputs.into());
-        }
+        settled
     }
 
     /// The OWN-SURFACE of a closure activation arrow: its parameter slots past
@@ -343,13 +377,41 @@ impl Types {
             return (ty, true);
         }
         path.push(step);
-        let remapped = self.map_type(
-            || super::recursive::Mapper::Address(owner),
-            ty,
-            |types| types.address_remap_with(ty, path, correlations, owner),
-        );
+        let remapped = if correlations.reading.is_some() {
+            self.read_step(ty, path, correlations, owner);
+            (ty, true)
+        } else {
+            self.map_type(
+                || super::recursive::Mapper::Address(owner),
+                ty,
+                |types| types.address_remap_with(ty, path, correlations, owner),
+            )
+        };
         path.pop();
         remapped
+    }
+
+    /// Reads `ty` for a variable that would move. The reading stops at the
+    /// first one, and at a recursive type it is already below.
+    fn read_step(
+        &mut self,
+        ty: Ty,
+        path: &mut Vec<AddrStep>,
+        correlations: &mut AddressCorrelations,
+        owner: AddressOwner,
+    ) {
+        let recursive = self.ctx().attrs(&ty).recursive();
+        let reading = correlations.reading.as_mut().expect("a reading walk");
+        if reading.moved || (recursive && reading.below.contains(&(owner, ty))) {
+            return;
+        }
+        if recursive {
+            reading.below.push((owner, ty));
+        }
+        self.address_remap_with(ty, path, correlations, owner);
+        if recursive {
+            correlations.reading.as_mut().expect("a reading walk").below.pop();
+        }
     }
 
     /// Remap a type that has variables. The descriptor is read where it lives;
@@ -371,9 +433,13 @@ impl Types {
         self.address_remap_resources(ty, &mut changed, path, correlations, owner);
         self.address_remap_funcs(ty, &mut changed, path, correlations);
         self.address_remap_maps(ty, &mut changed, path, correlations, owner);
-        match changed {
-            Some(d) => self.intern(d),
-            None => ty,
+        match (changed, &mut correlations.reading) {
+            (None, _) => ty,
+            (Some(_), Some(reading)) => {
+                reading.moved = true;
+                ty
+            }
+            (Some(d), None) => self.intern(d),
         }
     }
 
