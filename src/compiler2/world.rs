@@ -667,36 +667,12 @@ impl World {
         self.transport.interners().callable(id)
     }
 
-    pub fn callable_count(&self) -> usize {
-        self.transport.interners().callable_count()
-    }
-
     pub fn intern_boundary(&mut self, descr: BoundaryDescr) -> BoundaryId {
         self.transport.interners_mut().intern_boundary(descr)
     }
 
     pub fn boundary(&self, id: BoundaryId) -> &BoundaryDescr {
         self.transport.interners().boundary(id)
-    }
-
-    pub fn boundary_count(&self) -> usize {
-        self.transport.interners().boundary_count()
-    }
-
-    pub fn shapes(&self) -> impl Iterator<Item = (ShapeId, &ShapeDescr)> + '_ {
-        self.transport.interners().shapes()
-    }
-
-    pub fn lanes(&self) -> impl Iterator<Item = (LaneId, &LaneDescr)> + '_ {
-        self.transport.interners().lanes()
-    }
-
-    pub fn callables(&self) -> impl Iterator<Item = (CallableId, &CallableDescr)> + '_ {
-        self.transport.interners().callables()
-    }
-
-    pub fn boundaries(&self) -> impl Iterator<Item = (BoundaryId, &BoundaryDescr)> + '_ {
-        self.transport.interners().boundaries()
     }
 
     /// Registers submitted source text under a fresh id and emits the
