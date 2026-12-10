@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-04T23:31:25Z",
-  "description": "",
+  "description": "\n\nCoordinator, from Remediation's final tally of the rebased stack #1536 (51 PRs; figures Remediation's, #1481/#1490/#1404/#1497 failed runs re-read by me): green #1532, #1533, #1534, #1469, #1471; red 01860 only x37; red 01860 + 01951 x8 (#1404, #1481, #1490, #1492, #1495, #1496, #1497, #1505); red 01976 only on #1470 (same before the rebase, a later commit fixes it); 01978 red nowhere. 01951 bisects to this ticket's commit (fz-9zq.62.17, #1404): 6.4 G just below it (.16, bf7cccded), 77.3 G with it (f67197f9f), same output; ~77 G until .76.1 (45.6 G) and .77.18 (26.3 G). Passed 01951 before the rebase by margin only; locally the same cost before and after (77.4 vs 77.0 G at #1481), so not caused by the rebase. At the rebased top the removal patch for .17 still applies: 01951 26.30 -\u003e 5.16 G (develop 8.3), 01860 132.73 -\u003e 118.09 G, jobs 61,561 -\u003e 53,983, peak RSS 1,365 -\u003e 1,285 MB, other fixtures unchanged, outputs identical. The removal is a rewrite and is the user's decision (decision 1); not applied.",
   "id": "fz-9zq.62.17",
   "labels": [],
   "parent": "fz-9zq.62",
@@ -21,5 +21,5 @@
   "status": "in_progress",
   "title": "Pattern projections from the same tuple and list alternative remain paired",
   "type": "bug",
-  "updated_at": "2026-12-05T00:10:18Z"
+  "updated_at": "2026-12-10T13:01:53Z"
 }
