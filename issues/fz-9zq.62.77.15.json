@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-10T00:23:42Z",
+  "description": "Proposed by Remediation (probes x66 untraced profile, x71 review build; squeeze.md); filed by the Coordinator after a duplicate search (widening, widen_to_axis_union, refused step: none open). Owner: Remediation, as its own draft PR on top of #1513; Types reviews the kernel change.\nEvidence (untraced sample profile of the stack top, 157.98 G): the 9.2% line in the analysis job is first-time unions of large tuple types; 24 unions cost 523 ms. The time is in tuple normalisation (crates/fz-types/src/kernel/axis.rs, widen_to_axis_union): for each rectangle and coordinate it asks whether widening stays inside the axis union. 93% of the asks are refused (8,039 asked, 585 kept in the calls over 0.2 ms), and after every kept step it asks all the refused ones again. A refused step's answer depends only on its own rectangle and on two unions that widening does not change, so it cannot change until its own rectangle grows.\nMeasured: review build x71 (12 lines, remembers refusals until the rectangle changes): 01860 157.98 G to 152.68 G (two runs: 152.76, 152.60), minus 3.4%, output sha unchanged. Tried and not worth it: a cheap rejection rule on atoms and scalar axes catches only the cheap refusals (4,683 asks, 30 ms of 808 ms); an exact-repeat memo of whole normalisations would save 21 ms.\nDone when: a kernel test counts the emptiness steps of a widening with one kept step among several refused and fails today; 01860 output unchanged; kernel suite green; the 01860 figure is in the PR. Files: crates/fz-types/src/kernel/axis.rs and a test file beside it. No engine, no compiler2. Placement under the \"Types is the calculator\" rule is for Types to confirm.",
+  "id": "fz-9zq.62.77.15",
+  "labels": [],
+  "parent": "fz-9zq.62.77",
+  "priority": 2,
+  "status": "open",
+  "title": "Tuple widening asks each refused step once",
+  "type": "task",
+  "updated_at": "2026-12-10T00:23:42Z"
+}
