@@ -1383,24 +1383,6 @@ pub enum OpenConstructor {
 }
 
 impl OpenConstructor {
-    /// The field left open.
-    pub fn recipe(&self) -> FieldRecipe {
-        match self {
-            Self::List { .. } => FieldRecipe::ListTail,
-            Self::Tuple { items } => FieldRecipe::TupleField {
-                arity: items.len() as u32,
-                index: items.iter().position(Option::is_none).expect("one open field") as u32,
-            },
-            Self::Struct { module, fields } => FieldRecipe::StructField {
-                module: *module,
-                ordinal: fields
-                    .iter()
-                    .position(|(_, field)| field.is_none())
-                    .expect("one open field") as u32,
-            },
-        }
-    }
-
     /// The values the constructor is built from.
     pub fn operands(&self) -> Vec<ValueId> {
         match self {

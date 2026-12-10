@@ -132,11 +132,6 @@ impl CodeMap {
         self.get(owner).version()
     }
 
-    pub fn name(&self, owner: SourceOwner) -> Option<std::sync::Arc<str>> {
-        let version = self.version(owner)?;
-        self.source_map.borrow().code(version).name.clone()
-    }
-
     pub fn text(&self, owner: SourceOwner) -> std::sync::Arc<str> {
         let version = self
             .version(owner)
