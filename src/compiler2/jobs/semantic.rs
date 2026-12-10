@@ -610,7 +610,7 @@ fn walk_activation(
     let dispatch_fact = FactKey::EntryDispatch(function);
 
     let mut uses = UseCollector::new(Job::AnalyzeActivation(activation.clone()));
-    let (possible_family, family) = match family_inputs(world, activation, &mut uses) {
+    let (possible_family, family) = match family_inputs(world, tel, activation, &mut uses) {
         Ok(family) => family,
         Err(pending) => {
             for wait in pending {
@@ -626,7 +626,8 @@ fn walk_activation(
         }
     };
     if let Some(family) = &family {
-        (input_rows, row_entries) = family.split_receiver_rows(world, activation, &mut uses, input_rows, row_entries);
+        (input_rows, row_entries) =
+            family.split_receiver_rows(world, tel, activation, &mut uses, input_rows, row_entries);
     }
     uses.read(FactKey::Activation(activation.clone()));
     uses.read(FactKey::ActivationInputs(activation.clone()));

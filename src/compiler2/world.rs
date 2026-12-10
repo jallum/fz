@@ -1226,6 +1226,12 @@ impl World {
             .or_else(|| key.type_inputs(&self.types))
     }
 
+    /// The stack solver's stored families and seed solutions, for readers
+    /// of its telemetry events.
+    pub(crate) fn stack_relations(&self) -> &super::source_equations::Relations {
+        &self.source_relations
+    }
+
     pub fn activation_analysis(&self, key: &ActivationKey) -> Option<&ActivationAnalysis> {
         #[cfg(test)]
         self.telemetry_query_count.set(self.telemetry_query_count.get() + 1);

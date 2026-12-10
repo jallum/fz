@@ -378,6 +378,24 @@ impl JsonlBackend {
                     );
                 },
             );
+        Self::install_world_activation_value::<Vec<crate::compiler2::Ty>>(
+            telemetry,
+            &backend,
+            &["fz", "compiler2", "stack_seed", "solved"],
+            "seed",
+        );
+        Self::install_world_activation_value::<crate::compiler2::Reachable>(
+            telemetry,
+            &backend,
+            &["fz", "compiler2", "stack_routes", "solved"],
+            "reach",
+        );
+        Self::install_world_activation_value::<Vec<Vec<crate::compiler2::Ty>>>(
+            telemetry,
+            &backend,
+            &["fz", "compiler2", "stack_receiver", "split"],
+            "rows",
+        );
         let function_owner_backend = Rc::clone(&backend);
         telemetry.attach_raw_event3::<
             crate::compiler2::World,
@@ -1160,6 +1178,32 @@ impl JsonlBackend {
         );
     }
 
+    /// A `(World, ActivationKey, value)` event: the activation is the subject
+    /// and the value is what the event reports about it.
+    fn install_world_activation_value<V: Any>(
+        telemetry: &ConfiguredTelemetry,
+        backend: &Rc<Self>,
+        name: &[&'static str],
+        value_name: &'static str,
+    ) {
+        let backend = Rc::clone(backend);
+        telemetry.attach_raw_event3::<crate::compiler2::World, crate::compiler2::ActivationKey, V, _>(
+            name,
+            move |name, span_id, parent_span_id, world, activation, value| {
+                backend.handle_raw_event(
+                    name,
+                    span_id,
+                    parent_span_id,
+                    Metadata::from_pairs([
+                        ("world", crate::telemetry::opaque(world)),
+                        ("activation", crate::telemetry::opaque(activation)),
+                        (value_name, crate::telemetry::opaque(value)),
+                    ]),
+                );
+            },
+        );
+    }
+
     fn install_raw_value<K: Any>(
         telemetry: &ConfiguredTelemetry,
         backend: &Rc<Self>,
@@ -1366,6 +1410,13 @@ fn is_public_compiler2_trace_event(ev: &Event<'_, '_, '_>) -> bool {
             | ["fz", "compiler2", "return_type", "defined"]
             | ["fz", "compiler2", "activation_analysis", "defined"]
             | ["fz", "compiler2", "callsite", "defined"]
+            // The stack solver's decisions: the families it finds, each seed it
+            // solves (or refuses, or waits on), each route it re-solves, and
+            // the rows each receiver splits its inputs into.
+            | ["fz", "compiler2", "stack_family", "defined"]
+            | ["fz", "compiler2", "stack_seed", "solved"]
+            | ["fz", "compiler2", "stack_routes", "solved"]
+            | ["fz", "compiler2", "stack_receiver", "split"]
             | ["fz", "compiler2", "drive"]
             | ["fz", "compiler2", "drive", "stalled"]
             | ["fz", "compiler2", "drive", "timed_out"]
@@ -1504,6 +1555,10 @@ fn write_compiler2_semantic(out: &mut String, ev: &Event<'_, '_, '_>) {
         out.push_str("]}");
         return;
     }
+    if ev.name.starts_with(&["fz", "compiler2", "stack_family"]) {
+        write_stack_family(out, world, ev);
+        return;
+    }
     let Some(activation) = ev
         .metadata
         .get("activation")
@@ -1522,6 +1577,24 @@ fn write_compiler2_semantic(out: &mut String, ev: &Event<'_, '_, '_>) {
             out.push_str(",\"ascents\":");
             push_u64(out, world.activation_return_ascents(activation) as u64);
             out.push('}');
+        }
+        ["fz", "compiler2", "stack_seed", "solved"] => write_stack_seed(out, world, activation, ev),
+        ["fz", "compiler2", "stack_routes", "solved"] => write_stack_routes(out, world, ev),
+        ["fz", "compiler2", "stack_receiver", "split"] => {
+            if let Some(rows) = ev
+                .metadata
+                .get("rows")
+                .and_then(Value::downcast_ref::<Vec<Vec<crate::compiler2::Ty>>>)
+            {
+                out.push_str(",\"semantic\":{\"rows\":[");
+                for (index, row) in rows.iter().enumerate() {
+                    if index > 0 {
+                        out.push(',');
+                    }
+                    write_types(out, world, row);
+                }
+                out.push_str("]}");
+            }
         }
         ["fz", "compiler2", "activation_analysis", "defined"] => {
             if let Some(analysis) = world.activation_analysis(activation) {
@@ -1544,6 +1617,98 @@ fn write_compiler2_semantic(out: &mut String, ev: &Event<'_, '_, '_>) {
         }
         _ => {}
     }
+}
+
+/// A stack family: each member and the argument that carries its stack.
+fn write_stack_family(out: &mut String, world: &crate::compiler2::World, ev: &Event<'_, '_, '_>) {
+    let Some(cycle) = ev
+        .metadata
+        .get("function")
+        .and_then(Value::downcast_ref::<crate::compiler2::FunctionId>)
+        .and_then(|function| world.stack_relations().family(*function))
+    else {
+        return;
+    };
+    out.push_str(",\"semantic\":{\"carriers\":[");
+    for (index, (function, argument)) in cycle.carriers().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        out.push_str("{\"argument\":");
+        push_u64(out, argument as u64);
+        write_function_id(out, function);
+        out.push('}');
+    }
+    out.push_str("]}");
+}
+
+/// A solved seed: its rows, and whether the solver refused it or still awaits
+/// facts it read before they existed.
+fn write_stack_seed(
+    out: &mut String,
+    world: &crate::compiler2::World,
+    entry: &crate::compiler2::ActivationKey,
+    ev: &Event<'_, '_, '_>,
+) {
+    let Some(seed) = ev
+        .metadata
+        .get("seed")
+        .and_then(Value::downcast_ref::<Vec<crate::compiler2::Ty>>)
+    else {
+        return;
+    };
+    let Some(solution) = world.stack_relations().solution(entry.function, seed) else {
+        return;
+    };
+    out.push_str(",\"semantic\":{\"seed\":");
+    write_types(out, world, seed);
+    out.push_str(",\"refusal\":");
+    match solution.refusal() {
+        Some(failure) => write_str_lit(out, &format!("{failure:?}")),
+        None => out.push_str("null"),
+    }
+    out.push_str(",\"awaiting\":[");
+    for (index, wait) in solution.pending(world).enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        out.push_str("{\"kind\":");
+        write_str_lit(out, fact_kind(wait.fact()));
+        write_fact_identity(out, wait.fact());
+        out.push('}');
+    }
+    out.push_str("]}");
+}
+
+/// A re-solved route: how many direct calls it follows, and the stacks it
+/// hands each receiver.
+fn write_stack_routes(out: &mut String, world: &crate::compiler2::World, ev: &Event<'_, '_, '_>) {
+    let Some(reach) = ev
+        .metadata
+        .get("reach")
+        .and_then(Value::downcast_ref::<crate::compiler2::Reachable>)
+    else {
+        return;
+    };
+    out.push_str(",\"semantic\":{\"links\":");
+    push_u64(out, reach.links().len() as u64);
+    out.push_str(",\"receivers\":[");
+    for (index, (receiver, rows)) in reach.rows().iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        out.push_str("{\"kind\":\"Activation\"");
+        write_activation_key(out, receiver);
+        out.push_str(",\"stacks\":[");
+        for (row_index, row) in rows.iter().enumerate() {
+            if row_index > 0 {
+                out.push(',');
+            }
+            write_str_lit(out, &world.types().display(&row.stack));
+        }
+        out.push_str("]}");
+    }
+    out.push_str("]}");
 }
 
 fn write_types(out: &mut String, world: &crate::compiler2::World, types: &[crate::compiler2::Ty]) {

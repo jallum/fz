@@ -316,7 +316,7 @@ fn rediscovering_the_same_static_component_keeps_its_seed_proof() {
         vec![empty],
         Solution {
             cycle: cycle.clone(),
-            rows: None,
+            rows: Err(super::lower::StackProofFailure::InputStackNotEmpty),
             reads: RecordedReads::default(),
         },
     );

@@ -45,15 +45,16 @@ end
             submit(&mut compiler, "route_transfer.fz", edit);
             let result = compiler.run_root_interp(root).expect("execute current source");
             let world = compiler.world_mut();
+            let tel = crate::telemetry::ConfiguredTelemetry::new();
             let targets = world.source_relations.seed_watches.keys().cloned().collect::<Vec<_>>();
             let mut snapshot = BTreeMap::new();
             let mut markers = BTreeSet::new();
             for target in targets {
                 let mut uses = UseCollector::new(Job::AnalyzeActivation(target.clone()));
-                let (_, family) =
-                    family_inputs(world, &target, &mut uses).expect("a finished compile leaves no stack proof waiting");
+                let (_, family) = family_inputs(world, &tel, &target, &mut uses)
+                    .expect("a finished compile leaves no stack proof waiting");
                 let Some(family) = family else { continue };
-                family.receiver_products(world, &target, &mut uses);
+                family.receiver_products(world, &tel, &target, &mut uses);
                 let (reads, _) = uses.into_reads_waits();
 
                 // Read the installed source proof again with the same world.
@@ -69,7 +70,7 @@ end
                     }
                 }
                 let mut retry = UseCollector::new(Job::AnalyzeActivation(target.clone()));
-                family.receiver_products(world, &target, &mut retry);
+                family.receiver_products(world, &tel, &target, &mut retry);
 
                 for (proof, root, first_rows) in previous {
                     let roots = proof.routes.0.borrow();

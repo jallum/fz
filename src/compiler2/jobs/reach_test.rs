@@ -24,11 +24,11 @@ fn a_settled_callee_closure_owns_the_edges_below_it_until_a_back_edge_appears() 
     publish_edges(&mut world, inner, vec![leaf]);
     publish_edges(&mut world, leaf, vec![]);
 
-    let inner_facts = derive_static_reach(&mut world, inner).unwrap();
+    let inner_facts = derive_static_reach(&mut world, &crate::telemetry::ConfiguredTelemetry::new(), inner).unwrap();
     world.complete_job(Job::DeriveStaticReach(inner), inner_facts);
     assert!(world.fact_is_settled(&FactKey::StaticReach(inner)));
 
-    let outer_facts = derive_static_reach(&mut world, outer).unwrap();
+    let outer_facts = derive_static_reach(&mut world, &crate::telemetry::ConfiguredTelemetry::new(), outer).unwrap();
     assert_eq!(
         world.static_reach(outer).unwrap().as_ref(),
         &BTreeSet::from([inner, leaf])
@@ -44,9 +44,9 @@ fn a_settled_callee_closure_owns_the_edges_below_it_until_a_back_edge_appears() 
     world.complete_job(Job::DeriveStaticReach(outer), outer_facts);
 
     publish_edges(&mut world, leaf, vec![outer]);
-    let effects = derive_static_reach(&mut world, inner).unwrap();
+    let effects = derive_static_reach(&mut world, &crate::telemetry::ConfiguredTelemetry::new(), inner).unwrap();
     world.complete_job(Job::DeriveStaticReach(inner), effects);
-    let effects = derive_static_reach(&mut world, outer).unwrap();
+    let effects = derive_static_reach(&mut world, &crate::telemetry::ConfiguredTelemetry::new(), outer).unwrap();
     assert_eq!(
         world.static_reach(outer).unwrap().as_ref(),
         &BTreeSet::from([outer, inner, leaf])

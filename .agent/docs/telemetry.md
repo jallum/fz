@@ -769,6 +769,15 @@ as are `activation_analysis.defined` and `callsite.defined`; the JSONL
 projection adds a `semantic` object carrying the standing return and the
 activation's ascent count.
 
+The stack solver's four events are public too. `stack_family.defined` lends
+`World` and the `FunctionId` whose family changed; the projection reads the
+family's carriers. `stack_seed.solved`, `stack_routes.solved` and
+`stack_receiver.split` lend `World`, an `ActivationKey`, and the seed
+(`Vec<Ty>`), the route's `Reachable`, or the receiver's rows (`Vec<Vec<Ty>>`).
+Their projections read the stored solution's refusal and pending facts, the
+route's link count and receiver stacks, and the rendered rows. Nothing is
+built for them: each value is one the solver already holds.
+
 `root.submitted` carries raw `World` and `RootId`. `code.submitted` carries raw
 `World` with the submitted `SourceOwner` or runtime registration. Protocol callback
 and implementation events carry raw `World` plus their already-existing

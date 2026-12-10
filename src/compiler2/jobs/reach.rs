@@ -40,7 +40,11 @@ pub(super) fn derive_static_reach_gates(world: &World, function: FunctionId) -> 
 
 /// Derives every function reachable from `function` over one or more static
 /// call edges, by walking the `StaticCallees` fact of each function met.
-pub(super) fn derive_static_reach(world: &mut World, function: FunctionId) -> Result<JobEffects, FatalError> {
+pub(super) fn derive_static_reach(
+    world: &mut World,
+    tel: &impl crate::telemetry::Telemetry,
+    function: FunctionId,
+) -> Result<JobEffects, FatalError> {
     let mut uses = UseCollector::new(Job::DeriveStaticReach(function));
     let mut reach = BTreeSet::new();
     let mut walked = HashSet::from_iter([function]);
@@ -77,7 +81,7 @@ pub(super) fn derive_static_reach(world: &mut World, function: FunctionId) -> Re
     let family = FactKey::StackFamily(function);
     let reach = Rc::new(reach);
     let changed = world.define_static_reach(function, Rc::clone(&reach));
-    let family_changed = define_stack_family(world, function, &reach, &mut uses);
+    let family_changed = define_stack_family(world, tel, function, &reach, &mut uses);
     let (reads, _) = uses.into_reads_waits();
     Ok(JobEffects {
         reads,

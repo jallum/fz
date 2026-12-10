@@ -77,7 +77,7 @@ pub(crate) fn run<T: crate::telemetry::RawSpanTelemetry>(
         Job::PlanEntryDispatch(function_id) => dispatch::plan_entry_dispatch(world, tel, *function_id),
         Job::DeriveStaticCallees(function_id) => keying::derive_static_callees(world, *function_id),
         Job::DeriveRecursive(function_id) => keying::derive_recursive(world, *function_id),
-        Job::DeriveStaticReach(function_id) => reach::derive_static_reach(world, *function_id),
+        Job::DeriveStaticReach(function_id) => reach::derive_static_reach(world, tel, *function_id),
         Job::DeriveExecutableReach(seed) => reach::derive_executable_reach(world, seed),
         Job::DeriveTransportInterface(executable) => transport_layouts::derive_transport_interface(world, executable),
         Job::DeriveTransportBody(executable) => transport_layouts::derive_transport_body(world, executable),

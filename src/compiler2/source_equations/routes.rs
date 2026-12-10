@@ -1,6 +1,7 @@
 use super::{Cycle, ReceiverRows, Route, adapter::Adapted, reads::RecordedReads};
 use crate::compiler2::drive::UseCollector;
 use crate::compiler2::{ActivationKey, CallSiteKey, ControlEntryId, FactKey, LoweredBody, LoweredTail, World};
+use crate::telemetry::{Telemetry, TelemetryExt as _};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
@@ -11,16 +12,29 @@ use std::{
 pub(super) struct Routes(RefCell<BTreeMap<ActivationKey, Reachable>>);
 
 #[derive(Default)]
-struct Reachable {
+pub(crate) struct Reachable {
     reads: RecordedReads,
     links: BTreeSet<Route>,
     rows: Rc<ReceiverRows>,
+}
+
+impl Reachable {
+    /// The direct calls followed from the route's root to each receiver.
+    pub(crate) fn links(&self) -> &BTreeSet<Route> {
+        &self.links
+    }
+
+    /// The solved stack rows each receiver takes along these links.
+    pub(crate) fn rows(&self) -> &ReceiverRows {
+        &self.rows
+    }
 }
 
 impl Routes {
     pub(super) fn rows(
         &self,
         world: &mut World,
+        tel: &impl Telemetry,
         uses: &mut UseCollector,
         root: &ActivationKey,
         native: &Adapted,
@@ -33,6 +47,7 @@ impl Routes {
             if links != reach.links {
                 reach.rows = Rc::new(native.solve_activated(world, root, &links).unwrap_or_default());
                 reach.links = links;
+                tel.raw_event3(&["fz", "compiler2", "stack_routes", "solved"], &*world, root, &*reach);
             }
             reach.reads = reads;
         }
