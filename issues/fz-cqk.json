@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-10T23:31:29Z",
+  "description": "Found by Remediation while cutting fz-9zq.62.86 (#1539); the reading re-checked by the Coordinator from the source at #1539's head and origin/develop; NOT exercised (no run produced the line). Filed after a duplicate search (invalid JSON, jsonl: nothing equal). Owner: Bugs and Cleanup; one commit; a red-first test.\nFact (code): src/telemetry/jsonl.rs, the activation_inputs.defined projection (line ~1506 on #1539; the same push exists on develop) writes `{\"activation\":` and then calls write_activation_key. write_activation_key begins with write_root_id, which calls write_id_field, and write_id_field's first action is out.push(','). So the line reads `{\"activation\":,\"root_id\":...`, which is not valid JSON. write_activation_key's other callers (if any) are fed a preceding delimiter; this call site feeds it a colon.\nReachability: the public trace never carries this event (0 lines in two fz2 traces; it is not on the public allowlist), so the fault would show only in the full JSONL backend (--log-telemetry full or its equivalent; the owner names the exact flag). Remediation has not exercised it.\nDone when: a red-first test drives a compile that fires activation_inputs.defined through the full JSONL backend and parses every line as JSON (a parser, not a string match); the line is valid; every other JSONL line in that run parses too, and any other call site of write_activation_key / write_id_field with the same fault is listed and fixed in the same commit; nothing else in the stream changes.",
+  "id": "fz-cqk",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "The activation-inputs line in the full JSONL telemetry is valid JSON",
+  "type": "bug",
+  "updated_at": "2026-12-10T23:31:29Z"
+}
