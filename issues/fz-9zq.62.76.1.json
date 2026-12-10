@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-08T05:32:25Z",
-  "description": "Strict cleanup, cut CL2: removes 3 lines in src/compiler2/source_equations/lower.rs; no test removed. Measured strict by the builder: balance identical including 01860 job identities, lib 2,934 passed / 0 failed / 1 ignored, clippy clean; independent local branch off 639f1b609. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/clean/CL2. A removal in its own commit. Owner: Remediation. Re-gated 2026-12-08 on 49a3b509c (series top): NOT strict. 01860 costs the same (222.8 G against 222.6 to 223.0 G), same job multiset and applied entries, but fact reads rise 910,364 to 913,999: +3,635 FunctionContract reads in 1,391 analysis runs. The three arms answer without reading the callee's contract; the general path reads it. Not committed, not pushed; the rise goes to the user. Paper: trim/perf/reruns.md, 'Re-gating the two held removals'.",
+  "description": "Strict cleanup, cut CL2: removes 3 lines in src/compiler2/source_equations/lower.rs; no test removed. Measured strict by the builder: balance identical including 01860 job identities, lib 2,934 passed / 0 failed / 1 ignored, clippy clean; independent local branch off 639f1b609. Evidence: /Users/j5n/Workspace/fz-probes/stack-1476-review/trim/clean/CL2. A removal in its own commit. Owner: Remediation. Re-gated 2026-12-08 on 49a3b509c (series top): NOT strict. 01860 costs the same (222.8 G against 222.6 to 223.0 G), same job multiset and applied entries, but fact reads rise 910,364 to 913,999: +3,635 FunctionContract reads in 1,391 analysis runs. The three arms answer without reading the callee's contract; the general path reads it. Not committed, not pushed; the rise goes to the user. Paper: trim/perf/reruns.md, 'Re-gating the two held removals'.\n\n2026-12-09 PR #1516 (draft, stacked on #1515, 55e34bd29, Remediation, idea 2 under the user's \"one idea at a time\" direction as relayed). Hold's open question measured: a review build computed hard-coded and contract answers at every call; 3,624 calls (01860, 01951, 01977, 01978, 16 naming fixtures, matrix slices 018/019, 524 tests) agree at every call. Change: 3 lines out of call_result in source_equations/lower.rs + 1 test (red on parent). At exact base c50a91572, 01860 run 149.86/149.99 G -\u003e 149.73/149.81 G; jobs started 61,561, retired 1,680 on both; output identical. The +3,635 contract reads are the intended single owner of the answer, not a regression. Gates: lib 2,949 pass; 11 fixture slices (288) pass; fmt/clippy clean. Ticket stays open until merge + green develop.",
   "id": "fz-9zq.62.76.1",
   "labels": [],
   "parent": "fz-9zq.62.76",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Binary conversion calls no longer get a fixed result kind in the source-equation lowering",
   "type": "task",
-  "updated_at": "2026-12-08T07:23:11Z"
+  "updated_at": "2026-12-10T02:29:36Z"
 }
