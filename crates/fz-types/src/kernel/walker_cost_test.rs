@@ -293,3 +293,34 @@ fn a_spelling_that_reaches_recursion_is_normalized_once() {
         "the second interning of one spelling is answered from the first"
     );
 }
+
+/// A vector whose variables already sit at their addresses is addressed.
+/// Reading it says so, and nothing is rebuilt to find out, even where it
+/// holds a recursive type and has not been asked about before.
+#[test]
+fn an_addressed_vector_is_recognised_without_rebuilding_a_type() {
+    let mut t = Types::new();
+    let element = t.type_var(TypeVarId(70));
+    let nest = t.recursive(1, |t, me| {
+        let deeper = t.non_empty_list(me[0]);
+        vec![t.union(element, deeper)]
+    })[0];
+    let mut addressed = [t.bool(), nest];
+    t.address_inputs(&mut addressed);
+    assert_ne!(addressed[1], nest, "the variable moved to its address");
+
+    let before = t.interning_work_stats();
+    let mut again = addressed;
+    t.address_inputs(&mut again);
+    let after = t.interning_work_stats();
+
+    assert_eq!(again, addressed);
+    assert_eq!(
+        (
+            after.normalizations - before.normalizations,
+            after.inserted - before.inserted
+        ),
+        (0, 0),
+        "an addressed vector is read, not rebuilt"
+    );
+}

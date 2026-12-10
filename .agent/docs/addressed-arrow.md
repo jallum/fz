@@ -132,9 +132,13 @@ contribution/callsite normalizers (`normalize_contributions`,
 `define_callsite_summary`) call the *same* `address_inputs`, so every
 compiler2-side surface lands in one canonical frame. The answer depends on the
 vector alone and `Types` keeps it per vector, so a vector those callers have
-addressed before costs a table read. That matters most for a recursive type
-that holds a variable: remapping it rebuilds the recursion, even when the
-result is the type it started from.
+addressed before costs a table read. A vector not seen before is read first:
+the walk asks whether any variable would move and builds nothing, taking a
+recursive type met again below itself as unchanged. If none would, the vector
+is addressed and is returned as it is. Only a vector with a variable to move is
+rebuilt. That matters for a recursive type that holds a variable: rebuilding
+it solves the recursion again, even when the result is the type it started
+from.
 
 The activation key's result side is the addressed result var `r0`
 (`types.result_alpha()`) — an unknown to resolve, never a `none()` fallback: a
