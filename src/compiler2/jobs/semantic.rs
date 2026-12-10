@@ -32,7 +32,6 @@ use super::super::map_base::{BaseObservation, BaseVerdict, MapReach, maybe_not_a
 use super::super::module_interface::{InterfaceRequester, ReferencingCall};
 use super::super::namespace::NamespaceSymbol;
 use super::super::protocol::ProtocolCallbackImpl;
-use super::super::reachability_answers::ReachabilityTally;
 use super::super::semantic::{
     ActivationAnalysis, ActivationInput, Alternative, CallSiteKey, CallSiteResolution, CallSiteSummary,
     CallSiteTargets, CallTargetSummary, CallVerdicts, Refusal, Rejection, SelectedCallee, TrimmedPlans,
@@ -1045,7 +1044,7 @@ fn emit_semantic_walk(
     tel: &impl crate::telemetry::Telemetry,
     activation: &ActivationKey,
     entries_walked: u64,
-    reachability: ReachabilityTally,
+    reachability: fz_types::AnswerCounts,
     result: PathResult,
     withheld: bool,
 ) {

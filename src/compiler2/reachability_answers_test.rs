@@ -34,7 +34,7 @@ fn asking_the_same_question_twice_computes_it_once() {
     assert!(Rc::ptr_eq(&first, &second), "a repeat returns the remembered answer");
     assert_eq!(
         answers.take_tally(),
-        ReachabilityTally {
+        AnswerCounts {
             asks: 2,
             repeats: 1,
             live: 1
