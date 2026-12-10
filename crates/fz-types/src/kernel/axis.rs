@@ -938,6 +938,14 @@ fn next_fusible_pair<C>(
 /// Grow coordinates to the axis union while the rectangle stays inside it.
 /// Reports whether anything grew.
 ///
+/// One pass over the rectangles and their coordinates asks every step once.
+/// A step asks whether a strip, its own rectangle with one coordinate
+/// replaced by what the sibling union adds to it, lies inside the axis union.
+/// A kept step grows a rectangle and leaves both unions the sets they were. A
+/// strip of the grown rectangle holds the strip it held before, so a step
+/// refused earlier in the pass is still refused, and the pass goes on from
+/// where it was.
+///
 /// A coordinate's union over its same-arity siblings is the same for every
 /// rectangle of that arity, and one step changes one coordinate of one
 /// rectangle, so each union is folded once and only the changed coordinate's
@@ -945,8 +953,10 @@ fn next_fusible_pair<C>(
 fn widen_to_axis_union(cx: TyCtx<'_>, rects: &mut [Rect]) -> bool {
     let mut unions = SiblingUnions::new();
     let mut widened = false;
-    while let Some((index, coord, grown)) = next_widening(cx, rects, &mut unions) {
+    let mut from = (0, 0);
+    while let Some((index, coord, grown)) = next_widening(cx, rects, &mut unions, from) {
         rects[index][coord] = Coord::Built(Box::new(grown));
+        from = (index, coord + 1);
         widened = true;
     }
     widened
@@ -956,16 +966,21 @@ fn widen_to_axis_union(cx: TyCtx<'_>, rects: &mut [Rect]) -> bool {
 /// `(arity, coordinate)`, for the coordinates asked about so far.
 type SiblingUnions = BTreeMap<(usize, usize), Descr>;
 
-/// The first rectangle and coordinate, in rectangle then coordinate order,
-/// whose union over its siblings is larger than it is and still lies inside
-/// the axis, with that union. The union is taken out of `unions`, because the
-/// step is about to change that coordinate.
-fn next_widening(cx: TyCtx<'_>, rects: &[Rect], unions: &mut SiblingUnions) -> Option<(usize, usize, Descr)> {
+/// The first rectangle and coordinate at or after `from`, in rectangle then
+/// coordinate order, whose union over its siblings is larger than it is and
+/// still lies inside the axis, with that union. The union is taken out of
+/// `unions`, because the step is about to change that coordinate.
+fn next_widening(
+    cx: TyCtx<'_>,
+    rects: &[Rect],
+    unions: &mut SiblingUnions,
+    from: (usize, usize),
+) -> Option<(usize, usize, Descr)> {
     let rows: Vec<Vec<&Descr>> = rects
         .iter()
         .map(|rect| rect.iter().map(|coord| coord.descr(cx)).collect())
         .collect();
-    for (index, row) in rows.iter().enumerate() {
+    for (index, row) in rows.iter().enumerate().skip(from.0) {
         let arity = row.len();
         let peers: Vec<_> = rows
             .iter()
@@ -975,7 +990,8 @@ fn next_widening(cx: TyCtx<'_>, rects: &[Rect], unions: &mut SiblingUnions) -> O
         if peers.len() < 2 {
             continue;
         }
-        for coord in 0..arity {
+        let first = if index == from.0 { from.1 } else { 0 };
+        for coord in first..arity {
             let candidate = unions.entry((arity, coord)).or_insert_with(|| {
                 peers
                     .iter()
