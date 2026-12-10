@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-10T05:36:21Z",
+  "description": "Proposed by Remediation (stacked on #1520, source_equations/, stack-only code); filed by the Coordinator after a duplicate search (nothing equal). Owner: Remediation, one commit. Strict cleanup: inputs only tests supply leave production code; tests that exercised them are restated through the production entry points, not deleted.\nCandidates (verified by Remediation by reading each site; a candidate that fails while building is dropped and reported):\n- solve_observing takes Option\u003c\u0026[usize]\u003e; both production callers pass Some, only a test helper passes None. With the Option gone Plan.observation is not optional and two unwraps and one is_some go.\n- ReachedTransfer.target and .ended are filled in and read by no production code (only finite_test).\n- SiteRecord.seed and the seed parameter of materialize_with_optional, ReachedSites::new, witness_records: production always passes SeedIndex(0) after already filtering by seed, so the filter never excludes anything.\n- StackRelation is built with placeholder native: None, scalars: default that its one production caller overwrites; build it whole so native stops being an Option.\nNOT in this ticket: the required argument of materialize_with_optional is test-only in production terms, but many data_test assertions reach error results through it; removing it is a larger test rewrite, reported separately first. Also NOT proposed: StackProofFailure (30 documented variants, ~90 lines) is never read in production, only dropped with .ok(); collapsing it loses the reasons, against loud errors; flagged only.\nDone when: outputs and job counts identical on 01860, 01951, 01978, 01977, 01974; instructions inside the control's spread; fz --lib, fmt, clippy, matrix slices 018/019 green. If any figure moves it is a rewrite: stop and tell the Coordinator.",
+  "id": "fz-9zq.62.76.5",
+  "labels": [],
+  "parent": "fz-9zq.62.76",
+  "priority": 2,
+  "status": "open",
+  "title": "The stack solver takes no input that only its tests supply",
+  "type": "task",
+  "updated_at": "2026-12-10T05:36:21Z"
+}
