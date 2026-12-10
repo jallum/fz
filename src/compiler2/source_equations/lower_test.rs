@@ -200,6 +200,39 @@ fn a_settled_nullary_constant_can_supply_a_scalar_operand() {
     assert_eq!(call_result(computed, &[], &[], world, &mut reads), Some(Value::Opaque));
 }
 
+/// A library call's result kind is read from the callee's contract. The
+/// lowering keeps no table of its own for the binary conversions.
+#[test]
+fn a_binary_conversion_takes_its_result_kind_from_its_contract() {
+    let telemetry = ConfiguredTelemetry::new();
+    let functions = FunctionCapture::new();
+    functions.install(&telemetry);
+    let mut compiler = Compiler2::new(telemetry);
+    compiler.submit_code(CodeSubmission {
+        name: Some("conversion.fz".into()),
+        text: "def main(), do: :erlang.binary_to_integer(\"12\")".into(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    assert_eq!(compiler.run_root_interp(root).unwrap(), 12);
+    let conversion = function_id(&functions, "binary_to_integer", 1);
+    let world = compiler.world_mut();
+    let (binary, int) = (world.types_mut().str_t(), world.types_mut().int());
+    let mut reads = ProofReads::default();
+    assert_eq!(
+        call_result(conversion, &[Value::Kind(binary)], &[], world, &mut reads),
+        Some(Value::Kind(int))
+    );
+    assert!(
+        reads.facts().any(|fact| fact == FactKey::FunctionContract(conversion)),
+        "the answer is the contract's, so the contract is among the facts read"
+    );
+}
+
 #[test]
 fn a_missing_dynamic_module_interface_is_recorded_before_declining() {
     let mut world = World::new();
