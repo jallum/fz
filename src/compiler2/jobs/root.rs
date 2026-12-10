@@ -141,11 +141,7 @@ pub(super) fn seed_root(
 /// reaches here also demands `AnalyzeActivation` for this same activation in
 /// the very same call -- co-demanded, not chained through a push. First-run
 /// demand is genuinely pulled by whichever fact wait triggered the seed.
-pub(super) fn seed_activation(
-    world: &mut World,
-    _tel: &impl crate::telemetry::Telemetry,
-    activation: &ActivationKey,
-) -> Result<JobEffects, FatalError> {
+pub(super) fn seed_activation(world: &mut World, activation: &ActivationKey) -> Result<JobEffects, FatalError> {
     Ok(JobEffects {
         outputs: vec![
             FactKey::Activation(activation.clone()),

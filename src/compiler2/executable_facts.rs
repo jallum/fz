@@ -406,7 +406,7 @@ pub(crate) fn field_filling_reaches(
     let body = world.lowered_body(function);
     let any_list = world.types_mut().any_list();
     let context = NeedContext::new(world, callsites, function, any_list);
-    let mut callees = context.field_filling_callees(&body, executable.need);
+    let mut callees = context.field_filling_callees(&body);
     callees.sort_unstable();
     callees.dedup();
     callees.into_iter().map(FactKey::StaticReach).collect()
