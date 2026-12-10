@@ -1182,12 +1182,11 @@ fn apply_steps(
     world: &mut World,
     steps: &[LoweredStep],
     values: &mut SemanticValues,
-    calls: &mut Vec<CallEmission>,
     activation: &ActivationKey,
     walk: &mut SemanticWalk,
 ) -> Result<(), WalkStop> {
     for step in steps {
-        apply_step(world, step, values, calls, activation, walk)?;
+        apply_step(world, step, values, activation, walk)?;
     }
     Ok(())
 }
@@ -1197,13 +1196,12 @@ fn apply_step(
     world: &mut World,
     step: &LoweredStep,
     values: &mut SemanticValues,
-    calls: &mut Vec<CallEmission>,
     activation: &ActivationKey,
     walk: &mut SemanticWalk,
 ) -> Result<(), WalkStop> {
     let mut step_saw_unknown = false;
     super::super::body::step_used_values(step, |value| step_saw_unknown |= values.is_unknown(value));
-    apply_step_evidence(world, step, values, calls, activation)?;
+    apply_step_evidence(world, step, values, activation)?;
     if step_saw_unknown {
         walk.mark_unknown();
         for defined in super::super::body::step_defined_values(step) {
@@ -1217,7 +1215,6 @@ fn apply_step_evidence(
     world: &mut World,
     step: &LoweredStep,
     values: &mut SemanticValues,
-    _calls: &mut Vec<CallEmission>,
     activation: &ActivationKey,
 ) -> Result<(), WalkStop> {
     match step {
@@ -1335,10 +1332,10 @@ fn apply_step_evidence(
             values.insert(*value, closure);
         }
         LoweredStep::BinaryOp { value, op, left, right } => {
-            let (Some(left), Some(right)) = (value_ty(values, *left), value_ty(values, *right)) else {
+            let (Some(_), Some(_)) = (value_ty(values, *left), value_ty(values, *right)) else {
                 return Ok(());
             };
-            values.insert(*value, lowered_binop_ty(world, *op, left, right));
+            values.insert(*value, lowered_binop_ty(world, *op));
         }
         LoweredStep::UnaryOp { value, op, input } => {
             let Some(input) = value_ty(values, *input) else {
@@ -4052,7 +4049,7 @@ fn constructed_bitstring_ty(
     Some(world.types_mut().bitstring_of_len(remainder))
 }
 
-fn lowered_binop_ty(world: &mut World, op: BinOp, _left: Ty, _right: Ty) -> Ty {
+fn lowered_binop_ty(world: &mut World, op: BinOp) -> Ty {
     match op {
         BinOp::In | BinOp::NotIn => world.types_mut().bool(),
         BinOp::Cons | BinOp::ListConcat | BinOp::ListSubtract | BinOp::BinConcat | BinOp::Range | BinOp::RangeStep => {

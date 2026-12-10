@@ -258,7 +258,7 @@ impl CodegenValue {
     }
 }
 
-pub(crate) fn known_kind_ref_tag(b: &mut FunctionBuilder<'_>, _payload: ir::Value, kind: ValueKind) -> ir::Value {
+pub(crate) fn known_kind_ref_tag(b: &mut FunctionBuilder<'_>, kind: ValueKind) -> ir::Value {
     b.ins().iconst(types::I8, kind.tag() as i64)
 }
 
