@@ -201,7 +201,7 @@ fn dispatch(
         Some("run") => run_command(tel, &args[1..], program_args, diagnostic_status),
         Some("interp") => interp_command(tel, &args[1..], program_args, diagnostic_status),
         Some("build") => build_command(tel, &args[1..], diagnostic_status),
-        Some("test") => test_command(tel, &args[1..], diagnostic_status),
+        Some("test") => test_command(tel, &args[1..]),
         // Not advertised in `help`: the private per-test entry point `test_command`
         // spawns itself through, one subprocess per discovered test, so a failing
         // `assert` (which aborts the process on the JIT backend) can't take down
@@ -338,11 +338,7 @@ fn build_command(
 /// top level or nested in a `defmodule` — and runs each as its own root.
 /// Each test runs in a fresh `run-test-root` subprocess, so a test's failure
 /// line and exit status are its own and every sibling test still runs.
-fn test_command(
-    tel: ConfiguredTelemetry,
-    args: &[String],
-    _diagnostic_status: &DiagnosticStatus,
-) -> Result<(), CliError> {
+fn test_command(tel: ConfiguredTelemetry, args: &[String]) -> Result<(), CliError> {
     let options = parse_test_options(args)?;
     let path = options.path;
     let text = read_to_string(&path).map_err(|error| CliError::failure(format!("read {}: {error}", path.display())))?;
