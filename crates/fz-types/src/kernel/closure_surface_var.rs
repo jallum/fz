@@ -45,7 +45,7 @@ pub enum ClosureSurfacePos {
     Ret,
 }
 
-/// Decode a source-owned return or a possible legacy argument. Ordinary free
+/// Decode a source-owned return or an argument position. Ordinary free
 /// variables share the argument range, so callers check the target's arity.
 #[cfg(any(test, feature = "test-support"))]
 pub fn decode_closure_surface_var(id: TypeVarId) -> Option<(ClosureTarget, ClosureSurfacePos)> {

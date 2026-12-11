@@ -47,7 +47,7 @@ impl<'body> SourceValues<'body> {
     }
 
     fn bounded_input(&self, value: ValueId, world: &World, reads: &mut Vec<FactKey>, seen: &mut ValueSet) -> bool {
-        if matches!(self.body.value_definition(value), Some(LoweredStep::Const { .. })) {
+        if self.literal(value).is_some() {
             return true;
         }
         if !seen.mark(value) {

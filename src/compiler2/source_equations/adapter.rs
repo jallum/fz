@@ -99,7 +99,7 @@ struct MaterializedTypes {
     stacks: HashMap<Vec<super::stack::Equation>, StackLabelTables>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Recipe {
     label: LabelId,
     operands: Vec<Term>,
@@ -683,8 +683,8 @@ fn category(world: &mut World, label: &Label) -> Option<Ty> {
     })
 }
 
-fn verdict(world: &mut World, label: &Label, region: &Region<Ty>) -> Result<Option<bool>, &'static str> {
-    Ok(match region {
+fn verdict(world: &mut World, label: &Label, region: &Region<Ty>) -> Option<bool> {
+    match region {
         Region::Type(guard) => category(world, label).and_then(|ty| {
             let types = world.types_mut();
             if types.is_subtype(&ty, guard) {
@@ -712,7 +712,7 @@ fn verdict(world: &mut World, label: &Label, region: &Region<Ty>) -> Result<Opti
             _ => Some(false),
         },
         _ => None,
-    })
+    }
 }
 
 fn permitted(
@@ -725,9 +725,8 @@ fn permitted(
         .iter()
         .enumerate()
         .filter_map(|(i, label)| match verdict(world, label, region) {
-            Ok(Some(value)) if value != pass => None,
-            Ok(_) => Some(Ok(LabelId(i))),
-            Err(error) => Some(Err(error)),
+            Some(value) if value != pass => None,
+            _ => Some(Ok(LabelId(i))),
         })
         .collect()
 }
@@ -955,15 +954,7 @@ pub(super) fn build(
             transfers.push(transfer);
             sites_by_transfer.push(site);
             widths.push(width);
-            recipes_by_transfer.push(
-                recipes
-                    .iter()
-                    .map(|recipe| Recipe {
-                        label: recipe.label,
-                        operands: recipe.operands.clone(),
-                    })
-                    .collect(),
-            );
+            recipes_by_transfer.push(recipes.clone());
         }
     }
     let graph = FiniteGraph {
