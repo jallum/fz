@@ -380,3 +380,41 @@ fn widening_can_make_two_previously_distinct_rows_fusible() {
         );
     }
 }
+
+/// Three rectangles over the atoms `a b c` and `x y z`, in an order that
+/// refuses three steps before it keeps one:
+///
+/// ```text
+/// {a|b|c, x}    second coordinate refused: {c, y} is in no rectangle
+/// {a|b,   z}    both coordinates refused:  {c, z} and {b, y} are in none
+/// {a,     y}    first refused ({b, y}); second kept: {a, x} and {a, z} are covered
+/// ```
+///
+/// Keeping a step grows one rectangle and leaves the axis union as it was. A
+/// strip of the grown rectangle holds the strip refused before, so all four
+/// refusals stand and nothing is asked a second time.
+#[test]
+fn a_kept_step_reopens_no_step_refused_before_it() {
+    let mut types = Types::new();
+    let [a, b, c, x, y, z] = ["a", "b", "c", "x", "y", "z"].map(|name| types.atom_lit(name));
+    let ab = types.union(a, b);
+    let abc = types.union(ab, c);
+    let rect = |first, second| vec![Coord::Interned(first), Coord::Interned(second)];
+    let mut rows = vec![rect(abc, x), rect(ab, z), rect(a, y)];
+
+    let before = types.interning_work_stats().tuple_emptiness_steps;
+    assert!(widen_to_axis_union(types.ctx(), &mut rows), "the last rectangle grows");
+    let steps = types.interning_work_stats().tuple_emptiness_steps - before;
+
+    let cx = types.ctx();
+    let xyz = cx.descr(&x).union(cx, cx.descr(&y)).union(cx, cx.descr(&z));
+    assert_eq!(*rows[2][1].descr(cx), xyz, "to every second coordinate");
+    assert_eq!(
+        steps, STEPS_OF_FIVE_TRIALS,
+        "four refusals and the kept step, each asked once"
+    );
+}
+
+/// What the five trials of the test above cost, each against two siblings.
+/// Asking the four refusals again after the kept step costs twelve more.
+const STEPS_OF_FIVE_TRIALS: usize = 14;
