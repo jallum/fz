@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-11T05:26:05Z",
+  "description": "Proposed by Remediation (the .100 census); filed by the Coordinator. Owner: Remediation, after fz-9zq.62.100. Blocks fz-9zq.62.84.\nFault: from_list's pairs reads only structural Tuple heads. Once a list known only by its type is readable (.100), 01979's 19 FromList drops meet whole-typed {k, v} elements instead (leaf whole_kind).\nChange: from_list reads a pair known only by its type. The key is tuple_field_type(E, 0), which must pass map_key_kinds exactly as today; the value is WholeKind(tuple_field_type(E, 1)). Keys come only from the element type, so no key is invented. No kernel addition is needed (list_element_type, tuple_field_type exist).\nDone when: 01979 compiles and matches Elixir on run/interp/build with 0 invented keys (this closes fz-9zq.62.84's done-when); 01860/distiller/01976/01977 binaries byte-identical against the base or each move reported as a labelled rewrite; gate shows only the inherited reds.",
+  "id": "fz-9zq.62.101",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "from_list reads a pair known only by its type",
+  "type": "task",
+  "updated_at": "2026-12-11T05:26:05Z"
+}
