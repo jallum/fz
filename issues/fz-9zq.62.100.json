@@ -2,6 +2,7 @@
   "assignee": "",
   "blocked_by": [
     "fz-9zq.62.102",
+    "fz-9zq.62.103",
     "fz-9zq.62.99"
   ],
   "blocks": [
@@ -17,5 +18,5 @@
   "status": "open",
   "title": "A list operation reads a list known only by its type",
   "type": "task",
-  "updated_at": "2026-12-11T05:59:57Z"
+  "updated_at": "2026-12-11T06:20:40Z"
 }
