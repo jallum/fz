@@ -3,6 +3,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use fz_types::{MapLiteralKey, Ty, Types};
 
 use super::LabelId;
+use crate::telemetry::{Telemetry, TelemetryExt as _};
+
+/// The equations a data solve hands the kernel to solve together: the live
+/// node ids and the node table they index.
+const DATA_EQUATIONS_SOLVING: &[&str] = &["fz", "compiler2", "stack_data", "solving"];
 
 #[derive(Clone, Copy, Debug)]
 pub enum DataLabel {
@@ -71,6 +76,7 @@ pub type LabelAnswers = BTreeMap<LabelId, Result<Ty, DataError>>;
 /// answered with the decline that omits them, and the mandatory and
 /// surviving equations are solved together.
 pub fn materialize_with_optional(
+    tel: &impl Telemetry,
     types: &mut Types,
     labels: &[DataLabel],
     records: &[SiteRecord],
@@ -79,7 +85,7 @@ pub fn materialize_with_optional(
 ) -> Result<LabelAnswers, DataError> {
     let reached = ReachedSites::new(records)?;
     let equations = DataEquations::new(labels, &reached);
-    equations.solve(types, required, optional)
+    equations.solve(tel, types, required, optional)
 }
 
 #[derive(Default)]
@@ -106,7 +112,14 @@ impl<'a> ReachedSites<'a> {
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-struct NodeId(usize);
+pub(crate) struct NodeId(usize);
+
+impl NodeId {
+    /// The node's place in the node table.
+    pub(crate) fn index(self) -> usize {
+        self.0
+    }
+}
 
 /// The library calls the solver follows as operations on their argument.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -128,7 +141,7 @@ impl Primitive {
     }
 }
 
-enum Node {
+pub(crate) enum Node {
     Declined(DataError),
     Ground(Ty),
     WholeKind(Ty),
@@ -157,7 +170,7 @@ enum Node {
 }
 
 impl Node {
-    fn shape(&self) -> &'static str {
+    pub(crate) fn shape(&self) -> &'static str {
         match self {
             Node::Declined(_) => "declined",
             Node::Ground(_) => "ground",
@@ -410,6 +423,7 @@ impl<'a> DataEquations<'a> {
 
     fn solve(
         mut self,
+        tel: &impl Telemetry,
         types: &mut Types,
         required: &[LabelId],
         optional: &[LabelId],
@@ -454,6 +468,7 @@ impl<'a> DataEquations<'a> {
         for (binder, node) in live.iter().enumerate() {
             index[node.0] = binder;
         }
+        tel.raw_event2(DATA_EQUATIONS_SOLVING, &live, &self.nodes);
         let types = types.recursive(live.len(), |types, variables| {
             live.iter()
                 .map(|node| self.nodes[node.0].emit(types, |id| variables[index[id.0]]))
