@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.62.95"
+  ],
   "blocks": [],
   "created": "2026-12-11T02:29:13Z",
   "description": "From: Remediation (relayed by the Coordinator 2026-12-10). Filed after a duplicate search (FromList, map saved, frame saves a map, drive limit: no equal; nearest fz-9zq.62.85, which covers the dropped-root cause, and fz-9zq.62.76.4).\nFact (read by Remediation from .91's events, PR #1545): a small cycle whose frame saves a map runs into the 15 s drive limit at about 2,100-6,800 jobs WITHOUT dropping any root. Tried: `%{f: 1}`, `Map.new([{:k, 1}])`, `Map.new([{\"k\", 1}])`; the frame stores `:m` -\u003e map in events_test's FRAMES shape. It fails the same way before and after .91, so the drop path is not the cause. Its mechanism is not established; it may or may not share a cause with fz-9zq.62.85.\nDone when: the mechanism is named from events (no scratch probes), the small cycle compiles within the limit or is refused with a diagnostic, and a red-first test observes it. If it turns out to be the same mechanism as .85, fold it there and close this. Owner: Remediation, after fz-9zq.62.85.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A small cycle whose frame saves a map reaches the drive limit with no root dropped",
   "type": "bug",
-  "updated_at": "2026-12-11T02:29:13Z"
+  "updated_at": "2026-12-11T04:20:14Z"
 }
