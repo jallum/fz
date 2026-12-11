@@ -24,7 +24,7 @@ fn verify_seed_withdrawal(recursive_echo: bool, rebase: bool) {
     let key = ActivationKey::from_inputs(root, function, &[empty], world.types_mut());
     let cycle = Rc::new(Cycle {
         positions: BTreeMap::from([(function, ArgumentSlot(0))]),
-        consumers: vec![function],
+        consumers: BTreeSet::from([function]),
         preserved: BTreeSet::new(),
     });
     let publisher = Job::SeedRoot(root);
@@ -125,7 +125,7 @@ fn seed_watches_track_external_entry_activations_across_internal_origin_changes(
     let [target, left, right, entry, unrelated] = &keys;
     let cycle = Rc::new(Cycle {
         positions: BTreeMap::from([(function, ArgumentSlot(0))]),
-        consumers: vec![function],
+        consumers: BTreeSet::from([function]),
         preserved: BTreeSet::new(),
     });
     let observer = Job::AnalyzeActivation(target.clone());
@@ -303,7 +303,7 @@ fn rediscovering_the_same_static_component_keeps_its_seed_proof() {
     let empty = world.types_mut().empty_list();
     let cycle = Rc::new(Cycle {
         positions: BTreeMap::from([(function, ArgumentSlot(0))]),
-        consumers: vec![function],
+        consumers: BTreeSet::from([function]),
         preserved: BTreeSet::new(),
     });
     let description = Description {
@@ -325,7 +325,7 @@ fn rediscovering_the_same_static_component_keeps_its_seed_proof() {
     assert!(proof.current(&world, &cycle));
     let changed = Cycle {
         positions: cycle.positions.clone(),
-        consumers: vec![],
+        consumers: BTreeSet::new(),
         preserved: BTreeSet::new(),
     };
     assert!(
@@ -345,7 +345,7 @@ fn origin_fact_rebases_reader_only_when_seed_proof_can_change() {
     let key = ActivationKey::from_inputs(root, function, &[empty], world.types_mut());
     let cycle = Rc::new(Cycle {
         positions: BTreeMap::from([(function, ArgumentSlot(0))]),
-        consumers: vec![function],
+        consumers: BTreeSet::from([function]),
         preserved: BTreeSet::new(),
     });
     let publisher = Job::SeedRoot(root);

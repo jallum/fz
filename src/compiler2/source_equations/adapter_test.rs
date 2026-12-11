@@ -288,7 +288,7 @@ fn publishing_sites_keep_sibling_stacks_separate_at_one_target_control() {
     let family = FamilyInputs {
         cycle: std::rc::Rc::new(Cycle {
             positions: BTreeMap::from([(source, ArgumentSlot(0)), (destination, ArgumentSlot(1))]),
-            consumers: vec![destination],
+            consumers: BTreeSet::from([destination]),
             preserved: BTreeSet::new(),
         }),
         seeds: vec![(

@@ -29,7 +29,7 @@ use std::{
 #[derive(PartialEq, Eq)]
 struct Cycle {
     positions: BTreeMap<FunctionId, ArgumentSlot>,
-    consumers: Vec<FunctionId>,
+    consumers: BTreeSet<FunctionId>,
     preserved: BTreeSet<ArgumentSlot>,
 }
 
@@ -455,7 +455,7 @@ fn describe_reached(
                     let (consumers, preserved) = input_uses(world, &positions);
                     Some(Rc::new(Cycle {
                         positions,
-                        consumers: consumers.into_iter().collect(),
+                        consumers,
                         preserved,
                     }))
                 } else {
