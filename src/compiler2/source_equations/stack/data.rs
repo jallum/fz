@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use fz_types::{MapDomain, MapTypeEntry, MapTypeKey, Ty, Types};
 
-use super::{LabelId, SeedIndex};
+use super::LabelId;
 
 #[derive(Clone, Copy, Debug)]
 pub enum DataLabel {
@@ -31,7 +31,6 @@ pub enum SiteOperand {
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct SiteRecord {
-    pub seed: SeedIndex,
     pub witness: usize,
     pub label: LabelId,
     pub operands: Vec<SiteOperand>,
@@ -51,11 +50,10 @@ pub fn materialize_with_optional(
     types: &mut Types,
     labels: &[DataLabel],
     records: &[SiteRecord],
-    seed: SeedIndex,
     required: &[LabelId],
     optional: &[LabelId],
 ) -> Result<BTreeMap<LabelId, Ty>, DataError> {
-    let reached = ReachedSites::new(records, seed)?;
+    let reached = ReachedSites::new(records)?;
     let equations = DataEquations::new(labels, &reached);
     equations.solve(types, required, optional)
 }
@@ -67,9 +65,9 @@ struct ReachedSites<'a> {
 }
 
 impl<'a> ReachedSites<'a> {
-    fn new(records: &'a [SiteRecord], seed: SeedIndex) -> Result<Self, DataError> {
+    fn new(records: &'a [SiteRecord]) -> Result<Self, DataError> {
         let mut reached = Self::default();
-        for record in records.iter().filter(|record| record.seed == seed) {
+        for record in records {
             let key = (record.witness, record.label);
             if let Some(previous) = reached.local.insert(key, record) {
                 if previous != record {

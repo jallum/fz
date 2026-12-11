@@ -6,7 +6,7 @@ use fz_types::Types;
 
 impl FiniteGraph {
     pub fn solve(&self) -> Result<FiniteLanguages, Error> {
-        self.solve_observing(None, &[], true)
+        self.solve_with_observed_cells(&vec![0; self.transfers.len()])
     }
 }
 
@@ -169,26 +169,22 @@ fn observed_operand_rows_share_a_single_matched_prefix() {
         }],
     };
     let default = graph.solve().unwrap();
-    assert!(default.reached.is_empty());
     let observed = graph.solve_with_observed_cells(&[2]).unwrap();
     let mut rows: Vec<_> = observed
         .reached
         .iter()
         .map(|record| {
             assert_eq!(record.transfer, TransferIndex(0));
-            let source = &observed.controls[record.source.0];
-            let target = &observed.controls[record.target.0];
-            assert_eq!(source.seed, target.seed);
-            (source.seed, record.heads.clone(), record.ended)
+            (observed.controls[record.source.0].seed, record.heads.clone())
         })
         .collect();
     rows.sort();
     assert_eq!(
         rows,
         [
-            (SeedIndex(0), vec![a, x], false),
-            (SeedIndex(1), vec![b, y], false),
-            (SeedIndex(2), vec![], true)
+            (SeedIndex(0), vec![a, x]),
+            (SeedIndex(1), vec![b, y]),
+            (SeedIndex(2), vec![])
         ]
     );
     for (index, control) in observed.controls.iter().enumerate() {

@@ -76,11 +76,7 @@ pub struct FiniteLanguages {
 pub struct ReachedTransfer {
     pub source: ControlId,
     pub transfer: TransferIndex,
-    pub target: ControlId,
     pub heads: Vec<LabelId>,
-    /// True when the probe saw the end of the stack. A false flag only
-    /// records that the probe stopped at its requested width.
-    pub ended: bool,
 }
 
 /// The post-transfer language at one publishing control edge. Its root
@@ -159,7 +155,7 @@ impl FiniteGraph {
     /// suffix, even when its transfer only needed to inspect fewer cells.
     /// The extra width does not add a requirement that those cells exist.
     pub fn solve_with_observed_cells(&self, widths: &[usize]) -> Result<FiniteLanguages, Error> {
-        self.solve_observing(Some(widths), &[], true)
+        self.solve_observing(widths, &[], true)
     }
 
     /// Also preserve the post-transfer language for each source and target
@@ -168,28 +164,26 @@ impl FiniteGraph {
         for &target in targets {
             self.function(target)?;
         }
-        self.solve_observing(Some(widths), targets, false)
+        self.solve_observing(widths, targets, false)
     }
 
     fn solve_observing(
         &self,
-        observed: Option<&[usize]>,
+        observed: &[usize],
         publication_targets: &[FunctionId],
         receiver_roots: bool,
     ) -> Result<FiniteLanguages, Error> {
         let mut widths = self.widths()?;
-        if let Some(extra) = observed {
-            if extra.len() != widths.len() {
-                return Err(Error::ObservedWidths {
-                    expected: widths.len(),
-                    actual: extra.len(),
-                });
-            }
-            for (width, extra) in widths.iter_mut().zip(extra) {
-                *width = (*width).max(*extra);
-            }
+        if observed.len() != widths.len() {
+            return Err(Error::ObservedWidths {
+                expected: widths.len(),
+                actual: observed.len(),
+            });
         }
-        let finite = FiniteIndex::new(self, widths, observed.is_some());
+        for (width, extra) in widths.iter_mut().zip(observed) {
+            *width = (*width).max(*extra);
+        }
+        let finite = FiniteIndex::new(self, widths);
         let mut saturation = Saturation::new(self.labels, finite);
         for (index, seed) in self.seeds.iter().enumerate() {
             let control = saturation.intern(FiniteControl {
@@ -208,12 +202,11 @@ impl FiniteGraph {
 pub(super) struct FiniteIndex<'a> {
     graph: &'a FiniteGraph,
     transfers: Vec<Vec<(TransferIndex, &'a Transfer, usize)>>,
-    observe: bool,
     pub(super) controls: IndexSet<FiniteControl>,
 }
 
 impl<'a> FiniteIndex<'a> {
-    fn new(graph: &'a FiniteGraph, widths: Vec<usize>, observe: bool) -> Self {
+    fn new(graph: &'a FiniteGraph, widths: Vec<usize>) -> Self {
         let mut transfers = vec![Vec::new(); graph.functions.len()];
         for (id, (transfer, width)) in graph.transfers.iter().zip(widths).enumerate() {
             transfers[transfer.from.0].push((TransferIndex(id), transfer, width));
@@ -221,7 +214,6 @@ impl<'a> FiniteIndex<'a> {
         Self {
             graph,
             transfers,
-            observe,
             controls: IndexSet::default(),
         }
     }
@@ -248,10 +240,10 @@ impl<'a> FiniteIndex<'a> {
                 retain: transfer.retain,
                 width: *width,
                 prefix: transfer.prefix.iter().copied().map(resolve).collect(),
-                observation: self.observe.then_some(ObservationPlan {
+                observation: ObservationPlan {
                     source: id,
                     transfer: *index,
-                }),
+                },
 
                 target: PlannedTarget {
                     seed: control.seed,
