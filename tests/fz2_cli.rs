@@ -2175,7 +2175,7 @@ end
 /// by such a flip would classify as uncaused.
 ///
 /// fz-kdt.45 made `DeriveExecutableFacts(E)` a scheduler job whose direct fact
-/// formula stands on settled `ActivationAnalyzed` and `CallSiteSummary` facts.
+/// formula stands on settled `ActivationAnalyzed` facts.
 /// Their finality flips therefore wake that exact producer. Product waits are
 /// still polled by the pull driver; the newly live readiness cause comes from
 /// this direct scheduler fact boundary, independent of how root analysis is
@@ -2247,7 +2247,6 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             ("Activation", 27),
             ("ActivationAnalyzed", 31),
             ("ActivationInputs", 28),
-            ("CallSiteSummary", 35),
             ("CallSiteTargets", 35),
             ("IncomingInputSlot", 47),
             ("NameableModules", 1),

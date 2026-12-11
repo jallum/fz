@@ -6,9 +6,9 @@
 //! Every position of an executable's body is laid out by one
 //! `DeriveTransportBody` job, so what grows with N is the reads that job and
 //! its neighbours hand, not the jobs. The totals come from the
-//! `work_graph.applied` completions in `--log-telemetry`: the derivations stay
-//! the same however many calls the body holds, and each further call hands
-//! two more reads, one for each of the two entries it adds.
+//! `work_graph.applied` completions in `--log-telemetry`: the derivations and
+//! the reads handed stay the same however many calls the body holds, because a
+//! call site is world data and no job reads one fact per call.
 
 use std::fs::{File, write};
 use std::io::{BufRead, BufReader};
@@ -90,7 +90,7 @@ fn spend_for_sequential_calls(calls: usize) -> Spend {
 }
 
 #[test]
-fn each_sequential_call_adds_two_reads_and_no_derivation() {
+fn each_sequential_call_adds_no_reads_and_no_derivation() {
     let (few, many) = (3, 308);
     let (few_spend, many_spend) = (spend_for_sequential_calls(few), spend_for_sequential_calls(many));
     assert_eq!(
@@ -98,11 +98,10 @@ fn each_sequential_call_adds_two_reads_and_no_derivation() {
         "the body's layouts are derived by the same jobs however many calls it holds"
     );
     assert_eq!(
-        many_spend.reads_handed - few_spend.reads_handed,
-        2 * (many - few) as u64,
-        "{many} sequential calls whose results stay live read {few} calls' worth plus two for each \
-         further call: an entry reached from one entry reuses its capture layouts, so each call \
-         adds two, not N/2"
+        many_spend.reads_handed, few_spend.reads_handed,
+        "{many} sequential calls whose results stay live hand the reads {few} calls do: no job \
+         reads a fact per call site, and an entry reached from one entry reuses its capture \
+         layouts, so a call adds neither N/2 nor a constant"
     );
 }
 

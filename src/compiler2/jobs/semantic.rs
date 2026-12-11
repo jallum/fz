@@ -747,21 +747,17 @@ fn walk_activation(
 
     // Read before the loop below overwrites each callsite's stored targets.
     let withdrawn_activations = superseded_activations(world, activation, &analysis_calls);
+    let mut callsite_summary_changed = false;
     let mut emitted_activations = HashSet::default();
     let mut emitted_activation_inputs = HashMap::<(&ActivationKey, &[Ty]), usize>::default();
     let mut activation_input_contributions: Vec<(ActivationKey, ActivationInput)> = Vec::new();
     for call in &analysis_calls {
-        // EVERY reached callsite publishes its edge, resolved or not: the
-        // unresolved answer is a value, so the analysis's silence about a
-        // callsite means the walk no longer reaches it and nothing here needs
-        // preserving (fz-kdt.69.2).
-        let callsite_fact = FactKey::CallSiteSummary(call.key.clone());
-        let callsite_changed = super::super::drive::ExecutionContext::new(world, tel)
+        // EVERY reached callsite defines its summary, resolved or not: the
+        // unresolved answer is a value. The summary is world data, not a
+        // fact; a change to it moves `ActivationAnalyzed`, the one fact its
+        // readers wait on.
+        callsite_summary_changed |= super::super::drive::ExecutionContext::new(world, tel)
             .define_callsite_summary(call.key.clone(), call.resolution.clone());
-        outputs.push(callsite_fact.clone());
-        if callsite_changed {
-            changed.push(callsite_fact);
-        }
         let targets_fact = FactKey::CallSiteTargets(call.key.clone());
         let targets_changed = world.define_callsite_targets(call.key.clone(), CallSiteTargets::of(&call.resolution));
         outputs.push(targets_fact.clone());
@@ -916,7 +912,7 @@ fn walk_activation(
     );
     let analyzed_fact = FactKey::ActivationAnalyzed(activation.clone());
     outputs.push(analyzed_fact.clone());
-    if analysis_changed {
+    if analysis_changed || callsite_summary_changed {
         changed.push(analyzed_fact);
     }
 

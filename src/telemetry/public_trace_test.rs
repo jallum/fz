@@ -1791,8 +1791,7 @@ fn deriving_recursion_from_call_graph_facts_extracts_each_body_once() {
 struct AnalysisClaimRatchet {
     fixture: &'static str,
     activations: FactLifecycle,
-    /// Pinned once; `CallSiteSummary` and `CallSiteTargets` are two answers of
-    /// one derivation and must stay in lockstep.
+    /// Pinned once: the `CallSiteTargets` claims of every analysis.
     callsites: FactLifecycle,
     shifts: ShiftWork,
     analyze_evaluations: u64,
@@ -1906,15 +1905,9 @@ fn analysis_claims_survive_a_run_that_could_not_re_derive_them() {
             "{fixture}: Activation claims moved off their fz-kdt.63 pin"
         );
         assert_eq!(
-            lifecycle_of("CallSiteSummary"),
-            callsites,
-            "{fixture}: CallSiteSummary claims moved off their fz-kdt.63 pin"
-        );
-        assert_eq!(
             lifecycle_of("CallSiteTargets"),
             callsites,
-            "{fixture}: CallSiteTargets must move in lockstep with CallSiteSummary -- they are two \
-             answers of one derivation"
+            "{fixture}: CallSiteTargets claims moved off their fz-kdt.63 pin"
         );
         assert_eq!(
             report.shifts, shifts,

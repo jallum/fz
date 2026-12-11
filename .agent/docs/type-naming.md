@@ -143,7 +143,7 @@ INDEX     CodeIndexed, ModuleIndexed
 SURFACE   CodeScoped, ModuleDefined, FunctionSource, FunctionDefined,
           TypeDefined, ProtocolDispatch, FunctionContract, LoweredBody,
           EntryDispatch, …
-	SEMANTIC  Activation, Executable, ReturnType, CallSiteTargets, CallSiteSummary,
+	SEMANTIC  Activation, Executable, ReturnType, CallSiteTargets,
 	          ActivationAnalyzed
 	PRODUCT   MaterializedExecutable(E) → AbiExecutable(E) → BackendExecutable(E),
 	          RootBackendProduct(root)

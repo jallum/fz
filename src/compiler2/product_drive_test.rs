@@ -2994,10 +2994,10 @@ fn a_callsite_movement_rederives_each_exact_executable_reader_and_leaves_other_r
         .clone();
     summary.return_ty = Some(world.types_mut().atom());
     assert!(world.define_callsite_summary(
-        callsite_key.clone(),
+        callsite_key,
         super::super::semantic::CallSiteResolution::Resolved(summary),
     ));
-    let callsite_fact = FactKey::CallSiteSummary(callsite_key);
+    let callsite_fact = FactKey::ActivationAnalyzed(main.activation.clone());
     let analyze = Job::AnalyzeActivation(main.activation.clone());
     let (outputs, reads) = world.standing_claims_and_reads(&analyze);
     let movement = world.complete_job(

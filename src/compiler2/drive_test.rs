@@ -2359,9 +2359,10 @@ fn executable_facts_are_one_world_owned_scheduler_fact_with_exact_semantic_reads
     for executable in executables {
         let fact = FactKey::ExecutableFacts(executable.clone());
         let job = Job::DeriveExecutableFacts(executable.clone());
-        let facts = world
-            .executable_facts(&executable)
-            .expect("every materialized executable should have one World-owned fact value");
+        assert!(
+            world.executable_facts(&executable).is_some(),
+            "every materialized executable should have one World-owned fact value"
+        );
         let mut expected_reads = HashSet::from_iter([
             FactUse::settled(FactKey::ActivationAnalyzed(executable.activation.clone())),
             FactUse::settled(FactKey::EntryDispatch(executable.activation.function)),
@@ -2372,12 +2373,6 @@ fn executable_facts_are_one_world_owned_scheduler_fact_with_exact_semantic_reads
         if !world.function_body_shape(executable.activation.function).is_extern() {
             expected_reads.insert(FactUse::settled(FactKey::LoweredBody(executable.activation.function)));
         }
-        expected_reads.extend(facts.analysis().callsites.iter().map(|callsite| {
-            FactUse::settled(FactKey::CallSiteSummary(CallSiteKey {
-                activation: executable.activation.clone(),
-                callsite: *callsite,
-            }))
-        }));
 
         assert_eq!(world.fact_revision(&fact), Some(1));
         assert_eq!(world.job_reads(&job), expected_reads);
@@ -5874,8 +5869,10 @@ fn compiler2_runtime_refs_pull_only_the_reached_runtime_modules() {
     let _ = root_id;
 }
 
+// An analysis publishes its own answer and its claims on its callees, and no
+// fact per call site: a call site's summary and targets are data in the world.
 #[test]
-fn compiler2_analyze_activation_publishes_one_whole_callsite_fact_per_call() {
+fn compiler2_analyze_activation_publishes_no_fact_per_ordinary_call_site() {
     let tel = ConfiguredTelemetry::new();
     let outputs = OutputCapture::new();
     outputs.install(&tel);
@@ -5884,8 +5881,10 @@ fn compiler2_analyze_activation_publishes_one_whole_callsite_fact_per_call() {
 
     let mut compiler = Compiler2::new(tel);
     compiler.submit_code(CodeSubmission {
-        name: Some("fixtures/callsite_fact_surface.fz".to_string()),
-        text: include_str!("../../fixtures2/00008_callsite_fact_surface.fz").to_string(),
+        name: Some("several_ordinary_calls.fz".to_string()),
+        text: "def one(), do: 1\ndef two(), do: 2\ndef three(), do: 3\n\
+               def main(), do: [one(), two(), three(), one()]\n"
+            .to_string(),
     });
     let root_id = compiler.submit_root(RootSubmission {
         module_name: None,
@@ -5895,32 +5894,47 @@ fn compiler2_analyze_activation_publishes_one_whole_callsite_fact_per_call() {
     });
     assert_resolved(
         compiler.drive(),
-        "a direct call root should settle through one whole callsite fact per reached call",
+        "a root with several ordinary calls should settle without a fact per call site",
     );
 
     let main_id = function_id(&functions, "main", 0);
     let activation = ActivationKey::from_inputs(root_id, main_id, &[], compiler.types_mut_for_test());
     let activation_job = Job::AnalyzeActivation(activation.clone());
     let effects = outputs.effects(activation_job.clone());
-    let outputs = outputs
+    let published: Vec<FactKey> = outputs
         .take(activation_job)
-        .expect("AnalyzeActivation job effects for main/0");
-    let callsite_facts = outputs
-        .iter()
-        .filter(|(fact, _)| matches!(fact, FactKey::CallSiteSummary(_)))
-        .count();
-    let callsite_target_facts = outputs
-        .iter()
-        .filter(|(fact, _)| matches!(fact, FactKey::CallSiteTargets(_)))
-        .count();
+        .expect("AnalyzeActivation job effects for main/0")
+        .into_iter()
+        .map(|(fact, _)| fact)
+        .collect();
 
+    let of_kind = |kind: fn(&FactKey) -> bool| published.iter().filter(|fact| kind(fact)).count();
+    assert_eq!(of_kind(|fact| matches!(fact, FactKey::ActivationAnalyzed(_))), 1);
+    assert_eq!(of_kind(|fact| matches!(fact, FactKey::ReturnType(_))), 1);
     assert_eq!(
-        callsite_facts, 1,
-        "an activation with one reached direct call should publish one whole callsite-summary fact",
+        of_kind(|fact| matches!(fact, FactKey::Activation(_))),
+        3,
+        "one claim per distinct callee activation: {published:?}",
     );
-    assert_eq!(
-        callsite_target_facts, 1,
-        "an activation with one reached direct call should publish one target-only membership fact",
+    assert_eq!(of_kind(|fact| matches!(fact, FactKey::ActivationInputs(_))), 3);
+    let per_call_site: Vec<_> = published
+        .iter()
+        .filter(|fact| {
+            !matches!(
+                fact,
+                FactKey::ActivationAnalyzed(_)
+                    | FactKey::ReturnType(_)
+                    | FactKey::Activation(_)
+                    | FactKey::ActivationInputs(_)
+                    | FactKey::NameableModules
+                    | FactKey::Raisable(_)
+                    | FactKey::CallSiteTargets(_)
+            )
+        })
+        .collect();
+    assert!(
+        per_call_site.is_empty(),
+        "a call site's summary is data, not a fact: {per_call_site:?}",
     );
     assert!(
         effects
