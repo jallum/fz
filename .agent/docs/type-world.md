@@ -109,7 +109,11 @@ go stale.
 A walker that maps a `Ty` to a value memoizes per handle in a `TyMemo`
 (`crates/fz-types/src/kernel/memo.rs`, used through `Types::memoized`): `value_lane_repr`,
 `structural_surface`, `runtime_reading` and `widen_literals`. The transport
-layer memoizes its own whole-value lane counts in `World`. A walker that only reads children visits each
+layer memoizes its own whole-value lane counts in `World`. A fact about a handle that
+is not itself a type (`Types::value_lane`, the lane a value travels in) is kept in a
+`TyMemo` of its own answer: it is computed from comparison answers the kernel already
+keeps for the life of the `Types`, builds no type, and so has no unfinished form to
+withhold. `Types::take_handle_answer_tally` counts its asks, repeats and answers held. A walker that only reads children visits each
 handle once (`Types::reachable`). Every walk over a descriptor's child types asks
 `Descr::children` / `Descr::map_children` (`crates/fz-types/src/kernel/children.rs`), which name each
 child with its `ChildRole`, so no walker restates the five axes. The cost of

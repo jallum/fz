@@ -45,10 +45,12 @@ use crate::predicate::{
     BitstringAlignment, CallableShape, CallableShapes, ListShape, ListShapes, RuntimeTypePredicate, TupleShapes,
 };
 
+use crate::types::ValueLane;
 use crate::types::{ClosureTypes as SharedClosureTypes, RenderTypes as SharedRenderTypes, Types as SharedTypes};
 use bits::BasicBits;
 use children::ChildRole;
 use memo::TyMemo;
+pub use memo::{AnswerCounts, HandleAnswerTally};
 
 pub use crate::types::{
     BuiltinOpaque, CallableClause, CallableValueKind, ClosureLitInfo, ClosureTarget, MapKey, MapReading, Sigma,
@@ -285,6 +287,10 @@ pub struct Types {
     /// Memoized `value_lane_repr`: the transport-lane representative of a type.
     /// A derived fact about each type, computed once rather than on every lane.
     value_lane_reprs: TyMemo<Ty>,
+    /// Memoized `value_lane`: the lane a value of each type travels in.
+    value_lanes: TyMemo<ValueLane>,
+    /// Asks and repeats since the tally was last taken.
+    answers_asked: HandleAnswerTally,
     /// Memoized `structural_surface`: each type read with its protocol-domain
     /// markers as `any`.
     structural_surfaces: TyMemo<Ty>,
@@ -925,6 +931,8 @@ impl Types {
             comparisons: RefCell::default(),
             binary_type_operations: BinaryTypeOperationResults::default(),
             value_lane_reprs: TyMemo::default(),
+            value_lanes: TyMemo::default(),
+            answers_asked: HandleAnswerTally::default(),
             structural_surfaces: TyMemo::default(),
             runtime_readings: TyMemo::default(),
             list_head_forgettings: TyMemo::default(),
@@ -1746,6 +1754,63 @@ impl Types {
                 }
             },
         )
+    }
+
+    /// The lane a value of `ty` travels in. A type that is one scalar kind has
+    /// a raw lane; a type that admits a number or a reference
+    /// beside another kind is stored as its word and kind; every other type is
+    /// a ref, in a finer lane when the type says what the ref need not decide
+    /// at run time.
+    ///
+    /// The empty type is a subtype of every scalar, so subtyping alone would
+    /// hand it a raw lane. No value of it ever exists, so it names no scalar
+    /// kind and rides as a ref, which every raw lane converts to and from.
+    pub fn value_lane(&mut self, ty: &Ty) -> ValueLane {
+        let remembered = self.value_lanes.get(ty);
+        self.answers_asked.lane.ask(remembered.is_some());
+        remembered.unwrap_or_else(|| {
+            let lane = self.value_lane_of(ty);
+            self.value_lanes.remember(*ty, lane);
+            lane
+        })
+    }
+
+    fn value_lane_of(&mut self, ty: &Ty) -> ValueLane {
+        if self.is_empty(ty) {
+            return ValueLane::Word;
+        }
+        if self.is_floating(ty) {
+            return ValueLane::Float;
+        }
+        if self.is_integer(ty) {
+            return ValueLane::Int;
+        }
+        let destination = self.destination();
+        if *ty == destination {
+            return ValueLane::Destination;
+        }
+        let atom = self.atom();
+        if self.is_subtype(ty, &atom) {
+            return ValueLane::Atom;
+        }
+        let numbers = [self.int(), self.float(), self.reference()];
+        if numbers.iter().any(|number| !self.is_value_disjoint(ty, number)) {
+            return ValueLane::Stored;
+        }
+        let list = self.any_list();
+        if self.is_subtype(ty, &list) {
+            ValueLane::List
+        } else {
+            ValueLane::Word
+        }
+    }
+
+    /// The counts of the answers kept per handle since they were last taken.
+    /// Asks and repeats restart; the answers held do not.
+    pub fn take_handle_answer_tally(&mut self) -> HandleAnswerTally {
+        HandleAnswerTally {
+            lane: self.answers_asked.lane.taken(self.value_lanes.len()),
+        }
     }
 
     /// The type read for the values it admits: every protocol-domain marker
@@ -5316,6 +5381,10 @@ impl SharedTypes for Types {
 
     fn is_empty(&self, a: &Self::Ty) -> bool {
         Types::is_empty(self, a)
+    }
+
+    fn value_lane(&mut self, ty: &Self::Ty) -> ValueLane {
+        Types::value_lane(self, ty)
     }
 
     #[cfg(test)]
