@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-11T00:56:11Z",
+  "description": "Found by Remediation converting fz-9zq.62.86's tests (the `routed` test, EditRoute; evidence fz-probes/62-86-orders/); reported, NOT re-run by the Coordinator. Filed after a duplicate search (route, stale stack, push edit, receiver keeps: nothing equal; nearest fz-9zq.62.88, which counts route solves but does not cover a wrong answer). Direction relayed (user, 10 Dec, to Remediation's session): \"add tickets to this arc for each uncovered as we fix the tests.\" Owner: Remediation; dig first; the resubmission part depends on fz-t93.63 (parked).\nFact (Remediation): .86's routed test (EditRoute; route.fz and main.fz resubmitted each step) with fz-t93.63's A' supersede step applied. After [:frame, :a | stack] is edited to [:frame, :b | stack], the retained compile answers :eleven | :thirty_three | :twenty_two; a fresh compile answers :thirty_three | :twenty_two. It happens in Lifo and Seeded 1, 2, 3, 5, 6, 7 and 8; Fifo is right. So even where resubmission is made to replace the old owner, a route's receiver keeps the OLD push's stacks: the answer includes :eleven, which only the old push could give.\nDone when: a dig names which fact (the route's links or the receiver's stacks) keeps the old push's value and why no later job withdraws it; the red-first test is the routed test over Fifo, Lifo and Seeded 1-8 with t93.63's step applied, asserting the retained answer equals the fresh compile's; the fix is in the World (the authority; no hand-clearing inside a job); the events show the withdrawal; no fixture output or counter moves elsewhere (any move is a rewrite, reported). If the dig shows the failure is wholly t93.63's (the old owner's declarations still live), fold this into t93.63 and close with that evidence.",
+  "id": "fz-9zq.62.89",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "After a push edit, a route's receiver keeps the old push's stacks",
+  "type": "bug",
+  "updated_at": "2026-12-11T00:56:11Z"
+}
