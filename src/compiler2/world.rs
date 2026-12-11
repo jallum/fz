@@ -1206,7 +1206,7 @@ impl World {
     }
 
     /// The reachability asks, repeats and live answers since the last call.
-    pub(crate) fn take_reachability_tally(&mut self) -> super::reachability_answers::ReachabilityTally {
+    pub(crate) fn take_reachability_tally(&mut self) -> fz_types::AnswerCounts {
         self.reachability_answers.take_tally()
     }
 

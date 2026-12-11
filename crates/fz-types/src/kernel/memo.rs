@@ -25,12 +25,12 @@ pub struct AnswerCounts {
 }
 
 impl AnswerCounts {
-    pub(super) fn ask(&mut self, repeated: bool) {
+    pub fn ask(&mut self, repeated: bool) {
         self.asks += 1;
         self.repeats += u64::from(repeated);
     }
 
-    pub(super) fn taken(&mut self, live: usize) -> Self {
+    pub fn taken(&mut self, live: usize) -> Self {
         let counts = Self {
             live: live as u64,
             ..*self

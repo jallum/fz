@@ -19,7 +19,7 @@ use crate::fast_hash::HashMap;
 
 use super::dispatch_reachability::{DispatchReachability, RowSupport, calculate_supported_dispatch};
 use super::identity::FunctionId;
-use super::types::{Ty, Types};
+use super::types::{AnswerCounts, Ty, Types};
 
 /// A plan compared by identity: two plans with equal contents are two plans.
 struct PlanIdentity(Rc<PatternDispatchPlan<Ty>>);
@@ -46,23 +46,12 @@ struct Question {
     support: RowSupport,
 }
 
-/// What the table did since its tally was last taken.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct ReachabilityTally {
-    /// Questions asked.
-    pub(crate) asks: u64,
-    /// Asks answered from memory.
-    pub(crate) repeats: u64,
-    /// Answers held now, across every function.
-    pub(crate) live: u64,
-}
-
 #[derive(Default)]
 pub(crate) struct ReachabilityAnswers {
     by_owner: HashMap<FunctionId, HashMap<Question, Rc<DispatchReachability>>>,
-    live: u64,
-    asks: u64,
-    repeats: u64,
+    /// Answers held now, across every function.
+    live: usize,
+    counts: AnswerCounts,
 }
 
 impl ReachabilityAnswers {
@@ -75,7 +64,6 @@ impl ReachabilityAnswers {
         scope_pins: &[Option<Ty>],
         support: &RowSupport,
     ) -> Rc<DispatchReachability> {
-        self.asks += 1;
         let question = Question {
             plan: PlanIdentity(Rc::clone(plan)),
             inputs: inputs.into(),
@@ -83,8 +71,9 @@ impl ReachabilityAnswers {
             support: support.clone(),
         };
         let answers = self.by_owner.entry(owner).or_default();
-        if let Some(answer) = answers.get(&question) {
-            self.repeats += 1;
+        let remembered = answers.get(&question);
+        self.counts.ask(remembered.is_some());
+        if let Some(answer) = remembered {
             return Rc::clone(answer);
         }
         let answer = Rc::new(calculate_supported_dispatch(types, plan, inputs, scope_pins, support));
@@ -96,20 +85,13 @@ impl ReachabilityAnswers {
     /// Drops every answer kept for the plans `owner` owned.
     pub(crate) fn forget(&mut self, owner: FunctionId) {
         if let Some(answers) = self.by_owner.remove(&owner) {
-            self.live -= answers.len() as u64;
+            self.live -= answers.len();
         }
     }
 
     /// The counts since the last call; the repeat counters restart.
-    pub(crate) fn take_tally(&mut self) -> ReachabilityTally {
-        let tally = ReachabilityTally {
-            asks: self.asks,
-            repeats: self.repeats,
-            live: self.live,
-        };
-        self.asks = 0;
-        self.repeats = 0;
-        tally
+    pub(crate) fn take_tally(&mut self) -> AnswerCounts {
+        self.counts.taken(self.live)
     }
 }
 
