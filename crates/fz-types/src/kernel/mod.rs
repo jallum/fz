@@ -6520,6 +6520,9 @@ fn erase_closure_identity_of(t: &mut Types, a: Ty) -> Ty {
             let Some(lit) = sig.lit.take() else {
                 continue;
             };
+            if let Some(target) = lit.fn_id {
+                sig.ret = t.erase_literal_return_owner(sig.ret, target);
+            }
             if lit.captures.is_empty() {
                 continue;
             }

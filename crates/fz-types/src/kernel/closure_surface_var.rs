@@ -3,23 +3,13 @@
 use super::TypeVarId;
 use crate::types::ClosureTarget;
 
-/// Deterministic var-id allocation for a closure's surface arrow.
-/// Vars in a closure's `(α₀, …, αₙ₋₁) -> β` signature are keyed by `(fn_id,
-/// position)`. Arg positions occupy `0..MAX_CLOSURE_ARG_VAR`; ret occupies
-/// the dedicated slot at `MAX_CLOSURE_ARG_VAR`.
-///
-/// Determinism is required for planner fixpoint convergence: re-typing the
-/// same MakeClosure during iteration must produce the same Descr. Distinct
-/// closure-handles of the same lambda share their vars by construction —
-/// they are parametric over the same body.
-///
-/// The ret slot is dedicated (not just "one past the last arg") so that a
-/// closure rendered at multiple apparent arities produces a consistent ret
-/// var — e.g., the value-form `&fn14:() -> ret` and the called-form
-/// `&fn14:(α₀) -> ret` share the same `ret` id rather than aliasing across
-/// arg positions.
-const MAX_CLOSURE_ARG_VAR: u32 = 63;
-const VAR_STRIDE_PER_FN: u32 = MAX_CLOSURE_ARG_VAR + 1;
+/// Arguments use the source target and parameter position. Return markers
+/// have their own tag and use only the source target, so value and called
+/// forms of a literal share a result regardless of apparent arity.
+const VAR_STRIDE_PER_FN: u32 = 64;
+const RETURN_TAG: u32 = 0x2000_0000;
+const VARIABLE_TAGS: u32 = RETURN_TAG | super::recursive::BINDER_TAG | super::addressed::ADDRESS_TAG;
+
 pub fn closure_var_id(fn_id: ClosureTarget, position: usize) -> TypeVarId {
     let pos = position as u32;
     assert!(
@@ -28,24 +18,22 @@ pub fn closure_var_id(fn_id: ClosureTarget, position: usize) -> TypeVarId {
         pos,
         VAR_STRIDE_PER_FN,
     );
-    let id = fn_id.0 * VAR_STRIDE_PER_FN + pos;
-    // A closure-surface var is a FREE var: it must stay below every tagged
-    // range of the id space. The top bit is reserved for structural addresses
-    // (`addressed::ADDRESS_TAG`) and the next for recursive binders
-    // (`recursive::BINDER_TAG`).
     assert!(
-        id < super::recursive::BINDER_TAG,
-        "closure-var id collided with the recursive binder tag"
+        fn_id.0 < RETURN_TAG / VAR_STRIDE_PER_FN,
+        "closure argument collided with a variable tag"
     );
-    TypeVarId(id)
+    TypeVarId(fn_id.0 * VAR_STRIDE_PER_FN + pos)
 }
 
-/// The dedicated return-var slot for a closure's surface arrow.
-/// Reserved at position `MAX_CLOSURE_ARG_VAR` so it does not alias arg
-/// positions when the same closure is rendered at different apparent
-/// arities (value-form vs called-form).
+/// A literal's provisional result is owned by the source target. Its tag
+/// distinguishes it from an ordinary variable occupying a result position.
 pub(crate) fn closure_ret_var_id(fn_id: ClosureTarget) -> TypeVarId {
-    closure_var_id(fn_id, MAX_CLOSURE_ARG_VAR as usize)
+    assert!(fn_id.0 < RETURN_TAG, "closure target exceeds the return variable range");
+    TypeVarId(RETURN_TAG | fn_id.0)
+}
+
+pub(super) fn closure_return_owner(id: TypeVarId) -> Option<ClosureTarget> {
+    ((id.0 & VARIABLE_TAGS) == RETURN_TAG).then_some(ClosureTarget(id.0 & !RETURN_TAG))
 }
 
 /// The structural position a closure-surface var addresses within its owner's
@@ -57,27 +45,17 @@ pub enum ClosureSurfacePos {
     Ret,
 }
 
-/// Invert [`closure_var_id`]/[`closure_ret_var_id`]: recover the owning `ClosureTarget`
-/// and structural position packed into a free var id. Returns `None` for a
-/// structural address (its tag is set, so it is not a closure-surface free var
-/// and never uses this `fn_id * 64 + pos` encoding).
-///
-/// This is the decode half of the closure-var encoding, kept beside the encode
-/// half so the stride is defined in exactly one place. It does not by itself
-/// prove the id *is* a closure-surface var — a resolver encounter var or
-/// typedef param also lives in the untagged space — so callers gate the result
-/// against the owner's real arity before trusting the decode.
+/// Decode a source-owned return or a possible legacy argument. Ordinary free
+/// variables share the argument range, so callers check the target's arity.
 #[cfg(any(test, feature = "test-support"))]
 pub fn decode_closure_surface_var(id: TypeVarId) -> Option<(ClosureTarget, ClosureSurfacePos)> {
-    if id.0 & super::addressed::ADDRESS_TAG != 0 {
+    if let Some(owner) = closure_return_owner(id) {
+        return Some((owner, ClosureSurfacePos::Ret));
+    }
+    if id.0 & VARIABLE_TAGS != 0 {
         return None;
     }
     let fn_id = ClosureTarget(id.0 / VAR_STRIDE_PER_FN);
     let pos = id.0 % VAR_STRIDE_PER_FN;
-    let position = if pos == MAX_CLOSURE_ARG_VAR {
-        ClosureSurfacePos::Ret
-    } else {
-        ClosureSurfacePos::Arg(pos)
-    };
-    Some((fn_id, position))
+    Some((fn_id, ClosureSurfacePos::Arg(pos)))
 }
