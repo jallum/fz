@@ -40,7 +40,7 @@ use super::super::semantic::{
     UndefinedFunction, Verdict,
 };
 use super::super::semantic::{callee_check, callee_takes_no_call_of_arity};
-use super::super::source_equations::{FamilyInputs, PublishedRows, PublishingSite, family_inputs};
+use super::super::source_equations::{FamilyInputs, PublishedRows, PublishingSite, family_inputs, follows_call_site};
 use super::super::types::{ClosureTarget, KeyAt, MapKey, MapTypeEntry, MapTypeKey, Ty, Types};
 use super::super::world::{BodyShape, World};
 use super::super::{Namespace, SourceOwner};
@@ -758,11 +758,17 @@ fn walk_activation(
         // readers wait on.
         callsite_summary_changed |= super::super::drive::ExecutionContext::new(world, tel)
             .define_callsite_summary(call.key.clone(), call.resolution.clone());
-        let targets_fact = FactKey::CallSiteTargets(call.key.clone());
         let targets_changed = world.define_callsite_targets(call.key.clone(), CallSiteTargets::of(&call.resolution));
-        outputs.push(targets_fact.clone());
-        if targets_changed {
-            changed.push(targets_fact);
+        let followed = lowered_body
+            .as_deref()
+            .and_then(|body| body.callsite_tail(call.key.callsite))
+            .is_some_and(|tail| follows_call_site(world, function, tail));
+        if followed {
+            let targets_fact = FactKey::CallSiteTargets(call.key.clone());
+            outputs.push(targets_fact.clone());
+            if targets_changed {
+                changed.push(targets_fact);
+            }
         }
         for callee_activation in &call.activations {
             if emitted_activations.insert(callee_activation.key.clone()) {

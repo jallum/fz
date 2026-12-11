@@ -16,9 +16,10 @@ use self::carrier::{input_uses, spine_components};
 use self::lower::{Edge, ProofReads, StackProofFailure, Value, operand, templates};
 use self::reads::RecordedReads;
 use self::stack::ArgumentSlot;
+use super::body::{ControlDestination, DirectCallee};
 use super::drive::{DependencyKey, Job, UseCollector};
 use super::semantic::ActivationInputMap;
-use super::{ActivationKey, FactKey, FunctionId, Ty, World};
+use super::{ActivationKey, FactKey, FunctionId, LoweredTail, Ty, World};
 use fz_types::MapReach;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -33,6 +34,19 @@ struct Cycle {
 }
 
 impl Cycle {
+    /// A direct tail call that returns to the caller's caller, into a member
+    /// of this family: the only call sites the solver's routes follow.
+    fn follows(&self, tail: &LoweredTail) -> bool {
+        matches!(
+            tail,
+            LoweredTail::DirectCall {
+                callee: DirectCallee::Function(callee),
+                dest: ControlDestination::Return,
+                ..
+            } if self.positions.contains_key(callee)
+        )
+    }
+
     fn starts_with_empty_stack(&self, function: FunctionId, seed: &[Ty], empty: Ty) -> bool {
         self.positions
             .get(&function)
@@ -351,6 +365,16 @@ fn cache_edges(world: &mut World, function: FunctionId) -> bool {
         world.source_relations.edges.insert(function, edges);
     }
     carrier::possible_at_body(function, &world.source_relations.edges[&function])
+}
+
+/// Whether the routes of `function`'s published stack family follow `tail`.
+/// An analysis publishes a call site's targets as a fact exactly then.
+pub(in crate::compiler2) fn follows_call_site(world: &World, function: FunctionId, tail: &LoweredTail) -> bool {
+    world
+        .source_relations
+        .published
+        .get(&function)
+        .is_some_and(|cycle| cycle.follows(tail))
 }
 
 /// Publish the stack shape alongside the static reach which owns the edge

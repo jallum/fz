@@ -239,6 +239,88 @@ def main(), do: {Frames.observed(<<64, 0>>), Frames.observed(<<192, 0>>)}
     }
 }
 
+// The solver follows a tail call between members of one stack family, so only
+// there does an analysis publish the call site's targets as a fact; a call out
+// of the family, or from a function with no family, is data alone.
+#[test]
+fn a_call_sites_targets_are_published_only_where_the_solver_follows_it() {
+    const SOURCE: &str = r#"defmodule Frames do
+  def scan(<<0, rest::binary>>, s), do: push(rest, s)
+  def scan(<<2, rest::binary>>, [:a, :m | s]), do: scan(rest, s)
+  def scan(<<9, _::binary>>, _), do: done()
+  def scan(<<>>, _), do: :done
+  def push(rest, s), do: scan(rest, [:a, :m | s])
+  def done(), do: :stopped
+end
+def main(), do: Frames.scan(<<0, 2>>, [])
+"#;
+    let telemetry = ConfiguredTelemetry::new();
+    let functions = FunctionCapture::new();
+    functions.install(&telemetry);
+    let mut compiler = Compiler2::new(telemetry);
+    compiler.submit_code(CodeSubmission {
+        name: Some("followed_call_sites.fz".into()),
+        text: SOURCE.into(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    compiler.run_root_interp(root).expect("execute the program");
+
+    let world = compiler.world();
+    let family = [function_id(&functions, "scan", 2), function_id(&functions, "push", 2)];
+    let program = [family[0], family[1], function_id(&functions, "main", 0)];
+    let analyses: Vec<_> = world
+        .work_graph
+        .facts()
+        .keys()
+        .filter_map(|key| match key {
+            crate::compiler2::drive::DependencyKey::Fact(FactKey::ActivationAnalyzed(activation))
+                if program.contains(&activation.function) =>
+            {
+                Some(activation.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    let mut followed = 0;
+    let mut unfollowed = 0;
+    for activation in &analyses {
+        let published = world.job_outputs(&Job::AnalyzeActivation(activation.clone()));
+        let analysis = world.activation_analysis(activation).expect("a settled analysis");
+        for &callsite in &analysis.callsites {
+            let site = crate::compiler2::CallSiteKey {
+                activation: activation.clone(),
+                callsite,
+            };
+            let summary = world.callsite_summary(&site).expect("a reached call site's summary");
+            let calls_family_member = summary.targets.iter().any(
+                |target| matches!(target.callee, crate::compiler2::SelectedCallee::Function(f) if family.contains(&f)),
+            );
+            let expected = calls_family_member && family.contains(&activation.function);
+            assert_eq!(
+                published.contains(&FactKey::CallSiteTargets(site.clone())),
+                expected,
+                "targets of {site:?} are a fact exactly when a family member tail-calls a family member",
+            );
+            assert!(
+                world.callsite_targets(&site).is_some() || summary.targets.is_empty(),
+                "the targets stay world data for every reached call site"
+            );
+            if expected {
+                followed += 1;
+            } else {
+                unfollowed += 1;
+            }
+        }
+    }
+    assert!(followed >= 2, "scan->push and push->scan are followed: {followed}");
+    assert!(unfollowed >= 2, "main->scan and scan->done are not: {unfollowed}");
+}
+
 #[test]
 fn editing_stack_carriers_updates_the_shared_shape_even_when_reach_is_unchanged() {
     const DRIVER: &str = r#"defmodule CarrierCaller do
