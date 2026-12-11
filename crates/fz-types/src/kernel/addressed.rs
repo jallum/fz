@@ -225,11 +225,27 @@ impl Types {
     /// interner folds two same-shape vectors to one identity — no separate
     /// normalization pass exists. The key's `r0` result is appended by the
     /// caller and cannot collide with an input address.
+    ///
+    /// The answer depends on the vector alone, so it is found once for each
+    /// vector. An answer that still names a recursive construction in flight
+    /// stands for something unfinished and is not remembered.
     pub fn address_inputs(&mut self, inputs: &mut [Ty]) {
+        if let Some(addressed) = self.addressed_inputs.get(&*inputs) {
+            inputs.copy_from_slice(addressed);
+            return;
+        }
+        let asked: Box<[Ty]> = inputs.into();
         let mut correlations = AddressCorrelations::default();
         let mut path = Vec::new();
+        let mut settled = true;
         for (i, input) in inputs.iter_mut().enumerate() {
-            *input = self.address_remap(*input, AddrStep::Param(i as u16), &mut path, &mut correlations);
+            let (addressed, finished) =
+                self.address_remap(*input, AddrStep::Param(i as u16), &mut path, &mut correlations);
+            *input = addressed;
+            settled &= finished;
+        }
+        if settled {
+            self.addressed_inputs.insert(asked, inputs.into());
         }
     }
 
@@ -272,9 +288,14 @@ impl Types {
         let params: Vec<Ty> = params
             .iter()
             .enumerate()
-            .map(|(i, &p)| self.address_remap(p, AddrStep::Param(i as u16), &mut path, &mut correlations))
+            .map(|(i, &p)| {
+                self.address_remap(p, AddrStep::Param(i as u16), &mut path, &mut correlations)
+                    .0
+            })
             .collect();
-        let result = self.address_remap(result, AddrStep::Result, &mut path, &mut correlations);
+        let result = self
+            .address_remap(result, AddrStep::Result, &mut path, &mut correlations)
+            .0;
         let arrow = self.arrow_owned(params, result);
         (arrow, correlations.values)
     }
@@ -283,18 +304,19 @@ impl Types {
     /// the explicit value/binder correlation scopes so repeats share only in
     /// their owning scope, and recursing with the address path extended. `path`
     /// is the shared buffer, empty on entry and on return; `root` is its first step.
+    /// Returns the remapped type and whether it is finished: one that names a
+    /// recursive construction in flight is not.
     fn address_remap(
         &mut self,
         ty: Ty,
         root: AddrStep,
         path: &mut Vec<AddrStep>,
         correlations: &mut AddressCorrelations,
-    ) -> Ty {
-        self.address_child(ty, root, path, correlations, AddressOwner::EmbeddedValue)
+    ) -> (Ty, bool) {
+        self.address_step(ty, root, path, correlations, AddressOwner::EmbeddedValue)
     }
 
-    /// The remap of the child of the current node reached by `step`. A child
-    /// with no variables is itself, and the path buffer is not touched for it.
+    /// The remap of the child of the current node reached by `step`.
     fn address_child(
         &mut self,
         ty: Ty,
@@ -303,17 +325,29 @@ impl Types {
         correlations: &mut AddressCorrelations,
         owner: AddressOwner,
     ) -> Ty {
+        self.address_step(ty, step, path, correlations, owner).0
+    }
+
+    /// The remap of the type reached by `step`, and whether it is finished. A
+    /// type with no variables is itself, and the path buffer is not touched
+    /// for it.
+    fn address_step(
+        &mut self,
+        ty: Ty,
+        step: AddrStep,
+        path: &mut Vec<AddrStep>,
+        correlations: &mut AddressCorrelations,
+        owner: AddressOwner,
+    ) -> (Ty, bool) {
         if !self.has_vars(&ty) {
-            return ty;
+            return (ty, true);
         }
         path.push(step);
-        let remapped = self
-            .map_type(
-                || super::recursive::Mapper::Address(owner),
-                ty,
-                |types| types.address_remap_with(ty, path, correlations, owner),
-            )
-            .0;
+        let remapped = self.map_type(
+            || super::recursive::Mapper::Address(owner),
+            ty,
+            |types| types.address_remap_with(ty, path, correlations, owner),
+        );
         path.pop();
         remapped
     }

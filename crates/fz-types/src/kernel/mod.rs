@@ -271,6 +271,8 @@ pub struct Types {
     self_nested_closure_folds: HashMap<(Ty, Vec<ClosureTarget>), Ty>,
     /// Memoized `activation_key_arrow`: the dispatch key each query derives.
     activation_key_arrows: HashMap<(Ty, bool, bool), Vec<KeyedDemand>>,
+    /// Memoized `address_inputs`: each input vector addressed among itself.
+    addressed_inputs: HashMap<Box<[Ty]>, Box<[Ty]>>,
     /// Interned structural addresses (`a0`, `a1_0`, `r0`, ...). Keyed by the
     /// address path so the same address always yields the same `TypeVarId`,
     /// making the addressed arrow canonical by construction. See `addressed`.
@@ -898,6 +900,7 @@ impl Types {
             lane_unions: HashMap::default(),
             self_nested_closure_folds: HashMap::default(),
             activation_key_arrows: HashMap::default(),
+            addressed_inputs: HashMap::default(),
             address_vars: HashMap::default(),
             address_paths: Vec::new(),
             address_tys: Vec::new(),

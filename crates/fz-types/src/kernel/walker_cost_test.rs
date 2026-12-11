@@ -229,3 +229,35 @@ fn joining_equivalent_recursive_tuples_preserves_the_callable_cases() {
         assert_eq!(t.union(a, b), split);
     }
 }
+
+/// Addressing reads its input vector and nothing else, so the answer for a
+/// vector is found once. A recursive type that holds a variable is the dear
+/// case: remapping it rebuilds the recursion, even to arrive back at the type
+/// it started from.
+#[test]
+fn addressing_an_input_vector_again_rebuilds_no_type() {
+    let mut t = Types::new();
+    let element = t.type_var(TypeVarId(70));
+    let nest = t.recursive(1, |t, me| {
+        let deeper = t.non_empty_list(me[0]);
+        vec![t.union(element, deeper)]
+    })[0];
+    let flag = t.bool();
+
+    let mut first = [flag, nest];
+    t.address_inputs(&mut first);
+    let before = t.interning_work_stats();
+    let mut again = [flag, nest];
+    t.address_inputs(&mut again);
+    let after = t.interning_work_stats();
+
+    assert_eq!(again, first);
+    assert_eq!(
+        (
+            after.normalizations - before.normalizations,
+            after.inserted - before.inserted
+        ),
+        (0, 0),
+        "the second addressing of one vector is answered from the first"
+    );
+}
