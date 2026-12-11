@@ -277,6 +277,28 @@ fn a_seed_solution_is_reused_until_what_it_read_changes() {
     assert!(!edited.solves.is_empty(), "an edited push is solved again");
 }
 
+/// A stack written as a literal list is a seed the solver starts from: the
+/// call keeps the literal's cells, so the seed is that exact list, it is solved
+/// without a refusal, and the solver's rows still keep `:mixed` unreachable.
+/// Editing the literal into a running world seeds the cycle again.
+#[test]
+fn a_literal_list_seed_is_solved_from_its_cells() {
+    let empty = main_calling("Frames.scan(<<0, 1, 3>>, [])");
+    let top = main_calling("Frames.scan(<<0, 1, 3>>, [:top])");
+    let logs = compile_steps(&[&[("frames.fz", FRAMES), ("main.fz", &empty)], &[("main.fz", &top)]]);
+    let [first, edited] = logs.as_slice() else {
+        panic!("two compiles")
+    };
+    assert_eq!(first.answer, ":done");
+    let solve = edited
+        .solves
+        .iter()
+        .find(|solve| solve.seed.contains(":top"))
+        .unwrap_or_else(|| panic!("the literal seed is solved: {:?}", edited.solves));
+    assert_eq!(solve.refusal, None, "{solve:?}");
+    assert_eq!(edited.answer, ":done", "the solver's rows keep :mixed unreachable");
+}
+
 const EDIT_ROUTE: &str = r#"defmodule EditRoute do
   def walk(<<1, rest::binary>>, :walk, stack), do: check(rest, :scan, [:frame, :a | stack])
   def walk(<<0, rest::binary>>, :walk, stack), do: check(rest, :finish, [:done, :saved | stack])

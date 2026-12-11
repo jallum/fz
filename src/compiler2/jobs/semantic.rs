@@ -38,7 +38,7 @@ use super::super::semantic::{
     UndefinedFunction, Verdict,
 };
 use super::super::semantic::{callee_check, callee_takes_no_call_of_arity};
-use super::super::source_equations::{FamilyInputs, PublishingSite, family_inputs, follows_call_site};
+use super::super::source_equations::{FamilyInputs, PublishingSite, family_inputs, follows_call_site, stack_carrier};
 use super::super::types::{ClosureTarget, KeyAt, MapKey, MapTypeEntry, MapTypeKey, Ty, Types};
 use super::super::world::{BodyShape, World};
 use super::super::{Namespace, SourceOwner};
@@ -3199,7 +3199,17 @@ fn plan_direct_call(
         )));
     };
     let input_types = if shape == CalleeShape::Activation {
-        refine_inspected_list_arguments(world, caller, function, Cow::Owned(input_types), call).into_owned()
+        let (refined, carrier_ready) =
+            refine_inspected_list_arguments(world, caller, function, Cow::Owned(input_types), call);
+        if !carrier_ready {
+            let _ = world.require_call_key_facts(caller.root, function, &refined, call.uses);
+            return Ok(DirectCallPlan::Done((
+                CallSiteResolution::Unresolved,
+                Vec::new(),
+                CallReturn::awaited(call.uses),
+            )));
+        }
+        refined.into_owned()
     } else {
         input_types
     };
@@ -3464,7 +3474,9 @@ fn resolve_protocol_call(
     let mut planned = Vec::with_capacity(matches.len());
     let caller_owner = world.function_definition(caller.function).0.owner;
     for (selected, overlap) in matches {
-        let sent = refine_inspected_list_arguments(world, caller, selected.function, Cow::Borrowed(&input_types), call);
+        let (sent, carrier_ready) =
+            refine_inspected_list_arguments(world, caller, selected.function, Cow::Borrowed(&input_types), call);
+        keyed &= carrier_ready;
         let refined = refine_protocol_target_inputs(world, &sent, overlap);
         let (refined, contract, rejection) =
             refine_function_call_surface(world, selected.function, refined, Some((caller_owner, call_span)));
@@ -4516,20 +4528,24 @@ fn literal_term_ty(world: &mut World, term: &LiteralTerm) -> Ty {
 }
 
 /// A clause that looks past a list head can distinguish a constructed frame from
-/// a shorter list with the same elements. Materialize the prefix it inspects.
+/// a shorter list with the same elements. Materialize the prefix it inspects,
+/// and the whole of a literal passed as the stack of a stack family. The flag
+/// is `false` while the callee's stack family is still awaited: the wait is
+/// recorded, the inputs come back without the stack's cells, and the caller
+/// asks the callee's keying facts in the same pass before it stands down.
 fn refine_inspected_list_arguments<'a>(
     world: &mut World,
     caller: &ActivationKey,
     function: FunctionId,
     mut inputs: Cow<'a, [Ty]>,
     call: &mut CallResolution,
-) -> Cow<'a, [Ty]> {
+) -> (Cow<'a, [Ty]>, bool) {
     if !matches!(world.function_body_shape(function), BodyShape::Clauses) {
-        return inputs;
+        return (inputs, true);
     }
     let body = world.lowered_body(caller.function);
     let Some(args) = body.call_args(call.site) else {
-        return inputs;
+        return (inputs, true);
     };
     let list_source = |arg: &CallArg| match body.value_definition(arg.value) {
         Some(
@@ -4542,7 +4558,7 @@ fn refine_inspected_list_arguments<'a>(
         _ => None,
     };
     if !args.iter().any(|arg| list_source(arg).is_some()) {
-        return inputs;
+        return (inputs, true);
     }
     call.uses.read(FactKey::EntryDispatch(function));
     let plan = world.entry_dispatch(function);
@@ -4550,7 +4566,7 @@ fn refine_inspected_list_arguments<'a>(
         .call_input_mode(call.site)
         .expect("a call with positional arguments has an input mode");
     let Some(first_arg) = mode.semantic_index(inputs.len(), args.len(), 0) else {
-        return inputs;
+        return (inputs, true);
     };
     for &InspectedListPrefix { input: slot, depth } in plan.inspected_list_prefixes() {
         if let Some(source) = slot
@@ -4574,7 +4590,27 @@ fn refine_inspected_list_arguments<'a>(
             }
         }
     }
-    inputs
+    let carrier = match stack_carrier(world, function, call.uses) {
+        Ok(carrier) => carrier,
+        Err(awaited) => {
+            for wait in awaited {
+                call.uses.record_wait(wait);
+            }
+            return (inputs, false);
+        }
+    };
+    if let Some(slot) = carrier
+        && let Some(LoweredStep::Const {
+            literal: LiteralTerm::List(items),
+            ..
+        }) = slot
+            .checked_sub(first_arg)
+            .and_then(|i| args.get(i))
+            .and_then(list_source)
+    {
+        inputs.to_mut()[slot] = literal_prefix_ty(world, items, items.len(), inputs[slot]);
+    }
+    (inputs, true)
 }
 
 /// Rebuild the cells the pattern examines in the current caller row.

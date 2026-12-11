@@ -6817,3 +6817,31 @@ fn a_remembered_probe_gives_the_verdict_the_rule_gives() {
         }
     }
 }
+
+/// Only a list type of one exact length is a finite stack; a list whose length
+/// the type does not fix is not, however few elements it names.
+#[test]
+fn exact_list_cells_reads_only_lists_of_one_exact_length() {
+    let mut types = Types::new();
+    let a = types.atom_lit("a");
+    let b = types.atom_lit("b");
+    let empty = types.empty_list();
+    let one = types.cons_cell(a, empty);
+    let two = types.cons_cell(b, one);
+    let open = types.non_empty_list(a);
+    let any_length = types.list(a);
+    let literal = types.cons(a, empty);
+    let tuple = types.tuple(&[a, b]);
+
+    assert_eq!(types.exact_list_cells(&empty), Some(vec![]));
+    assert_eq!(types.exact_list_cells(&one), Some(vec![a]));
+    assert_eq!(types.exact_list_cells(&two), Some(vec![b, a]));
+    assert_eq!(types.exact_list_cells(&open), None, "non_empty_list(:a) has no length");
+    assert_eq!(types.exact_list_cells(&any_length), None, "list(:a) may be empty");
+    assert_eq!(
+        types.exact_list_cells(&literal),
+        None,
+        "cons builds the open list a written literal is typed as"
+    );
+    assert_eq!(types.exact_list_cells(&tuple), None);
+}
