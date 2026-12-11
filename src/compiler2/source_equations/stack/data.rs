@@ -86,8 +86,9 @@ impl<'a> ReachedSites<'a> {
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct NodeId(usize);
 
-#[derive(Clone, Copy)]
-enum Primitive {
+/// The library calls the solver follows as operations on their argument.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub(in crate::compiler2::source_equations) enum Primitive {
     Reverse,
     FromList,
 }
