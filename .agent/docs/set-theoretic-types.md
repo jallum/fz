@@ -1144,8 +1144,16 @@ has to stop where it started.
   be decided again. If A closes true using C, B now depends on C.
   Each conditional slot waits on its deepest assumption, which closes first.
   Discharging the last assumption makes the answer decided for the rest of
-  the root. Closing the root clears every slot. Kernel tests compare root
-  verdicts with a walk that keeps nothing and recheck decided hits in isolation.
+  the root. Closing the root clears every slot, and moves the decided answers
+  about finished descriptors to a second table (`Questions::finished`) that
+  lasts as long as the types do. A descriptor is finished when no cluster is
+  being committed and none of its children is a node of an equation still
+  being solved (`TyCtx::parts_are_finished`); what it denotes no longer
+  changes, so neither do the answers about it. A question that misses its
+  root-local slot is answered from that table before it is opened. Each
+  descriptor the table mentions is held once (`Questions::operands`). Kernel
+  tests compare root verdicts with a walk that keeps nothing and recheck
+  decided hits in isolation.
 - **Constructions.** A set operation on a recursive operand, and the interning
   of a descriptor that reaches one, run through `Types::recursive_operation`:
   each construction reserves a binder name. A re-entry gets the interned
