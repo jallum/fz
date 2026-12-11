@@ -357,13 +357,14 @@ A call's key is its arguments' types run through the callee's demand
 ([`type-specialization`](type-specialization.md)), with one exception: a call
 inside the callee's call cycle, with an argument that carries a constructor,
 keys each slot the cycle supplies from the cycle's entry (`call_key`). A call
-back to the entering activation's function keeps that activation's own column;
-a call to another member keys the slot as `any` and carries the entering
-activation as `ActivationKey::entry`. The states a recursion passes through do
-not mint activations, and two entries into one cycle keep their chains apart
-with no table shared between jobs. The arguments' real types are untouched --
-they are what the `ActivationContribution` carries, and so what the callee's
-input evidence joins. `World::require_call_key_facts` asks the callee's
+back to the entering activation's function uses its supplied columns to key
+the call. When a nonsupplied column of that key is disjoint from the entry's
+column, the key leaves supplied columns open and carries the original entry
+in the cycle seat. A call to another member also uses a seat. Entries keep
+their chains apart when a fixed input moves them to a disjoint control state.
+Overlapping domains still use the ordinary re-entry key. In both cases, the
+`ActivationContribution` carries the actual arguments as the callee's input
+evidence. `World::require_call_key_facts` asks the callee's
 `Recursive` fact beside the keying facts for exactly those calls.
 
 Every callsite the walk REACHES publishes its edge, resolved or not
