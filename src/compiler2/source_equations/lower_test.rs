@@ -216,7 +216,7 @@ fn a_missing_dynamic_module_interface_is_recorded_before_declining() {
     let mut reads = ProofReads::default();
     assert_eq!(
         fixed_callee(&mut world, &callee, &env, 1, &mut reads),
-        Err("module expression has no settled interface")
+        Err(StackProofFailure::ModuleInterfaceUnsettled)
     );
     let module = world
         .module_named(&name)

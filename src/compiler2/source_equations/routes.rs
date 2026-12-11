@@ -1,4 +1,4 @@
-use super::{Cycle, ReceiverRows, Route, adapter::Adapted};
+use super::{Cycle, ReceiverRows, Route, adapter::Adapted, reads::RecordedReads};
 use crate::compiler2::body::{ControlDestination, DirectCallee};
 use crate::compiler2::drive::UseCollector;
 use crate::compiler2::{ActivationKey, CallSiteKey, ControlEntryId, FactKey, LoweredBody, LoweredTail, World};
@@ -13,7 +13,7 @@ pub(super) struct Routes(RefCell<BTreeMap<ActivationKey, Reachable>>);
 
 #[derive(Default)]
 struct Reachable {
-    reads: Vec<(FactKey, Option<u64>)>,
+    reads: RecordedReads,
     links: BTreeSet<Route>,
     rows: Rc<ReceiverRows>,
 }
@@ -29,7 +29,7 @@ impl Routes {
     ) -> Rc<ReceiverRows> {
         let mut roots = self.0.borrow_mut();
         let reach = roots.entry(root.clone()).or_default();
-        if reach.reads.is_empty() || reach.reads.iter().any(|(fact, rev)| world.fact_revision(fact) != *rev) {
+        if reach.reads.is_empty() || !reach.reads.unchanged(world) {
             let (reads, links) = reachable(world, root, cycle);
             if links != reach.links {
                 reach.rows = Rc::new(native.solve_activated(world, root, &links).unwrap_or_default());
@@ -37,15 +37,15 @@ impl Routes {
             }
             reach.reads = reads;
         }
-        for (fact, _) in &reach.reads {
+        for fact in reach.reads.facts() {
             uses.read(fact.clone());
         }
         reach.rows.clone()
     }
 }
 
-fn reachable(world: &World, root: &ActivationKey, cycle: &Cycle) -> (Vec<(FactKey, Option<u64>)>, BTreeSet<Route>) {
-    let mut reads = Vec::new();
+fn reachable(world: &World, root: &ActivationKey, cycle: &Cycle) -> (RecordedReads, BTreeSet<Route>) {
+    let mut reads = RecordedReads::default();
     let mut links = BTreeSet::new();
     let mut seen = BTreeSet::from([root.clone()]);
     let mut todo = vec![root.clone()];
@@ -69,8 +69,7 @@ fn reachable(world: &World, root: &ActivationKey, cycle: &Cycle) -> (Vec<(FactKe
                 activation: source.clone(),
                 callsite: *callsite,
             };
-            let fact = FactKey::CallSiteTargets(site.clone());
-            reads.push((fact.clone(), world.fact_revision(&fact)));
+            reads.record(world, FactKey::CallSiteTargets(site.clone()), ());
             let Some(targets) = world.callsite_targets(&site) else {
                 continue;
             };

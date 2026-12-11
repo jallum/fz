@@ -1,3 +1,4 @@
+use super::super::PublishedRows;
 use super::super::lower::{ProofReads, templates};
 use super::*;
 use crate::compiler2::drive_harness::{FunctionCapture, assert_resolved, function_id};
@@ -31,9 +32,18 @@ fn guard_labels_respect_runtime_atom_equality_and_binary_alignment() {
     let broad_bits = types.bitstring();
     let partial_byte = types.bitstring_of_len(Some(1));
     let by_type = Region::Type(binary);
-    assert_eq!(verdict(&mut world, &symbols.labels[bytes.0], &by_type), Some(true));
-    assert_eq!(verdict(&mut world, &Label::Kind(partial_byte), &by_type), Some(false));
-    assert_eq!(verdict(&mut world, &Label::Kind(broad_bits), &by_type), None);
+    assert_eq!(
+        verdict(&mut world, &symbols.labels[bytes.0], &by_type),
+        GuardAnswer::Holds
+    );
+    assert_eq!(
+        verdict(&mut world, &Label::Kind(partial_byte), &by_type),
+        GuardAnswer::Fails
+    );
+    assert_eq!(
+        verdict(&mut world, &Label::Kind(broad_bits), &by_type),
+        GuardAnswer::Unknown
+    );
     assert!(symbols.ordinary(&Value::Opaque).is_err());
 }
 
@@ -271,7 +281,10 @@ fn publishing_sites_keep_sibling_stacks_separate_at_one_target_control() {
             Some(std::rc::Rc::new(relations.remove(0))),
         )],
     };
-    let (closed, rows) = family
+    let PublishedRows {
+        solved_stack: closed,
+        rows,
+    } = family
         .publish(types, sites[3], |_| None, &[actual_key, actual_stack])
         .unwrap();
     assert_eq!(closed, None);
@@ -282,7 +295,10 @@ fn publishing_sites_keep_sibling_stacks_separate_at_one_target_control() {
     assert!(rows.contains(&vec![output, actual_stack]));
     // A known disjoint scalar cannot erase the unknown alternative.
     let genuine = types.atom_lit("genuine");
-    let (closed, rows) = family.publish(types, sites[3], |_| None, &[genuine, nil]).unwrap();
+    let PublishedRows {
+        solved_stack: closed,
+        rows,
+    } = family.publish(types, sites[3], |_| None, &[genuine, nil]).unwrap();
     assert_eq!((closed, rows), (None, vec![vec![genuine, nil]]));
 }
 

@@ -147,6 +147,7 @@ fn cycle_supplied(settled: &Settled, name: &str, arity: u64) -> u64 {
         .body_keying(function)
         .unwrap_or_else(|| panic!("body keying for {name}/{arity}"))
         .cycle_supplied
+        .bits()
 }
 
 #[test]

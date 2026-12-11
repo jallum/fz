@@ -2018,14 +2018,20 @@ fn analyze_tail(
                         if proof_site {
                             walks.observe_call_tail(
                                 entry_id,
-                                alternatives.as_ref().is_some_and(|(_, rows)| rows.is_empty()),
+                                alternatives.as_ref().is_some_and(|published| published.rows.is_empty()),
                             );
                         }
                         let mut resolution = walk.call(*callsite, values);
                         match alternatives {
-                            Some((slot, rows)) => {
-                                resolve_stack_call(world, tel, activation, *callee, slot, rows, &mut resolution)?
-                            }
+                            Some(published) => resolve_stack_call(
+                                world,
+                                tel,
+                                activation,
+                                *callee,
+                                published.solved_stack,
+                                published.rows,
+                                &mut resolution,
+                            )?,
                             None => resolve_direct_call(
                                 world,
                                 tel,
@@ -2567,7 +2573,7 @@ impl super::super::source_equations::FamilyInputs {
         site: super::super::source_equations::PublishingSite,
         values: &SemanticValues,
         actual: &[Ty],
-    ) -> Option<(Option<usize>, Vec<Vec<Ty>>)> {
+    ) -> Option<super::super::source_equations::PublishedRows> {
         let (clause, inputs) = values.source.as_ref()?;
         let body = world.lowered_body(caller.function);
         let LoweredBody::Clauses { clauses, .. } = &*body;
@@ -4259,13 +4265,15 @@ fn cycle_supplied_slots(world: &World, caller: &ActivationKey, function: Functio
     }
     let in_cycle = world.reach_returns_to(function, caller.function);
     let mask = if in_cycle {
-        world.body_keying(function).map_or(0, |keying| keying.cycle_supplied)
+        world
+            .body_keying(function)
+            .map_or(SuppliedSlots::default(), |keying| keying.cycle_supplied)
     } else {
-        0
+        SuppliedSlots::default()
     };
     let demand = world.input_demand(function);
     (0..arg_types.len().min(u64::BITS as usize))
-        .filter(|slot| mask & (1 << slot) != 0)
+        .filter(|&slot| mask.contains(slot))
         .filter(|&slot| {
             let inspected = demand
                 .and_then(|d| d.local_dispatch.get(slot))

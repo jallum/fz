@@ -1,6 +1,6 @@
 use crate::dispatch_matrix::demand::DispatchDemand;
 
-use super::identity::Raised;
+use super::identity::{Raised, SuppliedSlots};
 use super::keying::{BodyKeying, InputDemand};
 use super::types::ClosureTarget;
 use super::{
@@ -786,7 +786,7 @@ fn compiler2_activation_inputs_are_distinct_from_the_canonical_activation_key() 
         BodyKeying {
             recursive: true,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: SuppliedSlots::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -836,7 +836,7 @@ fn compiler2_an_evidence_row_folds_a_self_nested_closure_the_way_its_key_does() 
         BodyKeying {
             recursive: false,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: SuppliedSlots::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -885,7 +885,7 @@ fn compiler2_recursive_activation_key_ignores_accumulator_list_shape() {
         BodyKeying {
             recursive: true,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: SuppliedSlots::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -929,7 +929,7 @@ fn compiler2_recursive_activation_key_ignores_tuple_accumulator_list_shape() {
         BodyKeying {
             recursive: true,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: SuppliedSlots::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -983,7 +983,7 @@ fn whole_input_evidence_keeps_wrapped_cells_and_forgets_unobserved_summary_heads
         BodyKeying {
             recursive: false,
             consumes_callable_identity: false,
-            cycle_supplied: 0,
+            cycle_supplied: SuppliedSlots::default(),
             cycle_inputs_bounded: false,
         },
     );
@@ -1022,7 +1022,7 @@ fn compiler2_activation_input_join_is_quiet_for_absorbed_list_evidence() {
         BodyKeying {
             recursive: false,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: SuppliedSlots::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -1113,7 +1113,7 @@ fn compiler2_activation_analysis_preserves_prior_input_frontier() {
         BodyKeying {
             recursive: true,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: SuppliedSlots::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -1123,7 +1123,7 @@ fn compiler2_activation_analysis_preserves_prior_input_frontier() {
         BodyKeying {
             recursive: true,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: SuppliedSlots::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -1181,7 +1181,7 @@ fn compiler2_recursive_list_shape_key_accepts_joined_list_family_evidence() {
         BodyKeying {
             recursive: true,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: SuppliedSlots::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -1220,7 +1220,7 @@ fn a_repeated_activation_input_contribution_refolds_nothing() {
         BodyKeying {
             recursive: false,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: SuppliedSlots::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -1276,7 +1276,7 @@ fn compiler2_activation_inputs_retract_one_publishers_stale_contribution() {
         BodyKeying {
             recursive: false,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: SuppliedSlots::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -1365,7 +1365,7 @@ fn a_fresh_recursive_input_cannot_support_itself_after_its_seed_withdraws() {
                 cycle_inputs_bounded: false,
                 recursive: true,
                 consumes_callable_identity: false,
-                cycle_supplied: 0,
+                cycle_supplied: SuppliedSlots::default(),
             },
         );
         world.define_input_demand(recursive, unforwarded_demand(vec![DispatchDemand::Ignore]));
@@ -1515,7 +1515,7 @@ fn compiler2_correlated_activation_input_rows_stay_alternatives() {
         BodyKeying {
             recursive: false,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: SuppliedSlots::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -1596,7 +1596,7 @@ fn compiler2_withdrawing_a_publisher_retracts_only_its_rows() {
         BodyKeying {
             recursive: false,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: SuppliedSlots::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -1655,7 +1655,7 @@ fn compiler2_activation_input_rows_widen_past_the_budget() {
         BodyKeying {
             recursive: false,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: SuppliedSlots::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -1701,7 +1701,7 @@ fn compiler2_waiting_job_keeps_activation_input_contributions() {
         BodyKeying {
             recursive: false,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: SuppliedSlots::default(),
             cycle_inputs_bounded: false,
         }
     ));
@@ -3010,7 +3010,7 @@ impl RowWithdrawalFixture {
             BodyKeying {
                 recursive: false,
                 consumes_callable_identity: true,
-                cycle_supplied: 0,
+                cycle_supplied: SuppliedSlots::default(),
                 cycle_inputs_bounded: false,
             }
         ));
@@ -3233,7 +3233,7 @@ fn alternate_pushes_in_one_recursive_step_close_over_the_same_tail() {
             recursive: true,
             cycle_inputs_bounded: false,
             consumes_callable_identity: true,
-            cycle_supplied: 0,
+            cycle_supplied: SuppliedSlots::default(),
         },
     );
     world.define_input_demand(function, unforwarded_demand(vec![DispatchDemand::Whole]));
