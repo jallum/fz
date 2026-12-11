@@ -1091,12 +1091,6 @@ impl Stmt {
             Self::Let(_, prim) | Self::LetMany(_, prim) => prim,
         }
     }
-
-    pub fn prim_mut(&mut self) -> &mut Prim {
-        match self {
-            Self::Let(_, prim) | Self::LetMany(_, prim) => prim,
-        }
-    }
 }
 
 /// First-class continuation: an IR fn to invoke with the given captured vars
