@@ -271,6 +271,9 @@ pub struct Types {
     self_nested_closure_folds: HashMap<(Ty, Vec<ClosureTarget>), Ty>,
     /// Memoized `activation_key_arrow`: the dispatch key each query derives.
     activation_key_arrows: HashMap<(Ty, bool, bool), Vec<KeyedDemand>>,
+    /// The type each spelling that reaches a recursive type normalized to.
+    /// See `intern_reaching_recursion`.
+    recursive_normal_forms: HashMap<Descr, Ty>,
     /// Memoized `address_inputs`: each input vector addressed among itself.
     addressed_inputs: HashMap<Box<[Ty]>, Box<[Ty]>>,
     /// Interned structural addresses (`a0`, `a1_0`, `r0`, ...). Keyed by the
@@ -900,6 +903,7 @@ impl Types {
             lane_unions: HashMap::default(),
             self_nested_closure_folds: HashMap::default(),
             activation_key_arrows: HashMap::default(),
+            recursive_normal_forms: HashMap::default(),
             addressed_inputs: HashMap::default(),
             address_vars: HashMap::default(),
             address_paths: Vec::new(),
@@ -1053,11 +1057,41 @@ impl Types {
             return ty;
         }
         if self.ctx().reaches_recursion(&d) {
-            let open = recursive::Open::Intern(Box::new(d.clone()));
-            let (ty, _) = self.recursive_operation(open, |types| types.normalize_and_insert(d));
-            return ty;
+            return self.intern_reaching_recursion(d);
         }
         self.normalize_and_insert(d)
+    }
+
+    /// Normalizing a descriptor that reaches a recursive type is a recursive
+    /// operation, so the type each such spelling came to is kept and a
+    /// spelling met again is not normalized again. A spelling that is its own
+    /// normal form needs no entry: the index finds it.
+    ///
+    /// A spelling is a key only where its normal form depends on it alone.
+    /// Inside a construction in flight the answer can be that construction's
+    /// binder. The solver gives a node's id to another node once it is done
+    /// with it, and a committing cluster's descriptors are not final.
+    fn intern_reaching_recursion(&mut self, d: Descr) -> Ty {
+        let keyed = self.normal_form_depends_on_spelling_alone(&d);
+        if keyed && let Some(&ty) = self.recursive_normal_forms.get(&d) {
+            return ty;
+        }
+        let spelling = keyed.then(|| d.clone());
+        let open = recursive::Open::Intern(Box::new(d.clone()));
+        let (ty, _) = self.recursive_operation(open, |types| types.normalize_and_insert(d));
+        if let Some(spelling) = spelling
+            && *self.descr(&ty) != spelling
+        {
+            self.recursive_normal_forms.insert(spelling, ty);
+        }
+        ty
+    }
+
+    fn normal_form_depends_on_spelling_alone(&self, d: &Descr) -> bool {
+        let cx = self.ctx();
+        !cx.recursion.construction_in_flight()
+            && cx.recursion.committing.is_empty()
+            && d.children().all(|(child, _)| !cx.attrs(&child).unsettled())
     }
 
     fn normalize_and_insert(&mut self, d: Descr) -> Ty {
