@@ -105,7 +105,11 @@ end
                             "the receiver subscribes to each exact call target it used"
                         );
                     }
-                    snapshot.insert((root, target.clone()), (reach.links.clone(), rows, reach.rows.clone()));
+                    let producer = proof.native.as_ref().expect("solved stack route").clone();
+                    snapshot.insert(
+                        (root, target.clone()),
+                        (reach.links.clone(), rows, reach.rows.clone(), producer),
+                    );
                 }
             }
             snapshots.push(snapshot);
@@ -115,15 +119,18 @@ end
             let first = &snapshots[0];
             let changed = &snapshots[1];
             assert!(
-                first.iter().any(|(key, (links, before, earlier))| {
-                    changed.get(key).is_some_and(|(later_links, after, later)| {
-                        links == later_links
-                            && !Rc::ptr_eq(earlier, later)
-                            && before.iter().any(|stack| stack.contains(":a"))
-                            && after.iter().any(|stack| stack.contains(":b"))
-                    })
+                first.iter().any(|(key, (links, before, earlier, earlier_producer))| {
+                    changed
+                        .get(key)
+                        .is_some_and(|(later_links, after, later, later_producer)| {
+                            links == later_links
+                                && !Rc::ptr_eq(earlier, later)
+                                && !Rc::ptr_eq(earlier_producer, later_producer)
+                                && before.iter().any(|stack| stack.contains(":a"))
+                                && after.iter().any(|stack| stack.contains(":b"))
+                        })
                 }),
-                "an actual cached route keeps its addresses while its stack language changes"
+                "a source edit replaces the materialization producer even when the dynamic route links stay identical"
             );
         }
         observations
