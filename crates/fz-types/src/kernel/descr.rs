@@ -2,7 +2,7 @@
 
 use super::bits::BasicBits;
 use super::conj::Conj;
-use super::dnf::{dnf_diff, dnf_intersect, dnf_union, is_dnf_top};
+use super::dnf::{dnf_diff, dnf_intersect, dnf_union, every_meet, is_dnf_top};
 use super::emptiness::{func_clause_empty, list_clause_empty, resource_clause_empty, tuple_clause_empty};
 use super::map_line::map_clause_empty;
 use super::recursive::Question;
@@ -917,15 +917,16 @@ fn clauses_within<T: Clone + PartialEq>(
     dnf_diff(ours, theirs).iter().all(|c| clause_empty(cx, c))
 }
 
-/// Whether `ours ∧ theirs` is empty on one structural axis. The product is
-/// built only where both sides have clauses.
+/// Whether `ours ∧ theirs` is empty on one structural axis: every pair of
+/// clauses meets in nothing. Each pair is judged as it is met, so the product
+/// is never built, and the first pair that meets ends the walk.
 fn clauses_disjoint<T: Clone + PartialEq>(
     cx: TyCtx<'_>,
     ours: &[Conj<T>],
     theirs: &[Conj<T>],
     clause_empty: impl Fn(TyCtx<'_>, &Conj<T>) -> bool,
 ) -> bool {
-    ours.is_empty() || theirs.is_empty() || dnf_intersect(ours, theirs).iter().all(|c| clause_empty(cx, c))
+    every_meet(ours, theirs, |met| clause_empty(cx, met))
 }
 
 fn single_positive<T>(clauses: &[Conj<T>]) -> Option<&T> {
