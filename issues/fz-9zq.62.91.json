@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.62.85"
+  ],
   "created": "2026-12-11T01:55:51Z",
   "description": "From: Remediation (relayed by the Coordinator 2026-12-10). Filed after a duplicate search (stack_routes.solved, StackProofFailure, stack route, DataLabel: only fz-9zq.62.85, which this serves, and fz-9zq.62.76.4/.5/.6, which tidy the solver and do not report its decisions).\nFact (read by Remediation in the .85 dig): two decisions of the stack route solver are silent. routes.rs Routes::rows calls native.solve_activated(..).unwrap_or_default(), which discards a StackProofFailure. adapter.rs stack_support drops roots whose labels are unmaterialized, without a word. stack_routes.solved shows only `stacks: []`, so the dig needed a scratch eprintln: the missing event, per the decisions-as-telemetry rule (fz-9zq.62.81: raw data lent, nothing computed for the event).\nScope: stack_routes.solved (or a sibling event) lends the solve's refusal and the dropped roots with their unmaterialized labels, as raw handles. The swallowed error becomes a recorded refusal, not a default. One branch with no handler.\nDone when: a compile of 01978 shows the dropped roots and their Unsupported labels from events alone; counters and fixtures unchanged; docs updated. Blocks fz-9zq.62.85 so its test observes that no root drops. Owner: Remediation, stacked on #1543.",
   "id": "fz-9zq.62.91",
