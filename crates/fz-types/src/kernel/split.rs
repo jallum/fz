@@ -337,10 +337,7 @@ fn list_clause_coordinate(cx: TyCtx<'_>, clause: &Conj<ListSig>, coordinate: usi
 /// signature ends in the meet of its positives' `last`. Otherwise the ending is
 /// read off the tail coordinate of the pair.
 fn list_clause_ending(cx: TyCtx<'_>, clause: &Conj<ListSig>) -> Descr {
-    if clause.neg.iter().all(|sig| sig.cons.is_none()) {
-        return meet_of_lasts(cx, clause).unwrap_or_else(Descr::none);
-    }
-    ending_of_tail(cx, &list_clause_coordinate(cx, clause, TAIL))
+    TailsRead::default().clause_ending(cx, clause)
 }
 
 fn meet_of_lasts(cx: TyCtx<'_>, clause: &Conj<ListSig>) -> Option<Descr> {
@@ -351,48 +348,68 @@ fn meet_of_lasts(cx: TyCtx<'_>, clause: &Conj<ListSig>) -> Option<Descr> {
     Some(ends)
 }
 
-/// What the values of a tail end in: a value that is no non-empty list ends
-/// in itself, and a non-empty list ends where its own clause does.
-///
-/// A tail's non-empty lists are homogeneous (`cell_tails` builds them so), and
-/// subtracting a signature that covers every one of a clause's first cells
-/// and cells removes every list that ends in what it ends in. A signature
-/// that does not can be avoided by a cell outside it, so it leaves every
-/// ending in place.
-fn ending_of_tail(cx: TyCtx<'_>, tail: &Descr) -> Descr {
-    let non_lists = tail.intersect(&Descr::any_terminator());
-    tail.lists.iter().fold(non_lists, |ends, clause| {
-        let nested = nested_clause_ending(cx, clause);
-        ends.union(cx, &nested)
-    })
-}
+/// The clauses whose tails one reading of an ending has already followed. A
+/// recursive list is its own tail, so following tails comes back to a clause
+/// it started from. An ending is the join of what every tail reached ends in,
+/// so a clause met again has nothing left to add.
+#[derive(Default)]
+struct TailsRead(Vec<Conj<ListSig>>);
 
-fn nested_clause_ending(cx: TyCtx<'_>, clause: &Conj<ListSig>) -> Descr {
-    if clause.has_exact_tail() {
-        return list_clause_ending(cx, clause);
-    }
-    let Some(mut ends) = meet_of_lasts(cx, clause) else {
-        return Descr::none();
-    };
-    let heads = clause
-        .pos
-        .iter()
-        .filter_map(|sig| sig.cons)
-        .map(|cons| cx.descr(&cons.head));
-    let cells = clause
-        .pos
-        .iter()
-        .filter_map(|sig| sig.cons)
-        .map(|cons| cx.descr(&cons.elem));
-    let heads = heads.fold(Descr::any(), |met, head| met.intersect(head));
-    let cells = cells.fold(Descr::any(), |met, cell| met.intersect(cell));
-    for cons in clause.neg.iter().filter_map(|sig| sig.cons) {
-        let covers = heads.diff(cx.descr(&cons.head)).is_empty(cx) && cells.diff(cx.descr(&cons.elem)).is_empty(cx);
-        if covers {
-            ends = ends.diff(cx.descr(&cons.last));
+impl TailsRead {
+    fn clause_ending(&mut self, cx: TyCtx<'_>, clause: &Conj<ListSig>) -> Descr {
+        if clause.neg.iter().all(|sig| sig.cons.is_none()) {
+            return meet_of_lasts(cx, clause).unwrap_or_else(Descr::none);
         }
+        if self.0.contains(clause) {
+            return Descr::none();
+        }
+        self.0.push(clause.clone());
+        self.ending_of_tail(cx, &list_clause_coordinate(cx, clause, TAIL))
     }
-    ends
+
+    /// What the values of a tail end in: a value that is no non-empty list ends
+    /// in itself, and a non-empty list ends where its own clause does.
+    ///
+    /// A tail's non-empty lists are homogeneous (`cell_tails` builds them so), and
+    /// subtracting a signature that covers every one of a clause's first cells
+    /// and cells removes every list that ends in what it ends in. A signature
+    /// that does not can be avoided by a cell outside it, so it leaves every
+    /// ending in place.
+    fn ending_of_tail(&mut self, cx: TyCtx<'_>, tail: &Descr) -> Descr {
+        let non_lists = tail.intersect(&Descr::any_terminator());
+        tail.lists.iter().fold(non_lists, |ends, clause| {
+            let nested = self.nested_clause_ending(cx, clause);
+            ends.union(cx, &nested)
+        })
+    }
+
+    fn nested_clause_ending(&mut self, cx: TyCtx<'_>, clause: &Conj<ListSig>) -> Descr {
+        if clause.has_exact_tail() {
+            return self.clause_ending(cx, clause);
+        }
+        let Some(mut ends) = meet_of_lasts(cx, clause) else {
+            return Descr::none();
+        };
+        let heads = clause
+            .pos
+            .iter()
+            .filter_map(|sig| sig.cons)
+            .map(|cons| cx.descr(&cons.head));
+        let cells = clause
+            .pos
+            .iter()
+            .filter_map(|sig| sig.cons)
+            .map(|cons| cx.descr(&cons.elem));
+        let heads = heads.fold(Descr::any(), |met, head| met.intersect(head));
+        let cells = cells.fold(Descr::any(), |met, cell| met.intersect(cell));
+        for cons in clause.neg.iter().filter_map(|sig| sig.cons) {
+            let covers = heads.diff(cx.descr(&cons.head)).is_empty(cx) && cells.diff(cx.descr(&cons.elem)).is_empty(cx);
+            if covers {
+                ends = ends.diff(cx.descr(&cons.last));
+            }
+        }
+        ends
+    }
 }
 
 fn join_list_clauses(cx: TyCtx<'_>, d: &Descr, read: impl Fn(&Conj<ListSig>) -> Descr) -> Option<Descr> {
