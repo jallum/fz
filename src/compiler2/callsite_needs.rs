@@ -53,7 +53,7 @@ impl NeedContext<'_> {
     /// The functions called by the calls of `body` that the walk may ask to fill a
     /// field: a call whose result only fills a constructor's field, and, in an
     /// executable that itself fills a field, every direct tail call.
-    pub(super) fn field_filling_callees(&self, body: &LoweredBody, _need: ExecutableNeed) -> Vec<FunctionId> {
+    pub(super) fn field_filling_callees(&self, body: &LoweredBody) -> Vec<FunctionId> {
         let LoweredBody::Clauses { entries, .. } = body;
         let mut callees = Vec::new();
         for entry in entries {

@@ -1508,15 +1508,8 @@ fn collect_entry_live_demands(
             record_call_return_demand(call_return_demands, *callsite, demand);
             tail_call_return = Some((*callsite, *value));
             merge_live_demands(&mut live, external_demands, walks);
-            let arg_demands = direct_call_arg_demands(
-                types,
-                executable,
-                *callsite,
-                args.as_slice(),
-                facts,
-                demands,
-                callable_flows,
-            );
+            let arg_demands =
+                direct_call_arg_demands(types, *callsite, args.as_slice(), facts, demands, callable_flows);
             record_call_arg_demands(out, *callsite, arg_demands.as_slice());
             for (arg, demand) in args.iter().zip(arg_demands) {
                 note_live_demand(facts, out, &mut live, arg.value, demand);
@@ -1596,15 +1589,8 @@ fn collect_entry_live_demands(
             callable_flows.record_direct_demand(facts, *callee, &callee_demand);
             record_first_class_boundary_demand(facts, callable_flows, *callee, &callee_demand, None);
             note_live_demand(facts, out, &mut live, *callee, callee_demand);
-            let arg_demands = closure_call_arg_demands(
-                types,
-                executable,
-                *callsite,
-                args.as_slice(),
-                facts,
-                demands,
-                callable_flows,
-            );
+            let arg_demands =
+                closure_call_arg_demands(types, *callsite, args.as_slice(), facts, demands, callable_flows);
             record_call_arg_demands(out, *callsite, arg_demands.as_slice());
             for (arg, demand) in args.iter().zip(arg_demands) {
                 note_live_demand(facts, out, &mut live, arg.value, demand);
@@ -2395,7 +2381,6 @@ fn direct_only_capture_callable_demand(
 
 fn direct_call_arg_demands(
     types: &Types,
-    executable: &ExecutableKey,
     callsite: CallSiteId,
     args: &[CallArg],
     facts: &RuntimeDemandFacts<'_>,
@@ -2404,7 +2389,6 @@ fn direct_call_arg_demands(
 ) -> Vec<RuntimeDemand> {
     arg_demands_for_summary(
         types,
-        executable,
         callsite,
         args,
         CallInputMode::Direct,
@@ -2416,7 +2400,6 @@ fn direct_call_arg_demands(
 
 fn closure_call_arg_demands(
     types: &Types,
-    executable: &ExecutableKey,
     callsite: CallSiteId,
     args: &[CallArg],
     facts: &RuntimeDemandFacts<'_>,
@@ -2425,7 +2408,6 @@ fn closure_call_arg_demands(
 ) -> Vec<RuntimeDemand> {
     arg_demands_for_summary(
         types,
-        executable,
         callsite,
         args,
         CallInputMode::Closure,
@@ -2437,7 +2419,6 @@ fn closure_call_arg_demands(
 
 fn arg_demands_for_summary(
     types: &Types,
-    _executable: &ExecutableKey,
     callsite: CallSiteId,
     args: &[CallArg],
     input_mode: CallInputMode,

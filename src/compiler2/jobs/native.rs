@@ -3352,9 +3352,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             return Ok(Vec::new());
         }
         let mut lanes = Vec::new();
-        let local = env
-            .value(value_id)
-            .ok_or_else(|| missing_backend_value(self.root_id, value_id))?;
+        let local = env.value(value_id).ok_or_else(missing_backend_value)?;
         self.encode_runtime_value_for_layout(
             ctx,
             executable,
@@ -3941,9 +3939,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             | BackendEntryOrigin::Handler => Vec::new(),
             BackendEntryOrigin::DeliveredResume { layout, .. } => {
                 let mut lanes = Vec::new();
-                let local = env
-                    .value(value_id)
-                    .ok_or_else(|| missing_backend_value(self.root_id, value_id))?;
+                let local = env.value(value_id).ok_or_else(missing_backend_value)?;
                 self.encode_runtime_value_for_layout(ctx, executable, Some(value_id), local, layout, &mut lanes)?;
                 lanes
             }
@@ -6746,9 +6742,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         if self.world.layout_width(layout) == 0 {
             return Ok(());
         }
-        let local = env
-            .value(value_id)
-            .ok_or_else(|| missing_backend_value(self.root_id, value_id))?;
+        let local = env.value(value_id).ok_or_else(missing_backend_value)?;
         self.encode_transport_layout(ctx, executable, Some(value_id), local, layout, lanes)
     }
 
@@ -8261,7 +8255,7 @@ fn next_runtime_lane(vars: &[Var], lane_index: &mut usize) -> Result<Var, FatalE
     Ok(var)
 }
 
-fn missing_backend_value(_root_id: RootId, _value: ValueId) -> FatalError {
+fn missing_backend_value() -> FatalError {
     FatalError
 }
 
