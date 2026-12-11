@@ -1239,3 +1239,70 @@ fn an_excluded_head_cannot_return_through_an_exact_tail_back_edge() {
     let grown = t.clash_fold_join(folded, genuine).unwrap_or(grown);
     assert!(t.is_subtype(&genuine, &grown));
 }
+
+/// A standing column of `int | {int}` taking in the tuple that wraps it: the
+/// join climbs one rung and repeats the one before, so it folds.
+fn a_column_and_its_wrapping_contribution(t: &mut Types) -> (Ty, Ty) {
+    let int = t.int();
+    let joined = nest(t, int, tuple_of, 1);
+    let contribution = tuple_of(t, joined);
+    (joined, contribution)
+}
+
+#[test]
+fn a_clash_fold_of_a_standing_column_asked_twice_is_walked_once_and_notes_the_same_folds() {
+    let mut t = Types::new();
+    let (joined, contribution) = a_column_and_its_wrapping_contribution(&mut t);
+
+    let first = t.clash_fold_join(joined, contribution);
+    let first_notes = t.take_clash_folds();
+    let second = t.clash_fold_join(joined, contribution);
+    let second_notes = t.take_clash_folds();
+
+    assert!(first.is_some(), "the wrapped column repeats the rung before it");
+    assert_eq!(second, first, "the same pair gets the same answer");
+    assert!(!first_notes.is_empty(), "a fold that fires is noted");
+    assert_eq!(
+        second_notes, first_notes,
+        "an ask answered from memory notes the folds the walk noted"
+    );
+    let tally = t.take_handle_answer_tally().clash_fold;
+    assert_eq!(
+        (tally.asks, tally.repeats, tally.live),
+        (2, 1, 1),
+        "the second ask of one pair is answered from memory"
+    );
+}
+
+#[test]
+fn a_contribution_that_cannot_climb_the_column_folds_to_nothing_on_every_ask() {
+    let mut t = Types::new();
+    let int = t.int();
+    let joined = nest(&mut t, int, tuple_of, 1);
+
+    for _ in 0..2 {
+        assert_eq!(
+            t.clash_fold_join(joined, int),
+            None,
+            "the contribution is already inside"
+        );
+        assert!(t.take_clash_folds().is_empty(), "nothing folded, nothing noted");
+    }
+    let tally = t.take_handle_answer_tally().clash_fold;
+    assert_eq!(tally.asks, 2, "every call is an ask");
+    assert_eq!(tally.live, 0, "an answer decided by two handle questions is not kept");
+}
+
+#[test]
+fn a_remembered_clash_fold_answers_its_ordered_pair_and_not_the_swapped_one() {
+    let mut t = Types::new();
+    let (joined, contribution) = a_column_and_its_wrapping_contribution(&mut t);
+
+    let forward = t.clash_fold_join(joined, contribution);
+    t.take_handle_answer_tally();
+    let swapped = t.clash_fold_join(contribution, joined);
+    let tally = t.take_handle_answer_tally().clash_fold;
+
+    assert_eq!(tally.repeats, 0, "the swapped pair is a question of its own");
+    assert_ne!(swapped, forward, "the two orders have different answers");
+}

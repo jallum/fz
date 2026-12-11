@@ -46,6 +46,8 @@ impl AnswerCounts {
 pub struct HandleAnswerTally {
     /// The lane a type travels in.
     pub lane: AnswerCounts,
+    /// The clash fold of a standing column grown by a contribution.
+    pub clash_fold: AnswerCounts,
 }
 
 impl<V> Default for TyMemo<V> {

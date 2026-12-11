@@ -350,6 +350,9 @@ pub struct Types {
     /// `World::take_clash_folds` is the drain that adds them and
     /// `ExecutionContext::complete_job` the reporter.
     clash_folds: Vec<clash::ClashFold>,
+    /// Memoized `clash_fold_join`: the answer for each ordered pair of handles
+    /// and the folds its walk noted.
+    clash_fold_joins: HashMap<(Ty, Ty), clash::ClashFoldJoin>,
 }
 
 /// The operand-free types every [`Types`] world knows from birth.
@@ -949,6 +952,7 @@ impl Types {
             callable_origins: order::CallableOrigins::default(),
             activation_input_collapses: 0,
             clash_folds: Vec::new(),
+            clash_fold_joins: HashMap::default(),
         };
         types.core.plain_map = types.plain_map_difference();
         types.binary_type_operations = BinaryTypeOperationResults::default();
@@ -1810,6 +1814,7 @@ impl Types {
     pub fn take_handle_answer_tally(&mut self) -> HandleAnswerTally {
         HandleAnswerTally {
             lane: self.answers_asked.lane.taken(self.value_lanes.len()),
+            clash_fold: self.answers_asked.clash_fold.taken(self.clash_fold_joins.len()),
         }
     }
 
