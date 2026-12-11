@@ -1,7 +1,9 @@
 {
   "assignee": "Jason Allum",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-sc8.398"
+  ],
   "created": "2026-12-11T01:24:44Z",
   "description": "From: Optimize (relayed by the Coordinator 2026-12-10). Filed after a duplicate search (bw list --all -g lane_union, lane union, recursive, tagged tuple, one reference: no equal; nearest fz-sc8.220.2, closed, which introduced the lanes this narrows, and fz-sc8.394, closed, the paper phase that measured the arms).\nEvidence (Optimize's bench, HREF394, 12 rounds, both address sets, 0 of 12 slower; figures Optimize's, not re-run by the Coordinator): evaluator one-function form 3,057 -\u003e 2,407 cycles (-21.9%); helper form 4,320 -\u003e 2,529 (-41.4%); list-of-results, fresh-results and distiller binaries byte-identical to develop under the probed rule. The user's decision page: https://claude.ai/artifact/7nGibTjWjejCQ26DZvjAiq (the user's words that they asked twice \"what are you waiting for?\" arrive via Optimize and are unverified).\nDesign (Optimize's reading, to be proved before building): the rule lives in the type kernel, not in the transport. Types::compute_lane_union (crates/fz-types/src/kernel/mod.rs:4137) gives no lane form to a type for which Types::is_recursive_member holds (kernel/recursive.rs:472, pub(super) today). Then both readers of lane_union agree: lane_union_field_tys and laned_field_tys in src/compiler2/jobs/transport.rs. The probe's \"field holds the union and is not any\" test was a stand-in and is not built.\nFirst step: a test that the evaluator's tree type is a recursive member and the JSON decoder's result unions are not. If it fails, Optimize returns with the finding before building.\nFiles expected: crates/fz-types/src/kernel/mod.rs (+ _test.rs), kernel/recursive.rs (visibility), src/compiler2/jobs/transport.rs only if a caller needs it, one fixture pair, .agent/docs/pipeline.md (lane rules), and pins that move. Pins that move rise only with the user's word; name each plainly. Collision: fz-9zq (fz-engine) owns recursive types; this touches only the lane-union query, not union/normalize.\nDone when: a union of tagged tuples that is a recursive member has no lane form; the evaluator forms hit the measured cycles on the bench against an identical-binary noise arm; both lane readers agree; the pipeline doc states the rule; moved pins are listed for the user. Owner: Optimize. Worktree /Users/j5n/Workspace/fz-rec-ref, own target dir.",
   "id": "fz-sc8.397",
@@ -11,5 +13,5 @@
   "status": "in_progress",
   "title": "A union of tagged tuples that contains itself travels as one reference",
   "type": "task",
-  "updated_at": "2026-12-11T01:26:09Z"
+  "updated_at": "2026-12-11T01:52:48Z"
 }
