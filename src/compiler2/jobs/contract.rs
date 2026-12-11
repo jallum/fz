@@ -18,7 +18,7 @@ use crate::extern_contract::{
 use crate::function_surface::{ExternRaises, FunctionSurface};
 use crate::fz_ir::{ExternAbi, ExternReturn, ExternTy};
 use crate::ground_value::GroundValue;
-use crate::types::{Types as _, ValueLane};
+use crate::types::ValueLane;
 
 use super::super::body::LoweredExtern;
 use super::super::code::SourceOwner;

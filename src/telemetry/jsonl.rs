@@ -565,6 +565,9 @@ impl JsonlBackend {
                             product: crate::telemetry::opaque(product),
                             requests: report.requests,
                             budget: report.budget,
+                            lane_asks: report.answers.lane.asks,
+                            lane_repeats: report.answers.lane.repeats,
+                            lane_live: report.answers.lane.live,
                         },
                     );
                 },

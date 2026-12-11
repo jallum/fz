@@ -436,6 +436,13 @@ fn drive_spend_survives_the_public_trace_boundary() {
     let report = crate::compiler2::pull::ProductDriveReport {
         requests: 49_760,
         budget: 50_000,
+        answers: fz_types::HandleAnswerTally {
+            lane: fz_types::AnswerCounts {
+                asks: 400_000,
+                repeats: 398_894,
+                live: 1_106,
+            },
+        },
     };
     telemetry.raw_event2(&["fz", "compiler2", "pull", "drive", "finished"], &product, &report);
     drop(telemetry);
@@ -444,6 +451,9 @@ fn drive_spend_survives_the_public_trace_boundary() {
     let event: serde_json::Value = serde_json::from_str(&output).unwrap();
     assert_eq!(event["metadata"]["requests"], 49_760);
     assert_eq!(event["metadata"]["budget"], 50_000);
+    assert_eq!(event["metadata"]["lane_asks"], 400_000);
+    assert_eq!(event["metadata"]["lane_repeats"], 398_894);
+    assert_eq!(event["metadata"]["lane_live"], 1_106);
     assert_eq!(event["metadata"]["product"]["kind"], "root_backend_product");
 }
 

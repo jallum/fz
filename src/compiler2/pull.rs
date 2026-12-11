@@ -640,6 +640,8 @@ pub struct ProductValidation {
 pub struct ProductDriveReport {
     pub requests: u64,
     pub budget: u64,
+    /// What the type kernel's per-handle answers did since the last drive ended.
+    pub answers: fz_types::HandleAnswerTally,
 }
 
 impl ProductDriveReport {

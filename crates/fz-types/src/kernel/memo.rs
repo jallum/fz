@@ -12,6 +12,42 @@ use super::{Ty, Types};
 
 pub(crate) struct TyMemo<V>(HashMap<Ty, V>);
 
+/// What the answers to one question about handles did since their counts
+/// were last taken.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AnswerCounts {
+    /// Questions asked.
+    pub asks: u64,
+    /// Asks answered from memory.
+    pub repeats: u64,
+    /// Answers held now.
+    pub live: u64,
+}
+
+impl AnswerCounts {
+    pub(super) fn ask(&mut self, repeated: bool) {
+        self.asks += 1;
+        self.repeats += u64::from(repeated);
+    }
+
+    pub(super) fn taken(&mut self, live: usize) -> Self {
+        let counts = Self {
+            live: live as u64,
+            ..*self
+        };
+        self.asks = 0;
+        self.repeats = 0;
+        counts
+    }
+}
+
+/// The answers [`Types`] keeps per handle, one count set for each question.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HandleAnswerTally {
+    /// The lane a type travels in.
+    pub lane: AnswerCounts,
+}
+
 impl<V> Default for TyMemo<V> {
     fn default() -> Self {
         Self(HashMap::default())
@@ -25,6 +61,10 @@ impl<V: Copy> TyMemo<V> {
 
     pub fn remember(&mut self, ty: Ty, value: V) {
         self.0.insert(ty, value);
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
     }
 }
 

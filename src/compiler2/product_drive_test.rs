@@ -2320,6 +2320,46 @@ fn every_drive_reports_the_requests_it_spent() {
     assert_eq!(drives[1].budget, budget);
 }
 
+/// A drive reports how the type kernel's per-handle answers fared while it
+/// ran: a compile asks for the lane of the same types again and again, and
+/// every ask after a type's first is answered from memory.
+#[test]
+fn a_drive_reports_the_lanes_it_asked_of_the_type_kernel_and_the_repeats() {
+    let tel = ConfiguredTelemetry::new();
+    let drives = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let observed_drives = std::rc::Rc::clone(&drives);
+    tel.attach_raw_event2::<ProductKey, super::super::pull::ProductDriveReport, _>(
+        &["fz", "compiler2", "pull", "drive", "finished"],
+        move |_, _, _, _, report| observed_drives.borrow_mut().push(report.answers.lane),
+    );
+    let (mut world, root) = add1_world(&tel);
+
+    let mut sessions = Default::default();
+    let settled = super::super::product_drive::drive_root_backend_product_with_budgets::<_, String>(
+        &mut world,
+        &tel,
+        &mut sessions,
+        root,
+        super::PRODUCT_DRIVE_BUDGET,
+        super::PRODUCT_DRIVE_BUDGET,
+    );
+    assert!(settled.is_ok(), "{:?}", settled.err());
+
+    let drives = drives.borrow();
+    let asks: u64 = drives.iter().map(|lane| lane.asks).sum();
+    let repeats: u64 = drives.iter().map(|lane| lane.repeats).sum();
+    let live = drives.last().expect("a drive ended").live;
+    assert!(0 < asks, "a compile asks for lanes");
+    assert!(
+        0 < repeats,
+        "a lane asked again is answered from memory, got {repeats} of {asks}"
+    );
+    assert!(
+        live <= asks - repeats,
+        "every answer held was worked out by one ask that was not a repeat"
+    );
+}
+
 /// `job_failed`: a runtime root submitted against a `defmacro` entry.
 /// `jobs::root::seed_root` rejects a `RootKind::Runtime` root whose function
 /// `is_macro` before it publishes anything, returning `Err(FatalError)`
