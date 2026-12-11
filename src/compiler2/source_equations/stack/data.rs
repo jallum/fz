@@ -91,7 +91,7 @@ struct NodeId(usize);
 
 /// The library calls the solver follows as operations on their argument.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub(in crate::compiler2::source_equations) enum Primitive {
+pub(crate) enum Primitive {
     Reverse,
     FromList,
 }

@@ -50,8 +50,9 @@ pub(crate) enum StackProofFailure {
     CarrierOutsideArity,
     /// Calls to one function inside a stack component differ in operand count.
     CallOperandCountChanges,
-    /// A finite seed or scalar operand has no label.
-    UnsupportedFiniteOperand,
+    /// An operand of the seed or of a call in the cycle holds a value the
+    /// solver has no label for: the operand's place, and the value it saw.
+    UnsupportedFiniteOperand { place: OperandPlace, value: Value },
     /// A finite operand index is beyond the operand list.
     OperandIndexOutOfRange,
     /// An observed function is not in the stack graph.
@@ -82,8 +83,24 @@ pub(crate) enum StackProofFailure {
     Data(super::stack::data::DataError),
 }
 
+/// Where an operand the stack solver reads sits.
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum OperandPlace {
+    /// The seed's live operand in this argument slot.
+    SeedArgument(ArgumentSlot),
+    /// The seed stack's cell at this depth.
+    SeedCell(usize),
+    /// An operand of a call in the cycle: the calling function, the call's
+    /// control entry, and the path from the call's arguments to the operand.
+    Call {
+        function: FunctionId,
+        entry: ControlEntryId,
+        path: Vec<usize>,
+    },
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
-pub(super) enum Value {
+pub(crate) enum Value {
     Literal(GroundValue),
     Empty,
     Tuple(Vec<Value>),

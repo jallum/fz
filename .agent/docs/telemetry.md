@@ -810,6 +810,13 @@ family's carriers. `stack_seed.solved`, `stack_routes.solved` and
 Their projections read the stored solution's refusal and pending facts, the
 route's link count, receiver stacks and refusal (`Reachable::refusal`, `null`
 when the route's rows were solved), and the rendered rows.
+A refusal is the `StackProofFailure`'s name. `UnsupportedFiniteOperand`, an
+operand holding a value the solver has no label for, also writes an `operand`
+object: its `place`, which is `seed_argument` (with `argument`), `seed_cell`
+(with `depth`), or `call` (with the calling `function_id`, the call's control
+`entry`, and the `path` from the call's arguments to the operand), and the
+`value` the solver saw, such as
+`{"place":"call","function_id":7,"entry":2,"path":[1,0],"value":"Opaque"}`.
 `stack_root.dropped` lends the `FunctionId` the solve started from, the
 `DataError` that left one of the root's labels without a type, and the
 solver's label table (`Vec<StackLabel>`); the projection writes the decline's
