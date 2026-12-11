@@ -1354,6 +1354,45 @@ fn a_dropped_stack_root_names_the_leaf_its_operation_met() {
     }
 }
 
+/// A receiver split explains each input row it keeps as it is: against every
+/// route product it compared, why the product's stack and each partition
+/// cannot absorb the actual stack with its compilation evidence (`null` when
+/// it can), and the first other column the product's domains do not cover.
+/// The object decoder keeps rows its routes were compared with, so the
+/// explanation is there to read.
+#[test]
+fn a_receiver_split_explains_the_rows_it_keeps() {
+    let trace = crate::telemetry::public_trace::PublicTrace::compile(OBJECT_DECODER_SOURCE);
+    let splits = trace.events_named(&["fz", "compiler2", "stack_receiver", "split"]);
+    let kept = splits
+        .iter()
+        .flat_map(|split| split.semantic["kept"].as_array().expect("kept rows").clone())
+        .collect::<Vec<_>>();
+    assert!(
+        kept.iter().any(|row| !row["against"].as_array().unwrap().is_empty()),
+        "a kept row was compared with a route product: {kept:?}"
+    );
+    let relation_holds = |refusal: &serde_json::Value| {
+        refusal.is_null()
+            || ["not_subtype", "free_variables", "closure_literal", "arrow_evidence"]
+                .contains(&refusal.as_str().expect("a refusal's name"))
+    };
+    for row in &kept {
+        assert!(row["input"].is_u64(), "{row}");
+        for product in row["against"].as_array().unwrap() {
+            assert!(relation_holds(&product["stack"]), "{product}");
+            assert!(
+                product["partitions"].as_array().unwrap().iter().all(relation_holds),
+                "{product}"
+            );
+            assert!(
+                product["blocking_column"].is_null() || product["blocking_column"].is_u64(),
+                "{product}"
+            );
+        }
+    }
+}
+
 /// Each data solve reports the equations it hands the kernel to solve
 /// together: how many there are, and how many are of each node kind. The
 /// object decoder's surviving roots are solved, so a solve is reported, and

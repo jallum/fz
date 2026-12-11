@@ -17,7 +17,7 @@ fn absorbed<T: Clone + 'static>(t: &Types, mut clauses: Vec<Conj<T>>, view: &Axi
 /// and one set takes two identities.
 #[test]
 fn the_widest_sig_and_the_contentless_clause_are_one_spelling() {
-    let mut t = Types::new();
+    let t = Types::new();
     let any = t.any();
     let terminator = t.any_terminator();
     let widest = Conj::pos_of(ListSig::possibly_empty(any, terminator));
