@@ -327,24 +327,6 @@ pub struct Types {
     /// `ClosureTarget` is a mint-order index, so it cannot decide canonical clause order
     /// (`order`); the owner names each callable as it mints the id.
     callable_origins: order::CallableOrigins,
-    /// Correlated-input row sets widened to their column-wise join since the
-    /// last drain, because they crossed `ACTIVATION_INPUT_ROW_BUDGET`
-    /// (fz-0xp). `World::take_activation_input_collapses` is the drain and
-    /// `ExecutionContext::complete_job` the reporter.
-    ///
-    /// The tally lives on the type store because that is the only handle the
-    /// collapse site has: it fires inside
-    /// `ActivationInputAlternatives`' monotone join, whose
-    /// `JoinContribution::Ctx` is `Types` — an associated TYPE that no
-    /// borrowed sink can ride without a GAT on every implementor — and
-    /// measurement says the join is where every collapse in the corpus
-    /// actually happens (`push_row`, the one path that could return a count to
-    /// its caller, produced none of the 28/30 the lenses recorded before
-    /// fz-kdt.106). Owning it here makes the ledger per-`World` by
-    /// construction, so an undrained collapse dies with the `World` that
-    /// produced it instead of leaking into the next reader. Threading a
-    /// first-class sink through the join stays fz-0xp's.
-    activation_input_collapses: u64,
     /// Clash folds that fired since the last drain. `Types::clash_fold` knows
     /// the path and the ancestor but not the site or the function, so
     /// `World::take_clash_folds` is the drain that adds them and
@@ -959,7 +941,6 @@ impl Types {
             address_paths: Vec::new(),
             address_tys: Vec::new(),
             callable_origins: order::CallableOrigins::default(),
-            activation_input_collapses: 0,
             clash_folds: Vec::new(),
             clash_fold_joins: HashMap::default(),
             self_key_probes: HashMap::default(),
@@ -967,19 +948,6 @@ impl Types {
         types.core.plain_map = types.plain_map_difference();
         types.binary_type_operations = BinaryTypeOperationResults::default();
         types
-    }
-
-    /// Record one correlated-input row set widened past
-    /// `ACTIVATION_INPUT_ROW_BUDGET`. See `activation_input_collapses`.
-    pub fn note_activation_input_collapse(&mut self) {
-        self.activation_input_collapses += 1;
-    }
-
-    /// Take the collapses recorded since the last drain. Ask
-    /// `World::take_activation_input_collapses` — the drain is the `World`'s
-    /// to offer, and this is where the count is kept.
-    pub fn take_activation_input_collapses(&mut self) -> u64 {
-        std::mem::take(&mut self.activation_input_collapses)
     }
 
     pub fn repeat(&mut self, ty: Ty, n: usize) -> Vec<Ty> {

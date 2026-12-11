@@ -620,19 +620,6 @@ pub(in crate::compiler2) fn family_inputs(
 }
 
 impl FamilyInputs {
-    fn retained_receiver_rows<'a>(
-        &self,
-        world: &'a World,
-        key: &ActivationKey,
-    ) -> Option<&'a [super::semantic::ActivationInputRow]> {
-        // The stack-head branch uses the other operands from the same row.
-        // A widened budget row does not prove that relationship.
-        if !self.cycle.consumers.contains(&key.function) {
-            return None;
-        }
-        world.activation_input_alternatives(key)?.collapsed_members()
-    }
-
     fn receiver_products(
         &self,
         world: &mut World,
@@ -676,13 +663,9 @@ impl FamilyInputs {
         world: &mut World,
         key: &ActivationKey,
         uses: &mut UseCollector,
-        mut input_rows: Vec<Vec<Ty>>,
-        mut row_entries: Vec<Rc<[MapReach]>>,
+        input_rows: Vec<Vec<Ty>>,
+        row_entries: Vec<Rc<[MapReach]>>,
     ) -> (Vec<Vec<Ty>>, Vec<Rc<[MapReach]>>) {
-        if let Some(members) = self.retained_receiver_rows(world, key) {
-            input_rows = members.iter().map(|row| row.columns().to_vec()).collect();
-            row_entries = members.iter().map(|row| row.entry().into()).collect();
-        }
         let products = self.receiver_products(world, key, uses);
         let mut inputs = Vec::new();
         let mut entries = Vec::new();

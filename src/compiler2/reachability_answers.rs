@@ -17,7 +17,7 @@ use std::rc::Rc;
 use crate::dispatch_matrix::pattern::PatternDispatchPlan;
 use crate::fast_hash::HashMap;
 
-use super::dispatch_reachability::{DispatchReachability, RowSupport, calculate_supported_dispatch};
+use super::dispatch_reachability::{DispatchReachability, calculate_dispatch_reachability};
 use super::identity::FunctionId;
 use super::types::{AnswerCounts, Ty, Types};
 
@@ -43,7 +43,6 @@ struct Question {
     plan: PlanIdentity,
     inputs: Box<[Ty]>,
     scope_pins: Box<[Option<Ty>]>,
-    support: RowSupport,
 }
 
 #[derive(Default)]
@@ -62,13 +61,11 @@ impl ReachabilityAnswers {
         plan: &Rc<PatternDispatchPlan<Ty>>,
         inputs: &[Ty],
         scope_pins: &[Option<Ty>],
-        support: &RowSupport,
     ) -> Rc<DispatchReachability> {
         let question = Question {
             plan: PlanIdentity(Rc::clone(plan)),
             inputs: inputs.into(),
             scope_pins: scope_pins.into(),
-            support: support.clone(),
         };
         let answers = self.by_owner.entry(owner).or_default();
         let remembered = answers.get(&question);
@@ -76,7 +73,7 @@ impl ReachabilityAnswers {
         if let Some(answer) = remembered {
             return Rc::clone(answer);
         }
-        let answer = Rc::new(calculate_supported_dispatch(types, plan, inputs, scope_pins, support));
+        let answer = Rc::new(calculate_dispatch_reachability(types, plan, inputs, scope_pins));
         answers.insert(question, Rc::clone(&answer));
         self.live += 1;
         answer

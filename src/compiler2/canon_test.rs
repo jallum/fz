@@ -597,80 +597,10 @@ fn sibling_specializations_are_ordered_by_canonical_inputs_not_interning_order()
     }
 }
 
-/// The four lenses the fz-kdt.106 review measured schedule confluence on:
-/// `00571_enum_predicate_search`, `00420_enum_take_drop_split`,
-/// `00183_enum_take_list_range` and `00567_fz_f98_range_map_converges`.
-const LENSES: [u32; 4] = [571, 420, 183, 567];
-
-/// fz-kdt.106: the schedule may not decide what gets specialized.
-///
-/// `ACTIVATION_INPUT_ROW_BUDGET` is the ONE place where a correlated-input row
-/// set stops being a function of what the callers published: past the budget
-/// the antichain widens to its column-wise join, and which side of the cliff a
-/// row set lands on is a function of how many rungs of ascent history happened
-/// to have arrived — which is the agenda's business, not the program's. On
-/// `enum_predicate_search` at base that is exactly what happened: FIFO
-/// accumulated ten rows (seven of them one caller's ladder) and collapsed to a
-/// single wide row, minting fourteen specializations keyed on
-/// `int | :false | :ok | :true` that LIFO's lucky eight-row set never mints.
-///
-/// With the ladders absorbed the budget stops firing on real programs, and a
-/// row set that never collapses is a function of its publishers alone. Zero
-/// collapses is therefore the schedule-confluence claim, asserted on the
-/// production path through the event the compile emits.
-///
-/// Each lens is driven to its NATIVE program, the door the rest of this gate
-/// drives. The earlier BACKEND door reports identically — measured at base,
-/// `enum_predicate_search` 28 and `00420_enum_take_drop_split` 30 either way —
-/// because the collapses all happen in the analysis both doors share; the
-/// choice is a matter of matching the gate, not of coverage. RED at base on
-/// two of the four at those counts. The byte-for-byte half is
-/// `the_backend_plan_is_the_same_whichever_order_the_agenda_pops_jobs`, which
-/// compiles each lens under both orders.
-/// `enum_predicate_search` has ONE dispatch whose two distinguishable arms could swap
-/// with the schedule that settled them, 28 lines apart; it is closed by seating the arm
-/// whose surface COVERS its sibling's ahead of it, whichever order the two arrived in
-/// (`callsite_dispatch::specificity_order`). Its executable COUNT is
-/// schedule-independent too (204 under both), which is what this gate pins.
-///
-/// `enum_map_family` is schedule-stable: the callable-flow construction wrapper has one
-/// canonical typed activation edge order. TWO corpus fixtures still move and are not this
-/// gate's business:
-/// `00277_enum_tier0_fixture` (fz-kdt.107's dispatch-twin class plus a structural free-var
-/// tie whose fallback to `TypeVarId` mint order is itself schedule-visible, fz-kdt.161) and
-/// `dead_closure_capture_empty_list` (fz-kdt.120's return-precision residue).
-///
-/// The budget itself STAYS — it is what makes termination a theorem rather
-/// than a property of lucky inputs. A collapse after this change would be
-/// genuine correlation width, and worth the ticket it would earn.
-#[test]
-fn correlated_input_rows_never_reach_the_widening_budget_on_the_lenses() {
-    for number in LENSES {
-        let drive = Drive::fixture(number);
-        let capture = crate::telemetry::Capture::new();
-        capture.install(drive.telemetry(), &["fz", "compiler2", "activation_inputs"]);
-        let settled = drive.dump_stage(DumpStage::Native);
-        let name = settled.fixture_path().to_string();
-
-        let collapses = capture
-            .find(&["fz", "compiler2", "activation_inputs", "budget_collapsed"])
-            .iter()
-            .map(|event| match event.measurements.get("collapses") {
-                Some(crate::telemetry::Value::U64(collapses)) => *collapses,
-                other => panic!("{name}: a budget-collapse event must carry a count: {other:?}"),
-            })
-            .sum::<u64>();
-        assert_eq!(
-            collapses, 0,
-            "{name}: a correlated-input row set widened past its budget, so what the compile \
-             specializes is a function of the agenda and not of the program",
-        );
-    }
-}
-
 /// Fixtures whose backend plan once moved with the agenda's order, and the
-/// four lenses above: the smallest module-value call whose callees are
-/// prepared together, ten calls past the input-row budget, the unnameable
+/// four lenses the fz-kdt.106 review measured schedule confluence on (00571,
+/// 00420, 00183, 00567): the smallest module-value call whose callees are
+/// prepared together, ten calls into one function, the unnameable
 /// module list of an undefined `message/1`, and the schedule-stable programs.
 /// Each is compiled under fifo, lifo and every seed in `AGENDA_SEEDS`.
 const ORDER_FREE_PLANS: [u32; 9] = [1297, 1298, 571, 420, 183, 567, 1574, 795, 796];
