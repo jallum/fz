@@ -1,6 +1,6 @@
 //! Finite symbolic operands and witness-local constructor evidence for lowered transfers.
 use super::lower::{Edge, Guard, GuardAnswer, StackProofFailure, Value, ground_type, runtime_literal};
-use super::stack::data::{self, DataLabel, Primitive, SiteOperand, SiteRecord};
+use super::stack::data::{self, DataError, DataLabel, Primitive, SiteOperand, SiteRecord};
 use super::stack::{
     ArgumentSlot, CellIndex, EquationId, FiniteGraph, FiniteLanguages, FiniteSeed, Function,
     FunctionId as FiniteFunction, LabelId, MatchCell, OperandFilter, SignedPrefix, Term, Transfer, TransferIndex,
@@ -9,6 +9,11 @@ use crate::compiler2::{ControlEntryId, FunctionId, Ty, Types, World};
 use crate::dispatch_matrix::{ComparisonValue, ListRegion, Region};
 use crate::fast_hash::HashMap;
 use crate::ground_value::GroundValue;
+use crate::telemetry::{Telemetry, TelemetryExt as _};
+
+/// A stack root the solver dropped because a label it needs did not
+/// materialize: `(the function the solve starts from, the blocking label)`.
+const STACK_ROOT_DROPPED: &[&str] = &["fz", "compiler2", "stack_root", "dropped"];
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
@@ -22,7 +27,7 @@ pub(super) struct Entry {
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-enum SiteKind {
+pub(crate) enum SiteKind {
     Tuple,
     Cons,
     Map,
@@ -30,8 +35,10 @@ enum SiteKind {
     FromList,
 }
 
+/// What a stack cell holds, as the solver names it: a value, a kind of
+/// value, or a constructor site whose operands are labels of their own.
 #[derive(Clone, Debug)]
-enum Label {
+pub(crate) enum StackLabel {
     Ground(GroundValue),
     Empty,
     Kind(Ty),
@@ -77,8 +84,12 @@ pub(super) struct StackRelation {
     pub sites: BTreeMap<PublishingSite, Vec<PublishedStackRow>>,
 }
 
+/// One label's materialized type, the decline that left it without one, or
+/// `None` when the solve did not ask for it.
+type LabelAnswer = Option<Result<Ty, DataError>>;
+
 struct StackSupport {
-    labels: Rc<[Option<Ty>]>,
+    labels: Rc<[LabelAnswer]>,
     alternatives: BTreeMap<EquationId, Vec<Ty>>,
     states: Rc<[Ty]>,
 }
@@ -95,7 +106,7 @@ type StackLabelTables = HashMap<Vec<Ty>, Rc<[Ty]>>;
 
 #[derive(Debug, Default)]
 struct MaterializedTypes {
-    data: HashMap<LabelMaterialization, Rc<[Option<Ty>]>>,
+    data: HashMap<LabelMaterialization, Rc<[LabelAnswer]>>,
     stacks: HashMap<Vec<super::stack::Equation>, StackLabelTables>,
 }
 
@@ -109,7 +120,7 @@ struct Recipe {
 pub(super) struct Adapted {
     graph: FiniteGraph,
     functions: Vec<FunctionId>,
-    labels: Vec<Label>,
+    labels: Vec<StackLabel>,
     widths: Vec<usize>,
     recipes: Vec<Vec<Recipe>>,
     sites_by_transfer: Vec<PublishingSite>,
@@ -121,6 +132,7 @@ impl Adapted {
     pub(super) fn solve_activated(
         &self,
         world: &mut World,
+        tel: &impl Telemetry,
         start: &crate::compiler2::ActivationKey,
         links: &BTreeSet<super::Route>,
     ) -> Result<super::ReceiverRows, StackProofFailure> {
@@ -179,7 +191,7 @@ impl Adapted {
             .flat_map(|control| control.operands.iter().copied())
             .collect();
         let witnesses = self.site_witnesses(&result, |index| transfers[index.0]);
-        let support = self.stack_support(world, &result, roots, labels, witnesses)?;
+        let support = self.stack_support(world, tel, start.function, &result, roots, labels, witnesses)?;
         let mut rows = super::ReceiverRows::new();
         for (control, root) in result.controls.iter().zip(&result.stacks.entries) {
             let Some(root) = root else { continue };
@@ -253,7 +265,7 @@ impl Adapted {
         world: &mut World,
         witnesses: Vec<WitnessLayout>,
         candidates: BTreeSet<LabelId>,
-    ) -> Result<Rc<[Option<Ty>]>, StackProofFailure> {
+    ) -> Result<Rc<[LabelAnswer]>, StackProofFailure> {
         let key = LabelMaterialization {
             requested: candidates.into_iter().collect(),
             witnesses,
@@ -266,15 +278,15 @@ impl Adapted {
             .labels
             .iter()
             .map(|label| match label {
-                Label::Ground(_) => DataLabel::Ground(category(world.types_mut(), label).unwrap()),
-                Label::Kind(ty) => DataLabel::WholeKind(*ty),
-                Label::Empty => DataLabel::Empty,
-                Label::EmptyMap => DataLabel::EmptyMap,
-                Label::Site(SiteKind::Cons) => DataLabel::Cons,
-                Label::Site(SiteKind::Tuple) => DataLabel::Tuple,
-                Label::Site(SiteKind::Reverse) => DataLabel::Reverse,
-                Label::Site(SiteKind::FromList) => DataLabel::FromList,
-                Label::Site(SiteKind::Map) | Label::Callable(..) => DataLabel::Unsupported,
+                StackLabel::Ground(_) => DataLabel::Ground(category(world.types_mut(), label).unwrap()),
+                StackLabel::Kind(ty) => DataLabel::WholeKind(*ty),
+                StackLabel::Empty => DataLabel::Empty,
+                StackLabel::EmptyMap => DataLabel::EmptyMap,
+                StackLabel::Site(SiteKind::Cons) => DataLabel::Cons,
+                StackLabel::Site(SiteKind::Tuple) => DataLabel::Tuple,
+                StackLabel::Site(SiteKind::Reverse) => DataLabel::Reverse,
+                StackLabel::Site(SiteKind::FromList) => DataLabel::FromList,
+                StackLabel::Site(SiteKind::Map) | StackLabel::Callable(..) => DataLabel::Unsupported,
             })
             .collect::<Vec<_>>();
         let records = witness_records(&key.witnesses);
@@ -287,18 +299,25 @@ impl Adapted {
         Ok(answer)
     }
 
-    pub(super) fn solve(&self, world: &mut World) -> Result<StackRelation, StackProofFailure> {
+    pub(super) fn solve(
+        &self,
+        world: &mut World,
+        tel: &impl Telemetry,
+        from: FunctionId,
+    ) -> Result<StackRelation, StackProofFailure> {
         let targets = (0..self.functions.len()).map(FiniteFunction).collect::<Vec<_>>();
         let languages = self
             .graph
             .solve_with_publications(&self.widths, &targets)
             .map_err(StackProofFailure::Stack)?;
-        self.typed_publications(world, &languages)
+        self.typed_publications(world, tel, from, &languages)
     }
 
     fn typed_publications(
         &self,
         world: &mut World,
+        tel: &impl Telemetry,
+        from: FunctionId,
         result: &FiniteLanguages,
     ) -> Result<StackRelation, StackProofFailure> {
         let publications = &result.publications;
@@ -314,7 +333,7 @@ impl Adapted {
             .flat_map(|control| control.operands.iter().copied())
             .collect();
         let witnesses = self.site_witnesses(result, |index| index);
-        let support = self.stack_support(world, result, roots, optional, witnesses)?;
+        let support = self.stack_support(world, tel, from, result, roots, optional, witnesses)?;
 
         let mut sites = self
             .known_sites
@@ -367,13 +386,24 @@ impl Adapted {
             .live
             .iter()
             .copied()
-            .zip(operands.iter().map(|label| support.labels[label.0]))
+            .zip(
+                operands
+                    .iter()
+                    .map(|label| support.labels[label.0].and_then(Result::ok)),
+            )
             .collect()
     }
 
+    /// Each root whose labels do not all materialize is dropped and reported
+    /// as `stack_root.dropped`, lending the function the solve starts from,
+    /// the decline that left the first of its labels without a type, and the
+    /// label table that decline indexes.
+    #[allow(clippy::too_many_arguments)]
     fn stack_support(
         &self,
         world: &mut World,
+        tel: &impl Telemetry,
+        from: FunctionId,
         result: &FiniteLanguages,
         site_roots: BTreeSet<EquationId>,
         mut optional: BTreeSet<LabelId>,
@@ -391,11 +421,22 @@ impl Adapted {
         let labels = self.materialize_label_support(world, witnesses, optional)?;
         let roots = site_labels
             .into_iter()
-            .filter(|(_, needed)| needed.iter().all(|label| labels[label.0].is_some()))
+            .filter(
+                |(_, needed)| match needed.iter().find_map(|label| declined(&labels, *label)) {
+                    None => true,
+                    Some(decline) => {
+                        tel.raw_event3(STACK_ROOT_DROPPED, &from, decline, &self.labels);
+                        false
+                    }
+                },
+            )
             .map(|(root, _)| root);
         let types = world.types_mut();
         let none = types.none();
-        let table = labels.iter().map(|value| value.unwrap_or(none)).collect::<Vec<_>>();
+        let table = labels
+            .iter()
+            .map(|answer| answer.and_then(Result::ok).unwrap_or(none))
+            .collect::<Vec<_>>();
         let cached = self
             .materialized
             .borrow()
@@ -501,12 +542,12 @@ impl Site {
 
 struct Symbols {
     sites: HashMap<(Site, SiteKind), LabelId>,
-    labels: Vec<Label>,
+    labels: Vec<StackLabel>,
     ordinary: HashMap<Value, LabelId>,
 }
 
 impl Symbols {
-    fn push(&mut self, label: Label) -> LabelId {
+    fn push(&mut self, label: StackLabel) -> LabelId {
         let id = LabelId(self.labels.len());
         self.labels.push(label);
         id
@@ -524,11 +565,11 @@ impl Symbols {
             return Ok(id);
         }
         let label = match value {
-            Value::Literal(g) => Label::Ground(g.clone()),
-            Value::Kind(ty) => Label::Kind(*ty),
-            Value::Empty => Label::Empty,
-            Value::Map(entries) if entries.is_empty() => Label::EmptyMap,
-            Value::Callable(_, arity) => Label::Callable(*arity),
+            Value::Literal(g) => StackLabel::Ground(g.clone()),
+            Value::Kind(ty) => StackLabel::Kind(*ty),
+            Value::Empty => StackLabel::Empty,
+            Value::Map(entries) if entries.is_empty() => StackLabel::EmptyMap,
+            Value::Callable(_, arity) => StackLabel::Callable(*arity),
             _ => return Err(StackProofFailure::UnsupportedFiniteOperand),
         };
         let id = self.push(label);
@@ -559,7 +600,7 @@ impl Symbols {
         let label = match self.sites.get(&key) {
             Some(&label) => label,
             None => {
-                let label = self.push(Label::Site(kind));
+                let label = self.push(StackLabel::Site(kind));
                 self.sites.insert(key, label);
                 label
             }
@@ -651,48 +692,60 @@ fn liveness(
     Ok(live)
 }
 
-fn category(types: &mut Types, label: &Label) -> Option<Ty> {
+fn category(types: &mut Types, label: &StackLabel) -> Option<Ty> {
     Some(match label {
-        Label::Ground(value) => ground_type(types, value),
-        Label::Empty => types.empty_list(),
-        Label::Kind(ty) => *ty,
-        Label::Callable(arity) => types.fun_of_arity(*arity),
-        Label::EmptyMap | Label::Site(SiteKind::Map | SiteKind::FromList) => types.map_top(),
-        Label::Site(SiteKind::Cons) => {
+        StackLabel::Ground(value) => ground_type(types, value),
+        StackLabel::Empty => types.empty_list(),
+        StackLabel::Kind(ty) => *ty,
+        StackLabel::Callable(arity) => types.fun_of_arity(*arity),
+        StackLabel::EmptyMap | StackLabel::Site(SiteKind::Map | SiteKind::FromList) => types.map_top(),
+        StackLabel::Site(SiteKind::Cons) => {
             let any = types.any();
             types.cons_cell(any, any)
         }
-        Label::Site(SiteKind::Tuple | SiteKind::Reverse) => return None,
+        StackLabel::Site(SiteKind::Tuple | SiteKind::Reverse) => return None,
     })
 }
 
-fn verdict(types: &mut Types, label: &Label, region: &Region<Ty>) -> GuardAnswer {
+fn verdict(types: &mut Types, label: &StackLabel, region: &Region<Ty>) -> GuardAnswer {
     match region {
         Region::Type(guard) => category(types, label)
             .map(|ty| GuardAnswer::of_type(types, &ty, guard))
             .unwrap_or(GuardAnswer::Unknown),
         Region::Equal(ComparisonValue::Const(value)) => match label {
-            Label::Ground(actual) => GuardAnswer::proven(*actual == runtime_literal(value)),
-            Label::Site(SiteKind::Tuple | SiteKind::Cons | SiteKind::Map | SiteKind::Reverse | SiteKind::FromList)
-            | Label::Empty
-            | Label::EmptyMap
-            | Label::Callable(..) => GuardAnswer::Fails,
-            Label::Kind(_) => category(types, label)
-                .zip(category(types, &Label::Ground(value.clone())))
+            StackLabel::Ground(actual) => GuardAnswer::proven(*actual == runtime_literal(value)),
+            StackLabel::Site(
+                SiteKind::Tuple | SiteKind::Cons | SiteKind::Map | SiteKind::Reverse | SiteKind::FromList,
+            )
+            | StackLabel::Empty
+            | StackLabel::EmptyMap
+            | StackLabel::Callable(..) => GuardAnswer::Fails,
+            StackLabel::Kind(_) => category(types, label)
+                .zip(category(types, &StackLabel::Ground(value.clone())))
                 .filter(|(actual, singleton)| types.is_disjoint(actual, singleton))
                 .map_or(GuardAnswer::Unknown, |_| GuardAnswer::Fails),
         },
         Region::List(kind) => match label {
-            Label::Empty => GuardAnswer::proven(matches!(kind, ListRegion::Empty)),
-            Label::Site(SiteKind::Cons) => GuardAnswer::proven(matches!(kind, ListRegion::Cons)),
-            Label::Kind(_) | Label::Site(SiteKind::Reverse) => GuardAnswer::Unknown,
+            StackLabel::Empty => GuardAnswer::proven(matches!(kind, ListRegion::Empty)),
+            StackLabel::Site(SiteKind::Cons) => GuardAnswer::proven(matches!(kind, ListRegion::Cons)),
+            StackLabel::Kind(_) | StackLabel::Site(SiteKind::Reverse) => GuardAnswer::Unknown,
             _ => GuardAnswer::Fails,
         },
         _ => GuardAnswer::Unknown,
     }
 }
 
-fn permitted(types: &mut Types, labels: &[Label], region: &Region<Ty>, pass: bool) -> Vec<LabelId> {
+/// The decline that left `label` without a type, if it has none. A root's
+/// labels are all asked for, so an unasked label here is a solver fault.
+fn declined(answers: &[LabelAnswer], label: LabelId) -> Option<&DataError> {
+    answers[label.0]
+        .as_ref()
+        .expect("every label a root needs is asked for")
+        .as_ref()
+        .err()
+}
+
+fn permitted(types: &mut Types, labels: &[StackLabel], region: &Region<Ty>, pass: bool) -> Vec<LabelId> {
     labels
         .iter()
         .enumerate()
@@ -711,7 +764,7 @@ fn present(offset: usize) -> SignedPrefix {
 
 fn guards(
     types: &mut Types,
-    labels: &[Label],
+    labels: &[StackLabel],
     tests: &[Guard],
     mut transfer: Transfer,
 ) -> Result<Vec<Transfer>, StackProofFailure> {

@@ -97,7 +97,7 @@ pub(crate) use compiler::BackendRequestEvent;
 pub use compiler::{CodeSubmission, Compiler2, RootSubmission, RunFailure};
 pub use contract::{FunctionContract, FunctionContractMap};
 pub(crate) use drive::JobEffects;
-pub(crate) use source_equations::Reachable;
+pub(crate) use source_equations::{DataError, Reachable, StackLabel};
 #[cfg(test)]
 mod env_projection_test;
 #[cfg(test)]

@@ -37,11 +37,11 @@ fn guard_labels_respect_runtime_atom_equality_and_binary_alignment() {
         GuardAnswer::Holds
     );
     assert_eq!(
-        verdict(world.types_mut(), &Label::Kind(partial_byte), &by_type),
+        verdict(world.types_mut(), &StackLabel::Kind(partial_byte), &by_type),
         GuardAnswer::Fails
     );
     assert_eq!(
-        verdict(world.types_mut(), &Label::Kind(broad_bits), &by_type),
+        verdict(world.types_mut(), &StackLabel::Kind(broad_bits), &by_type),
         GuardAnswer::Unknown
     );
     assert!(symbols.ordinary(&Value::Opaque).is_err());
@@ -53,8 +53,8 @@ fn a_negative_projected_test_also_accepts_a_missing_cell() {
     let from = FiniteFunction(0);
     let to = FiniteFunction(1);
     let labels = [
-        Label::Ground(GroundValue::Atom("wanted".into())),
-        Label::Ground(GroundValue::Atom("other".into())),
+        StackLabel::Ground(GroundValue::Atom("wanted".into())),
+        StackLabel::Ground(GroundValue::Atom("other".into())),
     ];
     let transfers = guards(
         world.types_mut(),
@@ -102,11 +102,11 @@ fn typed_stack_rows_keep_control_operands_and_preserve_an_opaque_column() {
     let f = FiniteFunction(0);
     let [initial, short, long, frame, opaque] = [0, 1, 2, 3, 4].map(LabelId);
     let labels = vec![
-        Label::Ground(GroundValue::Atom("initial".into())),
-        Label::Ground(GroundValue::Atom("short".into())),
-        Label::Ground(GroundValue::Atom("long".into())),
-        Label::Ground(GroundValue::Atom("frame".into())),
-        Label::Callable(0),
+        StackLabel::Ground(GroundValue::Atom("initial".into())),
+        StackLabel::Ground(GroundValue::Atom("short".into())),
+        StackLabel::Ground(GroundValue::Atom("long".into())),
+        StackLabel::Ground(GroundValue::Atom("frame".into())),
+        StackLabel::Callable(0),
     ];
     let transfer = |destination, length| Transfer {
         from: f,
@@ -155,7 +155,7 @@ fn typed_stack_rows_keep_control_operands_and_preserve_an_opaque_column() {
             .into_iter()
             .collect(),
     };
-    let typed = adapted.solve(&mut world).unwrap();
+    let typed = adapted.solve(&mut world, &crate::NullTelemetry, function).unwrap();
     let rows = &typed.sites;
     let types = world.types_mut();
     let short = types.atom_lit("short");
@@ -232,10 +232,10 @@ fn publishing_sites_keep_sibling_stacks_separate_at_one_target_control() {
         },
         functions: vec![source, destination],
         labels: vec![
-            Label::Ground(GroundValue::Atom("input".into())),
-            Label::Ground(GroundValue::Atom("output".into())),
-            Label::Ground(GroundValue::Atom("frame".into())),
-            Label::Callable(0),
+            StackLabel::Ground(GroundValue::Atom("input".into())),
+            StackLabel::Ground(GroundValue::Atom("output".into())),
+            StackLabel::Ground(GroundValue::Atom("frame".into())),
+            StackLabel::Callable(0),
         ],
         widths: vec![0; 4],
         recipes: vec![Vec::new(), Vec::new(), Vec::new(), Vec::new()],
@@ -244,7 +244,7 @@ fn publishing_sites_keep_sibling_stacks_separate_at_one_target_control() {
     };
     // The aggregate destination additionally carries an unmaterializable
     // stack. That site cannot erase the siblings' independent proofs.
-    let relation = adapted.solve(&mut world).unwrap();
+    let relation = adapted.solve(&mut world, &crate::NullTelemetry, source).unwrap();
     let sites_by_key = &relation.sites;
     let types = world.types_mut();
     let input = types.atom_lit("input");
@@ -337,7 +337,7 @@ def walk(<<>>, xs, acc), do: {xs, acc}
     let carriers = BTreeMap::from([(f, ArgumentSlot(1))]);
     let (edges, _) = templates(world, &carriers, f, &original, &mut ProofReads::default()).unwrap();
     let adapted = build(world, &carriers, &edges, &entry, &[(f, ArgumentSlot(2))]).unwrap();
-    let relation = adapted.solve(world).unwrap();
+    let relation = adapted.solve(world, &crate::NullTelemetry, f).unwrap();
     let rows = || relation.sites.values().flatten().map(|row| &row.destination);
     let types = world.types_mut();
     let saved = types.atom_lit("saved");
@@ -403,7 +403,9 @@ def walk(<<>>, xs, acc), do: {xs, acc}
             .iter()
             .flat_map(|control| control.operands.iter().copied())
             .collect();
-        adapted.stack_support(world, &result, roots, labels, witnesses).unwrap()
+        adapted
+            .stack_support(world, &crate::NullTelemetry, f, &result, roots, labels, witnesses)
+            .unwrap()
     };
     let first = support(world, witnesses());
     let without_witnesses = support(world, Vec::new());

@@ -10,11 +10,14 @@ mod lower;
 mod reads;
 mod receiver;
 mod routes;
+use self::lower::StackProofFailure;
+pub(crate) use adapter::StackLabel;
 pub(crate) use routes::Reachable;
+pub(crate) use stack::data::DataError;
 mod stack;
 use self::adapter::{Entry, StackRelation, build};
 use self::carrier::{input_uses, spine_components};
-use self::lower::{Edge, ProofReads, StackProofFailure, Value, operand, templates};
+use self::lower::{Edge, ProofReads, Value, operand, templates};
 use self::reads::RecordedReads;
 use self::stack::ArgumentSlot;
 use super::body::{ControlDestination, DirectCallee};
@@ -593,6 +596,7 @@ fn observations(world: &World, cycle: &Cycle, seed: &Entry, edges: &[Edge]) -> V
 }
 fn derive(
     world: &mut World,
+    tel: &impl Telemetry,
     cycle: &Cycle,
     from: FunctionId,
     seed: &[Ty],
@@ -615,7 +619,7 @@ fn derive(
     }
     let observe = observations(world, cycle, &start, &edges);
     let native = build(world, &cycle.positions, &edges, &start, &observe)?;
-    let mut relation = native.solve(world)?;
+    let mut relation = native.solve(world, tel, from)?;
     relation.scalars = scalars;
     relation.native = Some(Rc::new(native));
     Ok(relation)
@@ -673,7 +677,7 @@ pub(in crate::compiler2) fn family_inputs(
             .and_then(|entries| entries.get(&seed))
             .is_some_and(|existing| existing.current(world, &cycle));
         if !current {
-            let solution = solve(world, &cycle, function, &seed);
+            let solution = solve(world, tel, &cycle, function, &seed);
             world
                 .source_relations
                 .solutions
@@ -693,9 +697,9 @@ pub(in crate::compiler2) fn family_inputs(
     Ok((None, Some(FamilyInputs { cycle, seeds: all })))
 }
 
-fn solve(world: &mut World, cycle: &Rc<Cycle>, function: FunctionId, seed: &[Ty]) -> Solution {
+fn solve(world: &mut World, tel: &impl Telemetry, cycle: &Rc<Cycle>, function: FunctionId, seed: &[Ty]) -> Solution {
     let mut reads = ProofReads::default();
-    let rows = derive(world, cycle, function, seed, &mut reads).map(Rc::new);
+    let rows = derive(world, tel, cycle, function, seed, &mut reads).map(Rc::new);
     let mut recorded = RecordedReads::default();
     for fact in reads.facts() {
         let settlement = Settlement::recorded(reads.requires_settlement(&fact), || world.fact_is_settled(&fact));

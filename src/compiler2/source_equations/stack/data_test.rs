@@ -11,7 +11,16 @@ pub fn materialize(
     records: &[SiteRecord],
     requested: &[LabelId],
 ) -> Result<BTreeMap<LabelId, Ty>, DataError> {
-    materialize_with_optional(types, labels, records, requested, &[])
+    let answers = materialize_with_optional(types, labels, records, requested, &[])?;
+    Ok(answers
+        .into_iter()
+        .map(|(label, answer)| {
+            (
+                label,
+                answer.expect("a required label is typed or fails the whole solve"),
+            )
+        })
+        .collect())
 }
 
 fn id(index: usize) -> LabelId {
@@ -275,6 +284,8 @@ fn reverse_declines_an_improper_tail() {
     );
 }
 
+/// An optional label without a type leaves the others standing, and its
+/// answer says why it has none.
 #[test]
 fn an_unrepresentable_optional_operand_does_not_drop_the_control() {
     let types = &mut Types::new();
@@ -290,10 +301,18 @@ fn an_unrepresentable_optional_operand_does_not_drop_the_control() {
     ];
     let records = [record(0, 3, &[0, 2]), record(1, 4, &[0, 1]), record(2, 5, &[0])];
     let actual = materialize_with_optional(types, &labels, &records, &[id(0)], &[id(2), id(3), id(4), id(5)]).unwrap();
-    assert_eq!(actual.len(), 2);
-    assert_eq!(actual[&id(0)], a);
+    assert_eq!(actual[&id(0)], Ok(a));
     let pair = types.tuple(&[a, b]);
-    assert!(types.is_equivalent(&actual[&id(4)], &pair));
+    assert!(types.is_equivalent(actual[&id(4)].as_ref().unwrap(), &pair));
+    assert_eq!(
+        [id(2), id(3), id(5)].map(|label| actual[&label]),
+        [
+            Err(DataError::Unsupported(id(2))),
+            Err(DataError::Unsupported(id(2))),
+            Err(DataError::Unsupported(id(5))),
+        ],
+        "each omitted label carries the decline that omits it: the tuple holding the unsupported operand names that operand"
+    );
     assert_eq!(
         materialize(types, &labels, &records, &[id(3)]),
         Err(DataError::Unsupported(id(2)))

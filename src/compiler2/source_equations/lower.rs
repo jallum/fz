@@ -19,8 +19,9 @@ use std::{
     rc::Rc,
 };
 
-/// Why the stack solver declined a cycle. Callers drop it; the variants
-/// record which fact of the lowered cycle the solver could not follow.
+/// Why the stack solver declined a cycle. A seed's solution and a route's
+/// `Reachable` keep it; the variants record which fact of the lowered cycle
+/// the solver could not follow.
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum StackProofFailure {
     /// A payload that is not the stack nests recursively.
