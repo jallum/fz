@@ -462,6 +462,28 @@ fn scalar_bound(world: &mut World, value: &Value, inputs: &[ArgumentFact]) -> Op
         .then_some(ty)
 }
 
+/// What a call the solver does not follow can return, read from its declared
+/// contract: the union of its clauses' results, when none of them names a type
+/// variable. The arguments are not applied, so this is everything the contract
+/// says the function may return.
+fn contract_result(world: &mut World, reads: &mut ProofReads, function: FunctionId) -> Option<Ty> {
+    if !world.function_declares_contract(function) {
+        return None;
+    }
+    reads.contracts.insert(function);
+    let (contract, types) = world.function_contract_and_types_mut(function)?;
+    let results = contract
+        .arrows
+        .iter()
+        .map(|clause| types.arrow_result(&clause.arrow))
+        .collect::<Option<Vec<_>>>()?;
+    if results.iter().any(|result| types.has_vars(result)) {
+        return None;
+    }
+    let (&first, rest) = results.split_first()?;
+    Some(rest.iter().fold(first, |union, &result| types.union(union, result)))
+}
+
 fn scalar_contract(
     world: &mut World,
     reads: &mut ProofReads,
@@ -497,7 +519,10 @@ fn call_result(
     reads: &mut ProofReads,
 ) -> Option<Value> {
     let Some((module, name)) = builtin_name(world, function, reads) else {
-        return Some(constant_helper(world, function, reads).unwrap_or(Value::Opaque));
+        let value = constant_helper(world, function, reads)
+            .or_else(|| contract_result(world, reads, function).map(Value::Kind))
+            .unwrap_or(Value::Opaque);
+        return Some(value);
     };
     let result = match (module, name, args) {
         (Some(LibraryModule::Kernel), "__construction_failed__", _)
@@ -514,6 +539,7 @@ fn call_result(
         (Some(LibraryModule::Lists), "reverse", [v]) => Value::Primitive(Primitive::Reverse, Rc::new(v.clone())),
         (Some(LibraryModule::Maps), "from_list", [v]) => Value::Primitive(Primitive::FromList, Rc::new(v.clone())),
         _ => scalar_contract(world, reads, function, args, input_bounds)
+            .or_else(|| contract_result(world, reads, function))
             .map(Value::Kind)
             .unwrap_or(Value::Opaque),
     };
