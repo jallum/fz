@@ -274,6 +274,14 @@ pub struct GcStats {
     /// Bytes the heap holds once the collection finishes: what earlier
     /// collections kept and what this one copied.
     pub live_bytes: u64,
+    /// Frames of continuation regions the collection walked as roots and
+    /// forwarded the slots of. A major collection walks every live frame; a
+    /// minor collection walks the frames no earlier collection walked.
+    pub root_frames: u64,
+    /// Frames a minor collection read and skipped because an earlier
+    /// collection had walked them: the walked frames of the newest chunk
+    /// that held any.
+    pub root_frames_passed_over: u64,
     /// Chain links the collection followed: each BinRef or resource stub it
     /// examined in the sweep. A binary view is on no chain and is never visited.
     pub stub_visits: u64,

@@ -9,6 +9,7 @@ use super::{CopiedCounts, CopiedObject, FromSpace};
 use crate::any_value::ListCons;
 use crate::any_value::{AnyValueRef, ValueKind, heap_word_addr, object_size_of_kind, ref_word};
 use crate::bits::BinView;
+use crate::region::FrameWalk;
 use std::ptr::{copy_nonoverlapping, read, write};
 
 /// One collection's working state: what moves, where it goes, the queue of
@@ -20,6 +21,8 @@ pub(in super::super) struct Tracer<'a> {
     pub(super) worklist: Vec<CopiedObject>,
     pub(super) cells: CellSpace,
     leaves: u64,
+    /// The frames of continuation regions the roots walked.
+    root_frames: FrameWalk,
     /// Whether the edge being forwarded is one of a data object, which never
     /// points at a continuation frame of the region.
     #[cfg(debug_assertions)]
@@ -41,9 +44,15 @@ impl<'a> Tracer<'a> {
             worklist,
             cells,
             leaves: 0,
+            root_frames: FrameWalk::default(),
             #[cfg(debug_assertions)]
             data_scan: false,
         }
+    }
+
+    /// Add `walk`, a walk of a region's frames, to what the collection counts.
+    pub(super) fn frames_walked(&mut self, walk: FrameWalk) {
+        self.root_frames = self.root_frames.plus(walk);
     }
 
     /// What the collection copied. The scan visited the cell region's cells
@@ -56,6 +65,7 @@ impl<'a> Tracer<'a> {
             mut worklist,
             cells,
             leaves,
+            root_frames,
             ..
         } = self;
         let objects = worklist.len() as u64;
@@ -68,6 +78,7 @@ impl<'a> Tracer<'a> {
             scanned: objects + cells,
             cells,
             leaves,
+            frames: root_frames,
         }
     }
 

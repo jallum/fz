@@ -1,0 +1,28 @@
+#---
+# purpose: a recursion twenty thousand frames deep that allocates in every frame is collected many times on the way down and its frames still hold the lists they were given
+# kind: run
+#---
+#
+# Every call holds `mine`, a young list, in its frame across the recursive
+# call, and `churn` allocates garbage between the frames so that the young
+# budget is spent and collections run on the way down. The program prints
+# the sum the frames add on the way back; the test
+# `a_minor_collection_beneath_a_deep_stack_walks_only_the_frames_pushed_since_the_last_collection`
+# reads the collections' telemetry for how many frames each walked.
+defmodule Deep do
+  def churn(0, acc), do: acc
+  def churn(n, acc), do: churn(n - 1, [n | acc])
+
+  def build(0), do: 0
+
+  def build(n) do
+    mine = [n, n + 1]
+    rest = build(n - 1)
+    junk = length(churn(100, []))
+    rest + hd(mine) + length(mine) + junk
+  end
+end
+
+def main() do
+  dbg(Deep.build(20_000))
+end
