@@ -8434,15 +8434,10 @@ fn compiler2_native_codegen_brackets_every_phase_under_one_compile_span() {
     native.install(&tel);
     let code_bytes = Rc::new(RefCell::new(Vec::new()));
     let code_bytes_sink = Rc::clone(&code_bytes);
-    tel.attach_raw_span1_1::<crate::fz_ir::FnId, cranelift_codegen::Context, _, _, _>(
+    tel.attach_raw_span1_1::<crate::fz_ir::FnId, crate::compiler2::native_codegen::Defined, _, _, _>(
         &["fz", "codegen", "define_function"],
         |_, _, _, _| {},
-        move |_, _, _, _, context| {
-            let Some(code) = context.compiled_code() else {
-                return;
-            };
-            code_bytes_sink.borrow_mut().push(code.code_buffer().len());
-        },
+        move |_, _, _, _, defined| code_bytes_sink.borrow_mut().push(defined.code_bytes),
         |_, _, _, _| {},
     );
 
@@ -8528,6 +8523,67 @@ fn compiler2_native_codegen_brackets_every_phase_under_one_compile_span() {
     );
     assert_eq!(code_bytes.borrow().len(), defined.len());
     assert!(code_bytes.borrow().iter().all(|bytes| *bytes >= 1));
+}
+
+#[test]
+fn a_function_specialized_twice_into_one_shape_is_compiled_once() {
+    use crate::compiler2::native_codegen::{Defined, MachineCode};
+    let tel = ConfiguredTelemetry::new();
+    let native = NativeProgramCapture::new();
+    native.install(&tel);
+    let functions = Rc::new(RefCell::new(Vec::new()));
+    let outcomes = Rc::new(RefCell::new(Vec::new()));
+    let (function_sink, outcome_sink) = (Rc::clone(&functions), Rc::clone(&outcomes));
+    tel.attach_raw_span1_1::<crate::fz_ir::FnId, Defined, _, _, _>(
+        &["fz", "codegen", "define_function"],
+        move |_, _, _, function| function_sink.borrow_mut().push(*function),
+        move |_, _, _, _, defined| outcome_sink.borrow_mut().push(*defined),
+        |_, _, _, _| {},
+    );
+
+    let mut compiler = Compiler2::new(tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some("one_shape_two_specializations.fz".to_string()),
+        text: "def count([], n), do: n\n\
+               def count([_ | rest], n), do: count(rest, n + 1)\n\
+               def entry(), do: {count([:a, :b], 0), count([\"x\", \"y\", \"z\"], 0)}\n"
+            .to_string(),
+    });
+    let root_id = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "entry".to_string(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    settle_native_product(&mut compiler, root_id);
+    assert!(matches!(compiler.drive(), DriveOutcome::Resolved));
+    let program = native.last(root_id).program;
+    let _compiled = jit_compile_native_program(&mut compiler, &program);
+
+    // Intent: `count/2` is specialized for a list of atoms and for a list of
+    // strings. Counting never looks at an element, so both specializations
+    // lower to the same instructions, and the second takes the first one's
+    // machine code instead of being compiled again.
+    let named = |machine_code| -> Vec<(String, usize)> {
+        std::iter::zip(functions.borrow().iter(), outcomes.borrow().iter())
+            .filter(|(_, defined)| defined.machine_code == machine_code)
+            .map(|(function, defined)| (program.module.fn_by_id(*function).name.clone(), defined.code_bytes))
+            .collect()
+    };
+    let (compiled, reused) = (named(MachineCode::Compiled), named(MachineCode::Reused));
+    let [(again, code_bytes)] = &reused[..] else {
+        panic!("exactly one function body repeats a shape: {reused:?}");
+    };
+    assert!(
+        again.starts_with("count"),
+        "the repeat is a specialization of count/2: {again}"
+    );
+    assert!(
+        compiled
+            .iter()
+            .any(|(first, bytes)| first.starts_with("count") && bytes == code_bytes),
+        "the other specialization of count/2 was compiled, to the same code: {compiled:?}"
+    );
 }
 
 #[test]
