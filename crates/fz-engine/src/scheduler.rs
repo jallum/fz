@@ -599,6 +599,12 @@ impl ReadFinality {
         matches!(self, Self::Pending(_))
     }
 
+    /// Whether a job with this read state can still see something it read
+    /// move. No pending read is the state of a job with no entry.
+    fn is_unfinal(self) -> bool {
+        self.is_pending() && self.count() > 0
+    }
+
     fn after_edge(self, became_quiet: bool) -> Self {
         if !became_quiet {
             return Self::Pending(self.count() + 1);
@@ -1697,7 +1703,7 @@ where
     fn is_unfinal(&self, publisher: &P) -> bool {
         self.read_finality
             .get(publisher)
-            .is_some_and(|state| state.is_pending())
+            .is_some_and(|state| state.is_unfinal())
     }
 
     fn count_unfinal_reads(&self, publisher: &P, external: &impl ExternalDependencyStates<F>) -> usize {
@@ -1710,14 +1716,16 @@ where
     }
 
     fn set_unfinal_reads(&mut self, publisher: &P, count: usize) {
-        self.set_read_finality(publisher, ReadFinality::Pending(count));
+        Self::set_read_finality(&mut self.read_finality, publisher, ReadFinality::Pending(count));
     }
 
-    fn set_read_finality(&mut self, publisher: &P, state: ReadFinality) {
+    fn set_read_finality(read_finality: &mut HashMap<P, ReadFinality>, publisher: &P, state: ReadFinality) {
         if state.count() == 0 {
-            self.read_finality.remove(publisher);
+            read_finality.remove(publisher);
+        } else if let Some(stored) = read_finality.get_mut(publisher) {
+            *stored = state;
         } else {
-            self.read_finality.insert(publisher.clone(), state);
+            read_finality.insert(publisher.clone(), state);
         }
     }
 
@@ -1808,18 +1816,24 @@ where
     {
         let mut frontier = seeds;
         while let Some(fact) = frontier.pop() {
-            for reader in self.deps.readers_of(&fact, ctx) {
-                let was_unfinal = self.is_unfinal(&reader);
+            let mut flipped = Vec::new();
+            for reader in self.deps.readers_of(&fact) {
                 let previous = self
                     .read_finality
-                    .get(&reader)
+                    .get(reader)
                     .copied()
                     .unwrap_or(ReadFinality::Pending(0));
-                self.set_read_finality(&reader, previous.after_edge(became_quiet));
-                let is_unfinal = self.is_unfinal(&reader);
-                if is_unfinal == was_unfinal {
-                    continue;
+                let next = previous.after_edge(became_quiet);
+                Self::set_read_finality(&mut self.read_finality, reader, next);
+                if next.is_unfinal() != previous.is_unfinal() {
+                    flipped.push(reader.clone());
                 }
+            }
+            // Only a reader that flipped emits changes, so only those need
+            // the typed order that keeps the emitted changes deterministic.
+            flipped.sort_by(|left, right| left.semantic_cmp(right, ctx));
+            for reader in flipped {
+                let is_unfinal = self.is_unfinal(&reader);
                 for key in self.deps.output_keys(&reader) {
                     let was_quiet = self.facts.is_quiet(key);
                     if let Some(change) = self.facts.set_publisher_unfinal(key, &reader, is_unfinal) {
