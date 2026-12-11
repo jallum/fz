@@ -1,3 +1,4 @@
+use super::stack::data::Primitive;
 use super::stack::{ArgumentSlot, CellIndex};
 use crate::ast::BitType;
 use crate::compiler2::body::{ControlDestination, DirectCallee, SubjectOwner};
@@ -17,13 +18,6 @@ use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     rc::Rc,
 };
-
-/// The library calls the solver follows as operations on their argument.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub(super) enum SolverPrimitive {
-    Reverse,
-    FromList,
-}
 
 /// Why the stack solver declined a cycle. Callers drop it; the variants
 /// record which fact of the lowered cycle the solver could not follow.
@@ -105,7 +99,7 @@ pub(super) enum Value {
     Argument(ArgumentSlot),
     Stack(CellIndex),
     Cell(CellIndex),
-    Primitive(SolverPrimitive, Rc<Value>),
+    Primitive(Primitive, Rc<Value>),
     Opaque,
 }
 #[derive(Default)]
@@ -508,10 +502,8 @@ fn call_result(
         (Some(LibraryModule::Erlang), "binary_part" | "iolist_to_binary", _) => Value::Kind(world.types_mut().str_t()),
         (Some(LibraryModule::Erlang), "binary_to_integer", _) => Value::Kind(world.types_mut().int()),
         (Some(LibraryModule::Erlang), "binary_to_float", _) => Value::Kind(world.types_mut().float()),
-        (Some(LibraryModule::Lists), "reverse", [v]) => Value::Primitive(SolverPrimitive::Reverse, Rc::new(v.clone())),
-        (Some(LibraryModule::Maps), "from_list", [v]) => {
-            Value::Primitive(SolverPrimitive::FromList, Rc::new(v.clone()))
-        }
+        (Some(LibraryModule::Lists), "reverse", [v]) => Value::Primitive(Primitive::Reverse, Rc::new(v.clone())),
+        (Some(LibraryModule::Maps), "from_list", [v]) => Value::Primitive(Primitive::FromList, Rc::new(v.clone())),
         _ => scalar_contract(world, reads, function, args, input_bounds)
             .map(Value::Kind)
             .unwrap_or(Value::Opaque),
