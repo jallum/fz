@@ -499,9 +499,6 @@ fn call_result(
             *xs.get_mut(index)? = v.clone();
             Value::Tuple(xs)
         }
-        (Some(LibraryModule::Erlang), "binary_part" | "iolist_to_binary", _) => Value::Kind(world.types_mut().str_t()),
-        (Some(LibraryModule::Erlang), "binary_to_integer", _) => Value::Kind(world.types_mut().int()),
-        (Some(LibraryModule::Erlang), "binary_to_float", _) => Value::Kind(world.types_mut().float()),
         (Some(LibraryModule::Lists), "reverse", [v]) => Value::Primitive(Primitive::Reverse, Rc::new(v.clone())),
         (Some(LibraryModule::Maps), "from_list", [v]) => Value::Primitive(Primitive::FromList, Rc::new(v.clone())),
         _ => scalar_contract(world, reads, function, args, input_bounds)
