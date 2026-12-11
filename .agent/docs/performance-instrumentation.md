@@ -109,7 +109,11 @@ request. `pull.drive.finished` reports its requested product, the number of
 producer pulls (including memo hits), and its product budget. It also carries
 the type kernel's per-handle answer counts since the previous drive ended:
 `lane_asks` (calls to `Types::value_lane`), `lane_repeats` (those answered from
-memory) and `lane_live` (the lanes the kernel holds, one per type handle).
+memory) and `lane_live` (the lanes the kernel holds, one per type handle), and
+`clash_fold_asks` (calls to `Types::clash_fold_join`, every one counted),
+`clash_fold_repeats` (those answered from memory, the folds the walk noted
+noted again) and `clash_fold_live` (the pairs the kernel holds; a call that
+exits on two handle questions keeps no pair).
 `Types::take_handle_answer_tally` reads them; asks and repeats restart when
 taken, live does not. Each
 `pull.product.requested` accounts for one such pull. The distiller compile

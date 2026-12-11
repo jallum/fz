@@ -69,9 +69,15 @@ impl ClashKind {
     }
 }
 
+/// A remembered `clash_fold_join`.
+pub(super) struct ClashFoldJoin {
+    answer: Option<Ty>,
+    notes: Vec<ClashFold>,
+}
+
 /// One fold that fired: the slot path from the root, and how far up the
 /// ancestor the slot returns to sits.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClashFold {
     pub path: Vec<u16>,
     pub kind: ClashKind,
@@ -571,12 +577,33 @@ impl Types {
     /// it clashes with `joined`. `None` (and nothing interned) when the
     /// contribution cannot make the join climb: it is already inside it, or
     /// it holds no tuple, list, resource or map for a clash to be found in.
+    ///
+    /// The answer to an ordered pair of handles is worked out once. It is
+    /// built by walks that finish before this returns, so it never names a
+    /// construction in flight, and it is kept with the folds its walk noted:
+    /// every ask notes them again, as a walk would.
     pub fn clash_fold_join(&mut self, joined: Ty, contribution: Ty) -> Option<Ty> {
+        debug_assert!(
+            !self.interner.recursion.construction_in_flight(),
+            "a clash fold is asked of finished types, not from inside a construction"
+        );
         if !self.descr(&contribution).has_constructors() || self.is_subtype(&contribution, &joined) {
+            self.answers_asked.clash_fold.ask(false);
             return None;
         }
+        let remembered = self.clash_fold_joins.get(&(joined, contribution));
+        self.answers_asked.clash_fold.ask(remembered.is_some());
+        if let Some(join) = remembered {
+            self.clash_folds.extend(join.notes.iter().cloned());
+            return join.answer;
+        }
+        let noted = self.clash_folds.len();
         let grown = self.union(joined, contribution);
-        self.clash_fold(joined, grown)
+        let answer = self.clash_fold(joined, grown);
+        let notes = self.clash_folds[noted..].to_vec();
+        self.clash_fold_joins
+            .insert((joined, contribution), ClashFoldJoin { answer, notes });
+        answer
     }
 
     /// Fold `new` where it clashes with the previous iterate `old` under an

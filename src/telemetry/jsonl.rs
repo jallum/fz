@@ -568,6 +568,9 @@ impl JsonlBackend {
                             lane_asks: report.answers.lane.asks,
                             lane_repeats: report.answers.lane.repeats,
                             lane_live: report.answers.lane.live,
+                            clash_fold_asks: report.answers.clash_fold.asks,
+                            clash_fold_repeats: report.answers.clash_fold.repeats,
+                            clash_fold_live: report.answers.clash_fold.live,
                         },
                     );
                 },
