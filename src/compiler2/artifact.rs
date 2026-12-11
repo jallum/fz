@@ -10,6 +10,7 @@
 
 use crate::compiler2::ValueMap;
 use crate::fast_hash::{HashMap, HashSet, IndexMap};
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 
@@ -548,7 +549,12 @@ impl NativeProgram {
                 work.indexed_bodies += self.bodies.len();
                 work.owned_graph_bodies += graphs.graphs.iter().map(|graph| graph.bodies.len()).sum::<usize>();
             }
-            graphs.replacements(groups, work)
+            let replacements = graphs.replacements(groups, work);
+            #[cfg(test)]
+            {
+                work.opaque_var_sets += graphs.opaque_var_sets.get();
+            }
+            replacements
         };
         if replacements.is_empty() {
             return false;
@@ -610,6 +616,10 @@ pub(crate) struct NativeGraphSharingWork {
     pub graph_comparisons: usize,
     #[cfg(test)]
     pub body_comparisons: usize,
+    #[cfg(test)]
+    pub body_copies: usize,
+    #[cfg(test)]
+    pub opaque_var_sets: usize,
 }
 
 /// The path of control-edge positions from an executable's own function to a
@@ -627,6 +637,11 @@ struct NativeGraphIndex<'a> {
     program: &'a NativeProgram,
     bodies: HashMap<FnId, &'a NativeBody>,
     graphs: Vec<NativeOwnedGraph>,
+    /// Each function's [`indirect_callee_only_vars`], worked out the first
+    /// time a comparison needs them and kept for the rest of the pass.
+    opaque_vars: RefCell<HashMap<FnId, Rc<HashSet<Var>>>>,
+    #[cfg(test)]
+    opaque_var_sets: std::cell::Cell<usize>,
 }
 
 impl<'a> NativeGraphIndex<'a> {
@@ -659,7 +674,24 @@ impl<'a> NativeGraphIndex<'a> {
             program,
             bodies,
             graphs,
+            opaque_vars: RefCell::default(),
+            #[cfg(test)]
+            opaque_var_sets: std::cell::Cell::default(),
         }
+    }
+
+    fn opaque_vars(&self, fn_id: FnId) -> Rc<HashSet<Var>> {
+        let mut known = self.opaque_vars.borrow_mut();
+        let vars = known.entry(fn_id).or_insert_with(|| {
+            #[cfg(test)]
+            self.opaque_var_sets.set(self.opaque_var_sets.get() + 1);
+            Rc::new(indirect_callee_only_vars(self.program.module.fn_by_id(fn_id)))
+        });
+        Rc::clone(vars)
+    }
+
+    fn opaque_vars_of(&self, left: FnId, right: FnId) -> [Rc<HashSet<Var>>; 2] {
+        [self.opaque_vars(left), self.opaque_vars(right)]
     }
 
     fn replacements(&self, groups: &[Vec<usize>], work: &mut NativeGraphSharingWork) -> HashMap<FnId, FnId> {
@@ -707,14 +739,20 @@ impl<'a> NativeGraphIndex<'a> {
             }
             let (left_body, right_body) = (self.bodies[left_fn], self.bodies[right_fn]);
             let left_ir = self.program.module.fn_by_id(*left_fn);
-            let mut normalized_right_ir = self.program.module.fn_by_id(*right_fn).clone();
+            let right_ir = self.program.module.fn_by_id(*right_fn);
+            if !native_body_facts_equal(left_body, right_body, || self.opaque_vars_of(*left_fn, *right_fn)) {
+                return None;
+            }
+            #[cfg(test)]
+            {
+                _work.body_copies += 1;
+            }
+            let mut normalized_right_ir = right_ir.clone();
             normalized_right_ir.id = *left_fn;
             normalized_right_ir.name = left_ir.name.clone();
             remap_ir_control_fn_ids(&mut normalized_right_ir, &right_to_left);
             align_ir_callsite_identities(left_ir, &mut normalized_right_ir);
-            if !native_body_facts_equal(left_body, right_body, left_ir, &normalized_right_ir)
-                || left_ir != &normalized_right_ir
-            {
+            if left_ir != &normalized_right_ir {
                 return None;
             }
         }
@@ -823,30 +861,46 @@ pub(super) fn ir_control_fn_ids(function: &IrFn) -> Vec<FnId> {
     fn_ids
 }
 
-fn native_body_facts_equal(left: &NativeBody, right: &NativeBody, left_ir: &IrFn, right_ir: &IrFn) -> bool {
+/// Compares the facts a body carries beside its IR. They are all
+/// side-effect-free equalities, so the cheap ones run first and `opaque_vars`
+/// is asked for only when two value types differ.
+fn native_body_facts_equal(
+    left: &NativeBody,
+    right: &NativeBody,
+    opaque_vars: impl Fn() -> [Rc<HashSet<Var>>; 2],
+) -> bool {
     left.entry_abi == right.entry_abi
         && left.param_reprs == right.param_reprs
         && left.return_ty == right.return_ty
         && left.return_reprs == right.return_reprs
         && left.block_param_reprs == right.block_param_reprs
-        && native_value_types_equal(left, right, left_ir, right_ir)
         && left.extern_marshals == right.extern_marshals
         && left.effects == right.effects
+        && native_value_types_equal(left, right, opaque_vars)
 }
 
-fn native_value_types_equal(left: &NativeBody, right: &NativeBody, left_ir: &IrFn, right_ir: &IrFn) -> bool {
+/// [`indirect_callee_only_vars`] reads variables, block parameters and `Goto`
+/// targets only. Renaming a body's function id, name, control function ids and
+/// call-site identities changes none of them, so the test reads each function
+/// as it is.
+fn native_value_types_equal(
+    left: &NativeBody,
+    right: &NativeBody,
+    opaque_vars: impl Fn() -> [Rc<HashSet<Var>>; 2],
+) -> bool {
     if left.value_types.len() != right.value_types.len() {
         return false;
     }
-    let left_opaque = indirect_callee_only_vars(left_ir);
-    let right_opaque = indirect_callee_only_vars(right_ir);
+    let opaque = OnceCell::new();
     left.value_types.iter().all(|(var, left_ty)| {
         right.value_types.get(var).is_some_and(|right_ty| {
-            left_ty == right_ty
-                || (left_opaque.contains(var)
+            left_ty == right_ty || {
+                let [left_opaque, right_opaque] = opaque.get_or_init(&opaque_vars);
+                left_opaque.contains(var)
                     && right_opaque.contains(var)
                     && left.block_param_reprs.get(var) == Some(&AbiValueRepr::ValueRef)
-                    && right.block_param_reprs.get(var) == Some(&AbiValueRepr::ValueRef))
+                    && right.block_param_reprs.get(var) == Some(&AbiValueRepr::ValueRef)
+            }
         })
     })
 }
