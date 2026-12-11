@@ -3,8 +3,7 @@ use super::lower::{Edge, Guard, GuardAnswer, StackProofFailure, Value, ground_ty
 use super::stack::data::{self, DataLabel, Primitive, SiteOperand, SiteRecord};
 use super::stack::{
     ArgumentSlot, CellIndex, EquationId, FiniteGraph, FiniteLanguages, FiniteSeed, Function,
-    FunctionId as FiniteFunction, LabelId, MatchCell, OperandFilter, SeedIndex, SignedPrefix, Term, Transfer,
-    TransferIndex,
+    FunctionId as FiniteFunction, LabelId, MatchCell, OperandFilter, SignedPrefix, Term, Transfer, TransferIndex,
 };
 use crate::compiler2::{ControlEntryId, FunctionId, Ty, Types, World};
 use crate::dispatch_matrix::{ComparisonValue, ListRegion, Region};
@@ -144,10 +143,10 @@ impl Adapted {
                 .iter()
                 .map(|node| self.graph.functions[original(node.function)].clone())
                 .collect(),
-            seeds: vec![FiniteSeed {
+            seed: FiniteSeed {
                 function: FiniteFunction(0),
-                ..self.graph.seeds[0].clone()
-            }],
+                ..self.graph.seed.clone()
+            },
             transfers: Vec::new(),
         };
         let mut widths = Vec::new();
@@ -179,7 +178,7 @@ impl Adapted {
             .iter()
             .flat_map(|control| control.operands.iter().copied())
             .collect();
-        let witnesses = self.site_witnesses(&result, |index| transfers[index.0], SeedIndex(0));
+        let witnesses = self.site_witnesses(&result, |index| transfers[index.0]);
         let support = self.stack_support(world, &result, roots, labels, witnesses)?;
         let mut rows = super::ReceiverRows::new();
         for (control, root) in result.controls.iter().zip(&result.stacks.entries) {
@@ -202,12 +201,10 @@ impl Adapted {
         &self,
         result: &FiniteLanguages,
         transfer_index: impl Fn(TransferIndex) -> TransferIndex,
-        seed: SeedIndex,
     ) -> Vec<WitnessLayout> {
         result
             .reached
             .iter()
-            .filter(|hit| result.controls[hit.source.0].seed == seed)
             .map(|hit| {
                 let source = &result.controls[hit.source.0];
                 let index = transfer_index(hit.transfer);
@@ -290,28 +287,21 @@ impl Adapted {
         Ok(answer)
     }
 
-    pub(super) fn solve(&self, world: &mut World) -> Result<Vec<StackRelation>, StackProofFailure> {
+    pub(super) fn solve(&self, world: &mut World) -> Result<StackRelation, StackProofFailure> {
         let targets = (0..self.functions.len()).map(FiniteFunction).collect::<Vec<_>>();
         let languages = self
             .graph
             .solve_with_publications(&self.widths, &targets)
             .map_err(StackProofFailure::Stack)?;
-        (0..self.graph.seeds.len())
-            .map(|seed| self.typed_publications(world, &languages, SeedIndex(seed)))
-            .collect()
+        self.typed_publications(world, &languages)
     }
 
     fn typed_publications(
         &self,
         world: &mut World,
         result: &FiniteLanguages,
-        seed: SeedIndex,
     ) -> Result<StackRelation, StackProofFailure> {
-        let publications = result
-            .publications
-            .iter()
-            .filter(|publication| result.controls[publication.source.0].seed == seed)
-            .collect::<Vec<_>>();
+        let publications = &result.publications;
         let roots = publications.iter().map(|publication| publication.root).collect();
         let optional = publications
             .iter()
@@ -323,7 +313,7 @@ impl Adapted {
             })
             .flat_map(|control| control.operands.iter().copied())
             .collect();
-        let witnesses = self.site_witnesses(result, |index| index, seed);
+        let witnesses = self.site_witnesses(result, |index| index);
         let support = self.stack_support(world, result, roots, optional, witnesses)?;
 
         let mut sites = self
@@ -814,19 +804,15 @@ pub(super) fn build(
     world: &mut World,
     carriers: &BTreeMap<FunctionId, ArgumentSlot>,
     edges: &[Edge],
-    entries: &[Entry],
+    entry: &Entry,
     observe: &[(FunctionId, ArgumentSlot)],
 ) -> Result<Adapted, StackProofFailure> {
-    if entries.is_empty() {
-        return Err(StackProofFailure::MissingEntryEvidence);
-    }
     let live = liveness(carriers, edges, observe)?;
     if edges
         .iter()
         .any(|edge| edge.operands.len() != world.function_arity(edge.destination))
-        || entries.iter().any(|entry| {
-            !carriers.contains_key(&entry.function) || entry.operands.len() != world.function_arity(entry.function)
-        })
+        || !carriers.contains_key(&entry.function)
+        || entry.operands.len() != world.function_arity(entry.function)
     {
         return Err(StackProofFailure::OperandCountDiffersFromArity);
     }
@@ -847,26 +833,24 @@ pub(super) fn build(
         labels: Vec::new(),
         ordinary: HashMap::default(),
     };
-    let mut seeds = Vec::new();
-    for entry in entries {
-        let function = entry.function;
-        let carrier = *carriers.get(&function).ok_or(StackProofFailure::EntryOutsideGraph)?;
-        let (heads, tail) = stack_parts(field(&entry.operands, carrier)?);
-        if *tail != Value::Empty {
-            return Err(StackProofFailure::EntryStackNotFiniteList);
-        }
-        seeds.push(FiniteSeed {
-            function: ids[&function],
-            operands: live[&function]
-                .iter()
-                .map(|&i| symbols.ordinary(field(&entry.operands, i)?))
-                .collect::<Result<_, _>>()?,
-            stack: heads
-                .into_iter()
-                .map(|head| symbols.ordinary(head))
-                .collect::<Result<_, _>>()?,
-        });
+    let carrier = *carriers
+        .get(&entry.function)
+        .ok_or(StackProofFailure::EntryOutsideGraph)?;
+    let (heads, tail) = stack_parts(field(&entry.operands, carrier)?);
+    if *tail != Value::Empty {
+        return Err(StackProofFailure::EntryStackNotFiniteList);
     }
+    let seed = FiniteSeed {
+        function: ids[&entry.function],
+        operands: live[&entry.function]
+            .iter()
+            .map(|&i| symbols.ordinary(field(&entry.operands, i)?))
+            .collect::<Result<_, _>>()?,
+        stack: heads
+            .into_iter()
+            .map(|head| symbols.ordinary(head))
+            .collect::<Result<_, _>>()?,
+    };
     let mut pending = Vec::new();
     for edge in edges {
         let carrier = carriers[&edge.destination];
@@ -945,7 +929,7 @@ pub(super) fn build(
                 live: live[f].iter().copied().collect(),
             })
             .collect(),
-        seeds,
+        seed,
         transfers,
     };
     Ok(Adapted {

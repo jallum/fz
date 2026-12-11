@@ -542,11 +542,8 @@ fn derive(
         return Err(StackProofFailure::PayloadNestsRecursively);
     }
     let observe = observations(world, cycle, &start, &edges);
-    let native = build(world, &cycle.positions, &edges, &[start], &observe)?;
-    let mut relation = native
-        .solve(world)?
-        .pop()
-        .ok_or(StackProofFailure::MissingSeedLanguage)?;
+    let native = build(world, &cycle.positions, &edges, &start, &observe)?;
+    let mut relation = native.solve(world)?;
     relation.scalars = scalars;
     relation.native = Some(Rc::new(native));
     Ok(relation)

@@ -6,7 +6,11 @@ fn only_a_positive_literal_mismatch_prevents_offering_a_probed_prefix() {
     let graph = FiniteGraph {
         labels: 2,
         functions: Vec::new(),
-        seeds: Vec::new(),
+        seed: FiniteSeed {
+            function: FunctionId(0),
+            operands: Vec::new(),
+            stack: Vec::new(),
+        },
         transfers: Vec::new(),
     };
     let mut solver = Saturation::new(2, FiniteIndex::new(&graph, Vec::new()));
@@ -39,7 +43,6 @@ fn only_a_positive_literal_mismatch_prevents_offering_a_probed_prefix() {
                 retain: 0,
                 prefix: Vec::new(),
                 target: PlannedTarget {
-                    seed: SeedIndex(0),
                     function: FunctionId(0),
                     operands: Vec::new(),
                 },
