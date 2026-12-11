@@ -591,6 +591,15 @@ the target fixtures the overwhelming majority of intern calls are answered by
 the index, which is also what keeps the absorption's containment questions to a
 small constant per compile.
 
+A descriptor that is not its own normal form misses the index every time it is
+written. Where it reaches a recursive type, normalizing it is a recursive
+operation, so `Types::intern_reaching_recursion` keeps the type each such
+spelling came to (`recursive_normal_forms`) and a spelling met again costs a
+table read. A spelling is a key only where its normal form depends on it
+alone: no construction in flight (the answer could be that construction's
+binder), no cluster committing (its descriptors are not final), and no child a
+node of an equation still being solved (the solver reuses node ids).
+
 What clause order canNOT reconcile is a different CARVING of one type:
 `{[int], :false} | {[int], :true}` and `{[int], :false | :true}` are one
 denotation in two decompositions, and no clause-by-clause rule sees it because
