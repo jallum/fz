@@ -433,16 +433,7 @@ impl<'a> DataEquations<'a> {
             })
             .collect();
         for index in 0..self.nodes.len() {
-            if let Node::Primitive(operation, root, label) = self.nodes[index] {
-                let definition = match operation {
-                    Primitive::Reverse => self.list_graph(root, label).map(|list| self.reverse(root, list)),
-                    Primitive::FromList => self
-                        .list_graph(root, label)
-                        .and_then(|list| self.pairs_map(types, root, &list, label)),
-                    Primitive::Field(field) => self.field(types, root, field, label),
-                };
-                self.nodes[index] = definition.unwrap_or_else(Node::Declined);
-            }
+            self.resolve(types, NodeId(index));
         }
         let mut live = self.live_equations(roots.values().copied())?;
         for (label, node) in candidates {
@@ -492,7 +483,26 @@ impl<'a> DataEquations<'a> {
         Ok(seen)
     }
 
-    fn alternatives(&self, root: NodeId) -> Vec<NodeId> {
+    /// Replaces a primitive with the node its operation gives. A primitive
+    /// met again while its own operation runs reads as declined.
+    fn resolve(&mut self, types: &mut Types, node: NodeId) {
+        let Node::Primitive(operation, root, label) = self.nodes[node.0] else {
+            return;
+        };
+        let leaf = self.nodes[node.0].shape();
+        self.nodes[node.0] = Node::Declined(DataError::UnexpectedLeaf { site: label, leaf });
+        let definition = match operation {
+            Primitive::Reverse => self.list_graph(types, root, label).map(|list| self.reverse(root, list)),
+            Primitive::FromList => self
+                .list_graph(types, root, label)
+                .and_then(|list| self.pairs_map(types, root, &list, label)),
+            Primitive::Field(field) => self.field(types, root, field, label),
+        };
+        self.nodes[node.0] = definition.unwrap_or_else(Node::Declined);
+    }
+
+    /// The leaves `root` may be, each primitive among them resolved first.
+    fn alternatives(&mut self, types: &mut Types, root: NodeId) -> Vec<NodeId> {
         let mut pending = vec![root];
         let mut seen = BTreeSet::new();
         let mut leaves = Vec::new();
@@ -500,6 +510,7 @@ impl<'a> DataEquations<'a> {
             if !seen.insert(node) {
                 continue;
             }
+            self.resolve(types, node);
             if let Node::Alternatives(choices) = &self.nodes[node.0] {
                 pending.extend(choices);
             } else {
@@ -509,7 +520,12 @@ impl<'a> DataEquations<'a> {
         leaves
     }
 
-    fn list_graph(&self, root: NodeId, site: LabelId) -> Result<BTreeMap<NodeId, ListStep>, DataError> {
+    fn list_graph(
+        &mut self,
+        types: &mut Types,
+        root: NodeId,
+        site: LabelId,
+    ) -> Result<BTreeMap<NodeId, ListStep>, DataError> {
         let mut graph = BTreeMap::new();
         let mut pending = vec![root];
         while let Some(node) = pending.pop() {
@@ -517,7 +533,7 @@ impl<'a> DataEquations<'a> {
                 continue;
             }
             let mut step = ListStep::default();
-            for alternative in self.alternatives(node) {
+            for alternative in self.alternatives(types, node) {
                 match self.nodes[alternative.0] {
                     Node::Empty => step.empty = true,
                     Node::Cons(head, tail) => {
@@ -571,8 +587,8 @@ impl<'a> DataEquations<'a> {
     }
 
     /// Each `{key, value}` pair a list cell may hold, its key as a type.
-    fn pairs(&self, types: &Types, head: NodeId, site: LabelId) -> Result<BTreeSet<(Ty, NodeId)>, DataError> {
-        self.alternatives(head)
+    fn pairs(&mut self, types: &mut Types, head: NodeId, site: LabelId) -> Result<BTreeSet<(Ty, NodeId)>, DataError> {
+        self.alternatives(types, head)
             .into_iter()
             .map(|alternative| {
                 let Node::Tuple { fields, equal_fields } = &self.nodes[alternative.0] else {
@@ -598,7 +614,7 @@ impl<'a> DataEquations<'a> {
     /// other shape declines.
     fn field(&mut self, types: &mut Types, root: NodeId, index: usize, site: LabelId) -> Result<Node, DataError> {
         let mut fields = Vec::new();
-        for leaf in self.alternatives(root) {
+        for leaf in self.alternatives(types, root) {
             let field = match self.nodes[leaf.0] {
                 Node::Tuple { ref fields, .. } => *fields.get(index).ok_or(DataError::Unsupported(site))?,
                 Node::Ground(ty) | Node::WholeKind(ty) => {
@@ -618,8 +634,8 @@ impl<'a> DataEquations<'a> {
     }
 
     fn pairs_map(
-        &self,
-        types: &Types,
+        &mut self,
+        types: &mut Types,
         root: NodeId,
         list: &BTreeMap<NodeId, ListStep>,
         site: LabelId,
