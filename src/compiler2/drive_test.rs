@@ -29788,3 +29788,30 @@ def main(), do: drive(:entry, {:ok, ""})
         );
     }
 }
+
+#[test]
+fn native_return_adapters_share_identical_layouts_within_their_owner() {
+    for (second, expected) in [("x - 1", 1), ("x / 2", 2)] {
+        let source = format!(
+            r#"
+defmodule Choices do
+  def add(x), do: x + 1
+  def other(x), do: {second}
+  def choose(n) do
+    case n do
+      0 -> add(n)
+      1 -> other(n)
+      _ -> :other
+    end
+  end
+end
+def main(), do: IO.inspect(Choices.choose(length(System.argv())))
+"#
+        );
+        let adapters = lowered_clif_by_function(&source)
+            .into_iter()
+            .filter(|(name, _)| name.starts_with("return_lanes__"))
+            .count();
+        assert_eq!(adapters, expected, "second return expression: {second}");
+    }
+}
