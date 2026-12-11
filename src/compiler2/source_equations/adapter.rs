@@ -123,11 +123,7 @@ impl Adapted {
         &self,
         world: &mut World,
         start: &crate::compiler2::ActivationKey,
-        links: &BTreeSet<(
-            crate::compiler2::ActivationKey,
-            ControlEntryId,
-            crate::compiler2::ActivationKey,
-        )>,
+        links: &BTreeSet<super::Route>,
     ) -> Result<super::ReceiverRows, StackProofFailure> {
         let mut nodes = vec![start.clone()];
         let mut positions = BTreeMap::from([(start.clone(), FiniteFunction(0))]);

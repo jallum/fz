@@ -155,7 +155,7 @@ fn a_supplied_stack_keeps_a_callers_suffix_even_without_a_scalar_discriminator()
     let family = FamilyInputs {
         cycle: Rc::new(Cycle {
             positions: BTreeMap::from([(function, ArgumentSlot(0))]),
-            consumers: vec![function],
+            consumers: BTreeSet::from([function]),
             preserved: BTreeSet::new(),
         }),
         seeds: vec![(
@@ -287,7 +287,7 @@ fn stack_head_dispatch_keeps_the_payload_from_the_same_budgeted_input() {
     let family = FamilyInputs {
         cycle: Rc::new(Cycle {
             positions: BTreeMap::from([(consumer, ArgumentSlot(0))]),
-            consumers: vec![consumer],
+            consumers: BTreeSet::from([consumer]),
             preserved: BTreeSet::new(),
         }),
         seeds: Vec::new(),
