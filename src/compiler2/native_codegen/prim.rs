@@ -1729,6 +1729,11 @@ impl<'fb, M: cranelift_module::Module> RuntimeTestEmitter<'fb> for PrimTestEmitt
         Ok(list_cell::proven_cons_head(self.body, list_ref))
     }
 
+    fn list_tail(&mut self, value: CodegenValue) -> Result<CodegenValue, CodegenError> {
+        let list_ref = self.body.proven_object_ref(value);
+        Ok(list_cell::proven_cons_tail(self.body, list_ref))
+    }
+
     fn closure_code(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
         let closure_ref = self.body.value_as_any_ref(value);
         Ok(self.body.closure_code_ref(closure_ref))

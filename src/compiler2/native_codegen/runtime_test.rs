@@ -120,6 +120,8 @@ pub(super) trait RuntimeTestEmitter<'f> {
     /// The first element of a cons cell. Only asked under a guard that has
     /// established the value IS a cons cell, so the read is in bounds.
     fn list_head(&mut self, value: Self::Value) -> Result<Self::Value, CodegenError>;
+    /// What follows a cons cell. Only asked under a cons guard.
+    fn list_tail(&mut self, value: Self::Value) -> Result<Self::Value, CodegenError>;
 
     /// The code word a closure value carries. Only asked under a CLOSURE
     /// guard.
@@ -474,11 +476,12 @@ fn atom_id_membership<'f, E: RuntimeTestEmitter<'f>>(e: &E, atoms: &FiniteSet<St
 /// element type -- the first element's own question, asked INSIDE the cons
 /// branch and nowhere else.
 ///
-/// The head costs one load and one nested test, and a head-blind or `[]`-only
-/// axis emits exactly the code it emitted before fz-kdt.107 step 3. The
-/// disjunction over `heads` mirrors the interpreter's `matches_list_elements`
-/// under `PositionScope::Lowered`: one head question per cons-admitting clause,
-/// and a cons cell is admitted when any of them says so. The interpreter can
+/// The head costs one load and one nested test, and so does an exact tail; a
+/// head-blind or `[]`-only axis emits exactly the code it emitted before
+/// fz-kdt.107 step 3. The disjunction over `cells` mirrors the interpreter's
+/// `matches_list_elements` under `PositionScope::Lowered`: one cell question
+/// per cons-admitting clause, and a cons cell is admitted when any of them
+/// says so. The interpreter can
 /// also ask that axis under `PositionScope::Full`, which walks every element --
 /// what this emitter deliberately cannot afford, and what the
 /// surface-membership tripwire measures the difference of.
@@ -506,13 +509,21 @@ fn emit_list_axis<'f, E: RuntimeTestEmitter<'f>>(
             e.cons_flag(value)
         };
     }
-    let heads = lists.heads().to_vec();
+    let cells = lists.cells().to_vec();
     let is_cons = e.cons_flag(value)?;
     let admitted = guarded(e, is_cons, move |e| {
         let head = e.list_head(value)?;
+        let tail = match cells.iter().any(|cell| cell.tail.is_some()) {
+            true => Some(e.list_tail(value)?),
+            false => None,
+        };
         let mut flag = e.builder().ins().iconst(types::I8, 0);
-        for question in &heads {
-            let next = emit_runtime_type_flag(e, head, question)?;
+        for cell in &cells {
+            let mut next = emit_runtime_type_flag(e, head, &cell.head)?;
+            if let (Some(question), Some(tail)) = (&cell.tail, tail) {
+                let tail_flag = emit_runtime_type_flag(e, tail, question)?;
+                next = e.builder().ins().band(next, tail_flag);
+            }
             flag = e.builder().ins().bor(flag, next);
         }
         Ok(flag)

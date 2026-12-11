@@ -16,7 +16,7 @@ use super::body::{
     CallSiteId, ControlDestination, ControlEntryId, DeliveredValueJoin, DeliveredValueSource, LoweredBody,
     LoweredExtern, LoweredStep, LoweredTail, SubjectOwner, ValueId, consulted_entries, delivered_value_joins,
 };
-use super::callsite_dispatch::{CallDestinations, call_destinations};
+use super::callsite_dispatch::{CallRoute, call_route};
 use super::callsite_needs::{NeedContext, callsite_needs};
 use super::drive::FactKey;
 use super::identity::{ActivationKey, KeySlot};
@@ -610,8 +610,8 @@ pub(crate) fn callsite_dispatch_demands(
     callsites
         .iter()
         .filter(|(_, summary)| summary.is_decision())
-        .filter_map(|(&callsite, summary)| match call_destinations(types, summary) {
-            Ok(CallDestinations::Dispatch(dispatch)) => {
+        .filter_map(|(&callsite, summary)| match call_route(types, summary) {
+            Ok(CallRoute::Dispatch(dispatch)) => {
                 let inputs = dispatch.plan.input_demand();
                 let (selector, args) = match inputs.split_first() {
                     Some((selector, args)) if summary.selects_by_module() => (Some(selector.clone()), args),
@@ -625,7 +625,7 @@ pub(crate) fn callsite_dispatch_demands(
                     },
                 ))
             }
-            Ok(CallDestinations::Direct(_) | CallDestinations::None) | Err(_) => None,
+            Ok(CallRoute::Direct(_) | CallRoute::None) | Err(_) => None,
         })
         .collect()
 }
