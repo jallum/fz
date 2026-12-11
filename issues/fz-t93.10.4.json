@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-11T04:00:08Z",
+  "description": "From: Remediation (relayed by the Coordinator 2026-12-10). Filed after a duplicate search (callback, reread: only closed demand tickets; the red is already in fz-t93.10's red ledger as an expected red of the budget removal, relayed user words: \"these are the expected issues when removing a compensation that hides underlying problems\", not seen by the Coordinator). This ticket makes it a tracked fault with an owner, because it also hides the fixture matrix.\nFact (Remediation's local `cargo test --lib` bisect; not re-run by the Coordinator): compiler2::jobs::semantic::semantic_test::waiting_for_one_more_callback_does_not_reread_the_earlier_callbacks (semantic_test.rs:1774) passes on develop f73acae40 and on #1525 3cfc21626; fails on #1537 bbb61df77 (\"The 8-row activation input budget is deleted\"), on #1545 aff2d508c, and on #1545+.93 89a4e1271. Neither .93 nor .85 causes it. Observed: the reads handed per blocked callback body climb by 3 per stage (f1..f10 give 9, 12, ..., 36); the test says they stay flat once callbacks share an input row. Without the budget each later callback rereads the earlier ones.\nCost of leaving it: CI on #1537 through #1545 stops at this lib failure, so fixture_matrix never runs there (cargo stops at the first failing test binary). Below #1537 the CI runs read fail fixtures only (#1470 fails 01976 x3; #1525 fails 01860 x3).\nDone when: the test passes with reads flat once callbacks share an input row, or the user rules to restate it (a pin move, named plainly); and the lib binary is green on the PRs above #1537 so the matrix runs there. Blocks every PR above #1537 from a green gate. Owner: Remediation (owner of #1537).",
+  "id": "fz-t93.10.4",
+  "labels": [],
+  "parent": "fz-t93.10",
+  "priority": 1,
+  "status": "open",
+  "title": "Waiting for one more callback rereads the earlier callbacks once the input budget is gone",
+  "type": "bug",
+  "updated_at": "2026-12-11T04:00:08Z"
+}
