@@ -192,18 +192,12 @@ where
         self.waiters.get(fact_use).is_some_and(|jobs| !jobs.is_empty())
     }
 
-    /// Every job subscribed to `fact`, in typed publisher order.
-    /// Multiplicity across use variants is preserved.
-    pub fn readers_of<Ctx>(&self, fact: &F, ctx: &Ctx) -> Vec<P>
-    where
-        P: SemanticOrd<Ctx>,
-    {
-        let mut readers = FactUse::every_use(fact.clone())
+    /// Every job subscribed to `fact`, once for each use it reads the fact
+    /// at, in no particular order.
+    pub fn readers_of(&self, fact: &F) -> impl Iterator<Item = &P> {
+        FactUse::every_use(fact.clone())
             .into_iter()
-            .flat_map(|fact_use| self.subscribers.get(&fact_use).into_iter().flatten().cloned())
-            .collect::<Vec<_>>();
-        readers.sort_by(|left, right| left.semantic_cmp(right, ctx));
-        readers
+            .flat_map(move |fact_use| self.subscribers.get(&fact_use).into_iter().flatten())
     }
 
     pub(crate) fn record_wait_check(&mut self, job: &P::Run, unmet: Option<usize>) {
