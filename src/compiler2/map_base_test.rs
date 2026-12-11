@@ -13,11 +13,11 @@ fn a_type_admits_maps_others_or_everything() {
     let any = types.any();
     let none = types.none();
 
-    assert_eq!(MapReach::of(types, &none), MapReach::NONE);
-    let ints = MapReach::of(types, &int);
-    let maps = MapReach::of(types, &map);
-    let both = MapReach::of(types, &either);
-    let dynamic = MapReach::of(types, &any);
+    assert_eq!(types.map_reach(&none), MapReach::NONE);
+    let ints = types.map_reach(&int);
+    let maps = types.map_reach(&map);
+    let both = types.map_reach(&either);
+    let dynamic = types.map_reach(&any);
     assert_eq!(base_verdict(ints, ints), BaseVerdict::Error);
     assert_eq!(base_verdict(maps, maps), BaseVerdict::Silent);
     assert_eq!(base_verdict(both, both), BaseVerdict::Warn);
@@ -36,11 +36,11 @@ fn the_verdict_reads_what_the_base_entered_as_not_what_a_head_narrowed_it_to() {
     let map = types.map_top();
     let either = types.union(map, int);
     let any = types.any();
-    let narrowed = MapReach::of(types, &int);
+    let narrowed = types.map_reach(&int);
 
-    assert_eq!(base_verdict(narrowed, MapReach::of(types, &any)), BaseVerdict::Silent);
-    assert_eq!(base_verdict(narrowed, MapReach::of(types, &either)), BaseVerdict::Warn);
-    assert_eq!(base_verdict(narrowed, MapReach::of(types, &int)), BaseVerdict::Error);
+    assert_eq!(base_verdict(narrowed, types.map_reach(&any)), BaseVerdict::Silent);
+    assert_eq!(base_verdict(narrowed, types.map_reach(&either)), BaseVerdict::Warn);
+    assert_eq!(base_verdict(narrowed, types.map_reach(&int)), BaseVerdict::Error);
 }
 
 /// The join is `or`: it only grows, and joining what is already there is not
@@ -51,8 +51,8 @@ fn reach_joins_by_or_and_only_grows() {
     let types = world.types_mut();
     let int = types.int();
     let map = types.map_top();
-    let ints = MapReach::of(types, &int);
-    let maps = MapReach::of(types, &map);
+    let ints = types.map_reach(&int);
+    let maps = types.map_reach(&map);
 
     assert!(ints.grows_by(maps));
     assert!(!ints.join(maps).grows_by(maps));
@@ -96,7 +96,7 @@ fn a_recursive_map_or_integer_is_classified_with_one_descriptor_read() {
         vec![types.union(int, map)]
     })[0];
     let initial_reads = types.descr_reads();
-    let reach = MapReach::of(types, &mixed);
+    let reach = types.map_reach(&mixed);
 
     assert_eq!(
         reach,
@@ -125,15 +125,9 @@ fn a_map_with_a_variable_and_an_alternate_spelling_of_any_are_dynamic() {
 
     let variable = types.type_var(TypeVarId(42));
     let map = types.map_literal(&[(MapKey::Atom("value".into()), variable)]);
-    let narrowed = MapReach::of(types, &int);
+    let narrowed = types.map_reach(&int);
     for entered in [alternate_any, map] {
-        assert_eq!(
-            base_verdict(narrowed, MapReach::of(types, &entered)),
-            BaseVerdict::Silent
-        );
+        assert_eq!(base_verdict(narrowed, types.map_reach(&entered)), BaseVerdict::Silent);
     }
-    assert_eq!(
-        base_verdict(narrowed, MapReach::of(types, &remaining)),
-        BaseVerdict::Warn
-    );
+    assert_eq!(base_verdict(narrowed, types.map_reach(&remaining)), BaseVerdict::Warn);
 }

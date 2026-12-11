@@ -1067,8 +1067,8 @@ mod tests {
         let int = world.types_mut().int();
         let atom = world.types_mut().atom();
         let any = world.types_mut().any();
-        let integer_entry = vec![MapReach::of(world.types(), &int)];
-        let dynamic_entry = vec![MapReach::of(world.types(), &any)];
+        let integer_entry = vec![world.types().map_reach(&int)];
+        let dynamic_entry = vec![world.types().map_reach(&any)];
         let row_of = |column, entry: &Vec<MapReach>| ActivationInputRow::new(vec![column], entry.clone());
 
         let mut rows = ActivationInputAlternatives::from_row(row_of(int, &integer_entry));
@@ -1084,13 +1084,13 @@ mod tests {
         let union = world.types_mut().union(int, atom);
         let wide_row = ActivationInputAlternatives::from_row(ActivationInputRow::new(
             vec![union],
-            vec![MapReach::of(world.types(), &union)],
+            vec![world.types().map_reach(&union)],
         ));
         dominated.join_assign(&wide_row, world.types_mut());
         assert_eq!(dominated.rows().len(), 1, "the wider row covers the narrower one");
         let entered = dominated.rows()[0].entry()[0];
         assert!(
-            !entered.grows_by(MapReach::of(world.types(), &int)),
+            !entered.grows_by(world.types().map_reach(&int)),
             "the row that covered it kept what the dominated row's caller passed"
         );
     }
@@ -1100,9 +1100,9 @@ mod tests {
         let mut world = World::new();
         let int = world.types_mut().int();
         let any = world.types_mut().any();
-        let at_site = MapReach::of(world.types_mut(), &int);
-        let entered_int = MapReach::of(world.types_mut(), &int);
-        let entered_any = MapReach::of(world.types_mut(), &any);
+        let at_site = world.types_mut().map_reach(&int);
+        let entered_int = world.types_mut().map_reach(&int);
+        let entered_any = world.types_mut().map_reach(&any);
         assert_eq!(base_verdict(at_site, entered_int), BaseVerdict::Error);
         assert_eq!(base_verdict(at_site, entered_any), BaseVerdict::Silent);
 
@@ -1343,10 +1343,10 @@ mod tests {
         let object = types.cons_cell(object, end);
         let binary = types.str_t();
         let map = types.map_top();
-        let binary_entry = MapReach::of(types, &binary);
-        let map_entry = MapReach::of(types, &map);
-        let end_entry = MapReach::of(types, &end);
-        let object_entry = MapReach::of(types, &object);
+        let binary_entry = types.map_reach(&binary);
+        let map_entry = types.map_reach(&map);
+        let end_entry = types.map_reach(&end);
+        let object_entry = types.map_reach(&object);
         let object_row = ActivationInputRow::new(vec![object, binary], vec![object_entry, binary_entry]);
         let map_row = ActivationInputRow::new(vec![end, map], vec![end_entry, map_entry]);
         let mut rows = ActivationInputAlternatives::from_row(object_row.clone());
@@ -1355,7 +1355,7 @@ mod tests {
         let mut terminal_payload = types.none();
         for index in 0..ACTIVATION_INPUT_ROW_BUDGET - 1 {
             let value = types.atom_lit(&format!("terminal_{index}"));
-            let entry = MapReach::of(types, &value);
+            let entry = types.map_reach(&value);
             assert_ne!(entry, map_entry);
             terminal_payload = types.union(terminal_payload, value);
             rows.push_row(types, ActivationInputRow::new(vec![end, value], vec![end_entry, entry]));

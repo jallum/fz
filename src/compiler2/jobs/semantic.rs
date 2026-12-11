@@ -126,7 +126,7 @@ impl SemanticValues {
     }
 
     fn keep_entry(&mut self, types: &Types, value: ValueId, entered: MapReach) {
-        let now = self.types.get(&value).map(|ty| MapReach::of(types, ty));
+        let now = self.types.get(&value).map(|ty| types.map_reach(ty));
         if now == Some(entered) {
             self.entered.remove(&value);
         } else {
@@ -139,10 +139,7 @@ impl SemanticValues {
     fn entered(&self, types: &Types, value: ValueId) -> MapReach {
         match self.entered.get(&value) {
             Some(entered) => *entered,
-            None => self
-                .types
-                .get(&value)
-                .map_or(MapReach::NONE, |ty| MapReach::of(types, ty)),
+            None => self.types.get(&value).map_or(MapReach::NONE, |ty| types.map_reach(ty)),
         }
     }
 
@@ -2207,7 +2204,7 @@ fn analyze_tail(
             let pins = pinned_tys(values, &bindings.pinned);
             let reachability = calculate_dispatch_reachability(world.types_mut(), &dispatch.plan, &input_tys, &pins);
             if let Some(site) = &dispatch.map_base {
-                let at_site = MapReach::of(world.types(), &input_tys[0]);
+                let at_site = world.types().map_reach(&input_tys[0]);
                 let entered = values.entered(world.types(), inputs[0]);
                 walks.observe_map_base(
                     world,

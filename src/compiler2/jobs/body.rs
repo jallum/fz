@@ -1130,12 +1130,7 @@ impl<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Telemetry>
             ValueKind::FLOAT => GroundValue::from_f64(cursor.float_value().map_err(|error| self.surface_error(error))?),
             ValueKind::ATOM => {
                 let atom = cursor.atom_name().map_err(|error| self.surface_error(error))?;
-                match atom.as_str() {
-                    "true" => GroundValue::Bool(true),
-                    "false" => GroundValue::Bool(false),
-                    "nil" => GroundValue::Nil,
-                    _ => GroundValue::Atom(atom.to_string()),
-                }
+                GroundValue::from_atom_name(&atom)
             }
             ValueKind::BITSTRING | ValueKind::BINVIEW => {
                 GroundValue::Binary(cursor.raw_bytes().map_err(|error| self.surface_error(error))?)
@@ -1572,12 +1567,7 @@ fn all_constant(items: Vec<Quoted>) -> Result<Vec<LiteralTerm>, Vec<Quoted>> {
 fn meta_literal(cursor: &QuotedSourceCursor) -> Result<LiteralTerm, QuotedSourceError> {
     Ok(match cursor.root().value_kind() {
         ValueKind::INT => GroundValue::Int(cursor.int_value()?).into(),
-        ValueKind::ATOM => match cursor.atom_name()?.as_str() {
-            "true" => GroundValue::Bool(true).into(),
-            "false" => GroundValue::Bool(false).into(),
-            "nil" => GroundValue::Nil.into(),
-            atom => GroundValue::Atom(atom.to_string()).into(),
-        },
+        ValueKind::ATOM => GroundValue::from_atom_name(&cursor.atom_name()?).into(),
         ValueKind::LIST => LiteralTerm::List(
             cursor
                 .list_iter()

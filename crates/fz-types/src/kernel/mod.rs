@@ -121,6 +121,36 @@ pub enum KeyAt {
     OfType(Ty),
 }
 
+/// What a type admits, as far as "is it a map?" asks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct MapReach {
+    pub maps: bool,
+    pub others: bool,
+    pub dynamic: bool,
+}
+
+impl MapReach {
+    /// A value of no type: it never arrives.
+    pub const NONE: Self = Self {
+        maps: false,
+        others: false,
+        dynamic: false,
+    };
+
+    pub fn join(self, other: Self) -> Self {
+        Self {
+            maps: self.maps || other.maps,
+            others: self.others || other.others,
+            dynamic: self.dynamic || other.dynamic,
+        }
+    }
+
+    /// Whether `other` adds anything to `self`.
+    pub fn grows_by(self, other: Self) -> bool {
+        self.join(other) != self
+    }
+}
+
 /// What a map key type reaches: the atoms it names outright, and the kinds of
 /// key it covers.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -2346,18 +2376,26 @@ impl Types {
 
     /// Whether a type admits maps, admits nonmaps, and is dynamic, respectively.
     /// A type mentioning variables is treated as dynamic.
-    pub fn map_reach(&self, ty: &Ty) -> (bool, bool, bool) {
+    pub fn map_reach(&self, ty: &Ty) -> MapReach {
         if self.is_empty(ty) {
-            return (false, false, false);
+            return MapReach::NONE;
         }
         if self.has_vars(ty) {
-            return (true, true, true);
+            return MapReach {
+                maps: true,
+                others: true,
+                dynamic: true,
+            };
         }
         // The interner and recursive solver drop uninhabited clauses.
         let descr = self.descr(ty);
         let maps = !descr.maps.is_empty();
         let others = !descr.admits_only_maps();
-        (maps, others, descr.is_full(self.ctx()))
+        MapReach {
+            maps,
+            others,
+            dynamic: descr.is_full(self.ctx()),
+        }
     }
 
     pub fn map_top(&self) -> Ty {

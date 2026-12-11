@@ -18,8 +18,8 @@ pub mod types;
 
 pub use demand::DispatchDemand;
 pub use kernel::{
-    ArrowMatch, ClashFold, ClashKind, KeyAt, KeyDemand, LaneUnion, LaneVariant, MapDomain, MapKeyKinds, MapTypeEntry,
-    MapTypeKey, ProtocolDomainObligation, RecursiveEquations, Ty, TyCanon, Types,
+    ArrowMatch, ClashFold, ClashKind, KeyAt, KeyDemand, LaneUnion, LaneVariant, MapDomain, MapKeyKinds, MapReach,
+    MapTypeEntry, MapTypeKey, ProtocolDomainObligation, RecursiveEquations, Ty, TyCanon, Types,
 };
 pub use types::{
     BuiltinOpaque, CallableClause, CallableValueKind, ClosureLitInfo, ClosureTarget, MapKey, MapReading, Sigma,

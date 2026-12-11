@@ -1471,6 +1471,14 @@ fn separates_some_pair(questions: &[Vec<RuntimeTypePredicate>], input: usize) ->
     })
 }
 
+/// A precondition on the second cell of the list at one input: the cell must
+/// be of `ty`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct SecondCellTest {
+    column: usize,
+    ty: Ty,
+}
+
 /// A first-cell question may admit another target's exact two-cell input.
 /// Add a second-cell precondition only when the original surfaces prove both
 /// cells and the actual runtime questions there separate the competing arms.
@@ -1478,7 +1486,7 @@ fn separating_second_cells(
     types: &mut Types,
     surfaces: &[&[Ty]],
     questions: &[Vec<RuntimeTypePredicate>],
-) -> Vec<Vec<(usize, Ty)>> {
+) -> Vec<Vec<SecondCellTest>> {
     let mut selected = vec![Vec::new(); surfaces.len()];
     for left in 0..surfaces.len() {
         for right in left + 1..surfaces.len() {
@@ -1511,8 +1519,9 @@ fn separating_second_cells(
                     continue;
                 }
                 for (row, test) in [(left, observed_a), (right, observed_b)] {
-                    if !selected[row].contains(&(column, test)) {
-                        selected[row].push((column, test));
+                    let selection = SecondCellTest { column, ty: test };
+                    if !selected[row].contains(&selection) {
+                        selected[row].push(selection);
                     }
                 }
                 break;
@@ -1526,7 +1535,7 @@ fn dispatch_row(
     observable_inputs: &[Ty],
     arity: usize,
     columns: &[usize],
-    positional: &[(usize, Ty)],
+    positional: &[SecondCellTest],
     body_id: PatternBodyId,
 ) -> PatternRow<Ty> {
     let wildcard = || Spanned::new(Pattern::Wildcard, Span::DUMMY);
@@ -1536,7 +1545,7 @@ fn dispatch_row(
         .iter()
         .map(|input| (PatternSubjectRef::Input(*input as u32), observable_inputs[*input]))
         .collect::<Vec<_>>();
-    for &(input, ty) in positional {
+    for &SecondCellTest { column: input, ty } in positional {
         patterns[input] = Spanned::new(
             Pattern::List(vec![wildcard(), wildcard()], Some(Box::new(wildcard()))),
             Span::DUMMY,

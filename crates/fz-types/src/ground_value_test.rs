@@ -8,6 +8,16 @@ fn hash_of(value: &GroundValue) -> u64 {
     hasher.finish()
 }
 
+/// An atom's name decides its ground value in one place: `true`, `false` and
+/// `nil` are the booleans and nil, never `Atom`; every other name is an `Atom`.
+#[test]
+fn atom_name_decides_between_bool_nil_and_atom() {
+    assert_eq!(GroundValue::from_atom_name("true"), GroundValue::Bool(true));
+    assert_eq!(GroundValue::from_atom_name("false"), GroundValue::Bool(false));
+    assert_eq!(GroundValue::from_atom_name("nil"), GroundValue::Nil);
+    assert_eq!(GroundValue::from_atom_name("ok"), GroundValue::Atom("ok".to_string()));
+}
+
 /// Float round-trips through `from_f64`/`as_f64` bit-exact, and the
 /// bit representation (not any derived float comparison) is what backs
 /// Hash/Ord -- this is why the variant stores u64 bits rather than f64.
