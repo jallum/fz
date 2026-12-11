@@ -792,6 +792,18 @@ as are `activation_analysis.defined` and `callsite.defined`; the JSONL
 projection adds a `semantic` object carrying the standing return and the
 activation's ascent count.
 
+`callsite.routed` is lowering's routing decision, once per callsite each time
+an executable's call edges are materialized. It carries raw `World`, the
+`ExecutableKey` the callsite sits in, and the `CallDestinations` lowering
+routes by: the `CallSiteId` and a `CallRoute` that is no destination, one
+direct target, or a dispatch whose targets are in the order its plan tests
+them. It is public; the JSONL projection adds a `semantic` object with the
+callsite, the executable's identity, the route kind, each destination's callee
+and inputs, and, for a dispatch, how many tests the plan asks. A dispatch that
+asks no tests has more than one destination and sends every value to the first,
+so `"tests":0` beside two destinations is a call the runtime cannot route.
+`CallsiteRouteCapture` in `drive_harness.rs` is the test capture.
+
 `root.submitted` carries raw `World` and `RootId`. `code.submitted` carries raw
 `World` with the submitted `SourceOwner` or runtime registration. Protocol callback
 and implementation events carry raw `World` plus their already-existing
