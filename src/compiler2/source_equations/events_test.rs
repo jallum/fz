@@ -553,3 +553,27 @@ fn a_frame_that_saves_a_specified_call_is_labeled_by_its_contract() {
     );
     assert_resolved(outcome, "a cycle whose frame saves a map");
 }
+
+const TUPLE_FRAMES: &str = r#"defmodule Tuples do
+  def scan(<<0, rest::binary>>, acc, s), do: scan(rest, :fresh, [{:a, acc} | s])
+  def scan(<<1, rest::binary>>, _, [{_, old} | s]), do: scan(rest, old, s)
+  def scan(<<>>, acc, _), do: acc
+end
+"#;
+
+/// A field read out of a popped frame is a projection of that frame, not a
+/// value the solver cannot follow. This cycle saves its accumulator in a
+/// `{tag, acc}` frame and restores it from the frame's second field, so the
+/// seed is solved with the restored value typed as what was saved.
+#[test]
+fn a_field_of_a_popped_frame_is_a_projection_of_it() {
+    let [log]: [Log; 1] = compile_steps(&[&[
+        ("tuples.fz", TUPLE_FRAMES),
+        ("main.fz", &main_calling("Tuples.scan(<<0, 1>>, :x, [])")),
+    ]])
+    .try_into()
+    .unwrap_or_else(|_| panic!("one compile"));
+    let last = log.solves.last().expect("the seed is solved");
+    assert_eq!((&last.refusal, last.awaited.len()), (&None, 0), "{:?}", log.solves);
+    assert_eq!(log.dropped, Vec::<String>::new(), "no root is dropped");
+}

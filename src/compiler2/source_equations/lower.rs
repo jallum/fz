@@ -162,13 +162,14 @@ impl Value {
             LiteralTerm::Function { .. } => Self::Opaque,
         }
     }
+    /// Field `index` of this value: a tuple literal's own field, or a
+    /// projection of a cell or argument the solver tracks.
     fn field(&self, index: usize) -> Self {
-        if let Self::Tuple(fields) = self
-            && let Some(field) = fields.get(index)
-        {
-            return field.clone();
+        match self {
+            Self::Tuple(fields) => fields.get(index).cloned().unwrap_or(Self::Opaque),
+            Self::Cell(_) | Self::Argument(_) => Self::Primitive(Primitive::Field(index), Rc::new(self.clone())),
+            _ => Self::Opaque,
         }
-        Self::Opaque
     }
     fn binary(&self, world: &mut World) -> bool {
         match self {
