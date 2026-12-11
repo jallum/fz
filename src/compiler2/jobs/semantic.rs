@@ -2028,7 +2028,7 @@ fn analyze_tail(
                                 tel,
                                 activation,
                                 *callee,
-                                published.solved_stack,
+                                published.solved_stack.map(|slot| slot.0),
                                 published.rows,
                                 &mut resolution,
                             )?,

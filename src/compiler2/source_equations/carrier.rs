@@ -1,4 +1,5 @@
 use super::lower::{Edge, Value};
+use super::stack::ArgumentSlot;
 use crate::compiler2::body::{ControlDestination, SubjectOriginRoot, SubjectOwner};
 use crate::compiler2::executable_facts::{TransportOrigin, collect_value_origins};
 use crate::compiler2::{ControlEntryId, FunctionId, LoweredBody, LoweredStep, LoweredTail, ValueId, ValueMap, World};
@@ -6,7 +7,7 @@ use crate::dispatch_matrix::{ComparisonValue, DispatchNode, ProjectionKind, Regi
 use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct InputPath {
-    slot: usize,
+    slot: ArgumentSlot,
     projections: Vec<ProjectionKind>,
 }
 
@@ -39,7 +40,7 @@ impl<'body> Carrier<'body> {
     fn origin_path(&self, origin: &TransportOrigin) -> Option<InputPath> {
         match origin {
             TransportOrigin::ExecutableInput(slot) => Some(InputPath {
-                slot: *slot,
+                slot: ArgumentSlot(*slot),
                 projections: Vec::new(),
             }),
             TransportOrigin::LocalValue(value) => self.path(*value),
@@ -72,7 +73,7 @@ impl<'body> Carrier<'body> {
         &self,
         value: ValueId,
         visiting: &mut BTreeSet<ValueId>,
-        out: &mut BTreeSet<(usize, isize)>,
+        out: &mut BTreeSet<(ArgumentSlot, isize)>,
         delta: isize,
     ) {
         if !visiting.insert(value) {
@@ -95,12 +96,12 @@ impl<'body> Carrier<'body> {
         &self,
         origin: &TransportOrigin,
         visiting: &mut BTreeSet<ValueId>,
-        out: &mut BTreeSet<(usize, isize)>,
+        out: &mut BTreeSet<(ArgumentSlot, isize)>,
         delta: isize,
     ) {
         match origin {
             TransportOrigin::ExecutableInput(slot) => {
-                out.insert((*slot, delta));
+                out.insert((ArgumentSlot(*slot), delta));
             }
             TransportOrigin::LocalValue(value) => self.spine_sources(*value, visiting, out, delta),
             TransportOrigin::Projection {
@@ -125,7 +126,7 @@ impl<'body> Carrier<'body> {
         }
     }
 
-    fn inspects_head(&self, owner: SubjectOwner, slot: usize) -> bool {
+    fn inspects_head(&self, owner: SubjectOwner, slot: ArgumentSlot) -> bool {
         let plan = self.body.decision_plan(owner);
         plan.graph.nodes.iter().any(|node| {
             let DispatchNode::Test { predicate, .. } = node else {
@@ -146,7 +147,7 @@ impl<'body> Carrier<'body> {
         })
     }
 }
-type Argument = (FunctionId, usize);
+type Argument = (FunctionId, ArgumentSlot);
 
 pub(super) type SpineEdge = (Argument, Argument, isize);
 pub(super) fn body_edges(function: FunctionId, body: &LoweredBody) -> BTreeSet<SpineEdge> {
@@ -170,7 +171,7 @@ pub(super) fn body_edges(function: FunctionId, body: &LoweredBody) -> BTreeSet<S
             edges.extend(
                 sources
                     .into_iter()
-                    .map(|(slot, delta)| ((function, slot), (target, position), delta)),
+                    .map(|(slot, delta)| ((function, slot), (target, ArgumentSlot(position)), delta)),
             );
         }
     }
@@ -230,8 +231,8 @@ fn reachable(root: Argument, neighbors: &BTreeMap<Argument, Vec<Argument>>) -> B
 /// A payload can grow recursively even when the stack language has already
 /// converged. A closed stack would freeze one coordinate of that coupled
 /// walk before ordinary analysis can fold the recursively nested payload.
-pub(super) fn has_recursive_payload_growth(positions: &BTreeMap<FunctionId, usize>, transfers: &[Edge]) -> bool {
-    fn visit(value: &Value, nested: bool, out: &mut BTreeSet<(usize, bool)>) {
+pub(super) fn has_recursive_payload_growth(positions: &BTreeMap<FunctionId, ArgumentSlot>, transfers: &[Edge]) -> bool {
+    fn visit(value: &Value, nested: bool, out: &mut BTreeSet<(ArgumentSlot, bool)>) {
         match value {
             Value::Argument(slot) => {
                 out.insert((*slot, nested));
@@ -259,10 +260,10 @@ pub(super) fn has_recursive_payload_growth(positions: &BTreeMap<FunctionId, usiz
     let mut nests = BTreeSet::new();
     for edge in transfers {
         for (target_slot, operand) in edge.operands.iter().enumerate() {
-            if positions[&edge.destination] == target_slot {
+            if positions[&edge.destination] == ArgumentSlot(target_slot) {
                 continue;
             }
-            let target = (edge.destination, target_slot);
+            let target = (edge.destination, ArgumentSlot(target_slot));
             let mut arguments = BTreeSet::new();
             visit(operand, false, &mut arguments);
             for (source_slot, nested) in arguments {
@@ -284,10 +285,10 @@ pub(super) fn has_recursive_payload_growth(positions: &BTreeMap<FunctionId, usiz
 
 pub(super) fn input_uses(
     world: &World,
-    members: &BTreeMap<FunctionId, usize>,
-) -> (BTreeSet<FunctionId>, BTreeSet<usize>) {
+    members: &BTreeMap<FunctionId, ArgumentSlot>,
+) -> (BTreeSet<FunctionId>, BTreeSet<ArgumentSlot>) {
     let mut discriminating = BTreeSet::new();
-    let mut forwarded: Option<BTreeSet<usize>> = None;
+    let mut forwarded: Option<BTreeSet<ArgumentSlot>> = None;
     for (&f, &slot) in members {
         let body = world.lowered_body(f);
         let LoweredBody::Clauses { entries, .. } = &*body;
@@ -310,9 +311,9 @@ pub(super) fn input_uses(
                     .enumerate()
                     .filter(|(i, a)| {
                         c.path(a.value)
-                            .is_some_and(|p| p.slot == *i && p.projections.is_empty())
+                            .is_some_and(|p| p.slot == ArgumentSlot(*i) && p.projections.is_empty())
                     })
-                    .map(|(i, _)| i)
+                    .map(|(i, _)| ArgumentSlot(i))
                     .collect::<BTreeSet<_>>();
                 if let Some(known) = &mut forwarded {
                     known.retain(|x| fixed.contains(x));

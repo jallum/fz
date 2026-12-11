@@ -1,4 +1,5 @@
 use super::super::PublishedRows;
+use super::super::stack::ArgumentSlot;
 use super::{TypedStackRow, Types, publication};
 
 #[test]
@@ -12,10 +13,10 @@ fn an_opaque_operand_does_not_enlarge_a_precise_incoming_stack() {
     let tail = types.union(empty, one);
     let overlapping = types.cons_cell(head, tail);
     let certificate = TypedStackRow {
-        operands: vec![(0, None)],
+        operands: vec![(ArgumentSlot(0), None)],
         stack: Some(overlapping),
     };
-    let row = publication(types, &[short, one], 1, &certificate).unwrap();
+    let row = publication(types, &[short, one], ArgumentSlot(1), &certificate).unwrap();
     assert_eq!(row, [short, one]);
     assert!(types.is_disjoint(&row[1], &two));
 }
@@ -33,7 +34,10 @@ fn a_precise_stack_can_be_the_only_distinction_between_incoming_calls() {
         stack: Some(both),
     };
     for input in [one, two] {
-        assert_eq!(publication(types, &[input], 0, &certificate), Some(vec![input]));
+        assert_eq!(
+            publication(types, &[input], ArgumentSlot(0), &certificate),
+            Some(vec![input])
+        );
     }
 }
 
@@ -49,17 +53,26 @@ fn a_wide_incoming_row_is_split_by_the_joint_control_products() {
     let flags = types.union(short, long);
     let stack = types.list(head);
     let first = TypedStackRow {
-        operands: vec![(0, Some(short))],
+        operands: vec![(ArgumentSlot(0), Some(short))],
         stack: Some(one),
     };
     let second = TypedStackRow {
-        operands: vec![(0, Some(long))],
+        operands: vec![(ArgumentSlot(0), Some(long))],
         stack: Some(two),
     };
-    assert_eq!(publication(types, &[flags, stack], 1, &first), Some(vec![short, one]));
-    assert_eq!(publication(types, &[flags, stack], 1, &second), Some(vec![long, two]));
-    assert_eq!(publication(types, &[long, stack], 1, &first), None);
-    assert_eq!(publication(types, &[long, stack], 1, &second), Some(vec![long, two]));
+    assert_eq!(
+        publication(types, &[flags, stack], ArgumentSlot(1), &first),
+        Some(vec![short, one])
+    );
+    assert_eq!(
+        publication(types, &[flags, stack], ArgumentSlot(1), &second),
+        Some(vec![long, two])
+    );
+    assert_eq!(publication(types, &[long, stack], ArgumentSlot(1), &first), None);
+    assert_eq!(
+        publication(types, &[long, stack], ArgumentSlot(1), &second),
+        Some(vec![long, two])
+    );
 }
 
 #[test]
@@ -79,7 +92,7 @@ fn a_publisher_keeps_the_written_cells_of_each_prefix_together() {
         stack: Some(stack),
     };
 
-    let out = publication(types, &[actual], 0, &certificate).unwrap();
+    let out = publication(types, &[actual], ArgumentSlot(0), &certificate).unwrap();
     assert!(types.is_subtype(&a_m, &out[0]));
     assert!(types.is_disjoint(&out[0], &forbidden));
 }
@@ -107,7 +120,7 @@ fn a_recursive_stack_can_still_carry_an_exact_caller_constraint() {
         operands: Vec::new(),
         stack: Some(either),
     };
-    let out = publication(types, &[only_a], 0, &certificate).unwrap();
+    let out = publication(types, &[only_a], ArgumentSlot(0), &certificate).unwrap();
     let tail = types.cons_cell(marker, empty);
     let genuine = types.cons_cell(a, tail);
     let forbidden = types.cons_cell(b, tail);
@@ -140,7 +153,7 @@ fn a_supplied_stack_keeps_a_callers_suffix_even_without_a_scalar_discriminator()
     };
     let family = FamilyInputs {
         cycle: Rc::new(Cycle {
-            positions: BTreeMap::from([(function, 0)]),
+            positions: BTreeMap::from([(function, ArgumentSlot(0))]),
             consumers: vec![function],
             preserved: BTreeSet::new(),
         }),
@@ -185,21 +198,21 @@ fn receiver_growth_requires_evidence_for_the_callers_other_arguments() {
     let stacks = types.union(empty, frame);
     for domain in [None, Some(both)] {
         let product = super::super::adapter::RoutedStackRow {
-            operands: vec![(0, domain)],
+            operands: vec![(ArgumentSlot(0), domain)],
             stack: stacks,
             partitions: vec![stacks],
         };
         assert_eq!(
-            super::super::receiver_rows(types, &[a, empty], &[(1, product)]),
+            super::super::receiver_rows(types, &[a, empty], &[(ArgumentSlot(1), product)]),
             [vec![a, empty]]
         );
     }
     let supported = super::super::adapter::RoutedStackRow {
-        operands: vec![(0, Some(a))],
+        operands: vec![(ArgumentSlot(0), Some(a))],
         stack: stacks,
         partitions: vec![stacks],
     };
-    let new = super::super::receiver_rows(types, &[a, empty], &[(1, supported)]);
+    let new = super::super::receiver_rows(types, &[a, empty], &[(ArgumentSlot(1), supported)]);
     assert!(new.iter().any(|r| r == &[a, stacks]));
 }
 
@@ -213,11 +226,11 @@ fn one_covered_receiver_product_needs_only_one_walk() {
     let frame = types.cons_cell(a, empty);
     let stacks = types.union(empty, frame);
     let product = super::super::adapter::RoutedStackRow {
-        operands: vec![(0, Some(a))],
+        operands: vec![(ArgumentSlot(0), Some(a))],
         stack: stacks,
         partitions: vec![stacks],
     };
-    let bounds = [(1, product)];
+    let bounds = [(ArgumentSlot(1), product)];
     assert_eq!(
         super::super::receiver_rows(types, &[a, empty], &bounds),
         [vec![a, stacks]]
@@ -275,7 +288,7 @@ fn stack_head_dispatch_keeps_the_payload_from_the_same_budgeted_input() {
     };
     let family = FamilyInputs {
         cycle: Rc::new(Cycle {
-            positions: BTreeMap::from([(consumer, 0)]),
+            positions: BTreeMap::from([(consumer, ArgumentSlot(0))]),
             consumers: vec![consumer],
             preserved: BTreeSet::new(),
         }),

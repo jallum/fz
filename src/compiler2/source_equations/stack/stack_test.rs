@@ -2,8 +2,8 @@ use crate::fast_hash::HashSet;
 use std::collections::VecDeque;
 
 use super::{
-    ControlId, Error, FiniteGraph, FiniteLanguages, FiniteSeed, Function, FunctionId, LabelId, MatchCell, SeedIndex,
-    SignedPrefix, StackLanguages, Term, Transfer, WriteCell,
+    CellIndex, ControlId, Error, FiniteGraph, FiniteLanguages, FiniteSeed, Function, FunctionId, LabelId, MatchCell,
+    SeedIndex, SignedPrefix, StackLanguages, Term, Transfer, WriteCell,
 };
 use fz_types::{Ty, Types};
 
@@ -272,7 +272,7 @@ fn a_mutual_gate_can_reopen_only_after_the_frame_was_popped() {
 #[test]
 fn copied_keys_preserve_the_positive_pair_and_the_negative_branch_is_a_complement() {
     let mut first = rule(0, 1, &[A, M], &[]);
-    first.prefix = vec![WriteCell::Cell(1), WriteCell::Cell(0)];
+    first.prefix = vec![WriteCell::Cell(CellIndex(1)), WriteCell::Cell(CellIndex(0))];
     let mut second = rule(0, 1, &[B, N], &[]);
     second.prefix = first.prefix.clone();
     let mut exclude_exact_pair = rule(0, 2, &[], &[]);
@@ -328,7 +328,7 @@ fn concrete(graph: &Graph, seed: &Seed) -> HashSet<(ControlId, Vec<LabelId>)> {
                 .iter()
                 .map(|cell| match *cell {
                     WriteCell::Label(id) => Some(id),
-                    WriteCell::Cell(index) => word.get(index).copied(),
+                    WriteCell::Cell(index) => word.get(index.0).copied(),
                 })
                 .collect();
             if let Some(mut output) = output {
@@ -367,7 +367,7 @@ fn saturation_equals_every_concrete_stack_on_finite_small_graphs() {
                                 if choose(2) == 0 {
                                     WriteCell::Label(LabelId(choose(2)))
                                 } else {
-                                    WriteCell::Cell(choose(3))
+                                    WriteCell::Cell(CellIndex(choose(3)))
                                 }
                             })
                             .collect(),

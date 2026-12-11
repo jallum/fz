@@ -1,8 +1,8 @@
 use crate::fast_hash::IndexSet;
 
 use super::{
-    ControlId, EquationId, Error, LabelId, ObservationPlan, Plan, PlannedTarget, Saturation, SeedIndex, SignedPrefix,
-    StackLanguages, TransferIndex, WriteCell, checked_cell, checked_label, test_width,
+    ArgumentSlot, CellIndex, ControlId, EquationId, Error, LabelId, ObservationPlan, Plan, PlannedTarget, Saturation,
+    SeedIndex, SignedPrefix, StackLanguages, TransferIndex, WriteCell, checked_cell, checked_label, test_width,
 };
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -11,19 +11,19 @@ pub struct FunctionId(pub usize);
 #[derive(Clone, Debug)]
 pub struct Function {
     /// Increasing original argument indices included in finite control.
-    pub live: Vec<usize>,
+    pub live: Vec<ArgumentSlot>,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub enum Term {
     Label(LabelId),
-    Argument(usize),
-    Cell(usize),
+    Argument(ArgumentSlot),
+    Cell(CellIndex),
 }
 
 #[derive(Clone, Debug)]
 pub struct OperandFilter {
-    pub argument: usize,
+    pub argument: ArgumentSlot,
     /// Labels for which this extracted branch is possible. A caller must
     /// resolve any type/domain predicate to its finite label partition.
     pub permitted: Vec<LabelId>,
@@ -126,7 +126,7 @@ impl FiniteGraph {
             .iter()
             .map(|transfer| {
                 let inputs = &self.function(transfer.from)?.live;
-                let check_argument = |argument: usize| {
+                let check_argument = |argument: ArgumentSlot| {
                     inputs
                         .binary_search(&argument)
                         .map(|_| ())
