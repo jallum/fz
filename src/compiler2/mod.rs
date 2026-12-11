@@ -54,6 +54,7 @@ mod semantic;
 mod shared_order;
 mod source;
 mod source_diagnostics;
+mod source_equations;
 mod source_publish;
 mod source_sugar;
 mod structdef;

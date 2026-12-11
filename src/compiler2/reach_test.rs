@@ -192,35 +192,54 @@ fn a_closure_threaded_through_a_recursion_is_a_cycle_only_when_closure_calls_are
     );
 }
 
-/// A reach fact is one job that walks the edge facts of everything it
-/// reaches and reads each of them, so a change to any edge in the cone
-/// reopens it. No reach fact reads another: the cone is walked, never
-/// assembled from other cones.
+/// A reach fact owns its raw edges or subscribes to a settled descendant
+/// whose closure owns them. A descendant that can return to the owner
+/// cannot substitute a summary for its actual edges.
 #[test]
-fn a_reach_job_reads_the_edge_of_every_node_it_reaches_and_no_other_reach() {
+fn a_reach_job_owns_each_reached_edge_directly_or_through_a_settled_descendant() {
     let settled = Drive::fixture(420).settle();
     let world = settled.world();
     let entries = world.static_reach_entries();
     assert!(!entries.is_empty());
+    let mut shared = false;
     for (function, reach) in &entries {
-        let reads = world
-            .job_reads(&Job::DeriveStaticReach(*function))
-            .into_iter()
-            .map(|usage| usage.fact().clone())
-            .collect::<HashSet<_>>();
-        for node in reach.iter().chain([function]) {
-            assert!(
-                reads.contains(&FactKey::StaticCallees(*node)),
-                "the reach of {function:?} must read the edges of {node:?}"
-            );
+        let mut raw = HashSet::default();
+        let mut covered = HashSet::default();
+        for usage in world.job_reads(&Job::DeriveStaticReach(*function)) {
+            match *usage.fact() {
+                FactKey::StaticCallees(node) => {
+                    raw.insert(node);
+                    covered.insert(node);
+                }
+                FactKey::StaticReach(node) => {
+                    assert!(
+                        matches!(usage, fz_engine::FactUse::Settled(_)),
+                        "a reused closure must be settled"
+                    );
+                    assert!(node != *function && reach.contains(&node));
+                    let descendants = world.static_reach(node).expect("a settled descendant closure");
+                    assert!(!descendants.contains(function));
+                    assert!(descendants.is_subset(reach));
+                    covered.insert(node);
+                    covered.extend(descendants.iter().copied());
+                    shared = true;
+                }
+                FactKey::ExecutableReach(..) => panic!("static reach cannot read executable reach"),
+                _ => (),
+            }
         }
-        assert!(
-            reads
-                .iter()
-                .all(|fact| !matches!(fact, FactKey::StaticReach(_) | FactKey::ExecutableReach(..))),
-            "the reach of {function:?} reads another reach: {reads:?}"
-        );
+        assert!(raw.contains(function), "the owner reads its own direct edges");
+        for node in reach.iter() {
+            assert!(covered.contains(node), "the reach of {function:?} must cover {node:?}");
+            if world
+                .static_reach(*node)
+                .is_some_and(|descendants| descendants.contains(function))
+            {
+                assert!(raw.contains(node), "a cycle member needs its own edge read");
+            }
+        }
     }
+    assert!(shared, "the fixture should reuse at least one settled descendant");
 }
 
 /// The executable arms read the same way: the settled `ExecutableFacts` of
