@@ -2247,7 +2247,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             ("Activation", 27),
             ("ActivationAnalyzed", 31),
             ("ActivationInputs", 28),
-            ("IncomingInputSlot", 47),
+            ("IncomingInputSlot", 6),
             ("NameableModules", 1),
             // Each program settles what it can raise: the fixture's program, and the program of a
             // macro that raises.

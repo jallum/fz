@@ -9,6 +9,12 @@ use super::semantic::JoinContribution;
 use super::types::Types;
 use fz_engine::SemanticOrd;
 
+/// One input of one executable. Its `IncomingInputSlot` fact receives call
+/// arguments and the executable's own empty entry only where the executable's
+/// demand for that input holds a callable
+/// ([`RuntimeDemand::holds_callable`](super::semantic::RuntimeDemand::holds_callable)):
+/// the callable owner is the one reader, and it asks only for such inputs.
+/// Callable captures are published for every captured input.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct InputSlot {
     pub executable: ExecutableKey,

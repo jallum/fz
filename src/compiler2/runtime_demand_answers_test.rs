@@ -35,6 +35,7 @@ use std::rc::Rc;
 
 use super::drive::DependencyKey;
 use super::identity::RootId;
+use super::incoming_inputs::{IncomingInputRole, InputSlot};
 use super::world::{JobCompletion, World};
 use super::{CodeSubmission, Compiler2, ExecutableNeed, FactKey, Job, JobRetirement, RetirementGround, RootSubmission};
 use crate::telemetry::ConfiguredTelemetry;
@@ -493,4 +494,142 @@ fn a_cycle_key_nothing_claims_retires_its_runtime_demand_and_is_never_seeded() {
         "the runtime demand of a cycle key nothing claims retires"
     );
     assert_eq!(*seated_seeds.borrow(), 0, "no seed job runs for a key a cycle supplies");
+}
+
+/// Every input of every executable of the settled program has an answer in its
+/// `IncomingInputSlot` exactly where the demand published for that input holds
+/// a callable, and none where it does not. Holds for programs whose closures
+/// capture nothing: a capture is published whatever the demand.
+fn assert_slots_answer_where_demand_holds_a_callable(compiler: &Compiler2<ConfiguredTelemetry>, root: RootId) {
+    let world = compiler.world();
+    let program = compiler.retained_backend_program(root);
+    for executable in program.executables() {
+        let key = &executable.key;
+        let name = world.function_ref(key.activation.function).display_name();
+        let demand = world.runtime_demand(key).expect("the executable has a settled demand");
+        for (semantic_index, input) in demand.input_demands.iter().enumerate() {
+            let slot = InputSlot {
+                executable: key.clone(),
+                semantic_index,
+            };
+            assert_eq!(
+                world.incoming_input_sources(&slot).is_some(),
+                input.holds_callable(),
+                "{name} input {semantic_index}: a slot answers where its demand holds a callable"
+            );
+        }
+    }
+}
+
+fn incoming_sources(compiler: &Compiler2<ConfiguredTelemetry>, root: RootId, function: &str, index: usize) -> usize {
+    let world = compiler.world();
+    let program = compiler.retained_backend_program(root);
+    let key = &program
+        .executables()
+        .iter()
+        .find(|executable| world.function_ref(executable.key.activation.function).display_name() == function)
+        .unwrap_or_else(|| panic!("the program has an executable of {function}"))
+        .key;
+    let slot = InputSlot {
+        executable: key.clone(),
+        semantic_index: index,
+    };
+    world.incoming_input_sources(&slot).map_or(0, |sources| sources.len())
+}
+
+fn settle(source: &str, expected: i64) -> (Compiler2<ConfiguredTelemetry>, RootId) {
+    let (mut compiler, root) = compiler_for_edits();
+    compiler.submit_code(CodeSubmission {
+        name: Some("program.fz".into()),
+        text: source.into(),
+    });
+    assert_eq!(compiler.run_root_interp(root), Ok(expected));
+    (compiler, root)
+}
+
+#[test]
+fn an_input_that_cannot_hold_a_callable_gets_no_sources_and_one_that_can_gets_each_calling_argument() {
+    let (compiler, root) = settle(
+        "def apply(f, x), do: f.(x)\ndef main(), do: apply(fn y -> y + 1 end, 41) + apply(fn y -> y end, 0)\n",
+        42,
+    );
+    assert_slots_answer_where_demand_holds_a_callable(&compiler, root);
+    assert_eq!(incoming_sources(&compiler, root, "apply", 0), 1);
+    assert_eq!(incoming_sources(&compiler, root, "apply", 1), 0);
+}
+
+#[test]
+fn a_callee_whose_input_comes_to_hold_a_callable_receives_the_callers_source() {
+    let apply = |body: &str| format!("def apply(f, x), do: {body}\ndef main(), do: apply(fn y -> y + 1 end, 41)\n");
+    let (mut compiler, root) = settle(&apply("x"), 41);
+    assert_slots_answer_where_demand_holds_a_callable(&compiler, root);
+    assert_eq!(incoming_sources(&compiler, root, "apply", 0), 0);
+
+    compiler.submit_code(CodeSubmission {
+        name: Some("program.fz".into()),
+        text: apply("f.(x)"),
+    });
+    assert_eq!(compiler.run_root_interp(root), Ok(42));
+    assert_slots_answer_where_demand_holds_a_callable(&compiler, root);
+    assert_eq!(
+        incoming_sources(&compiler, root, "apply", 0),
+        1,
+        "the caller read the callee's demand, so it ran again and published its argument"
+    );
+}
+
+/// A closure that captures a plain integer: the captured input cannot hold a
+/// callable, and the capture is still published as a source of its slot.
+#[test]
+fn a_capture_is_a_source_of_its_input_whatever_the_input_can_hold() {
+    let (compiler, root) = settle(
+        "def main(), do: apply(add(41), 1)\n\
+         def add(n), do: fn x -> x + n end\n\
+         def apply(f, x), do: f.(x)\n",
+        42,
+    );
+    let world = compiler.world();
+    let program = compiler.retained_backend_program(root);
+    let captures_into_plain_inputs = program
+        .executables()
+        .iter()
+        .flat_map(|executable| {
+            let demand = world
+                .runtime_demand(&executable.key)
+                .expect("the executable has a settled demand");
+            demand
+                .input_demands
+                .iter()
+                .enumerate()
+                .filter(|(_, input)| !input.holds_callable())
+                .map(|(semantic_index, _)| InputSlot {
+                    executable: executable.key.clone(),
+                    semantic_index,
+                })
+        })
+        .filter_map(|slot| world.incoming_input_sources(&slot))
+        .flat_map(|sources| sources.iter())
+        .filter(|source| matches!(source.role, IncomingInputRole::CallableCapture { .. }))
+        .count();
+    assert_eq!(
+        captures_into_plain_inputs, 1,
+        "the closure's captured integer has one capture source"
+    );
+}
+
+/// In the recursive group `leaves`, the answer the group holds joined with the
+/// run's own derivation leaves input 0 without a callable, though the run's own
+/// derivation alone holds one. The slot is published from the final demand, the
+/// one the reader tests, so no slot answers for that input.
+#[test]
+fn a_standing_demand_decides_which_inputs_publish_a_slot() {
+    let (compiler, root) = settle(
+        "def main(), do: leaves(tree(1))\n\
+         def leaves({:node, l, r}), do: leaves(l) + leaves(r)\n\
+         def leaves({:leaf, f}), do: f.(1)\n\
+         def tree(0), do: {:leaf, fn x -> x end}\n\
+         def tree(_), do: {:node, {:leaf, fn x -> x + 1 end}, {:node, tree(0), tree(0)}}\n",
+        4,
+    );
+    assert_slots_answer_where_demand_holds_a_callable(&compiler, root);
 }
