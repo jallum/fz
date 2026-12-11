@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-11T09:28:53Z",
+  "description": "Proposed by Remediation (the .96 red test); filed by the Coordinator after a duplicate search. Owner: Remediation, after fz-9zq.62.96 lands. Dig first.\nFault: the red test \"a closure literal is one value however its own variables are named\" showed that exact arrow evidence (func_clause_empty's exact branch) compared a literal's bound variables by id: a renamed literal is refused at top level, in tuples, lists and unions. Inside 01978's recursive (mu) lists the same renaming is accepted; the mechanism that loses exactness there is not pinned down. fz-9zq.62.96 fixes 01978 for the right reason by sharing one function (literal_signature) between checks 3 and 4, but the inconsistency itself is unexplained.\nChange: find the path that makes exact evidence accept a renamed literal inside recursive lists and refuse it elsewhere; check whether other exact-evidence refusals leak there too.\nDone when: the path is named with evidence (events or a minimised fz-types test), recorded here; any other leaking refusal is filed or fixed; once settled, whether check 3 (literal shape containment) is subsumed by check 4 and can be removed is answered, and if so the removal is its own commit.",
+  "id": "fz-9zq.62.105",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "Exact arrow evidence treats a renamed closure literal the same inside recursive lists as outside",
+  "type": "bug",
+  "updated_at": "2026-12-11T09:28:53Z"
+}
