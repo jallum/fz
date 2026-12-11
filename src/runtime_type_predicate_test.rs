@@ -146,7 +146,7 @@ mod value_membership_tests {
 
     fn list_test(shapes: FiniteSet<ListShape>, heads: Vec<RuntimeTypePredicate>) -> RuntimeTypePredicate {
         let mut predicate = RuntimeTypePredicate::none();
-        predicate.lists = ListShapes::exact(shapes, heads);
+        predicate.lists = ListShapes::exact(shapes, heads.into_iter().map(ConsQuestion::head_only).collect());
         predicate
     }
 

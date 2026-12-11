@@ -109,7 +109,10 @@ fn each_atom_name_reaches_every_atom_the_test_compares() {
     let mut under_a_list = RuntimeTypePredicate::none();
     under_a_list.lists = ListShapes::exact(
         FiniteSet::finite([ListShape::NonEmpty]),
-        vec![tuple_of(vec![vec![ints(), atom("under_a_list")]])],
+        vec![ConsQuestion::head_only(tuple_of(vec![vec![
+            ints(),
+            atom("under_a_list"),
+        ]]))],
     );
     let mut predicate = tuple_of(vec![vec![atom("shallow"), cofinite, capture, under_a_list]]);
     predicate.atoms = FiniteSet::lit("own".to_string());
@@ -572,7 +575,10 @@ mod tests {
     /// A cons-only test whose head asks `heads`.
     fn cons_of(heads: Vec<RuntimeTypePredicate>) -> RuntimeTypePredicate {
         let mut predicate = RuntimeTypePredicate::none();
-        predicate.lists = ListShapes::exact(FiniteSet::lit(ListShape::NonEmpty), heads);
+        predicate.lists = ListShapes::exact(
+            FiniteSet::lit(ListShape::NonEmpty),
+            heads.into_iter().map(ConsQuestion::head_only).collect(),
+        );
         predicate
     }
 
@@ -623,12 +629,14 @@ mod tests {
     #[test]
     fn two_tests_meeting_only_at_the_empty_list_do_not_erase() {
         let mut empty_or_ints = RuntimeTypePredicate::none();
-        empty_or_ints.lists =
-            ListShapes::exact(FiniteSet::finite([ListShape::Empty, ListShape::NonEmpty]), vec![ints()]);
+        empty_or_ints.lists = ListShapes::exact(
+            FiniteSet::finite([ListShape::Empty, ListShape::NonEmpty]),
+            vec![ConsQuestion::head_only(ints())],
+        );
         let mut empty_or_atoms = RuntimeTypePredicate::none();
         empty_or_atoms.lists = ListShapes::exact(
             FiniteSet::finite([ListShape::Empty, ListShape::NonEmpty]),
-            vec![atom("ok")],
+            vec![ConsQuestion::head_only(atom("ok"))],
         );
         assert!(
             empty_or_ints.overlaps(&empty_or_atoms),

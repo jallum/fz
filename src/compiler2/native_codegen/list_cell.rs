@@ -288,6 +288,16 @@ pub(super) fn proven_cons_head<C: RuntimeCaller>(caller: &mut C, list_ref: ir::V
     }
 }
 
+/// What follows the cell `list_ref` names, which the code reaching here has
+/// proven is a cons cell, as the stored word and kind it holds. Nothing proves
+/// the list proper, so a terminator is read as the value it ends in.
+pub(super) fn proven_cons_tail<C: RuntimeCaller>(caller: &mut C, list_ref: ir::Value) -> CodegenValue {
+    match emit_tail(caller, list_ref, ListShape::MayEndInAValue, ValueLane::Stored) {
+        LowerOut::Strict(tail) => tail,
+        _ => unreachable!("the stored lane answers a stored pair"),
+    }
+}
+
 /// Jump to `block`, passing the word and, when there is one, the kind.
 fn jump_with(b: &mut FunctionBuilder<'_>, block: ir::Block, value: Loaded) {
     let args: Vec<BlockArg> = [Some(value.word), value.kind]
