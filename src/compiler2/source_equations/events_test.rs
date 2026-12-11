@@ -119,10 +119,10 @@ impl SolverEvents {
             },
         );
         let sink = log.clone();
-        tel.attach_raw_event3::<World, ActivationKey, Vec<Vec<Ty>>, _>(
+        tel.attach_raw_event3::<World, ActivationKey, crate::compiler2::ReceiverSplit, _>(
             &["fz", "compiler2", "stack_receiver", "split"],
-            move |_, _, _, world, key, rows| {
-                let rows = rows.iter().map(|r| row(world, r)).collect();
+            move |_, _, _, world, key, split| {
+                let rows = split.rows.iter().map(|r| row(world, r)).collect();
                 sink.borrow_mut().splits.push((name(world, key.function), rows));
             },
         );

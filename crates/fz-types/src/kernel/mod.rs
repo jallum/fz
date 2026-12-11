@@ -2009,7 +2009,7 @@ impl Types {
         closed
     }
 
-    pub fn any(&mut self) -> Ty {
+    pub fn any(&self) -> Ty {
         self.core.any
     }
 
@@ -4705,35 +4705,38 @@ impl Types {
             return true;
         }
         self.cached_comparison(ComparisonKey::RowColumnDominates(*sub, *dom), |types| {
-            if !types.is_subtype(sub, dom) {
-                return false;
-            }
-            let cx = types.ctx();
-            let (left, right) = (cx.attrs(sub), cx.attrs(dom));
-            if (left.has_vars() || right.has_vars()) && types.free_var_ids(sub) != types.free_var_ids(dom) {
-                return false;
-            }
-            if !(left.has_arrow_signature() || right.has_arrow_signature()) {
-                return true;
-            }
-            if left.mentions_closure_literal() {
-                let available = types.lit_arrow_shapes(dom);
-                if !types
-                    .lit_arrow_shapes(sub)
-                    .iter()
-                    .all(|shape| available.contains(shape))
-                {
-                    return false;
-                }
-            }
-            types.descr(sub).is_subtype(
-                TyCtx {
-                    exact_arrow_evidence: true,
-                    ..cx
-                },
-                types.descr(dom),
-            )
+            types.dominance_refusal(sub, dom).is_none()
         })
+    }
+
+    /// Why `sub` cannot be absorbed into `dom` with its compilation evidence,
+    /// in the order [`Types::row_column_dominates`] checks; `None` when it can.
+    pub fn dominance_refusal(&self, sub: &Ty, dom: &Ty) -> Option<DominanceRefusal> {
+        if sub == dom {
+            return None;
+        }
+        if !self.is_subtype(sub, dom) {
+            return Some(DominanceRefusal::NotSubtype);
+        }
+        let cx = self.ctx();
+        let (left, right) = (cx.attrs(sub), cx.attrs(dom));
+        if (left.has_vars() || right.has_vars()) && self.free_var_ids(sub) != self.free_var_ids(dom) {
+            return Some(DominanceRefusal::FreeVariables);
+        }
+        if !(left.has_arrow_signature() || right.has_arrow_signature()) {
+            return None;
+        }
+        if left.mentions_closure_literal() {
+            let available = self.lit_arrow_shapes(dom);
+            if !self.lit_arrow_shapes(sub).iter().all(|shape| available.contains(shape)) {
+                return Some(DominanceRefusal::ClosureLiteral);
+            }
+        }
+        let exact = TyCtx {
+            exact_arrow_evidence: true,
+            ..cx
+        };
+        (!self.descr(sub).is_subtype(exact, self.descr(dom))).then_some(DominanceRefusal::ArrowEvidence)
     }
 
     /// The row-level lift of [`Types::row_column_dominates`]: same arity, and
@@ -7128,4 +7131,28 @@ pub struct LaneVariant {
 pub struct LaneUnion {
     pub variants: Rc<[LaneVariant]>,
     pub fields: Box<[Ty]>,
+}
+
+/// Why a column cannot absorb another while keeping its compilation evidence.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DominanceRefusal {
+    /// The covered values are not all in the covering type.
+    NotSubtype,
+    /// The two types do not mention the same type variables.
+    FreeVariables,
+    /// A closure literal's signature is not available in the covering type.
+    ClosureLiteral,
+    /// An arrow's exact signature does not fit the covering type.
+    ArrowEvidence,
+}
+
+impl DominanceRefusal {
+    pub fn name(self) -> &'static str {
+        match self {
+            DominanceRefusal::NotSubtype => "not_subtype",
+            DominanceRefusal::FreeVariables => "free_variables",
+            DominanceRefusal::ClosureLiteral => "closure_literal",
+            DominanceRefusal::ArrowEvidence => "arrow_evidence",
+        }
+    }
 }

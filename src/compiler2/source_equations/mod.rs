@@ -11,6 +11,7 @@ mod reads;
 mod receiver;
 mod routes;
 pub(crate) use self::lower::{OperandPlace, StackProofFailure};
+use self::stack::ArgumentSlot;
 pub(crate) use adapter::{SiteKind, StackLabel};
 pub(crate) use routes::Reachable;
 pub(crate) use stack::data::{DataError, Node, NodeId};
@@ -19,7 +20,6 @@ use self::adapter::{Entry, StackRelation, build};
 use self::carrier::{input_uses, spine_components};
 use self::lower::{Edge, ProofReads, Value, operand, templates};
 use self::reads::RecordedReads;
-use self::stack::ArgumentSlot;
 use super::body::{ControlDestination, DirectCallee};
 use super::drive::{AnswerUse, DependencyKey, Job, UseCollector};
 use super::semantic::ActivationInputMap;
@@ -762,18 +762,23 @@ impl FamilyInputs {
         row_entries: Vec<Rc<[MapReach]>>,
     ) -> (Vec<Vec<Ty>>, Vec<Rc<[MapReach]>>) {
         let products = self.receiver_products(world, tel, key, uses);
-        let mut inputs = Vec::new();
+        let mut rows = Vec::new();
         let mut entries = Vec::new();
         for (row, entry) in input_rows.iter().zip(&row_entries) {
-            for split in receiver_rows(world.types_mut(), row, &products) {
-                if !inputs.iter().zip(&entries).any(|(r, e)| r == &split && e == entry) {
-                    inputs.push(split);
+            for split in receiver_rows(world.types(), row, &products) {
+                if !rows.iter().zip(&entries).any(|(r, e)| r == &split && e == entry) {
+                    rows.push(split);
                     entries.push(entry.clone());
                 }
             }
         }
-        tel.raw_event3(&["fz", "compiler2", "stack_receiver", "split"], &*world, key, &inputs);
-        (inputs, entries)
+        let split = ReceiverSplit {
+            inputs: input_rows,
+            products,
+            rows,
+        };
+        tel.raw_event3(&["fz", "compiler2", "stack_receiver", "split"], &*world, key, &split);
+        (split.rows, entries)
     }
 
     /// The argument rows a call site receives from a cycle's solved stacks.
@@ -835,8 +840,48 @@ impl FamilyInputs {
 
 pub(in crate::compiler2) use adapter::PublishingSite;
 
+/// A receiver's input rows, the route products it compared them with, and
+/// the rows it keeps: each input row is split into the products that answer
+/// it, or kept as it is when none does.
+pub(crate) struct ReceiverSplit {
+    pub inputs: Vec<Vec<Ty>>,
+    pub products: Vec<(ArgumentSlot, adapter::RoutedStackRow)>,
+    pub rows: Vec<Vec<Ty>>,
+}
+
+/// The row `product` answers for `row` with `stack` at `slot`: each other
+/// column takes the product's operand domain where that domain dominates the
+/// actual column. `Err` names the first column whose domain does not.
+pub(crate) fn product_row(
+    types: &fz_types::Types,
+    row: &[Ty],
+    slot: ArgumentSlot,
+    product: &adapter::RoutedStackRow,
+    stack: Ty,
+) -> Result<Vec<Ty>, usize> {
+    row.iter()
+        .enumerate()
+        .map(|(column, &actual)| {
+            if ArgumentSlot(column) == slot {
+                return Ok(stack);
+            }
+            let domain = product
+                .operands
+                .iter()
+                .find(|(i, _)| *i == ArgumentSlot(column))
+                .and_then(|(_, domain)| *domain)
+                .unwrap_or_else(|| types.any());
+            if types.row_column_dominates(&domain, &actual) {
+                Ok(domain)
+            } else {
+                Err(column)
+            }
+        })
+        .collect()
+}
+
 fn receiver_rows(
-    types: &mut fz_types::Types,
+    types: &fz_types::Types,
     row: &[Ty],
     products: &[(ArgumentSlot, adapter::RoutedStackRow)],
 ) -> Vec<Vec<Ty>> {
@@ -855,23 +900,7 @@ fn receiver_rows(
             if stack == actual_stack || !covered_part && !types.row_column_dominates(&actual_stack, &stack) {
                 continue;
             }
-            let actual_product = row
-                .iter()
-                .enumerate()
-                .map(|(column, &actual)| {
-                    if ArgumentSlot(column) == slot {
-                        return Some(stack);
-                    }
-                    let domain = prod
-                        .operands
-                        .iter()
-                        .find(|(i, _)| *i == ArgumentSlot(column))
-                        .and_then(|(_, domain)| *domain)
-                        .unwrap_or_else(|| types.any());
-                    types.row_column_dominates(&domain, &actual).then_some(domain)
-                })
-                .collect::<Option<Vec<_>>>();
-            if let Some(product) = actual_product
+            if let Ok(product) = product_row(types, row, slot, prod, stack)
                 && !result.contains(&product)
             {
                 result.push(product);

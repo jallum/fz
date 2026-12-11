@@ -806,10 +806,19 @@ The stack solver's five events are public too. `stack_family.defined` lends
 `World` and the `FunctionId` whose family changed; the projection reads the
 family's carriers. `stack_seed.solved`, `stack_routes.solved` and
 `stack_receiver.split` lend `World`, an `ActivationKey`, and the seed
-(`Vec<Ty>`), the route's `Reachable`, or the receiver's rows (`Vec<Vec<Ty>>`).
+(`Vec<Ty>`), the route's `Reachable`, or the receiver's `ReceiverSplit` (its
+input rows, the route products it compared them with, and the rows it keeps).
 Their projections read the stored solution's refusal and pending facts, the
 route's link count, receiver stacks and refusal (`Reachable::refusal`, `null`
-when the route's rows were solved), and the rendered rows.
+when the route's rows were solved), and the rendered rows. The split's
+projection also explains each input row it kept as it is, as `kept`: the
+row's `input` index and, `against` each route product, why the product's
+`stack` and each of its `partitions` cannot absorb the actual stack with its
+compilation evidence (`Types::dominance_refusal`: `not_subtype`,
+`free_variables`, `closure_literal` or `arrow_evidence`; `null` when it can),
+plus the `blocking_column` that `product_row` refuses (`null` when none
+does). The handler derives these through the lent `World`'s types, with the
+same `dominance_refusal` and `product_row` the split decides by.
 A refusal is the `StackProofFailure`'s name. `UnsupportedFiniteOperand`, an
 operand holding a value the solver has no label for, also writes an `operand`
 object: its `place`, which is `seed_argument` (with `argument`), `seed_cell`

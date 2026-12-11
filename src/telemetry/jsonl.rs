@@ -459,11 +459,11 @@ impl JsonlBackend {
             &["fz", "compiler2", "stack_routes", "solved"],
             "reach",
         );
-        Self::install_world_activation_value::<Vec<Vec<crate::compiler2::Ty>>>(
+        Self::install_world_activation_value::<crate::compiler2::ReceiverSplit>(
             telemetry,
             &backend,
             &["fz", "compiler2", "stack_receiver", "split"],
-            "rows",
+            "split",
         );
         let function_owner_backend = Rc::clone(&backend);
         telemetry.attach_raw_event3::<
@@ -1686,19 +1686,21 @@ fn write_compiler2_semantic(out: &mut String, ev: &Event<'_, '_, '_>) {
         ["fz", "compiler2", "stack_seed", "solved"] => write_stack_seed(out, world, activation, ev),
         ["fz", "compiler2", "stack_routes", "solved"] => write_stack_routes(out, world, ev),
         ["fz", "compiler2", "stack_receiver", "split"] => {
-            if let Some(rows) = ev
+            if let Some(split) = ev
                 .metadata
-                .get("rows")
-                .and_then(Value::downcast_ref::<Vec<Vec<crate::compiler2::Ty>>>)
+                .get("split")
+                .and_then(Value::downcast_ref::<crate::compiler2::ReceiverSplit>)
             {
                 out.push_str(",\"semantic\":{\"rows\":[");
-                for (index, row) in rows.iter().enumerate() {
+                for (index, row) in split.rows.iter().enumerate() {
                     if index > 0 {
                         out.push(',');
                     }
                     write_types(out, world, row);
                 }
-                out.push_str("]}");
+                out.push(']');
+                write_kept_rows(out, world, split);
+                out.push('}');
             }
         }
         ["fz", "compiler2", "activation_analysis", "defined"] => {
@@ -1857,6 +1859,57 @@ fn write_stack_refusal(out: &mut String, refusal: Option<&crate::compiler2::Stac
     out.push_str(",\"value\":");
     write_str_lit(out, &format!("{value:?}"));
     out.push('}');
+}
+
+/// Each input row the split kept as it is, against each route product it was
+/// compared with: why the product's stack, and each partition, cannot absorb
+/// the actual stack with its compilation evidence (`null` when it can), and
+/// the first other column the product's operand domains do not dominate.
+fn write_kept_rows(out: &mut String, world: &crate::compiler2::World, split: &crate::compiler2::ReceiverSplit) {
+    let types = world.types();
+    let relation = |out: &mut String, actual: &crate::compiler2::Ty, route: &crate::compiler2::Ty| match types
+        .dominance_refusal(actual, route)
+    {
+        None => out.push_str("null"),
+        Some(refusal) => write_str_lit(out, refusal.name()),
+    };
+    out.push_str(",\"kept\":[");
+    let kept = split
+        .inputs
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| split.rows.contains(row));
+    for (at, (input, row)) in kept.enumerate() {
+        if at > 0 {
+            out.push(',');
+        }
+        out.push_str("{\"input\":");
+        push_u64(out, input as u64);
+        out.push_str(",\"against\":[");
+        for (index, (slot, product)) in split.products.iter().enumerate() {
+            if index > 0 {
+                out.push(',');
+            }
+            let actual = &row[slot.0];
+            out.push_str("{\"stack\":");
+            relation(out, actual, &product.stack);
+            out.push_str(",\"partitions\":[");
+            for (index, partition) in product.partitions.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                relation(out, actual, partition);
+            }
+            out.push_str("],\"blocking_column\":");
+            match crate::compiler2::product_row(types, row, *slot, product, product.stack) {
+                Ok(_) => out.push_str("null"),
+                Err(column) => push_u64(out, column as u64),
+            }
+            out.push('}');
+        }
+        out.push_str("]}");
+    }
+    out.push(']');
 }
 
 /// The live equation count, and how many live nodes are of each kind.

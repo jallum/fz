@@ -98,7 +98,8 @@ pub use compiler::{CodeSubmission, Compiler2, RootSubmission, RunFailure};
 pub use contract::{FunctionContract, FunctionContractMap};
 pub(crate) use drive::JobEffects;
 pub(crate) use source_equations::{
-    DataError, Node, NodeId, OperandPlace, Reachable, SiteKind, StackLabel, StackProofFailure,
+    DataError, Node, NodeId, OperandPlace, Reachable, ReceiverSplit, SiteKind, StackLabel, StackProofFailure,
+    product_row,
 };
 #[cfg(test)]
 mod env_projection_test;
