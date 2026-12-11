@@ -544,6 +544,18 @@ edge becomes its child, an arm no live edge reaches goes, a fail nothing
 reaches goes, and node ids are compacted. Subject and outcome ids are kept. A
 plan nothing narrows is returned as the same `Rc`.
 
+Activation analysis asks through `World::ask_reachability`, never the
+calculator directly. The `World` owns a `ReachabilityAnswers` table
+(`compiler2/reachability_answers.rs`) keyed by the plan's `Rc` (compared and
+hashed by pointer; the key holds the `Rc`, so the pointer cannot come to name
+another plan), the input types, the scope pins and the `RowSupport`. A repeat
+of a question returns the remembered `DispatchReachability`; every answer
+equals what the calculator would return. Answers are grouped by the function
+that owns the plan and dropped when `World::define_entry_dispatch` or
+`World::define_lowered_body` changes that function's value. The plan builders
+in `compiler2/dispatch.rs` (`reachable_bodies`) call the calculator directly:
+their plans are asked about once and dropped.
+
 The record is per activation, because a plan is type-blind and the same plan
 meets different subject types in different activations. `TrimmedPlans` holds
 the trimmed entry plan and one plan per `ControlEntryId`, plus the

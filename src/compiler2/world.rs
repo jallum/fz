@@ -197,6 +197,7 @@ pub struct World {
     bodies: LoweredBodyMap,
     guard_dispatches: GuardDispatchMap,
     entry_dispatches: EntryDispatchMap,
+    reachability_answers: super::reachability_answers::ReachabilityAnswers,
     body_keying: BodyKeyingMap,
     input_demands: InputDemandMap,
     static_callees: StaticCalleeMap,
@@ -476,6 +477,7 @@ impl World {
             bodies: LoweredBodyMap::new(),
             guard_dispatches: GuardDispatchMap::new(),
             entry_dispatches: EntryDispatchMap::new(),
+            reachability_answers: Default::default(),
             body_keying: BodyKeyingMap::new(),
             input_demands: InputDemandMap::new(),
             static_callees: StaticCalleeMap::new(),
@@ -1185,6 +1187,27 @@ impl World {
         self.telemetry_query_count.set(self.telemetry_query_count.get() + 1);
         self.fact_revision(&FactKey::ActivationInputs(key.clone()))?;
         self.activation_inputs.get(key)
+    }
+
+    /// Which clauses of `plan` a row reaches. `owner` is the function whose
+    /// entry dispatch or lowered body holds the plan; a repeat of an earlier
+    /// question about the same plan is answered from memory until that
+    /// function is defined again.
+    pub(crate) fn ask_reachability(
+        &mut self,
+        owner: FunctionId,
+        plan: &Rc<PatternDispatchPlan<Ty>>,
+        inputs: &[Ty],
+        scope_pins: &[Option<Ty>],
+        support: &super::dispatch_reachability::RowSupport,
+    ) -> Rc<super::dispatch_reachability::DispatchReachability> {
+        self.reachability_answers
+            .ask(&mut self.types, owner, plan, inputs, scope_pins, support)
+    }
+
+    /// The reachability asks, repeats and live answers since the last call.
+    pub(crate) fn take_reachability_tally(&mut self) -> super::reachability_answers::ReachabilityTally {
+        self.reachability_answers.take_tally()
     }
 
     pub(crate) fn entry_row_support(
@@ -4878,7 +4901,11 @@ impl World {
     }
 
     pub(crate) fn define_lowered_body(&mut self, function: FunctionId, body: LoweredBody) -> bool {
-        self.define_member(function, |world| world.bodies.define(function, body))
+        let changed = self.define_member(function, |world| world.bodies.define(function, body));
+        if changed {
+            self.reachability_answers.forget(function);
+        }
+        changed
     }
 
     pub(crate) fn define_guard_dispatch(&mut self, function: FunctionId, dispatch: GuardCallee<Ty>) -> bool {
@@ -4886,7 +4913,11 @@ impl World {
     }
 
     pub(crate) fn define_entry_dispatch(&mut self, function: FunctionId, plan: Rc<PatternDispatchPlan<Ty>>) -> bool {
-        self.entry_dispatches.define(function, plan)
+        let changed = self.entry_dispatches.define(function, plan);
+        if changed {
+            self.reachability_answers.forget(function);
+        }
+        changed
     }
 
     pub(crate) fn ensure_runtime_module(&mut self, module: ModuleId) -> Option<SourceOwner> {

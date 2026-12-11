@@ -227,6 +227,14 @@ walk answers* in [semantic fixpoint](semantic-fixpoint.md)) and `return_withheld
 claim). The event is not in the public `--log-telemetry` stream; a test reads it
 through an in-process `Capture`.
 
+It also carries the run's clause-reachability counts: `reachability_asks` (the
+questions the run put to `World::ask_reachability`), `reachability_repeats`
+(those answered from the world's table of remembered answers) and
+`reachability_live` (the answers the table holds when the run ends, across all
+functions). A run over an unchanged body repeats every ask; `reachability_live`
+is the memory bound, which falls when a function's entry dispatch or lowered
+body is defined again with a different value.
+
 `fz.compiler2.runtime_demand.walk` is emitted once per `DeriveRuntimeDemand` run,
 after the run has also resolved which call results flow into which values, and
 carries a second measurement, `sources_inspected`: how many values runtime
