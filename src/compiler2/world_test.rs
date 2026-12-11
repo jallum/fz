@@ -576,6 +576,46 @@ fn builtin_protocol_targets_require_the_exact_top_level_source_name() {
 }
 
 #[test]
+fn library_modules_are_recognised_by_bare_atom_or_top_level_alias() {
+    use super::LibraryModule;
+    use crate::modules::identity::ModuleName;
+    let alias = |segments: &[&str]| ModuleName::from_segments(segments.iter().map(|s| s.to_string()).collect());
+    assert_eq!(
+        LibraryModule::of(&ModuleName::bare_atom("erlang")),
+        Some(LibraryModule::Erlang)
+    );
+    assert_eq!(
+        LibraryModule::of(&ModuleName::bare_atom("lists")),
+        Some(LibraryModule::Lists)
+    );
+    assert_eq!(
+        LibraryModule::of(&ModuleName::bare_atom("maps")),
+        Some(LibraryModule::Maps)
+    );
+    assert_eq!(LibraryModule::of(&alias(&["Kernel"])), Some(LibraryModule::Kernel));
+    assert_eq!(
+        LibraryModule::of(&alias(&["Erlang"])),
+        None,
+        "the alias Erlang is not the bare atom :erlang"
+    );
+    assert_eq!(
+        LibraryModule::of(&ModuleName::bare_atom("Kernel")),
+        None,
+        "the bare atom :Kernel is not the alias Kernel"
+    );
+    assert_eq!(
+        LibraryModule::of(&alias(&["Kernel", "Utils"])),
+        None,
+        "a nested alias is a different module"
+    );
+    assert_eq!(
+        LibraryModule::of(&alias(&["List"])),
+        None,
+        "an unrelated module is not a library module"
+    );
+}
+
+#[test]
 #[should_panic(expected = "modules should be indexed before scoping")]
 fn compiler2_world_scope_module_panics_for_unindexed_module() {
     let _tel = ConfiguredTelemetry::new();

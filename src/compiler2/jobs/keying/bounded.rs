@@ -6,7 +6,7 @@ use super::super::super::body::{
 use super::super::super::drive::FactKey;
 use super::super::super::executable_facts::{TransportOrigin, collect_value_origins};
 use super::super::super::identity::FunctionId;
-use super::super::super::{ValueMap, ValueSet, World};
+use super::super::super::{LibraryModule, ValueMap, ValueSet, World};
 use crate::fast_hash::HashSet;
 use crate::literal_term::LiteralTerm;
 
@@ -143,7 +143,7 @@ fn runtime_kernel_operation(
         || function_ref.arity != arity
         || !world
             .module_name(function_ref.module)
-            .is_some_and(|module| module.segments() == ["Kernel"])
+            .is_some_and(|module| LibraryModule::of(module) == Some(LibraryModule::Kernel))
     {
         return false;
     }

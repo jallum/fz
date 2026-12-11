@@ -2,8 +2,8 @@ use crate::fast_hash::HashSet;
 use std::collections::VecDeque;
 
 use super::{
-    ControlId, Error, FiniteGraph, FiniteLanguages, FiniteSeed, Function, FunctionId, LabelId, MatchCell, SignedPrefix,
-    StackLanguages, Term, Transfer, WriteCell,
+    ControlId, Error, FiniteGraph, FiniteLanguages, FiniteSeed, Function, FunctionId, LabelId, MatchCell, SeedIndex,
+    SignedPrefix, StackLanguages, Term, Transfer, WriteCell,
 };
 use fz_types::{Ty, Types};
 
@@ -17,7 +17,7 @@ impl StackLanguages {
         Ok(self
             .entries
             .iter()
-            .map(|entry| entry.map_or(none, |id| solved[id]))
+            .map(|entry| entry.map_or(none, |id| solved[id.0]))
             .collect())
     }
 
@@ -26,13 +26,13 @@ impl StackLanguages {
             return false;
         };
         for &cell in word {
-            let edges = &self.equations[state].cells;
+            let edges = &self.equations[state.0].cells;
             let Ok(index) = edges.binary_search_by_key(&cell, |&(label, _)| label) else {
                 return false;
             };
             state = edges[index].1;
         }
-        self.equations[state].empty
+        self.equations[state.0].empty
     }
 }
 
@@ -397,7 +397,7 @@ fn saturation_equals_every_concrete_stack_on_finite_small_graphs() {
             for function in (0..graph.controls).map(ControlId) {
                 for word in &words {
                     let admitted = actual.solved.controls.iter().enumerate().any(|(index, control)| {
-                        control.seed == origin
+                        control.seed == SeedIndex(origin)
                             && control.function.0 == function.0
                             && actual.solved.stacks.admits(ControlId(index), word)
                     });

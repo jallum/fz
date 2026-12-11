@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use crate::ast::{BinOp, CallableName, Expr, Pattern, Spanned, UnOp};
 use crate::diag::{Diagnostic, codes};
-use crate::dispatch_matrix::pattern::LastResort;
+use crate::dispatch_matrix::pattern::{InspectedListPrefix, LastResort};
 use crate::dispatch_matrix::{OutcomeId, ProjectedProperty};
 use crate::function_surface::ExternReads;
 use crate::ground_value::GroundValue;
@@ -4552,7 +4552,7 @@ fn refine_inspected_list_arguments<'a>(
     let Some(first_arg) = mode.semantic_index(inputs.len(), args.len(), 0) else {
         return inputs;
     };
-    for &(slot, depth) in plan.inspected_list_prefixes() {
+    for &InspectedListPrefix { input: slot, depth } in plan.inspected_list_prefixes() {
         if let Some(source) = slot
             .checked_sub(first_arg)
             .and_then(|i| args.get(i))
