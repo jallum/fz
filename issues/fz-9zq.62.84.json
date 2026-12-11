@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-9zq.62.95"
+    "fz-9zq.62.95",
+    "fz-9zq.62.98"
   ],
   "blocks": [],
   "created": "2026-12-10T15:27:31Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "The stack solver follows tuple stack frames",
   "type": "task",
-  "updated_at": "2026-12-11T04:20:14Z"
+  "updated_at": "2026-12-11T05:08:26Z"
 }
