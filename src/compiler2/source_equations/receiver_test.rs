@@ -1,3 +1,4 @@
+use super::super::PublishedRows;
 use super::{TypedStackRow, Types, publication};
 
 #[test]
@@ -166,7 +167,7 @@ fn a_supplied_stack_keeps_a_callers_suffix_even_without_a_scalar_discriminator()
         )],
     };
     for (actual, excluded) in [(one, two), (two, one)] {
-        let (_, rows) = family.publish(types, site, |_| Some(both), &[actual]).unwrap();
+        let PublishedRows { rows, .. } = family.publish(types, site, |_| Some(both), &[actual]).unwrap();
         assert_eq!(rows.len(), 1);
         assert!(types.is_subtype(&actual, &rows[0][0]));
         assert!(types.is_disjoint(&rows[0][0], &excluded));

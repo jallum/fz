@@ -7,12 +7,14 @@ mod carrier;
 mod lower;
 #[cfg(test)]
 mod origins_test;
+mod reads;
 mod receiver;
 mod routes;
 mod stack;
 use self::adapter::{Entry, StackRelation, build};
 use self::carrier::{input_uses, spine_components};
-use self::lower::{Edge, ProofReads, Value, operand, templates};
+use self::lower::{Edge, ProofReads, StackProofFailure, Value, operand, templates};
+use self::reads::RecordedReads;
 use super::drive::{DependencyKey, Job, UseCollector};
 use super::semantic::ActivationInputMap;
 use super::{ActivationKey, FactKey, FunctionId, Ty, World};
@@ -42,24 +44,60 @@ struct Description {
     cycle: Option<Rc<Cycle>>,
 }
 
+/// Whether a solution depends on a read fact being settled, and which way it was.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Settlement {
+    /// Only the fact's revision mattered.
+    NotRequired,
+    /// The fact was settled when read, and must still be.
+    WasSettled,
+    /// The fact was unsettled when read, and must still be.
+    WasUnsettled,
+}
+
+impl Settlement {
+    fn recorded(required: bool, settled: impl FnOnce() -> bool) -> Self {
+        if !required {
+            Self::NotRequired
+        } else if settled() {
+            Self::WasSettled
+        } else {
+            Self::WasUnsettled
+        }
+    }
+
+    fn is_required(self) -> bool {
+        self != Self::NotRequired
+    }
+
+    fn holds(self, settled_now: impl FnOnce() -> bool) -> bool {
+        match self {
+            Self::NotRequired => true,
+            Self::WasSettled => settled_now(),
+            Self::WasUnsettled => !settled_now(),
+        }
+    }
+}
+
 struct Solution {
     cycle: Rc<Cycle>,
     rows: Option<Rc<StackRelation>>,
-    reads: Vec<(FactKey, Option<u64>, Option<bool>)>,
+    reads: RecordedReads<Settlement>,
 }
 
 impl Solution {
     fn current(&self, world: &World, cycle: &Cycle) -> bool {
         self.cycle.as_ref() == cycle
-            && self.reads.iter().all(|(key, revision, settled)| {
-                world.fact_revision(key) == *revision
-                    && settled.is_none_or(|expected| world.fact_is_settled(key) == expected)
-            })
+            && self.reads.unchanged(world)
+            && self
+                .reads
+                .entries()
+                .all(|(key, settlement)| settlement.holds(|| world.fact_is_settled(key)))
     }
 
     fn observe(&self, uses: &mut UseCollector) -> Option<Rc<StackRelation>> {
-        for (key, _, settlement) in &self.reads {
-            if settlement.is_some() {
+        for (key, settlement) in self.reads.entries() {
+            if settlement.is_required() {
                 uses.record_read(fz_engine::FactUse::settled(key.clone()));
             }
             uses.read(key.clone());
@@ -135,6 +173,16 @@ impl Origins {
     }
 }
 
+/// What refreshing an activation's recorded origins found.
+pub(super) enum OriginsRefresh {
+    /// No origins are recorded for the activation.
+    NotWatched,
+    /// The recorded origins differ from the current ones.
+    Changed,
+    /// The recorded origins are still current.
+    Unchanged,
+}
+
 impl Relations {
     pub(super) fn invalidate_member(&mut self, function: FunctionId) {
         self.edges.remove(&function);
@@ -151,8 +199,10 @@ impl Relations {
         self.solutions.clear();
     }
 
-    pub(super) fn refresh_origins(&mut self, inputs: &ActivationInputMap<Job>, key: &ActivationKey) -> Option<bool> {
-        let (cycle, old) = self.origins.get_mut(key)?;
+    pub(super) fn refresh_origins(&mut self, inputs: &ActivationInputMap<Job>, key: &ActivationKey) -> OriginsRefresh {
+        let Some((cycle, old)) = self.origins.get_mut(key) else {
+            return OriginsRefresh::NotWatched;
+        };
         let new = Origins::read(inputs, key, cycle);
         let changed = new != *old;
         if inputs.get(key).is_none() {
@@ -160,7 +210,11 @@ impl Relations {
         } else if changed {
             *old = new;
         }
-        Some(changed)
+        if changed {
+            OriginsRefresh::Changed
+        } else {
+            OriginsRefresh::Unchanged
+        }
     }
 
     pub(super) fn watches_seed(&self, key: &ActivationKey) -> bool {
@@ -178,8 +232,12 @@ impl Relations {
             if !self.watched_by.contains_key(key) {
                 continue;
             }
-            let moved = self.refresh_origins(inputs, key);
-            if moved == Some(true) || moved.is_none() && inputs.get(key).is_some() {
+            let moves_watchers = match self.refresh_origins(inputs, key) {
+                OriginsRefresh::Changed => true,
+                OriginsRefresh::NotWatched => inputs.get(key).is_some(),
+                OriginsRefresh::Unchanged => false,
+            };
+            if moves_watchers {
                 targets.extend(self.watched_by[key].iter().cloned());
             }
         }
@@ -440,9 +498,9 @@ fn derive(
     from: FunctionId,
     seed: &[Ty],
     reads: &mut ProofReads,
-) -> Result<StackRelation, String> {
+) -> Result<StackRelation, StackProofFailure> {
     if !cycle.starts_with_empty_stack(from, seed, world.types_mut().empty_list()) {
-        return Err("input stack is not known empty".into());
+        return Err(StackProofFailure::InputStackNotEmpty);
     }
     let values = seed
         .iter()
@@ -454,14 +512,14 @@ fn derive(
     };
     let (edges, scalars) = templates(world, &cycle.positions, from, &start.operands, reads)?;
     if carrier::has_recursive_payload_growth(&cycle.positions, &edges) {
-        return Err("non-stack payload nests recursively".into());
+        return Err(StackProofFailure::PayloadNestsRecursively);
     }
     let observe = observations(world, cycle, &start, &edges);
     let native = build(world, &cycle.positions, &edges, &[start], &observe)?;
     let mut relation = native
         .solve(world)?
         .pop()
-        .ok_or_else(|| String::from("missing seed language"))?;
+        .ok_or(StackProofFailure::MissingSeedLanguage)?;
     relation.scalars = scalars;
     relation.native = Some(Rc::new(native));
     Ok(relation)
@@ -512,18 +570,16 @@ pub(in crate::compiler2) fn family_inputs(
         } else {
             let mut reads = ProofReads::default();
             let rows = derive(world, &cycle, function, &seed, &mut reads).ok().map(Rc::new);
-            let reads = reads
-                .facts()
-                .map(|fact| {
-                    let revision = world.fact_revision(&fact);
-                    let settlement = reads.requires_settlement(&fact).then(|| world.fact_is_settled(&fact));
-                    (fact, revision, settlement)
-                })
-                .collect();
+            let mut recorded = RecordedReads::default();
+            for fact in reads.facts() {
+                let settlement =
+                    Settlement::recorded(reads.requires_settlement(&fact), || world.fact_is_settled(&fact));
+                recorded.record(world, fact, settlement);
+            }
             let result = Solution {
                 cycle: cycle.clone(),
                 rows,
-                reads,
+                reads: recorded,
             };
             let rows = result.observe(uses);
             world
@@ -597,7 +653,7 @@ impl FamilyInputs {
         site: PublishingSite,
         source_argument: impl Fn(usize) -> Option<Ty>,
         actual: &[Ty],
-    ) -> Option<(Option<usize>, Vec<Vec<Ty>>)> {
+    ) -> Option<PublishedRows> {
         let slot = *self.cycle.positions.get(&site.destination)?;
         let mut rows = Vec::new();
         let mut witnessed = false;
@@ -645,8 +701,18 @@ impl FamilyInputs {
                 }
             }
         }
-        witnessed.then_some((stack_is_covered.then_some(slot), rows))
+        witnessed.then_some(PublishedRows {
+            solved_stack: stack_is_covered.then_some(slot),
+            rows,
+        })
     }
+}
+
+/// The argument rows a call site receives from a cycle's solved stacks.
+pub(in crate::compiler2) struct PublishedRows {
+    /// The stack slot every row narrows, when each alternative carried a stack.
+    pub(in crate::compiler2) solved_stack: Option<usize>,
+    pub(in crate::compiler2) rows: Vec<Vec<Ty>>,
 }
 
 pub(in crate::compiler2) use adapter::PublishingSite;

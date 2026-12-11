@@ -24,6 +24,74 @@ pub(super) enum SolverPrimitive {
     FromList,
 }
 
+/// Why the stack solver declined a cycle. Callers drop it; the variants
+/// record which fact of the lowered cycle the solver could not follow.
+#[derive(Debug, Eq, PartialEq)]
+pub(super) enum StackProofFailure {
+    /// The seed's input stack is not known to be empty.
+    InputStackNotEmpty,
+    /// A payload that is not the stack nests recursively.
+    PayloadNestsRecursively,
+    /// The solved graph has no language for the seed.
+    MissingSeedLanguage,
+    /// A module expression is not a known atom.
+    ModuleExpressionUnknown,
+    /// A module expression's atom is not a module name.
+    ModuleExpressionInvalid,
+    /// The named module has no settled interface.
+    ModuleInterfaceUnsettled,
+    /// The named module has no function binding for the call.
+    ModuleFunctionUnbound,
+    /// A lowered constructor in a stack component is not one the solver follows.
+    UnsupportedConstructor,
+    /// A closure call in a stack component has no known callee.
+    UnknownClosureCall,
+    /// A recursive call is not in tail position.
+    RecursiveCallKeepsContinuation,
+    /// A control exit is not one the solver follows.
+    UnhandledControlExit,
+    /// A result has no input value.
+    MissingResultInput,
+    /// The entry function is not a member of the stack component.
+    EntryOutsideComponent,
+    /// The stack carrier slot is beyond the function's arity.
+    CarrierOutsideArity,
+    /// Calls to one function inside a stack component differ in operand count.
+    CallOperandCountChanges,
+    /// A finite seed or scalar operand has no label.
+    UnsupportedFiniteOperand,
+    /// A finite operand index is beyond the operand list.
+    OperandIndexOutOfRange,
+    /// An observed function is not in the stack graph.
+    ObservedFunctionOutsideGraph,
+    /// An edge's destination is not in the stack graph.
+    EdgeDestinationOutsideGraph,
+    /// An edge's source is not in the stack graph.
+    EdgeSourceOutsideGraph,
+    /// The stack carrier slot is read by finite operand control.
+    CarrierInFiniteControl,
+    /// A guard on a whole stack suffix tests something other than empty or cons.
+    UnsupportedStackGuard,
+    /// A guard's subject is not a stack, argument or cell.
+    UnsupportedGuardSubject,
+    /// The stack graph has no external entry.
+    MissingEntryEvidence,
+    /// A transfer or entry has a different operand count than its function's arity.
+    OperandCountDiffersFromArity,
+    /// The carrier or a live operand slot is beyond the function's arity.
+    OperandOutsideArity,
+    /// An entry's function is not in the stack graph.
+    EntryOutsideGraph,
+    /// An entry's stack is not a finite proper list.
+    EntryStackNotFiniteList,
+    /// An outgoing stack does not keep the preserved suffix.
+    OutgoingStackReplacesSuffix,
+    /// The finite stack solver rejected its graph.
+    Stack(super::stack::Error),
+    /// Materializing the finite data equations failed.
+    Data(super::stack::data::DataError),
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub(super) enum Value {
     Literal(GroundValue),
@@ -155,6 +223,28 @@ impl Value {
     }
 }
 
+/// What the solver knows of whether a value passes a guard's region.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum GuardAnswer {
+    /// Neither outcome is proven.
+    Unknown,
+    /// The value passes the region.
+    Holds,
+    /// The value fails the region.
+    Fails,
+}
+
+impl GuardAnswer {
+    pub(super) fn proven(holds: bool) -> Self {
+        if holds { Self::Holds } else { Self::Fails }
+    }
+
+    /// Whether the branch taken when the guard's outcome is `pass` cannot be taken.
+    pub(super) fn rules_out(self, pass: bool) -> bool {
+        matches!((self, pass), (Self::Holds, false) | (Self::Fails, true))
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub(super) struct Guard(pub Value, pub Region<Ty>, pub bool);
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -201,7 +291,7 @@ fn decide(world: &mut World, plan: &PatternDispatchPlan<Ty>, inputs: &[Value]) -
                 let region = &predicate.region;
                 let known = known_guard(world, subject, region);
                 for (branch, pass) in [(on_miss, false), (on_match, true)] {
-                    if known == Some(!pass) {
+                    if known.rules_out(pass) {
                         continue;
                     }
                     let mut next = tests.clone();
@@ -217,37 +307,43 @@ fn decide(world: &mut World, plan: &PatternDispatchPlan<Ty>, inputs: &[Value]) -
     DecisionPaths { subjects, branches }
 }
 
-fn known_guard(world: &mut World, subject: &Value, region: &Region<Ty>) -> Option<bool> {
+fn known_guard(world: &mut World, subject: &Value, region: &Region<Ty>) -> GuardAnswer {
     match (subject, region) {
-        (Value::Literal(v), Region::Equal(ComparisonValue::Const(x))) => Some(runtime_literal(v) == runtime_literal(x)),
-        (Value::Tuple(xs), Region::TupleArity(k)) => Some(xs.len() == *k as usize),
-        (Value::Callable(_, actual), Region::Arity(k)) => Some(*actual == *k as usize),
-        (Value::Empty | Value::Cons(_), Region::List(kind)) => Some(matches!(
+        (Value::Literal(v), Region::Equal(ComparisonValue::Const(x))) => {
+            GuardAnswer::proven(runtime_literal(v) == runtime_literal(x))
+        }
+        (Value::Tuple(xs), Region::TupleArity(k)) => GuardAnswer::proven(xs.len() == *k as usize),
+        (Value::Callable(_, actual), Region::Arity(k)) => GuardAnswer::proven(*actual == *k as usize),
+        (Value::Empty | Value::Cons(_), Region::List(kind)) => GuardAnswer::proven(matches!(
             (subject, kind),
             (Value::Empty, ListRegion::Empty) | (Value::Cons(_), ListRegion::Cons)
         )),
-        (v, Region::Type(k)) => v.category(world).and_then(|t| {
-            let types = world.types_mut();
-            if types.is_subtype(&t, k) {
-                Some(true)
-            } else if types.is_disjoint(&t, k) {
-                Some(false)
-            } else {
-                None
-            }
-        }),
+        (v, Region::Type(k)) => v
+            .category(world)
+            .map(|t| {
+                let types = world.types_mut();
+                if types.is_subtype(&t, k) {
+                    GuardAnswer::Holds
+                } else if types.is_disjoint(&t, k) {
+                    GuardAnswer::Fails
+                } else {
+                    GuardAnswer::Unknown
+                }
+            })
+            .unwrap_or(GuardAnswer::Unknown),
         (Value::Kind(ty), Region::Equal(ComparisonValue::Const(g))) => Value::Literal(g.clone())
             .category(world)
-            .and_then(|t| world.types_mut().is_disjoint(ty, &t).then_some(false)),
+            .filter(|t| world.types_mut().is_disjoint(ty, t))
+            .map_or(GuardAnswer::Unknown, |_| GuardAnswer::Fails),
         (Value::Literal(_) | Value::Empty | Value::Tuple(_) | Value::Cons(_) | Value::Map(_), Region::Arity(_)) => {
-            Some(false)
+            GuardAnswer::Fails
         }
-        (Value::Literal(_) | Value::Callable(..), Region::TupleArity(_) | Region::List(_)) => Some(false),
+        (Value::Literal(_) | Value::Callable(..), Region::TupleArity(_) | Region::List(_)) => GuardAnswer::Fails,
         (
             Value::Callable(..) | Value::Tuple(_) | Value::Cons(_) | Value::Empty | Value::Map(_),
             Region::Equal(ComparisonValue::Const(_)),
-        ) => Some(false),
-        _ => None,
+        ) => GuardAnswer::Fails,
+        _ => GuardAnswer::Unknown,
     }
 }
 
@@ -268,22 +364,22 @@ fn fixed_callee(
     env: &ValueMap<Value>,
     arity: usize,
     reads: &mut ProofReads,
-) -> Result<FunctionId, &'static str> {
+) -> Result<FunctionId, StackProofFailure> {
     match callee {
         DirectCallee::Function(f) => Ok(*f),
         DirectCallee::ModuleValue { module, function } => {
             let Some(Value::Literal(GroundValue::Atom(atom))) = env.get(module) else {
-                return Err("unknown module expression");
+                return Err(StackProofFailure::ModuleExpressionUnknown);
             };
-            let name = ModuleName::from_atom_name(atom).ok_or("invalid module expression")?;
+            let name = ModuleName::from_atom_name(atom).ok_or(StackProofFailure::ModuleExpressionInvalid)?;
             let module = world.reference_module(name);
             reads.interfaces.insert(module);
             if world.module_interface_revision(module).is_none() {
-                return Err("module expression has no settled interface");
+                return Err(StackProofFailure::ModuleInterfaceUnsettled);
             }
             match world.lookup_module_callable(module, function, arity) {
                 Some(NamespaceSymbol::Function(f)) => Ok(f),
-                _ => Err("module expression has no known function binding"),
+                _ => Err(StackProofFailure::ModuleFunctionUnbound),
             }
         }
     }
@@ -418,7 +514,7 @@ fn lower_step(
     step: &LoweredStep,
     env: &ValueMap<Value>,
     reads: &mut ProofReads,
-) -> Result<Option<(ValueId, Value)>, &'static str> {
+) -> Result<Option<(ValueId, Value)>, StackProofFailure> {
     let load = |value: &ValueId| env.get(value).cloned().unwrap_or(Value::Opaque);
     Ok(Some(match step {
         LoweredStep::Const { value, literal } => (*value, Value::literal(literal)),
@@ -461,17 +557,17 @@ fn lower_step(
         }
         LoweredStep::BinaryOp { value, .. } | LoweredStep::UnaryOp { value, .. } => (*value, Value::Opaque),
         LoweredStep::PopHandler => return Ok(None),
-        _ => return Err("unsupported lowered constructor in stack component"),
+        _ => return Err(StackProofFailure::UnsupportedConstructor),
     }))
 }
 
-fn closure_callee(value: Value, arity: usize) -> Result<Option<FunctionId>, &'static str> {
+fn closure_callee(value: Value, arity: usize) -> Result<Option<FunctionId>, StackProofFailure> {
     match value {
         Value::Callable(function, function_arity) if function_arity == arity => Ok(Some(function)),
         Value::Callable(..) | Value::Literal(_) | Value::Empty | Value::Tuple(_) | Value::Cons(_) | Value::Map(_) => {
             Ok(None)
         }
-        _ => Err("unknown closure call in stack component"),
+        _ => Err(StackProofFailure::UnknownClosureCall),
     }
 }
 
@@ -482,7 +578,7 @@ fn extract(
     members: &BTreeSet<FunctionId>,
     bounds: &[ArgumentFact],
     reads: &mut ProofReads,
-) -> Result<Vec<Edge>, &'static str> {
+) -> Result<Vec<Edge>, StackProofFailure> {
     reads.bodies.insert(source);
     let body = world.lowered_body(source);
     let LoweredBody::Clauses { entries, clauses, .. } = &*body;
@@ -560,7 +656,7 @@ fn extract(
                 let operands = args.iter().map(|arg| load(&arg.value)).collect::<Vec<_>>();
                 if members.contains(&function) {
                     if !matches!(dest, ControlDestination::Return) {
-                        return Err("recursive call retains continuation");
+                        return Err(StackProofFailure::RecursiveCallKeepsContinuation);
                     }
                     edges.push(Edge {
                         source,
@@ -591,13 +687,13 @@ fn extract(
                 continue;
             }
             LoweredTail::Unreachable | LoweredTail::Value { .. } => {}
-            _ => return Err("unhandled control exit"),
+            _ => return Err(StackProofFailure::UnhandledControlExit),
         }
         if let Some((next, val, conditions)) = delivery {
             let result = entries[next.as_u32() as usize]
                 .origin
                 .input_value()
-                .ok_or("missing result input")?;
+                .ok_or(StackProofFailure::MissingResultInput)?;
             env.insert(result, val);
             todo.push((next, env, conditions));
         }
@@ -650,7 +746,7 @@ pub(super) fn templates(
     from: FunctionId,
     operands: &[Value],
     reads: &mut ProofReads,
-) -> Result<(Vec<Edge>, ScalarBounds), &'static str> {
+) -> Result<(Vec<Edge>, ScalarBounds), StackProofFailure> {
     let group = members.keys().copied().collect::<BTreeSet<_>>();
     let initial = operands
         .iter()
@@ -666,10 +762,10 @@ pub(super) fn templates(
             .enumerate()
             .map(|(index, fact)| fact.literal.clone().unwrap_or(Value::Argument(index)))
             .collect::<Vec<_>>();
-        let carrier = *members.get(&function).ok_or("entry function outside stack component")?;
+        let carrier = *members.get(&function).ok_or(StackProofFailure::EntryOutsideComponent)?;
         *arguments
             .get_mut(carrier)
-            .ok_or("stack carrier outside declared arity")? = Value::Stack(0);
+            .ok_or(StackProofFailure::CarrierOutsideArity)? = Value::Stack(0);
         let rows = extract(world, function, &arguments, &group, inputs, reads)?;
         let incoming = rows
             .iter()
@@ -691,7 +787,7 @@ pub(super) fn templates(
                 }
                 std::collections::btree_map::Entry::Occupied(mut entry) => {
                     if entry.get().len() != row.len() {
-                        return Err("call operand count changes inside stack component");
+                        return Err(StackProofFailure::CallOperandCountChanges);
                     }
                     let mut changed = false;
                     for (old, new) in entry.get_mut().iter_mut().zip(row) {
