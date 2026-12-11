@@ -302,10 +302,12 @@ fn scheduler_adapter_copies_spawn_inputs_and_dead_send_is_observation_free() {
     });
     compiler.run_root_interp(root).expect("compile ownership witness");
     let program = compiler.retained_backend_program(root);
-    let executable = backend_executable_ref(&program, compiler.world().types(), program.entry()).unwrap();
     let names = program.atom_names.iter().cloned().collect::<Vec<_>>();
     let module = Module::default();
     let mut runtime = IrInterpRuntime::fresh_with_atoms(names, Counting::MEMORY);
+    let executable = runtime
+        .backend_executable_ref(&program, compiler.world().types(), program.entry())
+        .unwrap();
     let sender = runtime.process_ptr(1).unwrap();
     runtime.current_proc = sender;
     let input = interp_list_cons(sender, AnyValue::Int(1), AnyValue::EmptyList, "spawn input").unwrap();
@@ -380,7 +382,11 @@ fn parked_receive_copies_only_winning_subjects_into_receiver_heap() {
     });
     compiler.run_root_interp(root).expect("compile and park receive");
     let program = compiler.retained_backend_program(root);
-    let executable = backend_executable_ref(&program, compiler.world().types(), program.entry()).unwrap();
+    let names = program.atom_names.iter().cloned().collect::<Vec<_>>();
+    let mut runtime = IrInterpRuntime::fresh_with_atoms(names, Counting::MEMORY);
+    let executable = runtime
+        .backend_executable_ref(&program, compiler.world().types(), program.entry())
+        .unwrap();
     let entries = entries_for_executable(&executable).unwrap();
     let owner = entries
         .iter()
@@ -397,9 +403,7 @@ fn parked_receive_copies_only_winning_subjects_into_receiver_heap() {
             _ => None,
         })
         .expect("physical exact source operand");
-    let names = program.atom_names.iter().cloned().collect::<Vec<_>>();
     let module = Module::default();
-    let mut runtime = IrInterpRuntime::fresh_with_atoms(names, Counting::MEMORY);
     let sender = runtime.process_ptr(1).unwrap();
     runtime.current_proc = sender;
     let receiver_pid = runtime
@@ -907,7 +911,9 @@ fn continuations_and_local_resumes_execute_the_retained_body_without_inventory_l
     let executable = Rc::new(executable);
     let mut program = BackendProgram::empty(key.clone());
     program.add_executable(Rc::clone(&executable), world.types());
-    let retained = backend_executable_ref(&program, world.types(), &key).expect("root boundary lookup");
+    let retained = IrInterpRuntime::fresh()
+        .backend_executable_ref(&program, world.types(), &key)
+        .expect("root boundary lookup");
     assert!(Rc::ptr_eq(&retained, &executable));
     let continuation = BackendContinuation {
         executable: retained,
@@ -923,6 +929,10 @@ fn continuations_and_local_resumes_execute_the_retained_body_without_inventory_l
 
     let transport = TransportStore::new(&mut crate::compiler2::Types::new());
     let mut runtime = IrInterpRuntime::fresh_with_atoms(Vec::new(), Counting::MEMORY);
+    let error = runtime
+        .backend_executable_ref(&program, world.types(), &key)
+        .unwrap_err();
+    assert!(error.ends_with("is missing from its program"));
     runtime.current_proc = runtime.process_ptr(1).expect("test process");
     let next = continue_backend_value(
         &mut runtime,
@@ -1273,6 +1283,10 @@ fn a_direct_closure_edge_calls_its_named_target_from_what_the_caller_holds() {
             Ok(BackendEvalTransition::Next(BackendEvalState::Executable { executable: target, .. })) if target.key == key
         ),
         "a capture-free target asks for nothing, which is what an absent binding holds"
+    );
+    assert_eq!(
+        edge.runtime.counts.executable_lookups, 1,
+        "two closure edges to the same executable resolve it once",
     );
 }
 
@@ -1657,6 +1671,46 @@ fn building_and_counting_a_list_runs_five_entries_per_element() {
     assert_eq!(large.entries - small.entries, 5 * 100, "control entries per element");
     assert_eq!(large.frames - small.frames, 3 * 100, "frames started per element");
     assert_eq!(large.calls - small.calls, 3 * 100, "executables called per element");
+    assert!(small.executable_lookups > 0, "the run must resolve executable keys");
+    assert_eq!(
+        small.executable_lookups, large.executable_lookups,
+        "repeating calls to reached executables must not repeat inventory lookup",
+    );
+}
+
+#[test]
+fn reached_targets_read_the_current_program_after_an_edit() {
+    use crate::compiler2::{CodeSubmission, Compiler2, RootSubmission};
+
+    let setup = || {
+        let mut compiler = Compiler2::new(ConfiguredTelemetry::new());
+        compiler.submit_code(CodeSubmission {
+            name: Some("reached_calls.fz".into()),
+            text: "def main() do\n  f = &Target.bump/1\n  Target.bump(5) + f.(7)\nend\n".into(),
+        });
+        let root = compiler.submit_root(RootSubmission {
+            module_name: None,
+            name: "main".into(),
+            arity: 0,
+            need: ExecutableNeed::Value,
+        });
+        (compiler, root)
+    };
+    let submit = |compiler: &mut Compiler2<ConfiguredTelemetry>, by| {
+        compiler.submit_code(CodeSubmission {
+            name: Some("reached_target.fz".into()),
+            text: format!("defmodule Target do\n  def bump(x), do: x + {by}\nend\n"),
+        });
+    };
+
+    let (mut retained, retained_root) = setup();
+    for (increment, expected) in [(1, 14), (9, 30), (1, 14)] {
+        submit(&mut retained, increment);
+        let (mut fresh, fresh_root) = setup();
+        submit(&mut fresh, increment);
+        assert_eq!(fresh.run_root_interp(fresh_root), Ok(expected));
+        assert_eq!(retained.run_root_interp(retained_root), Ok(expected));
+    }
 }
 
 /// A macro run borrows the process's atom table as it stands: the number of

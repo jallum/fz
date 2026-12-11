@@ -517,6 +517,19 @@ pub(in crate::compiler2) fn family_inputs(
 }
 
 impl FamilyInputs {
+    pub(in crate::compiler2) fn retained_receiver_rows<'a>(
+        &self,
+        world: &'a World,
+        key: &ActivationKey,
+    ) -> Option<&'a [super::semantic::ActivationInputRow]> {
+        // The stack-head branch uses the other operands from the same row.
+        // A Cartesian budget row no longer proves that relationship.
+        if !self.cycle.consumers.contains(&key.function) {
+            return None;
+        }
+        world.activation_input_alternatives(key)?.collapsed_members()
+    }
+
     pub(in crate::compiler2) fn receiver_products(
         &self,
         world: &mut World,

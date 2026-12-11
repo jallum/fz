@@ -602,6 +602,10 @@ fn walk_activation(
     let mut uses = UseCollector::new(Job::AnalyzeActivation(activation.clone()));
     let (possible_family, family) = super::super::source_equations::family_inputs(world, activation, &mut uses);
     if let Some(family) = &family {
+        if let Some(members) = family.retained_receiver_rows(world, activation) {
+            input_rows = members.iter().map(|row| row.columns().to_vec()).collect();
+            row_entries = members.iter().map(|row| row.entry().into()).collect();
+        }
         let products = family.receiver_products(world, activation, &mut uses);
         let mut inputs = Vec::new();
         let mut entries = Vec::new();

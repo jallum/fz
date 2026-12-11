@@ -321,6 +321,10 @@ demands and indexed the arguments, so it refused the call (fz-5xp.74). Charging
 asserts every ordinal is inside the declared count, which keeps a recurrence at
 the plan that produced it rather than at whichever door reads it first.
 
+The helper also records which of its own subjects its outcome bodies read.
+The interpreter borrows that view for each invocation, and the native
+lowerer reads the same view when it lowers the helper's decision graph.
+
 **Which target a dispatch outcome selects** — owner `OutcomeId` in the
 completed `DispatchGraph`. Matrix construction assigns those ids densely;
 `PatternDispatchPlan` validates and retains the matching source payload in the
