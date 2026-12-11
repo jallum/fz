@@ -281,8 +281,12 @@ head apart. Clauses that differ only in
 widens every positive signature's `head` to its `elem`, at any depth through positive
 children, and leaves each subtracted signature as written: a widened subtrahend would
 remove first cells the type holds. An arrow's arguments and result keep their
-heads too: a function over more lists is a smaller set of functions. For one summary signature over
-`E` ending in `L`, the first cell pairs a head in `head` with a tail in
+heads too: a function over more lists is a smaller set of functions.
+The type attributes record whether a positive list signature has a distinct head or
+explicit tail and inherit this fact through value children. A settled value without
+that detail already has its widened form and keeps its id, including a recursive
+value that would otherwise reopen and settle its equations. For one summary signature
+over `E` ending in `L`, the first cell pairs a head in `head` with a tail in
 `cons(E, L) ∪ L`. A non-empty list is that pair, so it is the tuple split above at
 arity two: each subtracted signature is a rectangle (its head set, its tail set),
 and the surviving heads and tails are coordinates 0 and 1 of the pieces.
@@ -1147,7 +1151,9 @@ has to stop where it started.
   reaches recursion through `Types::map_type`, keyed by `recursive::Mapper`:
   the same in-flight protocol as constructions, so the image of a recursive
   type is a recursive type. `Types::memoized` is the memo these readings share,
-  and it does not remember an unfinished image.
+  and it does not remember an unfinished image. Nested-closure folding returns
+  a type unchanged before opening any equations when its settled attributes
+  show that no closure literal occurs.
 - **Paths.** A walker whose answer depends on the path it is at
   (`convergence_class`, `convergence_class_at`, `convergence_collapse_ty`)
   stops at a member (`Types::is_recursive_member`): the member stands whole

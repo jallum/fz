@@ -2450,6 +2450,69 @@ fn fatal_error_end_to_end_request_budget_exhausted_on_a_real_drive() {
     );
 }
 
+#[test]
+fn recursive_effect_publication_releases_parked_group_members() {
+    let tel = ConfiguredTelemetry::new();
+    let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let requested = std::rc::Rc::clone(&events);
+    tel.attach_raw_event2::<ProductKey, super::super::pull::ProductRequestId, _>(
+        &["fz", "compiler2", "pull", "product", "requested"],
+        move |_, _, _, key, _| {
+            if matches!(key, ProductKey::ExecutableEffects(_)) {
+                requested.borrow_mut().push((key.clone(), false));
+            }
+        },
+    );
+    let settled = std::rc::Rc::clone(&events);
+    tel.attach_raw_event3::<ProductKey, ProductValue, ProductSettlement, _>(
+        &["fz", "compiler2", "pull", "product", "settled"],
+        move |_, _, _, key, _, settlement| {
+            if matches!(key, ProductKey::ExecutableEffects(_)) && settlement.group.is_some() {
+                settled.borrow_mut().push((key.clone(), true));
+            }
+        },
+    );
+
+    let mut world = World::new();
+    world.submit_code(
+        Some("effects_star.fz".to_string()),
+        r#"
+        def hub(<<>>, acc), do: acc
+        def hub(<<0, rest::binary>>, acc), do: left(rest, acc)
+        def hub(<<_byte, rest::binary>>, acc), do: right(rest, acc)
+        def left(<<>>, acc), do: acc
+        def left(<<0, rest::binary>>, acc), do: hub(rest, acc + 1)
+        def left(<<_byte, _::binary>>, acc), do: acc + 7
+        def right(<<>>, acc), do: acc
+        def right(<<0, rest::binary>>, acc), do: hub(rest, acc + 2)
+        def right(<<_byte, _::binary>>, acc), do: acc + 8
+        def main(), do: hub(<<0, 0, 1, 0>>, 0)
+        "#
+        .to_string(),
+    );
+    let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
+    super::super::product_drive::drive_root_backend_product::<_, String>(&mut world, &tel, root)
+        .expect("the mutually recursive effect group should settle");
+
+    let mut published_members = crate::fast_hash::HashSet::default();
+    let mut repulled_members = Vec::new();
+    for (member, publication) in events.borrow().iter() {
+        if *publication {
+            published_members.insert(member.clone());
+        } else if published_members.contains(member) {
+            repulled_members.push(member.clone());
+        }
+    }
+    assert!(
+        published_members.len() >= 3,
+        "the fixture must exercise mutual recursion"
+    );
+    assert!(
+        repulled_members.is_empty(),
+        "repulled already published members: {repulled_members:?}"
+    );
+}
+
 /// A settled product depends only on settled products.
 ///
 /// `ProductMemo::dependency_reaches` -- the recursive-group gate and the strong

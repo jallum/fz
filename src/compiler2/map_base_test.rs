@@ -83,3 +83,57 @@ fn a_site_names_what_it_does_to_its_base() {
         "`m.a` reads a field of a map, but `m` may not be one"
     );
 }
+
+#[test]
+fn a_recursive_map_or_integer_is_classified_with_one_descriptor_read() {
+    use crate::compiler2::types::MapKey;
+
+    let mut world = World::new();
+    let types = world.types_mut();
+    let int = types.int();
+    let mixed = types.recursive(1, |types, refs| {
+        let map = types.map_literal(&[(MapKey::Atom("next".into()), refs[0])]);
+        vec![types.union(int, map)]
+    })[0];
+    let initial_reads = types.descr_reads();
+    let reach = MapReach::of(types, &mixed);
+
+    assert_eq!(
+        reach,
+        MapReach {
+            maps: true,
+            others: true,
+            dynamic: false,
+        }
+    );
+    assert_eq!(base_verdict(reach, reach), BaseVerdict::Warn);
+    assert_eq!(types.descr_reads() - initial_reads, 1);
+}
+
+#[test]
+fn a_map_with_a_variable_and_an_alternate_spelling_of_any_are_dynamic() {
+    use crate::compiler2::types::{MapKey, TypeVarId};
+
+    let mut world = World::new();
+    let types = world.types_mut();
+    let int = types.int();
+    let any = types.any();
+    let arrow = types.arrow(&[int], int);
+    let remaining = types.difference(any, arrow);
+    let alternate_any = types.union(remaining, arrow);
+    assert_ne!(alternate_any, any, "the callable axis must retain both clauses");
+
+    let variable = types.type_var(TypeVarId(42));
+    let map = types.map_literal(&[(MapKey::Atom("value".into()), variable)]);
+    let narrowed = MapReach::of(types, &int);
+    for entered in [alternate_any, map] {
+        assert_eq!(
+            base_verdict(narrowed, MapReach::of(types, &entered)),
+            BaseVerdict::Silent
+        );
+    }
+    assert_eq!(
+        base_verdict(narrowed, MapReach::of(types, &remaining)),
+        BaseVerdict::Warn
+    );
+}
