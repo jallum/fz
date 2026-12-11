@@ -1,6 +1,6 @@
 use super::*;
 use crate::kernel::addressed::AddrStep;
-use crate::kernel::{ClassReach, KeyCollapse, Sigma, Types};
+use crate::kernel::{ClassReach, DominanceRefusal, KeyCollapse, Sigma, Types};
 
 #[test]
 fn settling_a_node_only_copies_its_payload_for_the_semantic_snapshot() {
@@ -782,7 +782,7 @@ fn unfinished() -> bool {
 }
 
 fn question(t: &Types, ty: Ty) -> Question<&Descr> {
-    Question::Empty(t.descr(&ty))
+    Question::empty(t.ctx(), t.descr(&ty))
 }
 
 /// Each equation takes two operands from the three variables, false and true.
@@ -1457,4 +1457,40 @@ fn consing_onto_a_recursive_list_with_a_subtracted_member_ends_where_the_list_en
         "{} is a proper list of atoms",
         t.display(&pushed)
     );
+}
+
+/// Two trees whose labels hold one integer arrow and one atom arrow, in
+/// swapped positions. Subtyping reads a function by its denotation, so the
+/// first tree is a subtype of the second; read as exact evidence, each arrow
+/// stays in its own position, so it does not dominate it.
+fn trees_with_swapped_arrows(t: &mut Types) -> (Ty, Ty) {
+    let (int, atom, any) = (t.int(), t.atom(), t.any());
+    let (integer_arrow, atom_arrow) = (t.arrow(&[int], any), t.arrow(&[atom], any));
+    let label = t.tuple(&[integer_arrow, atom_arrow]);
+    let swapped = t.tuple(&[atom_arrow, integer_arrow]);
+    (labelled_tree(t, label), labelled_tree(t, swapped))
+}
+
+#[test]
+fn dominance_keeps_arrow_positions_through_a_recursive_type() {
+    let mut t = Types::new();
+    let (source, swapped) = trees_with_swapped_arrows(&mut t);
+    assert!(t.is_subtype(&source, &swapped), "the denotations nest");
+    assert_eq!(
+        t.dominance_refusal(&source, &swapped),
+        Some(DominanceRefusal::ArrowEvidence),
+        "each arrow keeps its position, as it does outside a recursive type"
+    );
+}
+
+#[test]
+fn an_exact_reading_leaves_the_subtype_answer_alone() {
+    let mut t = Types::new();
+    let (source, swapped) = trees_with_swapped_arrows(&mut t);
+    let exact = TyCtx {
+        exact_arrow_evidence: true,
+        ..t.ctx()
+    };
+    assert!(!t.descr(&source).is_subtype(exact, t.descr(&swapped)));
+    assert!(t.is_subtype(&source, &swapped), "the denotations still nest");
 }
