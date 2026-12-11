@@ -571,6 +571,9 @@ impl JsonlBackend {
                             clash_fold_asks: report.answers.clash_fold.asks,
                             clash_fold_repeats: report.answers.clash_fold.repeats,
                             clash_fold_live: report.answers.clash_fold.live,
+                            self_key_asks: report.answers.self_key.asks,
+                            self_key_repeats: report.answers.self_key.repeats,
+                            self_key_live: report.answers.self_key.live,
                         },
                     );
                 },

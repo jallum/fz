@@ -113,7 +113,9 @@ memory) and `lane_live` (the lanes the kernel holds, one per type handle), and
 `clash_fold_asks` (calls to `Types::clash_fold_join`, every one counted),
 `clash_fold_repeats` (those answered from memory, the folds the walk noted
 noted again) and `clash_fold_live` (the pairs the kernel holds; a call that
-exits on two handle questions keeps no pair).
+exits on two handle questions keeps no pair), and `self_key_asks`,
+`self_key_repeats` and `self_key_live` (calls to `Types::probe_keys_as_itself`,
+those answered from memory, and the verdicts held, one per type and slot).
 `Types::take_handle_answer_tally` reads them; asks and repeats restart when
 taken, live does not. Each
 `pull.product.requested` accounts for one such pull. The distiller compile

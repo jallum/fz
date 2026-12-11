@@ -447,6 +447,11 @@ fn drive_spend_survives_the_public_trace_boundary() {
                 repeats: 4_026,
                 live: 848,
             },
+            self_key: fz_types::AnswerCounts {
+                asks: 12_000,
+                repeats: 11_000,
+                live: 1_000,
+            },
         },
     };
     telemetry.raw_event2(&["fz", "compiler2", "pull", "drive", "finished"], &product, &report);
@@ -462,6 +467,9 @@ fn drive_spend_survives_the_public_trace_boundary() {
     assert_eq!(event["metadata"]["clash_fold_asks"], 4_874);
     assert_eq!(event["metadata"]["clash_fold_repeats"], 4_026);
     assert_eq!(event["metadata"]["clash_fold_live"], 848);
+    assert_eq!(event["metadata"]["self_key_asks"], 12_000);
+    assert_eq!(event["metadata"]["self_key_repeats"], 11_000);
+    assert_eq!(event["metadata"]["self_key_live"], 1_000);
     assert_eq!(event["metadata"]["product"]["kind"], "root_backend_product");
 }
 

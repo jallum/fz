@@ -2321,16 +2321,17 @@ fn every_drive_reports_the_requests_it_spent() {
 }
 
 /// A drive reports how the type kernel's per-handle answers fared while it
-/// ran: a compile asks for the lane of the same types again and again, and
-/// every ask after a type's first is answered from memory.
+/// ran: a compile asks for the lane of the same types and whether the same
+/// inputs key as themselves again and again, and every ask after a first is
+/// answered from memory.
 #[test]
-fn a_drive_reports_the_lanes_it_asked_of_the_type_kernel_and_the_repeats() {
+fn a_drive_reports_the_answers_the_type_kernel_gave_from_memory() {
     let tel = ConfiguredTelemetry::new();
     let drives = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let observed_drives = std::rc::Rc::clone(&drives);
     tel.attach_raw_event2::<ProductKey, super::super::pull::ProductDriveReport, _>(
         &["fz", "compiler2", "pull", "drive", "finished"],
-        move |_, _, _, _, report| observed_drives.borrow_mut().push(report.answers.lane),
+        move |_, _, _, _, report| observed_drives.borrow_mut().push(report.answers),
     );
     let (mut world, root) = add1_world(&tel);
 
@@ -2346,17 +2347,30 @@ fn a_drive_reports_the_lanes_it_asked_of_the_type_kernel_and_the_repeats() {
     assert!(settled.is_ok(), "{:?}", settled.err());
 
     let drives = drives.borrow();
-    let asks: u64 = drives.iter().map(|lane| lane.asks).sum();
-    let repeats: u64 = drives.iter().map(|lane| lane.repeats).sum();
-    let live = drives.last().expect("a drive ended").live;
-    assert!(0 < asks, "a compile asks for lanes");
+    let answers = |fact: fn(&fz_types::HandleAnswerTally) -> fz_types::AnswerCounts| {
+        let asks: u64 = drives.iter().map(|drive| fact(drive).asks).sum();
+        let repeats: u64 = drives.iter().map(|drive| fact(drive).repeats).sum();
+        let live = fact(drives.last().expect("a drive ended")).live;
+        (asks, repeats, live)
+    };
+    for (fact, name) in [
+        (answers(|tally| tally.lane), "lane"),
+        (answers(|tally| tally.self_key), "self key"),
+    ] {
+        let (asks, repeats, live) = fact;
+        assert!(0 < asks, "a compile asks for the {name} of its types");
+        assert!(
+            0 < repeats,
+            "a {name} asked again is answered from memory, got {repeats} of {asks}"
+        );
+        assert!(
+            live <= asks - repeats,
+            "every {name} held was worked out by one ask that was not a repeat"
+        );
+    }
     assert!(
-        0 < repeats,
-        "a lane asked again is answered from memory, got {repeats} of {asks}"
-    );
-    assert!(
-        live <= asks - repeats,
-        "every answer held was worked out by one ask that was not a repeat"
+        0 < answers(|tally| tally.clash_fold).0,
+        "a compile asks whether a standing column folds"
     );
 }
 
