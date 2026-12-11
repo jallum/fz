@@ -416,6 +416,29 @@ impl BodyShape {
     }
 }
 
+/// The bootstrap library modules the solver and the bounded-key prover
+/// recognise by name: the bare atoms `:erlang`, `:lists` and `:maps`, and the
+/// alias `Kernel`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum LibraryModule {
+    Kernel,
+    Erlang,
+    Lists,
+    Maps,
+}
+
+impl LibraryModule {
+    pub(crate) fn of(name: &ModuleName) -> Option<Self> {
+        match (name.is_bare_atom(), name.segments()) {
+            (false, [segment]) if segment == "Kernel" => Some(Self::Kernel),
+            (true, [segment]) if segment == "erlang" => Some(Self::Erlang),
+            (true, [segment]) if segment == "lists" => Some(Self::Lists),
+            (true, [segment]) if segment == "maps" => Some(Self::Maps),
+            _ => None,
+        }
+    }
+}
+
 impl World {
     pub(crate) fn work_graph_and_types(&mut self) -> (&mut WorkGraph, &Types) {
         (&mut self.work_graph, &self.types)

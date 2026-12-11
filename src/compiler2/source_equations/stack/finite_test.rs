@@ -1,6 +1,6 @@
 use super::{
-    ControlId, Error, FiniteGraph, FiniteLanguages, FiniteSeed, Function, FunctionId, LabelId, OperandFilter, Term,
-    Transfer,
+    ControlId, EquationId, Error, FiniteGraph, FiniteLanguages, FiniteSeed, Function, FunctionId, LabelId,
+    OperandFilter, SeedIndex, Term, Transfer, TransferIndex,
 };
 use fz_types::Types;
 
@@ -81,7 +81,7 @@ fn a_matched_cell_can_select_the_target_without_merging_external_seeds() {
             .controls
             .iter()
             .enumerate()
-            .find(|(_, control)| control.function == FunctionId(2) && control.seed == seed)
+            .find(|(_, control)| control.function == FunctionId(2) && control.seed == SeedIndex(seed))
             .unwrap();
         assert_eq!(control.operands, [key]);
         assert!(solved.stacks.admits(ControlId(id), &[saved, key]));
@@ -99,7 +99,7 @@ fn a_matched_cell_can_select_the_target_without_merging_external_seeds() {
         .filter(|control| control.function == FunctionId(3))
         .map(|control| control.seed)
         .collect();
-    assert_eq!(observed, [1]);
+    assert_eq!(observed, [SeedIndex(1)]);
 }
 
 #[test]
@@ -171,7 +171,7 @@ fn observed_operand_rows_share_a_single_matched_prefix() {
         .reached
         .iter()
         .map(|record| {
-            assert_eq!(record.transfer, 0);
+            assert_eq!(record.transfer, TransferIndex(0));
             let source = &observed.controls[record.source.0];
             let target = &observed.controls[record.target.0];
             assert_eq!(source.seed, target.seed);
@@ -181,11 +181,15 @@ fn observed_operand_rows_share_a_single_matched_prefix() {
     rows.sort();
     assert_eq!(
         rows,
-        [(0, vec![a, x], false), (1, vec![b, y], false), (2, vec![], true)]
+        [
+            (SeedIndex(0), vec![a, x], false),
+            (SeedIndex(1), vec![b, y], false),
+            (SeedIndex(2), vec![], true)
+        ]
     );
     for (index, control) in observed.controls.iter().enumerate() {
         let before = default.controls.iter().position(|prior| prior == control).unwrap();
-        let accepted = match control.seed {
+        let accepted = match control.seed.0 {
             0 => vec![a, x],
             1 => vec![b, y],
             2 => vec![],
@@ -250,17 +254,21 @@ fn a_publishing_root_keeps_only_its_emitted_word_and_matched_suffix() {
     assert!(plain.publications.is_empty());
     let words = [vec![head, tail], vec![head, head, tail], vec![tail], vec![]];
     assert_eq!(result.publications.len(), words.len());
-    let reaches = |mut root: usize, word: &[LabelId]| {
+    let reaches = |mut root: EquationId, word: &[LabelId]| {
         for &label in word {
-            let Some(&(_, tail)) = result.stacks.equations[root].cells.iter().find(|edge| edge.0 == label) else {
+            let Some(&(_, tail)) = result.stacks.equations[root.0]
+                .cells
+                .iter()
+                .find(|edge| edge.0 == label)
+            else {
                 return false;
             };
             root = tail;
         }
-        result.stacks.equations[root].empty
+        result.stacks.equations[root.0].empty
     };
     for (index, publication) in result.publications.iter().enumerate() {
-        assert_eq!(publication.transfer, index);
+        assert_eq!(publication.transfer, TransferIndex(index));
         assert_eq!(result.controls[publication.source.0].function, caller);
         assert_eq!(result.controls[publication.target.0].function, callee);
         for (candidate, word) in words.iter().enumerate() {
