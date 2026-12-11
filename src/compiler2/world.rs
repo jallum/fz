@@ -2330,11 +2330,7 @@ impl World {
     /// reachability question -- walks these instead of re-extracting edges
     /// from the bodies it can reach.
     pub(crate) fn define_static_callees(&mut self, function: FunctionId, callees: Vec<FunctionId>) -> bool {
-        let changed = self.static_callees.define(function, callees);
-        if changed {
-            self.source_relations.invalidate_member(function);
-        }
-        changed
+        self.define_member(function, |world| world.static_callees.define(function, callees))
     }
 
     pub(crate) fn define_static_reach(
@@ -2342,11 +2338,7 @@ impl World {
         function: FunctionId,
         reach: std::rc::Rc<BTreeSet<FunctionId>>,
     ) -> bool {
-        let changed = self.static_reach.define(function, reach);
-        if changed {
-            self.source_relations.invalidate_member(function);
-        }
-        changed
+        self.define_member(function, |world| world.static_reach.define(function, reach))
     }
 
     pub(crate) fn static_reach(&self, function: FunctionId) -> Option<&std::rc::Rc<BTreeSet<FunctionId>>> {
@@ -2357,6 +2349,33 @@ impl World {
     /// `caller` to `callee` is then one the callee's call cycle passes through.
     pub(crate) fn reach_returns_to(&self, callee: FunctionId, caller: FunctionId) -> bool {
         self.static_reach.returns_to(callee, caller)
+    }
+
+    /// The functions of `function`'s call cycle that have a body: those of its
+    /// reach that reach it back, walked over the static call edges its reach
+    /// fact already read.
+    pub(crate) fn cycle_members(&self, function: FunctionId, reach: &BTreeSet<FunctionId>) -> Vec<FunctionId> {
+        let reaches_back = |from: FunctionId| {
+            let mut seen: HashSet<FunctionId> = HashSet::default();
+            let mut pending = vec![from];
+            while let Some(next) = pending.pop() {
+                if !seen.insert(next) || !reach.contains(&next) {
+                    continue;
+                }
+                for &edge in self.static_callees(next) {
+                    if edge == function {
+                        return true;
+                    }
+                    pending.push(edge);
+                }
+            }
+            false
+        };
+        reach
+            .iter()
+            .copied()
+            .filter(|member| reaches_back(*member) && matches!(self.function_body_shape(*member), BodyShape::Clauses))
+            .collect()
     }
 
     #[cfg(test)]
@@ -4384,6 +4403,16 @@ fn builtin_value_family_ty(t: &mut Types, family: BuiltinValueFamily) -> Ty {
 }
 
 impl World {
+    /// Runs `define`, which publishes a fact about `function`; a change to it
+    /// drops what the source relations derived from the function.
+    fn define_member(&mut self, function: FunctionId, define: impl FnOnce(&mut Self) -> bool) -> bool {
+        let changed = define(self);
+        if changed {
+            self.source_relations.invalidate_member(function);
+        }
+        changed
+    }
+
     fn register_code(&mut self, name: Option<String>, text: String) -> SourceOwner {
         self.code.define(name, text)
     }
@@ -4850,11 +4879,7 @@ impl World {
     }
 
     pub(crate) fn define_lowered_body(&mut self, function: FunctionId, body: LoweredBody) -> bool {
-        let changed = self.bodies.define(function, body);
-        if changed {
-            self.source_relations.invalidate_member(function);
-        }
-        changed
+        self.define_member(function, |world| world.bodies.define(function, body))
     }
 
     pub(crate) fn define_guard_dispatch(&mut self, function: FunctionId, dispatch: GuardCallee<Ty>) -> bool {

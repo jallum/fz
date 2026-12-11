@@ -1,11 +1,13 @@
 //! Source proof for recursive calls that only pass bounded views of their inputs.
 
 use super::super::super::body::{
-    CallArg, CallSiteId, ControlDestination, LoweredBody, LoweredStep, LoweredTail, SubjectOriginRoot, ValueId,
+    CallArg, CallSiteId, ControlDestination, LoweredBody, LoweredEntry, LoweredStep, LoweredTail, SubjectOriginRoot,
+    ValueId,
 };
 use super::super::super::drive::FactKey;
 use super::super::super::executable_facts::{TransportOrigin, collect_value_origins};
 use super::super::super::identity::FunctionId;
+use super::super::super::world::BodyShape;
 use super::super::super::{LibraryModule, ValueMap, ValueSet, World};
 use crate::fast_hash::HashSet;
 use crate::literal_term::LiteralTerm;
@@ -28,7 +30,7 @@ pub(super) fn cycle_inputs_bounded(world: &World, members: &[FunctionId], reads:
         })
 }
 
-fn body_entries(body: &LoweredBody) -> &[super::super::super::body::LoweredEntry] {
+fn body_entries(body: &LoweredBody) -> &[LoweredEntry] {
     let LoweredBody::Clauses { entries, .. } = body;
     entries
 }
@@ -157,10 +159,7 @@ fn lowering(world: &World, reads: &mut Vec<FactKey>, function: FunctionId) -> Op
     if !available(world, reads, FactKey::FunctionDefined(function)) || world.function_is_provider_boundary(function) {
         return None;
     }
-    if !matches!(
-        world.function_body_shape(function),
-        super::super::super::world::BodyShape::Clauses
-    ) {
+    if !matches!(world.function_body_shape(function), BodyShape::Clauses) {
         return None;
     }
     available(world, reads, FactKey::LoweredBody(function)).then(|| world.lowered_body(function))

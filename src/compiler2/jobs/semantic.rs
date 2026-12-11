@@ -40,6 +40,7 @@ use super::super::semantic::{
     UndefinedFunction, Verdict,
 };
 use super::super::semantic::{callee_check, callee_takes_no_call_of_arity};
+use super::super::source_equations::{FamilyInputs, PublishedRows, PublishingSite, family_inputs};
 use super::super::types::{ClosureTarget, KeyAt, MapKey, MapTypeEntry, MapTypeKey, Ty, Types};
 use super::super::world::{BodyShape, World};
 use super::super::{Namespace, SourceOwner};
@@ -597,25 +598,9 @@ fn walk_activation(
     let dispatch_fact = FactKey::EntryDispatch(function);
 
     let mut uses = UseCollector::new(Job::AnalyzeActivation(activation.clone()));
-    let (possible_family, family) = super::super::source_equations::family_inputs(world, activation, &mut uses);
+    let (possible_family, family) = family_inputs(world, activation, &mut uses);
     if let Some(family) = &family {
-        if let Some(members) = family.retained_receiver_rows(world, activation) {
-            input_rows = members.iter().map(|row| row.columns().to_vec()).collect();
-            row_entries = members.iter().map(|row| row.entry().into()).collect();
-        }
-        let products = family.receiver_products(world, activation, &mut uses);
-        let mut inputs = Vec::new();
-        let mut entries = Vec::new();
-        for (row, entry) in input_rows.iter().zip(&row_entries) {
-            for split in super::super::source_equations::receiver_rows(world.types_mut(), row, &products) {
-                if !inputs.iter().zip(&entries).any(|(r, e)| r == &split && e == entry) {
-                    inputs.push(split);
-                    entries.push(entry.clone());
-                }
-            }
-        }
-        input_rows = inputs;
-        row_entries = entries;
+        (input_rows, row_entries) = family.split_receiver_rows(world, activation, &mut uses, input_rows, row_entries);
     }
     uses.read(FactKey::Activation(activation.clone()));
     uses.read(FactKey::ActivationInputs(activation.clone()));
@@ -1087,7 +1072,7 @@ fn emit_semantic_walk(
 /// for the rest of this activation's analysis.
 struct SemanticWalk<'a> {
     possible_family: Option<FactKey>,
-    family: Option<super::super::source_equations::FamilyInputs>,
+    family: Option<FamilyInputs>,
     uses: &'a mut UseCollector,
     reached_unknown: bool,
     claims: WalkClaims,
@@ -2006,7 +1991,7 @@ fn analyze_tail(
             } else {
                 match callee {
                     DirectCallee::Function(callee) => {
-                        let site = super::super::source_equations::PublishingSite {
+                        let site = PublishingSite {
                             source: activation.function,
                             entry: entry_id,
                             destination: *callee,
@@ -2014,7 +1999,7 @@ fn analyze_tail(
                         let alternatives = walk
                             .family
                             .as_ref()
-                            .and_then(|family| family.call_rows(world, activation, site, values, &arg_types));
+                            .and_then(|family| call_rows(family, world, activation, site, values, &arg_types));
                         if proof_site {
                             walks.observe_call_tail(
                                 entry_id,
@@ -2565,26 +2550,24 @@ fn reached_but_unresolved(activation: &ActivationKey, callsite: CallSiteId) -> C
     }
 }
 
-impl super::super::source_equations::FamilyInputs {
-    fn call_rows(
-        &self,
-        world: &mut World,
-        caller: &ActivationKey,
-        site: super::super::source_equations::PublishingSite,
-        values: &SemanticValues,
-        actual: &[Ty],
-    ) -> Option<super::super::source_equations::PublishedRows> {
-        let (clause, inputs) = values.source.as_ref()?;
-        let body = world.lowered_body(caller.function);
-        let LoweredBody::Clauses { clauses, .. } = &*body;
-        let params = &clauses.get(*clause)?.params;
-        self.publish(
-            world.types_mut(),
-            site,
-            |slot| values.get(params.get(slot)?).or_else(|| inputs.get(slot)).copied(),
-            actual,
-        )
-    }
+fn call_rows(
+    family: &FamilyInputs,
+    world: &mut World,
+    caller: &ActivationKey,
+    site: PublishingSite,
+    values: &SemanticValues,
+    actual: &[Ty],
+) -> Option<PublishedRows> {
+    let (clause, inputs) = values.source.as_ref()?;
+    let body = world.lowered_body(caller.function);
+    let LoweredBody::Clauses { clauses, .. } = &*body;
+    let params = &clauses.get(*clause)?.params;
+    family.publish(
+        world.types_mut(),
+        site,
+        |slot| values.get(params.get(slot)?).or_else(|| inputs.get(slot)).copied(),
+        actual,
+    )
 }
 
 fn resolve_stack_call(
