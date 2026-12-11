@@ -461,7 +461,6 @@ Published outputs:
 ActivationAnalyzed(a)
 ReturnType(a)
 CallSiteTargets(callsite)
-CallSiteSummary(callsite)
 Activation(callee_key)
 Executable(callee_key, need)
 ```
@@ -558,7 +557,8 @@ the settled gate, as "provably never returns" (`settled_return`).
 `CallSiteTargets(a, callsite)` is the membership signal: each edge carries only
 callee identity plus the selected activation key, so surface/return type ascents
 do not bump the revision that reachability readers subscribe to.
-`CallSiteSummary(a, callsite)` remains the semantic call boundary fact. Its
+`CallSiteSummary(a, callsite)` remains the semantic call boundary, held as world data
+rather than published as a fact: a change to it moves `ActivationAnalyzed(a)`. Its
 target list is keyed by callee identity: repeated observations of the same
 callee join their surface inputs and return evidence before artifact/native sees
 the fact. The summary does not synthesize a new activation key while joining;
@@ -891,7 +891,7 @@ the basis for the remaining type-system tickets.
   (`World::seed_activation_producer`). A key a caller discovered, and any
   seated key, is the caller's to publish and to withdraw.
 - `AnalyzeActivation(a)` owns `ActivationAnalyzed(a)`, `ReturnType(a)`,
-  `CallSiteTargets(...)`, `CallSiteSummary(...)`, and any callee demand facts it
+  `CallSiteTargets(...)`, and any callee demand facts it
   publishes; it publishes an edge for every callsite it reaches, so an omitted
   edge is withdrawn by any conclusion, while an omitted `Activation` is
   withdrawn only by a rebased one. It

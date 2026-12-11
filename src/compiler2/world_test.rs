@@ -62,7 +62,7 @@ fn fresh_root_rebase_replaces_callsite_surface_even_without_prior_submission() {
         job.clone(),
         JobEffects {
             reads: vec![FactUse::current(dep_fact.clone())],
-            outputs: vec![FactKey::CallSiteSummary(callsite.clone())],
+            outputs: vec![FactKey::CallSiteTargets(callsite.clone())],
             activation_input_contributions: vec![(activation, vec![input].into())],
             ..JobEffects::default()
         },
@@ -2466,10 +2466,10 @@ fn compiler2_demand_leaves_a_blocked_producer_alone_even_when_it_is_rebased() {
 /// survives a conclusion that omits it, and only a REBASED conclusion —
 /// re-derived from ground that genuinely narrowed — may withdraw it.
 ///
-/// A callsite's `CallSiteSummary`/`CallSiteTargets` is published for every
-/// callsite the walk REACHES, unresolved and all, so silence about one IS
-/// knowledge: the walk no longer reaches it, and any conclusion withdraws it.
-/// Nothing about those two kinds is preservable any more.
+/// A callsite's `CallSiteTargets` is published for every callsite the walk
+/// REACHES, unresolved and all, so silence about one IS knowledge: the walk
+/// no longer reaches it, and any conclusion withdraws it. Nothing about that
+/// kind is preservable.
 #[test]
 fn an_omitted_callsite_edge_is_withdrawn_while_an_omitted_activation_stands() {
     let _tel = ConfiguredTelemetry::new();
@@ -2486,10 +2486,7 @@ fn an_omitted_callsite_edge_is_withdrawn_while_an_omitted_activation_stands() {
     let analyze = Job::AnalyzeActivation(caller_key);
     let ground = FactKey::LoweredBody(caller);
     let activation_claim = FactKey::Activation(callee_key);
-    let edge_claims = [
-        FactKey::CallSiteSummary(callsite.clone()),
-        FactKey::CallSiteTargets(callsite),
-    ];
+    let edge_claims = [FactKey::CallSiteTargets(callsite)];
 
     let lower = |world: &mut World| {
         world.complete_job(
@@ -2601,12 +2598,13 @@ fn resolving_a_published_unresolved_edge_wakes_its_readers() {
         activation: caller_key.clone(),
         callsite: super::body::CallSiteId::from_u32(0),
     };
-    let edge = FactKey::CallSiteSummary(callsite.clone());
+    let edge = FactKey::CallSiteTargets(callsite.clone());
     let analyze = Job::AnalyzeActivation(caller_key);
     let reader = Job::AnalyzeActivation(reader_key);
 
     let publish = |world: &mut World, resolution: super::semantic::CallSiteResolution<super::CallSiteSummary>| {
-        let changed = world.define_callsite_summary(callsite.clone(), resolution);
+        let changed =
+            world.define_callsite_targets(callsite.clone(), super::semantic::CallSiteTargets::of(&resolution));
         let completion = world.complete_job(
             analyze.clone(),
             JobEffects {

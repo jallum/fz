@@ -3866,7 +3866,6 @@ impl World {
             | FactKey::ActivationAnalyzed(_)
             | FactKey::ReturnType(_)
             | FactKey::CallSiteTargets(_)
-            | FactKey::CallSiteSummary(_)
             | FactKey::Executable(_)
             | FactKey::ExecutableFacts(_)
             | FactKey::CallableConstructionTarget(_)
@@ -4095,11 +4094,11 @@ fn define_changed<K: Eq + std::hash::Hash, V: PartialEq>(map: &mut HashMap<K, V>
 /// (`JobEffects::withdrawn_activations`) is filtered from the conclusion's
 /// outputs by the caller of this function, not kept here.
 ///
-/// `CallSiteSummary`/`CallSiteTargets` are NOT here: every callsite the walk
-/// reaches publishes its edge, unresolved and all
+/// `CallSiteTargets` is NOT here: every callsite the walk reaches defines its
+/// answer, unresolved and all
 /// ([`CallSiteResolution`](super::semantic::CallSiteResolution)), so silence
 /// about one is knowledge — the walk no longer reaches it — and nothing about
-/// them is preservable (fz-kdt.69.2).
+/// it is preservable.
 fn preserved_analysis_claims(job: &Job, previous_output_keys: &OrderedSet<FactKey>) -> Vec<FactKey> {
     if !matches!(job, Job::AnalyzeActivation(_)) {
         return Vec::new();
