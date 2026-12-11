@@ -573,3 +573,36 @@ fn a_field_of_a_popped_frame_is_a_projection_of_it() {
     assert_eq!((&last.refusal, last.awaited.len()), (&None, 0), "{:?}", log.solves);
     assert_eq!(log.dropped, Vec::<String>::new(), "no root is dropped");
 }
+
+const TUPLE_FRAME_ARRAYS: &str = r#"defmodule D do
+  def decode(bin), do: value(bin, [], [:top])
+
+  def value(<<"[", rest::bits>>, acc, stack), do: value(rest, [], [{:array, acc} | stack])
+  def value(<<"1", rest::bits>>, acc, stack), do: continue(rest, acc, stack, 1)
+
+  def continue(rest, acc, [:top], value), do: {value, acc, rest}
+  def continue(rest, acc, [{:array, _} | _] = stack, value), do: array_push(rest, acc, stack, value)
+
+  def array_push(<<",", rest::bits>>, acc, stack, value), do: value(rest, [value | acc], stack)
+
+  def array_push(<<"]", rest::bits>>, acc, [{_, old} | stack], value),
+    do: continue(rest, old, stack, :lists.reverse([value | acc]))
+end
+"#;
+
+/// An operation reads its operand after every operation inside that operand
+/// has been worked out, whatever order the solver met them in. Each array
+/// here reverses a list whose tail is a field of a popped frame, so the
+/// reversal reads that field's answer and no root is dropped.
+#[test]
+fn an_operation_reads_the_operations_inside_its_operand_resolved() {
+    let [log]: [Log; 1] = compile_steps(&[&[
+        ("d.fz", TUPLE_FRAME_ARRAYS),
+        ("main.fz", &main_calling("D.decode(\"[1,[1],1]\")")),
+    ]])
+    .try_into()
+    .unwrap_or_else(|_| panic!("one compile"));
+    let last = log.solves.last().expect("the seed is solved");
+    assert_eq!((&last.refusal, last.awaited.len()), (&None, 0), "{:?}", log.solves);
+    assert_eq!(log.dropped, Vec::<String>::new(), "no root is dropped");
+}
