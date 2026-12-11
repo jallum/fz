@@ -2,7 +2,8 @@
   "assignee": "",
   "blocked_by": [
     "fz-9zq.62.90",
-    "fz-9zq.62.91"
+    "fz-9zq.62.91",
+    "fz-9zq.62.93"
   ],
   "blocks": [],
   "created": "2026-12-10T16:09:57Z",
@@ -14,5 +15,5 @@
   "status": "open",
   "title": "A stack cycle whose frames save a map or a callable keeps its rows bounded",
   "type": "bug",
-  "updated_at": "2026-12-11T02:29:16Z"
+  "updated_at": "2026-12-11T02:54:34Z"
 }

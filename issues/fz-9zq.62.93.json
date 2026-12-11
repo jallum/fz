@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.62.85"
+  ],
   "created": "2026-12-11T02:54:33Z",
   "description": "From: Remediation (relayed by the Coordinator 2026-12-10). Filed after a duplicate search (lacks subject, split executable, receiver split, lists.reverse, SIGSEGV: no equal; nearest fz-9zq.62.85, which this blocks, and fz-9zq.39, the cycle-feeding authority).\nFault (Remediation's probes on release fz2 with the .85 build, worktree fz-62-85 on #1545's branch; not re-run by the Coordinator): with .85 applied, fixtures 01976 and 01977 crash. run: SIGSEGV. interp: \"winning outcome lacks subject SubjectId(3)\". Smallest input: D.decode(\"[1]\"), a one-element array with no :maps.from_list on the run. The failing call (from a scratch probe, reverted): :lists.reverse/1 (FunctionId 130) is entered with a one-cell list; its executable's plan tests only tail-of-tail = [], so it assumes two or more cells. The caller is array_push's \"]\" clause, :lists.reverse([value | acc]) with acc = [].\nMechanism, as read: receiver splits now divide array_push's acc column exactly into [] and one-or-more cells (μt.[x | []] | [x | t]), which is a correct split; but a call with acc = [] reaches the executable for non-empty acc. Bisect: declining PairsMap (env-gated scratch, reverted) restores 01977; the map type itself reads right (μz. int | :true | [z] | %{binary =\u003e z} minus %{}). Precise pair maps let these roots survive and their rows split the receivers; before .85, the dropped roots hid the split. So this fault predates .85 and was masked.\nFact on telemetry: the interp error names no function, and no event says which split executable a call selects; Remediation needed a scratch probe for both (the decisions-as-telemetry rule, fz-9zq.62.81).\nDone when: D.decode(\"[1]\") on the .85 build matches Elixir on run, interp and build; an event names which split row each call takes, as raw handles with nothing computed for it; the interp error names its executable; a red-first test observes the selection. Blocks fz-9zq.62.85. Owner: Remediation, stacked on #1545.",
   "id": "fz-9zq.62.93",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A call reaches a receiver's split executable whose row its operands are not in",
   "type": "bug",
-  "updated_at": "2026-12-11T02:54:33Z"
+  "updated_at": "2026-12-11T02:54:34Z"
 }
