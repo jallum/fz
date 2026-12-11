@@ -2,7 +2,8 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [
-    "fz-9zq.62.84"
+    "fz-9zq.62.84",
+    "fz-9zq.62.99"
   ],
   "created": "2026-12-11T05:08:24Z",
   "description": "Proposed by Remediation (the .84 build); filed by the Coordinator after a duplicate search (no match). Owner: Remediation after .84.2. Blocks fz-9zq.62.84 (01979).\nFault: with the Field projection in place, 01979's seed is solved (stack_seed.solved refusal null) but stack_root.dropped fires 32 times, 19 on site FromList and 13 on site Reverse, all reason unsupported, and the drive limit hits after 896 jobs.\nBisection on 01979: :lists.reverse([value | acc]) replaced by [value | acc] gives no drops and matches Elixir on run/interp/build (but that seed is refused PayloadNestsRecursively, so it does not prove Field); :maps.from_list removed runs away; atom frames ([:array, acc | stack], 01976's shape) in place of tuple frames give no drops and compile. Resolution order is ruled out (Field before list primitives left the same 32 drops). The declining code is the data solver's list_graph, which accepts only Empty/Cons leaves; the drop event does not name the leaf it rejected.\nStep 1: the event, in .95's pattern: the list decline names the leaf shape it met (the Node kind) beside the site, a raw loan of what list_graph already holds. Step 2: the fix, chosen from that event.\nDone when: a list operation over an accumulator restored from a popped tuple frame is followed by the solver (or the dig shows it must be refused: a proven fault is a compile error, otherwise Elixir's result), 01979 compiles on run/interp/build with 0 invented keys.",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "A list operation over an accumulator restored from a popped tuple frame declines",
   "type": "bug",
-  "updated_at": "2026-12-11T05:08:26Z"
+  "updated_at": "2026-12-11T05:18:28Z"
 }

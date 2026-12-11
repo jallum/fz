@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.62.98"
+  ],
   "blocks": [],
   "created": "2026-12-11T05:18:26Z",
   "description": "Proposed by Remediation (the .98 event step); filed by the Coordinator after a duplicate search (no match). Owner: Remediation. Blocks fz-9zq.62.98's fix chain and fz-9zq.62.84.\nFault: the data solver resolves primitives in node-index order. An operation whose operand holds a primitive with a higher index meets it unresolved and declines (01979: 13 Reverse drops, leaf \"field\"). Any operation over a later primitive declines; .84.2 exposes it, it is not specific to fields.\nChange: resolve primitives in operand order, operand first (on demand); one resolve per primitive; no sort.\nDone when: a red test (an operation over a later-indexed primitive) fails on the base and passes; derivations and the 01860/distiller/01976/01977 binaries unchanged or each move reported as a labelled rewrite; gate shows only the inherited reds.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A primitive over a later-indexed primitive resolves it first",
   "type": "bug",
-  "updated_at": "2026-12-11T05:18:26Z"
+  "updated_at": "2026-12-11T05:18:28Z"
 }
