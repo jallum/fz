@@ -1851,16 +1851,21 @@ fn write_stack_root_dropped(out: &mut String, ev: &Event<'_, '_, '_>) {
     ) else {
         return;
     };
-    let (reason, label) = match *decline {
-        DataError::MissingLabel(label) => ("missing_label", label),
-        DataError::MissingSite(label) => ("missing_site", label),
-        DataError::ConflictingSite(label) => ("conflicting_site", label),
-        DataError::Unsupported(label) => ("unsupported", label),
+    let (reason, leaf) = match *decline {
+        DataError::MissingLabel(_) => ("missing_label", None),
+        DataError::MissingSite(_) => ("missing_site", None),
+        DataError::ConflictingSite(_) => ("conflicting_site", None),
+        DataError::Unsupported(_) => ("unsupported", None),
+        DataError::UnexpectedLeaf { leaf, .. } => ("unexpected_leaf", Some(leaf)),
     };
     out.push_str(",\"semantic\":{\"reason\":");
     write_str_lit(out, reason);
+    if let Some(leaf) = leaf {
+        out.push_str(",\"leaf\":");
+        write_str_lit(out, leaf);
+    }
     out.push_str(",\"label\":");
-    let label = &labels[label.0];
+    let label = &labels[decline.label().0];
     match label {
         StackLabel::Ground(value) => {
             write_str_lit(out, "ground");

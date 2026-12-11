@@ -43,6 +43,25 @@ pub enum DataError {
     MissingSite(LabelId),
     ConflictingSite(LabelId),
     Unsupported(LabelId),
+    /// An operation at `site` met an operand alternative of a shape it does
+    /// not read, such as a list operation meeting a tuple.
+    UnexpectedLeaf {
+        site: LabelId,
+        leaf: &'static str,
+    },
+}
+
+impl DataError {
+    /// The label the decline is about.
+    pub fn label(&self) -> LabelId {
+        match *self {
+            DataError::MissingLabel(label)
+            | DataError::MissingSite(label)
+            | DataError::ConflictingSite(label)
+            | DataError::Unsupported(label)
+            | DataError::UnexpectedLeaf { site: label, .. } => label,
+        }
+    }
 }
 
 /// Each label's answer: its type, or why an optional label has none.
@@ -138,6 +157,25 @@ enum Node {
 }
 
 impl Node {
+    fn shape(&self) -> &'static str {
+        match self {
+            Node::Declined(_) => "declined",
+            Node::Ground(_) => "ground",
+            Node::WholeKind(_) => "whole_kind",
+            Node::Empty => "empty",
+            Node::EmptyMap => "empty_map",
+            Node::Alternatives(_) => "alternatives",
+            Node::Cons(..) => "cons",
+            Node::Tuple { .. } => "tuple",
+            Node::Primitive(Primitive::Reverse, ..) => "reverse",
+            Node::Primitive(Primitive::FromList, ..) => "from_list",
+            Node::Primitive(Primitive::Field(_), ..) => "field",
+            Node::MapLiteral(_) => "map_literal",
+            Node::PairsMap { .. } => "pairs_map",
+            Node::HomogeneousList { .. } => "homogeneous_list",
+        }
+    }
+
     fn emit(&self, types: &mut Types, get: impl Fn(NodeId) -> Ty) -> Ty {
         match self {
             Node::Ground(value) | Node::WholeKind(value) => *value,
@@ -486,7 +524,12 @@ impl<'a> DataEquations<'a> {
                         step.cells.push((head, tail));
                         pending.push(tail);
                     }
-                    _ => return Err(DataError::Unsupported(site)),
+                    ref leaf => {
+                        return Err(DataError::UnexpectedLeaf {
+                            site,
+                            leaf: leaf.shape(),
+                        });
+                    }
                 }
             }
             graph.insert(node, step);
@@ -562,7 +605,12 @@ impl<'a> DataEquations<'a> {
                     let field = types.tuple_field_type(&ty, index);
                     self.push(Node::WholeKind(field))
                 }
-                _ => return Err(DataError::Unsupported(site)),
+                ref leaf => {
+                    return Err(DataError::UnexpectedLeaf {
+                        site,
+                        leaf: leaf.shape(),
+                    });
+                }
             };
             fields.push(field);
         }

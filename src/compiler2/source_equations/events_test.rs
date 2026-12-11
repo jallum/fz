@@ -142,13 +142,9 @@ impl SolverEvents {
         tel.attach_raw_event3::<FunctionId, DataError, Vec<StackLabel>, _>(
             &["fz", "compiler2", "stack_root", "dropped"],
             move |_, _, _, _, decline, labels| {
-                let (DataError::MissingLabel(label)
-                | DataError::MissingSite(label)
-                | DataError::ConflictingSite(label)
-                | DataError::Unsupported(label)) = *decline;
                 sink.borrow_mut()
                     .dropped
-                    .push(format!("{decline:?} {:?}", labels[label.0]));
+                    .push(format!("{decline:?} {:?}", labels[decline.label().0]));
             },
         );
         let answer = Rc::new(RefCell::new(String::new()));
