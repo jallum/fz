@@ -839,7 +839,7 @@ fn runtime_type_predicate_projects_tuple_positions_and_list_heads() {
     );
 
     assert!(
-        ints_ask.lists.is_exact() && ints_ask.lists.heads().len() == 1,
+        ints_ask.lists.is_exact() && ints_ask.lists.cells().len() == 1,
         "one head question per cons-admitting clause, which is what keeps the clauses correlated",
     );
 
@@ -6844,4 +6844,41 @@ fn exact_list_cells_reads_only_lists_of_one_exact_length() {
         "cons builds the open list a written literal is typed as"
     );
     assert_eq!(types.exact_list_cells(&tuple), None);
+}
+
+/// A list test reads a tail the type names exactly: `[int | []]` is one cell
+/// and `[int | [int]]` is two or more, so they ask the same head and DISJOINT
+/// tails. That is a separation a seat may claim, and the narrower length is
+/// still inside a type that admits both.
+#[test]
+fn a_list_test_reads_a_tail_the_type_names_exactly() {
+    let mut t = Types::new();
+    let int = t.int();
+    let empty = t.empty_list();
+    let one_cell = t.cons_cell(int, empty);
+    let more = t.non_empty_list(int);
+    let two_or_more = t.cons_cell(int, more);
+    let either = t.union(one_cell, two_or_more);
+    let ask = |t: &mut Types, ty: Ty| {
+        let envelope = t.runtime_type_test_envelope(ty);
+        t.runtime_type_predicate(&envelope)
+    };
+    let (one_ask, more_ask, either_ask) = (ask(&mut t, one_cell), ask(&mut t, two_or_more), ask(&mut t, either));
+    assert!(
+        one_ask.lists.cells().iter().all(|cell| cell.tail.is_some()),
+        "a cell whose tail the type names carries a tail question, through the envelope too",
+    );
+    assert!(
+        !one_ask.overlaps(&more_ask) && !one_ask.overlaps_on_an_erasing_axis(&more_ask),
+        "one cell and two or more share every head and no tail, so no list passes both tests",
+    );
+    assert!(
+        one_ask.contained_in(&either_ask) && more_ask.contained_in(&either_ask),
+        "each length's test lies inside the test of a type admitting both",
+    );
+    let list_ask = ask(&mut t, more);
+    assert!(
+        list_ask.lists.cells().iter().all(|cell| cell.tail.is_none()),
+        "a list that names no tail asks only its head, as it always did",
+    );
 }
