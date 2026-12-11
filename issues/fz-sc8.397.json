@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-11T01:24:44Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A union of tagged tuples that contains itself travels as one reference",
   "type": "task",
-  "updated_at": "2026-12-11T01:24:44Z"
+  "updated_at": "2026-12-11T01:26:09Z"
 }
