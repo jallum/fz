@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-11T04:20:16Z",
+  "description": "From: Remediation (relayed by the Coordinator 2026-12-10). Filed after a duplicate search (identity helper, did not converge: nearest fz-9zq.62.72 and fz-9zq.35, which are about other return shapes).\nEvidence (Remediation's .92 dig; not re-run by the Coordinator): a stack passed through an identity function inside the cycle never converges. Swap push_a for scan(rest, [:a, :m | tap(s, :x)]) with def tap(s, _), do: s, in events_test's FRAMES shape, and the compile fails with type/return-did-not-converge for Frames.tap/2 within the first second. The same happens on develop f73acae40, so it predates the stack.\nDone when: the swapped program compiles and returns what Elixir returns on run, interp and build, or is refused with a diagnostic naming the cause; a red-first test holds the program. Owner: Remediation or another session; a develop fault, built on develop. P2: no fixture needs it yet.",
+  "id": "fz-9zq.62.97",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "A stack passed through an identity helper inside its cycle makes the helper's return grow without converging",
+  "type": "bug",
+  "updated_at": "2026-12-11T04:20:16Z"
+}
