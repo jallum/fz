@@ -1205,6 +1205,11 @@ fn stack_solver_decisions_are_public_json() {
             route.metadata
         );
         assert!(route.semantic["links"].is_u64(), "{}", route.semantic);
+        assert!(
+            route.semantic["refusal"].is_null(),
+            "this cycle's routes are solved without a refusal: {}",
+            route.semantic
+        );
         for receiver in route.semantic["receivers"].as_array().expect("receivers") {
             assert!(receiver["function_id"].is_u64(), "{receiver}");
             assert!(
@@ -1226,6 +1231,49 @@ fn stack_solver_decisions_are_public_json() {
             rows.iter()
                 .all(|row| row.as_array().is_some_and(|row| row.iter().all(|ty| ty.is_string()))),
             "{rows:?}"
+        );
+    }
+}
+
+const OBJECT_DECODER_SOURCE: &str = r#"defmodule D do
+  def decode(bin), do: value(bin, [], [:top])
+
+  def value(<<"[", rest::bits>>, acc, stack), do: value(rest, [], [:array, acc | stack])
+  def value(<<"{", rest::bits>>, acc, stack), do: key(rest, [], [:object, acc | stack])
+  def value(<<"1", rest::bits>>, acc, stack), do: continue(rest, acc, stack, 1)
+
+  def key(<<"k", rest::bits>>, acc, stack), do: value(rest, acc, ["k" | stack])
+
+  def continue(rest, acc, [:top], value), do: {value, acc, rest}
+  def continue(rest, acc, [:array | _] = stack, value), do: array_push(rest, acc, stack, value)
+  def continue(rest, acc, [key | stack], value), do: object_push(rest, acc, stack, value, key)
+
+  def array_push(<<",", rest::bits>>, acc, stack, value), do: value(rest, [value | acc], stack)
+
+  def array_push(<<"]", rest::bits>>, acc, [_, old | stack], value),
+    do: continue(rest, old, stack, :lists.reverse([value | acc]))
+
+  def object_push(<<",", rest::bits>>, acc, stack, value, key), do: key(rest, [{key, value} | acc], stack)
+
+  def object_push(<<"}", rest::bits>>, acc, [_, old | stack], value, key),
+    do: continue(rest, old, stack, :maps.from_list([{key, value} | acc]))
+end
+
+def main(), do: D.decode("[1,{k1},[1]]")
+"#;
+
+/// A dropped stack root reaches the public stream with the function its solve
+/// started from, the decline's reason, and the label the decline names.
+#[test]
+fn a_dropped_stack_root_is_public_json() {
+    let trace = crate::telemetry::public_trace::PublicTrace::compile(OBJECT_DECODER_SOURCE);
+    let dropped = trace.events_named(&["fz", "compiler2", "stack_root", "dropped"]);
+    assert!(!dropped.is_empty(), "the object frames' roots are dropped");
+    for drop in &dropped {
+        assert!(drop.metadata["function_id"].is_u64(), "{}", drop.metadata);
+        assert_eq!(
+            drop.semantic,
+            serde_json::json!({"reason": "unsupported", "label": "site", "site": "FromList"})
         );
     }
 }

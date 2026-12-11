@@ -802,14 +802,20 @@ as are `activation_analysis.defined` and `callsite.defined`; the JSONL
 projection adds a `semantic` object carrying the standing return and the
 activation's ascent count.
 
-The stack solver's four events are public too. `stack_family.defined` lends
+The stack solver's five events are public too. `stack_family.defined` lends
 `World` and the `FunctionId` whose family changed; the projection reads the
 family's carriers. `stack_seed.solved`, `stack_routes.solved` and
 `stack_receiver.split` lend `World`, an `ActivationKey`, and the seed
 (`Vec<Ty>`), the route's `Reachable`, or the receiver's rows (`Vec<Vec<Ty>>`).
 Their projections read the stored solution's refusal and pending facts, the
-route's link count and receiver stacks, and the rendered rows. Nothing is
-built for them: each value is one the solver already holds.
+route's link count, receiver stacks and refusal (`Reachable::refusal`, `null`
+when the route's rows were solved), and the rendered rows.
+`stack_root.dropped` lends the `FunctionId` the solve started from, the
+`DataError` that left one of the root's labels without a type, and the
+solver's label table (`Vec<StackLabel>`); the projection writes the decline's
+`reason` and the kind of the label it names, such as
+`{"reason":"unsupported","label":"site","site":"FromList"}`. Nothing is built
+for them: each value is one the solver already holds.
 
 `root.submitted` carries raw `World` and `RootId`. `code.submitted` carries raw
 `World` with the submitted `SourceOwner` or runtime registration. Protocol callback

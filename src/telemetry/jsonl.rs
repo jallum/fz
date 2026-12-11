@@ -378,6 +378,22 @@ impl JsonlBackend {
                     );
                 },
             );
+        let dropped_backend = Rc::clone(&backend);
+        telemetry.attach_raw_event3::<crate::compiler2::FunctionId, crate::compiler2::DataError, Vec<crate::compiler2::StackLabel>, _>(
+            &["fz", "compiler2", "stack_root", "dropped"],
+            move |name, span_id, parent_span_id, from, decline, labels| {
+                dropped_backend.handle_raw_event(
+                    name,
+                    span_id,
+                    parent_span_id,
+                    crate::metadata! {
+                        function_id: u64::from(from.as_u32()),
+                        decline: crate::telemetry::opaque(decline),
+                        labels: crate::telemetry::opaque(labels),
+                    },
+                );
+            },
+        );
         let declined_backend = Rc::clone(&backend);
         telemetry.attach_raw_event3::<fz_types::Types, crate::compiler2::ActivationKey, crate::compiler2::DeclinedClashFold, _>(
             &["fz", "compiler2", "type", "clash_declined"],
@@ -1433,6 +1449,9 @@ fn is_public_compiler2_trace_event(ev: &Event<'_, '_, '_>) -> bool {
             | ["fz", "compiler2", "stack_seed", "solved"]
             | ["fz", "compiler2", "stack_routes", "solved"]
             | ["fz", "compiler2", "stack_receiver", "split"]
+            // A stack root the solver dropped, with the first label that did
+            // not materialize.
+            | ["fz", "compiler2", "stack_root", "dropped"]
             | ["fz", "compiler2", "drive"]
             | ["fz", "compiler2", "drive", "stalled"]
             | ["fz", "compiler2", "drive", "timed_out"]
@@ -1501,6 +1520,10 @@ fn write_event(out: &mut String, ev: &Event<'_, '_, '_>, time_ns: u64) {
 fn write_compiler2_semantic(out: &mut String, ev: &Event<'_, '_, '_>) {
     if ev.name == ["fz", "compiler2", "type", "clash_declined"] {
         write_clash_declined(out, ev);
+        return;
+    }
+    if ev.name == ["fz", "compiler2", "stack_root", "dropped"] {
+        write_stack_root_dropped(out, ev);
         return;
     }
     let Some(world) = ev
@@ -1731,7 +1754,59 @@ fn write_stack_routes(out: &mut String, world: &crate::compiler2::World, ev: &Ev
         }
         out.push_str("]}");
     }
-    out.push_str("]}");
+    out.push_str("],\"refusal\":");
+    match reach.refusal() {
+        Some(failure) => write_str_lit(out, &format!("{failure:?}")),
+        None => out.push_str("null"),
+    }
+    out.push('}');
+}
+
+/// A dropped stack root's blocking label: its kind, and the constructor site
+/// or callable arity where the label has one.
+/// A dropped stack root: why its materialization declined, and the label the
+/// decline names.
+fn write_stack_root_dropped(out: &mut String, ev: &Event<'_, '_, '_>) {
+    use crate::compiler2::{DataError, StackLabel};
+    let (Some(decline), Some(labels)) = (
+        ev.metadata.get("decline").and_then(Value::downcast_ref::<DataError>),
+        ev.metadata
+            .get("labels")
+            .and_then(Value::downcast_ref::<Vec<StackLabel>>),
+    ) else {
+        return;
+    };
+    let (reason, label) = match *decline {
+        DataError::MissingLabel(label) => ("missing_label", label),
+        DataError::MissingSite(label) => ("missing_site", label),
+        DataError::ConflictingSite(label) => ("conflicting_site", label),
+        DataError::Unsupported(label) => ("unsupported", label),
+    };
+    out.push_str(",\"semantic\":{\"reason\":");
+    write_str_lit(out, reason);
+    out.push_str(",\"label\":");
+    let label = &labels[label.0];
+    match label {
+        StackLabel::Ground(value) => {
+            write_str_lit(out, "ground");
+            out.push_str(",\"value\":");
+            write_str_lit(out, &format!("{value:?}"));
+        }
+        StackLabel::Empty => write_str_lit(out, "empty"),
+        StackLabel::Kind(_) => write_str_lit(out, "kind"),
+        StackLabel::Callable(arity) => {
+            write_str_lit(out, "callable");
+            out.push_str(",\"arity\":");
+            push_u64(out, *arity as u64);
+        }
+        StackLabel::EmptyMap => write_str_lit(out, "empty_map"),
+        StackLabel::Site(site) => {
+            write_str_lit(out, "site");
+            out.push_str(",\"site\":");
+            write_str_lit(out, &format!("{site:?}"));
+        }
+    }
+    out.push('}');
 }
 
 /// A declined evidence fold: where it was declined (`standing`, `joint` or

@@ -44,15 +44,19 @@ pub enum DataError {
     Unsupported(LabelId),
 }
 
-/// Optional scalar labels may lack a representable type. Omit those labels
-/// while solving the mandatory and surviving equations together.
+/// Each label's answer: its type, or why an optional label has none.
+pub type LabelAnswers = BTreeMap<LabelId, Result<Ty, DataError>>;
+
+/// Optional scalar labels may lack a representable type. Those labels are
+/// answered with the decline that omits them, and the mandatory and
+/// surviving equations are solved together.
 pub fn materialize_with_optional(
     types: &mut Types,
     labels: &[DataLabel],
     records: &[SiteRecord],
     required: &[LabelId],
     optional: &[LabelId],
-) -> Result<BTreeMap<LabelId, Ty>, DataError> {
+) -> Result<LabelAnswers, DataError> {
     let reached = ReachedSites::new(records)?;
     let equations = DataEquations::new(labels, &reached);
     equations.solve(types, required, optional)
@@ -324,17 +328,24 @@ impl<'a> DataEquations<'a> {
         types: &mut Types,
         required: &[LabelId],
         optional: &[LabelId],
-    ) -> Result<BTreeMap<LabelId, Ty>, DataError> {
+    ) -> Result<LabelAnswers, DataError> {
         let mut roots: BTreeMap<_, _> = required
             .iter()
             .copied()
             .map(|label| self.allocate(types, label, None).map(|node| (label, node)))
             .collect::<Result<_, _>>()?;
+        let mut declined = BTreeMap::new();
         let candidates: Vec<_> = optional
             .iter()
             .copied()
             .filter(|label| !roots.contains_key(label))
-            .filter_map(|label| self.allocate(types, label, None).ok().map(|node| (label, node)))
+            .filter_map(|label| match self.allocate(types, label, None) {
+                Ok(node) => Some((label, node)),
+                Err(error) => {
+                    declined.insert(label, Err(error));
+                    None
+                }
+            })
             .collect();
         for index in 0..self.nodes.len() {
             if let Node::Primitive(operation, root, label) = self.nodes[index] {
@@ -347,13 +358,18 @@ impl<'a> DataEquations<'a> {
         }
         let mut live = self.live_equations(roots.values().copied())?;
         for (label, node) in candidates {
-            if let Ok(dependencies) = self.live_equations(std::iter::once(node)) {
-                roots.insert(label, node);
-                live.extend(dependencies);
+            match self.live_equations(std::iter::once(node)) {
+                Ok(dependencies) => {
+                    roots.insert(label, node);
+                    live.extend(dependencies);
+                }
+                Err(error) => {
+                    declined.insert(label, Err(error));
+                }
             }
         }
         if live.is_empty() {
-            return Ok(BTreeMap::new());
+            return Ok(declined);
         }
         let mut index = vec![0; self.nodes.len()];
         for (binder, node) in live.iter().enumerate() {
@@ -364,10 +380,8 @@ impl<'a> DataEquations<'a> {
                 .map(|node| self.nodes[node.0].emit(types, |id| variables[index[id.0]]))
                 .collect()
         });
-        Ok(roots
-            .into_iter()
-            .map(|(label, node)| (label, types[index[node.0]]))
-            .collect())
+        declined.extend(roots.into_iter().map(|(label, node)| (label, Ok(types[index[node.0]]))));
+        Ok(declined)
     }
 
     fn live_equations(&self, roots: impl Iterator<Item = NodeId>) -> Result<BTreeSet<NodeId>, DataError> {

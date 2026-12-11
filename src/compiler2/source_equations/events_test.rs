@@ -4,7 +4,7 @@
 use super::routes::Reachable;
 use crate::compiler2::drive::{ExecutionContext, Job};
 use crate::compiler2::drive_harness::assert_resolved;
-use crate::compiler2::{ActivationKey, ExecutableNeed, FunctionId, JobCompletion, Ty, World};
+use crate::compiler2::{ActivationKey, DataError, ExecutableNeed, FunctionId, JobCompletion, StackLabel, Ty, World};
 use crate::telemetry::ConfiguredTelemetry;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -35,6 +35,7 @@ struct Log {
     routes: Vec<RouteSolve>,
     splits: Vec<(String, Vec<String>)>,
     woken: Vec<String>,
+    dropped: Vec<String>,
     answer: String,
 }
 
@@ -119,6 +120,19 @@ impl SolverEvents {
                         log.woken.push(name(world, key.function));
                     }
                 }
+            },
+        );
+        let sink = log.clone();
+        tel.attach_raw_event3::<FunctionId, DataError, Vec<StackLabel>, _>(
+            &["fz", "compiler2", "stack_root", "dropped"],
+            move |_, _, _, _, decline, labels| {
+                let (DataError::MissingLabel(label)
+                | DataError::MissingSite(label)
+                | DataError::ConflictingSite(label)
+                | DataError::Unsupported(label)) = *decline;
+                sink.borrow_mut()
+                    .dropped
+                    .push(format!("{decline:?} {:?}", labels[label.0]));
             },
         );
         let answer = Rc::new(RefCell::new(String::new()));
@@ -388,4 +402,55 @@ end
     let last = log.solves.last().expect("the seed is solved");
     assert_eq!((&last.refusal, last.awaited.len()), (&None, 0), "{last:?}");
     assert_eq!(log.answer, ":done");
+}
+
+const OBJECT_DECODER: &str = r#"defmodule D do
+  def decode(bin), do: value(bin, [], [:top])
+
+  def value(<<"[", rest::bits>>, acc, stack), do: value(rest, [], [:array, acc | stack])
+  def value(<<"{", rest::bits>>, acc, stack), do: key(rest, [], [:object, acc | stack])
+  def value(<<"1", rest::bits>>, acc, stack), do: continue(rest, acc, stack, 1)
+
+  def key(<<"k", rest::bits>>, acc, stack), do: value(rest, acc, ["k" | stack])
+
+  def continue(rest, acc, [:top], value), do: {value, acc, rest}
+  def continue(rest, acc, [:array | _] = stack, value), do: array_push(rest, acc, stack, value)
+  def continue(rest, acc, [key | stack], value), do: object_push(rest, acc, stack, value, key)
+
+  def array_push(<<",", rest::bits>>, acc, stack, value), do: value(rest, [value | acc], stack)
+
+  def array_push(<<"]", rest::bits>>, acc, [_, old | stack], value),
+    do: continue(rest, old, stack, :lists.reverse([value | acc]))
+
+  def object_push(<<",", rest::bits>>, acc, stack, value, key), do: key(rest, [{key, value} | acc], stack)
+
+  def object_push(<<"}", rest::bits>>, acc, [_, old | stack], value, key),
+    do: continue(rest, old, stack, :maps.from_list([{key, value} | acc]))
+end
+"#;
+
+/// A stack root needing a label the solver cannot type is dropped, and the
+/// drop names the decline behind it. A decoder that saves its unfinished
+/// array or object in the stack drops the roots whose saved value is an
+/// object built by `:maps.from_list`, a site whose map the solver cannot
+/// type; the stack-only frames drop nothing.
+#[test]
+fn a_dropped_stack_root_names_the_decline_behind_it() {
+    let frames = compile_steps(&[&[
+        ("frames.fz", FRAMES),
+        ("main.fz", &main_calling("Frames.scan(<<0, 1, 3>>, [])")),
+    ]]);
+    let decoder = compile_steps(&[&[
+        ("decoder.fz", OBJECT_DECODER),
+        ("main.fz", &main_calling(r#"D.decode("[1,{k1},[1]]")"#)),
+    ]]);
+    assert_eq!(frames[0].dropped, Vec::<String>::new());
+    let dropped = &decoder[0].dropped;
+    assert!(!dropped.is_empty(), "the object frames' roots are dropped");
+    assert!(
+        dropped
+            .iter()
+            .all(|drop| drop.starts_with("Unsupported(") && drop.ends_with(" Site(FromList)")),
+        "each drop names the map site, not a cell that holds it: {dropped:?}"
+    );
 }

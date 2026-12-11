@@ -1,4 +1,4 @@
-use super::{Cycle, ReceiverRows, Route, adapter::Adapted, reads::RecordedReads};
+use super::{Cycle, ReceiverRows, Route, StackProofFailure, adapter::Adapted, reads::RecordedReads};
 use crate::compiler2::drive::UseCollector;
 use crate::compiler2::{ActivationKey, CallSiteKey, ControlEntryId, FactKey, LoweredBody, LoweredTail, World};
 use crate::telemetry::{Telemetry, TelemetryExt as _};
@@ -16,6 +16,7 @@ pub(crate) struct Reachable {
     reads: RecordedReads,
     links: BTreeSet<Route>,
     rows: Rc<ReceiverRows>,
+    refusal: Option<StackProofFailure>,
 }
 
 impl Reachable {
@@ -27,6 +28,12 @@ impl Reachable {
     /// The solved stack rows each receiver takes along these links.
     pub(crate) fn rows(&self) -> &ReceiverRows {
         &self.rows
+    }
+
+    /// Why the solver declined these links, when it did. A declined route
+    /// hands every receiver no rows.
+    pub(crate) fn refusal(&self) -> Option<&StackProofFailure> {
+        self.refusal.as_ref()
     }
 }
 
@@ -45,7 +52,10 @@ impl Routes {
         if reach.reads.is_empty() || !reach.reads.unchanged(world) {
             let (reads, links) = reachable(world, root, cycle);
             if links != reach.links {
-                reach.rows = Rc::new(native.solve_activated(world, root, &links).unwrap_or_default());
+                (reach.rows, reach.refusal) = match native.solve_activated(world, tel, root, &links) {
+                    Ok(rows) => (Rc::new(rows), None),
+                    Err(failure) => (Rc::default(), Some(failure)),
+                };
                 reach.links = links;
                 tel.raw_event3(&["fz", "compiler2", "stack_routes", "solved"], &*world, root, &*reach);
             }
