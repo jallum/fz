@@ -96,7 +96,8 @@ use std::sync::Arc;
 
 use crate::finite_set::FiniteSet;
 
-use super::addressed::address_path;
+use super::addressed::{AddrStep, address_path, literal_return_owner_at};
+use super::closure_surface_var::closure_return_owner;
 use super::conj::Conj;
 use super::descr::Descr;
 use super::sigs::{ArrowSig, ClosureLit, ListSig, MapSig, ResourceSig, TupleSig};
@@ -342,7 +343,31 @@ impl<'a> ClauseOrder<'a> {
         a.cofinite
             .cmp(&b.cofinite)
             .then_with(|| a.values.len().cmp(&b.values.len()))
-            .then_with(|| first_difference(a.values.iter().zip(b.values.iter()).map(|(x, y)| self.cmp_var(*x, *y))))
+            .then_with(|| {
+                if matches!(self.purpose, OrderPurpose::Activation(_)) {
+                    let needs_origin_order = |vars: &FiniteSet<TypeVarId>| {
+                        vars.values.len() > 1
+                            && vars
+                                .values
+                                .iter()
+                                .any(|id| literal_return_owner_at(self.cx.addresses, *id).is_some())
+                    };
+                    let (order_a, order_b) = (needs_origin_order(a), needs_origin_order(b));
+                    if order_a || order_b {
+                        let ordered = |vars: &FiniteSet<TypeVarId>, order| {
+                            let mut ids: Vec<_> = vars.values.iter().copied().collect();
+                            if order {
+                                ids.sort_unstable_by(|x, y| self.cmp_var(*x, *y));
+                            }
+                            ids
+                        };
+                        let left = ordered(a, order_a);
+                        let right = ordered(b, order_b);
+                        return first_difference(left.into_iter().zip(right).map(|(x, y)| self.cmp_var(x, y)));
+                    }
+                }
+                first_difference(a.values.iter().zip(b.values.iter()).map(|(x, y)| self.cmp_var(*x, *y)))
+            })
     }
 
     /// A structural address orders by its PATH (`[Param(1), Field(0)]`), which
@@ -354,10 +379,18 @@ impl<'a> ClauseOrder<'a> {
             return Ordering::Equal;
         }
         match (address_path(self.cx.addresses, a), address_path(self.cx.addresses, b)) {
-            (Some(x), Some(y)) => x.cmp(y),
+            (Some(x), Some(y)) => match (x.split_last(), y.split_last()) {
+                (Some((AddrStep::LiteralReturn(a), x)), Some((AddrStep::LiteralReturn(b), y))) => {
+                    x.cmp(y).then_with(|| self.cmp_callable(*a, *b))
+                }
+                _ => x.cmp(y),
+            },
             (Some(_), None) => Ordering::Less,
             (None, Some(_)) => Ordering::Greater,
-            (None, None) => a.0.cmp(&b.0),
+            (None, None) => match (closure_return_owner(a), closure_return_owner(b)) {
+                (Some(x), Some(y)) => self.cmp_callable(x, y),
+                _ => a.0.cmp(&b.0),
+            },
         }
     }
 }
