@@ -1,0 +1,17 @@
+#---
+# purpose: "A two-function cycle that pushes and pops a stack while passing a list through at a different argument position in each function compiles, and matches Elixir"
+# kind: run
+# oracle: self
+# oracle.stamp: 5bc2ebe8c3faa721
+#---
+defmodule P do
+  def scan(<<>>, acc, stack), do: {acc, stack}
+  def scan(<<c, rest::bits>>, acc, stack), do: step(c, rest, acc, stack)
+
+  def step(?[, rest, acc, stack), do: scan(rest, acc, [:array | stack])
+  def step(?], rest, acc, [_ | stack]), do: scan(rest, acc, stack)
+  def step(_, rest, acc, stack), do: scan(rest, acc, stack)
+end
+
+IO.inspect(P.scan("[[x]", [1, 2], []))
+IO.inspect(P.scan("x]", [1, 2], []))

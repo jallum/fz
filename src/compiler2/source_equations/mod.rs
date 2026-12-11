@@ -700,17 +700,18 @@ impl FamilyInputs {
         (inputs, entries)
     }
 
+    /// The argument rows a call site receives from a cycle's solved stacks.
+    /// `None` when no seed's relation covers the site.
     pub(in crate::compiler2) fn publish(
         &self,
         types: &mut fz_types::Types,
         site: PublishingSite,
         source_argument: impl Fn(usize) -> Option<Ty>,
         actual: &[Ty],
-    ) -> Option<PublishedRows> {
+    ) -> Option<Vec<Vec<Ty>>> {
         let slot = *self.cycle.positions.get(&site.destination)?;
         let mut rows = Vec::new();
         let mut witnessed = false;
-        let mut stack_is_covered = true;
         let mut last_suffix = None;
         for (_, seed, relation) in &self.seeds {
             if self
@@ -746,26 +747,14 @@ impl FamilyInputs {
                         continue;
                     };
                     candidate[slot.0] = stack;
-                } else {
-                    stack_is_covered = false;
                 }
                 if !rows.contains(&candidate) {
                     rows.push(candidate);
                 }
             }
         }
-        witnessed.then_some(PublishedRows {
-            solved_stack: stack_is_covered.then_some(slot),
-            rows,
-        })
+        witnessed.then_some(rows)
     }
-}
-
-/// The argument rows a call site receives from a cycle's solved stacks.
-pub(in crate::compiler2) struct PublishedRows {
-    /// The stack slot every row narrows, when each alternative carried a stack.
-    pub(in crate::compiler2) solved_stack: Option<ArgumentSlot>,
-    pub(in crate::compiler2) rows: Vec<Vec<Ty>>,
 }
 
 pub(in crate::compiler2) use adapter::PublishingSite;

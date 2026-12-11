@@ -39,7 +39,7 @@ use super::super::semantic::{
     UndefinedFunction, Verdict,
 };
 use super::super::semantic::{callee_check, callee_takes_no_call_of_arity};
-use super::super::source_equations::{FamilyInputs, PublishedRows, PublishingSite, family_inputs, follows_call_site};
+use super::super::source_equations::{FamilyInputs, PublishingSite, family_inputs, follows_call_site};
 use super::super::types::{ClosureTarget, KeyAt, MapKey, MapTypeEntry, MapTypeKey, Ty, Types};
 use super::super::world::{BodyShape, World};
 use super::super::{Namespace, SourceOwner};
@@ -384,7 +384,6 @@ impl CallEmission {
 #[derive(Debug, Clone)]
 struct ActivationContribution {
     key: ActivationKey,
-    solved_stack: Option<usize>,
     inputs: Vec<Ty>,
     /// What each input admitted where the caller passed it, before any
     /// narrowing of the caller's own. Empty until the call that sent it says.
@@ -395,7 +394,6 @@ impl ActivationContribution {
     fn new(key: ActivationKey, inputs: Vec<Ty>) -> Self {
         Self {
             key,
-            solved_stack: None,
             inputs,
             passed: Vec::new(),
         }
@@ -776,7 +774,7 @@ fn walk_activation(
             // One analysis is one publisher. The same exact evidence reached
             // through several rows or arms is therefore one contribution,
             // while another row for this key remains a distinct alternative.
-            let mut closed = lowered_body
+            let closed = lowered_body
                 .as_deref()
                 .map(|body| {
                     body.literal_call_inputs(
@@ -800,11 +798,6 @@ fn walk_activation(
                 walk.uses.read(FactKey::StaticReach(callee));
             }
             let bounded = bounded && world.reach_returns_to(callee, function);
-            if let Some(slot) = callee_activation.solved_stack
-                && !closed.contains(&slot)
-            {
-                closed.push(slot);
-            }
             match emitted_activation_inputs.entry((&callee_activation.key, callee_activation.inputs.as_slice())) {
                 Entry::Vacant(slot) => {
                     slot.insert(activation_input_contributions.len());
@@ -2011,22 +2004,12 @@ fn analyze_tail(
                             .as_ref()
                             .and_then(|family| call_rows(family, world, activation, site, values, &arg_types));
                         if proof_site {
-                            walks.observe_call_tail(
-                                entry_id,
-                                alternatives.as_ref().is_some_and(|published| published.rows.is_empty()),
-                            );
+                            walks
+                                .observe_call_tail(entry_id, alternatives.as_ref().is_some_and(|rows| rows.is_empty()));
                         }
                         let mut resolution = walk.call(*callsite, values);
                         match alternatives {
-                            Some(published) => resolve_stack_call(
-                                world,
-                                tel,
-                                activation,
-                                *callee,
-                                published.solved_stack.map(|slot| slot.0),
-                                published.rows,
-                                &mut resolution,
-                            )?,
+                            Some(rows) => resolve_stack_call(world, tel, activation, *callee, rows, &mut resolution)?,
                             None => resolve_direct_call(
                                 world,
                                 tel,
@@ -2579,7 +2562,7 @@ fn call_rows(
     site: PublishingSite,
     values: &SemanticValues,
     actual: &[Ty],
-) -> Option<PublishedRows> {
+) -> Option<Vec<Vec<Ty>>> {
     let (clause, inputs) = values.source.as_ref()?;
     let body = world.lowered_body(caller.function);
     let LoweredBody::Clauses { clauses, .. } = &*body;
@@ -2597,7 +2580,6 @@ fn resolve_stack_call(
     tel: &impl crate::telemetry::Telemetry,
     caller: &ActivationKey,
     function: FunctionId,
-    stack: Option<usize>,
     rows: Vec<Vec<Ty>>,
     call: &mut CallResolution,
 ) -> Result<(Option<CallEmission>, CallReturn), WalkStop> {
@@ -2606,10 +2588,7 @@ fn resolve_stack_call(
     for row in rows {
         let (emission, returned) = resolve_direct_call(world, tel, caller, call.site, function, row, call)?;
         answer = join_call_return(world, answer, returned);
-        if let Some(mut emission) = emission {
-            for offer in &mut emission.activations {
-                offer.solved_stack = stack;
-            }
+        if let Some(emission) = emission {
             if let Some(first) = &mut combined {
                 merge_call_emission(world, first, emission)?;
             } else {

@@ -1,5 +1,5 @@
 use super::super::lower::{ProofReads, templates};
-use super::super::{Cycle, FamilyInputs, PublishedRows};
+use super::super::{Cycle, FamilyInputs};
 use super::*;
 use crate::compiler2::drive_harness::{FunctionCapture, assert_resolved, function_id};
 use crate::compiler2::{CodeSubmission, Compiler2, Job};
@@ -297,13 +297,9 @@ fn publishing_sites_keep_sibling_stacks_separate_at_one_target_control() {
             Some(std::rc::Rc::new(relations.remove(0))),
         )],
     };
-    let PublishedRows {
-        solved_stack: closed,
-        rows,
-    } = family
+    let rows = family
         .publish(types, sites[3], |_| None, &[actual_key, actual_stack])
         .unwrap();
-    assert_eq!(closed, None);
     assert!(
         rows.contains(&vec![actual_key, actual_stack]),
         "the wholly unknown alternative keeps the genuine key and nullable stack"
@@ -311,11 +307,8 @@ fn publishing_sites_keep_sibling_stacks_separate_at_one_target_control() {
     assert!(rows.contains(&vec![output, actual_stack]));
     // A known disjoint scalar cannot erase the unknown alternative.
     let genuine = types.atom_lit("genuine");
-    let PublishedRows {
-        solved_stack: closed,
-        rows,
-    } = family.publish(types, sites[3], |_| None, &[genuine, nil]).unwrap();
-    assert_eq!((closed, rows), (None, vec![vec![genuine, nil]]));
+    let rows = family.publish(types, sites[3], |_| None, &[genuine, nil]).unwrap();
+    assert_eq!(rows, vec![vec![genuine, nil]]);
 }
 
 #[test]
