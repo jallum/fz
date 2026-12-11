@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-11T04:20:15Z",
+  "description": "From: Remediation (relayed by the Coordinator 2026-12-10). Filed after a duplicate search (stack_receiver, unrolling, did not converge: nearest fz-9zq.62.78 \"A cycle receiver walks a bounded number of input rows\", moot as worded after fz-t93.10; fold or close as the evidence shows, and fz-9zq.62.77, the 01860 kernel arc).\nEvidence (Remediation's .92 dig, release fz2 at #1547; events only; fz-probes/62-92/; not re-run by the Coordinator): 01978's seed IS solved, and route solves give receiver D.(fn 112) arrow 355 mu stacks, 1-3 of them. But that receiver's stack_receiver.split gains 2 rows per run: 5, 8, 10 ... 92 rows by 15 s, with 90 distinct values in the stack column, each a deeper concrete unrolling [:array | [[] | [:array | ...]]] next to 5 distinct accumulators. It is re-analysed 46 times, each run slower (0.53 s up to 1.31 s): 15.23 of the 15.29 s. This is 01978's remaining runaway after fz-9zq.62.85; .85's PR points 01978 at .92, and this ticket replaces that pointer.\nDone when: 01978 compiles within the drive limit on run, interp and build with output equal to Elixir, read from events (rows per run flat once the routes solve the stack); a red-first test observes the split's rows. Owner: Remediation, after .92's event ticket.",
+  "id": "fz-9zq.62.96",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "A receiver keeps concrete unrollings of a stack its routes already solve as rows of their own",
+  "type": "bug",
+  "updated_at": "2026-12-11T04:20:15Z"
+}
