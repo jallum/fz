@@ -495,7 +495,7 @@ pub(crate) fn project_executable_facts(
                 return_origins,
             )
         };
-    let entry_dispatch = executable_dispatch(&analysis);
+    let entry_dispatch = executable_dispatch(&analysis, extern_wire.is_some());
     let folded_capture_types = folded_capture_types(world.types_mut(), &callable_origins, &analysis.value_types);
     let callsite_dispatch_demand = callsite_dispatch_demands(world.types_mut(), &callsites);
     let mut demand_builder = prepare_runtime_demand_type_inputs(
@@ -893,8 +893,11 @@ fn read_tuple_demand(field_demands: Vec<RuntimeDemand>) -> RuntimeDemand {
 /// The dispatch an executable runs to pick its clause and hand it the values
 /// its head binds: the entry plan its activation's types leave. A plan that
 /// wins its one outcome without asking anything still hands those values.
-fn executable_dispatch(analysis: &ActivationAnalysis) -> Option<ExecutableDispatch> {
+fn executable_dispatch(analysis: &ActivationAnalysis, is_extern: bool) -> Option<ExecutableDispatch> {
     let plan = analysis.trimmed.entry.as_ref()?;
+    if is_extern && plan.is_direct_outcome() {
+        return None;
+    }
     Some(ExecutableDispatch::new(
         plan.clone(),
         analysis.entry_reachability.clauses().to_vec(),
