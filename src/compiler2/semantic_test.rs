@@ -2150,8 +2150,8 @@ mod tests {
     /// let the template eat its own instances and misroute the element
     /// families that depended on them (the `Enum.with_index` shape;
     /// `compiler2_jit_preserves_correlated_with_index_mapper_rows` is the
-    /// artifact-level gate). Equal free-var SETS per column is what refuses
-    /// it.
+    /// artifact-level gate). The literal's signature is what refuses it: the
+    /// template's arrow holds variables where the instance holds `int`.
     #[test]
     fn activation_input_rows_keep_a_template_row_beside_its_ground_sibling() {
         let _tel = ConfiguredTelemetry::new();
@@ -2168,10 +2168,10 @@ mod tests {
              var-carrying template arrow and its ground instance over one lambda equivalent",
         );
 
-        assert_ne!(
-            world.types().free_var_ids(&template),
-            world.types().free_var_ids(&ground),
-            "the template's surface vars are what tells the two apart",
+        assert_eq!(
+            world.types().dominance_refusal(&ground, &template).map(|r| r.name()),
+            Some("closure_literal"),
+            "the literal's signature is what tells the two apart",
         );
 
         let rows = settled_rows(&mut world, &[vec![int, template], vec![int_or_nil, ground]]);
@@ -2180,6 +2180,97 @@ mod tests {
             rows.len(),
             2,
             "a template row and its ground sibling are two activations, not one: {rows:?}",
+        );
+    }
+
+    /// A closure literal binds the variables of its own arrow, so their names
+    /// are its own business: two spellings of one signature are one value,
+    /// while a signature that links different positions is another.
+    #[test]
+    fn a_closure_literal_is_one_value_however_its_own_variables_are_named() {
+        let mut world = World::new();
+        let lambda = world.types_mut().closure_lit(ClosureTarget(7), Vec::new(), 1);
+        let [a, b] = [0, 1].map(|id| world.types_mut().type_var(crate::types::TypeVarId(id)));
+        let identity_a = ground_instance(&mut world, lambda, &[a], a);
+        let identity_b = ground_instance(&mut world, lambda, &[b], b);
+        let unlinked = ground_instance(&mut world, lambda, &[a], b);
+        let int = world.types_mut().int();
+        let zero = world.types_mut().closure_lit(ClosureTarget(8), Vec::new(), 0);
+        let probes = [
+            (
+                "ret-only arity0",
+                ground_instance(&mut world, zero, &[], a),
+                ground_instance(&mut world, zero, &[], b),
+            ),
+            (
+                "int->a vs int->b",
+                ground_instance(&mut world, lambda, &[int], a),
+                ground_instance(&mut world, lambda, &[int], b),
+            ),
+            (
+                "a->int vs b->int",
+                ground_instance(&mut world, lambda, &[a], int),
+                ground_instance(&mut world, lambda, &[b], int),
+            ),
+        ];
+        for (n, x, y) in probes {
+            eprintln!(
+                "PROBE {n}: {:?} {:?}",
+                world.types().dominance_refusal(&x, &y),
+                world.types().dominance_refusal(&y, &x)
+            );
+        }
+        let t = world.types();
+        assert_eq!(
+            t.dominance_refusal(&identity_a, &identity_b),
+            None,
+            "renamed, one value"
+        );
+        assert_eq!(
+            t.dominance_refusal(&identity_b, &identity_a),
+            None,
+            "renamed, one value"
+        );
+        assert!(
+            t.dominance_refusal(&unlinked, &identity_a).is_some(),
+            "a -> b is not a -> a"
+        );
+    }
+
+    /// An arity-0 closure carries only its result, so a template literal and
+    /// its ground instance differ only there: two activations.
+    #[test]
+    fn activation_input_rows_keep_an_arity_zero_template_beside_its_ground_sibling() {
+        let _tel = ConfiguredTelemetry::new();
+        let mut world = World::new();
+        let int = world.types_mut().int();
+        let nil = world.types_mut().nil();
+        let int_or_nil = world.types_mut().union(int, nil);
+        let template = world.types_mut().closure_lit(ClosureTarget(7), Vec::new(), 0);
+        let ground = ground_instance(&mut world, template, &[], int);
+        let rows = settled_rows(&mut world, &[vec![int, template], vec![int_or_nil, ground]]);
+        assert_eq!(rows.len(), 2, "an arity-0 template and its ground sibling: {rows:?}");
+    }
+
+    /// A closure binds its result only on its own arrow. In a column of its
+    /// own the result is open, so a row holding it is a template beside the
+    /// row that fixes it at `int`: two activations.
+    #[test]
+    fn activation_input_rows_keep_a_row_holding_a_closures_result_beside_its_ground_sibling() {
+        let _tel = ConfiguredTelemetry::new();
+        let mut world = World::new();
+        let int = world.types_mut().int();
+        let lambda = world.types_mut().closure_lit(ClosureTarget(7), Vec::new(), 0);
+        let result = world.types().callable_clauses(&lambda).expect("a literal is callable")[0].ret;
+        let mut template = vec![lambda, result];
+        let mut ground = vec![lambda, int];
+        world.types_mut().address_inputs(&mut template);
+        world.types_mut().address_inputs(&mut ground);
+        let rows = settled_rows(&mut world, &[template, ground]);
+        assert_eq!(
+            rows.len(),
+            2,
+            "a row holding the open result and its ground sibling: {rows:?}"
         );
     }
 

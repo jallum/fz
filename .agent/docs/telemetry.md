@@ -815,7 +815,7 @@ projection also explains each input row it kept as it is, as `kept`: the
 row's `input` index and, `against` each route product, why the product's
 `stack` and each of its `partitions` cannot absorb the actual stack with its
 compilation evidence (`Types::dominance_refusal`: `not_subtype`,
-`free_variables`, `closure_literal` or `arrow_evidence`; `null` when it can),
+`open_variables`, `closure_literal` or `arrow_evidence`; `null` when it can),
 plus the `blocking_column` that `product_row` refuses (`null` when none
 does). The handler derives these through the lent `World`'s types, with the
 same `dominance_refusal` and `product_row` the split decides by.

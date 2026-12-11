@@ -106,7 +106,7 @@ pub(crate) enum Value {
     Tuple(Vec<Value>),
     Cons(Rc<(Value, Value)>),
     Map(Vec<(Value, Value)>),
-    Callable(FunctionId, usize),
+    Callable(FunctionId, usize, Ty),
     Kind(Ty),
     Argument(ArgumentSlot),
     Stack(CellIndex),
@@ -202,7 +202,7 @@ impl Value {
         let t = world.types_mut();
         Some(match self {
             Self::Kind(ty) => *ty,
-            Self::Callable(_, arity) => t.fun_of_arity(*arity),
+            Self::Callable(_, _, ty) => *ty,
             Self::Literal(value) => ground_type(t, value),
             Self::Map(_) => t.map_top(),
             Self::Empty => t.empty_list(),
@@ -340,7 +340,7 @@ fn known_guard(world: &mut World, subject: &Value, region: &Region<Ty>) -> Guard
             GuardAnswer::proven(runtime_literal(v) == runtime_literal(x))
         }
         (Value::Tuple(xs), Region::TupleArity(k)) => GuardAnswer::proven(xs.len() == *k as usize),
-        (Value::Callable(_, actual), Region::Arity(k)) => GuardAnswer::proven(*actual == *k as usize),
+        (Value::Callable(_, actual, _), Region::Arity(k)) => GuardAnswer::proven(*actual == *k as usize),
         (Value::Empty | Value::Cons(_), Region::List(kind)) => GuardAnswer::proven(matches!(
             (subject, kind),
             (Value::Empty, ListRegion::Empty) | (Value::Cons(_), ListRegion::Cons)
@@ -547,11 +547,11 @@ fn call_result(
     Some(result)
 }
 
-fn named(world: &World, function: FunctionId, reads: &mut ProofReads) -> Value {
+fn named(world: &World, function: FunctionId, ty: Ty, reads: &mut ProofReads) -> Value {
     reads.sources.insert(function);
     match world.function_source(function) {
         Some(source) if !source.variadic && source.capture_params.is_empty() => {
-            Value::Callable(function, world.function_arity(function))
+            Value::Callable(function, world.function_arity(function), ty)
         }
         _ => Value::Opaque,
     }
@@ -583,7 +583,10 @@ fn lower_step(
                     .collect(),
             ),
         ),
-        LoweredStep::FunctionRef { value, function } => (*value, named(world, *function, reads)),
+        LoweredStep::FunctionRef { value, function } => {
+            let ty = world.fn_ref_ty(*function);
+            (*value, named(world, *function, ty, reads))
+        }
         LoweredStep::Lambda {
             value,
             function,
@@ -591,7 +594,8 @@ fn lower_step(
         } => (
             *value,
             if captures.is_empty() {
-                named(world, *function, reads)
+                let ty = world.closure_ty(*function, Vec::new());
+                named(world, *function, ty, reads)
             } else {
                 Value::Opaque
             },
@@ -611,7 +615,7 @@ fn lower_step(
 
 fn closure_callee(value: Value, arity: usize) -> Result<Option<FunctionId>, StackProofFailure> {
     match value {
-        Value::Callable(function, function_arity) if function_arity == arity => Ok(Some(function)),
+        Value::Callable(function, function_arity, _) if function_arity == arity => Ok(Some(function)),
         Value::Callable(..) | Value::Literal(_) | Value::Empty | Value::Tuple(_) | Value::Cons(_) | Value::Map(_) => {
             Ok(None)
         }
@@ -871,7 +875,7 @@ pub(super) fn operand(world: &mut World, ty: Ty, open: &mut BTreeSet<Ty>, reads:
     }
     if let Some(lit) = world.types().closure_lit_parts(&ty) {
         if lit.captures.is_empty() {
-            return named(world, FunctionId::from_closure_target(lit.target), reads);
+            return named(world, FunctionId::from_closure_target(lit.target), ty, reads);
         }
         return Value::Opaque;
     }

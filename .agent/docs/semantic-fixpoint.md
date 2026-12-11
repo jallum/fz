@@ -109,8 +109,8 @@ Dominance exists because a caller's ascent is a CHAIN, not a set of
 alternatives: `conclude_preserving_frontier` joins every superseded conclusion
 in and, until the caller's ground shifts, nothing takes it out, so a widening column deposits one row per rung.
 `Types::row_column_dominates` is deliberately narrower than `is_subtype` — it
-also requires equal free-var sets and containment of the closure-literal arrow
-SHAPES, because `types::emptiness::func_clause_empty` decides a closure-literal
+also requires equal open-variable sets and containment of the closure-literal
+arrow SHAPES, because `types::emptiness::func_clause_empty` decides a closure-literal
 arrow from `fn_id` and captures alone and would otherwise let a template row
 absorb its own ground instances. The relation's own doc records that its
 termination argument is empirical, not proven.

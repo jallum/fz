@@ -199,7 +199,17 @@ impl MapKeyKinds {
 
 /// One closure-literal arrow as [`Types::lit_arrow_shapes`] reports it:
 /// `(brand, captures, args, ret)`, the brand `None` for an anonymous literal.
-pub(crate) type LitArrowShape = (Option<ClosureTarget>, Vec<Ty>, Vec<Ty>, Ty);
+pub(crate) type LitArrowShape = (Option<ClosureTarget>, Vec<Ty>, Vec<SurfaceSlot>, SurfaceSlot);
+
+/// One argument or result of a closure literal's own arrow. The literal binds
+/// the variables of its own arrow, so a slot that is a bare variable is named
+/// by where that variable first appears on the arrow, not by its id: two
+/// spellings of one signature are one shape.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SurfaceSlot {
+    Bound(usize),
+    Type(Ty),
+}
 
 /// How far a runtime test reads a type: below its shapes, or, at a back edge
 /// of a recursive type, its shapes alone. An axis with no clauses has nothing
@@ -1503,7 +1513,18 @@ impl Types {
 
     /// Every type reachable from any of `roots`, each visited once however
     /// many roots reach it.
-    fn reachable_from(&self, roots: impl IntoIterator<Item = Ty>, mut visit: impl FnMut(Ty)) -> HashSet<Ty> {
+    fn reachable_from(&self, roots: impl IntoIterator<Item = Ty>, visit: impl FnMut(Ty)) -> HashSet<Ty> {
+        self.reachable_along(roots, |_| true, visit)
+    }
+
+    /// Every type reachable from any of `roots` through the edges whose role
+    /// `follows` accepts, each visited once.
+    fn reachable_along(
+        &self,
+        roots: impl IntoIterator<Item = Ty>,
+        follows: impl Fn(ChildRole) -> bool,
+        mut visit: impl FnMut(Ty),
+    ) -> HashSet<Ty> {
         let mut seen = HashSet::default();
         let mut pending: Vec<Ty> = roots.into_iter().filter(|root| seen.insert(*root)).collect();
         while let Some(ty) = pending.pop() {
@@ -1511,6 +1532,7 @@ impl Types {
             let unseen = self
                 .descr(&ty)
                 .children()
+                .filter(|(_, role)| follows(*role))
                 .map(|(child, _)| child)
                 .filter(|child| seen.insert(*child));
             pending.extend(unseen);
@@ -4664,6 +4686,17 @@ impl Types {
         ids
     }
 
+    /// The variables of `a` that evidence still has to solve: the set behind
+    /// [`Types::has_open_vars`]. A closure literal binds the variables of its
+    /// own arrow, so the walk does not enter that arrow; the literal's
+    /// captures are values and stay open.
+    pub fn open_var_ids(&self, a: &Ty) -> BTreeSet<TypeVarId> {
+        let mut ids = BTreeSet::new();
+        let open = |role| role != ChildRole::LiteralSurface;
+        self.reachable_along([*a], open, |ty| ids.extend(self.descr(&ty).vars.values.iter().copied()));
+        ids
+    }
+
     /// Every closure-literal arrow reachable from `a`, as
     /// `(fn_id, captures, args, ret)`, sorted and deduped. The brand is `None`
     /// for an anonymous literal, which is one shape like any other: two rows
@@ -4674,6 +4707,10 @@ impl Types {
     /// arrow's `P \ N` from `fn_id` and `captures` alone. This is the
     /// signature evidence that judgement discards.
     ///
+    /// The literal binds the variables of its own arrow, so `args` and `ret`
+    /// name a bare variable by its first occurrence (`SurfaceSlot`), not by
+    /// its id.
+    ///
     /// The walk is STRUCTURAL, mirroring [`free_var_ids`](Self::free_var_ids):
     /// the same blind spot reaches a lambda wrapped in a tuple, a list, a
     /// resource payload, a map field or another arrow's signature exactly as it
@@ -4683,10 +4720,8 @@ impl Types {
     pub fn lit_arrow_shapes(&self, a: &Ty) -> Vec<LitArrowShape> {
         let mut shapes = Vec::new();
         self.reachable(*a, |ty| {
-            let literals = self.descr(&ty).funcs.iter().flat_map(|conj| conj.sigs());
-            for (sig, lit) in literals.filter_map(|sig| sig.lit.as_ref().map(|lit| (sig, lit))) {
-                shapes.push((lit.fn_id, lit.captures.clone(), sig.args.clone(), sig.ret));
-            }
+            let sigs = self.descr(&ty).funcs.iter().flat_map(|conj| conj.sigs());
+            shapes.extend(sigs.filter_map(|sig| literal_signature(self.ctx(), sig)));
         });
         shapes.sort();
         shapes.dedup();
@@ -4694,8 +4729,9 @@ impl Types {
     }
 
     /// Whether one column can absorb another while retaining its compilation evidence.
-    /// The covered values must be subtypes, the free variables must agree, and every
-    /// literal signature the caller supplied must still be available. Those sets
+    /// The covered values must be subtypes, the open variables must agree, and every
+    /// literal signature the caller supplied must still be available, up to renaming
+    /// the variables a literal binds on its own arrow. Those sets
     /// alone cannot tell which field carried which signature. For inputs containing
     /// arrows, the same containment walk also checks their positions, reading each
     /// complete signature as a separate predicate. A union can then accept multiple
@@ -4720,8 +4756,8 @@ impl Types {
         }
         let cx = self.ctx();
         let (left, right) = (cx.attrs(sub), cx.attrs(dom));
-        if (left.has_vars() || right.has_vars()) && self.free_var_ids(sub) != self.free_var_ids(dom) {
-            return Some(DominanceRefusal::FreeVariables);
+        if (left.has_open_vars() || right.has_open_vars()) && self.open_var_ids(sub) != self.open_var_ids(dom) {
+            return Some(DominanceRefusal::OpenVariables);
         }
         if !(left.has_arrow_signature() || right.has_arrow_signature()) {
             return None;
@@ -5608,6 +5644,30 @@ impl SharedRenderTypes for Types {
     fn display_for_diag(&self, a: &Self::Ty) -> String {
         Types::display_for_diag(self, a)
     }
+}
+
+/// A closure literal's arrow as one value: its brand and captures, and its
+/// arguments and result with the literal's own variables named by first
+/// occurrence. `None` for an ordinary arrow.
+pub(super) fn literal_signature(cx: TyCtx<'_>, sig: &ArrowSig) -> Option<LitArrowShape> {
+    let lit = sig.lit.as_ref()?;
+    let mut bound = Vec::new();
+    let mut slot = |ty: Ty| match pure_var_ids(cx.descr(&ty)).and_then(addressed::exactly_one) {
+        Some(id) => SurfaceSlot::Bound(first_occurrence(&mut bound, id)),
+        None => SurfaceSlot::Type(ty),
+    };
+    let args = sig.args.iter().map(|arg| slot(*arg)).collect();
+    let ret = slot(sig.ret);
+    Some((lit.fn_id, lit.captures.clone(), args, ret))
+}
+
+/// Where `id` first occurs among the variables met so far, meeting it now if
+/// it is new.
+fn first_occurrence(met: &mut Vec<TypeVarId>, id: TypeVarId) -> usize {
+    met.iter().position(|seen| *seen == id).unwrap_or_else(|| {
+        met.push(id);
+        met.len() - 1
+    })
 }
 
 fn pure_var_ids(d: &Descr) -> Option<impl Iterator<Item = TypeVarId> + '_> {
@@ -7138,8 +7198,8 @@ pub struct LaneUnion {
 pub enum DominanceRefusal {
     /// The covered values are not all in the covering type.
     NotSubtype,
-    /// The two types do not mention the same type variables.
-    FreeVariables,
+    /// The two types leave different type variables for evidence to solve.
+    OpenVariables,
     /// A closure literal's signature is not available in the covering type.
     ClosureLiteral,
     /// An arrow's exact signature does not fit the covering type.
@@ -7150,7 +7210,7 @@ impl DominanceRefusal {
     pub fn name(self) -> &'static str {
         match self {
             DominanceRefusal::NotSubtype => "not_subtype",
-            DominanceRefusal::FreeVariables => "free_variables",
+            DominanceRefusal::OpenVariables => "open_variables",
             DominanceRefusal::ClosureLiteral => "closure_literal",
             DominanceRefusal::ArrowEvidence => "arrow_evidence",
         }

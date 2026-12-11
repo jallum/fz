@@ -42,7 +42,7 @@ pub(crate) enum StackLabel {
     Ground(GroundValue),
     Empty,
     Kind(Ty),
-    Callable(usize),
+    Callable(Ty),
     EmptyMap,
     Site(SiteKind),
 }
@@ -287,7 +287,7 @@ impl Adapted {
                 StackLabel::Site(SiteKind::Tuple) => DataLabel::Tuple,
                 StackLabel::Site(SiteKind::Primitive(operation)) => DataLabel::Primitive(*operation),
                 StackLabel::Site(SiteKind::Map) => DataLabel::Map,
-                StackLabel::Callable(arity) => DataLabel::WholeKind(world.types_mut().fun_of_arity(*arity)),
+                StackLabel::Callable(ty) => DataLabel::WholeKind(*ty),
             })
             .collect::<Vec<_>>();
         let records = witness_records(&key.witnesses);
@@ -580,7 +580,7 @@ impl Symbols {
             Value::Kind(ty) => StackLabel::Kind(*ty),
             Value::Empty => StackLabel::Empty,
             Value::Map(entries) if entries.is_empty() => StackLabel::EmptyMap,
-            Value::Callable(_, arity) => StackLabel::Callable(*arity),
+            Value::Callable(_, _, ty) => StackLabel::Callable(*ty),
             _ => return None,
         };
         let id = self.push(label);
@@ -718,7 +718,7 @@ fn category(types: &mut Types, label: &StackLabel) -> Option<Ty> {
         StackLabel::Ground(value) => ground_type(types, value),
         StackLabel::Empty => types.empty_list(),
         StackLabel::Kind(ty) => *ty,
-        StackLabel::Callable(arity) => types.fun_of_arity(*arity),
+        StackLabel::Callable(ty) => *ty,
         StackLabel::EmptyMap | StackLabel::Site(SiteKind::Map) => types.map_top(),
         StackLabel::Site(SiteKind::Primitive(operation)) => return operation.image_kind(types),
         StackLabel::Site(SiteKind::Cons) => {

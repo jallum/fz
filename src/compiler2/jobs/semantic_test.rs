@@ -1,7 +1,7 @@
 use super::*;
 use crate::compiler2::drive::ExecutionContext;
 use crate::compiler2::dump::DumpStage;
-use crate::compiler2::types::TypeVarId;
+use crate::compiler2::types::{ClosureTarget, TypeVarId};
 use crate::compiler2::{CodeSubmission, Compiler2, ExecutableKey, ExecutableNeed, RootSubmission};
 use crate::dispatch_matrix::pattern::PatternDispatchPlan;
 use crate::fast_hash::HashSet;

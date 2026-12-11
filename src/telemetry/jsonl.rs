@@ -1979,11 +1979,7 @@ fn write_stack_root_dropped(out: &mut String, ev: &Event<'_, '_, '_>) {
         }
         StackLabel::Empty => write_str_lit(out, "empty"),
         StackLabel::Kind(_) => write_str_lit(out, "kind"),
-        StackLabel::Callable(arity) => {
-            write_str_lit(out, "callable");
-            out.push_str(",\"arity\":");
-            push_u64(out, *arity as u64);
-        }
+        StackLabel::Callable(_) => write_str_lit(out, "callable"),
         StackLabel::EmptyMap => write_str_lit(out, "empty_map"),
         StackLabel::Site(site) => {
             write_str_lit(out, "site");

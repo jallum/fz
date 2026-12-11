@@ -251,7 +251,7 @@ pub(super) fn literal_return_owner_at(paths: &[Vec<AddrStep>], id: TypeVarId) ->
     }
 }
 
-fn exactly_one<T>(mut values: impl Iterator<Item = T>) -> Option<T> {
+pub(super) fn exactly_one<T>(mut values: impl Iterator<Item = T>) -> Option<T> {
     let value = values.next()?;
     values.next().is_none().then_some(value)
 }

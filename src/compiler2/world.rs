@@ -3603,6 +3603,12 @@ impl World {
             .closure_lit(ClosureTarget(function.as_u32()), captures, arity)
     }
 
+    /// The value `&function/arity` denotes: a reference with no captures.
+    pub(crate) fn fn_ref_ty(&mut self, function: FunctionId) -> Ty {
+        let arity = self.functions.reference_for(function).arity;
+        self.types.fn_ref_lit(ClosureTarget(function.as_u32()), arity)
+    }
+
     fn qualified_module_name(&self, parent: ModuleId, local_name: &str) -> ModuleName {
         if parent.is_global() {
             ModuleName::from_segments(vec![local_name.to_string()])
