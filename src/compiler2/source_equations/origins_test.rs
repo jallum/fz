@@ -3,6 +3,12 @@ use crate::compiler2::ExecutableNeed;
 use crate::compiler2::drive::JobEffects;
 use fz_engine::FactUse;
 
+impl Relations {
+    pub(in crate::compiler2) fn has_stack_family(&self, function: FunctionId) -> bool {
+        self.published.contains_key(&function)
+    }
+}
+
 #[test]
 fn an_omitted_root_seed_withdraws_its_stack_origin() {
     for (recursive_echo, rebase) in [(false, false), (true, false), (false, true), (true, true)] {

@@ -45,19 +45,6 @@ pub enum DataError {
     Unsupported(LabelId),
 }
 
-/// Materialize requested labels for a single originating seed. Every type
-/// uses the whole operand rows of its reached constructor sites.
-#[cfg(test)]
-pub fn materialize(
-    types: &mut Types,
-    labels: &[DataLabel],
-    records: &[SiteRecord],
-    seed: usize,
-    requested: &[LabelId],
-) -> Result<BTreeMap<LabelId, Ty>, DataError> {
-    materialize_with_optional(types, labels, records, seed, requested, &[])
-}
-
 /// Optional scalar labels may lack a representable type. Omit those labels
 /// while solving the mandatory and surviving equations together.
 pub fn materialize_with_optional(
@@ -554,3 +541,6 @@ fn homogeneous_alphabet<E>(
     }
     Ok(Some(alphabet.unwrap_or_default()))
 }
+#[cfg(test)]
+#[path = "data_test.rs"]
+mod data_test;

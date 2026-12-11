@@ -144,20 +144,6 @@ fn test_width(labels: usize, tests: &[SignedPrefix], retain: usize) -> Result<us
 }
 
 impl StackLanguages {
-    /// Label types belong to this type store. Symbolic equality and wildcards
-    /// are decided during saturation; this step compiles each labelled
-    /// edge as a cons of its mapped type onto the destination language.
-    #[cfg(test)]
-    pub fn materialize(&self, types: &mut Types, labels: &[Ty]) -> Result<Vec<Ty>, Error> {
-        let solved = self.materialize_equations(types, labels)?;
-        let none = types.none();
-        Ok(self
-            .entries
-            .iter()
-            .map(|entry| entry.map_or(none, |id| solved[id]))
-            .collect())
-    }
-
     /// Input to consumers that need a selected root's alternatives individually.
     pub fn materialize_equations(&self, types: &mut Types, labels: &[Ty]) -> Result<Vec<Ty>, Error> {
         if labels.len() != self.labels {
@@ -187,21 +173,6 @@ impl StackLanguages {
                     .collect()
             })
         })
-    }
-
-    #[cfg(test)]
-    pub fn admits(&self, control: ControlId, word: &[LabelId]) -> bool {
-        let Some(mut state) = self.entries.get(control.0).copied().flatten() else {
-            return false;
-        };
-        for &cell in word {
-            let edges = &self.equations[state].cells;
-            let Ok(index) = edges.binary_search_by_key(&cell, |&(label, _)| label) else {
-                return false;
-            };
-            state = edges[index].1;
-        }
-        self.equations[state].empty
     }
 }
 
@@ -815,12 +786,6 @@ fn minimize(entries: Vec<Option<usize>>, equations: Vec<Equation>) -> (Vec<Optio
     }
 }
 
-#[cfg(test)]
-#[path = "data_test.rs"]
-mod data_test;
-#[cfg(test)]
-#[path = "finite_test.rs"]
-mod finite_test;
 #[cfg(test)]
 #[path = "stack_test.rs"]
 mod stack_test;

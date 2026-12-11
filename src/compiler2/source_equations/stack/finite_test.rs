@@ -1,5 +1,14 @@
-use super::{ControlId, Error, FiniteGraph, FiniteSeed, Function, FunctionId, LabelId, OperandFilter, Term, Transfer};
+use super::{
+    ControlId, Error, FiniteGraph, FiniteLanguages, FiniteSeed, Function, FunctionId, LabelId, OperandFilter, Term,
+    Transfer,
+};
 use fz_types::Types;
+
+impl FiniteGraph {
+    pub fn solve(&self) -> Result<FiniteLanguages, Error> {
+        self.solve_observing(None, &[], true)
+    }
+}
 
 #[test]
 fn a_matched_cell_can_select_the_target_without_merging_external_seeds() {
@@ -189,7 +198,7 @@ fn observed_operand_rows_share_a_single_matched_prefix() {
 
 #[test]
 fn a_publishing_root_keeps_only_its_emitted_word_and_matched_suffix() {
-    use super::{MatchCell, SignedPrefix};
+    use super::super::{MatchCell, SignedPrefix};
 
     let (head, tail) = (LabelId(0), LabelId(1));
     let (caller, callee) = (FunctionId(0), FunctionId(1));

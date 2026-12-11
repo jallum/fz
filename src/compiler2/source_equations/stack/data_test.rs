@@ -1,6 +1,19 @@
 use super::LabelId;
-use super::data::{DataError, DataLabel as Label, SiteOperand, SiteRecord, materialize, materialize_with_optional};
+use super::{DataError, DataLabel, DataLabel as Label, SiteOperand, SiteRecord, materialize_with_optional};
 use fz_types::{MapDomain, MapTypeEntry, MapTypeKey, Ty, Types};
+use std::collections::BTreeMap;
+
+/// Materialize requested labels for a single originating seed. Every type
+/// uses the whole operand rows of its reached constructor sites.
+pub fn materialize(
+    types: &mut Types,
+    labels: &[DataLabel],
+    records: &[SiteRecord],
+    seed: usize,
+    requested: &[LabelId],
+) -> Result<BTreeMap<LabelId, Ty>, DataError> {
+    materialize_with_optional(types, labels, records, seed, requested, &[])
+}
 
 fn id(index: usize) -> LabelId {
     LabelId(index)
