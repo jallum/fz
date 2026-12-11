@@ -167,12 +167,16 @@ constructed cells. Wrapping a frame in a tuple or a map preserves that
 evidence. Other summarized lists in the same tuple or map still follow the
 key's head policy.
 
-When a dispatch outcome binds two varying projections from one finite
-constructed list, its input rows preserve the list alternatives. For example,
-in `[_, saved | parent] = frame`, the type of each `saved` is read from the
-same alternative as its `parent`. The decision uses the original
-`PatternDispatchPlan` and the semantic walk analyzes each paired row. A
-common explicit prefix is followed as far as the list bindings inspect it.
+When two bindings vary across constructor alternatives of a common input, the
+semantic walk analyzes their original pairs. In `[_, saved | parent] = frame`,
+each `saved` is read from the same finite list alternative as `parent`. Given
+`{:array, []} | {:object, entries}`, binding `{tag, acc}` supplies the two
+original pairs to the body. The same projection logic follows tuple fields
+and list cells through mixed paths, constraining the original input to each
+alternative. A single varying field and bindings of independent inputs leave
+the input rows unchanged. This happens after the `PatternDispatchPlan` has
+already chosen the reachable outcomes. The projection follows a shared explicit
+list prefix as far as the bindings inspect it.
 
 A call has one verdict per way of reaching it. The continuation after an
 inline branch is analysed once per scope the branch delivers, so one callsite
