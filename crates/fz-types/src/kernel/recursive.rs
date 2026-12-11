@@ -386,30 +386,68 @@ fn held_once(operands: &mut HashSet<Rc<Descr>>, descr: Descr) -> Rc<Descr> {
 #[derive(Clone, Copy)]
 struct QuestionId(usize);
 
-/// A structural question, borrowed for lookup and owned once per root proof.
+/// A structural question under one reading of arrow evidence, borrowed for
+/// lookup and owned once per root proof. The reading is part of the question:
+/// read as exact evidence, two arrows that denote the same functions are still
+/// two predicates, so the two readings can answer differently.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum Question<D> {
+pub(super) struct Question<D> {
+    exact_arrow_evidence: bool,
+    about: About<D>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum About<D> {
     Empty(D),
     Subtype(D, D),
     Disjoint(D, D),
 }
 
+impl<'d> Question<&'d Descr> {
+    pub(super) fn empty(cx: TyCtx<'_>, a: &'d Descr) -> Self {
+        Self::read(cx, About::Empty(a))
+    }
+
+    pub(super) fn subtype(cx: TyCtx<'_>, a: &'d Descr, b: &'d Descr) -> Self {
+        Self::read(cx, About::Subtype(a, b))
+    }
+
+    pub(super) fn disjoint(cx: TyCtx<'_>, a: &'d Descr, b: &'d Descr) -> Self {
+        Self::read(cx, About::Disjoint(a, b))
+    }
+
+    fn read(cx: TyCtx<'_>, about: About<&'d Descr>) -> Self {
+        Self {
+            exact_arrow_evidence: cx.exact_arrow_evidence,
+            about,
+        }
+    }
+}
+
 impl<D> Question<D> {
     fn map<E>(self, mut operand: impl FnMut(D) -> E) -> Question<E> {
-        match self {
-            Self::Empty(a) => Question::Empty(operand(a)),
-            Self::Subtype(a, b) => Question::Subtype(operand(a), operand(b)),
-            Self::Disjoint(a, b) => Question::Disjoint(operand(a), operand(b)),
+        let about = match self.about {
+            About::Empty(a) => About::Empty(operand(a)),
+            About::Subtype(a, b) => About::Subtype(operand(a), operand(b)),
+            About::Disjoint(a, b) => About::Disjoint(operand(a), operand(b)),
+        };
+        Question {
+            exact_arrow_evidence: self.exact_arrow_evidence,
+            about,
         }
     }
 }
 
 impl<D: std::borrow::Borrow<Descr>> Question<D> {
     fn borrowed(&self) -> Question<&Descr> {
-        match self {
-            Self::Empty(a) => Question::Empty(a.borrow()),
-            Self::Subtype(a, b) => Question::Subtype(a.borrow(), b.borrow()),
-            Self::Disjoint(a, b) => Question::Disjoint(a.borrow(), b.borrow()),
+        let about = match &self.about {
+            About::Empty(a) => About::Empty(a.borrow()),
+            About::Subtype(a, b) => About::Subtype(a.borrow(), b.borrow()),
+            About::Disjoint(a, b) => About::Disjoint(a.borrow(), b.borrow()),
+        };
+        Question {
+            exact_arrow_evidence: self.exact_arrow_evidence,
+            about,
         }
     }
 }

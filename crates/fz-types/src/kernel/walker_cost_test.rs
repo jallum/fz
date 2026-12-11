@@ -166,7 +166,7 @@ fn a_shared_element_difference_is_proved_again_outside_its_recursive_assumption(
     let decide = || cx.element_differences.is_empty(cx, &Coord::Interned(a), int);
     assert!(
         cx.recursion
-            .assume(recursive::Question::Empty(&difference), || false, decide)
+            .assume(recursive::Question::empty(cx, &difference), || false, decide)
     );
     assert!(!decide());
 }

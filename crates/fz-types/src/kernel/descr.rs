@@ -804,7 +804,7 @@ impl Descr {
             return self.is_empty_walked(cx);
         }
         cx.recursion.assume(
-            Question::Empty(self),
+            Question::empty(cx, self),
             || cx.parts_are_finished(self),
             || self.is_empty_walked(cx),
         )
@@ -836,7 +836,7 @@ impl Descr {
             return self.is_subtype_walked(cx, other);
         }
         cx.recursion.assume(
-            Question::Subtype(self, other),
+            Question::subtype(cx, self, other),
             || cx.parts_are_finished(self) && cx.parts_are_finished(other),
             || self.is_subtype_walked(cx, other),
         )
@@ -869,7 +869,7 @@ impl Descr {
             return self.is_disjoint_walked(cx, other);
         }
         cx.recursion.assume(
-            Question::Disjoint(self, other),
+            Question::disjoint(cx, self, other),
             || cx.parts_are_finished(self) && cx.parts_are_finished(other),
             || self.is_disjoint_walked(cx, other),
         )
