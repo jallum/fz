@@ -5,11 +5,13 @@ use super::lower::{OperandPlace, StackProofFailure};
 use super::routes::Reachable;
 use crate::compiler2::drive::{ExecutionContext, Job};
 use crate::compiler2::drive_harness::assert_resolved;
+use crate::compiler2::pull::ProductSessions;
 use crate::compiler2::{ActivationKey, DataError, ExecutableNeed, FunctionId, JobCompletion, StackLabel, Ty, World};
 use crate::telemetry::ConfiguredTelemetry;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
+use std::time::Duration;
 
 /// One `stack_seed.solved` event, as its handler read it.
 #[derive(Clone, Debug)]
@@ -516,4 +518,38 @@ fn a_refused_seed_names_the_operand_it_could_not_label() {
         .filter_map(|solve| solve.refusal.as_deref())
         .collect::<Vec<_>>();
     assert_eq!(refusals, ["unlabeled Opaque at scan[1, 0]"], "{:?}", log.solves);
+}
+
+/// A frame that saves what a specified call returns is labeled by the call's
+/// contract. `Map.new/1` is declared to return a map, so once that contract is
+/// read the seed is solved and the cycle's routes bound its stack; an attempt
+/// made before the contract exists waits for it. Without the label the seed is
+/// refused and the receivers climb on evidence until the drive gives up; the
+/// timeout only keeps that failure from hanging the test.
+#[test]
+fn a_frame_that_saves_a_specified_call_is_labeled_by_its_contract() {
+    let saves_a_map = FRAMES.replace("[:a, :m | s])\n", "[:a, Map.new([{:k, 1}]) | s])\n");
+    let tel = ConfiguredTelemetry::new();
+    let events = SolverEvents::install(&tel);
+    let mut world = World::new();
+    world.submit_code(Some("frames.fz".to_owned()), saves_a_map);
+    world.submit_code(Some("main.fz".to_owned()), main_calling("Frames.scan(<<0, 1, 3>>, [])"));
+    world.submit_root(None, "main".to_owned(), 0, ExecutableNeed::Value);
+    let outcome = ExecutionContext::drive_standalone(
+        &mut world,
+        &tel,
+        &mut ProductSessions::default(),
+        Some(Duration::from_secs(10)),
+    );
+    let log = events.take();
+    let last = log.solves.last().expect("the seed is solved");
+    assert_eq!((&last.refusal, last.awaited.len()), (&None, 0), "{:?}", log.solves);
+    assert!(
+        log.solves
+            .iter()
+            .all(|solve| solve.refusal.is_none() || !solve.awaited.is_empty()),
+        "an attempt refused before the contract existed waits for it: {:?}",
+        log.solves
+    );
+    assert_resolved(outcome, "a cycle whose frame saves a map");
 }
