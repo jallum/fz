@@ -31,8 +31,8 @@ pub(crate) enum SiteKind {
     Tuple,
     Cons,
     Map,
-    Reverse,
-    FromList,
+    /// A library operation the solver follows, over its one operand.
+    Primitive(Primitive),
 }
 
 /// What a stack cell holds, as the solver names it: a value, a kind of
@@ -284,8 +284,7 @@ impl Adapted {
                 StackLabel::EmptyMap => DataLabel::EmptyMap,
                 StackLabel::Site(SiteKind::Cons) => DataLabel::Cons,
                 StackLabel::Site(SiteKind::Tuple) => DataLabel::Tuple,
-                StackLabel::Site(SiteKind::Reverse) => DataLabel::Reverse,
-                StackLabel::Site(SiteKind::FromList) => DataLabel::FromList,
+                StackLabel::Site(SiteKind::Primitive(operation)) => DataLabel::Primitive(*operation),
                 StackLabel::Site(SiteKind::Map) => DataLabel::Map,
                 StackLabel::Callable(arity) => DataLabel::WholeKind(world.types_mut().fun_of_arity(*arity)),
             })
@@ -598,8 +597,7 @@ impl Symbols {
                 SiteKind::Map,
                 fields.iter().flat_map(|(key, value)| [key, value]).collect(),
             ),
-            Value::Primitive(Primitive::Reverse, arg) => (SiteKind::Reverse, vec![arg.as_ref()]),
-            Value::Primitive(Primitive::FromList, arg) => (SiteKind::FromList, vec![arg.as_ref()]),
+            Value::Primitive(operation, arg) => (SiteKind::Primitive(*operation), vec![arg.as_ref()]),
             _ => {
                 return self.ordinary(value).map(Term::Label).ok_or_else(|| {
                     unlabeled(
@@ -720,12 +718,13 @@ fn category(types: &mut Types, label: &StackLabel) -> Option<Ty> {
         StackLabel::Empty => types.empty_list(),
         StackLabel::Kind(ty) => *ty,
         StackLabel::Callable(arity) => types.fun_of_arity(*arity),
-        StackLabel::EmptyMap | StackLabel::Site(SiteKind::Map | SiteKind::FromList) => types.map_top(),
+        StackLabel::EmptyMap | StackLabel::Site(SiteKind::Map) => types.map_top(),
+        StackLabel::Site(SiteKind::Primitive(operation)) => return operation.image_kind(types),
         StackLabel::Site(SiteKind::Cons) => {
             let any = types.any();
             types.cons_cell(any, any)
         }
-        StackLabel::Site(SiteKind::Tuple | SiteKind::Reverse) => return None,
+        StackLabel::Site(SiteKind::Tuple) => return None,
     })
 }
 
@@ -736,12 +735,9 @@ fn verdict(types: &mut Types, label: &StackLabel, region: &Region<Ty>) -> GuardA
             .unwrap_or(GuardAnswer::Unknown),
         Region::Equal(ComparisonValue::Const(value)) => match label {
             StackLabel::Ground(actual) => GuardAnswer::proven(*actual == runtime_literal(value)),
-            StackLabel::Site(
-                SiteKind::Tuple | SiteKind::Cons | SiteKind::Map | SiteKind::Reverse | SiteKind::FromList,
-            )
-            | StackLabel::Empty
-            | StackLabel::EmptyMap
-            | StackLabel::Callable(..) => GuardAnswer::Fails,
+            StackLabel::Site(_) | StackLabel::Empty | StackLabel::EmptyMap | StackLabel::Callable(..) => {
+                GuardAnswer::Fails
+            }
             StackLabel::Kind(_) => category(types, label)
                 .zip(category(types, &StackLabel::Ground(value.clone())))
                 .filter(|(actual, singleton)| types.is_disjoint(actual, singleton))
@@ -750,7 +746,14 @@ fn verdict(types: &mut Types, label: &StackLabel, region: &Region<Ty>) -> GuardA
         Region::List(kind) => match label {
             StackLabel::Empty => GuardAnswer::proven(matches!(kind, ListRegion::Empty)),
             StackLabel::Site(SiteKind::Cons) => GuardAnswer::proven(matches!(kind, ListRegion::Cons)),
-            StackLabel::Kind(_) | StackLabel::Site(SiteKind::Reverse) => GuardAnswer::Unknown,
+            StackLabel::Kind(_) => GuardAnswer::Unknown,
+            StackLabel::Site(SiteKind::Primitive(operation)) => operation
+                .image_kind(types)
+                .filter(|image| {
+                    let lists = types.any_list();
+                    types.is_disjoint(image, &lists)
+                })
+                .map_or(GuardAnswer::Unknown, |_| GuardAnswer::Fails),
             _ => GuardAnswer::Fails,
         },
         _ => GuardAnswer::Unknown,
