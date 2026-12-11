@@ -1570,6 +1570,12 @@ no lanes likewise needs no operand to encode
 `ir_interp/backend.rs`). When the interpreter has no return operand binding,
 it decodes the zero-lane contract to retain any tuple or callable structure.
 
+When a native call returns lanes that its caller must adapt, the continuation
+has no captures. Within one lowered executable and native owner, calls sharing
+the source layout use one continuation. The layout includes its structural
+shape, carrier, lane types and lane representations. The executable fixes the
+destination layout and effects, and the owner fixes the return ABI.
+
 The interpreter environment supplies a third kind of evidence. Only a callee
 ordinal absent from the sparse published semantic inputs is missing and permits
 its exact direct target to run. `bind_executable_inputs` decodes every published

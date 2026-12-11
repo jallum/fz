@@ -118,7 +118,7 @@ pub struct BackendSemanticInputLayout {
     pub layout: BackendValueLayout,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct BackendValueLayout {
     pub structural: ShapeId,
     pub carrier: TransportCarrier,
