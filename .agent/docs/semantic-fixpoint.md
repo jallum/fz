@@ -62,7 +62,10 @@ from one call analysis and may only be read together. A row also carries `entry`
 column's value admitted where the caller passed it, before any narrowing (see
 [exceptions](exceptions.md) for how a map update or a field read reads it). Rows that merge by
 equivalence, dominance, list fusion or the budget collapse join their
-entries, and the entry is never part of a row's identity. Rows join by set
+entries. The column antichain remains the row-insertion identity (so equal
+columns absorb a caller's new entry evidence), but aggregate equivalence also
+compares each row's entry: replacing or withdrawing a publisher must wake
+readers when only `MapReach` changed. Rows join by set
 insertion — never by column-wise union, which would invent Cartesian input
 combinations (fz-9i4.7.10.2). Row compression at the insertion point
 (`ActivationInputAlternatives::insert_row`) uses separate judgements:
