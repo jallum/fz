@@ -2,8 +2,9 @@
 use super::lower::{Edge, Guard, GuardAnswer, SolverPrimitive, StackProofFailure, Value, ground_type, runtime_literal};
 use super::stack::data::{self, DataLabel, SiteOperand, SiteRecord};
 use super::stack::{
-    EquationId, FiniteGraph, FiniteLanguages, FiniteSeed, Function, FunctionId as FiniteFunction, LabelId, MatchCell,
-    OperandFilter, SeedIndex, SignedPrefix, Term, Transfer, TransferIndex,
+    ArgumentSlot, CellIndex, EquationId, FiniteGraph, FiniteLanguages, FiniteSeed, Function,
+    FunctionId as FiniteFunction, LabelId, MatchCell, OperandFilter, SeedIndex, SignedPrefix, Term, Transfer,
+    TransferIndex,
 };
 use crate::compiler2::{ControlEntryId, FunctionId, Ty, Types, World};
 use crate::dispatch_matrix::{ComparisonValue, ListRegion, Region};
@@ -42,13 +43,13 @@ enum Label {
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(in crate::compiler2) struct TypedStackRow {
-    pub operands: Vec<(usize, Option<Ty>)>,
+    pub operands: Vec<(ArgumentSlot, Option<Ty>)>,
     pub stack: Option<Ty>,
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(in crate::compiler2) struct RoutedStackRow {
-    pub operands: Vec<(usize, Option<Ty>)>,
+    pub operands: Vec<(ArgumentSlot, Option<Ty>)>,
     pub stack: Ty,
     pub partitions: Vec<Ty>,
 }
@@ -62,7 +63,7 @@ pub(in crate::compiler2) struct PublishingSite {
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) struct PublishedStackRow {
-    pub source_operands: Vec<(usize, Option<Ty>)>,
+    pub source_operands: Vec<(ArgumentSlot, Option<Ty>)>,
     pub destination: TypedStackRow,
     pub written: usize,
     pub popped: usize,
@@ -238,7 +239,7 @@ impl Adapted {
                                     Term::Argument(index) => {
                                         SiteOperand::Label(source.operands[slots.binary_search(&index).unwrap()])
                                     }
-                                    Term::Cell(index) => SiteOperand::Label(hit.heads[index]),
+                                    Term::Cell(index) => SiteOperand::Label(hit.heads[index.0]),
                                 }
                             })
                             .collect();
@@ -376,7 +377,7 @@ impl Adapted {
         function: FiniteFunction,
         operands: &[LabelId],
         support: &StackSupport,
-    ) -> Vec<(usize, Option<Ty>)> {
+    ) -> Vec<(ArgumentSlot, Option<Ty>)> {
         self.graph.functions[function.0]
             .live
             .iter()
@@ -461,7 +462,8 @@ impl Adapted {
 
 fn reads_same_value(left: Term, right: Term) -> bool {
     match (left, right) {
-        (Term::Argument(a), Term::Argument(b)) | (Term::Cell(a), Term::Cell(b)) => a == b,
+        (Term::Argument(a), Term::Argument(b)) => a == b,
+        (Term::Cell(a), Term::Cell(b)) => a == b,
         _ => false,
     }
 }
@@ -583,8 +585,8 @@ impl Symbols {
     }
 }
 
-fn field(operands: &[Value], index: usize) -> Result<&Value, StackProofFailure> {
-    operands.get(index).ok_or(StackProofFailure::OperandIndexOutOfRange)
+fn field(operands: &[Value], slot: ArgumentSlot) -> Result<&Value, StackProofFailure> {
+    operands.get(slot.0).ok_or(StackProofFailure::OperandIndexOutOfRange)
 }
 
 fn stack_parts(mut value: &Value) -> (Vec<&Value>, &Value) {
@@ -596,7 +598,7 @@ fn stack_parts(mut value: &Value) -> (Vec<&Value>, &Value) {
     (heads, value)
 }
 
-fn arguments(value: &Value, live: &mut BTreeSet<usize>) {
+fn arguments(value: &Value, live: &mut BTreeSet<ArgumentSlot>) {
     match value {
         Value::Argument(index) => {
             live.insert(*index);
@@ -616,10 +618,10 @@ fn arguments(value: &Value, live: &mut BTreeSet<usize>) {
 }
 
 fn liveness(
-    carriers: &BTreeMap<FunctionId, usize>,
+    carriers: &BTreeMap<FunctionId, ArgumentSlot>,
     edges: &[Edge],
-    observe: &[(FunctionId, usize)],
-) -> Result<BTreeMap<FunctionId, BTreeSet<usize>>, StackProofFailure> {
+    observe: &[(FunctionId, ArgumentSlot)],
+) -> Result<BTreeMap<FunctionId, BTreeSet<ArgumentSlot>>, StackProofFailure> {
     let mut live = carriers
         .keys()
         .map(|&function| (function, BTreeSet::new()))
@@ -729,11 +731,11 @@ fn guards(
     tests: &[Guard],
     mut transfer: Transfer,
 ) -> Result<Vec<Transfer>, StackProofFailure> {
-    let mut cells = BTreeMap::<usize, (Vec<LabelId>, bool)>::new();
+    let mut cells = BTreeMap::<CellIndex, (Vec<LabelId>, bool)>::new();
     for Guard(subject, region, pass) in tests {
         match subject {
             Value::Stack(offset) => {
-                let mut test = present(*offset);
+                let mut test = present(offset.0);
                 test.positive = *pass;
                 match region {
                     Region::List(ListRegion::Empty) => {
@@ -780,18 +782,19 @@ fn guards(
     let mut missing = Vec::new();
     for (offset, (allowed, admits_absence)) in cells {
         // Once this cell is absent, every later cell is absent as well.
-        if admits_absence && offset >= required_length && last_required_cell.is_none_or(|required| required < offset) {
+        if admits_absence && offset.0 >= required_length && last_required_cell.is_none_or(|required| required < offset)
+        {
             missing.extend(alternatives.iter().cloned().map(|mut branch| {
                 branch.stack.push(SignedPrefix {
                     positive: false,
-                    ..present(offset)
+                    ..present(offset.0)
                 });
                 branch
             }));
         }
         if allowed.len() == labels.len() {
             for transfer in &mut alternatives {
-                transfer.stack.push(present(offset));
+                transfer.stack.push(present(offset.0));
             }
         } else {
             alternatives = alternatives
@@ -801,7 +804,7 @@ fn guards(
                         let mut transfer = transfer.clone();
                         transfer.stack.push(SignedPrefix {
                             cells: vec![MatchCell::Exact(*label)],
-                            ..present(offset)
+                            ..present(offset.0)
                         });
                         transfer
                     })
@@ -815,10 +818,10 @@ fn guards(
 
 pub(super) fn build(
     world: &mut World,
-    carriers: &BTreeMap<FunctionId, usize>,
+    carriers: &BTreeMap<FunctionId, ArgumentSlot>,
     edges: &[Edge],
     entries: &[Entry],
-    observe: &[(FunctionId, usize)],
+    observe: &[(FunctionId, ArgumentSlot)],
 ) -> Result<Adapted, StackProofFailure> {
     if entries.is_empty() {
         return Err(StackProofFailure::MissingEntryEvidence);
@@ -836,7 +839,7 @@ pub(super) fn build(
     let functions = carriers.keys().copied().collect::<Vec<_>>();
     for (&function, &carrier) in carriers {
         let arity = world.function_arity(function);
-        if carrier >= arity || live[&function].iter().any(|&index| index >= arity) {
+        if carrier.0 >= arity || live[&function].iter().any(|&index| index.0 >= arity) {
             return Err(StackProofFailure::OperandOutsideArity);
         }
     }
@@ -874,7 +877,7 @@ pub(super) fn build(
     for edge in edges {
         let carrier = carriers[&edge.destination];
         let (heads, tail) = stack_parts(field(&edge.operands, carrier)?);
-        let Value::Stack(retain) = *tail else {
+        let Value::Stack(CellIndex(retain)) = *tail else {
             return Err(StackProofFailure::OutgoingStackReplacesSuffix);
         };
         let mut recipes = Vec::new();
@@ -886,11 +889,11 @@ pub(super) fn build(
         let prefix = heads
             .into_iter()
             .enumerate()
-            .map(|(index, head)| symbols.term(head, site.operand(carrier).operand(index), &mut recipes))
+            .map(|(index, head)| symbols.term(head, site.operand(carrier.0).operand(index), &mut recipes))
             .collect::<Result<_, _>>()?;
         let destination = live[&edge.destination]
             .iter()
-            .map(|&i| symbols.term(field(&edge.operands, i)?, site.operand(i), &mut recipes))
+            .map(|&i| symbols.term(field(&edge.operands, i)?, site.operand(i.0), &mut recipes))
             .collect::<Result<_, _>>()?;
         let read_cells = recipes
             .iter()
@@ -903,8 +906,8 @@ pub(super) fn build(
                 }
             })
             .collect::<BTreeSet<_>>();
-        let width = read_cells.last().map_or(0, |index| index + 1);
-        let stack = read_cells.into_iter().map(present).collect();
+        let width = read_cells.last().map_or(0, |index| index.0 + 1);
+        let stack = read_cells.into_iter().map(|index| present(index.0)).collect();
         pending.push((
             edge,
             Transfer {

@@ -1,6 +1,6 @@
 use super::{
-    ControlId, EquationId, Error, FiniteGraph, FiniteLanguages, FiniteSeed, Function, FunctionId, LabelId,
-    OperandFilter, SeedIndex, Term, Transfer, TransferIndex,
+    ArgumentSlot, CellIndex, ControlId, EquationId, Error, FiniteGraph, FiniteLanguages, FiniteSeed, Function,
+    FunctionId, LabelId, OperandFilter, SeedIndex, Term, Transfer, TransferIndex,
 };
 use fz_types::Types;
 
@@ -17,8 +17,12 @@ fn a_matched_cell_can_select_the_target_without_merging_external_seeds() {
         labels: 4,
         functions: vec![
             Function { live: vec![] },
-            Function { live: vec![5] },
-            Function { live: vec![1] },
+            Function {
+                live: vec![ArgumentSlot(5)],
+            },
+            Function {
+                live: vec![ArgumentSlot(1)],
+            },
             Function { live: vec![] },
         ],
         seeds: [[key_a, saved_a], [key_b, saved_b], [key_a, saved_b]]
@@ -35,7 +39,7 @@ fn a_matched_cell_can_select_the_target_without_merging_external_seeds() {
                 to: FunctionId(1),
                 operands: vec![],
                 stack: vec![],
-                destination: vec![Term::Cell(0)],
+                destination: vec![Term::Cell(CellIndex(0))],
                 prefix: vec![],
                 retain: 0,
             },
@@ -43,12 +47,12 @@ fn a_matched_cell_can_select_the_target_without_merging_external_seeds() {
                 from: FunctionId(1),
                 to: FunctionId(2),
                 operands: vec![OperandFilter {
-                    argument: 5,
+                    argument: ArgumentSlot(5),
                     permitted: vec![key_a, key_b],
                 }],
                 stack: vec![],
-                destination: vec![Term::Argument(5)],
-                prefix: vec![Term::Cell(1), Term::Argument(5)],
+                destination: vec![Term::Argument(ArgumentSlot(5))],
+                prefix: vec![Term::Cell(CellIndex(1)), Term::Argument(ArgumentSlot(5))],
                 retain: 2,
             },
             // This control is admitted only for key B.
@@ -56,7 +60,7 @@ fn a_matched_cell_can_select_the_target_without_merging_external_seeds() {
                 from: FunctionId(1),
                 to: FunctionId(3),
                 operands: vec![OperandFilter {
-                    argument: 5,
+                    argument: ArgumentSlot(5),
                     permitted: vec![key_b],
                 }],
                 stack: vec![],
@@ -118,7 +122,7 @@ fn an_unclassified_operand_is_refused_instead_of_inventing_a_value() {
             operands: vec![],
             stack: vec![],
             destination: vec![],
-            prefix: vec![Term::Argument(4)],
+            prefix: vec![Term::Argument(ArgumentSlot(4))],
             retain: 0,
         }],
     };
@@ -126,7 +130,7 @@ fn an_unclassified_operand_is_refused_instead_of_inventing_a_value() {
         graph.solve(),
         Err(Error::UnknownOperand {
             function: FunctionId(0),
-            argument: 4
+            argument: ArgumentSlot(4)
         })
     ));
 }

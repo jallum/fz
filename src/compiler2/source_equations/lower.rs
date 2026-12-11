@@ -1,3 +1,4 @@
+use super::stack::{ArgumentSlot, CellIndex};
 use crate::ast::BitType;
 use crate::compiler2::body::{ControlDestination, DirectCallee, SubjectOwner};
 use crate::compiler2::{
@@ -101,9 +102,9 @@ pub(super) enum Value {
     Map(Vec<(Value, Value)>),
     Callable(FunctionId, usize),
     Kind(Ty),
-    Argument(usize),
-    Stack(usize),
-    Cell(usize),
+    Argument(ArgumentSlot),
+    Stack(CellIndex),
+    Cell(CellIndex),
     Primitive(SolverPrimitive, Rc<Value>),
     Opaque,
 }
@@ -177,7 +178,7 @@ impl Value {
     fn project(&self, world: &mut World, kind: &ProjectionKind) -> Self {
         match (self, kind) {
             (s, ProjectionKind::TupleField(i)) => s.field(*i as usize),
-            (Self::Stack(i), ProjectionKind::ListTail) => Self::Stack(i + 1),
+            (Self::Stack(i), ProjectionKind::ListTail) => Self::Stack(CellIndex(i.0 + 1)),
             (Self::Stack(i), ProjectionKind::ListHead) => Self::Cell(*i),
             (Self::Cons(pair), ProjectionKind::ListTail) => pair.1.clone(),
             (Self::Cons(pair), ProjectionKind::ListHead) => pair.0.clone(),
@@ -446,7 +447,7 @@ fn constant_helper(world: &World, function: FunctionId, reads: &mut ProofReads) 
 
 fn scalar_bound(world: &mut World, value: &Value, inputs: &[ArgumentFact]) -> Option<Ty> {
     let ty = match value {
-        Value::Argument(slot) => return inputs.get(*slot)?.scalar,
+        Value::Argument(slot) => return inputs.get(slot.0)?.scalar,
         Value::Literal(_) | Value::Kind(_) => value.category(world)?,
         _ => return None,
     };
@@ -754,14 +755,14 @@ impl ArgumentFact {
 pub(super) struct ScalarBounds(BTreeMap<FunctionId, Vec<Option<Ty>>>);
 
 impl ScalarBounds {
-    pub(super) fn get(&self, function: FunctionId, slot: usize) -> Option<Ty> {
-        self.0.get(&function)?.get(slot).copied().flatten()
+    pub(super) fn get(&self, function: FunctionId, slot: ArgumentSlot) -> Option<Ty> {
+        self.0.get(&function)?.get(slot.0).copied().flatten()
     }
 }
 
 pub(super) fn templates(
     world: &mut World,
-    members: &BTreeMap<FunctionId, usize>,
+    members: &BTreeMap<FunctionId, ArgumentSlot>,
     from: FunctionId,
     operands: &[Value],
     reads: &mut ProofReads,
@@ -779,12 +780,12 @@ pub(super) fn templates(
         let mut arguments = inputs
             .iter()
             .enumerate()
-            .map(|(index, fact)| fact.literal.clone().unwrap_or(Value::Argument(index)))
+            .map(|(index, fact)| fact.literal.clone().unwrap_or(Value::Argument(ArgumentSlot(index))))
             .collect::<Vec<_>>();
         let carrier = *members.get(&function).ok_or(StackProofFailure::EntryOutsideComponent)?;
         *arguments
-            .get_mut(carrier)
-            .ok_or(StackProofFailure::CarrierOutsideArity)? = Value::Stack(0);
+            .get_mut(carrier.0)
+            .ok_or(StackProofFailure::CarrierOutsideArity)? = Value::Stack(CellIndex(0));
         let rows = extract(world, function, &arguments, &group, inputs, reads)?;
         let incoming = rows
             .iter()

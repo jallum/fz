@@ -1,17 +1,23 @@
 use fz_types::{Ty, Types};
 
 use super::adapter::TypedStackRow;
+use super::stack::ArgumentSlot;
 
 /// Restrict the operands of this call to one source-derived control product.
-pub(super) fn publication(types: &mut Types, actual: &[Ty], slot: usize, control: &TypedStackRow) -> Option<Vec<Ty>> {
+pub(super) fn publication(
+    types: &mut Types,
+    actual: &[Ty],
+    slot: ArgumentSlot,
+    control: &TypedStackRow,
+) -> Option<Vec<Ty>> {
     let mut row = actual.to_vec();
     for &(column, domain) in &control.operands {
         if let Some(domain) = domain {
-            row[column] = meet(types, row[column], domain)?;
+            row[column.0] = meet(types, row[column.0], domain)?;
         }
     }
     if let Some(stack) = control.stack {
-        row[slot] = meet(types, row[slot], stack)?;
+        row[slot.0] = meet(types, row[slot.0], stack)?;
     }
     Some(row)
 }

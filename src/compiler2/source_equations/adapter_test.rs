@@ -60,7 +60,7 @@ fn a_negative_projected_test_also_accepts_a_missing_cell() {
         &mut world,
         &labels,
         &[Guard(
-            Value::Cell(0),
+            Value::Cell(CellIndex(0)),
             Region::Equal(ComparisonValue::Const(GroundValue::Atom("wanted".into()))),
             false,
         )],
@@ -116,17 +116,19 @@ fn typed_stack_rows_keep_control_operands_and_preserve_an_opaque_column() {
         from: f,
         to: f,
         operands: vec![OperandFilter {
-            argument: 1,
+            argument: ArgumentSlot(1),
             permitted: vec![initial],
         }],
         stack: Vec::new(),
-        destination: vec![Term::Label(destination), Term::Argument(3)],
+        destination: vec![Term::Label(destination), Term::Argument(ArgumentSlot(3))],
         prefix: vec![Term::Label(frame); length],
         retain: 0,
     };
     let graph = FiniteGraph {
         labels: labels.len(),
-        functions: vec![Function { live: vec![1, 3] }],
+        functions: vec![Function {
+            live: vec![ArgumentSlot(1), ArgumentSlot(3)],
+        }],
         seeds: vec![FiniteSeed {
             function: f,
             operands: vec![initial, opaque],
@@ -176,7 +178,10 @@ fn typed_stack_rows_keep_control_operands_and_preserve_an_opaque_column() {
         let [row] = rows[&site].as_slice() else {
             panic!("expected one reached site row");
         };
-        assert_eq!(row.destination.operands, [(1, Some(tag)), (3, None)]);
+        assert_eq!(
+            row.destination.operands,
+            [(ArgumentSlot(1), Some(tag)), (ArgumentSlot(3), None)]
+        );
         assert!(types.is_equivalent(&row.destination.stack.unwrap(), &expected));
         assert!(types.is_disjoint(&row.destination.stack.unwrap(), &wrong));
     }
@@ -206,7 +211,14 @@ fn publishing_sites_keep_sibling_stacks_separate_at_one_target_control() {
         materialized: Default::default(),
         graph: FiniteGraph {
             labels: 4,
-            functions: vec![Function { live: vec![1] }, Function { live: vec![0] }],
+            functions: vec![
+                Function {
+                    live: vec![ArgumentSlot(1)],
+                },
+                Function {
+                    live: vec![ArgumentSlot(0)],
+                },
+            ],
             seeds: vec![FiniteSeed {
                 function: FiniteFunction(0),
                 operands: vec![input],
@@ -249,8 +261,8 @@ fn publishing_sites_keep_sibling_stacks_separate_at_one_target_control() {
         let [row] = sites_by_key[&site].as_slice() else {
             panic!("expected one witnessed publication")
         };
-        assert_eq!(row.source_operands, [(1, Some(input))]);
-        assert_eq!(row.destination.operands, [(0, Some(output))]);
+        assert_eq!(row.source_operands, [(ArgumentSlot(1), Some(input))]);
+        assert_eq!(row.destination.operands, [(ArgumentSlot(0), Some(output))]);
         assert_eq!(row.written, length);
         assert!(types.is_equivalent(&row.destination.stack.unwrap(), &correct));
         assert!(types.is_disjoint(&row.destination.stack.unwrap(), &wrong));
@@ -262,16 +274,20 @@ fn publishing_sites_keep_sibling_stacks_separate_at_one_target_control() {
     assert!(
         unknown_stack
             .iter()
-            .any(|row| row.destination.operands == [(0, Some(output))])
+            .any(|row| row.destination.operands == [(ArgumentSlot(0), Some(output))])
     );
-    assert!(unknown_stack.iter().any(|row| row.destination.operands == [(0, None)]));
+    assert!(
+        unknown_stack
+            .iter()
+            .any(|row| row.destination.operands == [(ArgumentSlot(0), None)])
+    );
 
     let genuine = types.atom_lit("genuine");
     let actual_key = types.union(output, genuine);
     let actual_stack = types.union(nil, one);
     let family = super::super::FamilyInputs {
         cycle: std::rc::Rc::new(super::super::Cycle {
-            positions: BTreeMap::from([(source, 0), (destination, 1)]),
+            positions: BTreeMap::from([(source, ArgumentSlot(0)), (destination, ArgumentSlot(1))]),
             consumers: vec![destination],
             preserved: BTreeSet::new(),
         }),
@@ -329,9 +345,9 @@ def walk(<<>>, xs, acc), do: {xs, acc}
         function: f,
         operands: original.clone(),
     };
-    let carriers = BTreeMap::from([(f, 1)]);
+    let carriers = BTreeMap::from([(f, ArgumentSlot(1))]);
     let (edges, _) = templates(world, &carriers, f, &original, &mut ProofReads::default()).unwrap();
-    let adapted = build(world, &carriers, &edges, &[entry], &[(f, 2)]).unwrap();
+    let adapted = build(world, &carriers, &edges, &[entry], &[(f, ArgumentSlot(2))]).unwrap();
     let relation = adapted.solve(world).unwrap().pop().unwrap();
     let rows = || relation.sites.values().flatten().map(|row| &row.destination);
     let types = world.types_mut();
@@ -343,25 +359,27 @@ def walk(<<>>, xs, acc), do: {xs, acc}
     let ends_in_saved = types.cons_cell(saved, unknown);
     let pushed = types.cons_cell(frame, ends_in_saved);
     assert!(rows().any(|row| {
-        row.operands.contains(&(2, Some(saved))) && row.stack.is_some_and(|stack| types.is_equivalent(&stack, &nil))
+        row.operands.contains(&(ArgumentSlot(2), Some(saved)))
+            && row.stack.is_some_and(|stack| types.is_equivalent(&stack, &nil))
     }));
     assert!(rows().any(|row| {
-        row.operands.contains(&(2, Some(inside))) && row.stack.is_some_and(|stack| types.is_subtype(&stack, &pushed))
+        row.operands.contains(&(ArgumentSlot(2), Some(inside)))
+            && row.stack.is_some_and(|stack| types.is_subtype(&stack, &pushed))
     }));
 
     let push_pair = Edge {
         source: f,
         destination: f,
         site: ControlEntryId::from_u32(1),
-        tests: vec![Guard(Value::Stack(0), Region::List(ListRegion::Empty), true)],
+        tests: vec![Guard(Value::Stack(CellIndex(0)), Region::List(ListRegion::Empty), true)],
         operands: vec![
             Value::Kind(world.types_mut().str_t()),
             Value::Cons(std::rc::Rc::new((
                 Value::Tuple(vec![
-                    Value::Tuple(vec![Value::Argument(2), Value::Argument(2)]),
-                    Value::Argument(2),
+                    Value::Tuple(vec![Value::Argument(ArgumentSlot(2)), Value::Argument(ArgumentSlot(2))]),
+                    Value::Argument(ArgumentSlot(2)),
                 ]),
-                Value::Stack(0),
+                Value::Stack(CellIndex(0)),
             ))),
             atom("inside"),
         ],
@@ -370,7 +388,7 @@ def walk(<<>>, xs, acc), do: {xs, acc}
         function: f,
         operands: vec![Value::Kind(world.types_mut().str_t()), Value::Empty, atom(name)],
     });
-    let adapted = build(world, &carriers, &[push_pair], &entries, &[(f, 2)]).unwrap();
+    let adapted = build(world, &carriers, &[push_pair], &entries, &[(f, ArgumentSlot(2))]).unwrap();
     let result = adapted.graph.solve_with_observed_cells(&adapted.widths).unwrap();
     let records = (0..2)
         .map(SeedIndex)

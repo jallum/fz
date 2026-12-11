@@ -23,6 +23,14 @@ pub struct ControlId(pub usize);
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct LabelId(pub usize);
 
+/// Which positional argument of a function: an index into its operands.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct ArgumentSlot(pub usize);
+
+/// Which cell of the stack, counted from the top.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct CellIndex(pub usize);
+
 /// Position of a transfer in `FiniteGraph::transfers`.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct TransferIndex(pub usize);
@@ -44,7 +52,7 @@ pub enum MatchCell {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum WriteCell {
     Label(LabelId),
-    Cell(usize),
+    Cell(CellIndex),
 }
 
 /// A prefix at a stack offset. An exact test also requires the stack to end
@@ -78,7 +86,7 @@ pub enum Error {
     UnsortedOperands(FunctionId),
     UnknownOperand {
         function: FunctionId,
-        argument: usize,
+        argument: ArgumentSlot,
     },
     OperandCount {
         function: FunctionId,
@@ -105,7 +113,11 @@ impl fmt::Display for Error {
                 write!(f, "function {} has non-increasing live operand slots", id.0)
             }
             Self::UnknownOperand { function, argument } => {
-                write!(f, "function {} has no live operand at argument {argument}", function.0)
+                write!(
+                    f,
+                    "function {} has no live operand at argument {}",
+                    function.0, argument.0
+                )
             }
             Self::OperandCount {
                 function,
@@ -133,8 +145,8 @@ fn checked_label(labels: usize, id: LabelId) -> Result<(), Error> {
     (id.0 < labels).then_some(()).ok_or(Error::UnknownLabel(id))
 }
 
-fn checked_cell(index: usize) -> Result<usize, Error> {
-    index.checked_add(1).ok_or(Error::PrefixLengthOverflow)
+fn checked_cell(index: CellIndex) -> Result<usize, Error> {
+    index.0.checked_add(1).ok_or(Error::PrefixLengthOverflow)
 }
 
 fn test_width(labels: usize, tests: &[SignedPrefix], retain: usize) -> Result<usize, Error> {
@@ -477,7 +489,7 @@ impl<'a> Saturation<'a> {
         }
         let read = |cell| match cell {
             WriteCell::Label(label) => Some(label),
-            WriteCell::Cell(index) => match heads.get(index)? {
+            WriteCell::Cell(index) => match heads.get(index.0)? {
                 Symbol::Cell(label) => Some(*label),
                 _ => None,
             },
