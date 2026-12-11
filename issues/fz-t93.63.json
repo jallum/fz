@@ -7,9 +7,9 @@
   "id": "fz-t93.63",
   "labels": [],
   "parent": "fz-t93",
-  "priority": 1,
+  "priority": 3,
   "status": "open",
   "title": "An edited function's settled return matches its new body whatever order the agenda pops jobs",
   "type": "bug",
-  "updated_at": "2026-12-11T00:45:21Z"
+  "updated_at": "2026-12-11T00:45:22Z"
 }
