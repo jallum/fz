@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-11T04:20:13Z",
+  "description": "From: Remediation (relayed by the Coordinator 2026-12-10). Filed after a duplicate search (UnsupportedFiniteOperand, stack_receiver: nearest fz-9zq.62.84, which names this refusal for 01979 but does not know the operand, and fz-9zq.62.87, which makes a refused seed still finish).\nEvidence (Remediation's .92 dig, release fz2 at #1547 9f3eaf7b5, events only; fz-probes/62-92/; not re-run by the Coordinator): stack_seed.solved reports refusal \"UnsupportedFiniteOperand\" and no stack_routes.solved follows; the refusal does not say WHICH operand. In code, Symbols::ordinary (adapter.rs:574) refuses Value::Opaque; call_result (lower.rs) makes Opaque out of any call it does not follow that is not a scalar contract or a constant arity-0 helper. Variants in events_test's FRAMES shape: %{f: 1} popped by a %{} pattern or a variable is solved (4 routes); Map.new([{:k,1}]), Map.new([{\"k\",1}]), self(), make_ref(), a user fn with or without @spec, a non-constant arity-0 helper are all refused, 0 routes, drive limit after ~1,900-2,300 jobs. Fixture 01979 is one refused seed (701 jobs); Remediation reads the `old` field of a popped {tag, old} cell as the Opaque operand, not proven.\nScope: the refusal event lends the function, the operand and the Value's shape with its origin (a call to F, a cell's field, a lambda with captures), as a raw loan of the Value the solver already holds; nothing computed for the event; one branch with no handler. Red-first test: a FRAMES variant with Map.new in a frame reports a refusal naming that call.\nDone when: 01979's refused operand and the Map.new variant's are read from events alone, no scratch probes. Blocks fz-9zq.62.92 and fz-9zq.62.84. Owner: Remediation, stacked on #1547.",
+  "id": "fz-9zq.62.95",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "A stack seed refusal names the operand it could not label",
+  "type": "task",
+  "updated_at": "2026-12-11T04:20:13Z"
+}
