@@ -37,6 +37,25 @@ pub(crate) fn dnf_union<T: Clone + PartialEq>(a: &[Conj<T>], b: &[Conj<T>]) -> V
     out
 }
 
+/// Whether every clause of `a ∧ b` satisfies `holds`. Each pair of clauses is
+/// met and judged on its own, so the product is never kept, and the walk stops
+/// at the first pair that fails.
+pub(crate) fn every_meet<T: Clone + PartialEq>(
+    a: &[Conj<T>],
+    b: &[Conj<T>],
+    mut holds: impl FnMut(&Conj<T>) -> bool,
+) -> bool {
+    a.iter().all(|left| {
+        b.iter().all(|right| {
+            let met = Conj {
+                pos: merge_factors(&left.pos, &right.pos, FactorSource::Raw),
+                neg: merge_factors(&left.neg, &right.neg, FactorSource::Raw),
+            };
+            met.pos.iter().any(|p| met.neg.contains(p)) || holds(&met)
+        })
+    })
+}
+
 pub(crate) fn dnf_intersect<T: Clone + PartialEq>(a: &[Conj<T>], b: &[Conj<T>]) -> Vec<Conj<T>> {
     intersect_clauses(a, b, FactorSource::Raw)
 }

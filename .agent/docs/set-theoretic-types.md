@@ -616,7 +616,13 @@ it costs one sweep per distinct descriptor. The tuple-emptiness
 test (`emptiness::phi_tuple`) returns early on an empty coordinate, and the split it runs drops
 negations disjoint from the product (`Descr::is_disjoint` answers that
 without building the meet), so it explores only inhabited splits
-instead of fanning out `arity^|negs|` branches.
+instead of fanning out `arity^|negs|` branches. `is_disjoint` meets the two
+sides' clauses one pair at a time (`dnf::every_meet`) and stops at the first
+pair that is inhabited; the clause product is never kept or deduplicated. A
+pair that is exactly two plain tuples of one arity is empty when some
+coordinate pair is disjoint, and a pair that is exactly two first cells on
+known tails is empty when the heads or the tails are disjoint, so neither is
+split.
 
 ## One implementation, shared trait
 
