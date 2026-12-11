@@ -422,18 +422,19 @@ const OBJECT_DECODER: &str = r#"defmodule D do
   def array_push(<<"]", rest::bits>>, acc, [_, old | stack], value),
     do: continue(rest, old, stack, :lists.reverse([value | acc]))
 
-  def object_push(<<",", rest::bits>>, acc, stack, value, key), do: key(rest, [{key, value} | acc], stack)
+  def object_push(<<",", rest::bits>>, acc, stack, value, key), do: key(rest, [{{key}, value} | acc], stack)
 
   def object_push(<<"}", rest::bits>>, acc, [_, old | stack], value, key),
-    do: continue(rest, old, stack, :maps.from_list([{key, value} | acc]))
+    do: continue(rest, old, stack, :maps.from_list([{{key}, value} | acc]))
 end
 "#;
 
 /// A stack root needing a label the solver cannot type is dropped, and the
 /// drop names the decline behind it. A decoder that saves its unfinished
 /// array or object in the stack drops the roots whose saved value is an
-/// object built by `:maps.from_list`, a site whose map the solver cannot
-/// type; the stack-only frames drop nothing.
+/// object built by `:maps.from_list` from pairs keyed by tuples: a key the
+/// solver types only when it is one type, not an equation of its own. The
+/// stack-only frames drop nothing.
 #[test]
 fn a_dropped_stack_root_names_the_decline_behind_it() {
     let frames = compile_steps(&[&[
@@ -453,4 +454,23 @@ fn a_dropped_stack_root_names_the_decline_behind_it() {
             .all(|drop| drop.starts_with("Unsupported(") && drop.ends_with(" Site(FromList)")),
         "each drop names the map site, not a cell that holds it: {dropped:?}"
     );
+}
+
+/// A frame that saves a map keeps its roots: the map an object decoder builds
+/// by `:maps.from_list` from binary-keyed pairs, and a map literal saved as a
+/// value, each type as the map they build, so no root needs a label the
+/// solver cannot type.
+#[test]
+fn a_frame_that_saves_a_map_keeps_its_roots() {
+    let binary_keys = OBJECT_DECODER.replace("[{{key}, value} | acc]", "[{key, value} | acc]");
+    let map_values = binary_keys.replace("continue(rest, acc, stack, 1)", "continue(rest, acc, stack, %{f: 1})");
+    for decoder in [&binary_keys, &map_values] {
+        let [log]: [Log; 1] = compile_steps(&[&[
+            ("decoder.fz", decoder),
+            ("main.fz", &main_calling(r#"D.decode("[1,{k1},[1]]")"#)),
+        ]])
+        .try_into()
+        .unwrap_or_else(|_| panic!("one compile"));
+        assert_eq!(log.dropped, Vec::<String>::new(), "no root is dropped");
+    }
 }

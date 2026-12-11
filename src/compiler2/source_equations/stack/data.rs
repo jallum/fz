@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use fz_types::{MapDomain, MapTypeEntry, MapTypeKey, Ty, Types};
+use fz_types::{MapLiteralKey, Ty, Types};
 
 use super::LabelId;
 
@@ -17,7 +17,8 @@ pub enum DataLabel {
     Tuple,
     Reverse,
     FromList,
-    Unsupported,
+    /// A map literal: its operands alternate keys and values.
+    Map,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -108,8 +109,13 @@ enum Node {
         equal_fields: Vec<(usize, usize)>,
     },
     Primitive(Primitive, NodeId, LabelId),
-    BinaryMap {
-        values: BTreeSet<NodeId>,
+    /// A map literal's entries: each key resolved to a field or a key type
+    /// when the site is read, each value an equation.
+    MapLiteral(Vec<(MapLiteralKey, NodeId)>),
+    /// The maps `:maps.from_list` builds from a list of these `{key, value}`
+    /// pairs, each key known by its type; `empty` when the list may be empty.
+    PairsMap {
+        pairs: BTreeSet<(Ty, NodeId)>,
         empty: bool,
     },
     HomogeneousList {
@@ -138,9 +144,23 @@ impl Node {
                     types.non_empty_list(item)
                 }
             }
-            Node::BinaryMap { values, empty } => {
-                let value = union(types, values.iter().copied().map(get));
-                let map = binary_map(types, value);
+            Node::MapLiteral(entries) => {
+                let entries = entries
+                    .iter()
+                    .map(|(key, value)| (key.clone(), get(*value)))
+                    .collect::<Vec<_>>();
+                types.map_literal_of_keys(&entries)
+            }
+            Node::PairsMap { pairs, empty } => {
+                let entries = pairs
+                    .iter()
+                    .flat_map(|(key, value)| {
+                        types
+                            .map_entries_of_key_type(key, get(*value))
+                            .expect("a pair's key was checked to be a kind of key")
+                    })
+                    .collect::<Vec<_>>();
+                let map = types.map_of_entries(&entries);
                 if *empty {
                     map
                 } else {
@@ -160,16 +180,7 @@ fn union(types: &mut Types, values: impl Iterator<Item = Ty>) -> Ty {
 }
 
 fn empty_map(types: &mut Types) -> Ty {
-    let no_values = types.none();
-    binary_map(types, no_values)
-}
-
-fn binary_map(types: &mut Types, value: Ty) -> Ty {
-    types.map_of_entries(&[MapTypeEntry {
-        key: MapTypeKey::Domain(MapDomain::Binary),
-        optional: true,
-        value,
-    }])
+    types.map_literal_of_keys(&[])
 }
 
 struct DataEquations<'a> {
@@ -214,10 +225,10 @@ impl<'a> DataEquations<'a> {
             DataLabel::WholeKind(value) if !types.has_open_vars(&value) => Some(Node::WholeKind(value)),
             DataLabel::Empty => Some(Node::Empty),
             DataLabel::EmptyMap => Some(Node::EmptyMap),
-            DataLabel::Ground(_) | DataLabel::WholeKind(_) | DataLabel::Unsupported => {
+            DataLabel::Ground(_) | DataLabel::WholeKind(_) => {
                 return Err(DataError::Unsupported(label));
             }
-            DataLabel::Cons | DataLabel::Tuple | DataLabel::Reverse | DataLabel::FromList => None,
+            DataLabel::Cons | DataLabel::Tuple | DataLabel::Reverse | DataLabel::FromList | DataLabel::Map => None,
         };
         if let Some(definition) = definition {
             let id = self.push(definition);
@@ -319,8 +330,37 @@ impl<'a> DataEquations<'a> {
             },
             (DataLabel::Reverse, &[root]) => Node::Primitive(Primitive::Reverse, root, record.label),
             (DataLabel::FromList, &[root]) => Node::Primitive(Primitive::FromList, root, record.label),
+            (DataLabel::Map, _) if equal_fields.is_empty() => self.map_literal(types, &arguments, record.label)?,
             _ => return Err(DataError::Unsupported(record.label)),
         })
+    }
+
+    /// A map literal's entries from its alternating key and value operands.
+    /// A key must already stand as one type, not an equation of its own.
+    fn map_literal(&self, types: &Types, operands: &[NodeId], site: LabelId) -> Result<Node, DataError> {
+        let (entries, []) = operands.as_chunks::<2>() else {
+            return Err(DataError::Unsupported(site));
+        };
+        entries
+            .iter()
+            .map(|&[key, value]| {
+                let key = self.key_type(key).ok_or(DataError::Unsupported(site))?;
+                let key = types
+                    .as_map_key(&key)
+                    .map_or(MapLiteralKey::Typed(key), MapLiteralKey::Field);
+                Ok((key, value))
+            })
+            .collect::<Result<_, _>>()
+            .map(Node::MapLiteral)
+    }
+
+    /// The type a map key's node stands for, when it is one type and not an
+    /// equation.
+    fn key_type(&self, key: NodeId) -> Option<Ty> {
+        match self.nodes[key.0] {
+            Node::Ground(ty) | Node::WholeKind(ty) => Some(ty),
+            _ => None,
+        }
     }
 
     fn solve(
@@ -351,7 +391,7 @@ impl<'a> DataEquations<'a> {
             if let Node::Primitive(operation, root, label) = self.nodes[index] {
                 let definition = self.list_graph(root, label).and_then(|list| match operation {
                     Primitive::Reverse => Ok(self.reverse(root, list)),
-                    Primitive::FromList => self.pairs_to_binary_map(types, root, &list, label),
+                    Primitive::FromList => self.pairs_map(types, root, &list, label),
                 });
                 self.nodes[index] = definition.unwrap_or_else(Node::Declined);
             }
@@ -394,7 +434,8 @@ impl<'a> DataEquations<'a> {
             match &self.nodes[node.0] {
                 Node::Alternatives(children) | Node::Tuple { fields: children, .. } => pending.extend(children),
                 Node::Cons(head, tail) => pending.extend([*head, *tail]),
-                Node::BinaryMap { values, .. } => pending.extend(values),
+                Node::MapLiteral(entries) => pending.extend(entries.iter().map(|(_, value)| *value)),
+                Node::PairsMap { pairs, .. } => pending.extend(pairs.iter().map(|(_, value)| *value)),
                 Node::HomogeneousList { items, .. } => pending.extend(items),
                 Node::Declined(error) => return Err(*error),
                 _ => {}
@@ -476,13 +517,8 @@ impl<'a> DataEquations<'a> {
         Node::Alternatives(results)
     }
 
-    fn pair_payloads(
-        &self,
-        types: &Types,
-        binary: Ty,
-        head: NodeId,
-        site: LabelId,
-    ) -> Result<BTreeSet<NodeId>, DataError> {
+    /// Each `{key, value}` pair a list cell may hold, its key as a type.
+    fn pairs(&self, types: &Types, head: NodeId, site: LabelId) -> Result<BTreeSet<(Ty, NodeId)>, DataError> {
         self.alternatives(head)
             .into_iter()
             .map(|alternative| {
@@ -495,29 +531,26 @@ impl<'a> DataEquations<'a> {
                 let &[key, value] = fields.as_slice() else {
                     return Err(DataError::Unsupported(site));
                 };
-                let Node::WholeKind(key) = self.nodes[key.0] else {
-                    return Err(DataError::Unsupported(site));
-                };
-                if !types.is_equivalent(&key, &binary) {
-                    return Err(DataError::Unsupported(site));
-                }
-                Ok(value)
+                let key = self
+                    .key_type(key)
+                    .filter(|key| types.map_key_kinds(key).is_some())
+                    .ok_or(DataError::Unsupported(site))?;
+                Ok((key, value))
             })
             .collect()
     }
 
-    fn pairs_to_binary_map(
+    fn pairs_map(
         &self,
-        types: &mut Types,
+        types: &Types,
         root: NodeId,
         list: &BTreeMap<NodeId, ListStep>,
         site: LabelId,
     ) -> Result<Node, DataError> {
-        let binary = types.str_t();
-        let values = homogeneous_alphabet(list, |head| self.pair_payloads(types, binary, head, site))?
-            .ok_or(DataError::Unsupported(site))?;
-        Ok(Node::BinaryMap {
-            values,
+        let pairs =
+            homogeneous_alphabet(list, |head| self.pairs(types, head, site))?.ok_or(DataError::Unsupported(site))?;
+        Ok(Node::PairsMap {
+            pairs,
             empty: list[&root].empty,
         })
     }
@@ -531,17 +564,17 @@ struct ListStep {
 
 /// With one common alphabet and both tail choices for each head, every
 /// positive length and every word over that alphabet has a derivation.
-fn homogeneous_alphabet<E>(
+fn homogeneous_alphabet<T: Ord + Clone, E>(
     list: &BTreeMap<NodeId, ListStep>,
-    mut head_members: impl FnMut(NodeId) -> Result<BTreeSet<NodeId>, E>,
-) -> Result<Option<BTreeSet<NodeId>>, E> {
+    mut head_members: impl FnMut(NodeId) -> Result<BTreeSet<T>, E>,
+) -> Result<Option<BTreeSet<T>>, E> {
     let mut alphabet = None;
     for step in list.values().filter(|step| !step.cells.is_empty()) {
         let (mut end, mut grow) = (BTreeSet::new(), BTreeSet::new());
         for &(head, tail) in &step.cells {
             let members = head_members(head)?;
             if list[&tail].empty {
-                end.extend(&members);
+                end.extend(members.iter().cloned());
             }
             if !list[&tail].cells.is_empty() {
                 grow.extend(members);

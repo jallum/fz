@@ -286,7 +286,8 @@ impl Adapted {
                 StackLabel::Site(SiteKind::Tuple) => DataLabel::Tuple,
                 StackLabel::Site(SiteKind::Reverse) => DataLabel::Reverse,
                 StackLabel::Site(SiteKind::FromList) => DataLabel::FromList,
-                StackLabel::Site(SiteKind::Map) | StackLabel::Callable(..) => DataLabel::Unsupported,
+                StackLabel::Site(SiteKind::Map) => DataLabel::Map,
+                StackLabel::Callable(arity) => DataLabel::WholeKind(world.types_mut().fun_of_arity(*arity)),
             })
             .collect::<Vec<_>>();
         let records = witness_records(&key.witnesses);

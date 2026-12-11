@@ -154,6 +154,14 @@ impl MapReach {
     }
 }
 
+/// One key a map literal writes: a field it names, or a key known only by its
+/// type.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MapLiteralKey {
+    Field(MapKey),
+    Typed(Ty),
+}
+
 /// What a map key type reaches: the atoms it names outright, and the kinds of
 /// key it covers.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -2584,6 +2592,52 @@ impl Types {
         }
         let plain = self.plain_map();
         self.intersect(record, plain)
+    }
+
+    /// The map a literal builds from its `key => value` entries. A named
+    /// field is required. A key known only by type gives each kind of key its
+    /// type reaches that value, as an optional entry, since the literal does
+    /// not say which kind the key is. A key whose type is no kind of key (a
+    /// type variable, a protocol marker) leaves any map; keys that reach no
+    /// kind at all leave a map that names no module.
+    pub fn map_literal_of_keys(&mut self, entries: &[(MapLiteralKey, Ty)]) -> Ty {
+        let mut written = Vec::with_capacity(entries.len());
+        for (key, value) in entries {
+            match key {
+                MapLiteralKey::Field(key) => written.push(MapTypeEntry {
+                    key: MapTypeKey::Literal(key.clone()),
+                    optional: false,
+                    value: *value,
+                }),
+                MapLiteralKey::Typed(key) => match self.map_entries_of_key_type(key, *value) {
+                    Some(entries) => written.extend(entries),
+                    None => return self.map_top(),
+                },
+            }
+        }
+        if written.is_empty() && !entries.is_empty() {
+            return self.plain_map();
+        }
+        self.map_literal_of_entries(&written)
+    }
+
+    /// The optional entries a key of type `key` holding `value` writes: one
+    /// per atom the type names and one per kind of key it reaches. `None` when
+    /// a part of the type is no kind of key.
+    pub fn map_entries_of_key_type(&self, key: &Ty, value: Ty) -> Option<Vec<MapTypeEntry>> {
+        let kinds = self.map_key_kinds(key)?;
+        let atoms = kinds.atoms.into_iter().map(MapTypeKey::Literal);
+        let domains = kinds.domains.into_iter().map(MapTypeKey::Domain);
+        Some(
+            atoms
+                .chain(domains)
+                .map(|key| MapTypeEntry {
+                    key,
+                    optional: true,
+                    value,
+                })
+                .collect(),
+        )
     }
 
     /// Every map that names no module. A map whose `__struct__` is an atom
