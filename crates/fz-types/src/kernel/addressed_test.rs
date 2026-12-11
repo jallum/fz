@@ -10,6 +10,67 @@ fn var(t: &mut Types, id: u32) -> Ty {
 }
 
 #[test]
+fn signed_container_coordinates_keep_their_independent_variables() {
+    fn field(t: &mut Types, v: Ty) -> Ty {
+        t.map(&[(MapKey::Atom("k".to_owned()), v)])
+    }
+    fn tuple(t: &mut Types, v: Ty) -> Ty {
+        t.tuple(&[v])
+    }
+    fn arrow(t: &mut Types, v: Ty) -> Ty {
+        let result = t.int();
+        t.arrow(&[v], result)
+    }
+    for wrap in [Types::non_empty_list, Types::resource, field, tuple, arrow] {
+        let mut t = Types::new();
+        let x = var(&mut t, 70);
+        let y = var(&mut t, 71);
+        let left = wrap(&mut t, x);
+        let right = wrap(&mut t, y);
+        let remainder = t.difference(left, right);
+        let mut inputs = [remainder, x, y];
+        t.address_inputs(&mut inputs);
+        assert_ne!(inputs[1], inputs[2], "two independent source names need two addresses");
+        let left = wrap(&mut t, inputs[1]);
+        let right = wrap(&mut t, inputs[2]);
+        assert_eq!(inputs[0], t.difference(left, right));
+        let mut relation = [inputs[0]];
+        t.address_inputs(&mut relation);
+        assert_eq!(relation[0], inputs[0], "readdressing keeps the same signed relation");
+    }
+}
+
+#[test]
+fn a_fresh_variable_preserves_an_occupied_slot_in_a_callable_surface() {
+    let mut t = Types::new();
+    let reserved = t.address_var(&[Param(0), Param(0), VarSlot(0)]);
+    let fresh = var(&mut t, 72);
+    let both = t.union(reserved, fresh);
+    let result = t.int();
+    let callable = t.arrow_owned(vec![both], result);
+    let mut row = [callable, fresh];
+    t.address_inputs(&mut row);
+    let parameter = t.arrow_param(&row[0], 0);
+    assert_ne!(row[1], reserved);
+    assert_eq!(parameter, t.union(reserved, row[1]));
+}
+
+#[test]
+fn variables_already_named_in_another_coordinate_do_not_renumber_their_siblings() {
+    let mut t = Types::new();
+    let x = var(&mut t, 70);
+    let y = var(&mut t, 71);
+    let both = t.union(x, y);
+    let inner = t.tuple(&[both]);
+    let outer = t.union(y, inner);
+    let mut row = [outer, x, y];
+    t.address_inputs(&mut row);
+    let once = row;
+    t.address_inputs(&mut row);
+    assert_eq!(row, once);
+}
+
+#[test]
 fn distinct_params_do_not_conflate_with_repeated_params() {
     // The defect this dissolves: (a, b) must not collapse to (a, a).
     let mut t = Types::new();
@@ -172,6 +233,142 @@ fn address_inputs_is_idempotent_for_existing_element_addresses() {
         twice, once,
         "re-addressing canonical list evidence must not append fresh VarSlot components"
     );
+}
+
+#[test]
+fn readdressing_keeps_values_shared_with_a_callable_parameter_or_result() {
+    let mut t = Types::new();
+    let x = var(&mut t, 70);
+    let int = t.int();
+    let parameter = t.arrow(&[x], int);
+    let result = t.arrow(&[int], x);
+    let scalar = t.param_alpha(0);
+    let nested_parameter = t.address_var(&[Param(0), Param(0)]);
+    let nested_result = t.address_var(&[Param(0), AddrStep::Result]);
+
+    for (inputs, shared) in [
+        ([parameter, x], nested_parameter),
+        ([result, x], nested_result),
+        ([x, parameter], scalar),
+        ([x, result], scalar),
+    ] {
+        let expected = addressed_inputs(&mut t, &inputs);
+        let callable_index = usize::from(inputs[0] == x);
+        let callable = &t.callable_clauses(&expected[callable_index]).unwrap()[0];
+        assert_eq!(expected[1 - callable_index], shared);
+        assert!(
+            callable.args == [shared] || callable.ret == shared,
+            "the value and the callable must share the first occurrence"
+        );
+        assert_eq!(addressed_inputs(&mut t, &expected), expected);
+        assert_eq!(t.activation_arrow(&expected), t.activation_arrow(&inputs));
+    }
+}
+
+#[test]
+fn readdressing_keeps_distinct_variable_slots_first_seen_in_a_callable() {
+    let mut t = Types::new();
+    let x = var(&mut t, 71);
+    let y = var(&mut t, 72);
+    let int = t.int();
+    let either = t.union(x, y);
+    let callable = t.arrow(&[either], int);
+
+    let once = addressed_inputs(&mut t, &[callable, x, y]);
+    let x = t.address_var(&[Param(0), Param(0), VarSlot(0)]);
+    let y = t.address_var(&[Param(0), Param(0), VarSlot(1)]);
+    assert_eq!(once[1..], [x, y]);
+    assert_eq!(addressed_inputs(&mut t, &once), once);
+}
+
+#[test]
+fn a_callable_binder_established_in_another_surface_stays_local() {
+    let mut t = Types::new();
+    let x = var(&mut t, 73);
+    let foreign = t.address_arrow(&[x], x);
+    let local = t.param_alpha(0);
+    let outer = t.param_alpha(1);
+
+    assert_eq!(addressed_inputs(&mut t, &[foreign, local]), [foreign, outer]);
+    assert_eq!(addressed_inputs(&mut t, &[foreign, outer]), [foreign, outer]);
+}
+
+#[test]
+fn a_fresh_callable_variable_cannot_take_an_established_shared_slot() {
+    let mut t = Types::new();
+    let x = var(&mut t, 74);
+    let y = var(&mut t, 75);
+    let fresh = var(&mut t, 76);
+    let int = t.int();
+    let initial_union = t.union(x, y);
+    let callable = t.arrow(&[initial_union], int);
+    let original = addressed_inputs(&mut t, &[callable, x, y])[1];
+
+    let mixed = t.union(original, fresh);
+    let callable = t.arrow(&[mixed], int);
+    let addressed = addressed_inputs(&mut t, &[callable, fresh, original]);
+    let params = t.callable_clauses(&addressed[0]).expect("addressed callable")[0]
+        .args
+        .clone();
+    let expected = t.union(addressed[1], original);
+
+    assert_eq!(addressed[2], original, "the original keeps its established slot");
+    assert_ne!(addressed[1], original, "a fresh variable needs a different slot");
+    assert_eq!(params, [expected], "both distinct variables remain in the callable");
+    assert_eq!(addressed_inputs(&mut t, &addressed), addressed);
+}
+
+#[test]
+fn callable_siblings_keep_fresh_and_established_variables_separate_under_substitution() {
+    use crate::types::Sigma;
+
+    for raw_first in [false, true] {
+        let mut t = Types::new();
+        let x = var(&mut t, 80);
+        let y = var(&mut t, 81);
+        let fresh = var(&mut t, 82);
+        let other = var(&mut t, 83);
+        let first = t.atom_lit("a");
+        let second = t.atom_lit("z");
+        let (fresh_tag, retained_tag) = if raw_first { (first, second) } else { (second, first) };
+        let int = t.int();
+        let reused = t.union(x, y);
+        let initial = t.arrow(&[retained_tag, reused], int);
+        let known = addressed_inputs(&mut t, &[initial, x, y])[1];
+
+        let introduced = t.union(fresh, other);
+        let fresh_callable = t.arrow(&[fresh_tag, introduced], int);
+        let retained_callable = t.arrow(&[retained_tag, known], int);
+        let combined = t.union(fresh_callable, retained_callable);
+        let addressed = addressed_inputs(&mut t, &[combined, fresh, other, known]);
+        let singleton_x = t.atom_lit("introduced_x");
+        let singleton_y = t.atom_lit("introduced_y");
+        let singleton_known = t.atom_lit("retained_x");
+        let sigma = Sigma::from_iter(
+            addressed[1..]
+                .iter()
+                .zip([singleton_x, singleton_y, singleton_known])
+                .map(|(ty, value)| {
+                    let vars = t.free_var_ids(ty);
+                    assert_eq!(vars.len(), 1);
+                    (*vars.first().unwrap(), value)
+                }),
+        );
+        assert_eq!(sigma.len(), 3, "the three outer bindings must stay distinct");
+
+        let instantiated = t.instantiate(&addressed[0], &sigma);
+        let expected_fresh = t.union(singleton_x, singleton_y);
+        let expected_fresh = t.arrow(&[fresh_tag, expected_fresh], int);
+        let expected_retained = t.arrow(&[retained_tag, singleton_known], int);
+        let expected = t.union(expected_fresh, expected_retained);
+        assert_eq!(
+            t.display(&instantiated),
+            t.display(&expected),
+            "each sibling sees only its own substitution, raw first: {raw_first}",
+        );
+        assert_eq!(addressed_inputs(&mut t, &[instantiated])[0], expected);
+        assert_eq!(addressed_inputs(&mut t, &addressed), addressed);
+    }
 }
 
 #[test]
@@ -483,6 +680,7 @@ impl Types {
         path: &mut Vec<AddrStep>,
         correlations: &mut AddressCorrelations,
     ) -> Ty {
+        correlations.callable_addresses = Some(CallableAddresses::new(ty));
         path.push(root);
         let remapped = self.reference_remap_with(ty, path, correlations, AddressOwner::EmbeddedValue);
         path.pop();
@@ -516,7 +714,9 @@ impl Types {
     ) -> FiniteSet<TypeVarId> {
         let single = vars.values.len() == 1;
         let mut set = BTreeSet::new();
-        for (k, &original) in vars.values.iter().enumerate() {
+        let mut originals: Vec<_> = vars.values.iter().copied().collect();
+        originals.sort_unstable_by(|a, b| self.clause_order().cmp_var(*a, *b));
+        for original in originals {
             let mapped = if let Some(id) = self.address_literal_return_at(original, path, correlations) {
                 id
             } else if owner == AddressOwner::CallableSurface {
@@ -528,17 +728,15 @@ impl Types {
                     id
                 } else {
                     let id = if address_path(&self.address_paths, original).is_some() {
+                        correlations.values.retain_callable_anchor(self, original, path);
                         original
-                    } else if let Some(&id) = correlations.values.get(&original) {
-                        id
                     } else {
-                        let id = if single {
-                            self.address_id(path)
-                        } else {
-                            self.address_id_at_slot(path, k)
-                        };
-                        correlations.values.insert(original, id);
-                        id
+                        let addresses = correlations.callable_addresses.as_ref().expect("addressed input");
+                        correlations
+                            .values
+                            .address_avoiding(self, original, path, !single, |types, path| {
+                                addresses.occupies(types, path)
+                            })
                     };
                     binder.surface.insert(original, id);
                     id
@@ -552,32 +750,11 @@ impl Types {
             {
                 id
             } else if owner == AddressOwner::CapturedValue
-                && let Some(id) = correlations
-                    .binders
-                    .last()
-                    .and_then(|binder| binder.captures.get(&original).copied())
-            {
-                id
-            } else if owner == AddressOwner::CapturedValue
                 && let Some(binder) = correlations.binders.last_mut()
             {
-                let id = if single {
-                    self.address_id(path)
-                } else {
-                    self.address_id_at_slot(path, k)
-                };
-                binder.captures.insert(original, id);
-                id
-            } else if let Some(&id) = correlations.values.get(&original) {
-                id
+                binder.captures.address(self, original, path, !single)
             } else {
-                let id = if single {
-                    self.address_id(path)
-                } else {
-                    self.address_id_at_slot(path, k)
-                };
-                correlations.values.insert(original, id);
-                id
+                correlations.values.address(self, original, path, !single)
             };
             set.insert(mapped);
         }
