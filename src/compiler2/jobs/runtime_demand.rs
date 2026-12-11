@@ -388,21 +388,33 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
         "{executable:?} would conclude without an answer from {:?}",
         answers.unanswered
     );
+    let standing_demands_kept = group.is_some()
+        && !blocked
+        && world
+            .runtime_demand_inputs(executable)
+            .is_some_and(|standing| ask_more(&mut demand.input_demands, standing));
     let mut incoming = HashMap::default();
     if has_owner {
-        collect_callsite_input_sources(world, executable, &facts, &mut incoming);
+        let callee_inputs = CalleeInputDemands {
+            executable,
+            own: &demand.input_demands,
+            read: &input.current.target_inputs,
+        };
+        collect_callsite_input_sources(world, executable, &facts, &callee_inputs, &mut incoming);
         if !blocked {
             collect_callable_capture_input_sources(executable, &demand, &mut incoming);
         }
     }
     if !blocked {
-        for semantic_index in 0..executable.input_len(world.types()) {
-            incoming
-                .entry(InputSlot {
-                    executable: executable.clone(),
-                    semantic_index,
-                })
-                .or_default();
+        for (semantic_index, own) in demand.input_demands.iter().enumerate() {
+            if own.holds_callable() {
+                incoming
+                    .entry(InputSlot {
+                        executable: executable.clone(),
+                        semantic_index,
+                    })
+                    .or_default();
+            }
         }
     }
     let incoming_input_contributions = incoming
@@ -419,11 +431,6 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
         &reads,
         runtime_demand_input_contributions.iter().map(|(callee, _)| callee),
     );
-    let standing_demands_kept = group.is_some()
-        && !blocked
-        && world
-            .runtime_demand_inputs(executable)
-            .is_some_and(|standing| ask_more(&mut demand.input_demands, standing));
     emit_runtime_demand_walk(
         tel,
         executable.activation.function,
@@ -911,10 +918,36 @@ fn construction_flow_edge(
     })
 }
 
+/// What one run knows of every callee's input demands: its own final demands
+/// for a call to itself, and for any other callee the demands this run read
+/// from it. A callee this run still waits for has no entry, so a blocked run
+/// publishes no source into it; the run starts again when the callee concludes.
+struct CalleeInputDemands<'a> {
+    executable: &'a ExecutableKey,
+    own: &'a [RuntimeDemand],
+    read: &'a HashMap<ExecutableKey, Vec<RuntimeDemand>>,
+}
+
+impl CalleeInputDemands<'_> {
+    fn input_holds_callable(&self, callee: &ExecutableKey, semantic_index: usize) -> bool {
+        let demands = if callee == self.executable {
+            Some(self.own)
+        } else {
+            self.read.get(callee).map(Vec::as_slice)
+        };
+        demands
+            .and_then(|demands| demands.get(semantic_index))
+            .is_some_and(RuntimeDemand::holds_callable)
+    }
+}
+
+/// A call argument is a source of the callee's input only where that input can
+/// hold a callable: the one reader of a slot asks only for such inputs.
 fn collect_callsite_input_sources(
     world: &World,
     executable: &ExecutableKey,
     facts: &ExecutableFacts,
+    callee_inputs: &CalleeInputDemands<'_>,
     contribution: &mut HashMap<InputSlot, HashSet<IncomingInputSource>>,
 ) {
     for (callsite, summary) in &facts.callsites {
@@ -938,6 +971,9 @@ fn collect_callsite_input_sources(
                 else {
                     continue;
                 };
+                if !callee_inputs.input_holds_callable(&callee, semantic_index) {
+                    continue;
+                }
                 contribution
                     .entry(InputSlot {
                         executable: callee.clone(),
