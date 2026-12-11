@@ -54,14 +54,10 @@ fn compile_and_run_here(name: &str, source: &str) -> FramedRun {
     );
     let code_bytes = Rc::new(RefCell::new(0usize));
     let code_bytes_sink = Rc::clone(&code_bytes);
-    tel.attach_raw_span1_1::<crate::fz_ir::FnId, cranelift_codegen::Context, _, _, _>(
+    tel.attach_raw_span1_1::<crate::fz_ir::FnId, crate::compiler2::native_codegen::Defined, _, _, _>(
         &["fz", "codegen", "define_function"],
         |_, _, _, _| {},
-        move |_, _, _, _, context| {
-            if let Some(code) = context.compiled_code() {
-                *code_bytes_sink.borrow_mut() += code.code_buffer().len();
-            }
-        },
+        move |_, _, _, _, defined| *code_bytes_sink.borrow_mut() += defined.code_bytes,
         |_, _, _, _| {},
     );
     let dbg = DbgCapture::new();

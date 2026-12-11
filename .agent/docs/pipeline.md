@@ -1610,6 +1610,21 @@ continuation, while `Continue` and `Deliver` carry their resolved source layout 
 the caller executable or destination entry owns the other side of the adapter.
 Codegen does not rediscover ABI at individual tailcall or callable entry sites.
 
+Each distinct function shape is compiled once. Native codegen defines a
+program's functions through `OncePerShape`
+(`native_codegen/once_per_shape.rs`), a Cranelift `Module` wrapped around the
+backend's module while `define_program` runs. A function's shape is its
+Cranelift stencil: everything that decides its machine code. The names its
+outside references stand for, and the place its source begins, lie outside the
+stencil. A function is compiled only when no function with an equal stencil has
+been defined through the wrapper before. A repeat is defined from the first
+one's bytes (`define_function_bytes`), with relocations built from its own
+names, so it calls its own callees. The entry shims, the function bodies, the
+continuation tails and the callable-boundary bodies all define through the
+wrapper, because it is the only module `define_program` holds. The stored code
+is dropped when `define_program` returns, before `emit_metadata_carriers` and
+`finalize`.
+
 ## Front doors consume published artifacts
 
 `Compiler2::compile_root_jit`, `run_root_jit`, and `compile_root_aot` consume

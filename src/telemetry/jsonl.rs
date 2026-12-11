@@ -991,12 +991,12 @@ impl JsonlBackend {
             "module",
             "function",
         );
-        Self::install_raw_span1_1::<crate::fz_ir::FnId, cranelift_codegen::Context>(
+        Self::install_raw_span1_1::<crate::fz_ir::FnId, crate::compiler2::native_codegen::Defined>(
             telemetry,
             backend,
             &["fz", "codegen", "define_function"],
             "function",
-            "context",
+            "defined",
         );
     }
 
@@ -1854,16 +1854,22 @@ fn write_opaque(out: &mut String, opaque: super::value::OpaqueRef<'_>) {
             write_reason_counts(out, tally);
         }
         out.push('}');
-    } else if let Some(context) = opaque.downcast_ref::<cranelift_codegen::Context>() {
+    } else if let Some(defined) = opaque.downcast_ref::<crate::compiler2::native_codegen::Defined>() {
         note_codegen_projection();
         out.push(',');
         write_str_lit(out, "code_bytes");
         out.push(':');
-        let code_bytes = context
-            .compiled_code()
-            .map(|code| code.code_buffer().len() as u64)
-            .unwrap_or(0);
-        push_u64(out, code_bytes);
+        push_u64(out, defined.code_bytes as u64);
+        out.push(',');
+        write_str_lit(out, "machine_code");
+        out.push(':');
+        write_str_lit(
+            out,
+            match defined.machine_code {
+                crate::compiler2::native_codegen::MachineCode::Compiled => "compiled",
+                crate::compiler2::native_codegen::MachineCode::Reused => "reused",
+            },
+        );
     } else if let Some(code) = opaque.downcast_ref::<crate::source::SourceVersion>() {
         out.push(',');
         write_str_lit(out, "source_version");
