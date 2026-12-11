@@ -931,6 +931,17 @@ everything between. `Covering` is not transitive — two groups can be blind at
 different positions — so no rank or comparator linearizes it, which is why the
 pass is an explicit insertion rather than a sort.
 
+### A second-cell test for overlapping list routes
+
+The selector can also use the second cell of two competing constructed list
+inputs. If their ordinary runtime questions overlap, both raw inputs must
+prove two cells and the second cells' runtime questions must be disjoint.
+The selector adds a two-cell list pattern with a type test on that projected
+cell. The pattern's cons tests guard both projections. A shorter list keeps
+its original route, and the ordinary list type test still reads only the
+first cell. For example, `[:array, :ok]` and `[:array, [] | rest]` can
+each reach their own specialization even though both begin with `:array`.
+
 ### The canonical order over separated pairs
 
 Reordering two arms changes where a value lands only if that value satisfies

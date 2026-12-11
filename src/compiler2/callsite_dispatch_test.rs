@@ -92,7 +92,7 @@ fn a_selection_costs_one_question_per_arm_in_either_seat() {
         let rows = seat
             .iter()
             .enumerate()
-            .map(|(body, arm)| dispatch_row(&pair.observable[*arm], 2, &columns, body as PatternBodyId))
+            .map(|(body, arm)| dispatch_row(&pair.observable[*arm], 2, &columns, &[], body as PatternBodyId))
             .collect::<Vec<_>>();
         let plan = pattern_dispatch_from_source(SourcePatternRows::lexical(2, rows)).expect("plan compiles");
         let matched = values
