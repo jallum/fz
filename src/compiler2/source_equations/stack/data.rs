@@ -94,6 +94,8 @@ struct NodeId(usize);
 pub(crate) enum Primitive {
     Reverse,
     FromList,
+    /// `elem(tuple, k)`, and a pattern's read of a tuple's field `k`.
+    Field(usize),
 }
 
 impl Primitive {
@@ -101,7 +103,7 @@ impl Primitive {
     /// without its operand: `:maps.from_list` returns a map.
     pub(crate) fn image_kind(self, types: &mut Types) -> Option<Ty> {
         match self {
-            Primitive::Reverse => None,
+            Primitive::Reverse | Primitive::Field(_) => None,
             Primitive::FromList => Some(types.map_top()),
         }
     }
@@ -394,10 +396,13 @@ impl<'a> DataEquations<'a> {
             .collect();
         for index in 0..self.nodes.len() {
             if let Node::Primitive(operation, root, label) = self.nodes[index] {
-                let definition = self.list_graph(root, label).and_then(|list| match operation {
-                    Primitive::Reverse => Ok(self.reverse(root, list)),
-                    Primitive::FromList => self.pairs_map(types, root, &list, label),
-                });
+                let definition = match operation {
+                    Primitive::Reverse => self.list_graph(root, label).map(|list| self.reverse(root, list)),
+                    Primitive::FromList => self
+                        .list_graph(root, label)
+                        .and_then(|list| self.pairs_map(types, root, &list, label)),
+                    Primitive::Field(field) => self.field(types, root, field, label),
+                };
                 self.nodes[index] = definition.unwrap_or_else(Node::Declined);
             }
         }
@@ -543,6 +548,25 @@ impl<'a> DataEquations<'a> {
                 Ok((key, value))
             })
             .collect()
+    }
+
+    /// Field `index` of every tuple the operand may be: a tuple row's own
+    /// field equation, or the field of a type the operand admits whole. Any
+    /// other shape declines.
+    fn field(&mut self, types: &mut Types, root: NodeId, index: usize, site: LabelId) -> Result<Node, DataError> {
+        let mut fields = Vec::new();
+        for leaf in self.alternatives(root) {
+            let field = match self.nodes[leaf.0] {
+                Node::Tuple { ref fields, .. } => *fields.get(index).ok_or(DataError::Unsupported(site))?,
+                Node::Ground(ty) | Node::WholeKind(ty) => {
+                    let field = types.tuple_field_type(&ty, index);
+                    self.push(Node::WholeKind(field))
+                }
+                _ => return Err(DataError::Unsupported(site)),
+            };
+            fields.push(field);
+        }
+        Ok(Node::Alternatives(fields))
     }
 
     fn pairs_map(
