@@ -1,11 +1,12 @@
 use super::drive_harness::{
     ActivationAnalysisCapture, ActivationInputCapture, ActivationInputRecord, BackendProgramCapture, CallsiteCapture,
-    Drive, EntryDispatchCapture, FunctionCapture, GuardDispatchCapture, ListRetentionTelemetryCapture,
-    LoweredBodyCapture, ModuleCapture, NativeProgramCapture, OutputCapture, ReturnTypeCapture, Settled,
-    SourceNoteCapture, WorkGraphCapture, assert_resolved, backend_executable, entry_dispatch, function_fq_name,
-    function_id, function_id_in_module, function_module_name, generated_functions_owned_by, guard_dispatch,
-    latest_entry_dispatch, latest_guard_dispatch, lowered_body, metadata_str, module_function_id, module_id,
-    module_indexed_ids, module_name, named_module_id, presence, try_module_function_id,
+    CallsiteRouteCapture, Drive, EntryDispatchCapture, FunctionCapture, GuardDispatchCapture,
+    ListRetentionTelemetryCapture, LoweredBodyCapture, ModuleCapture, NativeProgramCapture, OutputCapture,
+    ReturnTypeCapture, Settled, SourceNoteCapture, WorkGraphCapture, assert_resolved, backend_executable,
+    entry_dispatch, function_fq_name, function_id, function_id_in_module, function_module_name,
+    generated_functions_owned_by, guard_dispatch, latest_entry_dispatch, latest_guard_dispatch, lowered_body,
+    metadata_str, module_function_id, module_id, module_indexed_ids, module_name, named_module_id, presence,
+    try_module_function_id,
 };
 use super::{CodeSubmission, Compiler2, ExecutableNeed, Job, RootId, RootSubmission, RunFailure};
 use crate::compiler2::artifact::{BackendCallableReturn, BackendEntry, BackendReturnFlow, BackendTail, CallEdge};
@@ -451,6 +452,62 @@ fn update_permissions(program: &str, function: &str, arity: u64) -> Vec<crate::f
             _ => None,
         })
         .collect()
+}
+
+/// Lowering reports where each call goes. The protocol call `to_string/1`
+/// makes on an int or an atom has one destination per implementation, and
+/// the plan that chooses between them asks the runtime which one the value
+/// is; a call with one target is a direct call and asks nothing.
+#[test]
+fn compiler2_lowering_reports_each_callsite_route() {
+    use crate::compiler2::callsite_dispatch::CallRoute;
+    let tel = ConfiguredTelemetry::new();
+    let functions = FunctionCapture::new();
+    functions.install(&tel);
+    let routes = CallsiteRouteCapture::new();
+    routes.install(&tel);
+    let mut compiler = Compiler2::new(tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some("routed.fz".into()),
+        text: "defmodule P do\n  def show(x), do: to_string(x)\nend\ndef main(), do: Enum.map([1, :a], &P.show/1)\n"
+            .into(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    settle_native_product(&mut compiler, root);
+    let dispatches = routes
+        .all()
+        .into_iter()
+        .filter_map(|(_, destinations)| match destinations.route {
+            CallRoute::Dispatch(dispatch) => Some(dispatch),
+            CallRoute::Direct(_) | CallRoute::None => None,
+        })
+        .collect::<Vec<_>>();
+    let [dispatch] = dispatches.as_slice() else {
+        panic!("the one runtime choice is the protocol call on the int or the atom: {dispatches:?}");
+    };
+    assert_eq!(
+        dispatch.targets.len(),
+        2,
+        "one destination per implementation the value can reach"
+    );
+    assert!(
+        dispatch.plan.graph.test_count() > 0,
+        "an int and an atom are told apart by asking the runtime",
+    );
+    let main = function_id(&functions, "main", 0);
+    assert!(
+        routes
+            .all()
+            .iter()
+            .filter(|(executable, _)| executable.activation.function == main)
+            .all(|(_, destinations)| matches!(destinations.route, CallRoute::Direct(_))),
+        "main/0's calls each have one target, so each is a direct call",
+    );
 }
 
 #[test]
