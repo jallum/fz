@@ -1383,3 +1383,37 @@ fn recursive_members_share_an_id_when_an_unfolded_empty_list_moves_into_their_cl
         "the nonempty member still contains lists"
     );
 }
+
+/// A recursive list can hold a member that has had other lists subtracted
+/// from it. What such a member ends in is read from its tail, and its tail is
+/// the recursive list itself, so the reading has to stop when it comes back
+/// round. Here every member ends in `[]`, so pushing a cell gives a proper
+/// list of atoms.
+#[test]
+fn consing_onto_a_recursive_list_with_a_subtracted_member_ends_where_the_list_ends() {
+    let mut t = Types::new();
+    let array = t.atom_lit("array");
+    let object = t.atom_lit("object");
+    let a = t.atom_lit("a");
+    let any = t.any();
+    let stack = t.recursive(1, |t, me| {
+        let empty = t.empty_list();
+        let bottom = t.cons_cell(a, empty);
+        let objects = t.cons_cell(object, me[0]);
+        let arrays_of_anything = t.cons_cell(array, any);
+        let objects = t.difference(objects, arrays_of_anything);
+        let arrays = t.cons_cell(array, me[0]);
+        let members = t.union(bottom, objects);
+        vec![t.union(members, arrays)]
+    })[0];
+
+    let pushed = t.cons_cell(array, stack);
+
+    let atom = t.atom();
+    let atoms = t.non_empty_list(atom);
+    assert!(
+        t.is_subtype(&pushed, &atoms),
+        "{} is a proper list of atoms",
+        t.display(&pushed)
+    );
+}
