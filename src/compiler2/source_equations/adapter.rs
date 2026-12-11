@@ -262,6 +262,7 @@ impl Adapted {
 
     fn materialize_label_support(
         &self,
+        tel: &impl Telemetry,
         world: &mut World,
         witnesses: Vec<WitnessLayout>,
         candidates: BTreeSet<LabelId>,
@@ -290,7 +291,7 @@ impl Adapted {
             })
             .collect::<Vec<_>>();
         let records = witness_records(&key.witnesses);
-        let data = data::materialize_with_optional(world.types_mut(), &labels, &records, &[], &key.requested)
+        let data = data::materialize_with_optional(tel, world.types_mut(), &labels, &records, &[], &key.requested)
             .map_err(StackProofFailure::Data)?;
         let answer: Rc<[_]> = (0..self.labels.len())
             .map(|id| data.get(&LabelId(id)).copied())
@@ -418,7 +419,7 @@ impl Adapted {
                 (root, labels)
             })
             .collect::<Vec<_>>();
-        let labels = self.materialize_label_support(world, witnesses, optional)?;
+        let labels = self.materialize_label_support(tel, world, witnesses, optional)?;
         let roots = site_labels
             .into_iter()
             .filter(

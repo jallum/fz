@@ -826,8 +826,16 @@ an operation met an operand alternative of a shape it does not read
 (`DataError::UnexpectedLeaf`) also writes that `leaf`: the solver node's kind,
 with a primitive named by its operation, such as
 `{"reason":"unexpected_leaf","leaf":"ground","label":"site","site":"Reverse"}`
-for a reversal whose list may end in an atom. Nothing is built for them: each
-value is one the solver already holds.
+for a reversal whose list may end in an atom.
+`stack_data.solving` fires once per data solve that has equations left, just
+before they are handed to the kernel's recursive solve. It lends the live node
+ids (`BTreeSet<NodeId>`) and the node table they index (`Vec<Node>`). The
+projection derives the equation count and how many live nodes are of each
+kind (`Node::shape`), such as
+`{"equations":19,"kinds":{"alternatives":3,"cons":4,"empty":1,"ground":5,"tuple":4,"whole_kind":2}}`.
+A solve that never returns has already reported the system it was given.
+Nothing is built for these events: each value is one the solver already
+holds.
 
 `callsite.routed` is lowering's routing decision, once per callsite each time
 an executable's call edges are materialized. It carries raw `World`, the

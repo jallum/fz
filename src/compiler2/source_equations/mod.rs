@@ -13,7 +13,7 @@ mod routes;
 pub(crate) use self::lower::{OperandPlace, StackProofFailure};
 pub(crate) use adapter::{SiteKind, StackLabel};
 pub(crate) use routes::Reachable;
-pub(crate) use stack::data::DataError;
+pub(crate) use stack::data::{DataError, Node, NodeId};
 mod stack;
 use self::adapter::{Entry, StackRelation, build};
 use self::carrier::{input_uses, spine_components};

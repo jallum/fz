@@ -11,7 +11,7 @@ pub fn materialize(
     records: &[SiteRecord],
     requested: &[LabelId],
 ) -> Result<BTreeMap<LabelId, Ty>, DataError> {
-    let answers = materialize_with_optional(types, labels, records, requested, &[])?;
+    let answers = materialize_with_optional(&crate::NullTelemetry, types, labels, records, requested, &[])?;
     Ok(answers
         .into_iter()
         .map(|(label, answer)| {
@@ -338,7 +338,15 @@ fn an_unrepresentable_optional_operand_does_not_drop_the_control() {
         Label::Primitive(Primitive::Reverse),
     ];
     let records = [record(0, 3, &[0, 2]), record(1, 4, &[0, 1]), record(2, 5, &[0])];
-    let actual = materialize_with_optional(types, &labels, &records, &[id(0)], &[id(2), id(3), id(4), id(5)]).unwrap();
+    let actual = materialize_with_optional(
+        &crate::NullTelemetry,
+        types,
+        &labels,
+        &records,
+        &[id(0)],
+        &[id(2), id(3), id(4), id(5)],
+    )
+    .unwrap();
     assert_eq!(actual[&id(0)], Ok(a));
     let pair = types.tuple(&[a, b]);
     assert!(types.is_equivalent(actual[&id(4)].as_ref().unwrap(), &pair));

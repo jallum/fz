@@ -415,6 +415,22 @@ impl JsonlBackend {
                 );
             },
         );
+        let solving_backend = Rc::clone(&backend);
+        telemetry
+            .attach_raw_event2::<std::collections::BTreeSet<crate::compiler2::NodeId>, Vec<crate::compiler2::Node>, _>(
+                &["fz", "compiler2", "stack_data", "solving"],
+                move |name, span_id, parent_span_id, live, nodes| {
+                    solving_backend.handle_raw_event(
+                        name,
+                        span_id,
+                        parent_span_id,
+                        crate::metadata! {
+                            live: crate::telemetry::opaque(live),
+                            nodes: crate::telemetry::opaque(nodes),
+                        },
+                    );
+                },
+            );
         let declined_backend = Rc::clone(&backend);
         telemetry.attach_raw_event3::<fz_types::Types, crate::compiler2::ActivationKey, crate::compiler2::DeclinedClashFold, _>(
             &["fz", "compiler2", "type", "clash_declined"],
@@ -1473,6 +1489,8 @@ fn is_public_compiler2_trace_event(ev: &Event<'_, '_, '_>) -> bool {
             // A stack root the solver dropped, with the first label that did
             // not materialize.
             | ["fz", "compiler2", "stack_root", "dropped"]
+            // The equations a data solve hands the kernel to solve together.
+            | ["fz", "compiler2", "stack_data", "solving"]
             // Lowering's routing decision: which executables a call can
             // reach, in the order its plan tests them.
             | ["fz", "compiler2", "callsite", "routed"]
@@ -1548,6 +1566,10 @@ fn write_compiler2_semantic(out: &mut String, ev: &Event<'_, '_, '_>) {
     }
     if ev.name == ["fz", "compiler2", "stack_root", "dropped"] {
         write_stack_root_dropped(out, ev);
+        return;
+    }
+    if ev.name == ["fz", "compiler2", "stack_data", "solving"] {
+        write_stack_data_solving(out, ev);
         return;
     }
     let Some(world) = ev
@@ -1835,6 +1857,36 @@ fn write_stack_refusal(out: &mut String, refusal: Option<&crate::compiler2::Stac
     out.push_str(",\"value\":");
     write_str_lit(out, &format!("{value:?}"));
     out.push('}');
+}
+
+/// The live equation count, and how many live nodes are of each kind.
+fn write_stack_data_solving(out: &mut String, ev: &Event<'_, '_, '_>) {
+    use crate::compiler2::{Node, NodeId};
+    use std::collections::{BTreeMap, BTreeSet};
+    let (Some(live), Some(nodes)) = (
+        ev.metadata
+            .get("live")
+            .and_then(Value::downcast_ref::<BTreeSet<NodeId>>),
+        ev.metadata.get("nodes").and_then(Value::downcast_ref::<Vec<Node>>),
+    ) else {
+        return;
+    };
+    let mut kinds = BTreeMap::<&str, u64>::new();
+    for node in live {
+        *kinds.entry(nodes[node.index()].shape()).or_default() += 1;
+    }
+    out.push_str(",\"semantic\":{\"equations\":");
+    push_u64(out, live.len() as u64);
+    out.push_str(",\"kinds\":{");
+    for (at, (kind, count)) in kinds.into_iter().enumerate() {
+        if at > 0 {
+            out.push(',');
+        }
+        write_str_lit(out, kind);
+        out.push(':');
+        push_u64(out, count);
+    }
+    out.push_str("}}");
 }
 
 /// A dropped stack root's blocking label: its kind, and the constructor site

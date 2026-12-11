@@ -1354,6 +1354,28 @@ fn a_dropped_stack_root_names_the_leaf_its_operation_met() {
     }
 }
 
+/// Each data solve reports the equations it hands the kernel to solve
+/// together: how many there are, and how many are of each node kind. The
+/// object decoder's surviving roots are solved, so a solve is reported, and
+/// its kinds account for every equation.
+#[test]
+fn a_data_solve_reports_the_equations_it_hands_the_kernel() {
+    let trace = crate::telemetry::public_trace::PublicTrace::compile(OBJECT_DECODER_SOURCE);
+    let solving = trace.events_named(&["fz", "compiler2", "stack_data", "solving"]);
+    assert!(!solving.is_empty(), "the decoder's stack data is solved");
+    for solve in &solving {
+        let equations = solve.semantic["equations"].as_u64().expect("an equation count");
+        let kinds = solve.semantic["kinds"].as_object().expect("the node kinds");
+        assert!(equations > 0, "{}", solve.semantic);
+        assert_eq!(
+            kinds.values().map(|count| count.as_u64().unwrap()).sum::<u64>(),
+            equations,
+            "{}",
+            solve.semantic
+        );
+    }
+}
+
 /// A declined evidence fold reaches the public stream with its site, the
 /// column, both types as the kernel displays them, and the kernel's reason.
 #[test]
