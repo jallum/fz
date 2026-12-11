@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-11T21:07:38Z",
+  "description": "Proposed by Remediation (the .84.3 report on 01979); filed by the Coordinator after a duplicate search (no match; nearest fz-9zq.62.102, the event itself). Owner: Remediation.\n\nFault: .agent/docs/telemetry.md says of stack_data.solving \"A solve that never returns has already reported the system it was given\". For the JSONL file that holds only when the process exits normally. On an abort (SIGABRT from a stack overflow) or an outside kill the writer's buffered tail is lost, which are exactly the cases the sentence is about.\n\nEvidence: 01979 on #1562 makes seven solves (a probe print at the same code point shows 6 6 11 12 19 22 66); the --log-telemetry file holds six events. The last one, the 66-equation system that overflows the kernel, is the one missing, so reading the file's last stack_data.solving line gave a wrong system (22 equations, corrected to 66).\n\nShape of the fix is open: flush before the kernel solve, or a writer that does not hold completed lines across a job. Look at the flush-threshold tests in jsonl.rs first.\n\nDone when: a red-first test shows the file holds the event of a solve that then aborts or is killed; the doc sentence is true as written for the JSONL file; no runtime cost on the hot path is measured as a rise (bench if any write moves).",
+  "id": "fz-9zq.62.106",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "The telemetry file keeps the events written before the compiler dies",
+  "type": "bug",
+  "updated_at": "2026-12-11T21:07:38Z"
+}
