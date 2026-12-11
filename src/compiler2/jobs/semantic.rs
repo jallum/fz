@@ -39,7 +39,7 @@ use super::super::semantic::{
 };
 use super::super::semantic::{callee_check, callee_takes_no_call_of_arity};
 use super::super::source_equations::{FamilyInputs, PublishingSite, family_inputs, follows_call_site, stack_carrier};
-use super::super::types::{ClosureTarget, KeyAt, MapKey, MapLiteralKey, Ty, Types};
+use super::super::types::{KeyAt, MapKey, MapLiteralKey, Ty, Types};
 use super::super::world::{BodyShape, World};
 use super::super::{Namespace, SourceOwner};
 use super::keying;
@@ -1369,11 +1369,7 @@ fn apply_step_evidence(
             values.insert(*value, ty);
         }
         LoweredStep::FunctionRef { value, function } => {
-            let arity = world.function_arity(*function);
-            values.insert(
-                *value,
-                world.types_mut().fn_ref_lit(ClosureTarget(function.as_u32()), arity),
-            );
+            values.insert(*value, world.fn_ref_ty(*function));
         }
         LoweredStep::Lambda {
             value,

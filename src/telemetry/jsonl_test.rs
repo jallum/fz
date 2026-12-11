@@ -1374,7 +1374,7 @@ fn a_receiver_split_explains_the_rows_it_keeps() {
     );
     let relation_holds = |refusal: &serde_json::Value| {
         refusal.is_null()
-            || ["not_subtype", "free_variables", "closure_literal", "arrow_evidence"]
+            || ["not_subtype", "open_variables", "closure_literal", "arrow_evidence"]
                 .contains(&refusal.as_str().expect("a refusal's name"))
     };
     for row in &kept {

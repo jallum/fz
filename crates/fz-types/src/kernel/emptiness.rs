@@ -457,11 +457,20 @@ fn closure_brand_inside(pos: Option<ClosureTarget>, neg: Option<ClosureTarget>) 
     }
 }
 
+/// Whether two signatures are one predicate: equal, or one closure literal
+/// spelt twice.
+fn same_evidence(cx: TyCtx<'_>, a: &ArrowSig, b: &ArrowSig) -> bool {
+    a == b || super::literal_signature(cx, a).is_some_and(|shape| super::literal_signature(cx, b) == Some(shape))
+}
+
 pub(crate) fn func_clause_empty(cx: TyCtx<'_>, c: &Conj<ArrowSig>) -> bool {
     if cx.exact_arrow_evidence {
         // Distinct signatures are independent evidence. The conjunction contradicts
         // itself only if the same predicate is both required and excluded.
-        return c.pos.iter().any(|arrow| c.neg.contains(arrow));
+        return c
+            .pos
+            .iter()
+            .any(|arrow| c.neg.iter().any(|neg| same_evidence(cx, arrow, neg)));
     }
     let p = &c.pos;
     let n = &c.neg;

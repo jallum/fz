@@ -39,10 +39,15 @@ is structural — a lambda inside a tuple, a list, a resource payload, a map
 field or another arrow's signature is reached the same way.
 
 Callers that need containment rather than the lattice order ask
-`Types::row_column_dominates`, which adds equal `free_var_ids` and containment
+`Types::row_column_dominates`, which adds equal `open_var_ids` and containment
 of `lit_arrow_shapes` — the `(fn_id, captures, args, ret)` evidence subtyping
 discards, collected by the same structural walk `free_var_ids` uses — on top of
-`is_subtype`. It is memoized under its own NON-symmetric
+`is_subtype`, and then reads every arrow as exact evidence. A closure literal
+binds the variables of its own arrow, so none of the three compares them by
+id: `open_var_ids` does not enter that arrow, and `literal_signature` names
+each bare variable on it by its first occurrence, for the shapes and the exact
+reading alike. Two spellings of one literal are one value; `(a -> a)` and
+`(a -> b)` are not. It is memoized under its own NON-symmetric
 `ComparisonKey::RowColumnDominates`; the symmetric-key helper is for relations
 whose two positions are interchangeable, and this one's are not.
 
