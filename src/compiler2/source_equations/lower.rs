@@ -2,7 +2,7 @@ use crate::ast::BitType;
 use crate::compiler2::body::{ControlDestination, DirectCallee, SubjectOwner};
 use crate::compiler2::{
     ControlEntryId, FactKey, FunctionId, LibraryModule, LoweredBody, LoweredStep, LoweredTail, ModuleId,
-    NamespaceSymbol, Ty, ValueId, ValueMap, World,
+    NamespaceSymbol, Ty, Types, ValueId, ValueMap, World,
 };
 use crate::dispatch_matrix::pattern::PatternDispatchPlan;
 use crate::dispatch_matrix::{
@@ -195,12 +195,7 @@ impl Value {
         Some(match self {
             Self::Kind(ty) => *ty,
             Self::Callable(_, arity) => t.fun_of_arity(*arity),
-            Self::Literal(GroundValue::Int(_)) => t.int(),
-            Self::Literal(GroundValue::Float(_)) => t.float(),
-            Self::Literal(GroundValue::Atom(a)) => t.atom_lit(a),
-            Self::Literal(GroundValue::Bool(b)) => t.bool_lit(*b),
-            Self::Literal(GroundValue::Nil) => t.nil(),
-            Self::Literal(GroundValue::Binary(_) | GroundValue::Utf8Binary(_)) => t.str_t(),
+            Self::Literal(value) => ground_type(t, value),
             Self::Map(_) => t.map_top(),
             Self::Empty => t.empty_list(),
             Self::Tuple(xs) => {
@@ -223,6 +218,19 @@ impl Value {
     }
 }
 
+/// The type a ground value is classified under: its own atom, boolean or nil,
+/// but the whole kind for numbers and binaries.
+pub(super) fn ground_type(types: &mut Types, value: &GroundValue) -> Ty {
+    match value {
+        GroundValue::Int(_) => types.int(),
+        GroundValue::Float(_) => types.float(),
+        GroundValue::Atom(name) => types.atom_lit(name),
+        GroundValue::Bool(value) => types.bool_lit(*value),
+        GroundValue::Nil => types.nil(),
+        GroundValue::Binary(_) | GroundValue::Utf8Binary(_) => types.str_t(),
+    }
+}
+
 /// What the solver knows of whether a value passes a guard's region.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum GuardAnswer {
@@ -237,6 +245,17 @@ pub(super) enum GuardAnswer {
 impl GuardAnswer {
     pub(super) fn proven(holds: bool) -> Self {
         if holds { Self::Holds } else { Self::Fails }
+    }
+
+    /// What the guard type `guard` says of a value known to have type `ty`.
+    pub(super) fn of_type(types: &mut Types, ty: &Ty, guard: &Ty) -> Self {
+        if types.is_subtype(ty, guard) {
+            Self::Holds
+        } else if types.is_disjoint(ty, guard) {
+            Self::Fails
+        } else {
+            Self::Unknown
+        }
     }
 
     /// Whether the branch taken when the guard's outcome is `pass` cannot be taken.
@@ -320,16 +339,7 @@ fn known_guard(world: &mut World, subject: &Value, region: &Region<Ty>) -> Guard
         )),
         (v, Region::Type(k)) => v
             .category(world)
-            .map(|t| {
-                let types = world.types_mut();
-                if types.is_subtype(&t, k) {
-                    GuardAnswer::Holds
-                } else if types.is_disjoint(&t, k) {
-                    GuardAnswer::Fails
-                } else {
-                    GuardAnswer::Unknown
-                }
-            })
+            .map(|t| GuardAnswer::of_type(world.types_mut(), &t, k))
             .unwrap_or(GuardAnswer::Unknown),
         (Value::Kind(ty), Region::Equal(ComparisonValue::Const(g))) => Value::Literal(g.clone())
             .category(world)
