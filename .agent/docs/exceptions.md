@@ -1030,17 +1030,26 @@ the raise. `Process::ended_in_failure` and
 
 `tests/exception_cost_test.rs` counts `compiler2.job` spans over programs that
 differ in one thing. A function that neither raises nor handles costs what it
-costs in a program with no raise. A raise site costs 13 jobs and a handler 15.
+costs in a program with no raise. A raise site costs 17 jobs and a handler 17.
 
-An exception type that is declared and raised once costs 40:
+An exception type that is declared and raised once costs 41. Each of its three
+functions is one executable, and each executable owns one
+`DeriveTransportInterface` and one `DeriveTransportBody` job; those are
+counted in its row:
 
 | what | jobs |
 |---|---|
-| the function that raises it | 15 |
-| its `exception/1` | 7 |
-| its `message/1`, in three activations | 16 |
+| the function that raises it (five `AnalyzeActivation` jobs) | 18 |
+| its `exception/1` | 9 |
+| its `message/1` (one `AnalyzeActivation` job) | 13 |
 | its module's definition | 1 |
-| one more analysis of `Exception.message/1`, which dispatches to every type | 1 |
+
+`message/1` is analysed from its caller's row and is never seeded wide, and
+`Exception.message/1`, which dispatches to every type's `message/1`, is
+analysed once, not again for each type. The per-job breakdown is the
+`compiler2.job` spans that a second type adds to the program
+`exception_types(1)` in `tests/exception_cost_test.rs` builds, matched to their
+functions through `compiler2.canon.function`.
 
 Past eight types there is a bounded extra of one to five jobs that does not
 grow with the number of types. `Kernel.panic/1` is keyed `(map)` and keeps one
