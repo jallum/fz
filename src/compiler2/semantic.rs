@@ -1394,6 +1394,28 @@ impl From<Vec<Ty>> for ActivationInput {
     }
 }
 
+/// Why the joint step of an activation's own recursive offers left them as
+/// they were.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum JointDecline {
+    /// Every offer is bounded, so none can climb.
+    Bounded,
+    /// The offers are one shape: there is no alternative to join with.
+    OneAlternative,
+    /// The alternatives differ beyond `slot`, or a standing row does not
+    /// share their context.
+    ContextDiffers { slot: usize },
+    /// The kernel declined to fold the step into the joined column.
+    Kernel {
+        slot: usize,
+        joined: Ty,
+        step: Ty,
+        reason: fz_types::ClashDecline,
+    },
+    /// An offer reaches beyond the column the step folds to.
+    NotDominated { slot: usize, folded: Ty },
+}
+
 /// A finite canonical antichain of correlated input rows, plus the derived
 /// column-wise joined projection.
 ///
@@ -1430,6 +1452,9 @@ impl ActivationInputAlternatives {
     }
 
     /// Alternate recursive calls can grow the same input under different constructors.
+    /// The step is declined, with its reason, when the offers are not
+    /// alternatives of one column in a shared context, when the kernel
+    /// declines the fold, or when an offer reaches beyond what it folds to.
     /// With all sibling inputs and entry evidence fixed, their union is the
     /// complete step of one equation. Folding the alternatives separately
     /// instead gives each constructor its own partial recursion.
@@ -1437,11 +1462,18 @@ impl ActivationInputAlternatives {
         &self,
         types: &mut Types,
         mut offers: impl Iterator<Item = &'a ActivationInput> + Clone,
-    ) -> Option<(usize, Ty)> {
+    ) -> Result<(usize, Ty), JointDecline> {
         let mut distinct = offers.clone();
-        let first = distinct.next()?;
-        let other = distinct.find(|row| row.columns != first.columns)?;
-        let slot = first.columns.iter().zip(&other.columns).position(|(a, b)| a != b)?;
+        let first = distinct.next().ok_or(JointDecline::OneAlternative)?;
+        let other = distinct
+            .find(|row| row.columns != first.columns)
+            .ok_or(JointDecline::OneAlternative)?;
+        let slot = first
+            .columns
+            .iter()
+            .zip(&other.columns)
+            .position(|(a, b)| a != b)
+            .ok_or(JointDecline::OneAlternative)?;
         let same_context = |columns: &[Ty], entry: &[MapReach]| {
             first.passed == entry
                 && first.columns[..slot] == columns[..slot]
@@ -1452,16 +1484,27 @@ impl ActivationInputAlternatives {
             .all(|row| !row.closed.contains(&slot) && same_context(&row.columns, &row.passed))
             || !self.members.iter().all(|row| same_context(row.columns(), row.entry()))
         {
-            return None;
+            return Err(JointDecline::ContextDiffers { slot });
         }
         let step = offers
             .clone()
             .map(|row| row.columns[slot])
-            .reduce(|a, b| types.union(a, b))?;
-        let folded = types.fold_joint_input(self.joined[slot], step)?;
-        offers
-            .all(|row| types.row_column_dominates(&row.columns[slot], &folded))
-            .then_some((slot, folded))
+            .reduce(|a, b| types.union(a, b))
+            .ok_or(JointDecline::OneAlternative)?;
+        let joined = self.joined[slot];
+        let folded = types
+            .fold_joint_input(joined, step)
+            .map_err(|reason| JointDecline::Kernel {
+                slot,
+                joined,
+                step,
+                reason,
+            })?;
+        if offers.all(|row| types.row_column_dominates(&row.columns[slot], &folded)) {
+            Ok((slot, folded))
+        } else {
+            Err(JointDecline::NotDominated { slot, folded })
+        }
     }
 
     pub fn push_row(&mut self, types: &mut Types, row: ActivationInputRow) {

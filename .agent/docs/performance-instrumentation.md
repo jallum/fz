@@ -66,7 +66,8 @@ that moves an activation's return evidence. It names the activation
 (`root_id`/`function_id`/`arrow`) and projects the evidence standing after the round plus `ascents`, the ladder's
 own round counter since the last rebase — not a fact revision.
 `fz.compiler2.type.clash_folded` fires where a type that repeated itself was
-folded instead of climbing. An activation that climbs past
+folded instead of climbing, and `fz.compiler2.type.clash_declined` where an
+evidence fold left an input as it was, with its site and reason. An activation that climbs past
 `RETURN_ASCENT_BOUND` ascents stops the compile with
 `type/return-did-not-converge`. The claims that drive the ascent ride alongside:
 `activation_analysis.defined` is the round that produced the evidence, carrying

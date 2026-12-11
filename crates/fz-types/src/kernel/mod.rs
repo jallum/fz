@@ -60,7 +60,7 @@ pub use crate::types::{
 pub use arrow_match::ArrowMatch;
 
 pub use canon::TyCanon;
-pub use clash::{ClashFold, ClashKind};
+pub use clash::{ClashDecline, ClashFold, ClashKind};
 pub use recursive::RecursiveEquations;
 
 use addressed::AddrStep;

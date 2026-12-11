@@ -69,9 +69,43 @@ impl ClashKind {
     }
 }
 
+/// Why a clash fold left the join as it was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ClashDecline {
+    /// The two types are the same handle.
+    Same,
+    /// A side holds no tuple, list, resource or map for a clash to be found in.
+    NoConstructors,
+    /// What was offered already lies inside what stood.
+    AlreadyInside,
+    /// A side is the empty type.
+    Empty,
+    /// No slot of the grown type returns to an ancestor that holds it.
+    NoClash,
+    /// A slot returns to an ancestor, but that ancestor did not receive the
+    /// whole preceding input, so it cannot close over its siblings.
+    IncompleteSupport,
+    /// Every fold the walk found left the grown type as it was.
+    Unchanged,
+}
+
+impl ClashDecline {
+    pub fn name(self) -> &'static str {
+        match self {
+            ClashDecline::Same => "same",
+            ClashDecline::NoConstructors => "no_constructors",
+            ClashDecline::AlreadyInside => "already_inside",
+            ClashDecline::Empty => "empty",
+            ClashDecline::NoClash => "no_clash",
+            ClashDecline::IncompleteSupport => "incomplete_support",
+            ClashDecline::Unchanged => "unchanged",
+        }
+    }
+}
+
 /// A remembered `clash_fold_join`.
 pub(super) struct ClashFoldJoin {
-    answer: Option<Ty>,
+    answer: Result<Ty, ClashDecline>,
     notes: Vec<ClashFold>,
 }
 
@@ -574,22 +608,27 @@ impl Types {
     }
 
     /// The join `joined` grows into by taking in `contribution`, folded where
-    /// it clashes with `joined`. `None` (and nothing interned) when the
-    /// contribution cannot make the join climb: it is already inside it, or
-    /// it holds no tuple, list, resource or map for a clash to be found in.
+    /// it clashes with `joined`, or why it is not folded. Nothing is interned
+    /// when the contribution cannot make the join climb: it is already inside
+    /// it, or it holds no tuple, list, resource or map for a clash to be found
+    /// in.
     ///
     /// The answer to an ordered pair of handles is worked out once. It is
     /// built by walks that finish before this returns, so it never names a
     /// construction in flight, and it is kept with the folds its walk noted:
     /// every ask notes them again, as a walk would.
-    pub fn clash_fold_join(&mut self, joined: Ty, contribution: Ty) -> Option<Ty> {
+    pub fn clash_fold_join(&mut self, joined: Ty, contribution: Ty) -> Result<Ty, ClashDecline> {
         debug_assert!(
             !self.interner.recursion.construction_in_flight(),
             "a clash fold is asked of finished types, not from inside a construction"
         );
-        if !self.descr(&contribution).has_constructors() || self.is_subtype(&contribution, &joined) {
+        if !self.descr(&contribution).has_constructors() {
             self.answers_asked.clash_fold.ask(false);
-            return None;
+            return Err(ClashDecline::NoConstructors);
+        }
+        if self.is_subtype(&contribution, &joined) {
+            self.answers_asked.clash_fold.ask(false);
+            return Err(ClashDecline::AlreadyInside);
         }
         let remembered = self.clash_fold_joins.get(&(joined, contribution));
         self.answers_asked.clash_fold.ask(remembered.is_some());
@@ -599,7 +638,7 @@ impl Types {
         }
         let noted = self.clash_folds.len();
         let grown = self.union(joined, contribution);
-        let answer = self.clash_fold(joined, grown);
+        let answer = self.clash_fold_or_decline(joined, grown);
         let notes = self.clash_folds[noted..].to_vec();
         self.clash_fold_joins
             .insert((joined, contribution), ClashFoldJoin { answer, notes });
@@ -611,8 +650,15 @@ impl Types {
     /// slot clashes. Each fold that fires is noted for
     /// [`Types::take_clash_folds`].
     pub fn clash_fold(&mut self, old: Ty, new: Ty) -> Option<Ty> {
-        if old == new || !self.descr(&old).has_constructors() || !self.descr(&new).has_constructors() {
-            return None;
+        self.clash_fold_or_decline(old, new).ok()
+    }
+
+    fn clash_fold_or_decline(&mut self, old: Ty, new: Ty) -> Result<Ty, ClashDecline> {
+        if old == new {
+            return Err(ClashDecline::Same);
+        }
+        if !self.descr(&old).has_constructors() || !self.descr(&new).has_constructors() {
+            return Err(ClashDecline::NoConstructors);
         }
         // A stored tail is a constructor coordinate. Flattening it here
         // would allow the cycle to return between the fields of one push.
@@ -626,8 +672,11 @@ impl Types {
         // growing on its own and keeps its heads.
         let recursive = self.carries_recursion(&old) || self.carries_recursion(&new);
         let (old, flat) = (self.forget_list_heads(&old), self.forget_list_heads(&new));
-        self.fold_clash(old, flat, ReturnSupport::Widen)
-            .or_else(|| ((recursive || old == flat) && flat != new).then_some(flat))
+        self.fold_clash(old, flat, ReturnSupport::Widen).or_else(|decline| {
+            ((recursive || old == flat) && flat != new)
+                .then_some(flat)
+                .ok_or(decline)
+        })
     }
 
     fn carries_recursion(&self, ty: &Ty) -> bool {
@@ -638,17 +687,20 @@ impl Types {
     /// proposed back edge must return to the root and include every old
     /// alternative there. A branch restricted to a proper subset supplies
     /// its own evidence and cannot justify closing over its siblings.
-    pub fn fold_joint_input(&mut self, previous: Ty, offered: Ty) -> Option<Ty> {
+    pub fn fold_joint_input(&mut self, previous: Ty, offered: Ty) -> Result<Ty, ClashDecline> {
         if !self.descr(&previous).has_constructors() || !self.descr(&offered).has_constructors() {
-            return None;
+            return Err(ClashDecline::NoConstructors);
         }
         let next = self.union(previous, offered);
         self.fold_clash(previous, next, ReturnSupport::WholeInput)
     }
 
-    fn fold_clash(&mut self, old: Ty, new: Ty, support: ReturnSupport) -> Option<Ty> {
-        if self.is_empty(&old) || self.is_empty(&new) || self.is_subtype(&new, &old) {
-            return None;
+    fn fold_clash(&mut self, old: Ty, new: Ty, support: ReturnSupport) -> Result<Ty, ClashDecline> {
+        if self.is_empty(&old) || self.is_empty(&new) {
+            return Err(ClashDecline::Empty);
+        }
+        if self.is_subtype(&new, &old) {
+            return Err(ClashDecline::AlreadyInside);
         }
         let empty = self.empty_list();
         let mut walk = Walk {
@@ -663,15 +715,18 @@ impl Types {
         let (po, pn) = (Pf::of(walk.types, &[old]), Pf::of(walk.types, &[new]));
         let plan = walk.descend(&[old], &[new], &po, &pn);
         let folds = std::mem::take(&mut walk.folds);
-        if plan.cuts.is_empty() || walk.support == ReturnSupport::Incomplete {
-            return None;
+        if plan.cuts.is_empty() {
+            return Err(ClashDecline::NoClash);
+        }
+        if walk.support == ReturnSupport::Incomplete {
+            return Err(ClashDecline::IncompleteSupport);
         }
         let folded = self.apply_plan(new, &plan);
         if folded == new {
-            return None;
+            return Err(ClashDecline::Unchanged);
         }
         self.clash_folds.extend(folds);
-        Some(folded)
+        Ok(folded)
     }
 
     /// The clash walk treats the element across list alternatives as one growing slot.

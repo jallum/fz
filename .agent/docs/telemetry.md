@@ -320,6 +320,39 @@ and `ExecutionContext` drains the queue with `World::take_clash_folds`. A
 fixture asserts the count as `# assert.metric.type.clash_folded: N`. A run that
 folds nothing dispatches nothing.
 
+`[fz, compiler2, type, clash_declined]` is public. It fires from
+`World::normalize_contributions` as each evidence fold that leaves an input as
+it was is decided. It is a raw event lending `(Types, ActivationKey,
+DeclinedClashFold)`, and `DeclinedClashFold` names the decision:
+
+- `Standing { column, joined, offered, reason }`: the kernel declined to fold one
+  column against the activation's standing row
+  (`fold_clashes_against_standing_row`). `reason` is the kernel's
+  `ClashDecline`, one per exit of `Types::clash_fold_join`: `same`,
+  `no_constructors`, `already_inside`, `empty`, `no_clash`,
+  `incomplete_support` or `unchanged`.
+- `Joint(JointDecline)`: the joint step of the analysed activation's own
+  recursive offers (`ActivationInputAlternatives::fold_joint_step`) declined.
+  The reasons are `Bounded` (every offer is bounded), `OneAlternative` (the
+  offers are one shape), `ContextDiffers { slot }`, `Kernel { slot, joined,
+  step, reason }` (the kernel declined the fold) and `NotDominated { slot,
+  folded }`.
+- `BoundedOffer`: a bounded offer, taken in without a fold.
+
+The handler displays the types. The public projection renders
+`semantic.site` (`standing`, `joint` or `bounded_offer`), `semantic.reason`,
+and, where the decision has them, `semantic.column`, `semantic.joined`,
+`semantic.offered` (the joint step's union of offers) and `semantic.folded`.
+The `World` holds no telemetry handle, so it hears this through a
+`CompletionObserver` that the `ExecutionContext` lends to one
+`complete_job_with_external` call. This is the World's first synchronous
+observer: its other decisions reach telemetry by producer/drain splits. The
+context asks `is_raw_event_enabled` once per completion and lends a silent
+observer when no handler listens, so the event costs one branch per decision.
+`type.clash_folded` names a fold's function and slot path, but not its column.
+To see which column folded, take that activation's columns that report no
+decline in the same completion.
+
 `[fz, compiler2, work_graph, applied]` is public. Every
 `ExecutionContext::complete_job` call routes through `emit_job_completion`
 (`drive.rs`), carrying the raw `JobCompletion` under

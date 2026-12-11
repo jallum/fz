@@ -18,7 +18,10 @@ use super::reach::ReachSeed;
 use super::semantic::{CallSiteKey, CallableConstructionTargetKey};
 use super::types::Types;
 use super::work_start::{JobStartCause, WorkStartReason};
-use super::world::World;
+use super::world::{CompletionObserver, DeclinedClashFold, DeclinedFoldListener, World};
+
+/// A clash fold the kernel declined at a column of an activation's evidence.
+const CLASH_DECLINED: &[&str] = &["fz", "compiler2", "type", "clash_declined"];
 use fz_engine::SemanticOrd;
 use fz_engine::{Answerer, DriveOutcome, FatalError, OrderedSet, ParkCause, PartnerJoins, Scheduler, StandingWaits};
 use fz_engine::{ClaimShape, FactUse, Publisher};
@@ -64,6 +67,12 @@ impl<'a, T: crate::telemetry::Telemetry> ExecutionContext<'a, T> {
     }
 
     fn apply_completion(&mut self, job: Job, effects: JobEffects) -> super::JobCompletion {
+        let telemetry = self.telemetry;
+        let mut report = |types: &fz_types::Types, activation: &ActivationKey, fold: &DeclinedClashFold| {
+            telemetry.raw_event3(CLASH_DECLINED, types, activation, fold);
+        };
+        let listening = telemetry.is_raw_event_enabled(CLASH_DECLINED);
+        let mut observer = CompletionObserver::new(listening.then_some(&mut report as &mut DeclinedFoldListener<'_>));
         let previous_products = self
             .world
             .work_graph
@@ -78,12 +87,19 @@ impl<'a, T: crate::telemetry::Telemetry> ExecutionContext<'a, T> {
                 effects.product_reads.is_empty() && effects.product_waits.is_empty(),
                 "product consumers require retained sessions"
             );
-            return self.world.complete_job(job, effects);
+            return self.world.complete_job_with_external(
+                job,
+                effects,
+                &fz_engine::NoExternalDependencyStates,
+                &mut observer,
+            );
         };
         for address in effects.product_reads.iter().chain(&effects.product_waits) {
             sessions.observe(address);
         }
-        let completion = self.world.complete_job_with_external(job, effects, sessions);
+        let completion = self
+            .world
+            .complete_job_with_external(job, effects, sessions, &mut observer);
         for address in previous_products {
             if !self
                 .world

@@ -704,7 +704,7 @@ fn pushing_a_complete_frame_folds_after_its_saved_field() {
         "another complete push stays inside the fold"
     );
     assert!(
-        t.clash_fold_join(folded, next).is_none(),
+        t.clash_fold_join(folded, next) == Err(ClashDecline::AlreadyInside),
         "the next iteration has settled"
     );
 }
@@ -854,7 +854,7 @@ fn a_nonempty_stack_preserves_its_shortest_frame_as_it_grows() {
             assert!(t.is_subtype(&nil, &rest), "the shortest frame still ends in []");
             return;
         }
-        stack = t.clash_fold_join(stack, next).unwrap_or_else(|| t.union(stack, next));
+        stack = t.clash_fold_join(stack, next).unwrap_or_else(|_| t.union(stack, next));
     }
     panic!("the nonempty stack kept growing");
 }
@@ -953,7 +953,7 @@ fn reopening_keyed_object_frames_keeps_the_saved_list_separate_from_the_stack() 
     let invalid_stack = t.cons_cell(key, invalid_object);
 
     let join = |t: &mut Types, old, next| {
-        let joined = t.clash_fold_join(old, next).unwrap_or_else(|| t.union(old, next));
+        let joined = t.clash_fold_join(old, next).unwrap_or_else(|_| t.union(old, next));
         assert!(t.is_subtype(&old, &joined) && t.is_subtype(&next, &joined));
         assert!(
             t.is_disjoint(&joined, &invalid_stack),
@@ -1259,7 +1259,7 @@ fn a_clash_fold_of_a_standing_column_asked_twice_is_walked_once_and_notes_the_sa
     let second = t.clash_fold_join(joined, contribution);
     let second_notes = t.take_clash_folds();
 
-    assert!(first.is_some(), "the wrapped column repeats the rung before it");
+    assert!(first.is_ok(), "the wrapped column repeats the rung before it");
     assert_eq!(second, first, "the same pair gets the same answer");
     assert!(!first_notes.is_empty(), "a fold that fires is noted");
     assert_eq!(
@@ -1283,8 +1283,8 @@ fn a_contribution_that_cannot_climb_the_column_folds_to_nothing_on_every_ask() {
     for _ in 0..2 {
         assert_eq!(
             t.clash_fold_join(joined, int),
-            None,
-            "the contribution is already inside"
+            Err(ClashDecline::NoConstructors),
+            "an int holds nothing a clash could be found in"
         );
         assert!(t.take_clash_folds().is_empty(), "nothing folded, nothing noted");
     }
