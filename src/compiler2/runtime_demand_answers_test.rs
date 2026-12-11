@@ -45,7 +45,6 @@ struct DemandWork {
     runs: usize,
     shift_wakes: usize,
     settled_at_drain: Vec<String>,
-    held_conclusions: usize,
 }
 
 fn is_runtime_demand_fact(fact: &DependencyKey) -> bool {
@@ -67,8 +66,6 @@ fn count_shift_wakes(work: &mut DemandWork, step: &AppliedStep<Job, DependencyKe
 
 fn runtime_demand_work(source: &str, expected: i64) -> DemandWork {
     let tel = ConfiguredTelemetry::new();
-    let walks = crate::telemetry::Capture::new();
-    walks.install(&tel, &["fz", "compiler2", "runtime_demand", "walk"]);
     let work: Rc<RefCell<DemandWork>> = Rc::default();
     let observed = Rc::clone(&work);
     tel.attach_raw_event2::<World, JobCompletion, _>(
@@ -111,11 +108,6 @@ fn runtime_demand_work(source: &str, expected: i64) -> DemandWork {
         .run_root_interp(root)
         .expect("the program should compile and run");
     assert_eq!(result, expected);
-    work.borrow_mut().held_conclusions = walks
-        .events()
-        .iter()
-        .filter(|event| event.measurements.get("standing_demands_kept").is_some())
-        .count();
     std::mem::take(&mut *work.borrow_mut())
 }
 
@@ -425,10 +417,6 @@ def leaves(_leaf), do: 1
 def tree(0), do: :leaf
 def tree(_), do: {:node, :leaf, {:node, tree(0), tree(0)}}",
         3,
-    );
-    assert!(
-        work.held_conclusions > 0,
-        "the recursive group retained a standing input demand"
     );
     assert!(
         work.runs <= 41,

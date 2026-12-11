@@ -4119,6 +4119,11 @@ impl Types {
     /// Nothing else may be in the type. How many lanes fit is the transport's
     /// question, the same budget a tuple's fields meet.
     ///
+    /// A union that holds itself, such as a tree whose nodes hold nodes, has
+    /// no lane form: its lanes would nest a copy of themselves in every field
+    /// that holds the union, so a call would pass a subtree as loose words.
+    /// It travels as one reference to the tuple already built.
+    ///
     /// The form is positional: lane 0 holds the tag (the atom itself for a bare
     /// atom) and lane `i` the `i`th field of whichever member is held. A lane's
     /// type is the join over the members that carry that field; a member with
@@ -4134,7 +4139,7 @@ impl Types {
     }
 
     fn compute_lane_union(&mut self, a: &Ty) -> Option<LaneUnion> {
-        if self.exact_tuple_arity(a).is_some() || !self.holds_only_tuples_and_atoms(a) {
+        if self.exact_tuple_arity(a).is_some() || self.is_recursive_member(a) || !self.holds_only_tuples_and_atoms(a) {
             return None;
         }
         let members = self.tagged_members(a)?;
@@ -6846,6 +6851,9 @@ mod list_head_test;
 
 #[cfg(test)]
 mod widening_test;
+
+#[cfg(test)]
+mod lane_union_test;
 
 /// One member of a union that travels in lanes: the atom that names it and
 /// its arity, where a bare atom has arity 0.
