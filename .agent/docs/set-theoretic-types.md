@@ -235,7 +235,12 @@ check on each coordinate. When the brand sets differ, the normalizer checks
 the whole candidate rectangle against the original union.
 A rectangle only grows and never past the union, so the
 denoted set is invariant and the outcome does not depend on the order the steps
-are taken in. When fusion joins two interned coordinates, it retains their handles while
+are taken in. A step asks whether a strip, its own rectangle with one
+coordinate replaced by what the sibling union adds to it, lies inside the axis
+union. A kept step leaves both unions the sets they were, and a strip of a grown
+rectangle holds the strip it held before, so a refused step stays refused. One
+widening is therefore one pass that asks every step once
+(`widen_to_axis_union`). When fusion joins two interned coordinates, it retains their handles while
 the other rectangles are examined. If that coordinate survives the carving,
 the ordinary typed union supplies its handle. For example, after joining
 `A` and `B`, joining `{tag,A}` and `{tag,B}` can reuse that child result.
