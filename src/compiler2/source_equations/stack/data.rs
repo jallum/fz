@@ -15,8 +15,8 @@ pub enum DataLabel {
     EmptyMap,
     Cons,
     Tuple,
-    Reverse,
-    FromList,
+    /// A library operation the solver follows, over its one operand.
+    Primitive(Primitive),
     /// A map literal: its operands alternate keys and values.
     Map,
 }
@@ -94,6 +94,17 @@ struct NodeId(usize);
 pub(crate) enum Primitive {
     Reverse,
     FromList,
+}
+
+impl Primitive {
+    /// The kind of value the operation returns, when the solver knows it
+    /// without its operand: `:maps.from_list` returns a map.
+    pub(crate) fn image_kind(self, types: &mut Types) -> Option<Ty> {
+        match self {
+            Primitive::Reverse => None,
+            Primitive::FromList => Some(types.map_top()),
+        }
+    }
 }
 
 enum Node {
@@ -228,7 +239,7 @@ impl<'a> DataEquations<'a> {
             DataLabel::Ground(_) | DataLabel::WholeKind(_) => {
                 return Err(DataError::Unsupported(label));
             }
-            DataLabel::Cons | DataLabel::Tuple | DataLabel::Reverse | DataLabel::FromList | DataLabel::Map => None,
+            DataLabel::Cons | DataLabel::Tuple | DataLabel::Primitive(_) | DataLabel::Map => None,
         };
         if let Some(definition) = definition {
             let id = self.push(definition);
@@ -273,12 +284,7 @@ impl<'a> DataEquations<'a> {
         label: LabelId,
         records: &[&SiteRecord],
     ) -> Result<Node, DataError> {
-        let operation = match shape {
-            DataLabel::Reverse => Some(Primitive::Reverse),
-            DataLabel::FromList => Some(Primitive::FromList),
-            _ => None,
-        };
-        if let Some(operation) = operation {
+        if let DataLabel::Primitive(operation) = shape {
             let mut inputs = Vec::new();
             for record in records {
                 let [operand] = record.operands.as_slice() else {
@@ -328,8 +334,7 @@ impl<'a> DataEquations<'a> {
                 fields: arguments,
                 equal_fields,
             },
-            (DataLabel::Reverse, &[root]) => Node::Primitive(Primitive::Reverse, root, record.label),
-            (DataLabel::FromList, &[root]) => Node::Primitive(Primitive::FromList, root, record.label),
+            (DataLabel::Primitive(operation), &[root]) => Node::Primitive(operation, root, record.label),
             (DataLabel::Map, _) if equal_fields.is_empty() => self.map_literal(types, &arguments, record.label)?,
             _ => return Err(DataError::Unsupported(record.label)),
         })

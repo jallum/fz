@@ -1,5 +1,5 @@
 use super::LabelId;
-use super::{DataError, DataLabel, DataLabel as Label, SiteOperand, SiteRecord, materialize_with_optional};
+use super::{DataError, DataLabel, DataLabel as Label, Primitive, SiteOperand, SiteRecord, materialize_with_optional};
 use fz_types::{MapDomain, MapKey, MapTypeEntry, MapTypeKey, Ty, Types};
 use std::collections::BTreeMap;
 
@@ -78,7 +78,7 @@ fn reverse_preserves_the_order_and_cardinality_of_a_heterogeneous_list() {
         Label::Ground(b),
         Label::Cons,
         Label::Cons,
-        Label::Reverse,
+        Label::Primitive(Primitive::Reverse),
     ];
     let records = [record(0, 3, &[2, 0]), record(0, 4, &[1, 3]), record(0, 5, &[4])];
     let result = materialize(types, &labels, &records, &[id(5)]).unwrap()[&id(5)];
@@ -104,8 +104,8 @@ fn from_list_keeps_actual_binary_keys_genuine_values_and_precise_empty_map() {
         Label::Tuple,
         Label::Tuple,
         Label::Cons,
-        Label::FromList,
-        Label::FromList,
+        Label::Primitive(Primitive::FromList),
+        Label::Primitive(Primitive::FromList),
     ];
     let records = [
         record(0, 5, &[2, 3]),
@@ -143,7 +143,7 @@ fn from_list_declines_when_a_local_pair_payload_depends_on_its_tail() {
         Label::Ground(go),
         Label::Tuple,
         Label::Cons,
-        Label::FromList,
+        Label::Primitive(Primitive::FromList),
     ];
     let local = |witness, tail| SiteRecord {
         operands: vec![SiteOperand::Local(id(4)), SiteOperand::Label(id(tail))],
@@ -178,7 +178,7 @@ fn pairs_whose_keys_are_of_two_kinds_build_a_map_holding_both() {
         Label::Ground(value),
         Label::Tuple,
         Label::Cons,
-        Label::FromList,
+        Label::Primitive(Primitive::FromList),
     ];
     let records = [
         record(0, 4, &[1, 3]),
@@ -234,7 +234,7 @@ fn reverse_keeps_recursive_order_and_genuine_longer_lists() {
         Label::Ground(b),
         Label::Cons,
         Label::Cons,
-        Label::Reverse,
+        Label::Primitive(Primitive::Reverse),
     ];
     let records = [
         record(0, 3, &[2, 0]),
@@ -272,7 +272,7 @@ fn from_list_joins_all_reached_local_inputs_before_proving_the_language() {
         Label::Cons,
         Label::Tuple,
         Label::Cons,
-        Label::FromList,
+        Label::Primitive(Primitive::FromList),
     ];
     let mut records = vec![
         record(0, 4, &[1, 2]),
@@ -306,7 +306,12 @@ fn reverse_declines_an_improper_tail() {
     let types = &mut Types::new();
     let element = types.atom_lit("head");
     let tail = types.atom_lit("terminator");
-    let labels = [Label::Ground(element), Label::Ground(tail), Label::Cons, Label::Reverse];
+    let labels = [
+        Label::Ground(element),
+        Label::Ground(tail),
+        Label::Cons,
+        Label::Primitive(Primitive::Reverse),
+    ];
     let records = [record(0, 2, &[0, 1]), record(1, 3, &[2])];
     assert_eq!(
         materialize(types, &labels, &records, &[id(3)]),
@@ -327,7 +332,7 @@ fn an_unrepresentable_optional_operand_does_not_drop_the_control() {
         Label::Cons,
         Label::Tuple,
         Label::Tuple,
-        Label::Reverse,
+        Label::Primitive(Primitive::Reverse),
     ];
     let records = [record(0, 3, &[0, 2]), record(1, 4, &[0, 1]), record(2, 5, &[0])];
     let actual = materialize_with_optional(types, &labels, &records, &[id(0)], &[id(2), id(3), id(4), id(5)]).unwrap();
@@ -363,7 +368,7 @@ fn a_literal_binary_key_types_the_binary_key_domain() {
         Label::Ground(value),
         Label::Tuple,
         Label::Cons,
-        Label::FromList,
+        Label::Primitive(Primitive::FromList),
     ];
     let records = [
         record(0, 3, &[1, 2]),
@@ -407,7 +412,7 @@ fn a_binary_key_copied_into_the_payload_does_not_prove_an_independent_domain() {
         Label::WholeKind(binary),
         Label::Tuple,
         Label::Cons,
-        Label::FromList,
+        Label::Primitive(Primitive::FromList),
     ];
     let records = [
         SiteRecord {

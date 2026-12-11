@@ -467,7 +467,7 @@ fn a_dropped_stack_root_names_the_decline_behind_it() {
     assert!(
         dropped
             .iter()
-            .all(|drop| drop.starts_with("Unsupported(") && drop.ends_with(" Site(FromList)")),
+            .all(|drop| drop.starts_with("Unsupported(") && drop.ends_with(" Site(Primitive(FromList))")),
         "each drop names the map site, not a cell that holds it: {dropped:?}"
     );
 }

@@ -1842,7 +1842,7 @@ fn write_stack_refusal(out: &mut String, refusal: Option<&crate::compiler2::Stac
 /// A dropped stack root: why its materialization declined, and the label the
 /// decline names.
 fn write_stack_root_dropped(out: &mut String, ev: &Event<'_, '_, '_>) {
-    use crate::compiler2::{DataError, StackLabel};
+    use crate::compiler2::{DataError, SiteKind, StackLabel};
     let (Some(decline), Some(labels)) = (
         ev.metadata.get("decline").and_then(Value::downcast_ref::<DataError>),
         ev.metadata
@@ -1878,7 +1878,10 @@ fn write_stack_root_dropped(out: &mut String, ev: &Event<'_, '_, '_>) {
         StackLabel::Site(site) => {
             write_str_lit(out, "site");
             out.push_str(",\"site\":");
-            write_str_lit(out, &format!("{site:?}"));
+            match site {
+                SiteKind::Primitive(operation) => write_str_lit(out, &format!("{operation:?}")),
+                other => write_str_lit(out, &format!("{other:?}")),
+            }
         }
     }
     out.push('}');
