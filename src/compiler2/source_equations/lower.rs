@@ -17,6 +17,13 @@ use std::{
     rc::Rc,
 };
 
+/// The library calls the solver follows as operations on their argument.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub(super) enum SolverPrimitive {
+    Reverse,
+    FromList,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub(super) enum Value {
     Literal(GroundValue),
@@ -29,7 +36,7 @@ pub(super) enum Value {
     Argument(usize),
     Stack(usize),
     Cell(usize),
-    Primitive(&'static str, Rc<Value>),
+    Primitive(SolverPrimitive, Rc<Value>),
     Opaque,
 }
 #[derive(Default)]
@@ -61,9 +68,7 @@ impl ProofReads {
 // An arbitrary bitstring is still a separate abstract type, never a literal.
 pub(super) fn runtime_literal(value: &GroundValue) -> GroundValue {
     match value {
-        GroundValue::Atom(name) if name == "true" => GroundValue::Bool(true),
-        GroundValue::Atom(name) if name == "false" => GroundValue::Bool(false),
-        GroundValue::Atom(name) if name == "nil" => GroundValue::Nil,
+        GroundValue::Atom(name) => GroundValue::from_atom_name(name),
         GroundValue::Utf8Binary(bytes) => GroundValue::Binary(bytes.clone()),
         _ => value.clone(),
     }
@@ -125,8 +130,8 @@ impl Value {
             Self::Literal(GroundValue::Int(_)) => t.int(),
             Self::Literal(GroundValue::Float(_)) => t.float(),
             Self::Literal(GroundValue::Atom(a)) => t.atom_lit(a),
-            Self::Literal(GroundValue::Bool(b)) => t.atom_lit(if *b { "true" } else { "false" }),
-            Self::Literal(GroundValue::Nil) => t.atom_lit("nil"),
+            Self::Literal(GroundValue::Bool(b)) => t.bool_lit(*b),
+            Self::Literal(GroundValue::Nil) => t.nil(),
             Self::Literal(GroundValue::Binary(_) | GroundValue::Utf8Binary(_)) => t.str_t(),
             Self::Map(_) => t.map_top(),
             Self::Empty => t.empty_list(),
@@ -389,8 +394,8 @@ fn call_result(
         ("erlang", "binary_part" | "iolist_to_binary", _) => Value::Kind(world.types_mut().str_t()),
         ("erlang", "binary_to_integer", _) => Value::Kind(world.types_mut().int()),
         ("erlang", "binary_to_float", _) => Value::Kind(world.types_mut().float()),
-        ("lists", "reverse", [v]) => Value::Primitive("reverse", Rc::new(v.clone())),
-        ("maps", "from_list", [v]) => Value::Primitive("from_list", Rc::new(v.clone())),
+        ("lists", "reverse", [v]) => Value::Primitive(SolverPrimitive::Reverse, Rc::new(v.clone())),
+        ("maps", "from_list", [v]) => Value::Primitive(SolverPrimitive::FromList, Rc::new(v.clone())),
         _ => scalar_contract(world, reads, function, args, input_bounds)
             .map(Value::Kind)
             .unwrap_or(Value::Opaque),
@@ -730,12 +735,7 @@ pub(super) fn operand(world: &mut World, ty: Ty, open: &mut BTreeSet<Ty>, reads:
     if let [atom] = atoms.as_slice() {
         let value = world.types_mut().atom_lit(atom);
         if world.types().is_equivalent(&ty, &value) {
-            return Value::Literal(match atom.as_str() {
-                "true" => GroundValue::Bool(true),
-                "false" => GroundValue::Bool(false),
-                "nil" => GroundValue::Nil,
-                _ => GroundValue::Atom(atom.clone()),
-            });
+            return Value::Literal(GroundValue::from_atom_name(atom));
         }
     }
     if let Some(arity) = world.types().exact_tuple_arity(&ty)

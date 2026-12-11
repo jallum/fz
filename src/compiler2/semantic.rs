@@ -1372,7 +1372,7 @@ impl ActivationInput {
     pub(super) fn record_entry_reach(&mut self, types: &Types) {
         self.passed.resize(self.columns.len(), MapReach::NONE);
         for (entry, column) in self.passed.iter_mut().zip(&self.columns) {
-            *entry = entry.join(MapReach::of(types, column));
+            *entry = entry.join(types.map_reach(column));
         }
     }
 }

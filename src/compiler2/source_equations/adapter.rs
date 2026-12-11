@@ -1,5 +1,5 @@
 //! Finite symbolic operands and witness-local constructor evidence for lowered transfers.
-use super::lower::{Edge, Guard, Value, runtime_literal};
+use super::lower::{Edge, Guard, SolverPrimitive, Value, runtime_literal};
 use super::stack::data::{self, DataLabel, SiteOperand, SiteRecord};
 use super::stack::{
     FiniteGraph, FiniteLanguages, FiniteSeed, Function, FunctionId as FiniteFunction, LabelId, MatchCell,
@@ -559,8 +559,8 @@ impl Symbols {
                 SiteKind::Map,
                 fields.iter().flat_map(|(key, value)| [key, value]).collect(),
             ),
-            Value::Primitive("reverse", arg) => (SiteKind::Reverse, vec![arg.as_ref()]),
-            Value::Primitive("from_list", arg) => (SiteKind::FromList, vec![arg.as_ref()]),
+            Value::Primitive(SolverPrimitive::Reverse, arg) => (SiteKind::Reverse, vec![arg.as_ref()]),
+            Value::Primitive(SolverPrimitive::FromList, arg) => (SiteKind::FromList, vec![arg.as_ref()]),
             _ => return self.ordinary(value).map(Term::Label),
         };
         let operands = values
@@ -668,8 +668,8 @@ fn category(world: &mut World, label: &Label) -> Option<Ty> {
         Label::Ground(GroundValue::Int(_)) => types.int(),
         Label::Ground(GroundValue::Float(_)) => types.float(),
         Label::Ground(GroundValue::Atom(name)) => types.atom_lit(name),
-        Label::Ground(GroundValue::Bool(value)) => types.atom_lit(if *value { "true" } else { "false" }),
-        Label::Ground(GroundValue::Nil) => types.atom_lit("nil"),
+        Label::Ground(GroundValue::Bool(value)) => types.bool_lit(*value),
+        Label::Ground(GroundValue::Nil) => types.nil(),
         Label::Ground(GroundValue::Binary(_) | GroundValue::Utf8Binary(_)) => types.str_t(),
         Label::Empty => types.empty_list(),
         Label::Kind(ty) => *ty,
@@ -715,18 +715,13 @@ fn verdict(world: &mut World, label: &Label, region: &Region<Ty>) -> Option<bool
     }
 }
 
-fn permitted(
-    world: &mut World,
-    labels: &[Label],
-    region: &Region<Ty>,
-    pass: bool,
-) -> Result<Vec<LabelId>, &'static str> {
+fn permitted(world: &mut World, labels: &[Label], region: &Region<Ty>, pass: bool) -> Vec<LabelId> {
     labels
         .iter()
         .enumerate()
         .filter_map(|(i, label)| match verdict(world, label, region) {
             Some(value) if value != pass => None,
-            _ => Some(Ok(LabelId(i))),
+            _ => Some(LabelId(i)),
         })
         .collect()
 }
@@ -764,10 +759,10 @@ fn guards(
             }
             Value::Argument(argument) => transfer.operands.push(OperandFilter {
                 argument: *argument,
-                permitted: permitted(world, labels, region, *pass)?,
+                permitted: permitted(world, labels, region, *pass),
             }),
             Value::Cell(index) => {
-                let allowed = permitted(world, labels, region, *pass)?;
+                let allowed = permitted(world, labels, region, *pass);
                 // Most projected questions fail if the cell cannot be
                 // resolved. A general guard can read other subjects.
                 let admits_absence = !pass || matches!(region, Region::Guard(_));
