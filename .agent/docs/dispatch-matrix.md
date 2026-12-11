@@ -1417,9 +1417,11 @@ Rebuilding the graph charges leaves only for retained guard tests.
 A disjunction of integer identity calls may become a structural literal
 dispatch. Each comparison must read the same integer bit field, and the
 resolved helper must dispatch integer operands to the runtime integer identity
-primitive on those operands. The generated plan uses strict literal tests
-with a shared true outcome and a false wildcard. Lowering leaves other
-operands and nonidentity guard calls in their original evaluation order.
+primitive on those operands. The generated plan groups runs of three or more
+consecutive literals into inclusive integer bounds and keeps isolated literals
+and neighboring pairs as strict literal tests. Both questions reach a shared
+true outcome. A false wildcard handles values outside the set. Lowering leaves
+other operands and nonidentity guard calls in their original evaluation order.
 
 A plan also records the tuple arity every outcome proves each input to have
 (`PatternDispatchPlan::proven_tuple_arity`), read from the graph as built so a
