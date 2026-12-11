@@ -6,7 +6,7 @@ use crate::compiler2::artifact::{
     BackendCallableReturn, BackendExecutable, BackendProgram, BackendReturnLayout, BackendSemanticInputLayout,
     BackendValueLayout, EffectSummary, NativeBody, NativeBodyOrigin, NativeCallableBoundary, NativeCallableBoundaryId,
     NativeConstructionMember, NativeEntryAbi, NativeExecutableEntry, NativeProgram, TransportLayouts,
-    indirect_callee_only_vars, same_physical_layout,
+    same_physical_layout,
 };
 use crate::compiler2::pull::TransportCarrier;
 use crate::compiler2::transport::{
@@ -17,10 +17,9 @@ use crate::compiler2::types::Ty;
 use crate::dispatch_matrix::OutcomeId;
 use crate::dispatch_matrix::pattern::{PatternRow, SourcePatternRows, pattern_dispatch_from_source};
 use crate::fz_ir::{
-    Block, BlockId, CallsiteIdent, ExternAbi, ExternDecl, ExternId, ExternMarshalSite, ExternTy, FnBuilder, FnCategory,
-    FnId, FnIr, Module, Prim, Term, Var,
+    Block, BlockId, ExternAbi, ExternDecl, ExternId, ExternMarshalSite, ExternTy, FnCategory, FnId, FnIr, Module, Term,
+    Var,
 };
-use crate::source::Span;
 
 fn stub_activation_key(_types: &mut Types, input: Vec<super::types::Ty>) -> (RootId, FunctionId, ActivationKey) {
     let mut functions = FunctionMap::new();
@@ -310,13 +309,6 @@ fn compiler2_native_program_contract_keeps_codegen_facts_on_body_records() {
     assert_eq!(
         program.callable_boundaries[0].members[0].target, executable,
         "callable boundary members should name the executable they adapt",
-    );
-
-    let mut single_entry_program = program;
-    assert_eq!(
-        single_entry_program.deduplicate_equivalent_sibling_graphs(),
-        super::artifact::NativeGraphSharingWork::default(),
-        "a program with no sibling semantic entries has no graph-sharing candidate and must do no ownership-index work",
     );
 }
 
@@ -662,52 +654,6 @@ fn a_type_that_admits_a_number_beside_another_kind_is_stored() {
     }
 }
 
-/// A function whose entry forwards its one parameter, by `Goto`, to a block
-/// parameter that is called as a closure; `also_used_as_value` makes the block
-/// parameter an ordinary typed value as well. Answers (forwarded, parameter).
-fn forwarded_callee_function(also_used_as_value: bool) -> (FnIr, Var, Var) {
-    let mut b = FnBuilder::new(FnId(0), "forwards_its_callee");
-    let forwarded = b.fresh_var();
-    let callee = b.fresh_var();
-    let entry = b.block(vec![forwarded]);
-    let called = b.block(vec![callee]);
-    b.set_terminator(entry, Term::Goto(called, vec![forwarded]));
-    if also_used_as_value {
-        b.let_(called, Prim::Share(callee));
-    }
-    b.set_terminator(
-        called,
-        Term::TailCallClosure {
-            ident: CallsiteIdent::from_source(Span::DUMMY),
-            closure: callee,
-            args: Vec::new(),
-            check: crate::fz_ir::CalleeCheck::KindAndArity,
-        },
-    );
-    (b.build(), forwarded, callee)
-}
-
-/// A value that only reaches a closure call by being forwarded to the block
-/// parameter that is called has no type-directed use of its own: it is as
-/// callee-only as that parameter.
-#[test]
-fn a_var_forwarded_only_to_a_callee_word_is_callee_only() {
-    let (function, forwarded, callee) = forwarded_callee_function(false);
-    let opaque = indirect_callee_only_vars(&function);
-    assert!(opaque.contains(&callee), "the called block parameter");
-    assert!(opaque.contains(&forwarded), "what is forwarded to it");
-}
-
-/// Forwarding to a block parameter that is also read as a value does not
-/// make the forwarded var callee-only: the parameter's type is consulted.
-#[test]
-fn a_var_forwarded_to_a_block_param_also_used_as_a_value_is_not_callee_only() {
-    let (function, forwarded, callee) = forwarded_callee_function(true);
-    let opaque = indirect_callee_only_vars(&function);
-    assert!(!opaque.contains(&callee), "the parameter is used as a value");
-    assert!(!opaque.contains(&forwarded), "so what is forwarded to it is typed");
-}
-
 /// Two layouts that differ only in the types their lanes are named for are the
 /// same physical layout; any difference in the tree of tuples and unions, in
 /// the carrier, or in what a lane travels as, is a different one.
@@ -883,131 +829,4 @@ mod physical_layout_equality {
             "a union against a tuple of its fields"
         );
     }
-}
-
-/// Sibling executables of one function, each a single body that tail-calls a
-/// closure forwarded through a block parameter. `repr` is the entry
-/// parameter's representation and `ty` the type recorded for both variables.
-struct SiblingSpec {
-    repr: AbiValueRepr,
-    ty: Ty,
-}
-
-fn sibling_program(types: &mut Types, siblings: &[SiblingSpec]) -> NativeProgram {
-    let int = types.int();
-    let (_, _, activation) = stub_activation_key(types, vec![int]);
-    let mut module = Module::default();
-    let mut executable_entries = Vec::new();
-    let mut bodies = Vec::new();
-    for (index, sibling) in siblings.iter().enumerate() {
-        let fn_id = FnId(index as u32);
-        let mut function = forwarded_callee_function(false).0;
-        function.id = fn_id;
-        module.fn_idx.insert(fn_id, module.fns.len());
-        module.fns.push(function);
-        let key = ExecutableKey {
-            activation: activation.clone(),
-            need: ExecutableNeed::TupleFields(index),
-        };
-        executable_entries.push(NativeExecutableEntry {
-            key: key.clone(),
-            fn_id,
-        });
-        bodies.push(NativeBody {
-            fn_id,
-            origin: NativeBodyOrigin::Executable(key),
-            entry_abi: NativeEntryAbi::Direct,
-            param_reprs: vec![sibling.repr],
-            return_ty: int,
-            return_reprs: Vec::new(),
-            block_param_reprs: HashMap::from_iter([(Var(0), AbiValueRepr::ValueRef), (Var(1), AbiValueRepr::ValueRef)]),
-            value_types: HashMap::from_iter([(Var(0), sibling.ty), (Var(1), sibling.ty)]),
-            extern_marshals: HashMap::default(),
-            effects: EffectSummary::default(),
-            frame: None,
-        });
-    }
-    NativeProgram {
-        entry: FnId(0),
-        module,
-        executable_entries,
-        bodies,
-        callable_boundaries: Vec::new(),
-    }
-}
-
-fn body_ids(program: &NativeProgram) -> Vec<FnId> {
-    program.bodies.iter().map(|body| body.fn_id).collect()
-}
-
-#[test]
-fn siblings_that_differ_in_a_fact_needing_no_ir_are_told_apart_without_copying_ir() {
-    let mut types = Types::new();
-    let int = types.int();
-    let mut program = sibling_program(
-        &mut types,
-        &[
-            SiblingSpec {
-                repr: AbiValueRepr::ValueRef,
-                ty: int,
-            },
-            SiblingSpec {
-                repr: AbiValueRepr::RawInt,
-                ty: int,
-            },
-        ],
-    );
-    let work = program.deduplicate_equivalent_sibling_graphs();
-    assert_eq!(
-        body_ids(&program),
-        [FnId(0), FnId(1)],
-        "differing parameter representations are not shared"
-    );
-    assert_eq!(work.body_comparisons, 1, "the one pair is compared");
-    assert_eq!(
-        work.body_copies, 0,
-        "a fact that differs needs no copy of the right-hand IR"
-    );
-}
-
-#[test]
-fn opaque_variables_are_worked_out_at_most_once_per_body_however_many_pairs_it_is_in() {
-    let mut types = Types::new();
-    let tys = ["a", "b", "c", "d"].map(|name| types.atom_lit(name));
-    let siblings = tys.map(|ty| SiblingSpec {
-        repr: AbiValueRepr::ValueRef,
-        ty,
-    });
-    let mut program = sibling_program(&mut types, &siblings);
-    let work = program.deduplicate_equivalent_sibling_graphs();
-    assert_eq!(
-        work.body_comparisons, 3,
-        "the first sibling is compared with each of the others"
-    );
-    assert!(
-        work.opaque_var_sets <= siblings.len(),
-        "four bodies in three pairs need at most four opaque-variable sets, not two per pair; got {}",
-        work.opaque_var_sets,
-    );
-}
-
-#[test]
-fn equal_siblings_are_shared_and_the_first_survives() {
-    let mut types = Types::new();
-    let int = types.int();
-    let spec = || SiblingSpec {
-        repr: AbiValueRepr::ValueRef,
-        ty: int,
-    };
-    let mut program = sibling_program(&mut types, &[spec(), spec(), spec()]);
-    program.deduplicate_equivalent_sibling_graphs();
-    assert_eq!(
-        body_ids(&program),
-        [FnId(0)],
-        "three equal siblings leave one body, the first"
-    );
-    assert!(
-        program.executable_entries.iter().all(|entry| entry.fn_id == FnId(0)),
-        "every executable now enters the surviving body",
-    );
 }

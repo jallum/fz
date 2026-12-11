@@ -2,8 +2,8 @@
 
 use crate::fast_hash::{HashMap, HashSet};
 
-use super::artifact::{NativeBodyOrigin, NativeProgram, ir_control_fn_ids};
-use crate::fz_ir::{FnId, Prim, Stmt};
+use super::artifact::{NativeBodyOrigin, NativeProgram};
+use crate::fz_ir::{FnId, FnIr, Prim, Stmt, Term};
 
 pub(super) fn unreachable_native_functions(program: &NativeProgram) -> Vec<FnId> {
     let functions: HashSet<_> = program.module.fns.iter().map(|function| function.id).collect();
@@ -269,8 +269,8 @@ fn native_inventory_roots_every_construction_word_even_in_unreachable_bodies() {
     assert_eq!(unreachable_native_functions(&program), vec![FnId(5)]);
     for slot in 0..2 {
         let mut dangling = program.clone();
-        match dangling.module.fns[5].blocks[0].stmts[slot].prim_mut() {
-            Prim::MakeFnRef(_, id) | Prim::MakeClosure(_, id, _) => *id = FnId(99),
+        match &mut dangling.module.fns[5].blocks[0].stmts[slot] {
+            Stmt::Let(_, Prim::MakeFnRef(_, id) | Prim::MakeClosure(_, id, _)) => *id = FnId(99),
             _ => unreachable!(),
         }
         assert!(std::panic::catch_unwind(|| unreachable_native_functions(&dangling)).is_err());
@@ -337,4 +337,56 @@ fn native_inventory_closes_calls_continuations_and_receive_outcomes_transitively
         is_back_edge: false,
     };
     assert!(std::panic::catch_unwind(|| unreachable_native_functions(&program)).is_err());
+}
+
+/// The functions a body transfers control to: direct callees, continuations,
+/// receive matchers and clause bodies, and handlers.
+fn ir_control_fn_ids(function: &FnIr) -> Vec<FnId> {
+    let mut fn_ids = Vec::new();
+    for block in &function.blocks {
+        match &block.terminator {
+            Term::Call {
+                callee, continuation, ..
+            } => {
+                if let crate::fz_ir::DirectCallTarget::Local(fn_id) = callee {
+                    fn_ids.push(*fn_id);
+                }
+                fn_ids.push(continuation.fn_id);
+            }
+            Term::TailCall { callee, .. } => {
+                if let crate::fz_ir::DirectCallTarget::Local(fn_id) = callee {
+                    fn_ids.push(*fn_id);
+                }
+            }
+            Term::CallClosure { continuation, .. } => fn_ids.push(continuation.fn_id),
+            Term::ReceiveMatched {
+                matcher,
+                clauses,
+                after,
+                ..
+            } => {
+                fn_ids.push(*matcher);
+                for clause in clauses {
+                    fn_ids.push(clause.body);
+                    fn_ids.extend(clause.projector);
+                }
+                if let Some(after) = after {
+                    fn_ids.push(after.body);
+                }
+            }
+            Term::Try { handler, .. } => fn_ids.push(*handler),
+            Term::Goto(..)
+            | Term::If { .. }
+            | Term::IfProperty { .. }
+            | Term::TailCallClosure { .. }
+            | Term::Return(_)
+            | Term::ReturnLanes(_)
+            | Term::ReceiveAnswer { .. }
+            | Term::Raise { .. }
+            | Term::Reraise { .. }
+            | Term::RaiseUndefined { .. }
+            | Term::Unreachable => {}
+        }
+    }
+    fn_ids
 }
