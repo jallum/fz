@@ -3,9 +3,38 @@ use std::collections::VecDeque;
 
 use super::{
     ControlId, Error, FiniteGraph, FiniteLanguages, FiniteSeed, Function, FunctionId, LabelId, MatchCell, SignedPrefix,
-    Term, Transfer, WriteCell,
+    StackLanguages, Term, Transfer, WriteCell,
 };
 use fz_types::{Ty, Types};
+
+impl StackLanguages {
+    /// Label types belong to this type store. Symbolic equality and wildcards
+    /// are decided during saturation; this step compiles each labelled
+    /// edge as a cons of its mapped type onto the destination language.
+    pub fn materialize(&self, types: &mut Types, labels: &[Ty]) -> Result<Vec<Ty>, Error> {
+        let solved = self.materialize_equations(types, labels)?;
+        let none = types.none();
+        Ok(self
+            .entries
+            .iter()
+            .map(|entry| entry.map_or(none, |id| solved[id]))
+            .collect())
+    }
+
+    pub fn admits(&self, control: ControlId, word: &[LabelId]) -> bool {
+        let Some(mut state) = self.entries.get(control.0).copied().flatten() else {
+            return false;
+        };
+        for &cell in word {
+            let edges = &self.equations[state].cells;
+            let Ok(index) = edges.binary_search_by_key(&cell, |&(label, _)| label) else {
+                return false;
+            };
+            state = edges[index].1;
+        }
+        self.equations[state].empty
+    }
+}
 
 // The examples name abstract control states directly. Solve them through
 // the same finite adapter used by the compiler, then observe the union of

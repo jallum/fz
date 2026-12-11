@@ -26,10 +26,6 @@ pub(super) fn meet(types: &mut Types, actual: Ty, bound: Ty) -> Option<Ty> {
     (!types.is_empty(&meet)).then_some(meet)
 }
 
-#[cfg(test)]
-#[path = "receiver_test.rs"]
-mod tests;
-
 /// A tail call removes `popped` cells of the current argument, writes
 /// `written` cells, and carries the remaining suffix unchanged.
 pub(super) fn transferred_suffix(types: &mut Types, mut source: Ty, popped: usize, written: usize) -> Ty {
@@ -42,3 +38,7 @@ pub(super) fn transferred_suffix(types: &mut Types, mut source: Ty, popped: usiz
     }
     source
 }
+
+#[cfg(test)]
+#[path = "receiver_test.rs"]
+mod receiver_test;

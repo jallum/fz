@@ -155,11 +155,6 @@ impl FiniteGraph {
             .collect()
     }
 
-    #[cfg(test)]
-    pub fn solve(&self) -> Result<FiniteLanguages, Error> {
-        self.solve_observing(None, &[], true)
-    }
-
     /// Capture one record for each distinct matched prefix with an accepted
     /// suffix, even when its transfer only needed to inspect fewer cells.
     /// The extra width does not add a requirement that those cells exist.
@@ -271,3 +266,6 @@ impl<'a> FiniteIndex<'a> {
 #[cfg(test)]
 #[path = "advance_test.rs"]
 mod advance_test;
+#[cfg(test)]
+#[path = "finite_test.rs"]
+mod finite_test;

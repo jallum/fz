@@ -136,11 +136,6 @@ impl Origins {
 }
 
 impl Relations {
-    #[cfg(test)]
-    pub(super) fn has_stack_family(&self, function: FunctionId) -> bool {
-        self.published.contains_key(&function)
-    }
-
     pub(super) fn invalidate_member(&mut self, function: FunctionId) {
         self.edges.remove(&function);
         if let Some(description) = self.descriptions.remove(&function) {
