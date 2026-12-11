@@ -2009,7 +2009,7 @@ fn analyze_tail(
             } else {
                 match callee {
                     DirectCallee::Function(callee) => {
-                        let site = super::super::source_equations::CallSite {
+                        let site = super::super::source_equations::PublishingSite {
                             source: activation.function,
                             entry: entry_id,
                             destination: *callee,
@@ -2567,7 +2567,7 @@ impl super::super::source_equations::FamilyInputs {
         &self,
         world: &mut World,
         caller: &ActivationKey,
-        site: super::super::source_equations::CallSite,
+        site: super::super::source_equations::PublishingSite,
         values: &SemanticValues,
         actual: &[Ty],
     ) -> Option<(Option<usize>, Vec<Vec<Ty>>)> {

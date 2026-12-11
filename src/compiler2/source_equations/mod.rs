@@ -10,7 +10,7 @@ mod origins_test;
 mod receiver;
 mod routes;
 mod stack;
-use self::adapter::{Entry, PublishingSite, StackRelation, build};
+use self::adapter::{Entry, StackRelation, build};
 use self::carrier::{input_uses, spine_components};
 use self::lower::{Edge, ProofReads, Value, operand, templates};
 use super::drive::{DependencyKey, Job, UseCollector};
@@ -546,7 +546,7 @@ impl FamilyInputs {
         key: &ActivationKey,
     ) -> Option<&'a [super::semantic::ActivationInputRow]> {
         // The stack-head branch uses the other operands from the same row.
-        // A Cartesian budget row no longer proves that relationship.
+        // A widened budget row does not prove that relationship.
         if !self.cycle.consumers.contains(&key.function) {
             return None;
         }
@@ -649,7 +649,7 @@ impl FamilyInputs {
     }
 }
 
-pub(in crate::compiler2) use adapter::PublishingSite as CallSite;
+pub(in crate::compiler2) use adapter::PublishingSite;
 
 pub(in crate::compiler2) fn receiver_rows(
     types: &mut fz_types::Types,

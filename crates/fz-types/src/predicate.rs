@@ -409,28 +409,6 @@ impl RuntimeTypePredicate {
         out
     }
 
-    /// Whether answering this test needs to know which schemas the module
-    /// NAMED.
-    ///
-    /// Three readings consult that table, and a test that asks none of them at
-    /// any depth can be answered without building it at all. The named-structs
-    /// axis asks it outright. Either struct axis asks it whenever its arity set
-    /// is COFINITE, because "every arity but these" means "every UNNAMED struct
-    /// but these", and only the module's table says which structs were named --
-    /// and the other-structs axis' set is cofinite exactly when the test
-    /// carries that axis.
-    ///
-    /// The same walk as [`Self::tuple_arities_at_every_depth`], for the same
-    /// reason: a nested position is answered through the same reader, so a
-    /// question asked at depth needs what the whole test needs.
-    pub fn reads_named_schemas(&self) -> bool {
-        self.asks_a_named_schema_question() || self.sub_predicates().any(Self::reads_named_schemas)
-    }
-
-    fn asks_a_named_schema_question(&self) -> bool {
-        !self.named_structs.is_none() || self.tuples.arities().cofinite || self.allow_other_structs
-    }
-
     fn collect_tuple_arities(&self, out: &mut BTreeSet<usize>) {
         out.extend(self.tuples.arities().values.iter().copied());
         for sub in self.sub_predicates() {
