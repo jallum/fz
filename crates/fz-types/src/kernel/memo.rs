@@ -48,6 +48,8 @@ pub struct HandleAnswerTally {
     pub lane: AnswerCounts,
     /// The clash fold of a standing column grown by a contribution.
     pub clash_fold: AnswerCounts,
+    /// Whether an input keys as itself at a slot.
+    pub self_key: AnswerCounts,
 }
 
 impl<V> Default for TyMemo<V> {

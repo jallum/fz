@@ -6771,3 +6771,49 @@ fn a_remembered_lane_is_the_lane_the_rule_gives() {
         assert_eq!(types.value_lane(&ty), lane, "{} on the second ask", types.display(&ty));
     }
 }
+
+#[test]
+fn a_probe_asked_twice_of_one_type_and_slot_is_worked_out_once() {
+    let mut types = Types::new();
+    let int = types.int();
+    let record = types.tuple(&[int, int]);
+
+    types.probe_keys_as_itself(&record, 0);
+    types.probe_keys_as_itself(&record, 0);
+    let tally = types.take_handle_answer_tally().self_key;
+    assert_eq!(
+        (tally.asks, tally.repeats, tally.live),
+        (2, 1, 1),
+        "the second ask of one type at one slot is answered from memory"
+    );
+
+    types.probe_keys_as_itself(&record, 1);
+    let tally = types.take_handle_answer_tally().self_key;
+    assert_eq!(
+        (tally.asks, tally.repeats, tally.live),
+        (1, 0, 2),
+        "the same type at another slot is a question of its own"
+    );
+}
+
+#[test]
+fn a_remembered_probe_gives_the_verdict_the_rule_gives() {
+    let mut types = Types::new();
+    let int = types.int();
+    let ground_record = types.tuple(&[int, int]);
+    let literal = types.atom_lit("a");
+    let atom = types.atom();
+    let literal_record = types.tuple(&[literal, atom]);
+    let variable = types.type_var(TypeVarId(0));
+    let open_record = types.tuple(&[int, variable]);
+    let cases = [
+        (ground_record, true, "a ground record keys as itself"),
+        (literal_record, false, "a record holding a literal widens"),
+        (open_record, false, "a record with a variable does not"),
+    ];
+    for (ty, verdict, why) in cases {
+        for ask in ["first", "second"] {
+            assert_eq!(types.probe_keys_as_itself(&ty, 0), verdict, "{why}, on the {ask} ask");
+        }
+    }
+}
