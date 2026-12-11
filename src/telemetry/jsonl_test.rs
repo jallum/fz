@@ -1320,6 +1320,40 @@ fn a_dropped_stack_root_is_public_json() {
     }
 }
 
+const IMPROPER_ARRAY_SOURCE: &str = r#"defmodule D do
+  def decode(bin), do: value(bin, [], [:top])
+
+  def value(<<"[", rest::bits>>, acc, stack), do: value(rest, :none, [:array, acc | stack])
+  def value(<<"1", rest::bits>>, acc, stack), do: continue(rest, acc, stack, 1)
+
+  def continue(rest, acc, [:top], value), do: {value, acc, rest}
+  def continue(rest, acc, [:array | _] = stack, value), do: array_push(rest, acc, stack, value)
+
+  def array_push(<<",", rest::bits>>, acc, stack, value), do: value(rest, [value | acc], stack)
+
+  def array_push(<<"]", rest::bits>>, acc, [_, old | stack], value),
+    do: continue(rest, old, stack, :lists.reverse([value | acc]))
+end
+
+def main(), do: D.decode("1")
+"#;
+
+/// A list operation that meets an operand it cannot read names what it met.
+/// Each array here starts its accumulator at `:none`, so the list reversed at
+/// `]` may end in that atom, and the drop says the reversal met a ground leaf.
+#[test]
+fn a_dropped_stack_root_names_the_leaf_its_operation_met() {
+    let trace = crate::telemetry::public_trace::PublicTrace::compile(IMPROPER_ARRAY_SOURCE);
+    let dropped = trace.events_named(&["fz", "compiler2", "stack_root", "dropped"]);
+    assert!(!dropped.is_empty(), "the reversal's roots are dropped");
+    for drop in &dropped {
+        assert_eq!(
+            drop.semantic,
+            serde_json::json!({"reason": "unexpected_leaf", "leaf": "ground", "label": "site", "site": "Reverse"})
+        );
+    }
+}
+
 /// A declined evidence fold reaches the public stream with its site, the
 /// column, both types as the kernel displays them, and the kernel's reason.
 #[test]

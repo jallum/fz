@@ -821,8 +821,13 @@ object: its `place`, which is `seed_argument` (with `argument`), `seed_cell`
 `DataError` that left one of the root's labels without a type, and the
 solver's label table (`Vec<StackLabel>`); the projection writes the decline's
 `reason` and the kind of the label it names, such as
-`{"reason":"unsupported","label":"site","site":"FromList"}`. Nothing is built
-for them: each value is one the solver already holds.
+`{"reason":"unsupported","label":"site","site":"FromList"}`. A decline where
+an operation met an operand alternative of a shape it does not read
+(`DataError::UnexpectedLeaf`) also writes that `leaf`: the solver node's kind,
+with a primitive named by its operation, such as
+`{"reason":"unexpected_leaf","leaf":"ground","label":"site","site":"Reverse"}`
+for a reversal whose list may end in an atom. Nothing is built for them: each
+value is one the solver already holds.
 
 `callsite.routed` is lowering's routing decision, once per callsite each time
 an executable's call edges are materialized. It carries raw `World`, the

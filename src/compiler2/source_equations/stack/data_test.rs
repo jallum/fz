@@ -315,7 +315,10 @@ fn reverse_declines_an_improper_tail() {
     let records = [record(0, 2, &[0, 1]), record(1, 3, &[2])];
     assert_eq!(
         materialize(types, &labels, &records, &[id(3)]),
-        Err(DataError::Unsupported(id(3)))
+        Err(DataError::UnexpectedLeaf {
+            site: id(3),
+            leaf: "ground"
+        })
     );
 }
 
@@ -344,7 +347,10 @@ fn an_unrepresentable_optional_operand_does_not_drop_the_control() {
         [
             Err(DataError::MissingSite(id(2))),
             Err(DataError::MissingSite(id(2))),
-            Err(DataError::Unsupported(id(5))),
+            Err(DataError::UnexpectedLeaf {
+                site: id(5),
+                leaf: "ground"
+            }),
         ],
         "each omitted label carries the decline that omits it: the tuple holding the siteless operand names that operand"
     );
