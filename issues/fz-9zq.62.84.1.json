@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-11T04:46:40Z",
+  "description": "Proposed by Remediation (the .84 dig); filed by the Coordinator after a duplicate search (no match). Owner: Remediation. Refactor: every observable stays identical.\nToday the stack solver names two library operations (:lists.reverse, :maps.from_list) with parallel hand-listed arms: SiteKind::{Reverse, FromList}, DataLabel::{Reverse, FromList}, adapter.rs term() arms (~601-602), data.rs operation pick (~277-278) and row (~331-332). Each further operation would copy every arm.\nChange: SiteKind::Primitive(Primitive) and DataLabel::Primitive(Primitive); each hand-listed pair of arms becomes one arm.\nDone when: derivations unchanged (distiller 18873), the 01860 and distiller binaries are byte-identical against the base, the JSONL \"site\" names are unchanged, the gate shows only the inherited reds, and the arms listed above are gone. Stacked on #1549; .84 builds on top of it.",
+  "id": "fz-9zq.62.84.1",
+  "labels": [],
+  "parent": "fz-9zq.62.84",
+  "priority": 1,
+  "status": "open",
+  "title": "One site form serves every library operation the stack solver follows",
+  "type": "task",
+  "updated_at": "2026-12-11T04:46:40Z"
+}
