@@ -10,6 +10,7 @@ use crate::dispatch_matrix::pattern::{
 use crate::runtime_type_predicate::RuntimeTypePredicate;
 use crate::source::Span;
 
+use super::body::CallSiteId;
 use super::semantic::{CallSiteSummary, CallTargetSummary, CallableFlowEdge};
 use super::types::{Ty, Types};
 
@@ -19,10 +20,18 @@ pub(crate) struct CallSiteDispatch {
     pub(crate) targets: Vec<CallTargetSummary>,
 }
 
+/// Where one callsite's calls go: the route its settled targets amount to
+/// once the runtime's power to tell them apart is accounted for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CallDestinations {
+    pub(crate) callsite: CallSiteId,
+    pub(crate) route: CallRoute,
+}
+
 /// What a callsite's settled targets amount to once the runtime's power to
 /// tell them apart is accounted for.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum CallDestinations {
+pub(crate) enum CallRoute {
     /// The callsite named no target it could reach.
     None,
     /// One destination: an ordinary direct call, never a one-armed dispatch.
@@ -46,8 +55,15 @@ pub(crate) enum CallDestinations {
 /// is about to reorder, the drop asks it of an arm and its stand-in.
 pub(crate) fn call_destinations(
     types: &mut Types,
+    callsite: CallSiteId,
     summary: &CallSiteSummary,
 ) -> Result<CallDestinations, PatternDispatchError> {
+    let route = call_route(types, summary)?;
+    Ok(CallDestinations { callsite, route })
+}
+
+/// The route alone, for a reader that already knows which callsite it asks.
+pub(crate) fn call_route(types: &mut Types, summary: &CallSiteSummary) -> Result<CallRoute, PatternDispatchError> {
     if !summary.is_decision() {
         return Ok(sole_destination(summary.targets.first().cloned()));
     }
@@ -64,17 +80,17 @@ pub(crate) fn call_destinations(
     let Some(plan) = plan else {
         return Ok(sole_destination(targets.into_iter().next()));
     };
-    Ok(CallDestinations::Dispatch(Box::new(CallSiteDispatch {
+    Ok(CallRoute::Dispatch(Box::new(CallSiteDispatch {
         plan: Rc::new(plan),
         targets,
     })))
 }
 
 /// A callsite with no choice left to make.
-fn sole_destination(target: Option<CallTargetSummary>) -> CallDestinations {
+fn sole_destination(target: Option<CallTargetSummary>) -> CallRoute {
     match target {
-        Some(target) => CallDestinations::Direct(target),
-        None => CallDestinations::None,
+        Some(target) => CallRoute::Direct(target),
+        None => CallRoute::None,
     }
 }
 
@@ -861,8 +877,9 @@ fn grouped_by_question(questions: &[Vec<RuntimeTypePredicate>]) -> Vec<Vec<usize
 /// This is what the plan's emitted tests actually ask. It is coarser than the
 /// observable surface it is projected from -- `[int]` and `[int | :ok]` put
 /// one and the same question to a cons cell's first element, and disagree only
-/// about a tail no test reads -- which is why it, and not the surface, is what
-/// a routing may be reasoned from.
+/// about cells past it, which no test reads where the type does not name the
+/// tail exactly -- which is why it, and not the surface, is what a routing may
+/// be reasoned from.
 fn runtime_questions(types: &mut Types, observable: &[Vec<Ty>]) -> Vec<Vec<RuntimeTypePredicate>> {
     observable
         .iter()

@@ -101,12 +101,13 @@ fn typed_stack_rows_keep_control_operands_and_preserve_an_opaque_column() {
     let function = FunctionId::from_coordinate(1);
     let f = FiniteFunction(0);
     let [initial, short, long, frame, opaque] = [0, 1, 2, 3, 4].map(LabelId);
+    let unknown = world.types_mut().param_alpha(0);
     let labels = vec![
         StackLabel::Ground(GroundValue::Atom("initial".into())),
         StackLabel::Ground(GroundValue::Atom("short".into())),
         StackLabel::Ground(GroundValue::Atom("long".into())),
         StackLabel::Ground(GroundValue::Atom("frame".into())),
-        StackLabel::Callable(0),
+        StackLabel::Kind(unknown),
     ];
     let transfer = |destination, length| Transfer {
         from: f,
@@ -194,6 +195,7 @@ fn publishing_sites_keep_sibling_stacks_separate_at_one_target_control() {
         destination,
     });
     let [input, output, frame, opaque] = [0, 1, 2, 3].map(LabelId);
+    let unknown = world.types_mut().param_alpha(0);
     let transfer = |prefix| Transfer {
         from: FiniteFunction(0),
         to: FiniteFunction(1),
@@ -235,7 +237,7 @@ fn publishing_sites_keep_sibling_stacks_separate_at_one_target_control() {
             StackLabel::Ground(GroundValue::Atom("input".into())),
             StackLabel::Ground(GroundValue::Atom("output".into())),
             StackLabel::Ground(GroundValue::Atom("frame".into())),
-            StackLabel::Callable(0),
+            StackLabel::Kind(unknown),
         ],
         widths: vec![0; 4],
         recipes: vec![Vec::new(), Vec::new(), Vec::new(), Vec::new()],

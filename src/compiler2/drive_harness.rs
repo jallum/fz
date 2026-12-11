@@ -36,6 +36,7 @@
 //! raw capture accessors for a test that needs to walk every record.
 
 use super::artifact::NativeProgram;
+use super::callsite_dispatch::CallDestinations;
 use super::drive::{DependencyKey, JobEffects};
 use super::dump::DumpStage;
 use super::pull::{ProductKey, ProductSettlement, ProductValue};
@@ -499,6 +500,12 @@ pub(crate) struct CallsiteCapture {
     defs: CallsiteDefs,
 }
 
+/// Every routing decision lowering takes: the executable a callsite sits in,
+/// and where its calls go.
+pub(crate) struct CallsiteRouteCapture {
+    routes: Rc<RefCell<Vec<(crate::compiler2::ExecutableKey, CallDestinations)>>>,
+}
+
 pub(crate) struct ReturnTypeCapture {
     defs: ReturnTypeDefs,
 }
@@ -836,6 +843,28 @@ impl CallsiteCapture {
 
     pub(crate) fn all(&self) -> Vec<CallsiteDefinedRecord> {
         self.defs.borrow().clone()
+    }
+}
+
+impl CallsiteRouteCapture {
+    pub(crate) fn new() -> Self {
+        Self {
+            routes: Rc::new(RefCell::new(Vec::new())),
+        }
+    }
+
+    pub(crate) fn install(&self, telemetry: &ConfiguredTelemetry) {
+        let routes = Rc::clone(&self.routes);
+        telemetry.attach_raw_event3::<crate::compiler2::World, crate::compiler2::ExecutableKey, CallDestinations, _>(
+            &["fz", "compiler2", "callsite", "routed"],
+            move |_, _, _, _, executable, destinations| {
+                routes.borrow_mut().push((executable.clone(), destinations.clone()));
+            },
+        );
+    }
+
+    pub(crate) fn all(&self) -> Vec<(crate::compiler2::ExecutableKey, CallDestinations)> {
+        self.routes.borrow().clone()
     }
 }
 

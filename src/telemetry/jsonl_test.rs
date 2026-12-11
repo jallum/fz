@@ -1253,10 +1253,10 @@ const OBJECT_DECODER_SOURCE: &str = r#"defmodule D do
   def array_push(<<"]", rest::bits>>, acc, [_, old | stack], value),
     do: continue(rest, old, stack, :lists.reverse([value | acc]))
 
-  def object_push(<<",", rest::bits>>, acc, stack, value, key), do: key(rest, [{key, value} | acc], stack)
+  def object_push(<<",", rest::bits>>, acc, stack, value, key), do: key(rest, [{{key}, value} | acc], stack)
 
   def object_push(<<"}", rest::bits>>, acc, [_, old | stack], value, key),
-    do: continue(rest, old, stack, :maps.from_list([{key, value} | acc]))
+    do: continue(rest, old, stack, :maps.from_list([{{key}, value} | acc]))
 end
 
 def main(), do: D.decode("[1,{k1},[1]]")

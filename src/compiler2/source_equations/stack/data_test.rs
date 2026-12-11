@@ -1,6 +1,6 @@
 use super::LabelId;
 use super::{DataError, DataLabel, DataLabel as Label, SiteOperand, SiteRecord, materialize_with_optional};
-use fz_types::{MapDomain, MapTypeEntry, MapTypeKey, Ty, Types};
+use fz_types::{MapDomain, MapKey, MapTypeEntry, MapTypeKey, Ty, Types};
 use std::collections::BTreeMap;
 
 /// Materialize requested labels. Every type uses the whole operand rows of
@@ -162,8 +162,11 @@ fn from_list_declines_when_a_local_pair_payload_depends_on_its_tail() {
     );
 }
 
+/// A list of pairs whose keys are of two kinds builds a map holding both:
+/// the named atom as an optional field and the binaries as their domain,
+/// each with the values paired with it.
 #[test]
-fn a_real_nonbinary_key_is_present_in_the_pair_and_prevents_a_binary_map_proof() {
+fn pairs_whose_keys_are_of_two_kinds_build_a_map_holding_both() {
     let types = &mut Types::new();
     let binary = types.str_t();
     let atom_key = types.atom_lit("key");
@@ -187,9 +190,36 @@ fn a_real_nonbinary_key_is_present_in_the_pair_and_prevents_a_binary_map_proof()
     let pair = materialize(types, &labels, &records, &[id(4)]).unwrap()[&id(4)];
     let genuine = types.tuple(&[atom_key, value]);
     assert!(types.is_subtype(&genuine, &pair));
-    assert_eq!(
-        materialize(types, &labels, &records, &[id(6)]),
-        Err(DataError::Unsupported(id(6)))
+    let map = materialize(types, &labels, &records, &[id(6)]).unwrap()[&id(6)];
+    let none = types.none();
+    let only_the_named_key = types.map_of_entries(&[
+        MapTypeEntry {
+            key: MapTypeKey::Literal(MapKey::Atom("key".into())),
+            optional: false,
+            value,
+        },
+        MapTypeEntry {
+            key: MapTypeKey::Domain(MapDomain::Binary),
+            optional: true,
+            value: none,
+        },
+    ]);
+    let binary_keyed = binary_map(types, value);
+    assert!(types.is_subtype(&only_the_named_key, &map), "{}", types.display(&map));
+    let non_empty_binary_keyed = {
+        let empty = types.map_literal(&[]);
+        types.difference(binary_keyed, empty)
+    };
+    assert!(
+        types.is_subtype(&non_empty_binary_keyed, &map),
+        "{}",
+        types.display(&map)
+    );
+    let other_atom = types.map_literal(&[(MapKey::Atom("other".into()), value)]);
+    assert!(
+        types.is_disjoint(&other_atom, &map),
+        "no other atom is a key: {}",
+        types.display(&map)
     );
 }
 
@@ -294,7 +324,7 @@ fn an_unrepresentable_optional_operand_does_not_drop_the_control() {
     let labels = [
         Label::Ground(a),
         Label::Ground(b),
-        Label::Unsupported,
+        Label::Cons,
         Label::Tuple,
         Label::Tuple,
         Label::Reverse,
@@ -307,20 +337,23 @@ fn an_unrepresentable_optional_operand_does_not_drop_the_control() {
     assert_eq!(
         [id(2), id(3), id(5)].map(|label| actual[&label]),
         [
-            Err(DataError::Unsupported(id(2))),
-            Err(DataError::Unsupported(id(2))),
+            Err(DataError::MissingSite(id(2))),
+            Err(DataError::MissingSite(id(2))),
             Err(DataError::Unsupported(id(5))),
         ],
-        "each omitted label carries the decline that omits it: the tuple holding the unsupported operand names that operand"
+        "each omitted label carries the decline that omits it: the tuple holding the siteless operand names that operand"
     );
     assert_eq!(
         materialize(types, &labels, &records, &[id(3)]),
-        Err(DataError::Unsupported(id(2)))
+        Err(DataError::MissingSite(id(2)))
     );
 }
 
+/// A literal binary key is typed as every binary, so the pairs build the map
+/// whose binary keys hold the value: a bound on the one key written, as the
+/// evidence types a key known only by its type.
 #[test]
-fn a_literal_binary_key_does_not_prove_the_whole_binary_key_domain() {
+fn a_literal_binary_key_types_the_binary_key_domain() {
     let types = &mut Types::new();
     let literal_projection = types.str_t();
     let value = types.atom_lit("value");
@@ -338,10 +371,11 @@ fn a_literal_binary_key_does_not_prove_the_whole_binary_key_domain() {
         record(2, 4, &[3, 4]),
         record(3, 5, &[4]),
     ];
-    assert_eq!(
-        materialize(types, &labels, &records, &[id(5)]),
-        Err(DataError::Unsupported(id(5)))
-    );
+    let map = materialize(types, &labels, &records, &[id(5)]).unwrap()[&id(5)];
+    let binary_keyed = binary_map(types, value);
+    let empty = types.map_literal(&[]);
+    let non_empty = types.difference(binary_keyed, empty);
+    assert!(types.is_equivalent(&map, &non_empty), "{}", types.display(&map));
 }
 
 #[test]

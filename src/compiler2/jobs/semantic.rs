@@ -39,7 +39,7 @@ use super::super::semantic::{
 };
 use super::super::semantic::{callee_check, callee_takes_no_call_of_arity};
 use super::super::source_equations::{FamilyInputs, PublishingSite, family_inputs, follows_call_site, stack_carrier};
-use super::super::types::{ClosureTarget, KeyAt, MapKey, MapTypeEntry, MapTypeKey, Ty, Types};
+use super::super::types::{ClosureTarget, KeyAt, MapKey, MapLiteralKey, Ty, Types};
 use super::super::world::{BodyShape, World};
 use super::super::{Namespace, SourceOwner};
 use super::keying;
@@ -4500,29 +4500,22 @@ fn literal_term_ty(world: &mut World, term: &LiteralTerm) -> Ty {
             cells_ty(world, &items, end)
         }
         LiteralTerm::Map(entries) => {
-            let mut written = Vec::with_capacity(entries.len());
-            for (key, value) in entries {
-                let value = literal_term_ty(world, value);
-                let named = match key {
-                    LiteralTerm::Ground(key) => literal_map_key(key),
-                    _ => None,
-                };
-                match named {
-                    Some(key) => written.push(MapTypeEntry {
-                        key: MapTypeKey::Literal(key),
-                        optional: false,
-                        value,
-                    }),
-                    None => {
-                        let key_ty = literal_term_ty(world, key);
-                        match unnamed_key_entries(world, key_ty, value) {
-                            Some(entries) => written.extend(entries),
-                            None => return world.types_mut().map_top(),
-                        }
-                    }
-                }
-            }
-            world.types_mut().map_literal_of_entries(&written)
+            let written = entries
+                .iter()
+                .map(|(key, value)| {
+                    let value = literal_term_ty(world, value);
+                    let named = match key {
+                        LiteralTerm::Ground(key) => literal_map_key(key),
+                        _ => None,
+                    };
+                    let key = match named {
+                        Some(field) => MapLiteralKey::Field(field),
+                        None => MapLiteralKey::Typed(literal_term_ty(world, key)),
+                    };
+                    (key, value)
+                })
+                .collect::<Vec<_>>();
+            world.types_mut().map_literal_of_keys(&written)
         }
     }
 }
@@ -4733,50 +4726,26 @@ fn cells_ty(world: &mut World, items: &[Ty], tail: Ty) -> Ty {
     world.types_mut().cons(*first, after)
 }
 
-/// What a map literal's entry says when its key is not an atom or integer
-/// literal: the entry's value types every key of each kind the key's type
-/// reaches. `None` when a part of the key's type is no kind of key.
-fn unnamed_key_entries(world: &World, key_ty: Ty, value: Ty) -> Option<Vec<MapTypeEntry>> {
-    let kinds = world.types().map_key_kinds(&key_ty)?;
-    let atoms = kinds.atoms.into_iter().map(MapTypeKey::Literal);
-    let domains = kinds.domains.into_iter().map(MapTypeKey::Domain);
-    Some(
-        atoms
-            .chain(domains)
-            .map(|key| MapTypeEntry {
-                key,
-                optional: true,
-                value,
-            })
-            .collect(),
-    )
-}
-
+/// The map a lowered literal builds, once every entry has evidence. A key
+/// whose type is no kind of key makes it any map at once, whatever the later
+/// entries hold.
 fn map_ty(world: &mut World, values: &SemanticValues, entries: &[(LoweredMapKey, ValueId)]) -> Option<Ty> {
     let mut written = Vec::with_capacity(entries.len());
     for (key, value) in entries {
         let value = value_ty(values, *value)?;
-        match lowered_map_key(world, values, key)? {
-            Some(key) => written.push(MapTypeEntry {
-                key: MapTypeKey::Literal(key),
-                optional: false,
-                value,
-            }),
+        let key = match lowered_map_key(world, values, key)? {
+            Some(field) => MapLiteralKey::Field(field),
             None => {
                 let key_ty = value_ty(values, key.value)?;
-                match unnamed_key_entries(world, key_ty, value) {
-                    Some(entries) => written.extend(entries),
-                    None => return Some(world.types_mut().map_top()),
+                if world.types().map_key_kinds(&key_ty).is_none() {
+                    return Some(world.types_mut().map_top());
                 }
+                MapLiteralKey::Typed(key_ty)
             }
-        }
+        };
+        written.push((key, value));
     }
-    if written.is_empty() && !entries.is_empty() {
-        // An empty literal has zero source entries. A dynamic key can
-        // contribute zero observed key kinds.
-        return Some(world.types().plain_map());
-    }
-    Some(world.types_mut().map_literal_of_entries(&written))
+    Some(world.types_mut().map_literal_of_keys(&written))
 }
 
 /// The map key at a lowered key position. Outer `None` = no evidence yet for
