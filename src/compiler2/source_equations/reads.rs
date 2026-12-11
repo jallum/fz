@@ -34,4 +34,12 @@ impl<With> RecordedReads<With> {
     pub(super) fn entries(&self) -> impl Iterator<Item = (&FactKey, &With)> {
         self.0.iter().map(|(fact, _, with)| (fact, with))
     }
+
+    /// The facts that did not exist yet when they were read.
+    pub(super) fn absent(&self) -> impl Iterator<Item = &FactKey> {
+        self.0
+            .iter()
+            .filter(|(_, revision, _)| revision.is_none())
+            .map(|(fact, _, _)| fact)
+    }
 }

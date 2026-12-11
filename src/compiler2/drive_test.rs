@@ -25206,6 +25206,20 @@ fn semantic_reachability_for_source(
     function_name: &str,
     arity: u64,
 ) -> (Vec<u32>, String) {
+    let (mut analyses, answer) = semantic_analyses_for_source(source_name, source, function_name, arity);
+    let last = analyses.pop().expect("at least one analysis");
+    (last, answer)
+}
+
+/// Every analysis of `function_name/arity` the compile published, in order,
+/// each as the clauses it found reachable, with the function's final return
+/// type.
+fn semantic_analyses_for_source(
+    source_name: &str,
+    source: &str,
+    function_name: &str,
+    arity: u64,
+) -> (Vec<Vec<u32>>, String) {
     let tel = ConfiguredTelemetry::new();
     let functions = FunctionCapture::new();
     functions.install(&tel);
@@ -25238,12 +25252,12 @@ fn semantic_reachability_for_source(
     let function_id = function_id(&functions, function_name, arity);
     let function_measurement = function_id.as_u32() as u64;
     let reachable = analyses
-        .borrow()
-        .iter()
-        .rev()
-        .find(|(function, _)| *function == function_measurement)
-        .map(|(_, clauses)| clauses.clone())
-        .unwrap_or_else(|| panic!("{function_name}/{arity} should be analyzed"));
+        .take()
+        .into_iter()
+        .filter(|(function, _)| *function == function_measurement)
+        .map(|(_, clauses)| clauses)
+        .collect::<Vec<_>>();
+    assert!(!reachable.is_empty(), "{function_name}/{arity} should be analyzed");
     let return_ty = returns.last_for_function(root, function_id).return_ty;
     (reachable, world.types().display(&return_ty))
 }

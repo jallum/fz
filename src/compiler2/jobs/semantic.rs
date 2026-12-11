@@ -569,6 +569,19 @@ pub(super) fn analyze_activation(
     walk_activation(world, tel, activation).map_err(|stop| stop.into_fatal(tel))
 }
 
+/// An analysis with nothing it can stand on yet says nothing: it withdraws its
+/// map warnings and refusals and waits for what it lacks.
+fn stand_down(
+    world: &mut World,
+    tel: &impl crate::telemetry::Telemetry,
+    activation: &ActivationKey,
+    effects: JobEffects,
+) -> JobEffects {
+    world.replace_map_warnings(activation, Vec::new());
+    world.release_refusals(tel, &Job::AnalyzeActivation(activation.clone()));
+    effects
+}
+
 fn walk_activation(
     world: &mut World,
     tel: &impl crate::telemetry::Telemetry,
@@ -576,9 +589,12 @@ fn walk_activation(
 ) -> Result<JobEffects, WalkStop> {
     let activation_inputs_fact = FactKey::ActivationInputs(activation.clone());
     let Some(alternatives) = world.activation_input_alternatives(activation) else {
-        world.replace_map_warnings(activation, Vec::new());
-        world.release_refusals(tel, &Job::AnalyzeActivation(activation.clone()));
-        return Ok(JobEffects::wait_on_current(activation_inputs_fact));
+        return Ok(stand_down(
+            world,
+            tel,
+            activation,
+            JobEffects::wait_on_current(activation_inputs_fact),
+        ));
     };
     let mut input_rows: Vec<Vec<Ty>> = alternatives.rows().iter().map(|row| row.columns().to_vec()).collect();
     let mut row_entries: Vec<Rc<[MapReach]>> = alternatives.rows().iter().map(|row| row.entry().into()).collect();
@@ -594,7 +610,21 @@ fn walk_activation(
     let dispatch_fact = FactKey::EntryDispatch(function);
 
     let mut uses = UseCollector::new(Job::AnalyzeActivation(activation.clone()));
-    let (possible_family, family) = family_inputs(world, activation, &mut uses);
+    let (possible_family, family) = match family_inputs(world, activation, &mut uses) {
+        Ok(family) => family,
+        Err(pending) => {
+            for wait in pending {
+                uses.record_wait(wait);
+            }
+            let (reads, waits) = uses.into_reads_waits();
+            let effects = JobEffects {
+                reads,
+                waits: waits.into_iter().collect(),
+                ..JobEffects::default()
+            };
+            return Ok(stand_down(world, tel, activation, effects));
+        }
+    };
     if let Some(family) = &family {
         (input_rows, row_entries) = family.split_receiver_rows(world, activation, &mut uses, input_rows, row_entries);
     }
