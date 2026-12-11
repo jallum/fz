@@ -1,18 +1,17 @@
+use super::LabelId;
 use super::{DataError, DataLabel, DataLabel as Label, SiteOperand, SiteRecord, materialize_with_optional};
-use super::{LabelId, SeedIndex};
 use fz_types::{MapDomain, MapTypeEntry, MapTypeKey, Ty, Types};
 use std::collections::BTreeMap;
 
-/// Materialize requested labels for a single originating seed. Every type
-/// uses the whole operand rows of its reached constructor sites.
+/// Materialize requested labels. Every type uses the whole operand rows of
+/// its reached constructor sites.
 pub fn materialize(
     types: &mut Types,
     labels: &[DataLabel],
     records: &[SiteRecord],
-    seed: SeedIndex,
     requested: &[LabelId],
 ) -> Result<BTreeMap<LabelId, Ty>, DataError> {
-    materialize_with_optional(types, labels, records, seed, requested, &[])
+    materialize_with_optional(types, labels, records, requested, &[])
 }
 
 fn id(index: usize) -> LabelId {
@@ -21,7 +20,6 @@ fn id(index: usize) -> LabelId {
 
 fn record(witness: usize, output: usize, operands: &[usize]) -> SiteRecord {
     SiteRecord {
-        seed: SeedIndex(0),
         witness,
         label: id(output),
         operands: operands.iter().map(|&index| SiteOperand::Label(id(index))).collect(),
@@ -37,7 +35,7 @@ fn binary_map(types: &mut Types, values: Ty) -> Ty {
 }
 
 #[test]
-fn tuple_rows_stay_correlated_within_one_seed() {
+fn tuple_rows_stay_correlated() {
     let types = &mut Types::new();
     let left = types.atom_lit("left");
     let right = types.atom_lit("right");
@@ -50,15 +48,8 @@ fn tuple_rows_stay_correlated_within_one_seed() {
         Label::Ground(literal_key),
         Label::Tuple,
     ];
-    let records = [
-        record(0, 4, &[2, 0]),
-        record(1, 4, &[3, 1]),
-        SiteRecord {
-            seed: SeedIndex(1),
-            ..record(0, 4, &[3, 0])
-        },
-    ];
-    let result = materialize(types, &labels, &records, SeedIndex(0), &[id(4)]).unwrap()[&id(4)];
+    let records = [record(0, 4, &[2, 0]), record(1, 4, &[3, 1])];
+    let result = materialize(types, &labels, &records, &[id(4)]).unwrap()[&id(4)];
     let legal_left = types.tuple(&[binary, left]);
     let legal_right = types.tuple(&[literal_key, right]);
     let expected = types.union(legal_left, legal_right);
@@ -81,7 +72,7 @@ fn reverse_preserves_the_order_and_cardinality_of_a_heterogeneous_list() {
         Label::Reverse,
     ];
     let records = [record(0, 3, &[2, 0]), record(0, 4, &[1, 3]), record(0, 5, &[4])];
-    let result = materialize(types, &labels, &records, SeedIndex(0), &[id(5)]).unwrap()[&id(5)];
+    let result = materialize(types, &labels, &records, &[id(5)]).unwrap()[&id(5)];
     let nil = types.empty_list();
     let tail = types.cons_cell(a, nil);
     let expected = types.cons_cell(b, tail);
@@ -118,7 +109,7 @@ fn from_list_keeps_actual_binary_keys_genuine_values_and_precise_empty_map() {
         record(7, 9, &[7]),
         record(8, 9, &[0]),
     ];
-    let result = materialize(types, &labels, &records, SeedIndex(0), &[id(1), id(8), id(9)]).unwrap();
+    let result = materialize(types, &labels, &records, &[id(1), id(8), id(9)]).unwrap();
     let none = types.none();
     let empty = binary_map(types, none);
     assert!(types.is_equivalent(&result[&id(1)], &empty));
@@ -157,7 +148,7 @@ fn from_list_declines_when_a_local_pair_payload_depends_on_its_tail() {
         record(2, 6, &[5]),
     ];
     assert_eq!(
-        materialize(types, &labels, &records, SeedIndex(0), &[id(6)]),
+        materialize(types, &labels, &records, &[id(6)]),
         Err(DataError::Unsupported(id(6)))
     );
 }
@@ -184,11 +175,11 @@ fn a_real_nonbinary_key_is_present_in_the_pair_and_prevents_a_binary_map_proof()
         record(3, 5, &[4, 5]),
         record(4, 6, &[5]),
     ];
-    let pair = materialize(types, &labels, &records, SeedIndex(0), &[id(4)]).unwrap()[&id(4)];
+    let pair = materialize(types, &labels, &records, &[id(4)]).unwrap()[&id(4)];
     let genuine = types.tuple(&[atom_key, value]);
     assert!(types.is_subtype(&genuine, &pair));
     assert_eq!(
-        materialize(types, &labels, &records, SeedIndex(0), &[id(6)]),
+        materialize(types, &labels, &records, &[id(6)]),
         Err(DataError::Unsupported(id(6)))
     );
 }
@@ -212,7 +203,7 @@ fn reverse_keeps_recursive_order_and_genuine_longer_lists() {
         record(2, 4, &[1, 3]),
         record(3, 5, &[4]),
     ];
-    let actual = materialize(types, &labels, &records, SeedIndex(0), &[id(5)]).unwrap()[&id(5)];
+    let actual = materialize(types, &labels, &records, &[id(5)]).unwrap()[&id(5)];
     let nil = types.empty_list();
     let tail = types.cons_cell(a, nil);
     let base = types.cons_cell(b, tail);
@@ -262,7 +253,7 @@ fn from_list_joins_all_reached_local_inputs_before_proving_the_language() {
             ..record(witness, 8, &[])
         });
     }
-    let actual = materialize(types, &labels, &records, SeedIndex(0), &[id(8)]).unwrap()[&id(8)];
+    let actual = materialize(types, &labels, &records, &[id(8)]).unwrap()[&id(8)];
     let values = types.union(tail, stop);
     let map = binary_map(types, values);
     let none = types.none();
@@ -279,7 +270,7 @@ fn reverse_declines_an_improper_tail() {
     let labels = [Label::Ground(element), Label::Ground(tail), Label::Cons, Label::Reverse];
     let records = [record(0, 2, &[0, 1]), record(1, 3, &[2])];
     assert_eq!(
-        materialize(types, &labels, &records, SeedIndex(0), &[id(3)]),
+        materialize(types, &labels, &records, &[id(3)]),
         Err(DataError::Unsupported(id(3)))
     );
 }
@@ -298,21 +289,13 @@ fn an_unrepresentable_optional_operand_does_not_drop_the_control() {
         Label::Reverse,
     ];
     let records = [record(0, 3, &[0, 2]), record(1, 4, &[0, 1]), record(2, 5, &[0])];
-    let actual = materialize_with_optional(
-        types,
-        &labels,
-        &records,
-        SeedIndex(0),
-        &[id(0)],
-        &[id(2), id(3), id(4), id(5)],
-    )
-    .unwrap();
+    let actual = materialize_with_optional(types, &labels, &records, &[id(0)], &[id(2), id(3), id(4), id(5)]).unwrap();
     assert_eq!(actual.len(), 2);
     assert_eq!(actual[&id(0)], a);
     let pair = types.tuple(&[a, b]);
     assert!(types.is_equivalent(&actual[&id(4)], &pair));
     assert_eq!(
-        materialize(types, &labels, &records, SeedIndex(0), &[id(3)]),
+        materialize(types, &labels, &records, &[id(3)]),
         Err(DataError::Unsupported(id(2)))
     );
 }
@@ -337,7 +320,7 @@ fn a_literal_binary_key_does_not_prove_the_whole_binary_key_domain() {
         record(3, 5, &[4]),
     ];
     assert_eq!(
-        materialize(types, &labels, &records, SeedIndex(0), &[id(5)]),
+        materialize(types, &labels, &records, &[id(5)]),
         Err(DataError::Unsupported(id(5)))
     );
 }
@@ -353,7 +336,7 @@ fn a_repeated_operand_retains_value_equality_in_a_tuple() {
         operands: vec![SiteOperand::Label(id(0)), SiteOperand::SameValue(0)],
         ..record(0, 1, &[])
     }];
-    let actual = materialize(types, &labels, &records, SeedIndex(0), &[id(1)]).unwrap()[&id(1)];
+    let actual = materialize(types, &labels, &records, &[id(1)]).unwrap()[&id(1)];
     let same_a = types.tuple(&[a, a]);
     let same_b = types.tuple(&[b, b]);
     let expected = types.union(same_a, same_b);
@@ -383,7 +366,7 @@ fn a_binary_key_copied_into_the_payload_does_not_prove_an_independent_domain() {
         record(3, 4, &[3]),
     ];
     assert_eq!(
-        materialize(types, &labels, &records, SeedIndex(0), &[id(4)]),
+        materialize(types, &labels, &records, &[id(4)]),
         Err(DataError::Unsupported(id(4)))
     );
 }

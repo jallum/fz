@@ -383,23 +383,25 @@ def walk(<<>>, xs, acc), do: {xs, acc}
     });
     let adapted = build(world, &carriers, &[push_pair], &entries, &[(f, ArgumentSlot(2))]).unwrap();
     let result = adapted.graph.solve_with_observed_cells(&adapted.widths).unwrap();
-    let records = (0..2)
+    let records_of_each_seed = (0..2)
         .map(SeedIndex)
-        .flat_map(|seed| witness_records(&adapted.site_witnesses(&result, |index| index, seed), seed))
+        .map(|seed| witness_records(&adapted.site_witnesses(&result, |index| index, seed)))
         .collect::<Vec<_>>();
-    assert_eq!(records.len(), 4);
-    for record in records
-        .iter()
-        .filter(|record| matches!(record.operands.first(), Some(SiteOperand::Local(_))))
-    {
-        let [SiteOperand::Local(inner), SiteOperand::Label(value)] = record.operands[..] else {
-            panic!("nested local construction lost its witness");
-        };
-        let inner = records
+    assert_eq!(records_of_each_seed.iter().map(Vec::len).sum::<usize>(), 4);
+    for records in &records_of_each_seed {
+        for record in records
             .iter()
-            .find(|entry| entry.seed == record.seed && entry.witness == record.witness && entry.label == inner)
-            .unwrap();
-        assert_eq!(inner.operands, [SiteOperand::Label(value), SiteOperand::SameValue(0)]);
+            .filter(|record| matches!(record.operands.first(), Some(SiteOperand::Local(_))))
+        {
+            let [SiteOperand::Local(inner), SiteOperand::Label(value)] = record.operands[..] else {
+                panic!("nested local construction lost its witness");
+            };
+            let inner = records
+                .iter()
+                .find(|entry| entry.witness == record.witness && entry.label == inner)
+                .unwrap();
+            assert_eq!(inner.operands, [SiteOperand::Label(value), SiteOperand::SameValue(0)]);
+        }
     }
 
     let support = |world: &mut World, seed| {

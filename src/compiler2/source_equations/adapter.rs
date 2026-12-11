@@ -280,10 +280,9 @@ impl Adapted {
                 Label::Site(SiteKind::Map) | Label::Callable(..) => DataLabel::Unsupported,
             })
             .collect::<Vec<_>>();
-        let records = witness_records(&key.witnesses, SeedIndex(0));
-        let data =
-            data::materialize_with_optional(world.types_mut(), &labels, &records, SeedIndex(0), &[], &key.requested)
-                .map_err(StackProofFailure::Data)?;
+        let records = witness_records(&key.witnesses);
+        let data = data::materialize_with_optional(world.types_mut(), &labels, &records, &[], &key.requested)
+            .map_err(StackProofFailure::Data)?;
         let answer: Rc<[_]> = (0..self.labels.len())
             .map(|id| data.get(&LabelId(id)).copied())
             .collect();
@@ -477,13 +476,12 @@ fn stack_labels(result: &FiniteLanguages, roots: impl Iterator<Item = EquationId
     }
 }
 
-fn witness_records(layouts: &[WitnessLayout], seed: SeedIndex) -> Vec<SiteRecord> {
+fn witness_records(layouts: &[WitnessLayout]) -> Vec<SiteRecord> {
     layouts
         .iter()
         .enumerate()
         .flat_map(|(witness, rows)| {
             rows.iter().map(move |(label, operands)| SiteRecord {
-                seed,
                 witness,
                 label: *label,
                 operands: operands.clone(),
