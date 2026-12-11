@@ -135,9 +135,14 @@ is by kind, whatever it holds).
   stack only when it is full. `Prim::PopHandler`, where the body's continuation
   begins, pops inline with `pop_handler_record`: `top` falls by the trailer's
   size. Delivery materializes the image with the three values, each a `Stored`
-  pair, as its bound values (`materialize_outcome_closure`, the receive-outcome
-  machinery), pops
-  the record, and stores the result in `Process::delivered`. That slot is not
+  pair, as its bound values (`materialize_outcome_frame`, the receive-outcome
+  machinery) in the process's continuation region, pops the record, and stores
+  the result in `Process::delivered`. When the record's outer continuation (its
+  slot 0) is a frame of the region, delivery first releases every frame above
+  it, which the raise abandons, and the handler's frame is pushed there; a
+  handler whose outer continuation is not a region frame (a shared body frame,
+  the halt continuation, the fallback handler's cleared continuation) is built at
+  the region's current top. That slot is not
   `runnable`: `runnable` means queued for the scheduler, `delivered` means a
   handler the current quantum is about to run.
 - An interpreter record is the trailer slot alone. The interpreter keeps a

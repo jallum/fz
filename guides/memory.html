@@ -363,7 +363,7 @@ capability; it does not guess from source names.</p>
 <p>In <code>fixtures/01577_quicksort.fz</code>, every path pins
 <code>list_cons_allocs = 11</code>, <code>list_cons_bytes = 176</code>,
 <code>struct_allocs = 0</code> and headline heap bytes <code>176</code>; the
-native paths also pin 39 continuation frames, 2240 bytes.</p>
+native paths also pin 39 continuation frames, 1792 bytes.</p>
 
 <p><strong>Other heap layouts:</strong></p>
 
@@ -1297,8 +1297,11 @@ keys use the pattern <code>:K_allocs</code> and <code>:K_bytes</code>, where
 object bytes are 16-byte aligned request sizes. The <code>closure</code> row
 counts closures a program makes; the <code>continuation</code> row counts the
 frames native code builds for calls that return to a caller, and the
-interpreter builds none. The counts are allocations: a continuation frame that
-resumes as the newest heap object is given back and stays counted.</p>
+interpreter builds none. The counts are frames built: a continuation frame lives
+in the process's continuation region, not on its heap, is released when it
+resumes, and stays counted. The region's own figures are on the process's exit
+event: <code>region_peak_chunks</code>, <code>region_peak_bytes</code> and
+<code>region_live_bytes</code>.</p>
 
 <p><code>:shared_bin_allocs</code> and <code>:shared_bin_bytes</code> count the
 off-heap byte buffers behind large binaries, the sum of the runtime's
@@ -1325,7 +1328,9 @@ own bytes instead, on the thread that runs the program:</p>
   <li><strong>in-use bytes</strong>: the capacity of every block the pool has
   handed out and not had returned (heaps, gift segments, pooled blocks and
   exact-size blocks alike; a capacity, never the granule-rounded span) plus the bytes of every off-heap binary block not
-  yet freed: header, bytes and trailing NUL;</li>
+  yet freed: header, bytes and trailing NUL, plus every chunk of a process's
+  continuation region, live or kept for the next push, among them the first,
+  which a process's shell brings with it;</li>
   <li><strong>idle bytes</strong>: the capacity of the blocks resting in the
   pool's free lists;</li>
   <li><strong>peak in-use bytes</strong>: the most in-use bytes any allocation
