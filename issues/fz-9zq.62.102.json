@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-11T05:59:57Z",
+  "description": "Proposed by Remediation (the .100 build); filed by the Coordinator after a duplicate search. Owner: Remediation. Blocks fz-9zq.62.100.\nFault: with the list-by-type reading (.100, uncommitted), the 01979-shaped probe never finishes: one job never ends (99 starts, 98 stops, 25 s release), so the drive limit cannot fire mid-job. A sample shows 2050/2050 samples in DataEquations::solve -\u003e Types::recursive -\u003e solve_recursive -\u003e settled_nodes -\u003e Descr::is_subtype/is_disjoint/is_empty -\u003e list_clause_empty / split::list_clause_pieces / dnf intersect. With element = any the compile still hangs, with 0 drops, so the element type's size is not the cause. Hypothesis (unproved): once no root is dropped, the surviving equations (recursive JSON-like values) form a system solve_recursive does not finish; before .100 the dropped roots cut the recursion.\nChange: a data-solve event just before types.recursive that lends the raw live equations and their nodes (the handler derives counts and node kinds; nothing is computed for the event). Nothing reports the data solve's equations today.\nDone when: the event exists with a test, telemetry.md names it, and the .100 probe's equation system is read from it: large (node growth, e.g. a head pushed per reading) or small with the kernel diverging. Then the finding is recorded here and routed (data-solver growth stays .100; a solve_recursive divergence is a kernel ticket filed by the Coordinator).",
+  "id": "fz-9zq.62.102",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "The data solve's equations are lent to telemetry before the recursive solve",
+  "type": "task",
+  "updated_at": "2026-12-11T05:59:57Z"
+}
