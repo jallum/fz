@@ -1740,7 +1740,7 @@ impl ProgramCanon<'_> {
     fn guard_dispatch(&mut self, out: &mut Out, dispatch: &PatternGuardDispatch<Ty>) {
         let plan = self.plan(&dispatch.plan);
         out.section("plan", plan);
-        for (index, body) in dispatch.bodies.iter().enumerate() {
+        for (index, body) in dispatch.bodies().iter().enumerate() {
             let body = self.guard(body);
             out.section(&format!("body {index}"), body);
         }

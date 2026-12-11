@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::rc::Rc;
 
@@ -12,7 +13,6 @@ use crate::compiler2::transport::{ShapeId, TransportLayout, TransportStore};
 use crate::compiler2::{BackendProgram, DispatchBindings, Ty, Types, ValueId};
 use crate::dispatch_matrix::pattern::{
     PatternDispatchPlan, PatternGuardBinOp, PatternGuardExpr, PatternGuardUnaryOp, PatternPinnedInput,
-    guard_body_subjects,
 };
 use crate::dispatch_matrix::{
     BitstringFieldSize, BitstringShape, ComparisonValue, DispatchNode, EdgeEvidence, GraphNodeId, GroundValue,
@@ -422,7 +422,7 @@ pub(super) struct Dispatch<'a> {
     state: DispatchExecState,
     /// The subjects the winning outcome reads, beyond what the decision asks.
     /// A bitstring field outside both is checked for fit and never built.
-    outcome_reads: Vec<SubjectId>,
+    outcome_reads: Cow<'a, [SubjectId]>,
 }
 
 impl<'a> Dispatch<'a> {
@@ -442,13 +442,18 @@ impl<'a> Dispatch<'a> {
             plan,
             operands,
             state: DispatchExecState::new(plan.graph.subjects.len()),
-            outcome_reads: Vec::new(),
+            outcome_reads: Cow::Borrowed(&[]),
         }
     }
 
     /// This run, told which subjects its caller reads off the winning outcome.
     pub(super) fn reading(mut self, subjects: impl IntoIterator<Item = SubjectId>) -> Self {
-        self.outcome_reads.extend(subjects);
+        self.outcome_reads.to_mut().extend(subjects);
+        self
+    }
+
+    fn reading_guard_body(mut self, subjects: &'a [SubjectId]) -> Self {
+        self.outcome_reads = Cow::Borrowed(subjects);
         self
     }
 
@@ -682,15 +687,7 @@ impl<'a> Dispatch<'a> {
                 };
                 return Ok(!(value.is_false() || value.is_nil()));
             }
-            Region::Type(ty) => {
-                // The value is asked in the form it is held: a tuple delivered
-                // as lanes is decided per position, without one being built.
-                if !self.resolved(subject)? {
-                    return Ok(false);
-                }
-                let predicate = self.types.runtime_type_predicate(ty);
-                return self.subject_type_matches(subject, &predicate);
-            }
+            Region::Type(ty) => return self.subject_type_matches(subject, TypeQuestion::Type(*ty)),
             Region::TupleArity(arity) => {
                 if !self.resolved(subject)? {
                     return Ok(false);
@@ -725,13 +722,7 @@ impl<'a> Dispatch<'a> {
                         .iter()
                         .any(|variant| variant.arity == 0 && tag_is(module, tag, &variant.tag)));
             }
-            Region::Arity(arity) => {
-                if !self.resolved(subject)? {
-                    return Ok(false);
-                }
-                let predicate = RuntimeTypePredicate::callable_arity(*arity as usize);
-                return self.subject_type_matches(subject, &predicate);
-            }
+            Region::Arity(arity) => return self.subject_type_matches(subject, TypeQuestion::Arity(*arity)),
             Region::Bitstring(shape) => return self.bitstring_region_hit(subject, shape),
             Region::Equal(_)
             | Region::List(_)
@@ -847,19 +838,23 @@ impl<'a> Dispatch<'a> {
         or_miss(self.subject_word(subject))
     }
 
-    /// Ask a type test of a subject the state already holds.
-    ///
-    /// The reader needs the run's runtime while the state lends out the value it
-    /// is being asked about, so the two halves of the run are taken apart here,
-    /// and only here.
-    fn subject_type_matches(
-        &mut self,
-        subject: SubjectId,
-        predicate: &RuntimeTypePredicate,
-    ) -> Result<bool, DispatchStop> {
+    fn subject_type_matches(&mut self, subject: SubjectId, question: TypeQuestion) -> Result<bool, DispatchStop> {
+        if !self.resolved(subject)? {
+            return Ok(false);
+        }
         let value = required(self.state.get(subject))?;
+        let proc = self.runtime.cur_proc();
+        let predicate = self
+            .runtime
+            .type_tests
+            .entry(question)
+            .or_insert_with(|| match question {
+                TypeQuestion::Type(ty) => self.types.runtime_type_predicate(&ty),
+                TypeQuestion::Arity(arity) => RuntimeTypePredicate::callable_arity(arity as usize),
+            });
         TypeTest {
-            runtime: &mut *self.runtime,
+            proc,
+            named_schema_ids: &self.runtime.named_schema_ids,
             types: self.types,
             program: self.program,
             module: self.module,
@@ -946,11 +941,11 @@ impl<'a> Dispatch<'a> {
                     &dispatch.plan,
                     helper_values.over(self.operands.transport, &values),
                 )
-                .reading(guard_body_subjects(&dispatch.bodies));
+                .reading_guard_body(dispatch.body_subjects());
                 // A helper that matches nothing answers no value, which is a
                 // guard that does not hold.
                 let mut decided = required(helper.run().map_err(DispatchStop::Broken)?)?;
-                let body = required(dispatch.bodies.get(dispatch.plan.body_id(decided.outcome()) as usize))?;
+                let body = required(dispatch.bodies().get(dispatch.plan.body_id(decided.outcome()) as usize))?;
                 decided.run.eval_guard(body)?
             }
             PatternGuardExpr::Fails => return Err(DispatchStop::NoMatch),
@@ -1140,14 +1135,21 @@ impl<'a> Dispatch<'a> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum TypeQuestion {
+    Type(Ty),
+    Arity(u32),
+}
+
 /// The reader half of a run: what a type test needs to ask a value its
 /// question, held apart from the state that says what the value is.
-pub(super) struct TypeTest<'a> {
-    pub(super) runtime: &'a mut IrInterpRuntime,
-    pub(super) types: &'a Types,
-    pub(super) program: &'a BackendProgram,
-    pub(super) module: &'a Module,
-    pub(super) transport: &'a TransportStore,
+struct TypeTest<'a> {
+    proc: *mut Process,
+    named_schema_ids: &'a HashMap<fz_runtime::module_name::ModuleName, u32>,
+    types: &'a Types,
+    program: &'a BackendProgram,
+    module: &'a Module,
+    transport: &'a TransportStore,
 }
 
 impl TypeTest<'_> {
@@ -1161,7 +1163,7 @@ impl TypeTest<'_> {
     ///
     /// A position carries runtime demand and so keeps a lane, which is why the
     /// absent arm below is unreachable rather than a case to answer.
-    fn matches(&mut self, predicate: &RuntimeTypePredicate, value: &BackendBoundValue) -> Result<bool, DispatchStop> {
+    fn matches(&self, predicate: &RuntimeTypePredicate, value: &BackendBoundValue) -> Result<bool, DispatchStop> {
         let transport = self.transport;
         let (shape, lanes) = match value {
             BackendBoundValue::Runtime(word) => return Ok(self.whole_value_matches(predicate, *word)),
@@ -1186,7 +1188,7 @@ impl TypeTest<'_> {
                 return Err(DispatchStop::broken("a cursor position must be an integer".to_string()));
             };
             let source_word = source
-                .value(self.runtime.cur_proc())
+                .value(self.proc)
                 .ok()
                 .and_then(RuntimeAnyValue::heap_object_word)
                 .ok_or_else(|| DispatchStop::broken("a cursor source must be a bitstring".to_string()))?;
@@ -1235,7 +1237,7 @@ impl TypeTest<'_> {
     /// member the test admits is the one held, each member read as a tuple of
     /// its arity, one position at a time.
     fn union_matches(
-        &mut self,
+        &self,
         predicate: &RuntimeTypePredicate,
         shape: ShapeId,
         lanes: &[AnyValue],
@@ -1287,12 +1289,11 @@ impl TypeTest<'_> {
     /// The partner of the decomposition above: where a lane-form subject is
     /// asked one question per position, a value that exists as one word is
     /// offered whole to the shared matcher.
-    pub(super) fn whole_value_matches(&mut self, predicate: &RuntimeTypePredicate, value: AnyValue) -> bool {
-        let proc = self.runtime.cur_proc();
+    fn whole_value_matches(&self, predicate: &RuntimeTypePredicate, value: AnyValue) -> bool {
+        let proc = self.proc;
         let Ok(runtime_value) = value.value(proc) else {
             return false;
         };
-        let named_schema_ids = interp_runtime_type_predicate_named_schema_ids(self.runtime, predicate);
         // The representation's owner answers what only it can: which callable a
         // code word denotes, and what a tuple's field holds.
         let (types, transport, program) = (self.types, self.transport, self.program);
@@ -1322,7 +1323,7 @@ impl TypeTest<'_> {
         let map_module = |value: RuntimeAnyValue| unsafe { &*proc }.heap.named_schema(value.ref_word());
         let reader = RuntimeValueReader {
             module: self.module,
-            named_schema_ids: &named_schema_ids,
+            named_schema_ids: self.named_schema_ids,
             callables: &callables,
             captures: &captures,
             fields: &fields,
