@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-11T20:38:45Z",
+  "description": "Proposed by Remediation (the .103 equation probe, fz-probes/62-103/results.md); filed by the Coordinator after a duplicate search (no match; nearest fz-9zq.62.84.2, the value side of the same projection). Owner: Remediation. Relayed user words: \"proceed with both\" (build the dropped-field-test fix red-first; dig into why 01860 breaks under one-equation-per-site). Relayed, not verified by the Coordinator.\n\nFault: source_equations/lower.rs decision_paths records a Guard only when the test's subject is Value::Stack, Value::Cell or Value::Argument. A clause head such as `[{:array, _} | _]` tests the cell's arity and then field 0 of the cell; the field test's subject is Primitive(Field(0), Cell), so it is dropped without a trace. adapter.rs category() has no shape for Site(Tuple), so TupleArity and type tests answer Unknown for a tuple built at a site. Every tuple head then takes both sides of the test.\n\nEvidence: on o_rev (01979's shape, with the .100 patch) 40 of the 68 {key, value} pairs in the data equations have a stack frame as key (24 the {:array, acc} frame, 16 the {:object, acc} frame). With the field test kept, 356 equations become 144 and the 12 remaining pairs have binary keys; adding \"a reversed list is a list of the same elements\" gives 46 and every data solve finishes with no kernel change. 01860's binary is byte-identical with the fix (probe).\n\nChange: a tuple site label records the fields it writes as labels; a guard whose subject is a path of fields below a tracked cell or argument is kept and answered through that shape.\n\nDone when: a red-first test in source_equations/events_test.rs on a small cycle with two tagged tuple frames fails on the base (a frame the tag test excludes reaches the other clause) and passes; lib and the matrix show no new red; 01860, distiller, 01976 and 01977 binaries byte-identical or each move reported as a labelled rewrite.\n\nFollow-up proposal (not filed): report a guard the solver cannot read, after a census of the subjects dropped today. The equations in telemetry fold into the .102 event; only its JSONL line would change.",
+  "id": "fz-9zq.62.84.3",
+  "labels": [],
+  "parent": "fz-9zq.62.84",
+  "priority": 1,
+  "status": "open",
+  "title": "A test on a field of a stack cell or argument is a test on that cell or argument",
+  "type": "bug",
+  "updated_at": "2026-12-11T20:38:45Z"
+}
