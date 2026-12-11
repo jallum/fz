@@ -1,0 +1,5 @@
+# Without the 8-row activation input budget every offered row is analysed as its
+# own row, where rows past eight used to be joined into one. The distiller
+# produces the same output in 18,873 derivations, up from 18,771 on the parent of
+# the removal. The previous ceiling covered 18,780. Accepted 2026-12-11.
+derivations +93
