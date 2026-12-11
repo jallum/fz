@@ -22,7 +22,7 @@ use std::{
 /// Why the stack solver declined a cycle. Callers drop it; the variants
 /// record which fact of the lowered cycle the solver could not follow.
 #[derive(Debug, Eq, PartialEq)]
-pub(super) enum StackProofFailure {
+pub(crate) enum StackProofFailure {
     /// The seed's input stack is not known to be empty.
     InputStackNotEmpty,
     /// A payload that is not the stack nests recursively.

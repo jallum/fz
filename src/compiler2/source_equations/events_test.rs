@@ -1,0 +1,369 @@
+//! The stack solver's decisions, observed through its telemetry events while a
+//! real program compiles and is edited.
+
+use super::routes::Reachable;
+use crate::compiler2::drive::{ExecutionContext, Job};
+use crate::compiler2::drive_harness::assert_resolved;
+use crate::compiler2::{ActivationKey, ExecutableNeed, FunctionId, JobCompletion, Ty, World};
+use crate::telemetry::ConfiguredTelemetry;
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+use std::rc::Rc;
+
+/// One `stack_seed.solved` event, as its handler read it.
+#[derive(Clone, Debug)]
+struct Solve {
+    seed: String,
+    refusal: Option<String>,
+    awaited: Vec<String>,
+}
+
+/// One `stack_routes.solved` event: how many direct calls the route follows,
+/// and the stacks it hands its receivers.
+#[derive(Clone, Debug)]
+struct RouteSolve {
+    root: ActivationKey,
+    links: usize,
+    stacks: Vec<String>,
+}
+
+/// What the solver reported during one compile, and what `main` returned.
+#[derive(Default)]
+struct Log {
+    families: BTreeSet<String>,
+    solves: Vec<Solve>,
+    routes: Vec<RouteSolve>,
+    splits: Vec<(String, Vec<String>)>,
+    woken: Vec<String>,
+    answer: String,
+}
+
+/// Records what each solver event shows, copying it out of the lent world at
+/// the moment of the event, and the latest return type published for `main`.
+struct SolverEvents {
+    log: Rc<RefCell<Log>>,
+    answer: Rc<RefCell<String>>,
+}
+
+fn name(world: &World, function: FunctionId) -> String {
+    world.function_ref(function).source_name().unwrap_or("?").to_owned()
+}
+
+fn row(world: &World, row: &[Ty]) -> String {
+    row.iter()
+        .map(|ty| world.types().display(ty))
+        .collect::<Vec<_>>()
+        .join(" ;; ")
+}
+
+impl SolverEvents {
+    fn install(tel: &ConfiguredTelemetry) -> Self {
+        let log = Rc::new(RefCell::new(Log::default()));
+        let sink = log.clone();
+        tel.attach_raw_event2::<World, FunctionId, _>(
+            &["fz", "compiler2", "stack_family", "defined"],
+            move |_, _, _, world, function| {
+                sink.borrow_mut().families.insert(name(world, *function));
+            },
+        );
+        let sink = log.clone();
+        tel.attach_raw_event3::<World, ActivationKey, Vec<Ty>, _>(
+            &["fz", "compiler2", "stack_seed", "solved"],
+            move |_, _, _, world, entry, seed| {
+                let solution = world
+                    .stack_relations()
+                    .solution(entry.function, seed)
+                    .expect("a solved seed is stored");
+                sink.borrow_mut().solves.push(Solve {
+                    seed: row(world, seed),
+                    refusal: solution.refusal().map(|failure| format!("{failure:?}")),
+                    awaited: solution
+                        .pending(world)
+                        .map(|wait| format!("{:?}", wait.fact()))
+                        .collect(),
+                });
+            },
+        );
+        let sink = log.clone();
+        tel.attach_raw_event3::<World, ActivationKey, Reachable, _>(
+            &["fz", "compiler2", "stack_routes", "solved"],
+            move |_, _, _, world, root, reach| {
+                let stacks = reach
+                    .rows()
+                    .values()
+                    .flatten()
+                    .map(|routed| world.types().display(&routed.stack))
+                    .collect();
+                sink.borrow_mut().routes.push(RouteSolve {
+                    root: root.clone(),
+                    links: reach.links().len(),
+                    stacks,
+                });
+            },
+        );
+        let sink = log.clone();
+        tel.attach_raw_event3::<World, ActivationKey, Vec<Vec<Ty>>, _>(
+            &["fz", "compiler2", "stack_receiver", "split"],
+            move |_, _, _, world, key, rows| {
+                let rows = rows.iter().map(|r| row(world, r)).collect();
+                sink.borrow_mut().splits.push((name(world, key.function), rows));
+            },
+        );
+        let sink = log.clone();
+        tel.attach_raw_event2::<World, JobCompletion, _>(
+            &["fz", "compiler2", "work_graph", "applied"],
+            move |_, _, _, world, completion| {
+                let mut log = sink.borrow_mut();
+                for wake in &completion.step.wakes {
+                    if let Job::AnalyzeActivation(key) = &wake.job {
+                        log.woken.push(name(world, key.function));
+                    }
+                }
+            },
+        );
+        let answer = Rc::new(RefCell::new(String::new()));
+        let sink = answer.clone();
+        tel.attach_raw_event2::<World, ActivationKey, _>(
+            &["fz", "compiler2", "return_type", "defined"],
+            move |_, _, _, world, activation| {
+                if name(world, activation.function) != "main" {
+                    return;
+                }
+                if let Some(ty) = world.activation_return_evidence(activation) {
+                    *sink.borrow_mut() = world.types().display(&ty);
+                }
+            },
+        );
+        Self { log, answer }
+    }
+
+    /// Everything recorded since the last call, with `main`'s current answer.
+    fn take(&self) -> Log {
+        let mut log = std::mem::take(&mut *self.log.borrow_mut());
+        log.answer = self.answer.borrow().clone();
+        log
+    }
+}
+
+/// One compile: the files submitted (or resubmitted) before it runs.
+type Step<'a> = &'a [(&'a str, &'a str)];
+
+/// Submits each step's files and compiles `main`, returning what the solver
+/// reported during each compile.
+fn compile_steps(steps: &[Step<'_>]) -> Vec<Log> {
+    let tel = ConfiguredTelemetry::new();
+    let events = SolverEvents::install(&tel);
+    let mut world = World::new();
+    let mut rooted = false;
+    let mut logs = Vec::new();
+    for step in steps {
+        for (file, source) in *step {
+            world.submit_code(Some((*file).to_owned()), (*source).to_owned());
+        }
+        if !std::mem::replace(&mut rooted, true) {
+            world.submit_root(None, "main".to_owned(), 0, ExecutableNeed::Value);
+        }
+        assert_resolved(ExecutionContext::new(&mut world, &tel).drive(), "compile step");
+        logs.push(events.take());
+    }
+    logs
+}
+
+fn main_calling(body: &str) -> String {
+    format!("def main(), do: {body}\n")
+}
+
+const TWO_SEEDS: &str = r#"defmodule Frames do
+  def walk(<<_::1, rest::bits>>, :seed_short, _, stack), do: check(rest, :finish, :short, [:frame, :saved | stack])
+  def walk(<<_::1, rest::bits>>, :seed_long, _, stack), do: check(rest, :grow, :long, [:frame, :saved | stack])
+  def walk(<<_::1, rest::bits>>, :grow, flag, stack), do: check(rest, :finish, flag, [:frame, :saved | stack])
+
+  def check(_, :finish, flag, [:frame, :saved | _] = stack), do: finish(flag, stack)
+  def check(rest, :grow, flag, stack), do: walk(rest, :grow, flag, stack)
+  def check(rest, :pop, flag, [:frame, :saved | tail]), do: walk(rest, :grow, flag, tail)
+
+  def finish(:short, [:frame, :saved]), do: :short
+  def finish(:short, [:frame, :saved, :frame, :saved | _]), do: :wrong_short
+  def finish(:long, [:frame, :saved, :frame, :saved]), do: :long
+  def finish(:long, [:frame, :saved]), do: :wrong_long
+end
+
+defmodule Publishers do
+  def short_seed(), do: Frames.walk(<<0, 0>>, :seed_short, :initial, [])
+  def long_seed(), do: Frames.walk(<<128, 0>>, :seed_long, :initial, [])
+end
+"#;
+
+/// A seed is an origin of the stacks its cycle receives only while some caller
+/// still supplies it. Withdrawing the long seed re-runs the analyses it reached,
+/// and they find no seed to solve from; restoring it solves it again and its
+/// stacks come back.
+#[test]
+fn withdrawing_a_seed_leaves_its_receivers_without_solver_rows_until_it_returns() {
+    let both = main_calling("{Publishers.short_seed(), Publishers.long_seed()}");
+    let short = main_calling("Publishers.short_seed()");
+    let logs = compile_steps(&[
+        &[("frames.fz", TWO_SEEDS), ("main.fz", &both)],
+        &[("main.fz", &short)],
+        &[("main.fz", &both)],
+    ]);
+    let long_rows = |log: &Log| {
+        log.splits
+            .iter()
+            .any(|(function, rows)| function == "check" && rows.iter().any(|row| row.contains(":long")))
+    };
+    let solved = |log: &Log, seed: &str| log.solves.iter().any(|solve| solve.seed.contains(seed));
+    let [first, withdrawn, restored] = logs.as_slice() else {
+        panic!("three compiles")
+    };
+
+    assert!(solved(first, ":seed_long") && solved(first, ":seed_short"));
+    assert!(long_rows(first), "check receives the long seed's stacks");
+    assert_eq!(first.answer, "{:short, :long}");
+
+    assert!(
+        withdrawn.woken.iter().any(|function| function == "check"),
+        "the withdrawal reaches the receivers"
+    );
+    assert!(
+        withdrawn.solves.is_empty(),
+        "nothing is left to solve from: {:?}",
+        withdrawn.solves
+    );
+    assert!(!long_rows(withdrawn), "no receiver keeps rows from the withdrawn seed");
+    assert_eq!(withdrawn.answer, ":short");
+
+    assert!(solved(restored, ":seed_long"), "the restored seed is solved again");
+    assert!(long_rows(restored), "its stacks reach check again");
+    assert_eq!(restored.answer, "{:short, :long}");
+}
+
+const FRAMES: &str = r#"defmodule Frames do
+  def scan(<<0, rest::binary>>, s), do: push_a(rest, s)
+  def scan(<<1, rest::binary>>, s), do: push_b(rest, s)
+  def scan(<<2, rest::binary>>, [:a, :m | s]), do: scan(rest, s)
+  def scan(<<3, rest::binary>>, [:b, :n | s]), do: scan(rest, s)
+  def scan(<<>>, [:a, :n | _]), do: :mixed
+  def scan(<<>>, _), do: :done
+  def push_a(rest, s), do: scan(rest, [:a, :m | s])
+  def push_b(rest, s), do: scan(rest, [:b, :n | s])
+end
+"#;
+
+/// A seed's solution stands while nothing it read changes: withdrawing and
+/// restoring the caller that supplies it does not solve it again, and editing
+/// a push in the cycle does.
+#[test]
+fn a_seed_solution_is_reused_until_what_it_read_changes() {
+    let seeded = main_calling("Frames.scan(<<0, 1, 3>>, [])");
+    let unseeded = main_calling(":nothing");
+    let pushes_c = FRAMES.replace("[:a, :m | s])\n", "[:c, :m | s])\n");
+    let logs = compile_steps(&[
+        &[("frames.fz", FRAMES), ("main.fz", &seeded)],
+        &[("main.fz", &unseeded)],
+        &[("main.fz", &seeded)],
+        &[("frames.fz", &pushes_c)],
+    ]);
+    let [first, withdrawn, restored, edited] = logs.as_slice() else {
+        panic!("four compiles")
+    };
+    assert_eq!(first.families, ["push_a", "push_b", "scan"].map(String::from).into());
+    assert_eq!(first.solves.len(), 1);
+    assert_eq!(first.solves[0].refusal, None);
+    assert_eq!(first.answer, ":done");
+    assert!(withdrawn.solves.is_empty());
+    assert!(restored.solves.is_empty(), "the stored solution is still current");
+    assert_eq!(restored.answer, ":done");
+    assert!(!edited.solves.is_empty(), "an edited push is solved again");
+}
+
+const EDIT_ROUTE: &str = r#"defmodule EditRoute do
+  def walk(<<1, rest::binary>>, :walk, stack), do: check(rest, :scan, [:frame, :a | stack])
+  def walk(<<0, rest::binary>>, :walk, stack), do: check(rest, :finish, [:done, :saved | stack])
+
+  def check(rest, :scan, stack), do: walk(rest, :walk, stack)
+  def check(rest, :pop, [:frame, _ | tail]), do: walk(rest, :walk, tail)
+  def check(<<>>, :finish, [:done, :saved | tail]), do: finish(tail)
+
+  def finish([:frame, :a | _]), do: :eleven
+  def finish([:frame, :b | _]), do: :twenty_two
+  def finish([]), do: :thirty_three
+end
+"#;
+
+/// A route is solved again when a push it carries changes, even though the
+/// direct calls it follows stay the same, and its last rows carry exactly the
+/// cells the edited push writes. An edit compiled into a running world answers
+/// what a fresh compile of the same source does.
+#[test]
+fn a_changed_push_is_routed_again_at_the_same_links() {
+    let push = "check(rest, :scan, [:frame, :a | stack])";
+    let push_b = EDIT_ROUTE.replace(push, "check(rest, :scan, [:frame, :b | stack])");
+    let no_push = EDIT_ROUTE.replace(push, "check(rest, :scan, stack)");
+    let main = main_calling("EditRoute.walk(<<1, 0>>, :walk, [])");
+    let edits = [EDIT_ROUTE, push_b.as_str(), no_push.as_str(), EDIT_ROUTE];
+    let carries = |log: &Log, cell: &str| {
+        log.routes
+            .last()
+            .is_some_and(|route| route.stacks.iter().any(|stack| stack.contains(cell)))
+    };
+    let cells = [(true, false), (false, true), (false, false), (true, false)];
+
+    let steps = edits.map(|source| [("route.fz", source), ("main.fz", main.as_str())]);
+    let retained = compile_steps(&steps.each_ref().map(|step| step.as_slice()));
+    for (index, log) in retained.iter().enumerate() {
+        let fresh = compile_steps(&[&steps[index]]).remove(0);
+        assert_eq!(log.answer, fresh.answer, "edit {index} answers as a fresh compile");
+        assert_eq!(
+            (carries(log, ":a"), carries(log, ":b")),
+            cells[index],
+            "edit {index} last routes the cells its push writes: {:#?}",
+            log.routes
+        );
+    }
+
+    let [push_a, push_b, ..] = retained.as_slice() else {
+        panic!("four compiles")
+    };
+    assert!(
+        push_b.routes.iter().any(|after| {
+            after.stacks.iter().any(|stack| stack.contains(":b"))
+                && push_a
+                    .routes
+                    .iter()
+                    .any(|before| before.root == after.root && before.links == after.links)
+        }),
+        "the edited push is routed again over the links it had before: {:?} then {:?}",
+        push_a.routes,
+        push_b.routes
+    );
+}
+
+/// A stack proof that needs a library module's interface reports the wait, and
+/// is solved once the interface arrives.
+#[test]
+fn a_stack_proof_waiting_on_an_interface_reports_what_it_awaits() {
+    const LIBRARY_CALL: &str = r#"defmodule Frames do
+  def scan(<<0, rest::binary>>, acc, s), do: push_a(rest, acc, s)
+  def scan(<<1, rest::binary>>, acc, s), do: push_b(rest, acc, s)
+  def scan(<<2, rest::binary>>, acc, [:a, :m | s]), do: scan(rest, :lists.reverse(acc), s)
+  def scan(<<3, rest::binary>>, acc, [:b, :n | s]), do: scan(rest, :lists.reverse(acc), s)
+  def scan(<<>>, _, [:a, :n | _]), do: :mixed
+  def scan(<<>>, _, _), do: :done
+  def push_a(rest, acc, s), do: scan(rest, [1 | acc], [:a, :m | s])
+  def push_b(rest, acc, s), do: scan(rest, [2 | acc], [:b, :n | s])
+end
+"#;
+    let main = main_calling("Frames.scan(<<0, 1, 3>>, [], [])");
+    let [log] = compile_steps(&[&[("frames.fz", LIBRARY_CALL), ("main.fz", &main)]])
+        .try_into()
+        .unwrap_or_else(|_| panic!("one compile"));
+    let first = log.solves.first().expect("the seed is solved");
+    assert!(
+        first.awaited.iter().any(|fact| fact.contains("ModuleInterface")),
+        "the first attempt waits on a module interface: {first:?}"
+    );
+    let last = log.solves.last().expect("the seed is solved");
+    assert_eq!((&last.refusal, last.awaited.len()), (&None, 0), "{last:?}");
+    assert_eq!(log.answer, ":done");
+}

@@ -4,12 +4,13 @@
 //! activation and describes which operands can arrive together at a call site.
 mod adapter;
 mod carrier;
-mod lower;
 #[cfg(test)]
-mod origins_test;
+mod events_test;
+mod lower;
 mod reads;
 mod receiver;
 mod routes;
+pub(crate) use routes::Reachable;
 mod stack;
 use self::adapter::{Entry, StackRelation, build};
 use self::carrier::{input_uses, spine_components};
@@ -20,6 +21,7 @@ use super::body::{ControlDestination, DirectCallee};
 use super::drive::{DependencyKey, Job, UseCollector};
 use super::semantic::ActivationInputMap;
 use super::{ActivationKey, FactKey, FunctionId, LoweredTail, Ty, World};
+use crate::telemetry::{Telemetry, TelemetryExt as _};
 use fz_engine::FactUse;
 use fz_types::MapReach;
 use std::{
@@ -28,13 +30,18 @@ use std::{
 };
 
 #[derive(PartialEq, Eq)]
-struct Cycle {
+pub(crate) struct Cycle {
     positions: BTreeMap<FunctionId, ArgumentSlot>,
     consumers: BTreeSet<FunctionId>,
     preserved: BTreeSet<ArgumentSlot>,
 }
 
 impl Cycle {
+    /// Each member of the family with the argument that carries its stack.
+    pub(crate) fn carriers(&self) -> impl Iterator<Item = (FunctionId, usize)> + '_ {
+        self.positions.iter().map(|(&function, slot)| (function, slot.0))
+    }
+
     /// A direct tail call that returns to the caller's caller, into a member
     /// of this family: the only call sites the solver's routes follow.
     fn follows(&self, tail: &LoweredTail) -> bool {
@@ -96,9 +103,9 @@ impl Settlement {
     }
 }
 
-struct Solution {
+pub(crate) struct Solution {
     cycle: Rc<Cycle>,
-    rows: Option<Rc<StackRelation>>,
+    rows: Result<Rc<StackRelation>, StackProofFailure>,
     reads: RecordedReads<Settlement>,
 }
 
@@ -119,7 +126,7 @@ impl Solution {
     /// instead of using it. An absent fact that nothing produces, such as the
     /// source of a generated function, is not pending: its absence is the
     /// answer.
-    fn pending<'a>(&'a self, world: &'a World) -> impl Iterator<Item = FactUse<FactKey>> + 'a {
+    pub(crate) fn pending<'a>(&'a self, world: &'a World) -> impl Iterator<Item = FactUse<FactKey>> + 'a {
         let absent = self
             .reads
             .absent()
@@ -134,6 +141,11 @@ impl Solution {
         absent.chain(unsettled)
     }
 
+    /// Why the solver could not solve this seed; `None` when it did.
+    pub(crate) fn refusal(&self) -> Option<&StackProofFailure> {
+        self.rows.as_ref().err()
+    }
+
     fn observe(&self, uses: &mut UseCollector) -> Option<Rc<StackRelation>> {
         for (key, settlement) in self.reads.entries() {
             if settlement.is_required() {
@@ -141,12 +153,12 @@ impl Solution {
             }
             uses.read(key.clone());
         }
-        self.rows.clone()
+        self.rows.as_ref().ok().cloned()
     }
 }
 
 #[derive(Default)]
-pub(super) struct Relations {
+pub(crate) struct Relations {
     descriptions: BTreeMap<FunctionId, Rc<Description>>,
     published: BTreeMap<FunctionId, Rc<Cycle>>,
     edges: BTreeMap<FunctionId, BTreeSet<carrier::SpineEdge>>,
@@ -254,6 +266,16 @@ impl Relations {
         } else {
             OriginsRefresh::Unchanged
         }
+    }
+
+    /// The stack family `function` belongs to, as last published.
+    pub(crate) fn family(&self, function: FunctionId) -> Option<&Cycle> {
+        self.published.get(&function).map(|cycle| &**cycle)
+    }
+
+    /// The solution of `seed` entering the family at `function`.
+    pub(crate) fn solution(&self, function: FunctionId, seed: &[Ty]) -> Option<&Solution> {
+        self.solutions.get(&function)?.get(seed)
     }
 
     pub(super) fn watches_seed(&self, key: &ActivationKey) -> bool {
@@ -404,6 +426,7 @@ pub(in crate::compiler2) fn follows_call_site(world: &World, function: FunctionI
 /// walk. Activations can share its subscriptions across all argument rows.
 pub(in crate::compiler2) fn define_stack_family(
     world: &mut World,
+    tel: &impl Telemetry,
     function: FunctionId,
     reach: &BTreeSet<FunctionId>,
     uses: &mut UseCollector,
@@ -426,6 +449,7 @@ pub(in crate::compiler2) fn define_stack_family(
     } else {
         world.source_relations.published.remove(&function);
     }
+    tel.raw_event2(&["fz", "compiler2", "stack_family", "defined"], &*world, &function);
     true
 }
 
@@ -587,6 +611,7 @@ pub(in crate::compiler2) type AwaitedFacts = Vec<FactUse<FactKey>>;
 /// solved stack rules out.
 pub(in crate::compiler2) fn family_inputs(
     world: &mut World,
+    tel: &impl Telemetry,
     key: &ActivationKey,
     uses: &mut UseCollector,
 ) -> Result<(Option<FactKey>, Option<FamilyInputs>), AwaitedFacts> {
@@ -630,6 +655,7 @@ pub(in crate::compiler2) fn family_inputs(
                 .entry(function)
                 .or_default()
                 .insert(seed.clone(), solution);
+            tel.raw_event3(&["fz", "compiler2", "stack_seed", "solved"], &*world, &root, &seed);
         }
         let solution = &world.source_relations.solutions[&function][&seed];
         pending.extend(solution.pending(world));
@@ -644,7 +670,7 @@ pub(in crate::compiler2) fn family_inputs(
 
 fn solve(world: &mut World, cycle: &Rc<Cycle>, function: FunctionId, seed: &[Ty]) -> Solution {
     let mut reads = ProofReads::default();
-    let rows = derive(world, cycle, function, seed, &mut reads).ok().map(Rc::new);
+    let rows = derive(world, cycle, function, seed, &mut reads).map(Rc::new);
     let mut recorded = RecordedReads::default();
     for fact in reads.facts() {
         let settlement = Settlement::recorded(reads.requires_settlement(&fact), || world.fact_is_settled(&fact));
@@ -661,6 +687,7 @@ impl FamilyInputs {
     fn receiver_products(
         &self,
         world: &mut World,
+        tel: &impl Telemetry,
         key: &ActivationKey,
         uses: &mut UseCollector,
     ) -> Vec<(ArgumentSlot, adapter::RoutedStackRow)> {
@@ -670,7 +697,7 @@ impl FamilyInputs {
         for (root, seed, relation) in &self.seeds {
             let Some(relation) = relation else { continue };
             let Some(native) = &relation.native else { continue };
-            let solved = relation.routes.rows(world, uses, root, native, &self.cycle);
+            let solved = relation.routes.rows(world, tel, uses, root, native, &self.cycle);
             let Some(products) = solved.get(key) else { continue };
             for product in products {
                 let mut product = product.clone();
@@ -699,12 +726,13 @@ impl FamilyInputs {
     pub(in crate::compiler2) fn split_receiver_rows(
         &self,
         world: &mut World,
+        tel: &impl Telemetry,
         key: &ActivationKey,
         uses: &mut UseCollector,
         input_rows: Vec<Vec<Ty>>,
         row_entries: Vec<Rc<[MapReach]>>,
     ) -> (Vec<Vec<Ty>>, Vec<Rc<[MapReach]>>) {
-        let products = self.receiver_products(world, key, uses);
+        let products = self.receiver_products(world, tel, key, uses);
         let mut inputs = Vec::new();
         let mut entries = Vec::new();
         for (row, entry) in input_rows.iter().zip(&row_entries) {
@@ -715,6 +743,7 @@ impl FamilyInputs {
                 }
             }
         }
+        tel.raw_event3(&["fz", "compiler2", "stack_receiver", "split"], &*world, key, &inputs);
         (inputs, entries)
     }
 

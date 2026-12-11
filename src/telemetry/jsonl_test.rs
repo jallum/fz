@@ -1141,3 +1141,91 @@ fn an_activation_that_entered_a_cycle_names_the_entry_in_its_identity() {
         "the entry and the slots the cycle supplies are a nested identity beside the activation's own"
     );
 }
+
+const STACK_CYCLE_SOURCE: &str = r#"defmodule Frames do
+  def scan(<<0, rest::binary>>, acc, s), do: push_a(rest, acc, s)
+  def scan(<<1, rest::binary>>, acc, s), do: push_b(rest, acc, s)
+  def scan(<<2, rest::binary>>, acc, [:a, :m | s]), do: scan(rest, :lists.reverse(acc), s)
+  def scan(<<3, rest::binary>>, acc, [:b, :n | s]), do: scan(rest, :lists.reverse(acc), s)
+  def scan(<<>>, _, [:a, :n | _]), do: :mixed
+  def scan(<<>>, _, _), do: :done
+  def push_a(rest, acc, s), do: scan(rest, [1 | acc], [:a, :m | s])
+  def push_b(rest, acc, s), do: scan(rest, [2 | acc], [:b, :n | s])
+end
+
+def main(), do: Frames.scan(<<0, 1, 3>>, [], [])
+"#;
+
+/// The stack solver's decisions reach the public stream as parseable JSON: the
+/// family's carriers, each solved seed with its refusal and the facts it still
+/// awaits, each re-solved route's links and receiver stacks, and the rows a
+/// receiver splits into. The cycle calls `:lists.reverse`, so its first solve
+/// awaits that module's interface and a later one solves cleanly.
+#[test]
+fn stack_solver_decisions_are_public_json() {
+    let trace = crate::telemetry::public_trace::PublicTrace::compile(STACK_CYCLE_SOURCE);
+
+    let families = trace.events_named(&["fz", "compiler2", "stack_family", "defined"]);
+    assert_eq!(families.len(), 3, "one family definition per member");
+    for family in &families {
+        let carriers = family.semantic["carriers"].as_array().expect("carriers");
+        assert_eq!(carriers.len(), 3, "{carriers:?}");
+        assert!(
+            carriers
+                .iter()
+                .all(|carrier| carrier["argument"] == 2 && carrier["function_id"].is_u64()),
+            "every member carries its stack in its third argument: {carriers:?}"
+        );
+    }
+
+    let seeds = trace.events_named(&["fz", "compiler2", "stack_seed", "solved"]);
+    let first = seeds.first().expect("a seed is solved").semantic.clone();
+    assert_eq!(first["seed"], serde_json::json!(["binary", "[]", "[]"]));
+    assert!(
+        first["awaiting"]
+            .as_array()
+            .expect("awaiting")
+            .iter()
+            .any(|fact| fact["kind"] == "ModuleInterface"),
+        "the first solve awaits a module interface: {first}"
+    );
+    let last = &seeds.last().expect("a seed is solved").semantic;
+    assert_eq!(
+        (&last["refusal"], &last["awaiting"]),
+        (&serde_json::Value::Null, &serde_json::json!([])),
+        "{last}"
+    );
+
+    let routes = trace.events_named(&["fz", "compiler2", "stack_routes", "solved"]);
+    assert!(!routes.is_empty(), "a route is solved");
+    for route in &routes {
+        assert!(
+            route.metadata["activation"]["function_id"].is_u64(),
+            "{}",
+            route.metadata
+        );
+        assert!(route.semantic["links"].is_u64(), "{}", route.semantic);
+        for receiver in route.semantic["receivers"].as_array().expect("receivers") {
+            assert!(receiver["function_id"].is_u64(), "{receiver}");
+            assert!(
+                receiver["stacks"]
+                    .as_array()
+                    .expect("stacks")
+                    .iter()
+                    .all(|stack| stack.is_string()),
+                "{receiver}"
+            );
+        }
+    }
+
+    let splits = trace.events_named(&["fz", "compiler2", "stack_receiver", "split"]);
+    assert!(!splits.is_empty(), "a receiver splits its rows");
+    for split in &splits {
+        let rows = split.semantic["rows"].as_array().expect("rows");
+        assert!(
+            rows.iter()
+                .all(|row| row.as_array().is_some_and(|row| row.iter().all(|ty| ty.is_string()))),
+            "{rows:?}"
+        );
+    }
+}

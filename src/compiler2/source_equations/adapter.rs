@@ -47,7 +47,7 @@ pub(in crate::compiler2) struct TypedStackRow {
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(in crate::compiler2) struct RoutedStackRow {
+pub(crate) struct RoutedStackRow {
     pub operands: Vec<(ArgumentSlot, Option<Ty>)>,
     pub stack: Ty,
     pub partitions: Vec<Ty>,

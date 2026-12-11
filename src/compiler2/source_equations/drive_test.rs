@@ -413,7 +413,7 @@ end
                 assert_ne!(current, previous, "the same caller observes each peer edit");
             }
             revision = Some(current);
-            results.push((result, world.source_relations.has_stack_family(scan)));
+            results.push((result, world.stack_relations().family(scan).is_some()));
         }
         results
     };
