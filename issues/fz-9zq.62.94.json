@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-11T03:45:42Z",
+  "description": "From: Remediation (relayed by the Coordinator 2026-12-10). Filed after a duplicate search (tests:0, inseparable, question group, disjoint: no equal; nearest fz-9zq.62.93, which fixed the list-length case).\nEvidence (Remediation's; not re-run by the Coordinator): the new [fz,compiler2,callsite,routed] event (fz-9zq.62.93, #1546) shows banner/2 in 00420 routed with tests:0 over two destinations whose ErlangError differ only in `original`: map vs non-map. A probe census on develop finds 17 fixtures with disjoint same-question pairs, all in struct field contents, nested closure captures or Stream funs (fz-probes/62-93/census-same-callee-groups.txt). They pass today, so whether each is a live misroute is UNPROVEN.\nFault as stated: a dispatch whose arms share one runtime question and hold disjoint surfaces sends every value to the first arm.\nDone when: no routed event has tests:0 with two or more destinations unless the destinations are proven to read the value identically; or each of the 17 is shown by a program to route correctly, named here. Not blocking fz-9zq.62.85. Owner: Remediation after .85, or whoever owns callsite_dispatch.",
+  "id": "fz-9zq.62.94",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "A dispatch whose arms share one runtime question and hold disjoint surfaces sends every value to the first",
+  "type": "bug",
+  "updated_at": "2026-12-11T03:45:42Z"
+}
