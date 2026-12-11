@@ -39,6 +39,24 @@ ActivationInputs(key) # correlated caller evidence (cumulative; per-publisher
                       # epoch)
 ```
 
+### A transported stack in a call cycle
+
+Consider two helpers that pass `[:a, :m | s]` and `[:b, :n | s]` back to a scanner. The scanner can pop either complete pair. A list-cell summary would also admit `[:a, :n | s]`. The lowered calls give the compiler the two actual transitions and the clauses that enable them.
+
+`source_equations` follows list tails across the argument positions of direct calls. A component with one transported stack per function, both a push and a pop, and a receiver that inspects a cell is a candidate. The static reach derivation publishes the shared stack shape while it owns the call graph and lowered-body dependencies. For a descendant with a settled reach set that excludes the current function, the descendant's result already supplies its entire subgraph. A descendant that reaches the current function belongs to the same cycle and is expanded from its direct edges. A walk with no current shape subscribes when it reaches a direct return call that could use a later conclusion.
+
+The inputs of actual callers entering the component seed its equations. Each seed retains its own reachable controls. At a shared dispatch node, paths with the same recorded guards have the same remaining transfers. At a continuation, the delivered value and the captured inputs must also agree. Guarded pushes and pops add transitions until the finite stack automaton stops changing. Constructor records from the same control supply the data carried alongside its stack.
+
+At a direct tail call, each productive transition intersects its scalar evidence with the actual operands. When its stack can be materialized, the result must satisfy both the actual destination type and the untouched suffix from the source stack. This lets two callers of the same helper keep different stack lengths. An unsupported saved element leaves the original stack available while other columns can still supply evidence. A direct return call is marked unreachable only when every observed path to that instruction has a proof from its source family.
+
+A receiver follows its contributing callers back to the external seeds. Each seed supplies a graph of reached direct calls between actual activation keys. The target facts at those call sites determine which recursive transfers can share a receiver. The finite equation solver can summarize arbitrarily many iterations of a reached loop.
+
+The receiver first tries the empty and cons alternatives of an individual control. A nullable input can span several alternatives. In that case the complete stack equation for that same control can cover it. Each other argument must fit the entering row. The receiver walks the original row as well whenever a single supported product cannot cover the entire contribution. Every walk retains the diagnostic entry evidence of the caller that supplied it. An edge absent from this partial graph cannot establish that a call is unreachable.
+
+A seed solution records its cycle shape and the source, body, contract and module-interface facts used to build it. Recomputing static reach for another member can leave all of those facts unchanged. Call-target facts own the validity of the routes within that solution.
+
+The seed records its entry activation. Moving an identical seed to another entry can change which receiver it reaches. Changing an internal path back to the same seed leaves that origin unchanged.
+
 Each publication is one `ActivationInputRow`: columns that arrived together
 from one call analysis and may only be read together. A row also carries `entry`, one `MapReach` per column: what the
 column's value admitted where the caller passed it, before any narrowing (see

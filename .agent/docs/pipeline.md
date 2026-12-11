@@ -44,10 +44,10 @@ macro     source expansion reads RootBackendProduct(hidden macro root)
 keying    DeriveStaticCallees, DeriveStaticReach, DeriveRecursive, DeriveInputDemand
             one body -> StaticCallees, the call graph's out-edges for that function
             stable per-function facts used to canonicalize activation keys:
-            DeriveStaticReach(f) walks the StaticCallees fact of every function f
-            reaches, reads each one, and publishes StaticReach(f); DeriveRecursive
-            starts once StaticReach(f) exists and publishes Recursive(f): true
-            exactly when f is in its own reach
+            DeriveStaticReach(f) follows direct edges within f's cycle and can
+            reuse a settled descendant reach set that excludes f. It publishes
+            StaticReach(f) and StackFamily(f). DeriveRecursive reads StaticReach(f)
+            and publishes whether f is reachable from itself
 semantic  SeedRoot, SeedActivation, AnalyzeActivation
             root entry facts, activation evidence, return types, callsite targets,
             callsite summaries, and executable demand

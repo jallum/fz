@@ -144,7 +144,7 @@ impl<TypeHandle> RegionPredicate<TypeHandle> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Region<TypeHandle> {
     Type(TypeHandle),
     Equal(ComparisonValue),
@@ -233,7 +233,7 @@ pub(crate) enum ListRegion {
     Cons,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct BitstringShape {
     /// The field whose end is where `fields` begin; none at the start of the
     /// bitstring.

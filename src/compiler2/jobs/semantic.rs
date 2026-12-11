@@ -83,6 +83,7 @@ impl From<FatalError> for WalkStop {
 /// delivered value and captures -- matches exactly.
 #[derive(Clone, Default, PartialEq, Eq, Hash)]
 struct SemanticValues {
+    source: Option<(usize, Rc<[Ty]>)>,
     types: BTreeMap<ValueId, Ty>,
     /// Values whose content is not known on this walk: an awaited call's
     /// result, or anything built from one. A value in this set still carries
@@ -181,6 +182,7 @@ impl SemanticValues {
     /// on the paths that brought them.
     fn empty_scope(&self) -> Self {
         Self {
+            source: self.source.clone(),
             types: BTreeMap::new(),
             unknown: BTreeSet::new(),
             int_constants: BTreeMap::new(),
@@ -198,6 +200,7 @@ impl SemanticValues {
 /// its entries become `ActivationAnalysis.reachable_entries`.
 #[derive(Default)]
 struct EntryWalkTable {
+    empty_call_tails: BTreeMap<super::super::body::ControlEntryId, bool>,
     answers: HashMap<super::super::body::ControlEntryId, HashMap<SemanticValues, EntryAnswer>>,
     /// How many entries this walk actually visited, as opposed to answered
     /// from the memo. [`emit_semantic_walk`] reports it.
@@ -222,6 +225,12 @@ impl EntryWalkTable {
         Self::default()
     }
 
+    fn observe_call_tail(&mut self, entry: super::super::body::ControlEntryId, empty: bool) {
+        self.empty_call_tails
+            .entry(entry)
+            .and_modify(|all| *all &= empty)
+            .or_insert(empty);
+    }
     fn observe_map_base(&mut self, world: &mut World, observed: BaseObservation) {
         let Some(standing) = self
             .map_bases
@@ -378,6 +387,7 @@ impl CallEmission {
 #[derive(Debug, Clone)]
 struct ActivationContribution {
     key: ActivationKey,
+    solved_stack: Option<usize>,
     inputs: Vec<Ty>,
     /// What each input admitted where the caller passed it, before any
     /// narrowing of the caller's own. Empty until the call that sent it says.
@@ -388,6 +398,7 @@ impl ActivationContribution {
     fn new(key: ActivationKey, inputs: Vec<Ty>) -> Self {
         Self {
             key,
+            solved_stack: None,
             inputs,
             passed: Vec::new(),
         }
@@ -575,8 +586,8 @@ fn walk_activation(
         world.release_refusals(tel, &Job::AnalyzeActivation(activation.clone()));
         return Ok(JobEffects::wait_on_current(activation_inputs_fact));
     };
-    let input_rows: Vec<Vec<Ty>> = alternatives.rows().iter().map(|row| row.columns().to_vec()).collect();
-    let row_entries: Vec<Rc<[MapReach]>> = alternatives.rows().iter().map(|row| row.entry().into()).collect();
+    let mut input_rows: Vec<Vec<Ty>> = alternatives.rows().iter().map(|row| row.columns().to_vec()).collect();
+    let mut row_entries: Vec<Rc<[MapReach]>> = alternatives.rows().iter().map(|row| row.entry().into()).collect();
 
     // `FunctionDefined`, `EntryDispatch(function)`, and `LoweredBody`
     // (non-extern only) are this job's start gate (`analyze_activation_gates`,
@@ -589,6 +600,22 @@ fn walk_activation(
     let dispatch_fact = FactKey::EntryDispatch(function);
 
     let mut uses = UseCollector::new(Job::AnalyzeActivation(activation.clone()));
+    let (possible_family, family) = super::super::source_equations::family_inputs(world, activation, &mut uses);
+    if let Some(family) = &family {
+        let products = family.receiver_products(world, activation, &mut uses);
+        let mut inputs = Vec::new();
+        let mut entries = Vec::new();
+        for (row, entry) in input_rows.iter().zip(&row_entries) {
+            for split in super::super::source_equations::receiver_rows(world.types_mut(), row, &products) {
+                if !inputs.iter().zip(&entries).any(|(r, e)| r == &split && e == entry) {
+                    inputs.push(split);
+                    entries.push(entry.clone());
+                }
+            }
+        }
+        input_rows = inputs;
+        row_entries = entries;
+    }
     uses.read(FactKey::Activation(activation.clone()));
     uses.read(FactKey::ActivationInputs(activation.clone()));
     uses.read(function_fact);
@@ -597,6 +624,8 @@ fn walk_activation(
         uses.read(lowered_fact);
     }
     let mut walk = SemanticWalk::new(&mut uses);
+    walk.family = family;
+    walk.possible_family = possible_family;
     let mut warnings = Vec::new();
     let mut outputs = Vec::new();
     let mut changed = Vec::new();
@@ -676,6 +705,9 @@ fn walk_activation(
                             argument.subject,
                         );
                         values.insert(argument.parameter, ty);
+                    }
+                    if walk.family.is_some() {
+                        values.source = Some((*clause_id as usize, clause_inputs.into()));
                     }
                     merge_value_types(world, &mut value_types, &values);
                     analyze_entry(
@@ -758,7 +790,7 @@ fn walk_activation(
             // One analysis is one publisher. The same exact evidence reached
             // through several rows or arms is therefore one contribution,
             // while another row for this key remains a distinct alternative.
-            let literals = lowered_body
+            let mut closed = lowered_body
                 .as_deref()
                 .map(|body| {
                     body.literal_call_inputs(
@@ -782,6 +814,11 @@ fn walk_activation(
                 walk.uses.read(FactKey::StaticReach(callee));
             }
             let bounded = bounded && world.reach_returns_to(callee, function);
+            if let Some(slot) = callee_activation.solved_stack
+                && !closed.contains(&slot)
+            {
+                closed.push(slot);
+            }
             match emitted_activation_inputs.entry((&callee_activation.key, callee_activation.inputs.as_slice())) {
                 Entry::Vacant(slot) => {
                     slot.insert(activation_input_contributions.len());
@@ -790,15 +827,15 @@ fn walk_activation(
                         ActivationInput {
                             columns: callee_activation.inputs.clone(),
                             passed: callee_activation.passed.clone(),
-                            literals,
                             bounded,
+                            closed,
                         },
                     ));
                 }
                 Entry::Occupied(slot) => {
                     let (_, standing) = &mut activation_input_contributions[*slot.get()];
-                    standing.literals.retain(|i| literals.contains(i));
                     standing.bounded &= bounded;
+                    standing.closed.retain(|i| closed.contains(i));
                     join_passed(&mut standing.passed, &callee_activation.passed);
                 }
             }
@@ -874,7 +911,11 @@ fn walk_activation(
                 entries.sort_by_key(|entry| entry.as_u32());
                 entries
             },
-            unreachable_call_tails: Vec::new(),
+            unreachable_call_tails: walks
+                .empty_call_tails
+                .into_iter()
+                .filter_map(|(id, empty)| empty.then_some(id))
+                .collect(),
 
             // The callsites this analysis RESOLVED. An unresolved edge names
             // no targets, so the products keyed off this list -- materialized
@@ -1044,6 +1085,8 @@ fn emit_semantic_walk(
 /// [`Self::mark_unknown`] is called, [`Self::withholds_return`] answers true
 /// for the rest of this activation's analysis.
 struct SemanticWalk<'a> {
+    possible_family: Option<FactKey>,
+    family: Option<super::super::source_equations::FamilyInputs>,
     uses: &'a mut UseCollector,
     reached_unknown: bool,
     claims: WalkClaims,
@@ -1093,6 +1136,8 @@ impl CallResolution<'_> {
 impl<'a> SemanticWalk<'a> {
     fn new(uses: &'a mut UseCollector) -> Self {
         Self {
+            possible_family: None,
+            family: None,
             uses,
             reached_unknown: false,
             claims: WalkClaims::default(),
@@ -1934,28 +1979,63 @@ fn analyze_tail(
             args,
             dest,
         } => {
+            let direct_return =
+                matches!(callee, DirectCallee::Function(_)) && matches!(dest, ControlDestination::Return);
+            if direct_return && let Some(fact) = walk.possible_family.take() {
+                walk.uses.read(fact);
+            }
+            let proof_site = direct_return && walk.family.is_some();
             let Some(arg_types) = args
                 .iter()
                 .map(|arg| value_ty(values, arg.value))
                 .collect::<Option<Vec<_>>>()
             else {
+                if proof_site {
+                    walks.observe_call_tail(entry_id, false);
+                }
                 calls.push(reached_but_unresolved(activation, *callsite));
                 return Ok(PathResult::Unknown(UnknownWhy::DirectCallOperand));
             };
             let (emission, call_return) = if call_inputs_unknown(values, callee.module_value(), args) {
+                if proof_site {
+                    walks.observe_call_tail(entry_id, false);
+                }
                 calls.push(reached_but_unresolved(activation, *callsite));
                 (None, CallReturn::awaited(walk.uses))
             } else {
                 match callee {
-                    DirectCallee::Function(callee) => resolve_direct_call(
-                        world,
-                        tel,
-                        activation,
-                        *callsite,
-                        *callee,
-                        arg_types,
-                        &mut walk.call(*callsite, values),
-                    )?,
+                    DirectCallee::Function(callee) => {
+                        let site = super::super::source_equations::CallSite {
+                            source: activation.function,
+                            entry: entry_id,
+                            destination: *callee,
+                        };
+                        let alternatives = walk
+                            .family
+                            .as_ref()
+                            .and_then(|family| family.call_rows(world, activation, site, values, &arg_types));
+                        if proof_site {
+                            walks.observe_call_tail(
+                                entry_id,
+                                alternatives.as_ref().is_some_and(|(_, rows)| rows.is_empty()),
+                            );
+                        }
+                        let mut resolution = walk.call(*callsite, values);
+                        match alternatives {
+                            Some((slot, rows)) => {
+                                resolve_stack_call(world, tel, activation, *callee, slot, rows, &mut resolution)?
+                            }
+                            None => resolve_direct_call(
+                                world,
+                                tel,
+                                activation,
+                                *callsite,
+                                *callee,
+                                arg_types,
+                                &mut resolution,
+                            )?,
+                        }
+                    }
                     DirectCallee::ModuleValue { module, function } => {
                         let Some(module_ty) = value_ty(values, *module) else {
                             calls.push(reached_but_unresolved(activation, *callsite));
@@ -2476,6 +2556,56 @@ fn reached_but_unresolved(activation: &ActivationKey, callsite: CallSiteId) -> C
         unnamed_return: None,
         reached: Vec::new(),
     }
+}
+
+impl super::super::source_equations::FamilyInputs {
+    fn call_rows(
+        &self,
+        world: &mut World,
+        caller: &ActivationKey,
+        site: super::super::source_equations::CallSite,
+        values: &SemanticValues,
+        actual: &[Ty],
+    ) -> Option<(Option<usize>, Vec<Vec<Ty>>)> {
+        let (clause, inputs) = values.source.as_ref()?;
+        let body = world.lowered_body(caller.function);
+        let LoweredBody::Clauses { clauses, .. } = &*body;
+        let params = &clauses.get(*clause)?.params;
+        self.publish(
+            world.types_mut(),
+            site,
+            |slot| values.get(params.get(slot)?).or_else(|| inputs.get(slot)).copied(),
+            actual,
+        )
+    }
+}
+
+fn resolve_stack_call(
+    world: &mut World,
+    tel: &impl crate::telemetry::Telemetry,
+    caller: &ActivationKey,
+    function: FunctionId,
+    stack: Option<usize>,
+    rows: Vec<Vec<Ty>>,
+    call: &mut CallResolution,
+) -> Result<(Option<CallEmission>, CallReturn), WalkStop> {
+    let mut combined = None;
+    let mut answer = CallReturn::NeverReturns(NoReturnWhy::NoTargets);
+    for row in rows {
+        let (emission, returned) = resolve_direct_call(world, tel, caller, call.site, function, row, call)?;
+        answer = join_call_return(world, answer, returned);
+        if let Some(mut emission) = emission {
+            for offer in &mut emission.activations {
+                offer.solved_stack = stack;
+            }
+            if let Some(first) = &mut combined {
+                merge_call_emission(world, first, emission)?;
+            } else {
+                combined = Some(emission);
+            }
+        }
+    }
+    Ok((combined, answer))
 }
 
 fn resolve_direct_call(

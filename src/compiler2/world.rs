@@ -211,7 +211,8 @@ pub struct World {
     nameable_modules: NameableModules,
     raisable: HashMap<RootId, Raisable>,
     activations: ActivationMap,
-    activation_inputs: ActivationInputMap<Job>,
+    pub(super) source_relations: super::source_equations::Relations,
+    pub(super) activation_inputs: ActivationInputMap<Job>,
     callsites: CallSiteMap,
     callsite_targets: CallSiteTargetsMap,
     executable_facts: HashMap<ExecutableKey, std::rc::Rc<super::executable_facts::ExecutableFacts>>,
@@ -301,6 +302,7 @@ pub(crate) struct JobRetirement {
 #[derive(Default)]
 struct RecursiveReset {
     shifts: Vec<DependencyKey>,
+    touched_inputs: Vec<ActivationKey>,
     refolds: u64,
     returns: usize,
 }
@@ -465,6 +467,7 @@ impl World {
             nameable_modules: NameableModules::default(),
             raisable: HashMap::default(),
             activations: ActivationMap::new(),
+            source_relations: Default::default(),
             activation_inputs: ActivationInputMap::new(),
             callsites: CallSiteMap::new(),
             callsite_targets: CallSiteTargetsMap::new(),
@@ -914,6 +917,25 @@ impl World {
             );
             Vec::new()
         };
+        for key in &activation_input_outputs {
+            if self.source_relations.watches_seed(key) {
+                outputs.push(FactKey::StackOrigins(key.clone()));
+            }
+        }
+        let previous_inputs = previous_output_keys.iter().filter_map(|fact| match fact {
+            FactKey::ActivationInputs(key) if waits.is_empty() => Some(key),
+            _ => None,
+        });
+        let touched = activation_input_outputs
+            .iter()
+            .chain(previous_inputs)
+            .chain(&recursive_reset.touched_inputs);
+        for target in self
+            .source_relations
+            .refresh_seed_watches(&self.activation_inputs, touched)
+        {
+            recursive_reset.shifts.extend(self.stack_origin_shift(&target));
+        }
         outputs.extend(activation_input_outputs.into_iter().map(FactKey::ActivationInputs));
         if waits.is_empty() && !rebased {
             outputs.extend(preserved_analysis_claims(&job, &previous_output_keys));
@@ -1212,12 +1234,14 @@ impl World {
         reset: &mut RecursiveReset,
     ) -> ContributionReplace<ActivationKey> {
         let next = self.normalize_contributions(job, contributions);
-        if rebased || !withdrawn.is_empty() {
+        let seed_root = matches!(job, Job::SeedRoot(_));
+        if rebased || seed_root || !withdrawn.is_empty() {
             let mut entries = previous_output_keys
                 .iter()
                 .filter(|key| {
                     withdrawn.contains(*key)
-                        || (rebased && next.contains_key(*key) && self.activations.retained_from_prior_submission(key))
+                        || self.activations.retained_from_prior_submission(key)
+                            && (rebased && next.contains_key(*key) || seed_root && !next.contains_key(*key))
                 })
                 .collect::<Vec<_>>();
             // A retained restart also clears returns in a shared recurrence.
@@ -1234,7 +1258,7 @@ impl World {
                 }
             }
         }
-        let preserve_frontier = rebased || matches!(job, Job::AnalyzeActivation(_));
+        let preserve_frontier = !seed_root && (rebased || matches!(job, Job::AnalyzeActivation(_)));
         if preserve_frontier {
             self.activation_inputs.conclude_preserving_frontier(
                 &mut self.types,
@@ -1246,7 +1270,7 @@ impl World {
             )
         } else {
             self.activation_inputs
-                .conclude(&mut self.types, job.clone(), previous_output_keys, next, false)
+                .conclude(&mut self.types, job.clone(), previous_output_keys, next, rebased)
         }
     }
 
@@ -1302,6 +1326,7 @@ impl World {
                 let applied = self
                     .activation_inputs
                     .reset_contribution(&mut self.types, callee, &publisher);
+                reset.touched_inputs.push(callee.clone());
                 reset.refolds += u64::from(applied.refolded);
                 if applied.moved {
                     reset.shifts.push(output.clone());
@@ -1313,6 +1338,16 @@ impl World {
                 reset.shifts.push(DependencyKey::Fact(FactKey::ReturnType(key)));
             }
         }
+    }
+
+    fn stack_origin_shift(&self, key: &ActivationKey) -> Option<DependencyKey> {
+        let origins = FactKey::StackOrigins(key.clone());
+        let fact = if self.has_fact(&origins) {
+            origins
+        } else {
+            FactKey::ActivationInputs(key.clone())
+        };
+        self.has_fact(&fact).then_some(DependencyKey::Fact(fact))
     }
 
     fn extend_activation_input_contributions(
@@ -1332,7 +1367,7 @@ impl World {
         for (activation, input) in &mut contributions {
             input.record_entry_reach(&self.types);
             self.types.address_inputs(&mut input.columns);
-            self.forget_list_heads_the_key_forgot(activation, &mut input.columns);
+            self.forget_list_heads_the_key_forgot(activation, input);
             self.types.fold_self_nested_closures_in_inputs(&mut input.columns);
         }
         let joint = if let Job::AnalyzeActivation(caller) = job {
@@ -1380,8 +1415,11 @@ impl World {
     /// A summarized list takes its head precision from the key. A constructed
     /// prefix carries positional evidence for a clause (such as a saved value
     /// in a frame's second cell), which the body needs even at a shared key.
-    fn forget_list_heads_the_key_forgot(&mut self, activation: &ActivationKey, columns: &mut [Ty]) {
-        for (slot, column) in columns.iter_mut().enumerate() {
+    fn forget_list_heads_the_key_forgot(&mut self, activation: &ActivationKey, input: &mut ActivationInput) {
+        for (slot, column) in input.columns.iter_mut().enumerate() {
+            if input.closed.contains(&slot) {
+                continue;
+            }
             let forgets = match activation.slot(&self.types, slot) {
                 KeySlot::Type(key) => self.types.forget_list_heads(&key) == key,
                 KeySlot::Supplied => true,
@@ -1404,7 +1442,7 @@ impl World {
             return;
         };
         for (i, (prior, column)) in standing.joined().iter().zip(&mut input.columns).enumerate() {
-            if !input.literals.contains(&i)
+            if !input.closed.contains(&i)
                 && let Some(folded) = self.types.clash_fold_join(*prior, *column)
             {
                 *column = folded;
@@ -2269,7 +2307,11 @@ impl World {
     /// reachability question -- walks these instead of re-extracting edges
     /// from the bodies it can reach.
     pub(crate) fn define_static_callees(&mut self, function: FunctionId, callees: Vec<FunctionId>) -> bool {
-        self.static_callees.define(function, callees)
+        let changed = self.static_callees.define(function, callees);
+        if changed {
+            self.source_relations.invalidate_member(function);
+        }
+        changed
     }
 
     pub(crate) fn define_static_reach(
@@ -2277,7 +2319,11 @@ impl World {
         function: FunctionId,
         reach: std::rc::Rc<BTreeSet<FunctionId>>,
     ) -> bool {
-        self.static_reach.define(function, reach)
+        let changed = self.static_reach.define(function, reach);
+        if changed {
+            self.source_relations.invalidate_member(function);
+        }
+        changed
     }
 
     pub(crate) fn static_reach(&self, function: FunctionId) -> Option<&std::rc::Rc<BTreeSet<FunctionId>>> {
@@ -3773,6 +3819,8 @@ impl World {
             | FactKey::RootEntry(_)
             | FactKey::Activation(_)
             | FactKey::ActivationInputs(_)
+            | FactKey::StackOrigins(_)
+            | FactKey::StackFamily(_)
             | FactKey::ActivationAnalyzed(_)
             | FactKey::ReturnType(_)
             | FactKey::CallSiteTargets(_)
@@ -4318,6 +4366,7 @@ impl World {
     }
 
     pub fn submit_code(&mut self, name: Option<String>, text: String) -> SourceOwner {
+        self.source_relations.invalidate();
         let source_owner = self.register_code(name, text);
         self.activations.begin_submission(source_owner);
         self.work_graph
@@ -4778,7 +4827,11 @@ impl World {
     }
 
     pub(crate) fn define_lowered_body(&mut self, function: FunctionId, body: LoweredBody) -> bool {
-        self.bodies.define(function, body)
+        let changed = self.bodies.define(function, body);
+        if changed {
+            self.source_relations.invalidate_member(function);
+        }
+        changed
     }
 
     pub(crate) fn define_guard_dispatch(&mut self, function: FunctionId, dispatch: GuardCallee<Ty>) -> bool {
