@@ -1140,6 +1140,15 @@ stays in lanes and a field read as a cursor stays a cursor. For every other
 type the join is the plain one, and a whole use beside a field reading is
 `Whole`.
 
+A union that holds itself (`Types::is_recursive_member`), such as the tree
+`t = {:num, integer} | {:add, t, t}`, is no lane union. Its lanes would nest a
+copy of themselves in every field that holds the union, so a call that walks a
+subtree would pass the subtree's fields, its children's fields and their kinds
+as loose words. The tree is built before it is walked, so passing the one
+reference costs one argument at any depth. A union that only carries a
+recursive value in a field, such as `{:ok, t, rest} | :error`, keeps its lanes,
+with that field as one reference.
+
 Any other value, such as `{integer, integer} | {integer, integer, integer}`
 (field 0 is no atom) or `{integer, integer} | nil`, travels as one reference to the
 built value, and a built value has every field. Reading a demand against its

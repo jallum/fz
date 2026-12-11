@@ -29311,3 +29311,43 @@ fn a_fault_handler_of_the_test_process_does_not_run_in_the_probes_child() {
     let _bus = FaultActionForScope::install(libc::SIGBUS, speaking_fault_handler);
     assert!(writing_through_faults(READ_ONLY.as_ptr() as u64));
 }
+
+/// A tree node is handed to the call that walks it as one reference to the
+/// tuple already built, so walking a subtree costs one argument, however deep
+/// the tree. Laid out in lanes, every call would pass the node's fields, its
+/// children's fields and their kinds as loose words.
+#[test]
+fn compiler2_native_tree_node_is_passed_to_its_walker_as_one_reference() {
+    let source = "defmodule Main do\n\
+         \x20 def eval({:num, n}), do: n\n\
+         \x20 def eval({:add, a, b}), do: eval(a) + eval(b)\n\
+         \x20 def eval({:mul, a, b}), do: eval(a) * eval(b)\n\
+         \x20 def build(0), do: {:num, 1}\n\
+         \x20 def build(n), do: {:add, build(n - 1), {:mul, {:num, n}, build(n - 1)}}\n\
+         end\n\
+         def main(), do: IO.puts(Main.eval(Main.build(String.to_integer(hd(System.argv())))))\n";
+    let bodies = lowered_clifs_of(source, "eval");
+    let entry_words = |clif: &str| {
+        let header = clif
+            .lines()
+            .find(|line| line.starts_with("block0("))
+            .expect("the body's first block");
+        header.matches(": i64").count()
+    };
+    let walker = bodies.iter().find(|clif| entry_words(clif) == 2).unwrap_or_else(|| {
+        panic!(
+            "an eval entered with the node and its continuation only:\n{}",
+            bodies.join("\n")
+        )
+    });
+    assert!(
+        walker.contains("ushr v0,"),
+        "the walker first asks what kind of value the reference it was given names:\n{walker}"
+    );
+    for clif in &bodies {
+        assert!(
+            entry_words(clif) <= 4,
+            "no eval receives a subtree as loose words (a node's own fields at most):\n{clif}"
+        );
+    }
+}
