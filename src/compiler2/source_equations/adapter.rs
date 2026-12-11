@@ -1,11 +1,11 @@
 //! Finite symbolic operands and witness-local constructor evidence for lowered transfers.
-use super::lower::{Edge, Guard, GuardAnswer, SolverPrimitive, StackProofFailure, Value, runtime_literal};
+use super::lower::{Edge, Guard, GuardAnswer, SolverPrimitive, StackProofFailure, Value, ground_type, runtime_literal};
 use super::stack::data::{self, DataLabel, SiteOperand, SiteRecord};
 use super::stack::{
     EquationId, FiniteGraph, FiniteLanguages, FiniteSeed, Function, FunctionId as FiniteFunction, LabelId, MatchCell,
     OperandFilter, SeedIndex, SignedPrefix, Term, Transfer, TransferIndex,
 };
-use crate::compiler2::{ControlEntryId, FunctionId, Ty, World};
+use crate::compiler2::{ControlEntryId, FunctionId, Ty, Types, World};
 use crate::dispatch_matrix::{ComparisonValue, ListRegion, Region};
 use crate::fast_hash::HashMap;
 use crate::ground_value::GroundValue;
@@ -272,7 +272,7 @@ impl Adapted {
             .labels
             .iter()
             .map(|label| match label {
-                Label::Ground(_) => DataLabel::Ground(category(world, label).unwrap()),
+                Label::Ground(_) => DataLabel::Ground(category(world.types_mut(), label).unwrap()),
                 Label::Kind(ty) => DataLabel::WholeKind(*ty),
                 Label::Empty => DataLabel::Empty,
                 Label::EmptyMap => DataLabel::EmptyMap,
@@ -665,15 +665,9 @@ fn liveness(
     Ok(live)
 }
 
-fn category(world: &mut World, label: &Label) -> Option<Ty> {
-    let types = world.types_mut();
+fn category(types: &mut Types, label: &Label) -> Option<Ty> {
     Some(match label {
-        Label::Ground(GroundValue::Int(_)) => types.int(),
-        Label::Ground(GroundValue::Float(_)) => types.float(),
-        Label::Ground(GroundValue::Atom(name)) => types.atom_lit(name),
-        Label::Ground(GroundValue::Bool(value)) => types.bool_lit(*value),
-        Label::Ground(GroundValue::Nil) => types.nil(),
-        Label::Ground(GroundValue::Binary(_) | GroundValue::Utf8Binary(_)) => types.str_t(),
+        Label::Ground(value) => ground_type(types, value),
         Label::Empty => types.empty_list(),
         Label::Kind(ty) => *ty,
         Label::Callable(arity) => types.fun_of_arity(*arity),
@@ -686,19 +680,10 @@ fn category(world: &mut World, label: &Label) -> Option<Ty> {
     })
 }
 
-fn verdict(world: &mut World, label: &Label, region: &Region<Ty>) -> GuardAnswer {
+fn verdict(types: &mut Types, label: &Label, region: &Region<Ty>) -> GuardAnswer {
     match region {
-        Region::Type(guard) => category(world, label)
-            .map(|ty| {
-                let types = world.types_mut();
-                if types.is_subtype(&ty, guard) {
-                    GuardAnswer::Holds
-                } else if types.is_disjoint(&ty, guard) {
-                    GuardAnswer::Fails
-                } else {
-                    GuardAnswer::Unknown
-                }
-            })
+        Region::Type(guard) => category(types, label)
+            .map(|ty| GuardAnswer::of_type(types, &ty, guard))
             .unwrap_or(GuardAnswer::Unknown),
         Region::Equal(ComparisonValue::Const(value)) => match label {
             Label::Ground(actual) => GuardAnswer::proven(*actual == runtime_literal(value)),
@@ -706,9 +691,9 @@ fn verdict(world: &mut World, label: &Label, region: &Region<Ty>) -> GuardAnswer
             | Label::Empty
             | Label::EmptyMap
             | Label::Callable(..) => GuardAnswer::Fails,
-            Label::Kind(_) => category(world, label)
-                .zip(category(world, &Label::Ground(value.clone())))
-                .filter(|(actual, singleton)| world.types_mut().is_disjoint(actual, singleton))
+            Label::Kind(_) => category(types, label)
+                .zip(category(types, &Label::Ground(value.clone())))
+                .filter(|(actual, singleton)| types.is_disjoint(actual, singleton))
                 .map_or(GuardAnswer::Unknown, |_| GuardAnswer::Fails),
         },
         Region::List(kind) => match label {
@@ -725,7 +710,7 @@ fn permitted(world: &mut World, labels: &[Label], region: &Region<Ty>, pass: boo
     labels
         .iter()
         .enumerate()
-        .filter_map(|(i, label)| (!verdict(world, label, region).rules_out(pass)).then_some(LabelId(i)))
+        .filter_map(|(i, label)| (!verdict(world.types_mut(), label, region).rules_out(pass)).then_some(LabelId(i)))
         .collect()
 }
 
