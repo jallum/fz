@@ -3697,9 +3697,6 @@ fn resolve_closure_call(
         }
         return answers_without_target(any_ty(world));
     };
-    if clauses.len() > 1 && wait_for_callback_prerequisites(world, caller.root, &clauses, &arg_types, call.uses) {
-        return unresolved(CallReturn::awaited(call.uses));
-    }
     let mut selected_targets = Vec::new();
     let mut activations = Vec::new();
     let mut call_return = CallReturn::NeverReturns(NoReturnWhy::NoTargets);
@@ -3821,28 +3818,6 @@ fn require_function_contract(world: &mut World, function: FunctionId, uses: &mut
     }
     uses.read(contract_fact);
     true
-}
-
-fn wait_for_callback_prerequisites(
-    world: &mut World,
-    root: crate::compiler2::RootId,
-    clauses: &[fz_types::types::CallableClause<Ty>],
-    args: &[Ty],
-    uses: &mut UseCollector,
-) -> bool {
-    let mut waiting = false;
-    for clause in clauses.iter().filter(|clause| clause.args.len() == args.len()) {
-        let Some(closure) = &clause.closure else { continue };
-        let function = FunctionId::from_closure_target(closure.target);
-        if let Some(body) = missing_callee_body(world, function) {
-            uses.wait(body);
-            require_function_contract(world, function, uses);
-            let inputs = [closure.captures.as_slice(), args].concat();
-            world.require_call_key_facts(root, function, &inputs, uses);
-            waiting = true;
-        }
-    }
-    waiting
 }
 
 fn missing_callee_body(world: &World, function: FunctionId) -> Option<FactKey> {

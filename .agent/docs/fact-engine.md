@@ -235,9 +235,7 @@ A call to a function with clauses waits for its lowered body before it can
 publish an activation. The callee's analysis reads the body. The caller reads
 the return and watches the contract, including the absence of a contract. If
 an edit adds an argument restriction while the return stays the same, the
-caller must check its arguments again. When one closure value can name
-several targets, a missing body holds resolution of the alternatives until
-the bodies it needs are ready.
+caller must check its arguments again.
 
 ## Two kinds of fact content: cumulative and replacing
 
