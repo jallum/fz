@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-11T05:08:25Z",
+  "description": "Proposed by Remediation (the .84 build); filed by the Coordinator. Owner: Remediation. The Field half of .84, landed as its own rung because it is proven by its own red test while 01979 needs the list-operation fix (see the blocking ticket on .84).\nChange: Primitive::Field(k). Value::field keeps a literal tuple's direct read; a Cell or Argument becomes Primitive(Field(k), v); anything else stays Opaque. The data solver reads the operand's alternatives: a Tuple row gives its field k, Ground/WholeKind(ty) gives tuple_field_type(ty, k), anything else declines via stack_root.dropped. Head/Tail are not built (no fixture needs them).\nDone when: a_field_of_a_popped_frame_is_a_projection_of_it (events_test) passes and was red on the base (refused \"unlabeled Opaque at scan[1]\"); derivations unchanged (18873); distiller, 01976, 01977 binaries byte-identical; 01860 binary byte-identical or its cycles reported as a labelled rewrite; gate shows only the inherited reds.",
+  "id": "fz-9zq.62.84.2",
+  "labels": [],
+  "parent": "fz-9zq.62.84",
+  "priority": 1,
+  "status": "open",
+  "title": "A field of a popped frame is a projection of it",
+  "type": "task",
+  "updated_at": "2026-12-11T05:08:25Z"
+}
