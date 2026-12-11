@@ -20020,12 +20020,7 @@ fn compiler2_never_boxed_discarded_closure_call_delivers_no_lanes() {
 /// pins. The semantic marginal cost of a call site is therefore three
 /// executables (its lambda, the constructor's split, the wrapper's split), not
 /// the seven it was when the pure transporters `find/2` and three
-/// `reduce_while/3`s respecialized too. This pins the
-/// correlation-preserving regime below `ACTIVATION_INPUT_ROW_BUDGET`; past
-/// the budget the evidence rows collapse to their join and the
-/// identity-consuming splits merge too (a 32-site program settles 45
-/// executables -- 13 shared plus one per lambda -- where it compiled 233
-/// before).
+/// `reduce_while/3`s respecialized too.
 #[test]
 fn compiler2_same_shape_lambda_literals_share_the_library_chain() {
     let source_for = |sites: usize| {
@@ -25174,13 +25169,9 @@ def main(), do: classify(:a)
 }
 
 #[test]
-fn compiler2_budget_keeps_payload_with_its_frame_through_a_call() {
-    let budget = super::semantic::ACTIVATION_INPUT_ROW_BUDGET;
-    for (sites, object_payload, expected) in [
-        (budget, r#""k""#, ":empty | :key"),
-        (budget + 1, r#""k""#, ":empty | :key"),
-        (budget + 1, "2", ":empty | :integer_key"),
-    ] {
+fn compiler2_nine_call_sites_keep_payload_with_its_frame_through_a_call() {
+    let sites = 9;
+    for (object_payload, expected) in [(r#""k""#, ":empty | :key"), ("2", ":empty | :integer_key")] {
         let mut source = format!("def loop(<<0, rest::binary>>, _, _), do: loop(rest, [:object], {object_payload})\n");
         source.push_str("def loop(<<1, rest::binary>>, _, _), do: loop(rest, [], 1)\n");
         for index in 2..sites {
@@ -25197,7 +25188,7 @@ def check([], _), do: :empty
 def main(), do: loop(<<0>>, [], 1)
 "#,
         );
-        let (_, inferred) = semantic_reachability_for_source("budgeted_rows.fz", &source, "loop", 3);
+        let (_, inferred) = semantic_reachability_for_source("nine_call_sites.fz", &source, "loop", 3);
         assert_eq!(
             inferred, expected,
             "{sites} recursive call sites with object payload {object_payload}"

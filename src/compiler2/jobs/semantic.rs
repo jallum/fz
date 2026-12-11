@@ -25,7 +25,7 @@ use super::super::body::{
     LoweredTail, ValueId,
 };
 use super::super::contract::AppliedFunctionContract;
-use super::super::dispatch_reachability::{ReachedEdges, RowSupport};
+use super::super::dispatch_reachability::ReachedEdges;
 use super::super::drive::{AnswerUse, FactKey, Job, JobEffects, UseCollector, current_uses, emit_job_diagnostic};
 use super::super::identity::{ActivationKey, CycleSeat, FunctionId, ModuleId, Raised, SuppliedSlots};
 use super::super::map_base::{BaseObservation, BaseVerdict, MapReach, maybe_not_a_map_warning, not_a_map_error};
@@ -613,15 +613,13 @@ fn walk_activation(
     let mut changed = Vec::new();
 
     let entry_dispatch = world.entry_dispatch(function);
-    let support = world.entry_row_support(activation, &entry_dispatch);
     // Analyze each reachable path before combining its return, calls, and
-    // diagnostics with other paths. Above the row budget, dispatch checks
-    // refined branches of the joined row against the original offers.
+    // diagnostics with other paths.
     let mut reachable_clauses = Vec::new();
     let mut entry_edges = ReachedEdges::of(entry_dispatch.clone());
     let mut row_clause_inputs = Vec::new();
     for columns in &input_rows {
-        let dispatch_reachability = world.ask_reachability(function, &entry_dispatch, columns, &[], &support);
+        let dispatch_reachability = world.ask_reachability(function, &entry_dispatch, columns, &[]);
         entry_edges.absorb(&dispatch_reachability);
         let clause_inputs = outcome_paths(&dispatch_reachability.outcome_inputs)
             .into_iter()
@@ -2185,13 +2183,7 @@ fn analyze_tail(
                 return Ok(PathResult::Awaited);
             }
             let pins = pinned_tys(values, &bindings.pinned);
-            let reachability = world.ask_reachability(
-                activation.function,
-                &dispatch.plan,
-                &input_tys,
-                &pins,
-                &RowSupport::default(),
-            );
+            let reachability = world.ask_reachability(activation.function, &dispatch.plan, &input_tys, &pins);
             if let Some(site) = &dispatch.map_base {
                 let at_site = world.types().map_reach(&input_tys[0]);
                 let entered = values.entered(world.types(), inputs[0]);
@@ -2279,13 +2271,7 @@ fn analyze_tail(
             let any = world.types_mut().any();
             let mut merged = PathResult::NO_PATH;
             let pins = pinned_tys(values, &receive.bindings.pinned);
-            let reachability = world.ask_reachability(
-                activation.function,
-                &receive.dispatch,
-                &[any],
-                &pins,
-                &RowSupport::default(),
-            );
+            let reachability = world.ask_reachability(activation.function, &receive.dispatch, &[any], &pins);
             for (outcome, paths) in outcome_paths(&reachability.outcome_inputs) {
                 let edge = receive.outcomes.get(outcome.0 as usize).expect("winning receive edge");
                 let clause_ty = analyze_paths(world, walk, paths, |world, walk, refined_inputs| {

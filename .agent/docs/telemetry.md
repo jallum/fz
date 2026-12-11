@@ -299,29 +299,6 @@ for a reader asking why two callers share an activation. The widenings reach
 the emitter by the same producer/drain split as the next event
 (`World::take_literal_widenings`).
 
-`[fz, compiler2, activation_inputs, budget_collapsed]` is public (fz-0xp,
-allowlisted in `is_public_compiler2_trace_event`). It fires from
-`ExecutionContext::complete_job` only when that completion widened at least one
-correlated-input row set past `ACTIVATION_INPUT_ROW_BUDGET`, carrying
-`measurements.collapses` — how many row sets the completion collapsed. A
-collapse discards the correlation its publishers kept, so one wide activation
-key stands where several narrow ones would have; since fz-kdt.106 nothing in
-`fixtures2` produces one, which is what makes a single event worth reading.
-The count reaches the emitter by the same producer/drain split
-`flush_reported_warnings` and `take_quiescence_steps` use: the producer tallies
-into an owned field, and `ExecutionContext` drains it with
-`World::take_activation_input_collapses`, which is what lets a fact produced
-inside a `World` method be reported by a `World` that holds no telemetry
-handle. The field itself is `Types::activation_input_collapses` rather than a
-`World` field, because the collapse fires inside
-`ActivationInputAlternatives`' monotone join, whose `JoinContribution::Ctx` is
-`Types` — an associated type no borrowed sink can ride without a GAT on every
-implementor — and the join is measurably where every collapse happens (the one
-path that could return a count to its caller, `push_row`, produced none of the
-28/30 the lenses recorded before fz-kdt.106). Keeping the tally in the type
-store makes it per-`World` by construction, so an undrained collapse dies with
-the `World` that produced it instead of leaking into the next reader.
-
 `[fz, compiler2, type, clash_folded]` is public (allowlisted in
 `is_public_compiler2_trace_event`). It fires from
 `ExecutionContext::complete_job`, once per slot a clash fold cut: a type that
@@ -336,7 +313,7 @@ activation's previous return met the next round's, `ActivationMap::define_return
 `replace` (the ancestor covers the node's functors but not all its values);
 `metadata.path` is the `.`-separated slot indices; `metadata.function_id` is
 the function whose row or return folded. The folds reach the emitter by the
-producer/drain split `activation_inputs.budget_collapsed` uses: `Types::clash_fold`
+same producer/drain split: `Types::clash_fold`
 notes each fold in `Types::clash_folds`, the `World` method that called it moves
 them into its report queue with the site and function (`report_clash_folds`),
 and `ExecutionContext` drains the queue with `World::take_clash_folds`. A

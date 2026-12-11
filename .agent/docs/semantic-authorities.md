@@ -548,7 +548,7 @@ Activation analysis asks through `World::ask_reachability`, never the
 calculator directly. The `World` owns a `ReachabilityAnswers` table
 (`compiler2/reachability_answers.rs`) keyed by the plan's `Rc` (compared and
 hashed by pointer; the key holds the `Rc`, so the pointer cannot come to name
-another plan), the input types, the scope pins and the `RowSupport`. A repeat
+another plan), the input types and the scope pins. A repeat
 of a question returns the remembered `DispatchReachability`; every answer
 equals what the calculator would return. Answers are grouped by the function
 that owns the plan and dropped when `World::define_entry_dispatch` or
