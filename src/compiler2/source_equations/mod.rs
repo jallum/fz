@@ -20,6 +20,7 @@ use super::body::{ControlDestination, DirectCallee};
 use super::drive::{DependencyKey, Job, UseCollector};
 use super::semantic::ActivationInputMap;
 use super::{ActivationKey, FactKey, FunctionId, LoweredTail, Ty, World};
+use fz_engine::FactUse;
 use fz_types::MapReach;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -111,10 +112,32 @@ impl Solution {
                 .all(|(key, settlement)| settlement.holds(|| world.fact_is_settled(key)))
     }
 
+    /// The reads this solution was built on before they could be answered: a
+    /// fact that did not exist yet but has a job that will produce it, or a
+    /// body that had not settled. Such a solution says what the solver could
+    /// see so far, not what the cycle does, so its reader waits for these
+    /// instead of using it. An absent fact that nothing produces, such as the
+    /// source of a generated function, is not pending: its absence is the
+    /// answer.
+    fn pending<'a>(&'a self, world: &'a World) -> impl Iterator<Item = FactUse<FactKey>> + 'a {
+        let absent = self
+            .reads
+            .absent()
+            .filter(|fact| world.fact_producer(fact).is_some())
+            .cloned()
+            .map(FactUse::current);
+        let unsettled = self
+            .reads
+            .entries()
+            .filter(|(_, settlement)| **settlement == Settlement::WasUnsettled)
+            .map(|(fact, _)| FactUse::settled(fact.clone()));
+        absent.chain(unsettled)
+    }
+
     fn observe(&self, uses: &mut UseCollector) -> Option<Rc<StackRelation>> {
         for (key, settlement) in self.reads.entries() {
             if settlement.is_required() {
-                uses.record_read(fz_engine::FactUse::settled(key.clone()));
+                uses.record_read(FactUse::settled(key.clone()));
             }
             uses.read(key.clone());
         }
@@ -554,19 +577,27 @@ pub(in crate::compiler2) struct FamilyInputs {
     seeds: Vec<(ActivationKey, Vec<Ty>, Option<Rc<StackRelation>>)>,
 }
 
+/// The facts a stack solution was built without, which its reader waits on.
+pub(in crate::compiler2) type AwaitedFacts = Vec<FactUse<FactKey>>;
+
+/// The stack family an activation's inputs pass through, with each incoming
+/// seed's solution. `Err` holds the facts some seed's solution is still waiting
+/// on: until they arrive the solver has no answer, and reading its silence as
+/// "no solution" would type the stack as a plain list and publish rows the
+/// solved stack rules out.
 pub(in crate::compiler2) fn family_inputs(
     world: &mut World,
     key: &ActivationKey,
     uses: &mut UseCollector,
-) -> (Option<FactKey>, Option<FamilyInputs>) {
+) -> Result<(Option<FactKey>, Option<FamilyInputs>), AwaitedFacts> {
     if !cache_edges(world, key.function) {
-        return (None, None);
+        return Ok((None, None));
     }
     let fact = FactKey::StackFamily(key.function);
     let Some(cycle) = world.source_relations.published.get(&key.function).cloned() else {
         // A reachable tail call may use this conclusion after a peer edit.
         // A walk consisting solely of terminal paths does not consult it.
-        return (Some(fact), None);
+        return Ok((Some(fact), None));
     };
     uses.read(fact);
     let incoming = world
@@ -579,44 +610,51 @@ pub(in crate::compiler2) fn family_inputs(
                 .is_some()
         });
     if incoming.is_empty() {
-        return (None, None);
+        return Ok((None, None));
     }
     let mut all = Vec::new();
+    let mut pending = Vec::new();
     for (root, seed) in incoming {
         let function = root.function;
-        let existing = world
+        let current = world
             .source_relations
             .solutions
             .get(&function)
-            .and_then(|entries| entries.get(&seed));
-        let solution = if let Some(existing) = existing.filter(|existing| existing.current(world, &cycle)) {
-            existing.observe(uses)
-        } else {
-            let mut reads = ProofReads::default();
-            let rows = derive(world, &cycle, function, &seed, &mut reads).ok().map(Rc::new);
-            let mut recorded = RecordedReads::default();
-            for fact in reads.facts() {
-                let settlement =
-                    Settlement::recorded(reads.requires_settlement(&fact), || world.fact_is_settled(&fact));
-                recorded.record(world, fact, settlement);
-            }
-            let result = Solution {
-                cycle: cycle.clone(),
-                rows,
-                reads: recorded,
-            };
-            let rows = result.observe(uses);
+            .and_then(|entries| entries.get(&seed))
+            .is_some_and(|existing| existing.current(world, &cycle));
+        if !current {
+            let solution = solve(world, &cycle, function, &seed);
             world
                 .source_relations
                 .solutions
                 .entry(function)
                 .or_default()
-                .insert(seed.clone(), result);
-            rows
-        };
-        all.push((root, seed, solution));
+                .insert(seed.clone(), solution);
+        }
+        let solution = &world.source_relations.solutions[&function][&seed];
+        pending.extend(solution.pending(world));
+        let rows = solution.observe(uses);
+        all.push((root, seed, rows));
     }
-    (None, Some(FamilyInputs { cycle, seeds: all }))
+    if !pending.is_empty() {
+        return Err(pending);
+    }
+    Ok((None, Some(FamilyInputs { cycle, seeds: all })))
+}
+
+fn solve(world: &mut World, cycle: &Rc<Cycle>, function: FunctionId, seed: &[Ty]) -> Solution {
+    let mut reads = ProofReads::default();
+    let rows = derive(world, cycle, function, seed, &mut reads).ok().map(Rc::new);
+    let mut recorded = RecordedReads::default();
+    for fact in reads.facts() {
+        let settlement = Settlement::recorded(reads.requires_settlement(&fact), || world.fact_is_settled(&fact));
+        recorded.record(world, fact, settlement);
+    }
+    Solution {
+        cycle: cycle.clone(),
+        rows,
+        reads: recorded,
+    }
 }
 
 impl FamilyInputs {
