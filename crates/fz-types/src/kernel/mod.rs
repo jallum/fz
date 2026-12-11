@@ -599,6 +599,13 @@ pub(super) struct TyCtx<'a> {
 }
 
 impl<'a> TyCtx<'a> {
+    /// Whether every part of `d` is finished: no cluster is being committed,
+    /// and no child is a node of an equation still being solved. What such a
+    /// descriptor denotes no longer changes.
+    fn parts_are_finished(&self, d: &Descr) -> bool {
+        self.recursion.committing.is_empty() && d.children().all(|(child, _)| !self.attrs(&child).unsettled())
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     fn count_tuple_emptiness_step(&self) {
         self.tuple_emptiness_steps.set(self.tuple_emptiness_steps.get() + 1);
@@ -1134,9 +1141,7 @@ impl Types {
 
     fn normal_form_depends_on_spelling_alone(&self, d: &Descr) -> bool {
         let cx = self.ctx();
-        !cx.recursion.construction_in_flight()
-            && cx.recursion.committing.is_empty()
-            && d.children().all(|(child, _)| !cx.attrs(&child).unsettled())
+        !cx.recursion.construction_in_flight() && cx.parts_are_finished(d)
     }
 
     fn normalize_and_insert(&mut self, d: Descr) -> Ty {

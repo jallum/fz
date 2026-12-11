@@ -60,6 +60,7 @@ use crate::ClosureTarget;
 use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::hash::BuildHasher;
+use std::rc::Rc;
 
 use crate::fast_hash::{HashMap, HashSet};
 
@@ -189,13 +190,20 @@ struct ProofFrame {
     dependents: Vec<QuestionId>,
 }
 
-/// The questions asked since the root question began.
+/// The questions asked since the root question began, and the answers that
+/// outlive it.
 #[derive(Default)]
 struct Questions {
     keys: hashbrown::HashTable<QuestionId>,
     hasher: crate::fast_hash::RandomState,
     entries: Vec<QuestionEntry>,
     frames: Vec<ProofFrame>,
+    /// Decided answers about finished descriptors. What such a descriptor
+    /// denotes no longer changes, so its answers are kept past their root.
+    finished: hashbrown::HashTable<FinishedAnswer>,
+    /// Every descriptor a kept answer is about, held once however many
+    /// answers are about it.
+    operands: HashSet<Rc<Descr>>,
     /// How many questions have been asked, answered or not.
     #[cfg(test)]
     asked: u64,
@@ -216,20 +224,22 @@ struct Questions {
 impl Questions {
     /// Reuse a standing answer or open the question at its root-local slot.
     /// A caller inherits the outstanding assumptions of the answer it uses.
-    fn ask(&mut self, question: Question<&Descr>) -> Reply {
+    /// `finished` says whether the question is about finished descriptors; it
+    /// is asked only of a question met for the first time.
+    fn ask(&mut self, question: Question<&Descr>, finished: impl FnOnce() -> bool) -> Reply {
         #[cfg(test)]
         {
             self.asked += 1;
         }
         let hash = self.hasher.hash_one(question);
+        let keeps = !self.forgetful();
         let entries = &mut self.entries;
-        let slot = self.keys.entry(
-            hash,
-            |id| entries[id.0].key.borrowed() == question,
-            |id| entries[id.0].hash,
-        );
-        let id = *slot
-            .or_insert_with(|| {
+        let id = match self.keys.find(hash, |id| entries[id.0].key.borrowed() == question) {
+            Some(id) => *id,
+            None => {
+                if keeps && let Some(answer) = self.finished.find(hash, |answer| answer.key.borrowed() == question) {
+                    return Reply::Kept(answer.verdict);
+                }
                 #[cfg(test)]
                 {
                     self.owned_keys += 1;
@@ -237,12 +247,14 @@ impl Questions {
                 let id = QuestionId(entries.len());
                 entries.push(QuestionEntry {
                     hash,
-                    key: Question::from(&question),
+                    key: question.map(Descr::clone),
                     standing: None,
+                    finished: keeps && finished(),
                 });
+                self.keys.insert_unique(hash, id, |id| entries[id.0].hash);
                 id
-            })
-            .get();
+            }
+        };
         match &self.entries[id.0].standing {
             Some(Standing::Open(depth)) => {
                 self.frames.last_mut().unwrap().assumptions.include(*depth);
@@ -267,15 +279,12 @@ impl Questions {
             dependents,
         } = self.frames.pop().unwrap();
         let depth = self.frames.len();
-        let Some(parent) = self.frames.last_mut() else {
-            self.keys.clear();
-            self.entries.clear();
-            return;
-        };
         if assumptions.0.last() == Some(&depth) {
             assumptions.0.pop();
         }
-        parent.assumptions.inherit(&assumptions);
+        if let Some(parent) = self.frames.last_mut() {
+            parent.assumptions.inherit(&assumptions);
+        }
         for waiting in dependents {
             let Some(Standing::Conditional(answer, mut pending)) = self.entries[waiting.0].standing.take() else {
                 unreachable!("only conditional answers wait on a frame");
@@ -291,6 +300,32 @@ impl Questions {
             self.entries[id.0].standing = None;
         } else {
             self.keep(id, verdict, assumptions);
+        }
+        if self.frames.is_empty() {
+            self.end_root();
+        }
+    }
+
+    /// The root proof is over. Its decided answers about finished descriptors
+    /// are kept; every other answer is forgotten with it.
+    fn end_root(&mut self) {
+        let Self {
+            keys,
+            entries,
+            finished,
+            operands,
+            ..
+        } = self;
+        keys.clear();
+        for entry in entries.drain(..) {
+            if let (true, Some(Standing::Decided(verdict))) = (entry.finished, entry.standing) {
+                let answer = FinishedAnswer {
+                    hash: entry.hash,
+                    key: entry.key.map(|descr| held_once(operands, descr)),
+                    verdict,
+                };
+                finished.insert_unique(entry.hash, answer, |answer| answer.hash);
+            }
         }
     }
 
@@ -328,6 +363,24 @@ struct QuestionEntry {
     hash: u64,
     key: Question<Descr>,
     standing: Option<Standing>,
+    /// Whether the question is about finished descriptors.
+    finished: bool,
+}
+
+struct FinishedAnswer {
+    hash: u64,
+    key: Question<Rc<Descr>>,
+    verdict: bool,
+}
+
+/// The one held copy of `descr`.
+fn held_once(operands: &mut HashSet<Rc<Descr>>, descr: Descr) -> Rc<Descr> {
+    if let Some(held) = operands.get(&descr) {
+        return Rc::clone(held);
+    }
+    let held = Rc::new(descr);
+    operands.insert(Rc::clone(&held));
+    held
 }
 
 #[derive(Clone, Copy)]
@@ -341,22 +394,22 @@ pub(super) enum Question<D> {
     Disjoint(D, D),
 }
 
-impl Question<Descr> {
-    fn borrowed(&self) -> Question<&Descr> {
+impl<D> Question<D> {
+    fn map<E>(self, mut operand: impl FnMut(D) -> E) -> Question<E> {
         match self {
-            Self::Empty(a) => Question::Empty(a),
-            Self::Subtype(a, b) => Question::Subtype(a, b),
-            Self::Disjoint(a, b) => Question::Disjoint(a, b),
+            Self::Empty(a) => Question::Empty(operand(a)),
+            Self::Subtype(a, b) => Question::Subtype(operand(a), operand(b)),
+            Self::Disjoint(a, b) => Question::Disjoint(operand(a), operand(b)),
         }
     }
 }
 
-impl From<&Question<&Descr>> for Question<Descr> {
-    fn from(question: &Question<&Descr>) -> Self {
-        match *question {
-            Question::Empty(a) => Self::Empty(a.clone()),
-            Question::Subtype(a, b) => Self::Subtype(a.clone(), b.clone()),
-            Question::Disjoint(a, b) => Self::Disjoint(a.clone(), b.clone()),
+impl<D: std::borrow::Borrow<Descr>> Question<D> {
+    fn borrowed(&self) -> Question<&Descr> {
+        match self {
+            Self::Empty(a) => Question::Empty(a.borrow()),
+            Self::Subtype(a, b) => Question::Subtype(a.borrow(), b.borrow()),
+            Self::Disjoint(a, b) => Question::Disjoint(a.borrow(), b.borrow()),
         }
     }
 }
@@ -383,9 +436,16 @@ impl Recursion {
     }
 
     /// Decide `question`, assuming it holds wherever deciding it arrives back
-    /// at it.
-    pub(super) fn assume(&self, question: Question<&Descr>, decide: impl FnOnce() -> bool) -> bool {
-        let reply = self.questions.borrow_mut().ask(question);
+    /// at it. An answer is kept until the outermost question closes. Where
+    /// `finished` holds, the question is about finished descriptors, and its
+    /// answer is kept for as long as they exist.
+    pub(super) fn assume(
+        &self,
+        question: Question<&Descr>,
+        finished: impl FnOnce() -> bool,
+        decide: impl FnOnce() -> bool,
+    ) -> bool {
+        let reply = self.questions.borrow_mut().ask(question, finished);
         match reply {
             Reply::Assumed => true,
             Reply::Conditional(verdict) => verdict,
@@ -415,7 +475,7 @@ impl Recursion {
             ..Questions::default()
         };
         let outer = std::mem::replace(&mut *self.questions.borrow_mut(), fresh);
-        let again = self.assume(question, decide);
+        let again = self.assume(question, || false, decide);
         let fresh = std::mem::replace(&mut *self.questions.borrow_mut(), outer);
         let mut questions = self.questions.borrow_mut();
         let _ = fresh;

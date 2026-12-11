@@ -776,6 +776,11 @@ fn a_solved_list_type_is_what_the_constructors_build_from_it() {
     assert_eq!(non_empty_rebuilt, non_empty);
 }
 
+/// A question whose answer is kept no longer than its own root proof.
+fn unfinished() -> bool {
+    false
+}
+
 fn question(t: &Types, ty: Ty) -> Question<&Descr> {
     Question::Empty(t.descr(&ty))
 }
@@ -805,7 +810,7 @@ fn cached_and_fresh_recursive_proofs_agree_with_the_greatest_fixed_point() {
         match index {
             3 => false,
             4 => true,
-            _ => recursion.assume(keys[index], || {
+            _ => recursion.assume(keys[index], unfinished, || {
                 graph[index].evaluate(|child| prove(child, graph, keys, recursion))
             }),
         }
@@ -852,7 +857,7 @@ fn decided<'a>(
     decisions: &'a std::cell::Cell<u32>,
     walk: impl FnOnce() -> bool + 'a,
 ) -> bool {
-    recursion.assume(*question, || {
+    recursion.assume(*question, unfinished, || {
         decisions.set(decisions.get() + 1);
         walk()
     })
@@ -865,7 +870,7 @@ fn a_question_that_leaned_on_no_open_question_is_decided_once_per_root() {
     let (outer, inner) = (question(&t, int), question(&t, str_t));
     let recursion = Recursion::default();
     let decisions = std::cell::Cell::new(0);
-    recursion.assume(outer, || {
+    recursion.assume(outer, unfinished, || {
         let first = decided(&recursion, &inner, &decisions, || false);
         let again = decided(&recursion, &inner, &decisions, || unreachable!("answered already"));
         assert_eq!((first, again), (false, false), "the kept answer is the decided one");
@@ -883,9 +888,9 @@ fn a_repeated_question_uses_the_same_open_assumption() {
     let (outer, inner) = (question(&t, int), question(&t, str_t));
     let recursion = Recursion::default();
     let decisions = std::cell::Cell::new(0);
-    recursion.assume(outer, || {
+    recursion.assume(outer, unfinished, || {
         let leaning = decided(&recursion, &inner, &decisions, || {
-            recursion.assume(outer, || unreachable!())
+            recursion.assume(outer, unfinished, || unreachable!())
         });
         assert!(leaning, "arriving back at an open question assumes it holds");
         assert_eq!(
@@ -912,10 +917,10 @@ fn a_question_inherits_the_open_assumption_used_by_its_child() {
     let (root, middle, deep) = (question(&t, int), question(&t, str_t), question(&t, nil));
     let recursion = Recursion::default();
     let decisions = std::cell::Cell::new(0);
-    recursion.assume(root, || {
+    recursion.assume(root, unfinished, || {
         decided(&recursion, &middle, &decisions, || {
             decided(&recursion, &deep, &decisions, || {
-                recursion.assume(root, || unreachable!())
+                recursion.assume(root, unfinished, || unreachable!())
             })
         });
         let again = decided(&recursion, &middle, &decisions, || false);
@@ -931,14 +936,14 @@ fn disproving_an_assumption_expires_answers_that_borrowed_it_through_a_cache_hit
     let (a, b, c, d) = (t.int(), t.str_t(), t.nil(), t.empty_list());
     let [root, outer, inner, sibling] = [a, b, c, d].map(|ty| question(&t, ty));
     let r = Recursion::default();
-    r.assume(root, || {
-        r.assume(outer, || {
-            assert!(r.assume(inner, || r.assume(outer, || unreachable!())));
-            assert!(!r.assume(sibling, || !r.assume(inner, || unreachable!())));
+    r.assume(root, unfinished, || {
+        r.assume(outer, unfinished, || {
+            assert!(r.assume(inner, unfinished, || r.assume(outer, unfinished, || unreachable!())));
+            assert!(!r.assume(sibling, unfinished, || !r.assume(inner, unfinished, || unreachable!())));
             false
         });
-        assert!(!r.assume(inner, || r.assume(outer, || unreachable!())));
-        assert!(r.assume(sibling, || !r.assume(inner, || unreachable!())));
+        assert!(!r.assume(inner, unfinished, || r.assume(outer, unfinished, || unreachable!())));
+        assert!(r.assume(sibling, unfinished, || !r.assume(inner, unfinished, || unreachable!())));
         true
     });
 }
@@ -949,16 +954,22 @@ fn settling_the_deepest_assumption_transfers_its_own_dependencies() {
     let (a, b, c, d) = (t.int(), t.str_t(), t.nil(), t.empty_list());
     let [root, outer, middle, inner] = [a, b, c, d].map(|ty| question(&t, ty));
     let r = Recursion::default();
-    r.assume(root, || {
-        r.assume(outer, || {
-            r.assume(middle, || {
-                assert!(r.assume(inner, || r.assume(middle, || unreachable!())));
-                r.assume(outer, || unreachable!())
+    r.assume(root, unfinished, || {
+        r.assume(outer, unfinished, || {
+            r.assume(middle, unfinished, || {
+                assert!(r.assume(inner, unfinished, || r.assume(middle, unfinished, || unreachable!())));
+                r.assume(outer, unfinished, || unreachable!())
             });
-            assert!(r.assume(inner, || unreachable!("still valid through outer")));
+            assert!(r.assume(inner, unfinished, || unreachable!("still valid through outer")));
             false
         });
-        assert!(!r.assume(inner, || r.assume(middle, || r.assume(outer, || unreachable!()))));
+        assert!(
+            !r.assume(inner, unfinished, || r.assume(middle, unfinished, || r.assume(
+                outer,
+                unfinished,
+                || unreachable!()
+            )))
+        );
         true
     });
 }
@@ -969,17 +980,17 @@ fn discharging_one_of_two_assumptions_leaves_the_other_in_force() {
     let (a, b, c, d) = (t.int(), t.str_t(), t.nil(), t.empty_list());
     let [root, outer, middle, inner] = [a, b, c, d].map(|ty| question(&t, ty));
     let r = Recursion::default();
-    r.assume(root, || {
-        r.assume(outer, || {
-            r.assume(middle, || {
-                r.assume(inner, || {
-                    r.assume(outer, || unreachable!()) && r.assume(middle, || unreachable!())
+    r.assume(root, unfinished, || {
+        r.assume(outer, unfinished, || {
+            r.assume(middle, unfinished, || {
+                r.assume(inner, unfinished, || {
+                    r.assume(outer, unfinished, || unreachable!()) && r.assume(middle, unfinished, || unreachable!())
                 })
             });
-            assert!(r.assume(inner, || unreachable!("only middle has closed")));
+            assert!(r.assume(inner, unfinished, || unreachable!("only middle has closed")));
             false
         });
-        assert!(!r.assume(inner, || r.assume(outer, || unreachable!())));
+        assert!(!r.assume(inner, unfinished, || r.assume(outer, unfinished, || unreachable!())));
         true
     });
 }
@@ -989,7 +1000,7 @@ fn a_branching_recursive_proof_decides_each_distinct_question_once() {
     fn walk(r: &Recursion, keys: &[Question<&Descr>], depth: usize, decisions: &std::cell::Cell<u32>) -> bool {
         decided(r, &keys[depth], decisions, || {
             if depth + 1 == keys.len() {
-                return r.assume(keys[0], || unreachable!());
+                return r.assume(keys[0], unfinished, || unreachable!());
             }
             walk(r, keys, depth + 1, decisions) && walk(r, keys, depth + 1, decisions)
         })
@@ -1031,6 +1042,36 @@ fn kept_answers_checked_over(t: &mut Types, tys: &[Ty]) -> (u64, u64) {
         }
     }
     t.interner.recursion.kept_answers_checked()
+}
+
+/// A question about finished types has one answer for as long as the types
+/// exist, so the second asking is answered from the first. Deciding it walks
+/// both types and asks a question at every recursive step on the way.
+#[test]
+fn a_question_about_finished_types_is_decided_once() {
+    let mut t = Types::new();
+    let (int, str_t, nil) = (t.int(), t.str_t(), t.nil());
+    let ints = t.recursive(1, |t, me| {
+        let nested = t.non_empty_list(me[0]);
+        vec![[int, nil, nested].into_iter().fold(t.none(), |acc, x| t.union(acc, x))]
+    })[0];
+    let ints_and_strs = t.recursive(1, |t, me| {
+        let nested = t.non_empty_list(me[0]);
+        vec![
+            [int, str_t, nil, nested]
+                .into_iter()
+                .fold(t.none(), |acc, x| t.union(acc, x)),
+        ]
+    })[0];
+    let asked_by = |t: &Types| {
+        let before = t.interner.recursion.questions_asked();
+        assert!(t.descr(&ints).is_subtype(t.ctx(), t.descr(&ints_and_strs)));
+        t.interner.recursion.questions_asked() - before
+    };
+
+    let first = asked_by(&t);
+    assert!(first > 1, "deciding it asks more than the question itself, {first}");
+    assert_eq!(asked_by(&t), 1, "asked again, only the question itself is asked");
 }
 
 #[test]
