@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.62.96"
+  ],
   "created": "2026-12-11T07:29:30Z",
   "description": "Proposed by Remediation (the .96 experiment, design page revision 2 at /Users/j5n/Workspace/fz-probes/62-96/design-96.html); filed by the Coordinator after a duplicate search. Owner: Remediation (decided by the Coordinator; the join path is semantic.rs/world.rs). Blocks fz-9zq.62.96's fix (W1 alone does not fix 01978).\nFault: one world-made activation-input column can hold one closure owner at two ids (owner 130 at Param(3)/Result and Param(3)/MapField(1)/Result). normalize_contributions addresses contributions BEFORE ActivationInputAlternatives::rebuild -\u003e join_assign -\u003e union, not after, so a join of addressed contributions does not re-address. A placeholder's address is sticky by design (address_literal_return_at keeps an existing address so an established closure and a fresh copy meet); an id records where the closure was first addressed, so ids are not authoritative across rows. The authoritative identity is the owner (ClosureTarget), read by literal_return_owner_at.\nChange: the activation-input join re-addresses its result through Types::address_inputs (the world's one row canonicalizer).\nDone when: a red-first test shows a join column holding one id per owner (fails on the base, passes after); derivations and the 01860/distiller/01976/01977 binaries unchanged or each move reported as a labelled rewrite; gate shows only the inherited reds. It is not expected to compile 01978 alone.",
   "id": "fz-9zq.62.104",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "An activation-input join re-addresses its result so one closure owner has one id",
   "type": "task",
-  "updated_at": "2026-12-11T07:29:30Z"
+  "updated_at": "2026-12-11T07:29:31Z"
 }

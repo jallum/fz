@@ -1,6 +1,8 @@
 {
   "assignee": "Jason Allum",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.62.104"
+  ],
   "blocks": [
     "fz-9zq.62.78"
   ],
@@ -13,5 +15,5 @@
   "status": "in_progress",
   "title": "A receiver keeps concrete unrollings of a stack its routes already solve as rows of their own",
   "type": "bug",
-  "updated_at": "2026-12-11T06:45:05Z"
+  "updated_at": "2026-12-11T07:29:31Z"
 }
