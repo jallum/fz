@@ -361,6 +361,27 @@ impl JsonlBackend {
                 );
             },
         );
+        let routed_backend = Rc::clone(&backend);
+        telemetry.attach_raw_event3::<
+            crate::compiler2::World,
+            crate::compiler2::ExecutableKey,
+            crate::compiler2::callsite_dispatch::CallDestinations,
+            _,
+        >(
+            &["fz", "compiler2", "callsite", "routed"],
+            move |name, span_id, parent_span_id, world, executable, destinations| {
+                routed_backend.handle_raw_event(
+                    name,
+                    span_id,
+                    parent_span_id,
+                    crate::metadata! {
+                        world: crate::telemetry::opaque(world),
+                        executable: crate::telemetry::opaque(executable),
+                        destinations: crate::telemetry::opaque(destinations),
+                    },
+                );
+            },
+        );
         let refused_backend = Rc::clone(&backend);
         telemetry
             .attach_raw_event3::<crate::compiler2::World, crate::compiler2::Job, crate::compiler2::ActivationKey, _>(
@@ -1357,6 +1378,9 @@ fn is_public_compiler2_trace_event(ev: &Event<'_, '_, '_>) -> bool {
             | ["fz", "compiler2", "return_type", "defined"]
             | ["fz", "compiler2", "activation_analysis", "defined"]
             | ["fz", "compiler2", "callsite", "defined"]
+            // Lowering's routing decision: which executables a call can
+            // reach, in the order its plan tests them.
+            | ["fz", "compiler2", "callsite", "routed"]
             | ["fz", "compiler2", "drive"]
             | ["fz", "compiler2", "drive", "stalled"]
             | ["fz", "compiler2", "drive", "timed_out"]
@@ -1428,6 +1452,19 @@ fn write_compiler2_semantic(out: &mut String, ev: &Event<'_, '_, '_>) {
     else {
         return;
     };
+    if ev.name == ["fz", "compiler2", "callsite", "routed"] {
+        if let (Some(executable), Some(destinations)) = (
+            ev.metadata
+                .get("executable")
+                .and_then(Value::downcast_ref::<crate::compiler2::ExecutableKey>),
+            ev.metadata
+                .get("destinations")
+                .and_then(Value::downcast_ref::<crate::compiler2::callsite_dispatch::CallDestinations>),
+        ) {
+            write_callsite_routed(out, world, executable, destinations);
+        }
+        return;
+    }
     if ev.name == ["fz", "compiler2", "callsite", "defined"] {
         if let Some(callsite) = ev
             .metadata
@@ -1577,8 +1614,18 @@ fn write_callsite_summary(
 ) {
     out.push_str("{\"return\":");
     write_optional_type(out, world, summary.return_ty);
-    out.push_str(",\"targets\":[");
-    for (index, target) in summary.targets.iter().enumerate() {
+    out.push_str(",\"targets\":");
+    write_call_targets(out, world, &summary.targets);
+    out.push('}');
+}
+
+fn write_call_targets(
+    out: &mut String,
+    world: &crate::compiler2::World,
+    targets: &[crate::compiler2::CallTargetSummary],
+) {
+    out.push('[');
+    for (index, target) in targets.iter().enumerate() {
         if index > 0 {
             out.push(',');
         }
@@ -1617,7 +1664,36 @@ fn write_callsite_summary(
         write_optional_type(out, world, target.return_ty);
         out.push('}');
     }
-    out.push_str("]}");
+    out.push(']');
+}
+
+/// Where lowering sends one callsite's calls: its destinations in the order
+/// the plan tests them, and how many questions the plan asks to choose.
+fn write_callsite_routed(
+    out: &mut String,
+    world: &crate::compiler2::World,
+    executable: &crate::compiler2::ExecutableKey,
+    destinations: &crate::compiler2::callsite_dispatch::CallDestinations,
+) {
+    use crate::compiler2::callsite_dispatch::CallRoute;
+    out.push_str(",\"semantic\":{\"callsite\":");
+    push_u64(out, u64::from(destinations.callsite.as_u32()));
+    write_executable_key(out, executable);
+    out.push_str(",\"route\":");
+    match &destinations.route {
+        CallRoute::None => out.push_str("\"none\",\"destinations\":[]"),
+        CallRoute::Direct(target) => {
+            out.push_str("\"direct\",\"destinations\":");
+            write_call_targets(out, world, std::slice::from_ref(target));
+        }
+        CallRoute::Dispatch(dispatch) => {
+            out.push_str("\"dispatch\",\"tests\":");
+            push_u64(out, dispatch.plan.graph.test_count() as u64);
+            out.push_str(",\"destinations\":");
+            write_call_targets(out, world, &dispatch.targets);
+        }
+    }
+    out.push('}');
 }
 
 fn write_name(out: &mut String, name: &[&'static str]) {

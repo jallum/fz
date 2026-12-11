@@ -1217,9 +1217,14 @@ fn select_clause(
         .iter()
         .map(|argument| {
             let layout = entry_param_layout(executable, argument.parameter)?;
-            let value = decided
-                .subject_handed(argument.subject, layout)
-                .map_err(|_| format!("winning outcome lacks subject {:?}", argument.subject))?;
+            let value = decided.subject_handed(argument.subject, layout).map_err(|_| {
+                format!(
+                    "backend executable {:?} function {}: the entry dispatch's winning outcome lacks subject {:?}",
+                    executable.key,
+                    executable.key.activation.function.as_u32(),
+                    argument.subject
+                )
+            })?;
             Ok((argument.parameter, value))
         })
         .collect::<Result<Vec<_>, String>>()?;
@@ -1666,9 +1671,15 @@ fn step_eval_entry<T: Telemetry + ?Sized>(
                         .iter()
                         .map(|argument| {
                             let layout = entry_param_layout(executable, argument.parameter)?;
-                            let value = decided
-                                .subject_handed(argument.subject, layout)
-                                .map_err(|_| format!("winning outcome lacks subject {:?}", argument.subject))?;
+                            let value = decided.subject_handed(argument.subject, layout).map_err(|_| {
+                                format!(
+                                    "backend executable {:?} function {}: a call dispatch's winning outcome lacks \
+                                         subject {:?}",
+                                    executable.key,
+                                    executable.key.activation.function.as_u32(),
+                                    argument.subject
+                                )
+                            })?;
                             Ok((argument.parameter, value))
                         })
                         .collect::<Result<Vec<_>, String>>()?;

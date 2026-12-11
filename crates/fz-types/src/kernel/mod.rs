@@ -42,7 +42,8 @@ use crate::DispatchDemand;
 use crate::finite_set::FiniteSet;
 
 use crate::predicate::{
-    BitstringAlignment, CallableShape, CallableShapes, ListShape, ListShapes, RuntimeTypePredicate, TupleShapes,
+    BitstringAlignment, CallableShape, CallableShapes, ConsQuestion, ListShape, ListShapes, RuntimeTypePredicate,
+    TupleShapes,
 };
 
 use crate::types::{ClosureTypes as SharedClosureTypes, RenderTypes as SharedRenderTypes, Types as SharedTypes};
@@ -4215,7 +4216,8 @@ impl Types {
 
     /// The list axis a runtime test can put to a value.
     ///
-    /// One head question per list CLAUSE that admits a cons cell, because a
+    /// One cell question per list CLAUSE that admits a cons cell -- its head,
+    /// and its tail where the clause names the tail exactly -- because a
     /// clause is the unit the lattice keeps correlated -- the same reason
     /// [`Self::runtime_type_predicate_tuples`] keeps one shape per clause.
     ///
@@ -4235,33 +4237,36 @@ impl Types {
         if !shapes.contains(&ListShape::NonEmpty) {
             return ListShapes::exact(shapes, Vec::new());
         }
-        let mut heads = Vec::with_capacity(descr.lists.len());
+        let mut cells = Vec::with_capacity(descr.lists.len());
         for clause in &descr.lists {
             if clause.is_top() {
                 // The axis top is written as the clause with no factors
                 // (`types::axis`), so this clause is `[any]` and its head
                 // question is the one every value passes.
-                heads.push(RuntimeTypePredicate::any());
+                cells.push(ConsQuestion::head_only(RuntimeTypePredicate::any()));
                 continue;
             }
             if clause.pos.len() != 1 || !clause.neg.is_empty() {
                 return ListShapes::shape_only(shapes);
             }
-            let Some(elem) = clause.pos[0].elem() else {
+            let Some(cons) = clause.pos[0].cons else {
                 // `[]` exactly: the clause admits no cons cell, so it puts no
                 // head question and the other clauses' heads still stand.
                 continue;
             };
-            heads.push(self.runtime_type_predicate_along(&elem, entered));
+            cells.push(ConsQuestion {
+                head: self.runtime_type_predicate_along(&cons.elem, entered),
+                tail: cons.tail.map(|tail| self.runtime_type_predicate_along(&tail, entered)),
+            });
         }
-        if heads.is_empty() {
+        if cells.is_empty() {
             // Every clause admits a cons cell that no element type describes,
             // so there is nothing to ask it. "Any cons cell" is the shape-only
             // reading, and calling it exact would let it claim to CONTAIN
             // sharper axes it does not.
             return ListShapes::shape_only(shapes);
         }
-        ListShapes::exact(shapes, heads)
+        ListShapes::exact(shapes, cells)
     }
 
     /// The tuple axis a runtime test can put to a value.
@@ -6251,7 +6256,8 @@ fn runtime_list_sig(
     };
     // A run-time test never reaches a list's terminator: it reads cells, and
     // a cell holds its tail, not what the tail ends in. So a value that
-    // passes is known to end anywhere.
+    // passes is known to end anywhere -- except where the type names the tail
+    // exactly, which the test reads (`ConsQuestion`), terminator and all.
     let last = if purpose == RuntimeEnvelopePurpose::Predicate && polarity == RuntimeEnvelopePolarity::Positive {
         types.core.terminator
     } else {
@@ -6263,11 +6269,7 @@ fn runtime_list_sig(
     Some(ListSig {
         empty: sig.empty,
         cons: Some(ConsSig {
-            tail: if purpose == RuntimeEnvelopePurpose::Predicate && polarity == RuntimeEnvelopePolarity::Positive {
-                None
-            } else {
-                cons.tail.map(|t| runtime_envelope(types, t, polarity, purpose, bounds))
-            },
+            tail: cons.tail.map(|t| runtime_envelope(types, t, polarity, purpose, bounds)),
             head,
             elem,
             last,

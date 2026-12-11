@@ -13,6 +13,7 @@ use crate::diag::codes;
 use crate::extern_contract::extern_ty_from_name;
 use crate::parser::lexer::Tok;
 use crate::source::Span;
+use crate::telemetry::TelemetryExt as _;
 
 use super::super::artifact::{
     AbiExecutableTransport, AbiReadyCallEdge, AbiReadyExecutable, AbiValueRepr, BackendReturnLayout,
@@ -25,7 +26,7 @@ use super::super::body::{
     CallArg, CallSiteId, CaptureOwner, ControlDestination, ControlEntryId, ControlEntryOrigin, DirectCallee,
     LoweredBody, LoweredExtern, LoweredStep, LoweredTail, ValueId, ValueRole,
 };
-use super::super::callsite_dispatch::{CallDestinations, call_destinations};
+use super::super::callsite_dispatch::{CallRoute, call_destinations};
 use super::super::drive::{FactKey, emit_job_diagnostic};
 use super::super::executable_facts::ExecutableFacts;
 use super::super::identity::{ExecutableKey, ExecutableNeed, RootId};
@@ -911,9 +912,28 @@ fn materialize_direct_call_edge(
     // The callsite's DESTINATIONS, not its settled targets: a target the
     // runtime could never route to is no destination at all (fz-kdt.104), and
     // a callsite left with one of them is a direct call.
-    let dispatch = match call_destinations(world.types_mut(), summary) {
-        Ok(CallDestinations::None) => return Ok(None),
-        Ok(CallDestinations::Direct(target)) => {
+    let destinations = match call_destinations(world.types_mut(), callsite, summary) {
+        Ok(destinations) => destinations,
+        Err(error) => {
+            return Err(incomplete_semantic_plan(
+                tel,
+                root_id,
+                format!(
+                    "materialization could not build dispatch for multi-target direct callsite {}: {error:?}",
+                    callsite.as_u32()
+                ),
+            ));
+        }
+    };
+    tel.raw_event3(
+        &["fz", "compiler2", "callsite", "routed"],
+        &*world,
+        executable,
+        &destinations,
+    );
+    let dispatch = match destinations.route {
+        CallRoute::None => return Ok(None),
+        CallRoute::Direct(target) => {
             let (direct, return_ty) = lower_materialized_call_target(
                 world,
                 tel,
@@ -933,17 +953,7 @@ fn materialize_direct_call_edge(
                 return_ty,
             }));
         }
-        Ok(CallDestinations::Dispatch(dispatch)) => dispatch,
-        Err(error) => {
-            return Err(incomplete_semantic_plan(
-                tel,
-                root_id,
-                format!(
-                    "materialization could not build dispatch for multi-target direct callsite {}: {error:?}",
-                    callsite.as_u32()
-                ),
-            ));
-        }
+        CallRoute::Dispatch(dispatch) => dispatch,
     };
     let mut arms = Vec::with_capacity(dispatch.targets.len());
     for target in dispatch.targets {
