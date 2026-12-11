@@ -2,14 +2,15 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-11T15:52:45Z",
   "created": "2026-12-11T15:00:58Z",
   "description": "Proposed by Remediation (the fz-t93.10 budget removal); filed by the Coordinator after a duplicate search (no match). Owner: Remediation. Docs only; its own draft PR off develop, not on the fz-9zq.62 stack.\n\nFour rules the budget removal taught, added to CLAUDE.md:\n- Plan: \"Removing a compensation (a budget, a cap, a fallback, a special case) is not finished until the code and tests built to live with it are found and removed too.\"\n- Work Rules: \"A red test is a question before it is a task. Name what it guards and ask whether that is still needed. The right fix may be to delete the test and the code behind it.\"\n- Best Practices: \"To learn whether code is needed, delete it and measure. That it runs proves only that it is reached.\"\n- Best Practices: \"A test should reach what it guards directly. One that relies on an unrelated mechanism to set up its case will fail for the wrong reason when that mechanism changes.\"\n\nApproval: Remediation reports the user approved the change in its session (\"proceed.\"); relayed, not verified by the Coordinator.\n\nDone when: one docs commit adds exactly those four lines; no other file changes; the PR is a draft titled with this ticket id.",
   "id": "fz-t93.10.5",
   "labels": [],
   "parent": "fz-t93.10",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "CLAUDE.md carries four rules learned from the budget removal",
   "type": "task",
-  "updated_at": "2026-12-11T15:00:58Z"
+  "updated_at": "2026-12-11T15:52:45Z"
 }
