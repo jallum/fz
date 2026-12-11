@@ -58,7 +58,7 @@ fn a_negative_projected_test_also_accepts_a_missing_cell() {
     ];
     let transfers = guards(
         world.types_mut(),
-        &labels,
+        &Written::new(&labels, [].iter()),
         &[Guard(
             Value::Cell(CellIndex(0)),
             Region::Equal(ComparisonValue::Const(GroundValue::Atom("wanted".into()))),

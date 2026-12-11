@@ -417,9 +417,9 @@ impl JsonlBackend {
         );
         let solving_backend = Rc::clone(&backend);
         telemetry
-            .attach_raw_event2::<std::collections::BTreeSet<crate::compiler2::NodeId>, Vec<crate::compiler2::Node>, _>(
+            .attach_raw_event3::<fz_types::Types, std::collections::BTreeSet<crate::compiler2::NodeId>, Vec<crate::compiler2::Node>, _>(
                 &["fz", "compiler2", "stack_data", "solving"],
-                move |name, span_id, parent_span_id, live, nodes| {
+                move |name, span_id, parent_span_id, _, live, nodes| {
                     solving_backend.handle_raw_event(
                         name,
                         span_id,
@@ -1986,6 +1986,7 @@ fn write_stack_root_dropped(out: &mut String, ev: &Event<'_, '_, '_>) {
             out.push_str(",\"site\":");
             match site {
                 SiteKind::Primitive(operation) => write_str_lit(out, &format!("{operation:?}")),
+                SiteKind::Tuple(_) => write_str_lit(out, "Tuple"),
                 other => write_str_lit(out, &format!("{other:?}")),
             }
         }

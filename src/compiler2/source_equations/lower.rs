@@ -171,6 +171,16 @@ impl Value {
             _ => Self::Opaque,
         }
     }
+    /// Whether a test on this value is a test on something the solver
+    /// follows: the stack, one of its cells, an argument, or a field of a
+    /// cell or argument.
+    fn is_followed(&self) -> bool {
+        match self {
+            Self::Stack(_) | Self::Cell(_) | Self::Argument(_) => true,
+            Self::Primitive(Primitive::Field(_), whole) => matches!(**whole, Self::Cell(_) | Self::Argument(_)),
+            _ => false,
+        }
+    }
     fn binary(&self, world: &mut World) -> bool {
         match self {
             Self::Literal(GroundValue::Binary(_) | GroundValue::Utf8Binary(_)) => true,
@@ -322,7 +332,7 @@ fn decide(world: &mut World, plan: &PatternDispatchPlan<Ty>, inputs: &[Value]) -
                         continue;
                     }
                     let mut next = tests.clone();
-                    if matches!(subject, Value::Stack(_) | Value::Cell(_) | Value::Argument(_)) {
+                    if subject.is_followed() {
                         next.push(Guard(subject.clone(), region.clone(), pass));
                     }
                     todo.push((branch.target, next));

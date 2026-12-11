@@ -837,12 +837,15 @@ with a primitive named by its operation, such as
 `{"reason":"unexpected_leaf","leaf":"ground","label":"site","site":"Reverse"}`
 for a reversal whose list may end in an atom.
 `stack_data.solving` fires once per data solve that has equations left, just
-before they are handed to the kernel's recursive solve. It lends the live node
-ids (`BTreeSet<NodeId>`) and the node table they index (`Vec<Node>`). The
+before they are handed to the kernel's recursive solve. It lends the type
+table the equations' ground types live in (`Types`), the live node ids
+(`BTreeSet<NodeId>`) and the node table they index (`Vec<Node>`). The
 projection derives the equation count and how many live nodes are of each
 kind (`Node::shape`), such as
 `{"equations":19,"kinds":{"alternatives":3,"cons":4,"empty":1,"ground":5,"tuple":4,"whole_kind":2}}`.
 A solve that never returns has already reported the system it was given.
+A test reads the equations themselves: `source_equations/events_test.rs`
+writes each element a list equation holds as a type and asserts on them.
 Nothing is built for these events: each value is one the solver already
 holds.
 
