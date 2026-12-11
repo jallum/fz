@@ -378,6 +378,22 @@ impl JsonlBackend {
                     );
                 },
             );
+        let declined_backend = Rc::clone(&backend);
+        telemetry.attach_raw_event3::<fz_types::Types, crate::compiler2::ActivationKey, crate::compiler2::DeclinedClashFold, _>(
+            &["fz", "compiler2", "type", "clash_declined"],
+            move |name, span_id, parent_span_id, types, activation, fold| {
+                declined_backend.handle_raw_event(
+                    name,
+                    span_id,
+                    parent_span_id,
+                    crate::metadata! {
+                        types: crate::telemetry::opaque(types),
+                        activation: crate::telemetry::opaque(activation),
+                        fold: crate::telemetry::opaque(fold),
+                    },
+                );
+            },
+        );
         Self::install_world_activation_value::<Vec<crate::compiler2::Ty>>(
             telemetry,
             &backend,
@@ -1428,6 +1444,9 @@ fn is_public_compiler2_trace_event(ev: &Event<'_, '_, '_>) -> bool {
             | ["fz", "compiler2", "work_graph", "applied"]
             | ["fz", "compiler2", "activation_inputs", "withdrawal_refused"]
             | ["fz", "compiler2", "type", "clash_folded"]
+            // A column the evidence fold declined, as it was decided: the
+            // column that stood, the one offered, and the kernel's reason.
+            | ["fz", "compiler2", "type", "clash_declined"]
             | ["fz", "compiler2", "work_graph", "quiesced"]
             | ["fz", "compiler2", "work_graph", "dependencies_moved"]
             | ["fz", "compiler2", "native_program", "list_retention"]
@@ -1480,6 +1499,10 @@ fn write_event(out: &mut String, ev: &Event<'_, '_, '_>, time_ns: u64) {
 }
 
 fn write_compiler2_semantic(out: &mut String, ev: &Event<'_, '_, '_>) {
+    if ev.name == ["fz", "compiler2", "type", "clash_declined"] {
+        write_clash_declined(out, ev);
+        return;
+    }
     let Some(world) = ev
         .metadata
         .get("world")
@@ -1709,6 +1732,80 @@ fn write_stack_routes(out: &mut String, world: &crate::compiler2::World, ev: &Ev
         out.push_str("]}");
     }
     out.push_str("]}");
+}
+
+/// A declined evidence fold: where it was declined (`standing`, `joint` or
+/// `bounded_offer`), the types it weighed as the kernel displays them, and why.
+fn write_clash_declined(out: &mut String, ev: &Event<'_, '_, '_>) {
+    let (Some(types), Some(fold)) = (
+        ev.metadata
+            .get("types")
+            .and_then(Value::downcast_ref::<fz_types::Types>),
+        ev.metadata
+            .get("fold")
+            .and_then(Value::downcast_ref::<crate::compiler2::DeclinedClashFold>),
+    ) else {
+        return;
+    };
+    let ty = |out: &mut String, key: &str, ty: &crate::compiler2::Ty| {
+        out.push_str(",\"");
+        out.push_str(key);
+        out.push_str("\":");
+        write_str_lit(out, &types.display(ty));
+    };
+    let slot = |out: &mut String, key: &str, slot: usize| {
+        out.push_str(",\"");
+        out.push_str(key);
+        out.push_str("\":");
+        push_u64(out, slot as u64);
+    };
+    out.push_str(",\"semantic\":{\"site\":");
+    match fold {
+        crate::compiler2::DeclinedClashFold::Standing {
+            column,
+            joined,
+            offered,
+            reason,
+        } => {
+            write_str_lit(out, "standing");
+            slot(out, "column", *column);
+            ty(out, "joined", joined);
+            ty(out, "offered", offered);
+            out.push_str(",\"reason\":");
+            write_str_lit(out, reason.name());
+        }
+        crate::compiler2::DeclinedClashFold::Joint(decline) => {
+            use crate::compiler2::JointDecline;
+            write_str_lit(out, "joint");
+            out.push_str(",\"reason\":");
+            match decline {
+                JointDecline::Bounded => write_str_lit(out, "bounded"),
+                JointDecline::OneAlternative => write_str_lit(out, "one_alternative"),
+                JointDecline::ContextDiffers { slot: column } => {
+                    write_str_lit(out, "context_differs");
+                    slot(out, "column", *column);
+                }
+                JointDecline::Kernel {
+                    slot: column,
+                    joined,
+                    step,
+                    reason,
+                } => {
+                    write_str_lit(out, reason.name());
+                    slot(out, "column", *column);
+                    ty(out, "joined", joined);
+                    ty(out, "offered", step);
+                }
+                JointDecline::NotDominated { slot: column, folded } => {
+                    write_str_lit(out, "not_dominated");
+                    slot(out, "column", *column);
+                    ty(out, "folded", folded);
+                }
+            }
+        }
+        crate::compiler2::DeclinedClashFold::BoundedOffer => write_str_lit(out, "bounded_offer"),
+    }
+    out.push('}');
 }
 
 fn write_types(out: &mut String, world: &crate::compiler2::World, types: &[crate::compiler2::Ty]) {

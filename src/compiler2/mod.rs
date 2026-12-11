@@ -120,6 +120,7 @@ pub(crate) use pull::{ProductKey, ProductScope, PullSession};
 pub use reach::{CallChain, ReachSeed};
 pub use scope::ScopeSnapshot;
 pub(crate) use semantic::CallableConstructionTargetKey;
+pub(crate) use semantic::JointDecline;
 pub use semantic::{
     ActivationAnalysis, ActivationMap, ActivationSlot, CallSiteKey, CallSiteMap, CallSiteResolution, CallSiteSummary,
     CallTargetSummary, CallableDemand, CallableFlowFact, CallableSurface, ContributionMap, ContributionReplace,
@@ -136,7 +137,7 @@ pub use types::{
 };
 pub use work_start::{JobStartCause, WorkLedger, WorkStartReason, WorkStartTally};
 pub use world::World;
-pub(crate) use world::{JobCompletion, JobRetirement, LibraryModule, RetirementGround};
+pub(crate) use world::{DeclinedClashFold, JobCompletion, JobRetirement, LibraryModule, RetirementGround};
 
 #[cfg(test)]
 #[path = "../../crates/fz-types/tests/support/allocation_probe.rs"]

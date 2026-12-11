@@ -29887,6 +29887,66 @@ def main(), do: IO.inspect(Choices.choose(length(System.argv())))
     }
 }
 
+/// Every evidence fold that leaves an input as it was is reported as it is
+/// decided: a bounded offer taken in without a fold, a joint step with its
+/// reason, and a standing-row column with both types and the kernel's reason.
+/// The event lends the kernel's types and handles; the handler reads them.
+#[test]
+fn an_evidence_fold_that_declines_is_reported_where_and_why_it_declined() {
+    let tel = ConfiguredTelemetry::new();
+    let declines = Rc::new(RefCell::new(Vec::<String>::new()));
+    let sink = Rc::clone(&declines);
+    tel.attach_raw_event3::<fz_types::Types, ActivationKey, super::world::DeclinedClashFold, _>(
+        &["fz", "compiler2", "type", "clash_declined"],
+        move |_, _, _, types, _, fold| {
+            let report = match fold {
+                super::world::DeclinedClashFold::Standing {
+                    column,
+                    joined,
+                    offered,
+                    reason,
+                } if joined != offered => format!(
+                    "column {column} joined {} offered {} {}",
+                    types.display(joined),
+                    types.display(offered),
+                    reason.name(),
+                ),
+                super::world::DeclinedClashFold::Standing { .. } => return,
+                super::world::DeclinedClashFold::Joint(decline) => format!("joint {decline:?}"),
+                super::world::DeclinedClashFold::BoundedOffer => "bounded offer".to_string(),
+            };
+            sink.borrow_mut().push(report);
+        },
+    );
+    let source = "def wrap(x, 0), do: x\ndef wrap(x, n), do: wrap({x}, n - 1)\ndef main(), do: wrap(1, 3)\n";
+    let (mut compiler, root) = submit_main_root(tel, "standing_row_decline.fz", source);
+    compiler
+        .drive_root_to_dump_stage(root, super::dump::DumpStage::Backend)
+        .expect("the wrapping loop reaches a backend program");
+    assert_eq!(
+        *declines.borrow(),
+        [
+            "bounded offer",
+            "joint Bounded",
+            "bounded offer",
+            "joint Bounded",
+            "bounded offer",
+            "bounded offer",
+            "joint OneAlternative",
+            "column 0 joined int offered {int} no_constructors",
+            "joint OneAlternative",
+            "column 0 joined μt. int | {t} offered {μt. int | {t}} already_inside",
+            "joint OneAlternative",
+            "column 0 joined μt. int | {t} offered {μt. int | {t}} already_inside",
+        ],
+        "offers that count a literal down are bounded and taken in as they are; \
+         once the count widens, the loop offers one shape, so the joint step has \
+         no alternative and the standing row decides: the first wrap meets a \
+         bare int the fold cannot return to, and every later wrap already lies \
+         inside the recursive column"
+    );
+}
+
 /// A fold the standing-row fold makes is reported once, at the evidence site,
 /// with the slot it folded at.
 #[test]

@@ -1375,3 +1375,16 @@ pub(crate) fn named_module_id(world: &crate::compiler2::World, modules: &[Module
         .find(|module| world.module_name(*module) == Some(&expected))
         .unwrap_or_else(|| panic!("indexed module `{name}`"))
 }
+
+impl World {
+    /// Completes `job` with no product sessions and no observer: the
+    /// completion a hand-driven test applies directly.
+    pub(crate) fn complete_job(&mut self, job: Job, effects: JobEffects) -> super::JobCompletion {
+        self.complete_job_with_external(
+            job,
+            effects,
+            &fz_engine::NoExternalDependencyStates,
+            &mut super::world::CompletionObserver::new(None),
+        )
+    }
+}

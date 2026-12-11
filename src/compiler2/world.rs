@@ -66,7 +66,7 @@ use super::semantic::{
     ActivationAnalysis, ActivationInput, ActivationInputAlternatives, ActivationInputMap, ActivationInputRow,
     ActivationMap, CallSiteKey, CallSiteMap, CallSiteResolution, CallSiteSummary, CallSiteTargets, CallSiteTargetsMap,
     CallableConstructionTargetKey, ContributionMap, ContributionReplace, ExecutableRuntimeDemand, JoinContribution,
-    RuntimeDemand, RuntimeDemandInputMap, RuntimeDemandTypeProjection, TargetDemandContribution,
+    JointDecline, RuntimeDemand, RuntimeDemandInputMap, RuntimeDemandTypeProjection, TargetDemandContribution,
 };
 use super::source::{QuotedSourceBuilder, QuotedSourceError, QuotedSourceRoot};
 use super::source_publish::first_clause_span;
@@ -274,6 +274,46 @@ pub struct World {
     pub(crate) work_graph: WorkGraph,
     #[cfg(test)]
     telemetry_query_count: Cell<u64>,
+}
+
+/// An evidence fold that left an activation's incoming input as it was.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum DeclinedClashFold {
+    /// The kernel declined to fold one column against the standing row: the
+    /// column that stood, the column offered, and the kernel's reason.
+    Standing {
+        column: usize,
+        joined: Ty,
+        offered: Ty,
+        reason: fz_types::ClashDecline,
+    },
+    /// The joint step of the analysed activation's own recursive offers.
+    Joint(JointDecline),
+    /// A bounded offer, which is taken in without a fold.
+    BoundedOffer,
+}
+
+/// Hears a completion's decisions as the World makes them. The World holds no
+/// telemetry handle; the execution context lends an observer for one
+/// completion, with a listener only when a handler is installed, so a silent
+/// observer costs one branch per decision.
+pub(crate) struct CompletionObserver<'a> {
+    declined_fold: Option<&'a mut DeclinedFoldListener<'a>>,
+}
+
+/// Hears each declined evidence fold with the kernel that declined it.
+pub(crate) type DeclinedFoldListener<'a> = dyn FnMut(&Types, &ActivationKey, &DeclinedClashFold) + 'a;
+
+impl<'a> CompletionObserver<'a> {
+    pub(crate) fn new(declined_fold: Option<&'a mut DeclinedFoldListener<'a>>) -> Self {
+        Self { declined_fold }
+    }
+
+    fn declined_fold(&mut self, types: &Types, activation: &ActivationKey, fold: &DeclinedClashFold) {
+        if let Some(listener) = self.declined_fold.as_mut() {
+            listener(types, activation, fold);
+        }
+    }
 }
 
 /// Why a job concluded without running its body.
@@ -751,15 +791,12 @@ impl World {
         self.work_graph.wait_without_running(job, waits);
     }
 
-    pub(crate) fn complete_job(&mut self, job: Job, effects: JobEffects) -> JobCompletion {
-        self.complete_job_with_external(job, effects, &fz_engine::NoExternalDependencyStates)
-    }
-
     pub(crate) fn complete_job_with_external(
         &mut self,
         job: Job,
         effects: JobEffects,
         external: &impl ExternalDependencyStates<DependencyKey>,
+        observer: &mut CompletionObserver<'_>,
     ) -> JobCompletion {
         // The answers this run reached on the way to its own conclusion. Each
         // carries the ground it stood on at that point, so a walk that blocks
@@ -869,9 +906,10 @@ impl World {
                 rebased,
                 &withdrawn,
                 &mut recursive_reset,
+                observer,
             )
         } else {
-            self.extend_activation_input_contributions(&job, effects.activation_input_contributions)
+            self.extend_activation_input_contributions(&job, effects.activation_input_contributions, observer)
         };
         let runtime_demand_input_contributions = effects
             .runtime_demand_input_contributions
@@ -1270,8 +1308,9 @@ impl World {
         rebased: bool,
         withdrawn: &HashSet<ActivationKey>,
         reset: &mut RecursiveReset,
+        observer: &mut CompletionObserver<'_>,
     ) -> ContributionReplace<ActivationKey> {
-        let next = self.normalize_contributions(job, contributions);
+        let next = self.normalize_contributions(job, contributions, observer);
         let seed_root = matches!(job, Job::SeedRoot(_));
         if rebased || seed_root || !withdrawn.is_empty() {
             let mut entries = previous_output_keys
@@ -1392,8 +1431,9 @@ impl World {
         &mut self,
         job: &Job,
         contributions: Vec<(ActivationKey, ActivationInput)>,
+        observer: &mut CompletionObserver<'_>,
     ) -> ContributionReplace<ActivationKey> {
-        let next = self.normalize_contributions(job, contributions);
+        let next = self.normalize_contributions(job, contributions, observer);
         self.activation_inputs.extend(&mut self.types, job.clone(), next)
     }
 
@@ -1401,6 +1441,7 @@ impl World {
         &mut self,
         job: &Job,
         mut contributions: Vec<(ActivationKey, ActivationInput)>,
+        observer: &mut CompletionObserver<'_>,
     ) -> HashMap<ActivationKey, ActivationInputAlternatives> {
         for (activation, input) in &mut contributions {
             input.record_entry_reach(&self.types);
@@ -1413,15 +1454,26 @@ impl World {
                 .iter()
                 .filter(|(key, _)| key == caller)
                 .map(|(_, row)| row);
-            let fold = self.activation_inputs.get(caller).and_then(|standing| {
-                if offers.clone().all(|o| o.bounded) {
-                    None
-                } else {
-                    standing.fold_joint_step(&mut self.types, offers)
-                }
-            });
+            let fold = self
+                .activation_inputs
+                .get(caller)
+                .filter(|_| offers.clone().next().is_some())
+                .map(|standing| {
+                    if offers.clone().all(|o| o.bounded) {
+                        Err(JointDecline::Bounded)
+                    } else {
+                        standing.fold_joint_step(&mut self.types, offers)
+                    }
+                });
             self.report_clash_folds(ClashSite::Evidence, caller.function);
-            fold.map(|fold| (caller, fold))
+            match fold {
+                Some(Ok(fold)) => Some((caller, fold)),
+                Some(Err(decline)) => {
+                    observer.declined_fold(&self.types, caller, &DeclinedClashFold::Joint(decline));
+                    None
+                }
+                None => None,
+            }
         } else {
             None
         };
@@ -1434,8 +1486,10 @@ impl World {
                     continue;
                 }
                 input.columns[column] = folded;
-            } else if !input.bounded {
-                self.fold_clashes_against_standing_row(&activation, &mut input);
+            } else if input.bounded {
+                observer.declined_fold(&self.types, &activation, &DeclinedClashFold::BoundedOffer);
+            } else {
+                self.fold_clashes_against_standing_row(&activation, &mut input, observer);
             }
             let row = ActivationInputRow::new(input.columns, input.passed);
             match next.entry(activation) {
@@ -1475,15 +1529,33 @@ impl World {
     /// tag fold into one recursive type only when their growth is judged
     /// together, while folding each against its own history leaves two
     /// partial recursive types that no union merges.
-    fn fold_clashes_against_standing_row(&mut self, activation: &ActivationKey, input: &mut ActivationInput) {
+    /// Each column the kernel declines to fold is reported to `observer` as
+    /// it is decided.
+    fn fold_clashes_against_standing_row(
+        &mut self,
+        activation: &ActivationKey,
+        input: &mut ActivationInput,
+        observer: &mut CompletionObserver<'_>,
+    ) {
         let Some(standing) = self.activation_inputs.get(activation) else {
             return;
         };
-        for (i, (prior, column)) in standing.joined().iter().zip(&mut input.columns).enumerate() {
-            if !input.closed.contains(&i)
-                && let Some(folded) = self.types.clash_fold_join(*prior, *column)
-            {
-                *column = folded;
+        for (column, (joined, offered)) in standing.joined().iter().zip(&mut input.columns).enumerate() {
+            if input.closed.contains(&column) {
+                continue;
+            }
+            match self.types.clash_fold_join(*joined, *offered) {
+                Ok(folded) => *offered = folded,
+                Err(reason) => observer.declined_fold(
+                    &self.types,
+                    activation,
+                    &DeclinedClashFold::Standing {
+                        column,
+                        joined: *joined,
+                        offered: *offered,
+                        reason,
+                    },
+                ),
             }
         }
         self.report_clash_folds(ClashSite::Evidence, activation.function);

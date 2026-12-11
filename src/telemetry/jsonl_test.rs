@@ -1229,3 +1229,26 @@ fn stack_solver_decisions_are_public_json() {
         );
     }
 }
+
+/// A declined evidence fold reaches the public stream with its site, the
+/// column, both types as the kernel displays them, and the kernel's reason.
+#[test]
+fn a_declined_clash_fold_is_public_json() {
+    let trace = crate::telemetry::public_trace::PublicTrace::compile(
+        "def wrap(x, 0), do: x\ndef wrap(x, n), do: wrap({x}, n - 1)\ndef main(), do: wrap(1, 3)\n",
+    );
+    let declines = trace.events_named(&["fz", "compiler2", "type", "clash_declined"]);
+    assert!(
+        declines.iter().any(|decline| decline.semantic
+            == serde_json::json!({
+                "site": "standing",
+                "column": 0,
+                "joined": "int",
+                "offered": "{int}",
+                "reason": "no_constructors",
+            })
+            && decline.metadata["activation"]["function_id"].is_u64()),
+        "the first wrap is declined against a bare int at the standing row: {:#?}",
+        declines.iter().map(|decline| &decline.semantic).collect::<Vec<_>>()
+    );
+}
