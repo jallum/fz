@@ -2,7 +2,7 @@ use crate::fast_hash::IndexSet;
 
 use super::{
     ArgumentSlot, CellIndex, ControlId, EquationId, Error, LabelId, ObservationPlan, Plan, PlannedTarget, Saturation,
-    SeedIndex, SignedPrefix, StackLanguages, TransferIndex, WriteCell, checked_cell, checked_label, test_width,
+    SignedPrefix, StackLanguages, TransferIndex, WriteCell, checked_cell, checked_label, test_width,
 };
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -52,14 +52,12 @@ pub struct FiniteSeed {
 pub struct FiniteGraph {
     pub labels: usize,
     pub functions: Vec<Function>,
-    pub seeds: Vec<FiniteSeed>,
+    pub seed: FiniteSeed,
     pub transfers: Vec<Transfer>,
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct FiniteControl {
-    /// Seed declaration index. Two external seeds never share a control.
-    pub seed: SeedIndex,
     pub function: FunctionId,
     pub operands: Vec<LabelId>,
 }
@@ -112,11 +110,9 @@ impl FiniteGraph {
                 return Err(Error::UnsortedOperands(FunctionId(index)));
             }
         }
-        for seed in &self.seeds {
-            self.check_count(seed.function, seed.operands.len())?;
-            for &label in seed.operands.iter().chain(&seed.stack) {
-                checked_label(self.labels, label)?;
-            }
+        self.check_count(self.seed.function, self.seed.operands.len())?;
+        for &label in self.seed.operands.iter().chain(&self.seed.stack) {
+            checked_label(self.labels, label)?;
         }
         self.transfers
             .iter()
@@ -185,14 +181,11 @@ impl FiniteGraph {
         }
         let finite = FiniteIndex::new(self, widths);
         let mut saturation = Saturation::new(self.labels, finite);
-        for (index, seed) in self.seeds.iter().enumerate() {
-            let control = saturation.intern(FiniteControl {
-                seed: SeedIndex(index),
-                function: seed.function,
-                operands: seed.operands.clone(),
-            });
-            saturation.seed(control, &seed.stack);
-        }
+        let control = saturation.intern(FiniteControl {
+            function: self.seed.function,
+            operands: self.seed.operands.clone(),
+        });
+        saturation.seed(control, &self.seed.stack);
         saturation.run();
         let live = saturation.productive();
         Ok(saturation.languages(live, publication_targets, receiver_roots))
@@ -246,7 +239,6 @@ impl<'a> FiniteIndex<'a> {
                 },
 
                 target: PlannedTarget {
-                    seed: control.seed,
                     function: transfer.to,
                     operands: transfer.destination.iter().copied().map(resolve).collect(),
                 },

@@ -1,6 +1,6 @@
 use super::{
     ArgumentSlot, CellIndex, ControlId, EquationId, Error, FiniteGraph, FiniteLanguages, FiniteSeed, Function,
-    FunctionId, LabelId, OperandFilter, SeedIndex, Term, Transfer, TransferIndex,
+    FunctionId, LabelId, OperandFilter, Term, Transfer, TransferIndex,
 };
 use fz_types::Types;
 
@@ -11,9 +11,9 @@ impl FiniteGraph {
 }
 
 #[test]
-fn a_matched_cell_can_select_the_target_without_merging_external_seeds() {
+fn a_matched_cell_selects_the_target() {
     let (key_a, saved_a, key_b, saved_b) = (LabelId(0), LabelId(1), LabelId(2), LabelId(3));
-    let graph = FiniteGraph {
+    let seeded = |stack: [LabelId; 2]| FiniteGraph {
         labels: 4,
         functions: vec![
             Function { live: vec![] },
@@ -25,14 +25,11 @@ fn a_matched_cell_can_select_the_target_without_merging_external_seeds() {
             },
             Function { live: vec![] },
         ],
-        seeds: [[key_a, saved_a], [key_b, saved_b], [key_a, saved_b]]
-            .into_iter()
-            .map(|stack| FiniteSeed {
-                function: FunctionId(0),
-                operands: vec![],
-                stack: stack.to_vec(),
-            })
-            .collect(),
+        seed: FiniteSeed {
+            function: FunctionId(0),
+            operands: vec![],
+            stack: stack.to_vec(),
+        },
         transfers: vec![
             Transfer {
                 from: FunctionId(0),
@@ -70,22 +67,19 @@ fn a_matched_cell_can_select_the_target_without_merging_external_seeds() {
             },
         ],
     };
-    let solved = graph.solve().unwrap();
     let mut types = Types::new();
     let labels: Vec<_> = ["key_a", "saved_a", "key_b", "saved_b"]
         .iter()
         .map(|name| types.atom_lit(name))
         .collect();
-    let stack_types = solved.stacks.materialize(&mut types, &labels).unwrap();
-    for (seed, (key, saved)) in [(key_a, saved_a), (key_b, saved_b), (key_a, saved_b)]
-        .into_iter()
-        .enumerate()
-    {
+    for (key, saved) in [(key_a, saved_a), (key_b, saved_b), (key_a, saved_b)] {
+        let solved = seeded([key, saved]).solve().unwrap();
+        let stack_types = solved.stacks.materialize(&mut types, &labels).unwrap();
         let (id, control) = solved
             .controls
             .iter()
             .enumerate()
-            .find(|(_, control)| control.function == FunctionId(2) && control.seed == SeedIndex(seed))
+            .find(|(_, control)| control.function == FunctionId(2))
             .unwrap();
         assert_eq!(control.operands, [key]);
         assert!(solved.stacks.admits(ControlId(id), &[saved, key]));
@@ -96,14 +90,9 @@ fn a_matched_cell_can_select_the_target_without_merging_external_seeds() {
         let expected = types.cons_cell(labels[saved.0], tail);
         assert!(types.is_subtype(&stack_types[id], &expected));
         assert!(types.is_subtype(&expected, &stack_types[id]));
+        let reaches_the_key_b_control = solved.controls.iter().any(|control| control.function == FunctionId(3));
+        assert_eq!(reaches_the_key_b_control, key == key_b);
     }
-    let observed: Vec<_> = solved
-        .controls
-        .iter()
-        .filter(|control| control.function == FunctionId(3))
-        .map(|control| control.seed)
-        .collect();
-    assert_eq!(observed, [SeedIndex(1)]);
 }
 
 #[test]
@@ -111,11 +100,11 @@ fn an_unclassified_operand_is_refused_instead_of_inventing_a_value() {
     let graph = FiniteGraph {
         labels: 1,
         functions: vec![Function { live: vec![] }],
-        seeds: vec![FiniteSeed {
+        seed: FiniteSeed {
             function: FunctionId(0),
             operands: vec![],
             stack: vec![],
-        }],
+        },
         transfers: vec![Transfer {
             from: FunctionId(0),
             to: FunctionId(0),
@@ -136,67 +125,43 @@ fn an_unclassified_operand_is_refused_instead_of_inventing_a_value() {
 }
 
 #[test]
-fn observed_operand_rows_share_a_single_matched_prefix() {
+fn an_observed_row_is_the_matched_prefix_of_the_seeded_stack() {
     let (a, b, x, y) = (LabelId(0), LabelId(1), LabelId(2), LabelId(3));
-    let graph = FiniteGraph {
-        labels: 4,
-        functions: vec![Function { live: vec![] }, Function { live: vec![] }],
-        seeds: vec![
-            FiniteSeed {
+    for stack in [vec![a, x], vec![b, y], vec![]] {
+        let graph = FiniteGraph {
+            labels: 4,
+            functions: vec![Function { live: vec![] }, Function { live: vec![] }],
+            seed: FiniteSeed {
                 function: FunctionId(0),
                 operands: vec![],
-                stack: vec![a, x],
+                stack: stack.clone(),
             },
-            FiniteSeed {
-                function: FunctionId(0),
-                operands: vec![],
-                stack: vec![b, y],
-            },
-            FiniteSeed {
-                function: FunctionId(0),
+            transfers: vec![Transfer {
+                from: FunctionId(0),
+                to: FunctionId(1),
                 operands: vec![],
                 stack: vec![],
-            },
-        ],
-        transfers: vec![Transfer {
-            from: FunctionId(0),
-            to: FunctionId(1),
-            operands: vec![],
-            stack: vec![],
-            destination: vec![],
-            prefix: vec![],
-            retain: 0,
-        }],
-    };
-    let default = graph.solve().unwrap();
-    let observed = graph.solve_with_observed_cells(&[2]).unwrap();
-    let mut rows: Vec<_> = observed
-        .reached
-        .iter()
-        .map(|record| {
-            assert_eq!(record.transfer, TransferIndex(0));
-            (observed.controls[record.source.0].seed, record.heads.clone())
-        })
-        .collect();
-    rows.sort();
-    assert_eq!(
-        rows,
-        [
-            (SeedIndex(0), vec![a, x]),
-            (SeedIndex(1), vec![b, y]),
-            (SeedIndex(2), vec![])
-        ]
-    );
-    for (index, control) in observed.controls.iter().enumerate() {
-        let before = default.controls.iter().position(|prior| prior == control).unwrap();
-        let accepted = match control.seed.0 {
-            0 => vec![a, x],
-            1 => vec![b, y],
-            2 => vec![],
-            _ => unreachable!(),
+                destination: vec![],
+                prefix: vec![],
+                retain: 0,
+            }],
         };
-        assert!(observed.stacks.admits(ControlId(index), &accepted));
-        assert!(default.stacks.admits(ControlId(before), &accepted));
+        let default = graph.solve().unwrap();
+        let observed = graph.solve_with_observed_cells(&[2]).unwrap();
+        let rows: Vec<_> = observed
+            .reached
+            .iter()
+            .map(|record| {
+                assert_eq!(record.transfer, TransferIndex(0));
+                record.heads.clone()
+            })
+            .collect();
+        assert_eq!(rows, std::slice::from_ref(&stack));
+        for (index, control) in observed.controls.iter().enumerate() {
+            let before = default.controls.iter().position(|prior| prior == control).unwrap();
+            assert!(observed.stacks.admits(ControlId(index), &stack));
+            assert!(default.stacks.admits(ControlId(before), &stack));
+        }
     }
 }
 
@@ -218,11 +183,11 @@ fn a_publishing_root_keeps_only_its_emitted_word_and_matched_suffix() {
     let graph = FiniteGraph {
         labels: 2,
         functions: vec![Function { live: Vec::new() }, Function { live: Vec::new() }],
-        seeds: vec![FiniteSeed {
+        seed: FiniteSeed {
             function: caller,
             operands: Vec::new(),
             stack: vec![tail],
-        }],
+        },
         transfers: vec![
             transfer(vec![Term::Label(head)], Vec::new(), 0),
             transfer(vec![Term::Label(head), Term::Label(head)], Vec::new(), 0),
