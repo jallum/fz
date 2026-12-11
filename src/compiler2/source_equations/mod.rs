@@ -28,6 +28,15 @@ struct Cycle {
     preserved: BTreeSet<usize>,
 }
 
+impl Cycle {
+    fn starts_with_empty_stack(&self, function: FunctionId, seed: &[Ty], empty: Ty) -> bool {
+        self.positions
+            .get(&function)
+            .and_then(|&slot| seed.get(slot))
+            .is_some_and(|&ty| ty == empty)
+    }
+}
+
 struct Description {
     members: Vec<FunctionId>,
     cycle: Option<Rc<Cycle>>,
@@ -78,6 +87,24 @@ struct SeedWatch {
     cycle: Rc<Cycle>,
     incoming: SeedRows,
     visited: BTreeSet<ActivationKey>,
+}
+
+impl SeedWatch {
+    fn changed_answer(&self, next: &Self, empty: Ty) -> bool {
+        if self.incoming == next.incoming {
+            return false;
+        }
+        // A nonempty set of unsupported seeds still supplies the family
+        // fallback. None can contribute a receiver or publication proof.
+        let needs_exact_incoming = |watch: &Self| {
+            watch.incoming.is_empty()
+                || watch
+                    .incoming
+                    .iter()
+                    .any(|(key, row)| watch.cycle.starts_with_empty_stack(key.function, row, empty))
+        };
+        needs_exact_incoming(self) || needs_exact_incoming(next)
+    }
 }
 
 #[derive(Default, PartialEq, Eq)]
@@ -149,6 +176,7 @@ impl Relations {
         &mut self,
         inputs: &ActivationInputMap<Job>,
         touched: impl IntoIterator<Item = &'a ActivationKey>,
+        empty: Ty,
     ) -> Vec<ActivationKey> {
         let mut targets = BTreeSet::new();
         for key in touched {
@@ -168,7 +196,7 @@ impl Relations {
                     .remove(target)
                     .expect("a reverse edge has a seed watch");
                 let mut next = self.walk_origins(inputs, target, pending.cycle.clone());
-                let changed = pending.incoming != next.incoming;
+                let changed = pending.changed_answer(&next, empty);
                 if inputs.get(target).is_none() {
                     next.visited.clear();
                 }
@@ -418,13 +446,13 @@ fn derive(
     seed: &[Ty],
     reads: &mut ProofReads,
 ) -> Result<StackRelation, String> {
+    if !cycle.starts_with_empty_stack(from, seed, world.types_mut().empty_list()) {
+        return Err("input stack is not known empty".into());
+    }
     let values = seed
         .iter()
         .map(|ty| operand(world, *ty, &mut BTreeSet::new(), reads))
         .collect::<Vec<_>>();
-    if values.get(cycle.positions[&from]) != Some(&Value::Empty) {
-        return Err("input stack is not known empty".into());
-    }
     let start = Entry {
         function: from,
         operands: values,

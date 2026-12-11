@@ -223,7 +223,11 @@ coordinate but one into the single rectangle over the union of that coordinate
 (`{A,C} ∨ {B,C} = {A∨B, C}`, exact, and what turns a tagged union's width
 growth into depth growth), and WIDENING grows a coordinate to the union of that
 coordinate over its same-arity siblings while the grown rectangle is still
-inside the axis union. Growing one rectangle from `A × P` to `C × P` adds only
+inside the axis union. Fusion runs until no pair can merge. Widening then runs
+until no coordinate can grow. A growth can enable another fusion, and a merge
+can enable more widening. The normalizer stops when widening finds nothing
+to change or when its changes enable no further fusion.
+Growing one rectangle from `A × P` to `C × P` adds only
 `(C ∖ A) × P`. When the two coordinate descriptors have the same brand set,
 their difference is exact, so only the other rectangles need to cover that
 strip. With one other rectangle, coverage of an inhabited strip is a subtype
