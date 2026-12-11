@@ -52,15 +52,6 @@ impl ScopeSnapshot {
         Self { namespace, ..self }
     }
 
-    pub fn in_module(self, module: ModuleId) -> Self {
-        Self {
-            module,
-            namespace: self.namespace,
-            function: None,
-            body_origin: None,
-        }
-    }
-
     /// This scope as the start of a function body: what the body binds stands
     /// apart from what the definition captured.
     pub fn in_body(self) -> Self {
@@ -83,12 +74,5 @@ impl ScopeSnapshot {
     /// scope past the definition's.
     pub fn is_rebound(self) -> bool {
         self.body_origin.is_some_and(|origin| origin != self.namespace)
-    }
-
-    pub fn in_function(self, function: FunctionId) -> Self {
-        Self {
-            function: Some(function),
-            ..self
-        }
     }
 }

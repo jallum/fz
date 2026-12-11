@@ -763,10 +763,6 @@ impl CausalReport {
         }
         totals
     }
-
-    pub fn distinct_demanded_products(&self) -> usize {
-        self.products.values().filter(|work| work.requests > 0).count()
-    }
 }
 
 fn put_count(multiset: &mut BTreeMap<String, u64>, key: String, count: u64) {

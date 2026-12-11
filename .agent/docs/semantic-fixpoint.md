@@ -384,8 +384,8 @@ kind; only `Activation` still rides preservation (fz-kdt.69.2).
 
 `World::callsite_summary`/`callsite_targets` answer the one question lowering
 and demand ask — did this callsite NAME targets? — so they read `None` for an
-absent edge and for an unresolved one alike; `World::callsite_resolution`/
-`callsite_target_resolution` hand back the published answer itself.
+absent edge and for an unresolved one alike; `World::callsite_resolution`
+hands back the published answer itself.
 Naming no targets is not the same claim as never running. For a closure call
 the two are told apart by the callee's transport CARRIER, not by its target
 evidence: `closure_call_form` reads any callee whose layout carries a

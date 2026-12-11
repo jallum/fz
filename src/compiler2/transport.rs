@@ -198,22 +198,6 @@ impl ShapeDescr {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TransportValue<Lane> {
-    Absent,
-    Runtime(Lane),
-    Transport { shape: ShapeId, lanes: Vec<Lane> },
-}
-
-impl<Lane: Copy> TransportValue<Lane> {
-    pub fn runtime_lane(&self) -> Option<Lane> {
-        match self {
-            Self::Runtime(lane) => Some(*lane),
-            Self::Absent | Self::Transport { .. } => None,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TransportClass {
     Value,
