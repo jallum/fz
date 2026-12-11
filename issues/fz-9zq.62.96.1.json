@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-11T06:43:58Z",
+  "description": "Proposed by Remediation (the .96 probe); filed by the Coordinator after a duplicate search. Owner: Remediation. Blocks fz-9zq.62.96.\nWhy: .96's premise (a route product covers the concrete unrollings the receiver keeps raw) is REFUTED on evidence. The covering rule in receiver_rows (a product stack comparable either way with the actual stack, raw row dropped when covered) left 01978 identical: 349 jobs, drive limit, receiver 112/355 with 6 route rows and +2 raw rows per split to 92 (patch: fz-probes/62-96/covering-rule.patch). A probe over 6988 kept-row decisions (fz-probes/62-96/probe96.err): route stack contains the actual stack only ~120 (failing column 1 or 3); incomparable stacks with every other column inside the product's domain 1892; incomparable stacks plus column 1 outside 3963; actual stack contains the route stack ~570. So the unrollings are not inside the routes' stacks as the kernel compares them. Open: (a) the evidence stacks carry shapes the solved routes never produce and the receiver keeps unrolling them (sound, non-converging), or (b) the routes for 112/355 omit stacks the program really reaches (a SOUNDNESS question about route solves; it would become its own ticket ahead of everything else).\nChange: stack_receiver.split lends raw what it already holds: the input rows and the route products it compared. The handler derives, per kept-raw row, covered / split / uncovered and the first column that keeps it; nothing is computed on the producer side for the event.\nDone when: the event exists with a test and a telemetry.md entry; one targeted reading puts the full display of an uncovered stack next to the route stacks and settles (a) versus (b), recorded here; if (b), the Coordinator is told at once and a soundness ticket is filed first.",
+  "id": "fz-9zq.62.96.1",
+  "labels": [],
+  "parent": "fz-9zq.62.96",
+  "priority": 1,
+  "status": "open",
+  "title": "A receiver split lends the input rows and the route products it compared",
+  "type": "task",
+  "updated_at": "2026-12-11T06:43:58Z"
+}
