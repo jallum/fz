@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-11T05:18:27Z",
+  "description": "Proposed by Remediation (the .98 event step); filed by the Coordinator after a duplicate search (no match). Owner: Remediation, after the operand-order ticket. Blocks fz-9zq.62.84.\nFault: a restored accumulator reaches Field as a Ground tuple type; tuple_field_type gives it as a WholeKind list type; list_graph reads only Empty/Cons leaves, so reverse and from_list decline on a list known by its type (01979: 19 FromList drops, leaf whole_kind; after the ordering fix all 32 meet it).\nChange: list_graph takes a step \"a list of element type E, which may be empty\", read from the kernel's list element/emptiness of the type (census for existing kernel helpers first; reuse, do not duplicate). Reverse keeps it (element type and emptiness unchanged); from_list builds its pairs from the element type's tuple fields through the same pair reading. A non-list type still declines with its leaf named.\nDone when: 01979 compiles and matches Elixir on run/interp/build with 0 invented keys (this closes fz-9zq.62.84's done-when); 01860/distiller/01976/01977 binaries byte-identical against the base or each move reported as a labelled rewrite; gate shows only the inherited reds.",
+  "id": "fz-9zq.62.100",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "A list operation reads a list known only by its type",
+  "type": "task",
+  "updated_at": "2026-12-11T05:18:27Z"
+}
