@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-11T08:00:59Z",
+  "description": "Proposed by Optimize (the .103 layer-(c) dig); filed by the Coordinator after a duplicate search. Owner: Optimize. Layer (c) of fz-9zq.62.103. Dig first.\nFault: a union of regular types is regular, so a finite answer exists, but on o_rev the construction never closes: Types::recursive -\u003e solve_recursive -\u003e resolve_classes -\u003e intern a solved node -\u003e normal_form -\u003e normalize_list_clauses -\u003e merge_clauses_that_differ_only_in_head -\u003e Types::union of two recursive frame-tuple heads {:array, A} u {:array, B} -\u003e binary_type_operation -\u003e recursive_operation -\u003e intern -\u003e normal_form -\u003e fuse_tuple_rects rewrites the union as {:array, A u B}, interns the fresh list union, and that list's normal form merges heads again. Open recursive operations grow ~2 per level (284 .. 8,747 at union depth 141 .. 4,373); binders minted reach 1,048,576 by 83 s; no level returns to an operation already open, so recursive_operation's cycle check never fires. The operation keys are freshly built operand types each level, not canonical ones, so the coinductive closure does not close.\nFalsifying experiments (on o_rev, over the (a) and (b) prototypes): head merge off -\u003e no union descent; tuple fusion off (fuse_tuple_rects skipped) -\u003e no union descent. Both are links in one cycle. Both runs still time out at 120 s elsewhere (merge off: 9 M split steps by node 5; fusion off: settle 1.1 s, a later phase stalls), which are the representation's other costs.\nDone when: the dig names the minimal change that makes the cycle close (canonical operation keys, or one of the two steps not re-creating the operand), with a red-first fz-types test on a small case that mints fresh operand keys, bounded on the existing counters, and every denotation unchanged; derivations and the 01860/distiller/01976/01977 binaries unchanged or each move labelled, cycles first; any bench rise, pin or ceiling movement goes to the user.",
+  "id": "fz-9zq.62.103.2",
+  "labels": [],
+  "parent": "fz-9zq.62.103",
+  "priority": 1,
+  "status": "open",
+  "title": "A union of recursive frame tuples closes its coinductive operation",
+  "type": "bug",
+  "updated_at": "2026-12-11T08:00:59Z"
+}
