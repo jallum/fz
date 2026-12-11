@@ -11,7 +11,7 @@
   "parent": "fz-9zq.62",
   "priority": 1,
   "status": "open",
-  "title": "A call reaches a receiver's split executable whose row its operands are not in",
+  "title": "A call whose targets differ only in list length routes every value to one of them",
   "type": "bug",
-  "updated_at": "2026-12-11T02:54:34Z"
+  "updated_at": "2026-12-11T03:08:19Z"
 }
