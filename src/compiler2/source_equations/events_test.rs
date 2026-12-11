@@ -1,6 +1,7 @@
 //! The stack solver's decisions, observed through its telemetry events while a
 //! real program compiles and is edited.
 
+use super::lower::{OperandPlace, StackProofFailure};
 use super::routes::Reachable;
 use crate::compiler2::drive::{ExecutionContext, Job};
 use crate::compiler2::drive_harness::assert_resolved;
@@ -50,6 +51,19 @@ fn name(world: &World, function: FunctionId) -> String {
     world.function_ref(function).source_name().unwrap_or("?").to_owned()
 }
 
+/// A refusal as the test reads it: an operand the solver could not label is
+/// named by the function whose call holds it, the path to it through that
+/// call's arguments, and the value the solver saw there.
+fn refusal(world: &World, failure: &StackProofFailure) -> String {
+    match failure {
+        StackProofFailure::UnsupportedFiniteOperand {
+            place: OperandPlace::Call { function, path, .. },
+            value,
+        } => format!("unlabeled {value:?} at {}{path:?}", name(world, *function)),
+        other => format!("{other:?}"),
+    }
+}
+
 fn row(world: &World, row: &[Ty]) -> String {
     row.iter()
         .map(|ty| world.types().display(ty))
@@ -77,7 +91,7 @@ impl SolverEvents {
                     .expect("a solved seed is stored");
                 sink.borrow_mut().solves.push(Solve {
                     seed: row(world, seed),
-                    refusal: solution.refusal().map(|failure| format!("{failure:?}")),
+                    refusal: solution.refusal().map(|failure| refusal(world, failure)),
                     awaited: solution
                         .pending(world)
                         .map(|wait| format!("{:?}", wait.fact()))
@@ -473,4 +487,33 @@ fn a_frame_that_saves_a_map_keeps_its_roots() {
         .unwrap_or_else(|_| panic!("one compile"));
         assert_eq!(log.dropped, Vec::<String>::new(), "no root is dropped");
     }
+}
+
+const SAVES_A_CALL: &str = r#"defmodule Frames do
+  def scan(<<0, rest::binary>>, s), do: scan(rest, [box(1) | s])
+  def scan(<<1, rest::binary>>, [_ | s]), do: scan(rest, s)
+  def scan(<<>>, _), do: :done
+  def box(x), do: {x}
+end
+"#;
+
+/// A seed the solver refuses names the operand it could not label. The frame
+/// this cycle pushes saves what `box/1` returns: a call the solver does not
+/// follow, to a function that declares no contract. The refusal points at the
+/// call that pushes it: `scan`'s recursive call, its second argument (the
+/// stack), first cell.
+#[test]
+fn a_refused_seed_names_the_operand_it_could_not_label() {
+    let [log]: [Log; 1] = compile_steps(&[&[
+        ("frames.fz", SAVES_A_CALL),
+        ("main.fz", &main_calling("Frames.scan(<<0, 1>>, [])")),
+    ]])
+    .try_into()
+    .unwrap_or_else(|_| panic!("one compile"));
+    let refusals = log
+        .solves
+        .iter()
+        .filter_map(|solve| solve.refusal.as_deref())
+        .collect::<Vec<_>>();
+    assert_eq!(refusals, ["unlabeled Opaque at scan[1, 0]"], "{:?}", log.solves);
 }

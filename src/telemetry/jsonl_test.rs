@@ -1156,6 +1156,48 @@ end
 def main(), do: Frames.scan(<<0, 1, 3>>, [], [])
 "#;
 
+/// A refused seed's projection names the operand the solver could not label:
+/// the call holding it, the path to it through that call's arguments, and the
+/// value seen there. Here the frame `scan` pushes saves what `box/1` returns,
+/// a call the solver does not follow to a function that declares no contract.
+#[test]
+fn a_refused_stack_seed_names_its_operand_in_public_json() {
+    let trace = crate::telemetry::public_trace::PublicTrace::compile(
+        r#"defmodule Frames do
+  def scan(<<0, rest::binary>>, s), do: scan(rest, [box(1) | s])
+  def scan(<<1, rest::binary>>, [_ | s]), do: scan(rest, s)
+  def scan(<<>>, _), do: :done
+  def box(x), do: {x}
+end
+def main(), do: Frames.scan(<<0, 1>>, [])
+"#,
+    );
+    let seeds = trace.events_named(&["fz", "compiler2", "stack_seed", "solved"]);
+    let refused = seeds
+        .iter()
+        .map(|seed| &seed.semantic)
+        .filter(|seed| !seed["refusal"].is_null())
+        .collect::<Vec<_>>();
+    let [refused] = refused.as_slice() else {
+        panic!("one seed is refused: {refused:?}");
+    };
+    assert_eq!(refused["refusal"], "UnsupportedFiniteOperand", "{refused}");
+    let operand = &refused["operand"];
+    assert_eq!(
+        (&operand["place"], &operand["path"], &operand["value"]),
+        (
+            &serde_json::json!("call"),
+            &serde_json::json!([1, 0]),
+            &serde_json::json!("Opaque")
+        ),
+        "the stack argument's first pushed cell holds a value the solver does not follow: {operand}"
+    );
+    assert!(
+        operand["function_id"].is_u64() && operand["entry"].is_u64(),
+        "{operand}"
+    );
+}
+
 /// The stack solver's decisions reach the public stream as parseable JSON: the
 /// family's carriers, each solved seed with its refusal and the facts it still
 /// awaits, each re-solved route's links and receiver stacks, and the rows a

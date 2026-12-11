@@ -10,7 +10,7 @@ mod lower;
 mod reads;
 mod receiver;
 mod routes;
-use self::lower::StackProofFailure;
+pub(crate) use self::lower::{OperandPlace, StackProofFailure};
 pub(crate) use adapter::StackLabel;
 pub(crate) use routes::Reachable;
 pub(crate) use stack::data::DataError;

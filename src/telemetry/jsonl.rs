@@ -1745,11 +1745,7 @@ fn write_stack_seed(
     };
     out.push_str(",\"semantic\":{\"seed\":");
     write_types(out, world, seed);
-    out.push_str(",\"refusal\":");
-    match solution.refusal() {
-        Some(failure) => write_str_lit(out, &format!("{failure:?}")),
-        None => out.push_str("null"),
-    }
+    write_stack_refusal(out, solution.refusal());
     out.push_str(",\"awaiting\":[");
     for (index, wait) in solution.pending(world).enumerate() {
         if index > 0 {
@@ -1791,11 +1787,53 @@ fn write_stack_routes(out: &mut String, world: &crate::compiler2::World, ev: &Ev
         }
         out.push_str("]}");
     }
-    out.push_str("],\"refusal\":");
-    match reach.refusal() {
-        Some(failure) => write_str_lit(out, &format!("{failure:?}")),
-        None => out.push_str("null"),
+    out.push(']');
+    write_stack_refusal(out, reach.refusal());
+    out.push('}');
+}
+
+/// Why the stack solver declined, `null` when it did not. An operand it could
+/// not label adds where that operand sits and the value the solver saw there.
+fn write_stack_refusal(out: &mut String, refusal: Option<&crate::compiler2::StackProofFailure>) {
+    use crate::compiler2::{OperandPlace, StackProofFailure};
+    out.push_str(",\"refusal\":");
+    let Some(failure) = refusal else {
+        out.push_str("null");
+        return;
+    };
+    let StackProofFailure::UnsupportedFiniteOperand { place, value } = failure else {
+        write_str_lit(out, &format!("{failure:?}"));
+        return;
+    };
+    write_str_lit(out, "UnsupportedFiniteOperand");
+    out.push_str(",\"operand\":{\"place\":");
+    match place {
+        OperandPlace::SeedArgument(slot) => {
+            write_str_lit(out, "seed_argument");
+            out.push_str(",\"argument\":");
+            push_u64(out, slot.0 as u64);
+        }
+        OperandPlace::SeedCell(depth) => {
+            write_str_lit(out, "seed_cell");
+            out.push_str(",\"depth\":");
+            push_u64(out, *depth as u64);
+        }
+        OperandPlace::Call { function, entry, path } => {
+            write_str_lit(out, "call");
+            write_function_id(out, *function);
+            write_id_field(out, "entry", entry.as_u32());
+            out.push_str(",\"path\":[");
+            for (index, step) in path.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                push_u64(out, *step as u64);
+            }
+            out.push(']');
+        }
     }
+    out.push_str(",\"value\":");
+    write_str_lit(out, &format!("{value:?}"));
     out.push('}');
 }
 

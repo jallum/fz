@@ -44,7 +44,7 @@ fn guard_labels_respect_runtime_atom_equality_and_binary_alignment() {
         verdict(world.types_mut(), &StackLabel::Kind(broad_bits), &by_type),
         GuardAnswer::Unknown
     );
-    assert!(symbols.ordinary(&Value::Opaque).is_err());
+    assert!(symbols.ordinary(&Value::Opaque).is_none());
 }
 
 #[test]

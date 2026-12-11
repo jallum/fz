@@ -1,5 +1,5 @@
 //! Finite symbolic operands and witness-local constructor evidence for lowered transfers.
-use super::lower::{Edge, Guard, GuardAnswer, StackProofFailure, Value, ground_type, runtime_literal};
+use super::lower::{Edge, Guard, GuardAnswer, OperandPlace, StackProofFailure, Value, ground_type, runtime_literal};
 use super::stack::data::{self, DataError, DataLabel, Primitive, SiteOperand, SiteRecord};
 use super::stack::{
     ArgumentSlot, CellIndex, EquationId, FiniteGraph, FiniteLanguages, FiniteSeed, Function,
@@ -508,6 +508,14 @@ fn stack_labels(result: &FiniteLanguages, roots: impl Iterator<Item = EquationId
     }
 }
 
+/// The refusal for an operand whose value has no label.
+fn unlabeled(place: OperandPlace, value: &Value) -> StackProofFailure {
+    StackProofFailure::UnsupportedFiniteOperand {
+        place,
+        value: value.clone(),
+    }
+}
+
 fn witness_records(layouts: &[WitnessLayout]) -> Vec<SiteRecord> {
     layouts
         .iter()
@@ -554,7 +562,9 @@ impl Symbols {
         id
     }
 
-    fn ordinary(&mut self, value: &Value) -> Result<LabelId, StackProofFailure> {
+    /// The label of a value that is not a constructor site, when the solver
+    /// has one for it.
+    fn ordinary(&mut self, value: &Value) -> Option<LabelId> {
         let normalized;
         let value = if let Value::Literal(g) = value {
             normalized = Value::Literal(runtime_literal(g));
@@ -563,7 +573,7 @@ impl Symbols {
             value
         };
         if let Some(&id) = self.ordinary.get(value) {
-            return Ok(id);
+            return Some(id);
         }
         let label = match value {
             Value::Literal(g) => StackLabel::Ground(g.clone()),
@@ -571,11 +581,11 @@ impl Symbols {
             Value::Empty => StackLabel::Empty,
             Value::Map(entries) if entries.is_empty() => StackLabel::EmptyMap,
             Value::Callable(_, arity) => StackLabel::Callable(*arity),
-            _ => return Err(StackProofFailure::UnsupportedFiniteOperand),
+            _ => return None,
         };
         let id = self.push(label);
         self.ordinary.insert(value.clone(), id);
-        Ok(id)
+        Some(id)
     }
 
     fn term(&mut self, value: &Value, site: Site, recipes: &mut Vec<Recipe>) -> Result<Term, StackProofFailure> {
@@ -590,7 +600,18 @@ impl Symbols {
             ),
             Value::Primitive(Primitive::Reverse, arg) => (SiteKind::Reverse, vec![arg.as_ref()]),
             Value::Primitive(Primitive::FromList, arg) => (SiteKind::FromList, vec![arg.as_ref()]),
-            _ => return self.ordinary(value).map(Term::Label),
+            _ => {
+                return self.ordinary(value).map(Term::Label).ok_or_else(|| {
+                    unlabeled(
+                        OperandPlace::Call {
+                            function: site.function,
+                            entry: site.entry,
+                            path: site.path,
+                        },
+                        value,
+                    )
+                });
+            }
         };
         let operands = values
             .into_iter()
@@ -898,11 +919,21 @@ pub(super) fn build(
         function: ids[&entry.function],
         operands: live[&entry.function]
             .iter()
-            .map(|&i| symbols.ordinary(field(&entry.operands, i)?))
+            .map(|&i| {
+                let value = field(&entry.operands, i)?;
+                symbols
+                    .ordinary(value)
+                    .ok_or_else(|| unlabeled(OperandPlace::SeedArgument(i), value))
+            })
             .collect::<Result<_, _>>()?,
         stack: heads
             .into_iter()
-            .map(|head| symbols.ordinary(head))
+            .enumerate()
+            .map(|(depth, head)| {
+                symbols
+                    .ordinary(head)
+                    .ok_or_else(|| unlabeled(OperandPlace::SeedCell(depth), head))
+            })
             .collect::<Result<_, _>>()?,
     };
     let mut pending = Vec::new();
