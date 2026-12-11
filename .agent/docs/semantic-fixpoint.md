@@ -407,8 +407,8 @@ return, so the callsite's return agrees with the value type its rows produce
 resolving to a function returning `binary` settles as `any`). A callsite whose
 only rows are unnamed stays `Unresolved`.
 
-Because the walk publishes unconditionally, the analysis's SILENCE about a
-callsite is knowledge — the walk no longer reaches it — and its edge
+Because the walk publishes every followed callsite unconditionally, the analysis's SILENCE about a
+followed callsite is knowledge — the walk no longer reaches it — and its edge
 withdraws. `World::preserved_analysis_claims` therefore carries no callsite
 kind; only `Activation` still rides preservation (fz-kdt.69.2).
 
@@ -554,7 +554,9 @@ that nest a constructor in itself before it is reached. `CallSiteSummary` snapsh
 `return_ty: Option<Ty>` — honest mid-ascent records whose `None` reads, behind
 the settled gate, as "provably never returns" (`settled_return`).
 
-`CallSiteTargets(a, callsite)` is the membership signal: each edge carries only
+`CallSiteTargets(a, callsite)` is the membership signal, published only for a
+callsite a stack family follows (`source_equations::follows_call_site`) and
+defined as world data for every reached callsite: each edge carries only
 callee identity plus the selected activation key, so surface/return type ascents
 do not bump the revision that reachability readers subscribe to.
 `CallSiteSummary(a, callsite)` remains the semantic call boundary, held as world data
@@ -891,8 +893,8 @@ the basis for the remaining type-system tickets.
   (`World::seed_activation_producer`). A key a caller discovered, and any
   seated key, is the caller's to publish and to withdraw.
 - `AnalyzeActivation(a)` owns `ActivationAnalyzed(a)`, `ReturnType(a)`,
-  `CallSiteTargets(...)`, and any callee demand facts it
-  publishes; it publishes an edge for every callsite it reaches, so an omitted
+  `CallSiteTargets(...)` for followed callsites, and any callee demand facts it
+  publishes; it publishes an edge for every followed callsite it reaches, so an omitted
   edge is withdrawn by any conclusion, while an omitted `Activation` is
   withdrawn only by a rebased one. It
   schedules no follow-up job of its own: publishing `Activation(callee_key)` is

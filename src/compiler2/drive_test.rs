@@ -5928,13 +5928,12 @@ fn compiler2_analyze_activation_publishes_no_fact_per_ordinary_call_site() {
                     | FactKey::ActivationInputs(_)
                     | FactKey::NameableModules
                     | FactKey::Raisable(_)
-                    | FactKey::CallSiteTargets(_)
             )
         })
         .collect();
     assert!(
         per_call_site.is_empty(),
-        "a call site's summary is data, not a fact: {per_call_site:?}",
+        "a call site's summary and targets are data, not facts, where no stack family follows the call: {per_call_site:?}",
     );
     assert!(
         effects

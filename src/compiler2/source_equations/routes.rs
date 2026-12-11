@@ -1,5 +1,4 @@
 use super::{Cycle, ReceiverRows, Route, adapter::Adapted, reads::RecordedReads};
-use crate::compiler2::body::{ControlDestination, DirectCallee};
 use crate::compiler2::drive::UseCollector;
 use crate::compiler2::{ActivationKey, CallSiteKey, ControlEntryId, FactKey, LoweredBody, LoweredTail, World};
 use std::{
@@ -53,18 +52,12 @@ fn reachable(world: &World, root: &ActivationKey, cycle: &Cycle) -> (RecordedRea
         let body = world.lowered_body(source.function);
         let LoweredBody::Clauses { entries, .. } = body.as_ref();
         for (index, entry) in entries.iter().enumerate() {
-            let LoweredTail::DirectCall {
-                callsite,
-                callee: DirectCallee::Function(f),
-                dest: ControlDestination::Return,
-                ..
-            } = &entry.tail
-            else {
-                continue;
-            };
-            if !cycle.positions.contains_key(f) {
+            if !cycle.follows(&entry.tail) {
                 continue;
             }
+            let LoweredTail::DirectCall { callsite, .. } = &entry.tail else {
+                continue;
+            };
             let site = CallSiteKey {
                 activation: source.clone(),
                 callsite: *callsite,
