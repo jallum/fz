@@ -264,6 +264,19 @@ fn readings_that_change_nothing_return_the_recursive_type() {
 }
 
 #[test]
+fn closure_folding_leaves_closure_free_recursion_unopened() {
+    let mut types = Types::new();
+    let tree = tree(&mut types);
+    let before = types.descr_reads();
+    assert_eq!(types.fold_self_nested_closures(&tree), tree);
+    assert_eq!(
+        types.descr_reads(),
+        before,
+        "a recursive type without closures needs no equation walk"
+    );
+}
+
+#[test]
 fn runtime_value_overlap_reads_labels_through_recursive_unfoldings() {
     let mut t = Types::new();
     let nil = t.nil();
@@ -1303,4 +1316,70 @@ fn recursive_members_keep_the_label_tied_to_a_distinct_recursive_coordinate() {
     assert!(t.is_subtype(&admitted, &solved[1]));
     assert!(t.is_disjoint(&admitted, &solved[0]));
     assert!(t.is_disjoint(&crossed, &solved[1]));
+}
+
+#[test]
+fn forgetting_already_summarized_heads_does_not_reopen_recursive_values() {
+    let mut t = Types::new();
+    let nested = t.recursive(1, |t, me| {
+        let (int, tag) = (t.int(), t.atom_lit("tag"));
+        let list = t.list(me[0]);
+        let tagged = t.tuple(&[tag, me[0]]);
+        let branches = t.union(list, tagged);
+        vec![t.union(int, branches)]
+    })[0];
+    let before = t.interner.recursion.refinements;
+    assert_eq!(t.forget_list_heads(&nested), nested);
+    assert_eq!(
+        t.interner.recursion.refinements, before,
+        "lists whose heads already range over their elements need no new recursive partition"
+    );
+}
+
+#[test]
+fn forgetting_recursive_list_heads_still_widens_positive_head_constraints() {
+    let mut t = Types::new();
+    let int = t.int();
+    let tag = t.atom_lit("tag");
+    let recursive = t.recursive(1, |t, me| {
+        let tail = t.list(me[0]);
+        let headed = t.cons(tag, tail);
+        let leaf = t.union(int, tag);
+        vec![t.union(leaf, headed)]
+    })[0];
+    let widened = t.forget_list_heads(&recursive);
+    let nil = t.empty_list();
+    let other_head = t.cons_cell(int, nil);
+    assert!(t.is_subtype(&recursive, &widened));
+    assert!(t.is_disjoint(&other_head, &recursive));
+    assert!(t.is_subtype(&other_head, &widened));
+}
+
+#[test]
+fn recursive_members_share_an_id_when_an_unfolded_empty_list_moves_into_their_clause() {
+    let mut t = Types::new();
+    let solved = t.recursive(4, |t, vars| {
+        let [left, right, nonempty, pair] = <[Ty; 4]>::try_from(vars).unwrap();
+        let nullable = t.list(pair);
+        let empty = t.empty_list();
+        let separately_nullable = t.union(nonempty, empty);
+        let nonempty_pairs = t.non_empty_list(pair);
+        let both = t.tuple(&[left, right]);
+        vec![nullable, separately_nullable, nonempty_pairs, both]
+    });
+    assert_eq!(
+        solved[0], solved[1],
+        "both sides admit empty and the same nonempty lists"
+    );
+    assert_ne!(solved[0], solved[2], "the nonempty equation retains its exclusion");
+    let empty = t.empty_list();
+    assert!(t.is_subtype(&empty, &solved[0]));
+    assert!(t.is_disjoint(&empty, &solved[2]));
+    assert!(t.is_subtype(&solved[2], &solved[0]));
+    let pair = t.tuple(&[empty, empty]);
+    let one_pair = t.cons_cell(pair, empty);
+    assert!(
+        t.is_subtype(&one_pair, &solved[2]),
+        "the nonempty member still contains lists"
+    );
 }

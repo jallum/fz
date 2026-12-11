@@ -1215,10 +1215,18 @@ impl World {
         if rebased || !withdrawn.is_empty() {
             let mut entries = previous_output_keys
                 .iter()
-                .filter(|key| self.activations.retained_from_prior_submission(key))
-                .filter(|key| (rebased && next.contains_key(*key)) || withdrawn.contains(*key))
+                .filter(|key| {
+                    withdrawn.contains(*key)
+                        || (rebased && next.contains_key(*key) && self.activations.retained_from_prior_submission(key))
+                })
                 .collect::<Vec<_>>();
-            entries.sort_by(|left, right| left.semantic_cmp(right, &self.types));
+            // A retained restart also clears returns in a shared recurrence.
+            entries.sort_by(|left, right| {
+                self.activations
+                    .retained_from_prior_submission(right)
+                    .cmp(&self.activations.retained_from_prior_submission(left))
+                    .then_with(|| left.semantic_cmp(right, &self.types))
+            });
             let mut visited = HashSet::default();
             for entry in entries {
                 if self.recursive_seed_narrowed(entry, job, next.get(entry)) {
@@ -1277,6 +1285,7 @@ impl World {
         visited: &mut HashSet<ActivationKey>,
         reset: &mut RecursiveReset,
     ) {
+        let clear_returns = self.activations.retained_from_prior_submission(entry);
         let mut pending = vec![entry.clone()];
         while let Some(key) = pending.pop() {
             if !visited.insert(key.clone()) {
@@ -1299,7 +1308,7 @@ impl World {
                 }
                 pending.push(callee.clone());
             }
-            if self.activations.reset_return(&key) {
+            if clear_returns && self.activations.reset_return(&key) {
                 reset.returns += 1;
                 reset.shifts.push(DependencyKey::Fact(FactKey::ReturnType(key)));
             }
@@ -1321,7 +1330,7 @@ impl World {
         mut contributions: Vec<(ActivationKey, ActivationInput)>,
     ) -> HashMap<ActivationKey, ActivationInputAlternatives> {
         for (activation, input) in &mut contributions {
-            input.record_entry_reach(&mut self.types);
+            input.record_entry_reach(&self.types);
             self.types.address_inputs(&mut input.columns);
             self.forget_list_heads_the_key_forgot(activation, &mut input.columns);
             self.types.fold_self_nested_closures_in_inputs(&mut input.columns);
@@ -1331,10 +1340,13 @@ impl World {
                 .iter()
                 .filter(|(key, _)| key == caller)
                 .map(|(_, row)| row);
-            let fold = self
-                .activation_inputs
-                .get(caller)
-                .and_then(|standing| standing.fold_joint_step(&mut self.types, offers));
+            let fold = self.activation_inputs.get(caller).and_then(|standing| {
+                if offers.clone().all(|o| o.bounded) {
+                    None
+                } else {
+                    standing.fold_joint_step(&mut self.types, offers)
+                }
+            });
             self.report_clash_folds(ClashSite::Evidence, caller.function);
             fold.map(|fold| (caller, fold))
         } else {
@@ -1349,7 +1361,7 @@ impl World {
                     continue;
                 }
                 input.columns[column] = folded;
-            } else {
+            } else if !input.bounded {
                 self.fold_clashes_against_standing_row(&activation, &mut input);
             }
             let row = ActivationInputRow::new(input.columns, input.passed);

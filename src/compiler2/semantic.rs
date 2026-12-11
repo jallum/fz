@@ -1360,6 +1360,8 @@ impl ActivationInputRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActivationInput {
     pub columns: Vec<Ty>,
+    /// The submitting call is internal to a proved bounded input cycle.
+    pub bounded: bool,
     pub passed: Vec<MapReach>,
     /// Positions whose source operand is a literal at every contributing site.
     pub(super) literals: smallvec::SmallVec<[usize; 2]>,
@@ -1367,7 +1369,7 @@ pub struct ActivationInput {
 
 impl ActivationInput {
     /// Capture entry evidence before canonicalization changes the column types.
-    pub(super) fn record_entry_reach(&mut self, types: &mut Types) {
+    pub(super) fn record_entry_reach(&mut self, types: &Types) {
         self.passed.resize(self.columns.len(), MapReach::NONE);
         for (entry, column) in self.passed.iter_mut().zip(&self.columns) {
             *entry = entry.join(MapReach::of(types, column));
@@ -1381,6 +1383,7 @@ impl From<Vec<Ty>> for ActivationInput {
             columns,
             passed: Vec::new(),
             literals: smallvec::SmallVec::new(),
+            bounded: false,
         }
     }
 }
