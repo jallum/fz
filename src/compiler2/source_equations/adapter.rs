@@ -708,11 +708,11 @@ fn verdict(types: &mut Types, label: &Label, region: &Region<Ty>) -> GuardAnswer
     }
 }
 
-fn permitted(world: &mut World, labels: &[Label], region: &Region<Ty>, pass: bool) -> Vec<LabelId> {
+fn permitted(types: &mut Types, labels: &[Label], region: &Region<Ty>, pass: bool) -> Vec<LabelId> {
     labels
         .iter()
         .enumerate()
-        .filter_map(|(i, label)| (!verdict(world.types_mut(), label, region).rules_out(pass)).then_some(LabelId(i)))
+        .filter_map(|(i, label)| (!verdict(types, label, region).rules_out(pass)).then_some(LabelId(i)))
         .collect()
 }
 
@@ -726,7 +726,7 @@ fn present(offset: usize) -> SignedPrefix {
 }
 
 fn guards(
-    world: &mut World,
+    types: &mut Types,
     labels: &[Label],
     tests: &[Guard],
     mut transfer: Transfer,
@@ -749,10 +749,10 @@ fn guards(
             }
             Value::Argument(argument) => transfer.operands.push(OperandFilter {
                 argument: *argument,
-                permitted: permitted(world, labels, region, *pass),
+                permitted: permitted(types, labels, region, *pass),
             }),
             Value::Cell(index) => {
-                let allowed = permitted(world, labels, region, *pass);
+                let allowed = permitted(types, labels, region, *pass);
                 // Most projected questions fail if the cell cannot be
                 // resolved. A general guard can read other subjects.
                 let admits_absence = !pass || matches!(region, Region::Guard(_));
@@ -936,7 +936,7 @@ pub(super) fn build(
             destination: edge.destination,
         };
         known_sites.insert(site);
-        for transfer in guards(world, &symbols.labels, &edge.tests, transfer)? {
+        for transfer in guards(world.types_mut(), &symbols.labels, &edge.tests, transfer)? {
             transfers.push(transfer);
             sites_by_transfer.push(site);
             widths.push(width);

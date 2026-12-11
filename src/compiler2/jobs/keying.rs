@@ -266,7 +266,7 @@ pub(super) fn derive_recursive(world: &mut World, function: FunctionId) -> Resul
     };
     let recursive = world.reach_returns_to(function, function);
     let members = if recursive {
-        cycle_members(world, function, static_reach)
+        world.cycle_members(function, static_reach)
     } else {
         Vec::new()
     };
@@ -1077,37 +1077,6 @@ fn return_flow_mask(body: &LoweredBody, origins: &InputPositions, input_count: u
 }
 
 type CyclePosition = (FunctionId, usize, Vec<DemandPathStep>);
-
-/// The functions of `function`'s call cycle that have a body: those of its
-/// reach that reach it back, walked over the static call edges its reach
-/// fact already read.
-pub(in crate::compiler2) fn cycle_members(
-    world: &World,
-    function: FunctionId,
-    reach: &BTreeSet<FunctionId>,
-) -> Vec<FunctionId> {
-    let reaches_back = |from: FunctionId| {
-        let mut seen: HashSet<FunctionId> = HashSet::default();
-        let mut pending = vec![from];
-        while let Some(next) = pending.pop() {
-            if !seen.insert(next) || !reach.contains(&next) {
-                continue;
-            }
-            for &edge in world.static_callees(next) {
-                if edge == function {
-                    return true;
-                }
-                pending.push(edge);
-            }
-        }
-        false
-    };
-    reach
-        .iter()
-        .copied()
-        .filter(|member| reaches_back(*member) && matches!(world.function_body_shape(*member), BodyShape::Clauses))
-        .collect()
-}
 
 /// The whole input slots of `callee` that its call cycle supplies, one bit
 /// per slot.

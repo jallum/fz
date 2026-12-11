@@ -1,5 +1,5 @@
-use super::super::PublishedRows;
 use super::super::lower::{ProofReads, templates};
+use super::super::{Cycle, FamilyInputs, PublishedRows};
 use super::*;
 use crate::compiler2::drive_harness::{FunctionCapture, assert_resolved, function_id};
 use crate::compiler2::{CodeSubmission, Compiler2, Job};
@@ -57,7 +57,7 @@ fn a_negative_projected_test_also_accepts_a_missing_cell() {
         Label::Ground(GroundValue::Atom("other".into())),
     ];
     let transfers = guards(
-        &mut world,
+        world.types_mut(),
         &labels,
         &[Guard(
             Value::Cell(CellIndex(0)),
@@ -285,8 +285,8 @@ fn publishing_sites_keep_sibling_stacks_separate_at_one_target_control() {
     let genuine = types.atom_lit("genuine");
     let actual_key = types.union(output, genuine);
     let actual_stack = types.union(nil, one);
-    let family = super::super::FamilyInputs {
-        cycle: std::rc::Rc::new(super::super::Cycle {
+    let family = FamilyInputs {
+        cycle: std::rc::Rc::new(Cycle {
             positions: BTreeMap::from([(source, ArgumentSlot(0)), (destination, ArgumentSlot(1))]),
             consumers: vec![destination],
             preserved: BTreeSet::new(),

@@ -1,4 +1,6 @@
 use super::super::PublishedRows;
+use super::super::adapter::RoutedStackRow;
+use super::super::receiver_rows;
 use super::super::stack::ArgumentSlot;
 use super::{TypedStackRow, Types, publication};
 
@@ -197,22 +199,22 @@ fn receiver_growth_requires_evidence_for_the_callers_other_arguments() {
     let frame = types.cons_cell(a, empty);
     let stacks = types.union(empty, frame);
     for domain in [None, Some(both)] {
-        let product = super::super::adapter::RoutedStackRow {
+        let product = RoutedStackRow {
             operands: vec![(ArgumentSlot(0), domain)],
             stack: stacks,
             partitions: vec![stacks],
         };
         assert_eq!(
-            super::super::receiver_rows(types, &[a, empty], &[(ArgumentSlot(1), product)]),
+            receiver_rows(types, &[a, empty], &[(ArgumentSlot(1), product)]),
             [vec![a, empty]]
         );
     }
-    let supported = super::super::adapter::RoutedStackRow {
+    let supported = RoutedStackRow {
         operands: vec![(ArgumentSlot(0), Some(a))],
         stack: stacks,
         partitions: vec![stacks],
     };
-    let new = super::super::receiver_rows(types, &[a, empty], &[(ArgumentSlot(1), supported)]);
+    let new = receiver_rows(types, &[a, empty], &[(ArgumentSlot(1), supported)]);
     assert!(new.iter().any(|r| r == &[a, stacks]));
 }
 
@@ -225,17 +227,14 @@ fn one_covered_receiver_product_needs_only_one_walk() {
     let empty = types.empty_list();
     let frame = types.cons_cell(a, empty);
     let stacks = types.union(empty, frame);
-    let product = super::super::adapter::RoutedStackRow {
+    let product = RoutedStackRow {
         operands: vec![(ArgumentSlot(0), Some(a))],
         stack: stacks,
         partitions: vec![stacks],
     };
     let bounds = [(ArgumentSlot(1), product)];
-    assert_eq!(
-        super::super::receiver_rows(types, &[a, empty], &bounds),
-        [vec![a, stacks]]
-    );
-    let split = super::super::receiver_rows(types, &[both, empty], &bounds);
+    assert_eq!(receiver_rows(types, &[a, empty], &bounds), [vec![a, stacks]]);
+    let split = receiver_rows(types, &[both, empty], &bounds);
     assert!(
         split.contains(&vec![both, empty]),
         "the other input still needs its own walk"
