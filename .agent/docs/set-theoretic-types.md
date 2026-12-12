@@ -959,7 +959,11 @@ present: on a `%{binary => integer}`, `m[:zzz]` is `nil`, a binary key reads
 that type. A map that writes only named fields (`%{a: integer}`, `%{a: 1}`) or
 nothing (`%{}`) writes no kind, so every domain stays `any` and it holds other
 keys too; so does a struct record, `map_top` and a pattern, so `%{a: x}` still
-matches a map that holds more. The printer names the kinds a type that writes
+matches a map that holds more. Entries are read in order, as a literal writes them:
+a required entry writes its key and replaces what the key held, and an optional
+entry may or may not write it, so the key then holds either value and is still
+required if it was. So `%{a: n, a: 1}` holds `a` as `1`, and a map built from
+pairs that may be `{:k, 1}` or `{:k, "x"}` holds `:k` as an integer or a binary. The printer names the kinds a type that writes
 a kind holds and leaves out the rest. Elixir's checker closes literals, leaves
 patterns open and does not read specs; fz closes what writes a key kind and
 leaves the rest open.

@@ -2326,8 +2326,14 @@ impl Types {
     /// The map type its entries write, as `%{required(k) => v, optional(k) => v}`
     /// does. A literal key names a field, required unless the entry says
     /// otherwise. A domain entry sets the value type of every key of that kind
-    /// the fields do not name, and several entries for one domain join: a
-    /// domain is never required, so the empty map belongs to it.
+    /// the fields do not name. A domain is never required, so the empty map
+    /// belongs to it.
+    ///
+    /// Entries are read in order, as a literal writes them. A required entry
+    /// writes its key, so it replaces what the key held. An optional entry may
+    /// or may not write its key, so the key then holds either value, and is
+    /// still required if it was. Several entries for one domain join the same
+    /// way.
     ///
     /// A map that writes at least one kind of key holds only keys of the kinds
     /// it writes: every other domain is `none`, so a key of another kind is
@@ -2340,9 +2346,15 @@ impl Types {
         for entry in entries {
             match &entry.key {
                 MapTypeKey::Literal(key) => {
-                    let field = MapField {
-                        ty: entry.value,
-                        optional: entry.optional,
+                    let field = match sig.fields.get(key) {
+                        Some(earlier) if entry.optional => MapField {
+                            ty: self.union(earlier.ty, entry.value),
+                            optional: earlier.optional,
+                        },
+                        _ => MapField {
+                            ty: entry.value,
+                            optional: entry.optional,
+                        },
                     };
                     sig.fields.insert(key.clone(), field);
                 }

@@ -880,3 +880,44 @@ fn an_open_map_reads_as_lists_of_any() {
     assert_eq!(t.read_map(&open, MapReading::Values), Some(t.list(any)));
     assert_eq!(t.read_map(&open, MapReading::Entries), Some(t.list(pair)));
 }
+
+/// Entries for one named key are read in order, as a literal writes them.
+/// An optional entry may or may not write the key, so it joins what the key
+/// already holds, as several entries for one kind of key do: `:k` once as an
+/// int and once as a binary holds `:k` as either. A required entry writes
+/// the key, so it replaces what was there.
+#[test]
+fn an_optional_entry_for_a_named_key_joins_what_the_key_holds() {
+    let mut t = Types::new();
+    let (int, binary) = (t.int(), t.str_t());
+    let entry = |value, optional| MapTypeEntry {
+        key: MapTypeKey::Literal(MapKey::Atom("k".to_string())),
+        optional,
+        value,
+    };
+    let either = t.union(int, binary);
+
+    let two_optional = t.map_of_entries(&[entry(int, true), entry(binary, true)]);
+    let expected = field(&mut t, "k", either, true);
+    assert!(
+        t.is_equivalent(&two_optional, &expected),
+        "{}",
+        t.display(&two_optional)
+    );
+
+    let optional_after_required = t.map_of_entries(&[entry(int, false), entry(binary, true)]);
+    let expected = field(&mut t, "k", either, false);
+    assert!(
+        t.is_equivalent(&optional_after_required, &expected),
+        "{}",
+        t.display(&optional_after_required)
+    );
+
+    let required_last = t.map_of_entries(&[entry(int, true), entry(binary, false)]);
+    let expected = field(&mut t, "k", binary, false);
+    assert!(
+        t.is_equivalent(&required_last, &expected),
+        "{}",
+        t.display(&required_last)
+    );
+}
