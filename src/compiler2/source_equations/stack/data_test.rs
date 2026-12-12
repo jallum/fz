@@ -220,6 +220,48 @@ fn from_list_declines_when_a_local_pair_payload_depends_on_its_tail() {
     );
 }
 
+/// Pairs that share a named key build a map that holds the key with either
+/// value. Two constructors write `{:k, int}` and `{:k, binary}` into one
+/// list, so `:maps.from_list` gives `:k` an int or a binary, not only the
+/// value of whichever pair was read last.
+#[test]
+fn pairs_that_share_a_named_key_build_a_map_holding_either_value() {
+    let types = &mut Types::new();
+    let key = types.atom_lit("k");
+    let (int, binary) = (types.int(), types.str_t());
+    let labels = [
+        Label::Empty,
+        Label::Ground(key),
+        Label::Ground(int),
+        Label::WholeKind(binary),
+        Label::Tuple,
+        Label::Tuple,
+        Label::Cons,
+        Label::Primitive(Primitive::FromList),
+    ];
+    let records = [
+        record(0, 4, &[1, 2]),
+        record(0, 5, &[1, 3]),
+        record(0, 6, &[4, 0]),
+        record(1, 6, &[5, 0]),
+        record(2, 6, &[4, 6]),
+        record(3, 6, &[5, 6]),
+        record(0, 7, &[6]),
+    ];
+    let map = materialize(types, &labels, &records, &[id(7)]).unwrap()[&id(7)];
+    let holding = |types: &mut Types, value| {
+        types.map_of_entries(&[MapTypeEntry {
+            key: MapTypeKey::Literal(MapKey::Atom("k".into())),
+            optional: false,
+            value,
+        }])
+    };
+    let an_int = holding(types, int);
+    let a_binary = holding(types, binary);
+    assert!(!types.is_disjoint(&an_int, &map), "{}", types.display(&map));
+    assert!(!types.is_disjoint(&a_binary, &map), "{}", types.display(&map));
+}
+
 /// A list of pairs whose keys are of two kinds builds a map holding both:
 /// the named atom as an optional field and the binaries as their domain,
 /// each with the values paired with it.
