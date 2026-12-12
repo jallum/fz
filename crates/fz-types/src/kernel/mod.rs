@@ -3765,44 +3765,6 @@ impl Types {
         self.widen_literals(&class)
     }
 
-    /// Join a ground column when the result retains exactly the original
-    /// descriptor clauses. A common brand is necessary because the descriptor
-    /// combines the brand and structural axes independently.
-    pub fn exact_ground_union(&mut self, mut members: impl Iterator<Item = Ty>) -> Option<Ty> {
-        let first = members.next()?;
-        let first_attrs = self.ctx().attrs(&first);
-        if first_attrs.has_vars() || first_attrs.has_arrow_signature() {
-            return None;
-        }
-        let mut exact = self.descr(&first).clone();
-        let mut joined = first;
-        for member in members {
-            let cx = self.ctx();
-            let attrs = cx.attrs(&member);
-            let part = cx.descr(&member);
-            if attrs.has_vars() || attrs.has_arrow_signature() || exact.brands != part.brands {
-                return None;
-            }
-            exact = exact.union(cx, part);
-            joined = self.union(joined, member);
-        }
-        fn same_clauses<T: PartialEq>(left: &[T], right: &[T]) -> bool {
-            left.iter().all(|clause| right.contains(clause)) && right.iter().all(|clause| left.contains(clause))
-        }
-        let target = self.descr(&joined);
-        (exact.basic == target.basic
-            && exact.atoms == target.atoms
-            && exact.opaques == target.opaques
-            && exact.brands == target.brands
-            && exact.vars == target.vars
-            && same_clauses(&exact.tuples, &target.tuples)
-            && same_clauses(&exact.lists, &target.lists)
-            && same_clauses(&exact.resources, &target.resources)
-            && same_clauses(&exact.funcs, &target.funcs)
-            && same_clauses(&exact.maps, &target.maps))
-        .then_some(joined)
-    }
-
     pub fn union(&mut self, a: Ty, b: Ty) -> Ty {
         self.union_with_descr(a, b, |types| {
             let cx = types.ctx();

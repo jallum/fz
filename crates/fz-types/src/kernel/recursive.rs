@@ -1049,53 +1049,7 @@ impl Types {
         if let Some(&cluster) = self.interner.recursion.by_key.get(&key) {
             return self.interner.recursion.clusters[cluster].members.clone();
         }
-        if let Some(members) = self.coalesce_tuple_partition(&key) {
-            return members;
-        }
         self.add_cluster(key)
-    }
-
-    /// Binder aliases can expose identical siblings in two tuple products.
-    /// Factor only closed coordinates, where the union can be proved without
-    /// interpreting any of the canonical binders. Retry the partition only
-    /// when the rewritten bodies are identical and the partition must shrink.
-    fn coalesce_tuple_partition(&mut self, key: &[Descr]) -> Option<Vec<Ty>> {
-        if key.len() < 2 || !key.iter().any(|d| d.tuples.len() > 1) {
-            return None;
-        }
-        let mut graph = key.to_vec();
-        let mut changed = false;
-        for d in &mut graph {
-            changed |= self.factor_closed_tuple_coordinates(d);
-        }
-        if !changed || !graph.iter().enumerate().any(|(at, d)| graph[..at].contains(d)) {
-            return None;
-        }
-        let names = (0..key.len())
-            .map(|i| (self.type_var(TypeVarId(CANON_TAG | i as u32)), Ty(NODE_BASE + i as u32)))
-            .collect::<HashMap<_, _>>();
-        for d in &mut graph {
-            d.map_children(&mut |ty, _| names.get(&ty).copied().unwrap_or(ty));
-        }
-        let (classes, shapes) = self.refine(&graph);
-        let resolved = self.resolve_classes(&graph, &classes, shapes);
-        Some(classes.into_iter().map(|class| resolved[class]).collect())
-    }
-
-    fn factor_closed_tuple_coordinates(&mut self, d: &mut Descr) -> bool {
-        let mut rects: Vec<_> = d
-            .tuples
-            .iter()
-            .filter_map(axis::plain_tuple)
-            .map(<[Ty]>::to_vec)
-            .collect();
-        if !axis::fuse_one_coordinate_unions(&mut rects, Ty::eq, |&a, &b| self.exact_ground_union([a, b].into_iter())) {
-            return false;
-        }
-        d.tuples.retain(|clause| axis::plain_tuple(clause).is_none());
-        d.tuples.extend(rects.into_iter().map(axis::tuple_rectangle));
-        self.clause_order().sort_axes(d);
-        true
     }
 
     fn add_cluster(&mut self, key: Vec<Descr>) -> Vec<Ty> {
