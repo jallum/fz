@@ -1,7 +1,13 @@
 use super::LabelId;
-use super::{DataError, DataLabel, DataLabel as Label, Primitive, SiteOperand, SiteRecord, materialize_with_optional};
+use super::{
+    DataError, DataLabel, DataLabel as Label, Node, NodeId, Primitive, SiteOperand, SiteRecord,
+    materialize_with_optional,
+};
+use crate::telemetry::ConfiguredTelemetry;
 use fz_types::{MapDomain, MapKey, MapTypeEntry, MapTypeKey, Ty, Types};
-use std::collections::BTreeMap;
+use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 /// Materialize requested labels. Every type uses the whole operand rows of
 /// its reached constructor sites.
@@ -41,6 +47,56 @@ fn binary_map(types: &mut Types, values: Ty) -> Ty {
         optional: true,
         value: values,
     }])
+}
+
+/// The tuple equations of the system a solve of `requested` hands the kernel,
+/// counted from the `stack_data.solving` event, and the type it answers.
+fn tuple_equations(types: &mut Types, labels: &[DataLabel], records: &[SiteRecord], requested: LabelId) -> (usize, Ty) {
+    let tel = ConfiguredTelemetry::new();
+    let tuples = Rc::new(Cell::new(0));
+    let sink = tuples.clone();
+    tel.attach_raw_event3::<Types, BTreeSet<NodeId>, Vec<Node>, _>(
+        &["fz", "compiler2", "stack_data", "solving"],
+        move |_, _, _, _, live, nodes| {
+            let tuples = live
+                .iter()
+                .filter(|node| matches!(nodes[node.index()], Node::Tuple { .. }));
+            sink.set(tuples.count());
+        },
+    );
+    let answers = materialize_with_optional(&tel, types, labels, records, &[requested], &[]).unwrap();
+    (tuples.get(), answers[&requested].expect("the label is typed"))
+}
+
+/// A constructor reached on several paths writes each row once. Rows that
+/// differ in one position are one row holding both values there, which says
+/// the same thing: `{:a, :x} | {:a, :y}` is `{:a, :x | :y}`. Rows that differ
+/// in two positions stay apart, because joining them would admit a pair
+/// nobody built: `{:a, :x | :y} | {:b, :y}` does not hold `{:b, :x}`.
+#[test]
+fn rows_that_differ_in_one_position_are_written_as_one_row() {
+    let types = &mut Types::new();
+    let [a, b, x, y] = ["a", "b", "x", "y"].map(|name| types.atom_lit(name));
+    let labels = [
+        Label::Ground(a),
+        Label::Ground(b),
+        Label::Ground(x),
+        Label::Ground(y),
+        Label::Tuple,
+    ];
+    let records = [
+        record(0, 4, &[0, 2]),
+        record(1, 4, &[0, 3]),
+        record(2, 4, &[1, 3]),
+        record(3, 4, &[0, 2]),
+    ];
+    let (tuples, result) = tuple_equations(types, &labels, &records, id(4));
+    assert_eq!(tuples, 2, "`{{:a, :x | :y}}` and `{{:b, :y}}`");
+    let built = [(a, x), (a, y), (b, y)].map(|(tag, value)| types.tuple(&[tag, value]));
+    let expected = built.into_iter().fold(types.none(), |all, row| types.union(all, row));
+    assert!(types.is_equivalent(&result, &expected), "{}", types.display(&result));
+    let never_built = types.tuple(&[b, x]);
+    assert!(types.is_disjoint(&result, &never_built));
 }
 
 #[test]

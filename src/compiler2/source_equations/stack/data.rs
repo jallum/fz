@@ -256,6 +256,65 @@ struct DataEquations<'a> {
     allocated: BTreeMap<(LabelId, Option<usize>), NodeId>,
     nodes: Vec<Node>,
     open_local: BTreeSet<NodeId>,
+    /// The node written for a row of these fields.
+    rows: BTreeMap<RowKey, NodeId>,
+    /// The node written for a choice between these members.
+    choices: BTreeMap<BTreeSet<NodeId>, NodeId>,
+}
+
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+enum Constructor {
+    Cell,
+    Tuple,
+}
+
+/// What makes two rows the same row: the constructor and the node in each
+/// position.
+type RowKey = (Constructor, Vec<NodeId>);
+
+/// The key of a node that is a row: a list cell, or a tuple whose fields are
+/// free of each other.
+fn row_key(node: &Node) -> Option<RowKey> {
+    match node {
+        Node::Cons(head, tail) => Some((Constructor::Cell, vec![*head, *tail])),
+        Node::Tuple { fields, equal_fields } if equal_fields.is_empty() => Some((Constructor::Tuple, fields.clone())),
+        _ => None,
+    }
+}
+
+/// The rows of one choice, each position holding the nodes it may be. No two
+/// rows are equal, and no two differ in a single position.
+#[derive(Default)]
+struct Rows(Vec<(Constructor, Vec<BTreeSet<NodeId>>)>);
+
+impl Rows {
+    /// Adds a row without changing what the rows say together. A row equal to
+    /// one already here is that row. A row that differs from one in a single
+    /// position joins it, the position holding both: `{:a, :x} | {:a, :y}` is
+    /// `{:a, :x | :y}`. Rows that differ in two positions stay apart.
+    fn add(&mut self, (constructor, fields): RowKey) {
+        let mut fields: Vec<_> = fields.into_iter().map(|field| BTreeSet::from([field])).collect();
+        while let Some(joined) = self
+            .0
+            .iter()
+            .position(|(other, others)| *other == constructor && joins(constructor, others, &fields))
+        {
+            let (_, others) = self.0.remove(joined);
+            for (position, other) in fields.iter_mut().zip(others) {
+                position.extend(other);
+            }
+        }
+        self.0.push((constructor, fields));
+    }
+}
+
+/// Whether two rows of one constructor differ in at most one position. A
+/// list cell joins another only at its head: the kernel reads a list as
+/// empty or a cell, tail by tail.
+fn joins(constructor: Constructor, left: &[BTreeSet<NodeId>], right: &[BTreeSet<NodeId>]) -> bool {
+    left.len() == right.len()
+        && left.iter().zip(right).filter(|(left, right)| left != right).count() <= 1
+        && (constructor == Constructor::Tuple || left[1] == right[1])
 }
 
 impl<'a> DataEquations<'a> {
@@ -266,7 +325,60 @@ impl<'a> DataEquations<'a> {
             allocated: BTreeMap::new(),
             nodes: Vec::new(),
             open_local: BTreeSet::new(),
+            rows: BTreeMap::new(),
+            choices: BTreeMap::new(),
         }
+    }
+
+    /// The one node for a choice between `members`.
+    fn choice(&mut self, members: BTreeSet<NodeId>) -> NodeId {
+        if let Some(&only) = members.first()
+            && members.len() == 1
+        {
+            return only;
+        }
+        if let Some(&written) = self.choices.get(&members) {
+            return written;
+        }
+        let mut rows = Rows::default();
+        let mut others = Vec::new();
+        for &member in &members {
+            match row_key(&self.nodes[member.0]) {
+                Some(row) => rows.add(row),
+                None => others.push(member),
+            }
+        }
+        let node = self.alternatives_of(others, rows);
+        let id = self.push(node);
+        self.choices.insert(members, id);
+        id
+    }
+
+    /// A choice between `members` and `rows`, each row written once.
+    fn alternatives_of(&mut self, mut members: Vec<NodeId>, rows: Rows) -> Node {
+        for (constructor, fields) in rows.0 {
+            let fields = fields.into_iter().map(|position| self.choice(position)).collect();
+            members.push(self.row_node(constructor, fields));
+        }
+        Node::Alternatives(members)
+    }
+
+    /// The one node for the row of these fields.
+    fn row_node(&mut self, constructor: Constructor, fields: Vec<NodeId>) -> NodeId {
+        let row = (constructor, fields);
+        if let Some(&written) = self.rows.get(&row) {
+            return written;
+        }
+        let node = match (constructor, row.1.as_slice()) {
+            (Constructor::Cell, &[head, tail]) => Node::Cons(head, tail),
+            _ => Node::Tuple {
+                fields: row.1.clone(),
+                equal_fields: Vec::new(),
+            },
+        };
+        let id = self.push(node);
+        self.rows.insert(row, id);
+        id
     }
 
     fn push(&mut self, node: Node) -> NodeId {
@@ -323,6 +435,13 @@ impl<'a> DataEquations<'a> {
         };
         match definition {
             Ok(definition) => {
+                if let Some(row) = row_key(&definition) {
+                    if let Some(&written) = self.rows.get(&row) {
+                        self.allocated.insert(key, written);
+                        return Ok(written);
+                    }
+                    self.rows.insert(row, pending);
+                }
                 self.nodes[pending.0] = definition;
                 Ok(pending)
             }
@@ -341,23 +460,28 @@ impl<'a> DataEquations<'a> {
         records: &[&SiteRecord],
     ) -> Result<Node, DataError> {
         if let DataLabel::Primitive(operation) = shape {
-            let mut inputs = Vec::new();
+            let mut inputs = BTreeSet::new();
             for record in records {
                 let [operand] = record.operands.as_slice() else {
                     return Err(DataError::Unsupported(label));
                 };
-                inputs.push(self.operand(types, record, *operand)?);
+                inputs.insert(self.operand(types, record, *operand)?);
             }
             // The operation's image distributes over the union of its
             // admitted inputs. Nested operands keep their own witness here.
-            let input = self.push(Node::Alternatives(inputs));
+            let input = self.choice(inputs);
             return Ok(Node::Primitive(operation, input, label));
         }
-        let rows = records
-            .iter()
-            .map(|record| self.row(types, shape, record).map(|row| self.push(row)))
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(Node::Alternatives(rows))
+        let mut rows = Rows::default();
+        let mut others = Vec::new();
+        for record in records {
+            let node = self.row(types, shape, record)?;
+            match row_key(&node) {
+                Some(row) => rows.add(row),
+                None => others.push(self.push(node)),
+            }
+        }
+        Ok(self.alternatives_of(others, rows))
     }
 
     fn operand(&mut self, types: &Types, record: &SiteRecord, operand: SiteOperand) -> Result<NodeId, DataError> {
@@ -586,27 +710,26 @@ impl<'a> DataEquations<'a> {
         }
     }
 
-    /// Each `{key, value}` pair a list cell may hold, its key as a type.
+    /// Each `{key, value}` pair a list cell may hold, its key as a type. A
+    /// key that may be several types gives a pair for each.
     fn pairs(&mut self, types: &mut Types, head: NodeId, site: LabelId) -> Result<BTreeSet<(Ty, NodeId)>, DataError> {
-        self.alternatives(types, head)
-            .into_iter()
-            .map(|alternative| {
-                let Node::Tuple { fields, equal_fields } = &self.nodes[alternative.0] else {
-                    return Err(DataError::Unsupported(site));
-                };
-                if !equal_fields.is_empty() {
-                    return Err(DataError::Unsupported(site));
-                }
-                let &[key, value] = fields.as_slice() else {
-                    return Err(DataError::Unsupported(site));
-                };
+        let mut pairs = BTreeSet::new();
+        for alternative in self.alternatives(types, head) {
+            let Some((Constructor::Tuple, fields)) = row_key(&self.nodes[alternative.0]) else {
+                return Err(DataError::Unsupported(site));
+            };
+            let &[key, value] = fields.as_slice() else {
+                return Err(DataError::Unsupported(site));
+            };
+            for key in self.alternatives(types, key) {
                 let key = self
                     .key_type(key)
                     .filter(|key| types.map_key_kinds(key).is_some())
                     .ok_or(DataError::Unsupported(site))?;
-                Ok((key, value))
-            })
-            .collect()
+                pairs.insert((key, value));
+            }
+        }
+        Ok(pairs)
     }
 
     /// Field `index` of every tuple the operand may be: a tuple row's own
