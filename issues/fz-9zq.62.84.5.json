@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-12T01:24:14Z",
+  "description": "Proposed by Remediation (the .103 row probes); filed by the Coordinator after a duplicate search (no match). Owner: Remediation. Relayed user words: \"Park, land the correctness changes.\" (relayed, not verified). Stacked on the row ticket; a rewrite, labelled. This is the commit that turns the 01979 fixture green.\n\nFault: a nested site is written once per control state, so a tuple built inside a cycle repeats its equations for each state and the kernel's recursive solve overflows its stack on 01979 (66 equations, 1,220 nested rounds in solve_equations -\u003e resolve_classes -\u003e intern_partition -\u003e union -\u003e exact_ground_union -\u003e fuse_one_coordinate_unions -\u003e union_with_descr -\u003e solve_equations).\n\nChange: a nested site is written once, not once per control state (the witness-local nested sites are removed).\n\nMeasured (probe, with the row ticket): 01979 compiles and matches expected on run, interp and build with 48 equations and no reversal rule; 01972 and 01860 identical to the row change alone. Caveat from the probe: three fixtures only, and in principle the change can lose which tuple goes with which tail, so the census must be extended before landing.\n\nDone when: 01979 green on run/interp/build; lib and matrix show only the open 01860 reds; the four proof binaries match the row ticket's result or each move is reported as a labelled rewrite; a test shows a nested site's equations are written once (fails on the base); the PR states the cost.",
+  "id": "fz-9zq.62.84.5",
+  "labels": [],
+  "parent": "fz-9zq.62.84",
+  "priority": 1,
+  "status": "open",
+  "title": "A nested site is written once, not once per control state",
+  "type": "bug",
+  "updated_at": "2026-12-12T01:24:14Z"
+}
