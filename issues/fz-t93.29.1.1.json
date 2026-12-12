@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-12T20:36:59Z",
+  "description": "A list that gains one cons cell per call never folds in the clash fold: `[int | []]`, `[int | [int | []]]`, `[int | [int | [int | []]]]` stay three exact lists and the kernel answers Unchanged every round. Fixture 02408 (J.array_push/4, J.object_push/5, J.continue/4) climbs from 2 to 43 rows and fails all three modes on the base at 20 s CPU.\n\nFound by Remediation on dbeca5f95 (#1568 head); evidence fz-probes/62-103/order/fusion-off.md and cons_chain_probe.rs.\n\nCause: when the clash fold rebuilds a nested equation, a child that an older sibling already held, but that is not part of the alternative being rebuilt, was returned with no back edge (crates/fz-types/src/kernel/clash.rs, the `inside \u0026\u0026 *depth != 0 \u0026\u0026 !is_subtype(child, target)` early return from #1318). The walk had planned a fold at that slot and the rebuild silently dropped it.\n\nChange: the early return is gone. Ownership is one condition: a child joins the ancestor's equation only if it is in the ancestor's previous iterate and (at a nested equation) inside the alternative being rebuilt; otherwise it stays beside the back edge, as already happened to any child not inside. Three cases become two.\n\nProof required:\n- New kernel test `a_list_that_gains_one_cell_per_call_settles_as_its_non_empty_lists`: red on the base, green with the change (the join is equivalent to non_empty_list(int)).\n- Fixture 02408 (a decoder whose object key is an atom compiles and matches Elixir) is red on the base and green; it ships with this ticket.\n- fz-types keeps #1318's `widening_a_keyed_object_call_cannot_give_it_an_array_parent` and `one_callers_stack_closes_over_repeated_pushes`.\n- Bench on 01860 and the distiller compile, cycles first, base dbeca5f95 against the change. Any rise goes to the user.\n\nNeighbours: fz-9zq.62.2, fz-9zq.64 (#1318 lineage), fz-9zq.39 (what is fed by a cycle), fz-t93.29.1 (row order; this fix is independent of fusion).\n\nDone when: the kernel test and 02408 are green, the gate is green apart from 01860's known drive limit, and the bench table is in the PR.",
+  "id": "fz-t93.29.1.1",
+  "labels": [],
+  "parent": "fz-t93.29.1",
+  "priority": 1,
+  "status": "open",
+  "title": "A list that gains a cons cell per call folds to its non-empty list",
+  "type": "bug",
+  "updated_at": "2026-12-12T20:36:59Z"
+}
