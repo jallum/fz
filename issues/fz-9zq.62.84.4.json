@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-12T01:24:13Z",
+  "description": "Proposed by Remediation (the .103 row probes, fz-probes/62-103/results.md); filed by the Coordinator after a duplicate search (no match; nearest fz-9zq.62.75, whose children are pure refactors, so this is beside it). Owner: Remediation. Relayed user words: \"Park, land the correctness changes.\" (relayed, not verified by the Coordinator). A rewrite, labelled: a strict improvement (nothing worse, something better), not a refactor, because the solver's equation counts and printed return types move.\n\nFault: data.rs writes a constructor's rows once per witness, so identical rows repeat and rows that differ in one position stay separate. {key, value} has 2 source sites and 8 tuple equations, each pair written twice.\n\nChange: a constructor's rows are written without repeats at the point they are written in data.rs (no pass): identical rows are one row; rows that differ in exactly one position join; a list cell joins only at its head. Exact: it never joins rows that differ in two positions (that join is inexact; the one-equation-per-site probe fails 01972 at the drive limit, 9,715 jobs against 1,398).\n\nMeasured (probes, ca8de36cf): identical final return types on 01972 and 01860 against the earlier fold pass; on 01860 jobs/reads/derivations and every event count identical, solves 77 -\u003e 25 and 70 -\u003e 24, decoder return type 19,132 -\u003e 11,092 characters (66 interned nodes). Bench rows103: -2.66% cycles (paired -2.24 .. -3.00%), -3.30% instructions, noise arm +0.23% / 0.00%. Peak footprint 1,578 MB in every arm; no in-use figure exists for a compile. The built 01860 differs from base in 22 branch instructions that swap between two equivalent copies of OtpJSON.unexpected/8 (plus the Mach-O UUID and signature hashes).\n\nDone when: a red-first test on a small cycle (01972's shape) observes the last stack_data.solving system at no more than 18 equations through the event; four proof binaries (01860, distiller, 01976, 01977) match the base apart from labelled, explained moves; lib and matrix show no new red; the PR states the cost (bench cycles, peak footprint) with its sources and says no in-use figure exists. The removal ledger (what downstream complexity this makes unnecessary) is stacked tickets, one removal per commit, each switched off and checked.",
+  "id": "fz-9zq.62.84.4",
+  "labels": [],
+  "parent": "fz-9zq.62.84",
+  "priority": 1,
+  "status": "open",
+  "title": "Stack rows that differ in one position are written as one row",
+  "type": "task",
+  "updated_at": "2026-12-12T01:24:13Z"
+}
