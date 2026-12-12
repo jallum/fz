@@ -576,14 +576,6 @@ impl<'a> DataEquations<'a> {
     /// A reversed list holds the elements of its operand and is empty only
     /// if the operand can be. Which element ends up where is not followed.
     fn reverse(root: NodeId, list: &BTreeMap<NodeId, ListStep>) -> Node {
-        if let Ok(Some(items)) =
-            homogeneous_alphabet(list, |head| Ok::<_, std::convert::Infallible>(BTreeSet::from([head])))
-        {
-            return Node::HomogeneousList {
-                items,
-                empty: list[&root].empty,
-            };
-        }
         Node::HomogeneousList {
             items: list
                 .values()
