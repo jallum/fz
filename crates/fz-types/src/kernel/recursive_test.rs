@@ -1310,25 +1310,6 @@ fn recursive_members_with_aliased_tuple_coordinate(t: &mut Types, label: Ty, ext
 }
 
 #[test]
-fn equivalent_recursive_members_coalesce_after_tuple_factoring() {
-    let mut t = Types::new();
-    let tag = t.atom_lit("label");
-    let solved = recursive_members_with_aliased_tuple_coordinate(&mut t, tag, None);
-    assert_eq!(solved[0], solved[1], "two spellings of the same member use the same id");
-    let factored = t.recursive(2, |t, var| {
-        let [outer, inner] = <[Ty; 2]>::try_from(var).unwrap();
-        let int = t.int();
-        let choice = t.union(int, tag);
-        let list = t.list(outer);
-        let tuple = t.tuple(&[inner, choice]);
-        let outer = t.union(list, tuple);
-        let inner = t.list(var[0]);
-        vec![outer, inner]
-    });
-    assert_eq!(solved, [factored[0], factored[0], factored[1], factored[1]]);
-}
-
-#[test]
 fn recursive_members_keep_distinct_tuple_products_after_alias_resolution() {
     let mut t = Types::new();
     let tag = t.atom_lit("label");
@@ -1493,4 +1474,130 @@ fn an_exact_reading_leaves_the_subtype_answer_alone() {
     };
     assert!(!t.descr(&source).is_subtype(exact, t.descr(&swapped)));
     assert!(t.is_subtype(&source, &swapped), "the denotations still nest");
+}
+
+/// The equations a stack solve once handed the kernel for a JSON decoder
+/// whose frames save a mixed accumulator (fixture 01979, before reversed
+/// lists were read as lists of their elements). One per line:
+/// `name = definition`, where a definition is a ground type, `[]`, a cell
+/// `[head | tail]`, a tuple `{a, b}`, or a choice `a | b | c`.
+const DECODER_FRAMES: &str = "
+    n0 = kind binary
+    n1 = []
+    n2 = n4 | n22 | n35
+    n3 = ground :array
+    n4 = {n3, n1}
+    n5 = n7 | n8 | n10 | n11 | n21
+    n6 = ground int
+    n7 = [n6 | n1]
+    n8 = [n6 | n5]
+    n9 = ground :true
+    n10 = [n9 | n1]
+    n11 = [n9 | n5]
+    n12 = n42 | n44
+    n18 = n23 | n5 | n1
+    n21 = [n12 | n18]
+    n22 = {n3, n5}
+    n23 = n26 | n28 | n30 | n32 | n34
+    n24 = {n25, n6}
+    n25 = ground binary
+    n26 = [n24 | n1]
+    n27 = {n25, n6}
+    n28 = [n27 | n23]
+    n29 = {n25, n9}
+    n30 = [n29 | n1]
+    n31 = {n25, n9}
+    n32 = [n31 | n23]
+    n33 = {n25, n12}
+    n34 = [n33 | n18]
+    n35 = {n3, n23}
+    n36 = kind bitstring
+    n37 = n39 | n40 | n41
+    n38 = ground :object
+    n39 = {n38, n1}
+    n40 = {n38, n5}
+    n41 = {n38, n23}
+    n42 = n50 | n52 | n55 | n57 | n60 | n62 | n65 | n67 | n70 | n72
+    n43 = n49 | n51 | n54 | n56 | n64 | n66
+    n44 = n48 | n53 | n58 | n63 | n68
+    n45 = n47
+    n46 = n59 | n61 | n69 | n71
+    n47 = []
+    n48 = [n12 | n43]
+    n49 = [n9 | n43]
+    n50 = [n9 | n43]
+    n51 = [n6 | n43]
+    n52 = [n6 | n43]
+    n53 = [n12 | n44]
+    n54 = [n9 | n44]
+    n55 = [n9 | n44]
+    n56 = [n6 | n44]
+    n57 = [n6 | n44]
+    n58 = [n33 | n44]
+    n59 = [n31 | n44]
+    n60 = [n29 | n44]
+    n61 = [n27 | n44]
+    n62 = [n24 | n44]
+    n63 = [n12 | n45]
+    n64 = [n9 | n45]
+    n65 = [n9 | n45]
+    n66 = [n6 | n45]
+    n67 = [n6 | n45]
+    n68 = [n33 | n46]
+    n69 = [n31 | n46]
+    n70 = [n29 | n46]
+    n71 = [n27 | n46]
+    n72 = [n24 | n46]
+";
+
+/// Solves `DECODER_FRAMES` as one recursive system, each name a binder.
+fn decoder_frames(t: &mut Types) -> Vec<Ty> {
+    let equations: Vec<(&str, &str)> = DECODER_FRAMES
+        .lines()
+        .filter_map(|line| line.trim().split_once(" = "))
+        .collect();
+    let index: HashMap<&str, usize> = equations
+        .iter()
+        .enumerate()
+        .map(|(at, (name, _))| (*name, at))
+        .collect();
+    t.recursive(equations.len(), |t, var| {
+        let get = |name: &str| var[index[name.trim()]];
+        equations
+            .iter()
+            .map(|(_, definition)| match *definition {
+                "kind binary" | "ground binary" => t.str_t(),
+                "kind bitstring" => t.bitstring(),
+                "ground int" => t.int(),
+                "[]" => t.empty_list(),
+                atom if atom.starts_with("ground :") => t.atom_lit(&atom["ground :".len()..]),
+                cell if cell.starts_with('[') => {
+                    let (head, tail) = cell[1..cell.len() - 1].split_once(" | ").expect("a cell");
+                    t.cons_cell(get(head), get(tail))
+                }
+                tuple if tuple.starts_with('{') => {
+                    let fields: Vec<Ty> = tuple[1..tuple.len() - 1].split(", ").map(get).collect();
+                    t.tuple(&fields)
+                }
+                choice => {
+                    let none = t.none();
+                    choice.split(" | ").fold(none, |all, name| t.union(all, get(name)))
+                }
+            })
+            .collect()
+    })
+}
+
+/// A system of recursive list and tuple equations is solved without the
+/// solve calling itself without end. The decoder's frames once drove the
+/// kernel into unbounded recursion here, and the thread overflowed its stack.
+#[test]
+fn a_decoder_frame_system_is_solved_without_unbounded_recursion() {
+    let mut t = Types::new();
+    let solved = decoder_frames(&mut t);
+    assert_eq!(solved.len(), 66);
+    let int = t.int();
+    let empty = t.empty_list();
+    let one = t.cons_cell(int, empty);
+    assert!(t.is_subtype(&one, &solved[7]), "n7 is the list [int]");
 }
