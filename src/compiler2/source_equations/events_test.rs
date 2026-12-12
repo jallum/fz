@@ -42,7 +42,29 @@ struct Log {
     woken: Vec<String>,
     dropped: Vec<String>,
     list_elements: BTreeSet<String>,
+    systems: Vec<System>,
     answer: String,
+}
+
+/// One `stack_data.solving` event: how many equations the solve hands the
+/// kernel, and how many of its rows say what an earlier row already said.
+#[derive(Clone, Copy, Debug)]
+struct System {
+    equations: usize,
+    repeated_rows: usize,
+}
+
+/// The rows among `live` that have the fields of an earlier row.
+fn repeated_rows(live: &BTreeSet<NodeId>, nodes: &[Node]) -> usize {
+    let mut written = BTreeSet::new();
+    live.iter()
+        .filter_map(|node| match &nodes[node.index()] {
+            Node::Cons(head, tail) => Some(vec![*head, *tail]),
+            Node::Tuple { fields, .. } => Some(fields.clone()),
+            _ => None,
+        })
+        .filter(|row| !written.insert(row.clone()))
+        .count()
 }
 
 /// The value an equation stands for, written as a type: a leaf by its type,
@@ -192,9 +214,12 @@ impl SolverEvents {
         tel.attach_raw_event3::<fz_types::Types, BTreeSet<NodeId>, Vec<Node>, _>(
             &["fz", "compiler2", "stack_data", "solving"],
             move |_, _, _, types, live, nodes| {
-                sink.borrow_mut()
-                    .list_elements
-                    .extend(list_elements(types, live, nodes));
+                let mut log = sink.borrow_mut();
+                log.list_elements.extend(list_elements(types, live, nodes));
+                log.systems.push(System {
+                    equations: live.len(),
+                    repeated_rows: repeated_rows(live, nodes),
+                });
             },
         );
         let answer = Rc::new(RefCell::new(String::new()));
@@ -679,7 +704,7 @@ fn a_frame_built_two_ways_answers_only_what_both_agree_on() {
     .unwrap_or_else(|_| panic!("one compile"));
     let last = log.solves.last().expect("the seed is solved");
     assert_eq!((&last.refusal, last.awaited.len()), (&None, 0), "{:?}", log.solves);
-    let both_sides = ["{:a, int}", "{:b, int}", "{:took, {:a, int} | {:b, int}}"];
+    let both_sides = ["{:a | :b, int}", "{:took, {:a | :b, int}}"];
     assert_eq!(log.list_elements, BTreeSet::from(both_sides.map(str::to_owned)));
 }
 
@@ -714,4 +739,68 @@ fn an_operation_reads_the_operations_inside_its_operand_resolved() {
     let last = log.solves.last().expect("the seed is solved");
     assert_eq!((&last.refusal, last.awaited.len()), (&None, 0), "{:?}", log.solves);
     assert_eq!(log.dropped, Vec::<String>::new(), "no root is dropped");
+}
+
+const NESTING_DECODER: &str = r#"defmodule J do
+  def value(<<byte, rest::bits>>, acc, stack) when byte == 32, do: value(rest, acc, stack)
+  def value(<<?1, rest::bits>>, acc, stack), do: continue(rest, acc, stack, 1)
+  def value(<<?[, rest::bits>>, acc, stack), do: array_start(rest, acc, stack)
+  def value(<<?{, rest::bits>>, acc, stack), do: object_start(rest, acc, stack)
+  def value(_, acc, stack), do: {:continue, {<<>>, acc, stack}}
+
+  def array_start(<<?], rest::bits>>, acc, stack), do: continue(rest, acc, stack, [])
+  def array_start(rest, acc, stack), do: value(rest, [], [:array, acc | stack])
+
+  def array_push(<<?], rest::bits>>, acc0, stack0, value) do
+    acc = [value | acc0]
+    [_, old_acc | stack] = stack0
+    continue(rest, old_acc, stack, :lists.reverse(acc))
+  end
+  def array_push(<<?,, rest::bits>>, acc, stack, value), do: value(rest, [value | acc], stack)
+  def array_push(_, acc, stack, value), do: {:continue, {<<>>, acc, stack, value}}
+
+  def object_start(<<?}, rest::bits>>, acc, stack), do: continue(rest, acc, stack, %{})
+  def object_start(<<?", rest::bits>>, old_acc, stack0), do: key(rest, [], [:object, old_acc | stack0])
+  def object_start(_, acc, stack), do: {:continue, {<<>>, acc, stack}}
+
+  def key(<<?", rest::bits>>, acc, stack), do: object_value(rest, acc, stack, "k")
+  def key(_, acc, stack), do: {:continue, {<<>>, acc, stack}}
+
+  def object_value(<<?:, rest::bits>>, acc, stack, key), do: value(rest, acc, [key | stack])
+  def object_value(_, acc, stack, _), do: {:continue, {<<>>, acc, stack}}
+
+  def object_push(<<?}, rest::bits>>, acc0, stack0, value, key) do
+    acc = [{key, value} | acc0]
+    [_, old_acc | stack] = stack0
+    continue(rest, old_acc, stack, :maps.from_list(acc))
+  end
+  def object_push(<<?,, rest::bits>>, acc0, stack, value, key), do: key(rest, [{key, value} | acc0], stack)
+  def object_push(_, acc, stack, _, _), do: {:continue, {<<>>, acc, stack}}
+
+  def continue(rest, acc, stack0, value) do
+    case stack0 do
+      [] -> {value, acc, rest}
+      [:array | _] -> array_push(rest, acc, stack0, value)
+      [:object | _] -> object_value(rest, acc, stack0, value)
+      [key | stack] -> object_push(rest, acc, stack, value, key)
+    end
+  end
+end
+"#;
+
+/// A decoder whose accumulator and stack nest through each other reaches each
+/// of its constructors on many paths. The system its last data solve hands
+/// the kernel writes each row once, so it stays small: no row repeats an
+/// earlier one, and the whole system is at most 18 equations.
+#[test]
+fn a_row_reached_on_many_paths_is_written_once() {
+    let [log]: [Log; 1] = compile_steps(&[&[
+        ("j.fz", NESTING_DECODER),
+        ("main.fz", &main_calling(r#"J.value("[1,{\"k\":[1]}]", [], [])"#)),
+    ]])
+    .try_into()
+    .unwrap_or_else(|_| panic!("one compile"));
+    let last = log.systems.last().expect("the decoder's data is solved");
+    assert_eq!(last.repeated_rows, 0, "{:?}", log.systems);
+    assert!(last.equations <= 18, "{:?}", log.systems);
 }
