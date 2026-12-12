@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-12T02:37:45Z",
+  "description": "Proposed by Remediation (the .84.4 exact-rows build, fixture 01976); filed by the Coordinator after a duplicate search (no match; nearest fz-9zq.62.85, a different mechanism: rows bounded for a map-saving stack cycle). Owner: Remediation (may be the same defect as fz-9zq.62.103.2; decide when the producing step is named).\n\nFault: at 01d9bfa41, compiling fixture 01976 publishes 120 facts (110 callsite inputs, 10 return types) that hold a map whose values can only be that same map again, `%{optional(:k) =\u003e μu. %{optional(:k) =\u003e u} \u0026 not(%{})}`. No finite value fits that type, and the program builds %{k: 1}. So it is narrower than the values the program builds: a wrong answer that happens not to change this program's output. With exact rows (fz-9zq.62.84.4) the count is 0; no other proof program (01860, distiller, 01977, 01972) has one on either arm. Exact rows stop this instance without fixing the step that produced it. Not established: whether the kernel's solve of the 36-equation system or a fold after it produces it.\n\nEvidence: fz-probes/62-103/endless_maps.py, rows-01976/continue-inputs.base.txt and .rows.txt, results.md \"Exact rows as built\".\n\nDone when: the producing step is named with a reduced reproduction at that commit and a red test that fails there; the fix lands as its own change with the cost stated.",
+  "id": "fz-9zq.62.107",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "A map built inside a recursive value is typed as a map of itself forever",
+  "type": "bug",
+  "updated_at": "2026-12-12T02:37:45Z"
+}
