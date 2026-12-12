@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-12T20:36:59Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-t93.29.1",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "A list that gains a cons cell per call folds to its non-empty list",
   "type": "bug",
-  "updated_at": "2026-12-12T20:36:59Z"
+  "updated_at": "2026-12-12T20:38:50Z"
 }
