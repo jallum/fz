@@ -5,8 +5,9 @@ use fz_types::{MapLiteralKey, Ty, Types};
 use super::LabelId;
 use crate::telemetry::{Telemetry, TelemetryExt as _};
 
-/// The equations a data solve hands the kernel to solve together: the live
-/// node ids and the node table they index.
+/// The equations a data solve hands the kernel to solve together: the type
+/// table their ground types live in, the live node ids and the node table
+/// they index.
 const DATA_EQUATIONS_SOLVING: &[&str] = &["fz", "compiler2", "stack_data", "solving"];
 
 #[derive(Clone, Copy, Debug)]
@@ -468,7 +469,7 @@ impl<'a> DataEquations<'a> {
         for (binder, node) in live.iter().enumerate() {
             index[node.0] = binder;
         }
-        tel.raw_event2(DATA_EQUATIONS_SOLVING, &live, &self.nodes);
+        tel.raw_event3(DATA_EQUATIONS_SOLVING, &*types, &live, &self.nodes);
         let types = types.recursive(live.len(), |types, variables| {
             live.iter()
                 .map(|node| self.nodes[node.0].emit(types, |id| variables[index[id.0]]))

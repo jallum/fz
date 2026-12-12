@@ -28,7 +28,8 @@ pub(super) struct Entry {
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum SiteKind {
-    Tuple,
+    /// A tuple of this many fields.
+    Tuple(usize),
     Cons,
     Map,
     /// A library operation the solver follows, over its one operand.
@@ -284,7 +285,7 @@ impl Adapted {
                 StackLabel::Empty => DataLabel::Empty,
                 StackLabel::EmptyMap => DataLabel::EmptyMap,
                 StackLabel::Site(SiteKind::Cons) => DataLabel::Cons,
-                StackLabel::Site(SiteKind::Tuple) => DataLabel::Tuple,
+                StackLabel::Site(SiteKind::Tuple(_)) => DataLabel::Tuple,
                 StackLabel::Site(SiteKind::Primitive(operation)) => DataLabel::Primitive(*operation),
                 StackLabel::Site(SiteKind::Map) => DataLabel::Map,
                 StackLabel::Callable(ty) => DataLabel::WholeKind(*ty),
@@ -592,7 +593,7 @@ impl Symbols {
         let (kind, values) = match value {
             Value::Argument(index) => return Ok(Term::Argument(*index)),
             Value::Cell(index) => return Ok(Term::Cell(*index)),
-            Value::Tuple(fields) => (SiteKind::Tuple, fields.iter().collect::<Vec<_>>()),
+            Value::Tuple(fields) => (SiteKind::Tuple(fields.len()), fields.iter().collect::<Vec<_>>()),
             Value::Cons(pair) => (SiteKind::Cons, vec![&pair.0, &pair.1]),
             Value::Map(fields) if !fields.is_empty() => (
                 SiteKind::Map,
@@ -685,7 +686,7 @@ fn liveness(
             .get_mut(&edge.source)
             .ok_or(StackProofFailure::EdgeSourceOutsideGraph)?;
         for Guard(subject, _, _) in &edge.tests {
-            if let Value::Argument(index) = subject {
+            if let (Value::Argument(index), _) = tested_place(subject) {
                 source.insert(*index);
             }
         }
@@ -725,8 +726,14 @@ fn category(types: &mut Types, label: &StackLabel) -> Option<Ty> {
             let any = types.any();
             types.cons_cell(any, any)
         }
-        StackLabel::Site(SiteKind::Tuple) => return None,
+        StackLabel::Site(SiteKind::Tuple(arity)) => tuple_of(types, *arity),
     })
+}
+
+/// Every tuple of `arity` fields.
+fn tuple_of(types: &mut Types, arity: usize) -> Ty {
+    let any = types.any();
+    types.tuple(&vec![any; arity])
 }
 
 fn verdict(types: &mut Types, label: &StackLabel, region: &Region<Ty>) -> GuardAnswer {
@@ -757,6 +764,12 @@ fn verdict(types: &mut Types, label: &StackLabel, region: &Region<Ty>) -> GuardA
                 .map_or(GuardAnswer::Unknown, |_| GuardAnswer::Fails),
             _ => GuardAnswer::Fails,
         },
+        Region::TupleArity(arity) => category(types, label)
+            .map(|ty| {
+                let tuples = tuple_of(types, *arity as usize);
+                GuardAnswer::of_type(types, &ty, &tuples)
+            })
+            .unwrap_or(GuardAnswer::Unknown),
         _ => GuardAnswer::Unknown,
     }
 }
@@ -771,12 +784,66 @@ fn declined(answers: &[LabelAnswer], label: LabelId) -> Option<&DataError> {
         .err()
 }
 
-fn permitted(types: &mut Types, labels: &[StackLabel], region: &Region<Ty>, pass: bool) -> Vec<LabelId> {
-    labels
-        .iter()
-        .enumerate()
-        .filter_map(|(i, label)| (!verdict(types, label, region).rules_out(pass)).then_some(LabelId(i)))
-        .collect()
+/// The cycle's labels and, for each constructor site, the operands of every
+/// construction of it. One site can be reached with different operands, so
+/// what it writes is known only by all of its constructions together.
+struct Written<'a> {
+    labels: &'a [StackLabel],
+    constructions: Vec<Vec<&'a [Term]>>,
+}
+
+impl<'a> Written<'a> {
+    fn new(labels: &'a [StackLabel], recipes: impl Iterator<Item = &'a Recipe>) -> Self {
+        let mut constructions = vec![Vec::new(); labels.len()];
+        for recipe in recipes {
+            constructions[recipe.label.0].push(recipe.operands.as_slice());
+        }
+        Self { labels, constructions }
+    }
+
+    /// What `region` says of the value `path` leads to inside `label`: the
+    /// label itself for an empty path, otherwise the field of a tuple site
+    /// that every construction of it writes as a label with one answer.
+    fn verdict(&self, types: &mut Types, label: LabelId, path: &[usize], region: &Region<Ty>) -> GuardAnswer {
+        let Some((field, rest)) = path.split_first() else {
+            return verdict(types, &self.labels[label.0], region);
+        };
+        if !matches!(self.labels[label.0], StackLabel::Site(SiteKind::Tuple(_))) {
+            return GuardAnswer::Unknown;
+        }
+        let mut answers = self.constructions[label.0]
+            .iter()
+            .map(|fields| match fields.get(*field) {
+                Some(Term::Label(written)) => self.verdict(types, *written, rest, region),
+                _ => GuardAnswer::Unknown,
+            });
+        let first = answers.next().unwrap_or(GuardAnswer::Unknown);
+        if answers.all(|answer| answer == first) {
+            first
+        } else {
+            GuardAnswer::Unknown
+        }
+    }
+
+    /// The labels a place may hold on the branch taken when the test of
+    /// `region` at `path` inside it comes out as `pass`.
+    fn permitted(&self, types: &mut Types, path: &[usize], region: &Region<Ty>, pass: bool) -> Vec<LabelId> {
+        (0..self.labels.len())
+            .map(LabelId)
+            .filter(|label| !self.verdict(types, *label, path, region).rules_out(pass))
+            .collect()
+    }
+}
+
+/// The value a guard's subject reads and the fields it follows inside it.
+fn tested_place(mut subject: &Value) -> (&Value, Vec<usize>) {
+    let mut path = Vec::new();
+    while let Value::Primitive(Primitive::Field(field), whole) = subject {
+        path.push(*field);
+        subject = whole;
+    }
+    path.reverse();
+    (subject, path)
 }
 
 fn present(offset: usize) -> SignedPrefix {
@@ -790,14 +857,16 @@ fn present(offset: usize) -> SignedPrefix {
 
 fn guards(
     types: &mut Types,
-    labels: &[StackLabel],
+    written: &Written,
     tests: &[Guard],
     mut transfer: Transfer,
 ) -> Result<Vec<Transfer>, StackProofFailure> {
+    let labels = written.labels;
     let mut cells = BTreeMap::<CellIndex, (Vec<LabelId>, bool)>::new();
     for Guard(subject, region, pass) in tests {
-        match subject {
-            Value::Stack(offset) => {
+        let (place, path) = tested_place(subject);
+        match place {
+            Value::Stack(offset) if path.is_empty() => {
                 let mut test = present(offset.0);
                 test.positive = *pass;
                 match region {
@@ -812,10 +881,10 @@ fn guards(
             }
             Value::Argument(argument) => transfer.operands.push(OperandFilter {
                 argument: *argument,
-                permitted: permitted(types, labels, region, *pass),
+                permitted: written.permitted(types, &path, region, *pass),
             }),
             Value::Cell(index) => {
-                let allowed = permitted(types, labels, region, *pass);
+                let allowed = written.permitted(types, &path, region, *pass);
                 // Most projected questions fail if the cell cannot be
                 // resolved. A general guard can read other subjects.
                 let admits_absence = !pass || matches!(region, Region::Guard(_));
@@ -941,6 +1010,7 @@ pub(super) fn build(
             .collect::<Result<_, _>>()?,
     };
     let mut pending = Vec::new();
+    let mut constructions = Vec::new();
     for edge in edges {
         let carrier = carriers[&edge.destination];
         let (heads, tail) = stack_parts(field(&edge.operands, carrier)?);
@@ -986,24 +1056,25 @@ pub(super) fn build(
                 prefix,
                 retain,
             },
-            recipes,
             width,
         ));
+        constructions.push(recipes);
     }
 
+    let written = Written::new(&symbols.labels, constructions.iter().flatten());
     let mut recipes_by_transfer = Vec::new();
     let mut sites_by_transfer = Vec::new();
     let mut known_sites = BTreeSet::new();
     let mut widths = Vec::new();
     let mut transfers = Vec::new();
-    for (edge, transfer, recipes, width) in pending {
+    for ((edge, transfer, width), recipes) in pending.into_iter().zip(&constructions) {
         let site = PublishingSite {
             source: edge.source,
             entry: edge.site,
             destination: edge.destination,
         };
         known_sites.insert(site);
-        for transfer in guards(world.types_mut(), &symbols.labels, &edge.tests, transfer)? {
+        for transfer in guards(world.types_mut(), &written, &edge.tests, transfer)? {
             transfers.push(transfer);
             sites_by_transfer.push(site);
             widths.push(width);

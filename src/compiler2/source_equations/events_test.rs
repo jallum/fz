@@ -6,7 +6,9 @@ use super::routes::Reachable;
 use crate::compiler2::drive::{ExecutionContext, Job};
 use crate::compiler2::drive_harness::assert_resolved;
 use crate::compiler2::pull::ProductSessions;
-use crate::compiler2::{ActivationKey, DataError, ExecutableNeed, FunctionId, JobCompletion, StackLabel, Ty, World};
+use crate::compiler2::{
+    ActivationKey, DataError, ExecutableNeed, FunctionId, JobCompletion, Node, NodeId, StackLabel, Ty, World,
+};
 use crate::telemetry::ConfiguredTelemetry;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -39,7 +41,46 @@ struct Log {
     splits: Vec<(String, Vec<String>)>,
     woken: Vec<String>,
     dropped: Vec<String>,
+    list_elements: BTreeSet<String>,
     answer: String,
+}
+
+/// The value an equation stands for, written as a type: a leaf by its type,
+/// a tuple by its fields, a choice by its members in sorted order.
+fn written(types: &fz_types::Types, nodes: &[Node], node: NodeId) -> String {
+    let each =
+        |members: &[NodeId]| -> Vec<String> { members.iter().map(|member| written(types, nodes, *member)).collect() };
+    match &nodes[node.index()] {
+        Node::Ground(ty) | Node::WholeKind(ty) => types.display(ty),
+        Node::Tuple { fields, .. } => format!("{{{}}}", each(fields).join(", ")),
+        Node::Alternatives(members) => {
+            let mut members = each(members);
+            members.sort();
+            members.join(" | ")
+        }
+        other => other.shape().to_owned(),
+    }
+}
+
+/// Every element some list equation of a data solve holds, each as `written`.
+fn list_elements(types: &fz_types::Types, live: &BTreeSet<NodeId>, nodes: &[Node]) -> BTreeSet<String> {
+    let mut pending: Vec<NodeId> = live
+        .iter()
+        .filter_map(|node| match &nodes[node.index()] {
+            Node::Cons(head, _) => Some(*head),
+            _ => None,
+        })
+        .collect();
+    let mut elements = BTreeSet::new();
+    while let Some(node) = pending.pop() {
+        match &nodes[node.index()] {
+            Node::Alternatives(members) => pending.extend(members),
+            _ => {
+                elements.insert(written(types, nodes, node));
+            }
+        }
+    }
+    elements
 }
 
 /// Records what each solver event shows, copying it out of the lent world at
@@ -145,6 +186,15 @@ impl SolverEvents {
                 sink.borrow_mut()
                     .dropped
                     .push(format!("{decline:?} {:?}", labels[decline.label().0]));
+            },
+        );
+        let sink = log.clone();
+        tel.attach_raw_event3::<fz_types::Types, BTreeSet<NodeId>, Vec<Node>, _>(
+            &["fz", "compiler2", "stack_data", "solving"],
+            move |_, _, _, types, live, nodes| {
+                sink.borrow_mut()
+                    .list_elements
+                    .extend(list_elements(types, live, nodes));
             },
         );
         let answer = Rc::new(RefCell::new(String::new()));
@@ -572,6 +622,65 @@ fn a_field_of_a_popped_frame_is_a_projection_of_it() {
     let last = log.solves.last().expect("the seed is solved");
     assert_eq!((&last.refusal, last.awaited.len()), (&None, 0), "{:?}", log.solves);
     assert_eq!(log.dropped, Vec::<String>::new(), "no root is dropped");
+}
+
+const TAGGED_FRAMES: &str = r#"defmodule Tagged do
+  def scan(<<0, rest::binary>>, out, s), do: scan(rest, out, [{:a, 1} | s])
+  def scan(<<1, rest::binary>>, out, s), do: scan(rest, out, [{:b, 2} | s])
+  def scan(<<2, rest::binary>>, out, [{:a, _} | s]), do: scan(rest, out, s)
+  def scan(<<2, rest::binary>>, out, [other | s]), do: keep(rest, out, other, s)
+  def scan(<<>>, out, _), do: out
+  def keep(rest, out, kept, s), do: scan(rest, [kept | out], s)
+end
+"#;
+
+/// A clause head that reads a frame's tag tests a field of the stack's top
+/// cell, and that test decides which frames reach the clause. Here the third
+/// clause of `scan` takes every `{:a, _}` frame, so the fourth passes `keep`
+/// only `{:b, _}` frames, and the list `keep` builds holds nothing else.
+#[test]
+fn a_test_on_a_frames_tag_decides_which_frames_reach_the_clause() {
+    let [log]: [Log; 1] = compile_steps(&[&[
+        ("tagged.fz", TAGGED_FRAMES),
+        ("main.fz", &main_calling("Tagged.scan(<<0, 1, 2, 2>>, [], [])")),
+    ]])
+    .try_into()
+    .unwrap_or_else(|_| panic!("one compile"));
+    let last = log.solves.last().expect("the seed is solved");
+    assert_eq!((&last.refusal, last.awaited.len()), (&None, 0), "{:?}", log.solves);
+    assert_eq!(log.list_elements, BTreeSet::from(["{:b, int}".to_owned()]));
+}
+
+const EITHER_TAG: &str = r#"defmodule Either do
+  def scan(<<0, flag, rest::binary>>, out, s) do
+    tag = if flag == 0, do: :a, else: :b
+    scan(rest, out, [{tag, 1} | s])
+  end
+
+  def scan(<<2, rest::binary>>, out, [{:a, _} = top | s]), do: keep(rest, out, {:took, top}, s)
+  def scan(<<2, rest::binary>>, out, [other | s]), do: keep(rest, out, other, s)
+  def scan(<<>>, out, _), do: out
+  def keep(rest, out, kept, s), do: scan(rest, [kept | out], s)
+end
+"#;
+
+/// One push can be reached with different operands: this one writes `:a` or
+/// `:b` as its frame's tag, depending on a byte. Such a frame answers a tag
+/// test only where every way of building it agrees, so the test for `:a`
+/// leaves it on both sides: `keep` is passed frames of both tags from the
+/// clause that takes `:a` frames and from the clause after it.
+#[test]
+fn a_frame_built_two_ways_answers_only_what_both_agree_on() {
+    let [log]: [Log; 1] = compile_steps(&[&[
+        ("either.fz", EITHER_TAG),
+        ("main.fz", &main_calling("Either.scan(<<0, 0, 0, 1, 2, 2>>, [], [])")),
+    ]])
+    .try_into()
+    .unwrap_or_else(|_| panic!("one compile"));
+    let last = log.solves.last().expect("the seed is solved");
+    assert_eq!((&last.refusal, last.awaited.len()), (&None, 0), "{:?}", log.solves);
+    let both_sides = ["{:a, int}", "{:b, int}", "{:took, {:a, int} | {:b, int}}"];
+    assert_eq!(log.list_elements, BTreeSet::from(both_sides.map(str::to_owned)));
 }
 
 const TUPLE_FRAME_ARRAYS: &str = r#"defmodule D do
