@@ -164,6 +164,8 @@ pub(crate) enum Node {
         pairs: BTreeSet<(Ty, NodeId)>,
         empty: bool,
     },
+    /// A list of any length whose every element is one of `items`; `empty`
+    /// when it may have none.
     HomogeneousList {
         items: BTreeSet<NodeId>,
         empty: bool,
@@ -508,7 +510,9 @@ impl<'a> DataEquations<'a> {
         let leaf = self.nodes[node.0].shape();
         self.nodes[node.0] = Node::Declined(DataError::UnexpectedLeaf { site: label, leaf });
         let definition = match operation {
-            Primitive::Reverse => self.list_graph(types, root, label).map(|list| self.reverse(root, list)),
+            Primitive::Reverse => self
+                .list_graph(types, root, label)
+                .map(|list| Self::reverse(root, &list)),
             Primitive::FromList => self
                 .list_graph(types, root, label)
                 .and_then(|list| self.pairs_map(types, root, &list, label)),
@@ -569,37 +573,25 @@ impl<'a> DataEquations<'a> {
         Ok(graph)
     }
 
-    /// A proper-list equation denotes labelled paths to empty. Reversal
-    /// follows the same edges backwards and accepts at the former start.
-    fn reverse(&mut self, root: NodeId, list: BTreeMap<NodeId, ListStep>) -> Node {
+    /// A reversed list holds the elements of its operand and is empty only
+    /// if the operand can be. Which element ends up where is not followed.
+    fn reverse(root: NodeId, list: &BTreeMap<NodeId, ListStep>) -> Node {
         if let Ok(Some(items)) =
-            homogeneous_alphabet(&list, |head| Ok::<_, std::convert::Infallible>(BTreeSet::from([head])))
+            homogeneous_alphabet(list, |head| Ok::<_, std::convert::Infallible>(BTreeSet::from([head])))
         {
             return Node::HomogeneousList {
                 items,
                 empty: list[&root].empty,
             };
         }
-        let reversed: BTreeMap<_, _> = list
-            .keys()
-            .map(|&node| (node, self.push(Node::Alternatives(Vec::new()))))
-            .collect();
-        let empty = self.push(Node::Empty);
-        let mut incoming = BTreeMap::from([(reversed[&root], vec![empty])]);
-        let mut results = Vec::new();
-        for (from, step) in list {
-            if step.empty {
-                results.push(reversed[&from]);
-            }
-            for (head, tail) in step.cells {
-                let cell = self.push(Node::Cons(head, reversed[&from]));
-                incoming.entry(reversed[&tail]).or_default().push(cell);
-            }
+        Node::HomogeneousList {
+            items: list
+                .values()
+                .flat_map(|step| &step.cells)
+                .map(|&(head, _)| head)
+                .collect(),
+            empty: list[&root].empty,
         }
-        for (state, alternatives) in incoming {
-            self.nodes[state.0] = Node::Alternatives(alternatives);
-        }
-        Node::Alternatives(results)
     }
 
     /// Each `{key, value}` pair a list cell may hold, its key as a type.

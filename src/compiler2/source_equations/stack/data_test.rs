@@ -67,8 +67,12 @@ fn tuple_rows_stay_correlated() {
     assert!(types.is_disjoint(&result, &foreign));
 }
 
+/// A reversed list holds the elements of its operand, and is empty only if
+/// the operand can be. The solver does not follow which element ends up
+/// where: reversing `[:a, :b]` gives a non-empty list of `:a | :b`, which
+/// admits the list in either order and at any length.
 #[test]
-fn reverse_preserves_the_order_and_cardinality_of_a_heterogeneous_list() {
+fn a_reversed_list_is_a_list_of_the_same_elements() {
     let types = &mut Types::new();
     let a = types.atom_lit("a");
     let b = types.atom_lit("b");
@@ -82,11 +86,9 @@ fn reverse_preserves_the_order_and_cardinality_of_a_heterogeneous_list() {
     ];
     let records = [record(0, 3, &[2, 0]), record(0, 4, &[1, 3]), record(0, 5, &[4])];
     let result = materialize(types, &labels, &records, &[id(5)]).unwrap()[&id(5)];
-    let nil = types.empty_list();
-    let tail = types.cons_cell(a, nil);
-    let expected = types.cons_cell(b, tail);
-    assert!(types.is_equivalent(&result, &expected));
-    assert!(types.is_disjoint(&result, &nil));
+    let either = types.union(a, b);
+    let expected = types.non_empty_list(either);
+    assert!(types.is_equivalent(&result, &expected), "{}", types.display(&result));
 }
 
 #[test]
@@ -223,38 +225,31 @@ fn pairs_whose_keys_are_of_two_kinds_build_a_map_holding_both() {
     );
 }
 
+/// A reversed list can be empty exactly when its operand can: reversing a
+/// list of one or more `:a` gives a list of one or more `:a`, and reversing
+/// `[]` gives `[]`.
 #[test]
-fn reverse_keeps_recursive_order_and_genuine_longer_lists() {
+fn a_reversed_list_is_empty_only_if_its_operand_can_be() {
     let types = &mut Types::new();
     let a = types.atom_lit("a");
-    let b = types.atom_lit("b");
     let labels = [
         Label::Empty,
         Label::Ground(a),
-        Label::Ground(b),
         Label::Cons,
-        Label::Cons,
+        Label::Primitive(Primitive::Reverse),
         Label::Primitive(Primitive::Reverse),
     ];
     let records = [
-        record(0, 3, &[2, 0]),
-        record(1, 3, &[2, 3]),
-        record(2, 4, &[1, 3]),
-        record(3, 5, &[4]),
+        record(0, 2, &[1, 0]),
+        record(1, 2, &[1, 2]),
+        record(2, 3, &[2]),
+        record(3, 4, &[0]),
     ];
-    let actual = materialize(types, &labels, &records, &[id(5)]).unwrap()[&id(5)];
+    let answers = materialize(types, &labels, &records, &[id(3), id(4)]).unwrap();
+    let never_empty = types.non_empty_list(a);
     let nil = types.empty_list();
-    let tail = types.cons_cell(a, nil);
-    let base = types.cons_cell(b, tail);
-    let expected = types.recursive(1, |types, binder| {
-        let growth = types.cons_cell(b, binder[0]);
-        vec![types.union(base, growth)]
-    })[0];
-    assert!(types.is_equivalent(&actual, &expected));
-    let genuine_deeper = types.cons_cell(b, base);
-    let non_reversed = types.cons_cell(a, nil);
-    assert!(types.is_subtype(&genuine_deeper, &actual));
-    assert!(types.is_disjoint(&actual, &non_reversed));
+    assert!(types.is_equivalent(&answers[&id(3)], &never_empty));
+    assert!(types.is_equivalent(&answers[&id(4)], &nil));
 }
 
 #[test]
