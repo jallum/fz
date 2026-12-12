@@ -642,10 +642,14 @@ keep their own evidence.
 - When the walk descends into growing children of a slot, it records which
   children it visited. A sibling alternative can hold a shorter stack in the
   same tuple field. That stack keeps its type when a deeper field of the
-  growing alternative folds. A nested equation can absorb a child as a back
+  growing alternative folds. A nested equation absorbs a child as a back
   edge when the child also belongs to the concrete alternative being rebuilt.
-  For example, an array frame seen under a key can stay there even when a
-  different caller accepts that array frame at the top of its stack.
+  A child that belongs to an older sibling stays where it is, beside the back
+  edge. For example, an array frame seen under a key stays there even when a
+  different caller accepts that array frame at the top of its stack. A list
+  that gains one constructed cell per call, `[int | []]` then
+  `[int | [int | []]]`, folds the same way: the shorter list stays in the
+  tail beside the back edge, and the join is the non-empty lists of `int`.
   Homogeneous list summaries share their slots
   across alternatives as described below.
 - When a list element folds, the walk has compared one element slot across all

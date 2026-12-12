@@ -1124,6 +1124,35 @@ fn widening_a_keyed_object_call_cannot_give_it_an_array_parent() {
     assert!(t.is_equivalent(&widened, &observed));
 }
 
+/// An accumulator built by `[c | acc]` from `[c]` offers a list one cell
+/// longer on every call. Its cells share one element and one ending, so the
+/// join settles on the non-empty lists of that element: every longer list is
+/// already inside it, and it never gains the empty list.
+#[test]
+fn a_list_that_gains_one_cell_per_call_settles_as_its_non_empty_lists() {
+    let mut t = Types::new();
+    let int = t.int();
+    let nil = t.empty_list();
+    let mut longest = t.cons_cell(int, nil);
+    let mut joined = longest;
+    for _ in 0..2 {
+        longest = t.cons_cell(int, longest);
+        joined = t
+            .clash_fold_join(joined, longest)
+            .unwrap_or_else(|_| t.union(joined, longest));
+    }
+    for _ in 0..4 {
+        longest = t.cons_cell(int, longest);
+        assert!(
+            t.is_subtype(&longest, &joined),
+            "a longer list is already inside {}",
+            t.display(&joined)
+        );
+    }
+    let non_empty_lists = t.non_empty_list(int);
+    assert!(t.is_equivalent(&joined, &non_empty_lists), "{}", t.display(&joined));
+}
+
 #[test]
 fn one_callers_stack_closes_over_repeated_pushes() {
     let mut t = Types::new();

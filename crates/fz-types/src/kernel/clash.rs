@@ -800,12 +800,12 @@ impl Types {
             match cut {
                 Cut::Fold(_, depth, olds) => {
                     let (ancestor, target) = ancestors[*depth];
-                    let inside =
-                        types.descr(&child).has_constructors() && olds.iter().any(|o| types.is_subtype(&child, o));
-                    // The root owns the whole iterate. A nested equation owns one alternative.
-                    if inside && *depth != 0 && !types.is_subtype(&child, &target) {
-                        return child;
-                    }
+                    // The root owns the whole iterate. A nested equation owns
+                    // one alternative, and a child an older sibling held stays
+                    // where it was, beside the back edge.
+                    let owned = types.descr(&child).has_constructors()
+                        && olds.iter().any(|o| types.is_subtype(&child, o))
+                        && (*depth == 0 || types.is_subtype(&child, &target));
                     let var = if matches!(heads, [Head::Cell(_)])
                         && i == 1
                         && types.descr(&child).lists.iter().any(|clause| !clause.neg.is_empty())
@@ -816,7 +816,7 @@ impl Types {
                     } else {
                         types.type_var(equations.binders[ancestor])
                     };
-                    if !inside {
+                    if !owned {
                         return types.union(child, var);
                     }
                     equations.joined[ancestor] = types.union(equations.joined[ancestor], child);

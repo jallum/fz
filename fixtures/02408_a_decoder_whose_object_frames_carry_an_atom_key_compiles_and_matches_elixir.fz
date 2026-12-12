@@ -1,0 +1,46 @@
+#---
+# purpose: "A mini JSON decoder whose object frames push an atom key onto the stack beside a growing accumulator compiles, and matches Elixir"
+# kind: run
+# oracle: self
+# oracle.stamp: 86773fb6c9705429
+#---
+defmodule J do
+  def value(<<?1, rest::bits>>, acc, stack), do: continue(rest, acc, stack, 1)
+  def value(<<?[, rest::bits>>, acc, stack), do: array_start(rest, acc, stack)
+  def value(<<?{, rest::bits>>, acc, stack), do: object_value(rest, [], [:object, acc | stack], :k)
+
+  def array_start(<<?], rest::bits>>, acc, stack), do: continue(rest, acc, stack, [])
+  def array_start(rest, acc, stack), do: value(rest, [], [:array, acc | stack])
+
+  def array_push(<<?], rest::bits>>, acc0, stack0, value) do
+    acc = [value | acc0]
+    [_, old_acc | stack] = stack0
+    continue(rest, old_acc, stack, :lists.reverse(acc))
+  end
+  def array_push(<<?,, rest::bits>>, acc, stack, value), do: value(rest, [value | acc], stack)
+
+  def object_value(rest, acc, stack, key), do: value(rest, acc, [key | stack])
+
+  def object_push(<<?}, rest::bits>>, acc0, stack0, value, key) do
+    acc = [{key, value} | acc0]
+    [_, old_acc | stack] = stack0
+    continue(rest, old_acc, stack, acc)
+  end
+  def object_push(<<?,, rest::bits>>, acc0, stack, value, key), do: object_value(rest, [{key, value} | acc0], stack, :k)
+
+  def continue(rest, acc, stack0, value) do
+    case stack0 do
+      [] -> {value, acc, rest}
+      [:array | _] -> array_push(rest, acc, stack0, value)
+      [key | stack] -> object_push(rest, acc, stack, value, key)
+    end
+  end
+end
+
+defmodule Main do
+  def main() do
+    IO.inspect(J.value("[1]", [], []))
+  end
+end
+
+Main.main()
