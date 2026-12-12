@@ -5,7 +5,7 @@
   ],
   "blocks": [],
   "created": "2026-12-12T02:03:50Z",
-  "description": "Proposed by Remediation (follows from the reversal rule); filed by the Coordinator after a duplicate search (no match). Owner: Remediation. Stacked on the reversal-rule ticket; its own commit (a removal does not ride with a change). Pure removal: no observable moves.\n\nAfter `reverse` always answers HomogeneousList, the homogeneous special case in data.rs and the exact reversal construction (about 22 lines) have no caller left. Delete them. homogeneous_alphabet stays because from_list uses it.\n\nDone when: the removed code has no caller (build proves it); every observable identical (binaries, counts, telemetry) against the reversal-rule commit; lib and matrix unchanged.",
+  "description": "Proposed by Remediation (follows from the reversal rule); filed by the Coordinator after a duplicate search (no match). Owner: Remediation. Stacked on the reversal-rule ticket; its own commit (a removal does not ride with a change). Pure removal: no observable moves.\n\nAfter `reverse` always answers the general answer, the homogeneous special case in front of it returns the same set the general answer collects. Delete it. (The exact reversal construction is deleted in fz-9zq.62.84.6, not here: once reverse stops calling it, it is an uncalled private block and warnings are errors. Ruled 2026-12-11 by the Coordinator.) homogeneous_alphabet stays because from_list uses it.\n\nDone when: the removed code has no caller (build proves it); every observable identical (binaries, counts, telemetry) against the reversal-rule commit; lib and matrix unchanged.",
   "id": "fz-9zq.62.84.7",
   "labels": [],
   "parent": "fz-9zq.62.84",
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "The reversal has no homogeneous special case",
   "type": "task",
-  "updated_at": "2026-12-12T02:17:22Z"
+  "updated_at": "2026-12-12T02:17:23Z"
 }
