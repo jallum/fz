@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-12T19:21:48Z",
+  "description": "Four library tests fail in a release test build on develop (base dbeca5f95) and pass in debug. CI runs debug, so nothing sees them.\n\nFound by Remediation (fz-probes/62-103/order/fusion-off.md); confirmed on the base, not on a branch change.\n\nFailing tests:\n- fz-engine scheduler_test: a_blocked_job_with_every_wait_met_and_no_place_on_the_agenda_fails_the_drain_check\n- fz-engine scheduler_test: compiler2_scheduler_a_completion_may_not_wait_on_a_current_fact_already_present\n- fz-types: tuple_emptiness_under_many_overlapping_negations_is_tractable\n- fz telemetry::event::event_test: metadata_macro_rejects_duplicate_keys\n\nReproduce:\n  cargo test --release -p fz-types -p fz-engine --lib\n  cargo test --release -p fz --lib metadata_macro_rejects_duplicate_keys\n\nCause is not yet read. First step: read each failure and say why release differs (debug-only assertion or panic, timing, optimisation-dependent behaviour). A test that depends on debug assertions fires a debug_assert it expects; a release build must give the same answer or the test states why not.\n\nDone when: the four tests pass under `cargo test --release` for these crates, with the cause named per test; or each is shown to test a debug-only behaviour and says so in its name and gate. No test is deleted to get there.",
+  "id": "fz-q6k",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Four library tests fail in a release test build",
+  "type": "bug",
+  "updated_at": "2026-12-12T19:21:48Z"
+}
