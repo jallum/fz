@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-12T02:03:49Z",
+  "description": "Proposed by Remediation (the 01860 dig, fz-probes/62-103/results.md); filed by the Coordinator after a duplicate search (no match; nearest fz-9zq.62.100, a different change). Owner: Remediation. Relayed user words: \"The list change, and ones like it, are correctness changes, and by building better equations, we will cut overall execution time.\" (relayed, not verified by the Coordinator; Remediation reads it as approval of the reversal rule). A rewrite, labelled, and a PIN REMOVAL (two tests).\n\nFault: data.rs `reverse` builds the exact reversed automaton of a heterogeneous list (order and length kept) and answers HomogeneousList only when homogeneous_alphabet proves the list already is one. On 01979 the exact reversal adds 31 of the 66 equations and is the part the kernel's recursive solve overflows on (1,220 nested rounds; fz-9zq.62.103.2 is the kernel defect behind it).\n\nChange: `reverse` always answers HomogeneousList over every head of the operand's list graph: a reversed list is a list of the same elements, empty only if its operand can be. This is the :lists.reverse spec ([t] :: [t] when t: var) applied to the operand. homogeneous_alphabet stays; from_list uses it.\n\nGiven up, plainly: the solver no longer knows the order or length of a reversed heterogeneous list. Ordinary analysis never knew it (the spec is list(a) -\u003e list(a)); the published row is the meet of the two.\n\nPin removal: the two lib tests that assert that precision, reverse_preserves_the_order_and_cardinality_of_a_heterogeneous_list and reverse_keeps_recursive_order_and_genuine_longer_lists, are replaced by one test stating the new rule.\n\nMeasured (probe on #1562 ca8de36cf): 01979 green on run, interp and build (compile 0.1 s; data solves 6 6 11 12 19 22 35); 01860, distiller, 01976 and 01977 byte-identical with identical job/read/derivation counts; matrix 5,539 passed, 3 failed (01860 x3 drive limit); lib red only on the two replaced tests. Removing the solver's by-name handling of :lists.reverse altogether stalls 01979, so this simplifies the existing special case rather than adding one.\n\nDone when: red-first test (a reversed heterogeneous list is typed as a list of its elements; fails on the base); 01979 green on run/interp/build; lib and matrix show only 01860 x3; the four binaries byte-identical or each move reported; the PR names the two removed tests plainly and states the cost.",
+  "id": "fz-9zq.62.84.6",
+  "labels": [],
+  "parent": "fz-9zq.62.84",
+  "priority": 1,
+  "status": "open",
+  "title": "A reversed list is a list of the same elements",
+  "type": "bug",
+  "updated_at": "2026-12-12T02:03:49Z"
+}
