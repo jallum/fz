@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.62.103.2"
+  ],
   "created": "2026-12-12T03:13:15Z",
   "description": "Proposed by Remediation (the .84.4 removal ledger, candidate 1; fz-probes/62-103/results.md \"Removal candidate 1\"); filed by the Coordinator after a duplicate search (no match; the only readers of exact_ground_union on the board are fz-9zq.62.103.2 and .84.5). Owner: Remediation. A pure removal plus two pin removals. Relayed user direction (via Remediation): if the rows change lands, a pass must remove the downstream complexity it makes unnecessary.\n\nThe step: the kernel's \"coalesce recursive members after tuple factoring\" retry: coalesce_tuple_partition (called only from intern_partition) and factor_closed_tuple_coordinates (only from coalesce_tuple_partition) in crates/fz-types/src/kernel/recursive.rs, and Types::exact_ground_union in kernel/mod.rs (only from factor_closed_tuple_coordinates, plus its own test). Added in fz-9zq.62.32 to tidy tuple rows the solver wrote separately. axis::fuse_one_coordinate_unions, plain_tuple and tuple_rectangle have other callers (axis.rs fuse_tuple_coordinates, kernel/mod.rs:1614) and stay.\n\nEvidence: switched off at #1564's head 01d9bfa41 (before exact rows): matrix 5,542 passed, 0 failed; 01860, distiller, 01976, 01977 byte-identical. So the step was already inert on these programs; this is dead weight on everything measured, not a follow-on of fz-9zq.62.84.4. Switched off at 2caa250fa: lib 2,971; workspace sans matrix 5,137 with only the step's own test failing; matrix 5,542/0; four binaries byte-identical. Cause finding: at #1562's head ca8de36cf (before the reversal rule), 01979 passes run/interp/build with the step off (output same as Elixir) and overflows with it on (exit 134), through intern_partition -\u003e coalesce_tuple_partition -\u003e factor_closed_tuple_coordinates -\u003e fuse_one_coordinate_unions -\u003e exact_ground_union -\u003e union -\u003e solve. So this step is the cause of fz-9zq.62.103.2; deleting it removes the defect (one question, one implementation: the step answers nothing on any fixture and is the only thing that overflows).\n\nPin removals, named plainly: recursive_test::equivalent_recursive_members_coalesce_after_tuple_factoring (pins the step itself) and types_test::exact_ground_union_rejects_mixed_brand_axes_and_open_variables (pins the only helper the step calls).\n\nDone when: the removal is one commit on #1567; 01979's old-equation reproduction (the 66-equation system, fz-probes/62-103/overflow-01979-66-equations.txt) is a kernel-level red test that overflows before and passes after, independent of the solver's spelling; the four binaries byte-identical or each move explained; the bench cost stated; agent docs updated. On landing, fz-9zq.62.103.2 closes with it (the Coordinator closes it after reading its done-when: \"the dig names the minimal change that makes the cycle close\").",
   "id": "fz-9zq.62.103.3",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "The kernel does not coalesce recursive members after tuple factoring",
   "type": "task",
-  "updated_at": "2026-12-12T03:13:15Z"
+  "updated_at": "2026-12-12T03:13:16Z"
 }
