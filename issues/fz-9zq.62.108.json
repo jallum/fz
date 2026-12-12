@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-12T21:15:43Z",
+  "description": "`Types::display` prints `non_empty_list(x)` and `list(x)` identically as `[x]`; `TyCanon::render` tells them apart. Telemetry that carries a displayed type cannot show a precision change between the two, and the public stream has no canonical form for a return type.\n\nFound by Remediation (fz-t93.29.1): it cost a false lead. 48,054 display-equal pairs of 01860's cpl_cont3/2 input fact were checked and none shared a canonical form, and return-type comparisons between bench arms had to be read as text only, with no subset claim.\n\nChange: a displayed type distinguishes the two; the `return_type.defined` event carries a canonical form, so two runs' return types can be compared without a display. Telemetry lends raw data; the handler derives (no producer-side rendering for an observer).\n\nDone when: a test shows `non_empty_list(int)` and `list(int)` display differently; `return_type.defined` in the public stream carries the canonical form; fz-t93.29.1's precision comparison can be made from the stream alone. Check for goldens or docs that print `[x]` for either.",
+  "id": "fz-9zq.62.108",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "A displayed type distinguishes a non-empty list from a list, and a return type carries its canonical form",
+  "type": "task",
+  "updated_at": "2026-12-12T21:15:43Z"
+}
