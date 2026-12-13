@@ -62,6 +62,7 @@ mod token_payload;
 pub mod transport;
 #[cfg(test)]
 mod transport_relation_incremental_test;
+mod type_equations;
 mod type_expr;
 mod typedef;
 use fz_types as types;
@@ -126,6 +127,7 @@ pub use source::{
     Horizon, QuotedAstNode, QuotedSourceBuilder, QuotedSourceCursor, QuotedSourceError, QuotedSourceHeap,
     QuotedSourceKey, QuotedSourceMetadata, QuotedSourceRoot,
 };
+pub(crate) use type_equations::ActivationEquations;
 pub(crate) use types::TyCanon;
 pub use types::{
     BuiltinOpaque, CallableClause, CallableValueKind, ClosureLitInfo, ClosureTarget, LaneVariant, MapKey, Sigma, Ty,
@@ -208,6 +210,8 @@ mod telemetry_dump_test;
 mod transport_contract_test;
 #[cfg(test)]
 mod transport_test;
+#[cfg(test)]
+mod type_equations_test;
 #[cfg(test)]
 mod type_expr_test;
 #[cfg(test)]

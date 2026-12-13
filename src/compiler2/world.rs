@@ -2365,6 +2365,14 @@ impl World {
             .expect("entry dispatch should only be read after its fact is defined")
     }
 
+    /// The function's lowered body, once it has one.
+    pub(crate) fn lowered_body_if_defined(&self, function: FunctionId) -> Option<Rc<LoweredBody>> {
+        match self.bodies.get(function)? {
+            super::body::BodyState::Lowered(body) => Some(body.clone()),
+            super::body::BodyState::Placeholder => None,
+        }
+    }
+
     /// The function's lowered body. Readers share the one the producer built:
     /// a body is immutable once defined, so every reader sees the same value.
     pub(crate) fn lowered_body(&self, function: FunctionId) -> Rc<LoweredBody> {

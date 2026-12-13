@@ -1761,7 +1761,7 @@ fn subject(subject: &Subject) -> String {
     format!("s{} {source}", subject.id.0)
 }
 
-fn projection_kind(kind: &ProjectionKind) -> String {
+pub(super) fn projection_kind(kind: &ProjectionKind) -> String {
     match kind {
         ProjectionKind::TupleField(index) => format!("field({index})"),
         ProjectionKind::StructField(field) => format!("struct_field({field:?})"),
@@ -1826,7 +1826,7 @@ fn reason_term(reason: &ReasonTerm) -> String {
     }
 }
 
-fn literal(term: &crate::literal_term::LiteralTerm) -> String {
+pub(super) fn literal(term: &crate::literal_term::LiteralTerm) -> String {
     use crate::literal_term::LiteralTerm;
     let all = |items: &[LiteralTerm]| items.iter().map(literal).collect::<Vec<_>>().join(", ");
     match term {
