@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-13T22:30:18Z",
+  "description": "On `def build(0), do: :start; def build(n), do: {n, build(n - 1)}` the function build/1 is analysed 6 times where the staged paper ascent needs 3 (main/0 takes exactly 3). Pinned in the hand-solved test as WRAPS_EXCESS (fz-9zq.62.112, PR #1577); not explained.\n\nDone when: the cause of the three extra analyses is named from the telemetry, and build/1 is analysed once per stage of its ascent (the pin tightens to the staged count) or the excess is shown to be needed. Ordered at the end of the epic; blocks nothing.",
+  "id": "fz-9zq.62.113",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 3,
+  "status": "open",
+  "title": "A function that wraps its own answer is analysed once per stage of its ascent",
+  "type": "task",
+  "updated_at": "2026-12-13T22:30:18Z"
+}
