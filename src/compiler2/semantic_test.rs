@@ -322,7 +322,7 @@ mod tests {
 
     use super::super::*;
     use crate::compiler2::drive::JobEffects;
-    use crate::compiler2::map_base::MapReach;
+    use crate::compiler2::map_base::{BaseVerdict, MapReach, base_verdict};
     use crate::compiler2::{ExecutableNeed, FactKey, Job, RootId, World};
     use crate::telemetry::ConfiguredTelemetry;
     use crate::types::{ClosureTarget, Sigma};
@@ -1093,6 +1093,46 @@ mod tests {
             !entered.grows_by(MapReach::of(world.types(), &int)),
             "the row that covered it kept what the dominated row's caller passed"
         );
+    }
+
+    #[test]
+    fn activation_input_equivalence_observes_changed_map_reach() {
+        let mut world = World::new();
+        let int = world.types_mut().int();
+        let any = world.types_mut().any();
+        let at_site = MapReach::of(world.types_mut(), &int);
+        let entered_int = MapReach::of(world.types_mut(), &int);
+        let entered_any = MapReach::of(world.types_mut(), &any);
+        assert_eq!(base_verdict(at_site, entered_int), BaseVerdict::Error);
+        assert_eq!(base_verdict(at_site, entered_any), BaseVerdict::Silent);
+
+        let error = ActivationInputAlternatives::from_row(ActivationInputRow::new(vec![int], vec![entered_int]));
+        let silent = ActivationInputAlternatives::from_row(ActivationInputRow::new(vec![int], vec![entered_any]));
+        assert!(
+            !error.equivalent(&silent, world.types()),
+            "a changed entry reach must move the aggregate even when its narrowed column stays equal"
+        );
+
+        let key = test_key(&mut world, &ConfiguredTelemetry::new());
+        let publisher = Job::AnalyzeActivation(key.clone());
+        let mut map = ActivationInputMap::new();
+        let first = ActivationInputAlternatives::from_row(ActivationInputRow::new(vec![int], vec![entered_int]));
+        map.conclude(
+            world.types_mut(),
+            publisher.clone(),
+            HashSet::default(),
+            HashMap::from_iter([(key.clone(), first)]),
+            true,
+        );
+        let second = ActivationInputAlternatives::from_row(ActivationInputRow::new(vec![int], vec![entered_any]));
+        let replaced = map.conclude(
+            world.types_mut(),
+            publisher,
+            HashSet::from_iter([key.clone()]),
+            HashMap::from_iter([(key.clone(), second)]),
+            true,
+        );
+        assert_eq!(replaced.changed_keys, HashSet::from_iter([key]));
     }
 
     /// A `[]`-seeded accumulator and the accumulator built from it are one
