@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [
     "fz-t93.10"
@@ -10,8 +10,8 @@
   "labels": [],
   "parent": "fz-9zq.62",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "The hand-solved tests state rows per function and analyses",
   "type": "task",
-  "updated_at": "2026-12-13T22:10:44Z"
+  "updated_at": "2026-12-13T22:17:52Z"
 }
