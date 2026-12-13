@@ -1531,11 +1531,27 @@ fn write_compiler2_semantic(out: &mut String, ev: &Event<'_, '_, '_>) {
                 push_u64(out, analysis.callsites.len() as u64);
                 out.push_str(",\"values\":");
                 push_u64(out, analysis.value_types.len() as u64);
+                write_equations(out, world, activation);
                 out.push('}');
             }
         }
         _ => {}
     }
+}
+
+/// The equations the activation's analysis stands on, one line each.
+fn write_equations(out: &mut String, world: &crate::compiler2::World, activation: &crate::compiler2::ActivationKey) {
+    let Some(equations) = crate::compiler2::ActivationEquations::of(world, activation) else {
+        return;
+    };
+    out.push_str(",\"equations\":[");
+    for (index, line) in equations.render(world).iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        write_str_lit(out, line);
+    }
+    out.push(']');
 }
 
 fn write_types(out: &mut String, world: &crate::compiler2::World, types: &[crate::compiler2::Ty]) {

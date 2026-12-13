@@ -1146,3 +1146,43 @@ fn jsonl_names_a_recursive_return_as_the_kernel_displays_it() {
         "build/1's return is named as the kernel displays it"
     );
 }
+
+/// An analysis states the equations it stood on, in the source's own terms:
+/// the rows it read, each value it read or built with its type, each call
+/// with what was handed over and what came back, and the standing return. A
+/// function that wraps its own answer shows its return close over itself.
+#[test]
+fn jsonl_states_the_equations_an_analysis_stood_on() {
+    let trace = crate::telemetry::public_trace::PublicTrace::compile(
+        "def build(0), do: :start\ndef build(n), do: {n, build(n - 1)}\ndef main(), do: build(3)\n",
+    );
+
+    let analyses = trace.events_named(&["fz", "compiler2", "activation_analysis", "defined"]);
+    let settled: Vec<&str> = analyses
+        .iter()
+        .rev()
+        .filter_map(|event| event.semantic["equations"].as_array())
+        .find(|lines| lines.first().and_then(|line| line.as_str()) == Some("function build/1"))
+        .expect("build/1 is analysed")
+        .iter()
+        .filter_map(|line| line.as_str())
+        .collect();
+    assert_eq!(
+        settled,
+        [
+            "function build/1",
+            "row (int)",
+            "read p0 : int",
+            "read p0 : int",
+            "build :start : :start",
+            "build {p0, build/1(Kernel.-/2(p0, 1))} : {int, μt. :start | {int, t}}",
+            "build 1 : int",
+            "call build/1(Kernel.-/2(p0, 1) : int) -> μt. :start | {int, t}",
+            "call Kernel.-/2(p0 : int, 1 : int) -> int",
+            "answer :start : :start",
+            "answer {p0, build/1(Kernel.-/2(p0, 1))} : {int, μt. :start | {int, t}}",
+            "return μt. :start | {int, t}",
+        ],
+        "the last analysis of build/1 stands on its solved equation"
+    );
+}

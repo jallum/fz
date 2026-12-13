@@ -792,6 +792,32 @@ as are `activation_analysis.defined` and `callsite.defined`; the JSONL
 projection adds a `semantic` object carrying the standing return and the
 activation's ascent count.
 
+`activation_analysis.defined` carries raw `World` plus `ActivationKey` and
+fires when the stored analysis changes. Its JSONL projection adds the
+analysis's counts and `equations`: the activation's type equations as that
+analysis built them, one line each. `ActivationEquations`
+(`src/compiler2/type_equations.rs`) is the one reader; it lays the terms the
+function's lowered body states beside the types the analysis gave them, all
+read from `World`:
+
+```text
+function build/1
+row (int)
+read p0 : int
+build {p0, build/1(Kernel.-/2(p0, 1))} : {int, μt. :start | {int, t}}
+call build/1(Kernel.-/2(p0, 1) : int) -> μt. :start | {int, t}
+answer {p0, build/1(Kernel.-/2(p0, 1))} : {int, μt. :start | {int, t}}
+return μt. :start | {int, t}
+```
+
+A `row` is one input row the analysis read. A `read` is a parameter (`p0`,
+`p1`, ...) or a value a reached pattern reads out of one, written as its path
+(`p2.tail.head`). A `build` is a value a reached step builds, written as that
+step over its operands. A `call` is a reached call with each argument's type
+and the answer its callsite holds. An `answer` is what a reached returning
+tail hands back, and `return` is the return standing when the line was
+written. A type the analysis did not give is `-`.
+
 `root.submitted` carries raw `World` and `RootId`. `code.submitted` carries raw
 `World` with the submitted `SourceOwner` or runtime registration. Protocol callback
 and implementation events carry raw `World` plus their already-existing
@@ -879,6 +905,14 @@ The ownership rule is strict: only the true root of a run creates the
 execution contexts and shared helpers borrow that owned telemetry; they do not
 quietly allocate a second bus or preserve a caller-owned reference through a
 forwarding adapter, because either choice creates an ambiguous ownership seam.
+
+Types are asserted against the source. `src/compiler2/type_equations_test.rs`
+solves a small program's type equations by hand, builds each expected type in
+the compiler's own `Types`, and judges what every analysis built for the same
+term with `is_subtype`. Each program carries two pinned work lists: the terms
+whose settled type is not the expected one, and the first analysis, in the
+order they were defined, that built a term as something the expected type does
+not hold. A failure prints that analysis's equations.
 
 The decision and the artifact are two questions. Telemetry proves the compiler
 *chose* something — a pass ran, a path was selected, N items were pruned. It does
