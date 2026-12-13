@@ -2802,21 +2802,20 @@ fn job_kind(job: &crate::compiler2::Job) -> &'static str {
 
 fn write_str_lit(out: &mut String, s: &str) {
     out.push('"');
-    for b in s.bytes() {
-        match b {
-            b'"' => out.push_str("\\\""),
-            b'\\' => out.push_str("\\\\"),
-            b'\n' => out.push_str("\\n"),
-            b'\r' => out.push_str("\\r"),
-            b'\t' => out.push_str("\\t"),
-            0x00..=0x1f => {
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{0}'..='\u{1f}' => {
+                let b = c as u8;
                 out.push_str("\\u00");
-                let hi = b >> 4;
-                let lo = b & 0xf;
-                out.push(hex_digit(hi));
-                out.push(hex_digit(lo));
+                out.push(hex_digit(b >> 4));
+                out.push(hex_digit(b & 0xf));
             }
-            _ => out.push(b as char),
+            c => out.push(c),
         }
     }
     out.push('"');
