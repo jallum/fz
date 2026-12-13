@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-13T22:10:41Z",
+  "description": "A list is typed as its cells. A list literal or a list built over a tail keeps its exact cells at construction, instead of defaulting to the summary form. Today a literal [:a, :b, :c] in main/0 is built as a first cell over a list of any length of the three atoms, and a cell built in front of a recursive call's answer forgets the answer's shape. These are the four departures pinned in type_equations_test.rs (fz-9zq.62.109): a list literal typed as written; a call handing over the list it was given; a list built over a union of exact lists keeping its cells; a cell built in front of a recursive call's answer keeping its shape.\n\nMeasured (Remediation, fz-probes/62-103): typing a literal cell by cell makes the append program exact but turned 31 unit tests red and overflowed the compiler's stack on one, so the rule needs one construction point, not four. Step 2 of the plan, after the 8-row budget is out (fz-t93.10, removal commit fz-9zq.62.103.3).\n\nDone when: one rule builds every list; the four pinned departures read as the hand-solved values; unit tests and the gate are green; each removal in the ledger is named in the PR; bench cycles first, any rise to the user. Source: the user-approved \"Decoder redo proposal\" (https://claude.ai/artifact/GzQWQZP3JtieWtc7Tbh1RA; source fz-probes/62-103/proposal/index.html), step table and removal ledger there. Base: the redo base (commit 14, bd213d19e; #1571's branch). Old stack tagged archive/fz-9zq.62-stack-20261213 (6ef5fef9a).",
+  "id": "fz-9zq.62.110",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "A constructed list is typed as its cells",
+  "type": "task",
+  "updated_at": "2026-12-13T22:10:41Z"
+}
