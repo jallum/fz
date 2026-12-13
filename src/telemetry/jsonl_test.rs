@@ -1156,3 +1156,34 @@ fn every_line_of_a_compile_with_activation_inputs_is_a_json_object() {
         assert!(activation["arrow"].is_u64(), "{activation}");
     }
 }
+
+/// A string in the stream is the text it was given. Text outside ASCII is
+/// written as itself, and a reader that parses the line gets the same text
+/// back, escapes included.
+#[test]
+fn jsonl_writes_a_string_as_the_text_it_was_given() {
+    let text = "μt. :start | {int, t} — \"é\" \\ 日本 \u{1f600}\n\t\u{1}";
+    let mut line = String::new();
+    super::write_str_lit(&mut line, text);
+
+    let read: String = serde_json::from_str(&line).expect("a string literal is valid JSON");
+    assert_eq!(read, text);
+}
+
+/// A recursive type's name opens with a letter outside ASCII, and a reader of
+/// the public trace sees that letter, not the bytes of its encoding read one
+/// at a time.
+#[test]
+fn jsonl_names_a_recursive_return_as_the_kernel_displays_it() {
+    let trace = crate::telemetry::public_trace::PublicTrace::compile(
+        "def build(0), do: :start\ndef build(n), do: {n, build(n - 1)}\ndef main(), do: build(3)\n",
+    );
+
+    let returns = trace.events_named(&["fz", "compiler2", "return_type", "defined"]);
+    assert!(
+        returns
+            .iter()
+            .any(|event| event.semantic["return"].as_str() == Some("μt. :start | {int, t}")),
+        "build/1's return is named as the kernel displays it"
+    );
+}
