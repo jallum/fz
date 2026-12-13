@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-13T22:51:58Z",
+  "description": ".agent/docs/exceptions.md (line 1035 onward) states an exception type declared and raised once costs 40 jobs, split 15 (the function that raises it) / 7 (exception/1) / 16 (message/1, three activations) / 1 (module definition) / 1 (one more analysis of Exception.message/1). tests/exception_cost_test.rs (line 133) holds 41: 16 / 7 / 11 / 1 / 6. The doc also says \"past eight types there is a bounded extra of one to five jobs\"; that sentence mentions the row budget (fz-t93.10 deletes it) and needs checking against the redo.\n\nAlso unchecked: fixture 01604's header (fixtures/01604_return_tuple_ladder.fz line 11) says its return ladder \"tops out at any past the widening budget\"; check against today's behaviour, and again after fz-t93.10 lands.\n\nFound by Remediation while editing the budget out (fz-t93.10 redo). Done when: the exceptions guide's numbers equal the test's (read from the test, not recomputed by hand), the sentence about the budget is true or gone, and fixture 01604's header states what the program does today. Docs are updated with the code that changes them; do this inside fz-t93.10's stack if its removal touches the same lines, else after it. P3, blocks nothing.",
+  "id": "fz-9zq.62.114",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 3,
+  "status": "open",
+  "title": "The exceptions guide's per-type job counts match the cost test",
+  "type": "task",
+  "updated_at": "2026-12-13T22:51:58Z"
+}
