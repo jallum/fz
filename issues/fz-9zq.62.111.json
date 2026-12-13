@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.62.110"
+  ],
   "blocks": [],
   "created": "2026-12-13T22:10:42Z",
   "description": "The kernel holds one handle per list type. A list type has a summary form and an exact form (census: about 20 mechanisms hang off four upstream points), and the kernel answers one question about a list type two ways. One handle per list type removes the guessing back of relations the analysis never handed over.\n\nDone when: the census's upstream points are one; the mechanisms that only converted between the two forms are removed in the ledger; gate green; bench cycles first, any rise to the user. Follows the list-construction rule ticket (A list is typed as its cells). Source: the user-approved \"Decoder redo proposal\" (https://claude.ai/artifact/GzQWQZP3JtieWtc7Tbh1RA; source fz-probes/62-103/proposal/index.html), step table and removal ledger there. Base: the redo base (commit 14, bd213d19e; #1571's branch). Old stack tagged archive/fz-9zq.62-stack-20261213 (6ef5fef9a).",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "The kernel holds one handle per list type",
   "type": "task",
-  "updated_at": "2026-12-13T22:10:42Z"
+  "updated_at": "2026-12-13T22:10:46Z"
 }
