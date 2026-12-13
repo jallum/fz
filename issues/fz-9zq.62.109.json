@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-13T19:52:35Z",
+  "description": "The public trace states each analysis's type equations as built from source, and hand-solved programs pin them with assertions for the correct values. This is the instrument for the .62 redo: telemetry to surface type equations as-built from source, with assertions for the correct values (the user's ask, relayed by Remediation).\n\nBuilt and green in worktree /Users/j5n/Workspace/fz-eq (detached at commit 14, bd213d19e; copy in fz-probes/62-103/eq/); uncommitted until it has this ticket. New src/compiler2/type_equations.rs: one reader, `ActivationEquations`, all from World (no producer change, no new event); `equations` lines on `activation_analysis.defined`; tests in type_equations_test.rs; docs in .agent/docs/telemetry.md. Clippy 0 warnings, fmt clean, 162 targeted tests pass.\n\nCost (01860 source at commit 14, --log-telemetry): stream 79,970,172 -\u003e 102,015,171 bytes (+27.6%), user 2.17 s -\u003e 2.57 s; nothing without the flag.\n\nBase: commit 14 / the redo branch (develop cannot host its tests: it does not compile the 22-line list decoder, drive limit after 239 jobs). Depends on the string-trace bug (garbled non-ASCII in the writer) so the equations read correctly.\n\nDone when: a hand-solved program's equations are asserted from the trace; the reader takes from World only; the telemetry guide states the new lines; the cost above is in the PR.",
+  "id": "fz-9zq.62.109",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "The public trace states each analysis's type equations, and hand-solved programs pin them",
+  "type": "task",
+  "updated_at": "2026-12-13T19:52:35Z"
+}
