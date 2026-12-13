@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.62.109"
+  ],
   "created": "2026-12-13T19:52:34Z",
   "description": "A string in the public JSONL trace is not the text it was given: `write_str_lit` (src/telemetry/jsonl.rs) pushes each byte as a char, so every non-ASCII character is garbled. A recursive type's `μt.` is written `Î¼t.` in return_type.defined and everywhere else a string carries one. Present on develop (f320f9eea) and at commit 14 (bd213d19e).\n\nFound by Remediation while building the equations instrument (fz-probes/62-103/eq/). A red test and a 15-line fix exist in their worktree /Users/j5n/Workspace/fz-eq (uncommitted).\n\nDone when: a test writes a string with multi-byte characters through the writer and reads back the same text (red before the change); the public trace shows `μt.` unmangled; no other writer in src/telemetry/ pushes bytes as chars. Independent of the .62 redo: lands straight at develop.",
   "id": "fz-2ab",
@@ -10,5 +12,5 @@
   "status": "open",
   "title": "A string in the public trace is the text it was given",
   "type": "bug",
-  "updated_at": "2026-12-13T19:52:34Z"
+  "updated_at": "2026-12-13T19:52:36Z"
 }
