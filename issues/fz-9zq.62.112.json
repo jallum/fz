@@ -5,7 +5,7 @@
     "fz-t93.10"
   ],
   "created": "2026-12-13T22:10:43Z",
-  "description": "The hand-solved tests state rows per function and analyses. The minimal half of the instrument (fz-9zq.62.109): a test states, per function, the input rows and the analyses it expects, from hand-solved programs, so a departure reads as a wrong value. It lands first in step 1's stack, before the 8-row budget comes out.\n\nDone when: the hand-solved programs' rows and analyses are asserted per function from the public trace; no producer computes anything for the test (the handler derives); the guide states it; gate green. Source: the user-approved \"Decoder redo proposal\" (https://claude.ai/artifact/GzQWQZP3JtieWtc7Tbh1RA; source fz-probes/62-103/proposal/index.html), step table and removal ledger there. Base: the redo base (commit 14, bd213d19e; #1571's branch). Old stack tagged archive/fz-9zq.62-stack-20261213 (6ef5fef9a).",
+  "description": "The hand-solved tests state rows per function and analyses. The minimal half of the instrument (fz-9zq.62.109): a test states, per function, the input rows and the analyses it expects, from hand-solved programs, so a departure reads as a wrong value. It lands first in step 1's stack, before the 8-row budget comes out.\n\nDone when: the hand-solved programs' rows and analyses are asserted per function from the public trace; no producer computes anything for the test (the handler derives); the guide states it; gate green. Source: the user-approved \"Decoder redo proposal\" (https://claude.ai/artifact/GzQWQZP3JtieWtc7Tbh1RA; source fz-probes/62-103/proposal/index.html), step table and removal ledger there. Base: the redo base (commit 14, bd213d19e; #1571's branch). Old stack tagged archive/fz-9zq.62-stack-20261213 (6ef5fef9a).\n\n\n2026-12-13 correction (Remediation, PR #1577, 9015dbab1): the counts are read by a handler on the activation_analysis.defined events (the route the type assertions use), not parsed from JSONL text. The frame-stack program has no hand number for analyses (its three unknowns are mutually recursive; the hand solution does not fix when each folds, which is step 3's rule), so its measured total, 155, is pinned and labelled as measured. Whether that satisfies the done-when is the user's call.",
   "id": "fz-9zq.62.112",
   "labels": [],
   "parent": "fz-9zq.62",
@@ -13,5 +13,5 @@
   "status": "in_progress",
   "title": "The hand-solved tests state rows per function and analyses",
   "type": "task",
-  "updated_at": "2026-12-13T22:17:52Z"
+  "updated_at": "2026-12-13T22:30:17Z"
 }
