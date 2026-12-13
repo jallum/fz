@@ -22,9 +22,28 @@
 //!
 //! Both are work lists. A row leaves when the type is built right, and a row
 //! that appears is a regression.
+//!
+//! The hand solution also says how much asking it takes, and a test holds the
+//! compile to that as well:
+//!
+//! - Rows: with one unknown per parameter, a function stands on one input
+//!   row.
+//! - Analyses, counted by stages. Stage 0 analyses `main/0`. A call found in
+//!   one stage gives the callee its row in the next, and a return found in
+//!   one stage reaches its readers in the next. A recursive unknown is folded
+//!   the first time its growth wraps its previous value, and the folded value
+//!   is final. A function is analysed in each stage in which something it
+//!   reads is new: its row, or a return it waits on.
+//!
+//! The `ASKED` table beside a program states both for each function, and the
+//! `EXCESS` table names each function the compile spent more on, with what it
+//! spent. A function with more rows than one is either telling apart inputs
+//! its clauses answer differently, which the hand solution with one unknown
+//! per parameter does not, or carrying rows it could have joined. The table
+//! pins the count either way.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use crate::compiler2::types::{Ty, Types};
@@ -52,25 +71,36 @@ enum Built {
 /// One term of one function, with the type the source states for it.
 type Stated = (&'static str, &'static str, Ty);
 
+/// One function, with the input rows the hand solution gives it and the
+/// analyses its staged ascent takes. `None` where the hand solution does not
+/// fix the number of analyses.
+type Asked = (&'static str, usize, Option<usize>);
+
+/// One function the compile spent more on than asked: its settled input rows
+/// over all its activations, and its analyses.
+type Spent = (String, usize, usize);
+
 /// A program compiled to its backend program, with the equations each
 /// analysis stood on at the moment it was defined.
 struct Compiled {
     compiler: Compiler2<ConfiguredTelemetry>,
     analysed: Vec<ActivationKey>,
-    history: Vec<ActivationEquations>,
+    history: Vec<(ActivationKey, ActivationEquations)>,
 }
 
 impl Compiled {
     fn of(name: &str, text: &str) -> Self {
         let telemetry = ConfiguredTelemetry::new();
         let analysed: Rc<RefCell<Vec<ActivationKey>>> = Rc::new(RefCell::new(Vec::new()));
-        let history: Rc<RefCell<Vec<ActivationEquations>>> = Rc::new(RefCell::new(Vec::new()));
+        let history: Rc<RefCell<Vec<(ActivationKey, ActivationEquations)>>> = Rc::new(RefCell::new(Vec::new()));
         let (keys, rounds) = (Rc::clone(&analysed), Rc::clone(&history));
         telemetry.attach_raw_event2::<World, ActivationKey, _>(
             &["fz", "compiler2", "activation_analysis", "defined"],
             move |_, _, _, world, activation| {
                 keys.borrow_mut().push(activation.clone());
-                rounds.borrow_mut().extend(ActivationEquations::of(world, activation));
+                rounds.borrow_mut().extend(
+                    ActivationEquations::of(world, activation).map(|equations| (activation.clone(), equations)),
+                );
             },
         );
         let mut compiler = Compiler2::new(telemetry);
@@ -147,7 +177,7 @@ impl Compiled {
     /// and the equations that analysis stood on.
     fn first_departure(&self, stated: &[Stated]) -> Option<(usize, String, &ActivationEquations)> {
         let types = self.compiler.world().types();
-        self.history.iter().enumerate().find_map(|(index, equations)| {
+        self.history.iter().enumerate().find_map(|(index, (_, equations))| {
             stated
                 .iter()
                 .filter(|(function, _, _)| *function == equations.function)
@@ -185,6 +215,80 @@ impl Compiled {
         lines.join("\n")
     }
 
+    /// The input rows `function` settled on, over all its activations.
+    fn rows(&self, function: &str) -> usize {
+        self.equations(function)
+            .iter()
+            .map(|equations| equations.rows.len())
+            .sum()
+    }
+
+    fn analyses(&self, function: &str) -> usize {
+        self.history
+            .iter()
+            .filter(|(_, equations)| equations.function == function)
+            .count()
+    }
+
+    /// Every asked function the compile spent more on than asked, with what
+    /// it spent, in the order the functions were asked.
+    fn excess(&self, asked: &[Asked]) -> Vec<Spent> {
+        asked
+            .iter()
+            .filter_map(|(function, rows, analyses)| {
+                let (spent_rows, spent_analyses) = (self.rows(function), self.analyses(function));
+                let over = spent_rows > *rows || analyses.is_some_and(|analyses| spent_analyses > analyses);
+                over.then(|| ((*function).to_string(), spent_rows, spent_analyses))
+            })
+            .collect()
+    }
+
+    /// The earliest analysis that left a function standing on more input
+    /// rows than asked: its place in the order of analyses, the function,
+    /// the rows it then stood on, and the equations of that analysis.
+    fn first_excess(&self, asked: &[Asked]) -> Option<(usize, String, usize, &ActivationEquations)> {
+        let mut standing: BTreeMap<&str, BTreeMap<&ActivationKey, usize>> = BTreeMap::new();
+        self.history
+            .iter()
+            .enumerate()
+            .find_map(|(index, (activation, equations))| {
+                let (function, rows, _) = asked.iter().find(|(function, _, _)| *function == equations.function)?;
+                let activations = standing.entry(*function).or_default();
+                activations.insert(activation, equations.rows.len());
+                let stood: usize = activations.values().sum();
+                (stood > *rows).then(|| (index, (*function).to_string(), stood, equations))
+            })
+    }
+
+    /// The first excess as a failure prints it, with that analysis's
+    /// equations, so the rows are read beside the calls that handed them over.
+    fn first_excess_report(&self, asked: &[Asked]) -> String {
+        let Some((index, function, rows, equations)) = self.first_excess(asked) else {
+            return "no analysis left a function on more rows than asked".to_string();
+        };
+        let lines = equations.render(self.compiler.world()).join("\n    ");
+        format!(
+            "analysis {index} of {} first leaves {function} on {rows} rows:\n    {lines}",
+            self.history.len()
+        )
+    }
+
+    /// What the compile spent on each asked function, for a failure to print.
+    fn spent_report(&self, asked: &[Asked]) -> String {
+        asked
+            .iter()
+            .map(|(function, rows, analyses)| {
+                let analyses = analyses.map_or("unstated".to_string(), |analyses| analyses.to_string());
+                format!(
+                    "{function}: rows asked {rows}, spent {}; analyses asked {analyses}, spent {}",
+                    self.rows(function),
+                    self.analyses(function)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     fn types(&mut self) -> &mut Types {
         self.compiler.world_mut().types_mut()
     }
@@ -208,6 +312,33 @@ fn built_in<'a>(equations: &'a ActivationEquations, term: &'a str) -> Box<dyn It
 
 fn pinned(rows: &[(&str, Built)]) -> Vec<(String, Built)> {
     rows.iter().map(|(term, built)| ((*term).to_string(), *built)).collect()
+}
+
+fn pinned_spent(rows: &[(&str, usize, usize)]) -> Vec<Spent> {
+    rows.iter()
+        .map(|(function, rows, analyses)| ((*function).to_string(), *rows, *analyses))
+        .collect()
+}
+
+/// Holds a compile to what its hand solution asks: the functions it spent
+/// more on are exactly the pinned ones, and the first analysis to leave a
+/// function on more rows than asked is the pinned one.
+fn assert_asked(compiled: &Compiled, asked: &[Asked], first_excess: Option<&str>, excess: &[(&str, usize, usize)]) {
+    assert_eq!(
+        compiled
+            .first_excess(asked)
+            .map(|(_, function, _, _)| function)
+            .as_deref(),
+        first_excess,
+        "{}",
+        compiled.first_excess_report(asked)
+    );
+    assert_eq!(
+        compiled.excess(asked),
+        pinned_spent(excess),
+        "{}",
+        compiled.spent_report(asked)
+    );
 }
 
 /// A function that wraps its own answer once per call.
@@ -243,6 +374,17 @@ fn wraps_stated(types: &mut Types) -> Vec<Stated> {
 const WRAPS_DEPARTURES: &[(&str, Built)] = &[];
 const WRAPS_FIRST_DEPARTURE: Option<&str> = None;
 
+/// `build/1`'s ascent on paper. Stage 0 analyses `main/0`, which calls
+/// `build/1`. Stage 1 analyses `build/1` on its row `(integer)`: `r` is
+/// `:start`. Stage 2 hands `:start` to both readers of `r`; `build/1` now
+/// answers `:start | {integer, :start}`, which wraps the `r` before it, so `r`
+/// is folded. Stage 3 hands the folded `r` to both. Three analyses each.
+const WRAPS_ASKED: &[Asked] = &[("main/0", 1, Some(3)), ("build/1", 1, Some(3))];
+
+/// `build/1` is analysed six times where its ascent has three stages.
+const WRAPS_EXCESS: &[(&str, usize, usize)] = &[("build/1", 1, 6)];
+const WRAPS_FIRST_EXCESS: Option<&str> = None;
+
 #[test]
 fn a_function_that_wraps_its_own_answer_is_typed_as_its_equation_states() {
     let mut compiled = Compiled::of("wraps.fz", WRAPS);
@@ -259,6 +401,12 @@ fn a_function_that_wraps_its_own_answer_is_typed_as_its_equation_states() {
         "{}",
         compiled.report(&stated)
     );
+}
+
+#[test]
+fn a_function_that_wraps_its_own_answer_is_asked_no_more_than_its_equation_needs() {
+    let compiled = Compiled::of("wraps.fz", WRAPS);
+    assert_asked(&compiled, WRAPS_ASKED, WRAPS_FIRST_EXCESS, WRAPS_EXCESS);
 }
 
 /// A function that rebuilds one list in front of another.
@@ -356,6 +504,23 @@ fn a_function_that_rebuilds_a_list_is_typed_as_its_equations_state() {
         "{}",
         compiled.report(&stated)
     );
+}
+
+/// `append/2`'s ascent on paper. Stage 0 analyses `main/0`. Stage 1 analyses
+/// `append/2` on the literal, and stages 2, 3 and 4 as its first parameter
+/// gains `[:b, :c]`, `[:c]` and `[]`. At stage 4 the first clause is reached
+/// and `r` is `[:d]`. Stage 5 hands `[:d]` to both readers of `r`; `append/2`
+/// now answers `[:d] | [element, :d]`, which wraps the `r` before it, so `r`
+/// is folded. Stage 6 hands the folded `r` to both. Six analyses of
+/// `append/2` and three of `main/0`.
+const APPENDS_ASKED: &[Asked] = &[("main/0", 1, Some(3)), ("append/2", 1, Some(6))];
+const APPENDS_EXCESS: &[(&str, usize, usize)] = &[];
+const APPENDS_FIRST_EXCESS: Option<&str> = None;
+
+#[test]
+fn a_function_that_rebuilds_a_list_is_asked_no_more_than_its_equations_need() {
+    let compiled = Compiled::of("appends.fz", APPENDS);
+    assert_asked(&compiled, APPENDS_ASKED, APPENDS_FIRST_EXCESS, APPENDS_EXCESS);
 }
 
 /// A decoder cut down to its frame stack: an object pushes a tag and the
@@ -526,5 +691,53 @@ fn a_frame_stack_is_typed_as_its_equations_state() {
         pinned(FRAMES_DEPARTURES),
         "{}",
         compiled.report(&stated)
+    );
+}
+
+/// The frame stack on paper has one row per function: one unknown per
+/// parameter. The hand solution does not fix its number of analyses. Three
+/// unknowns (`v`, `a` and `s`) are recursive through one another, and how
+/// many stages they take depends on when each is folded, which the solution
+/// does not say.
+const FRAMES_ASKED: &[Asked] = &[
+    ("main/0", 1, None),
+    ("J.value/3", 1, None),
+    ("J.object_start/3", 1, None),
+    ("J.key/3", 1, None),
+    ("J.object_value/4", 1, None),
+    ("J.continue/4", 1, None),
+    ("J.object_push/5", 1, None),
+];
+
+/// Every function of the cycle settles on more rows than one: two where the
+/// stack is told apart as empty or one frame deep, six in `continue/4` and
+/// `object_push/5`.
+const FRAMES_EXCESS: &[(&str, usize, usize)] = &[
+    ("J.value/3", 2, 29),
+    ("J.object_start/3", 2, 21),
+    ("J.key/3", 2, 29),
+    ("J.object_value/4", 2, 19),
+    ("J.continue/4", 6, 24),
+    ("J.object_push/5", 6, 19),
+];
+
+/// The first second row is `value/3`'s: entered from `main/0` with an empty
+/// stack, it is entered again from `object_value/4` with a stack one frame
+/// deep, and the two stand as separate rows.
+const FRAMES_FIRST_EXCESS: Option<&str> = Some("J.value/3");
+
+/// The analyses the frame stack takes, as measured: no hand solution stands
+/// behind this number.
+const FRAMES_ANALYSES: usize = 155;
+
+#[test]
+fn a_frame_stack_is_asked_no_more_than_its_equations_need() {
+    let compiled = Compiled::of("frames.fz", FRAMES);
+    assert_asked(&compiled, FRAMES_ASKED, FRAMES_FIRST_EXCESS, FRAMES_EXCESS);
+    assert_eq!(
+        compiled.history.len(),
+        FRAMES_ANALYSES,
+        "{}",
+        compiled.spent_report(FRAMES_ASKED)
     );
 }

@@ -914,6 +914,16 @@ whose settled type is not the expected one, and the first analysis, in the
 order they were defined, that built a term as something the expected type does
 not hold. A failure prints that analysis's equations.
 
+The same tests hold a compile to how much asking its hand solution takes. A
+program states, per function, the input rows the hand solution gives it (one,
+with one unknown per parameter) and, where the solution fixes it, the analyses
+its ascent takes when counted by stages. The counts are read from the same
+`activation_analysis.defined` events: a function's rows are the rows of its
+settled activations, and its analyses are the events that named it. Each
+program pins the functions the compile spent more on, with what it spent, and
+the first analysis that left a function standing on more rows than stated. A
+failure prints that analysis's equations.
+
 The decision and the artifact are two questions. Telemetry proves the compiler
 *chose* something — a pass ran, a path was selected, N items were pruned. It does
 not prove the produced program is correct. When the shape matters, a structural
