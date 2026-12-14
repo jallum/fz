@@ -1383,3 +1383,80 @@ fn recursive_members_share_an_id_when_an_unfolded_empty_list_moves_into_their_cl
         "the nonempty member still contains lists"
     );
 }
+
+/// `T = [] | [int | T]` is every list of ints, which the kernel spells
+/// without a binder: the equation commits as `list(int)` itself.
+#[test]
+fn the_list_equation_is_the_list_type() {
+    let mut t = Types::new();
+    let int = t.int();
+    let solved = t.recursive(1, |t, me| {
+        let empty = t.empty_list();
+        let cell = t.cons_cell(int, me[0]);
+        vec![t.union(empty, cell)]
+    })[0];
+    let list = t.list(int);
+    assert!(
+        t.is_equivalent(&solved, &list),
+        "the equation denotes the lists of ints"
+    );
+    assert_eq!(solved, list, "one meaning has one id");
+}
+
+/// A list written as its first cell over nothing or over more of itself:
+/// `Y = [int] | [int | Y]` is every non-empty list of ints, and
+/// `X = [] | [int] | [int | Y]` is every list of ints.
+#[test]
+fn a_list_written_cell_by_cell_is_the_list_type() {
+    let mut t = Types::new();
+    let int = t.int();
+    let solved = t.recursive(2, |t, me| {
+        let empty = t.empty_list();
+        let one = t.cons_cell(int, empty);
+        let more = t.cons_cell(int, me[1]);
+        let non_empty = t.union(one, more);
+        vec![t.union(empty, non_empty), non_empty]
+    });
+    assert_eq!(solved[1], t.non_empty_list(int), "one or more ints");
+    assert_eq!(solved[0], t.list(int), "any number of ints");
+}
+
+/// A value that is an int or the one-element list of itself, beside the
+/// list of such values: reading the one-element list while the two are
+/// being committed builds nothing that names either of them.
+#[test]
+fn a_singleton_of_a_member_beside_the_list_of_that_member_commits() {
+    let mut t = Types::new();
+    let int = t.int();
+    let solved = t.recursive(2, |t, me| {
+        let empty = t.empty_list();
+        let singleton = t.cons_cell(me[1], empty);
+        let wrapped = t.tuple(&[me[0]]);
+        let value = t.union(int, singleton);
+        vec![t.list(me[1]), t.union(value, wrapped)]
+    });
+    assert_eq!(solved[0], t.list(solved[1]), "the list of the values");
+}
+
+/// A value that heads two cells with different closed tails is the value
+/// that heads one cell over either tail: the two spellings commit as one
+/// type.
+#[test]
+fn cells_headed_by_a_member_merge_their_closed_tails() {
+    let mut t = Types::new();
+    let int = t.int();
+    let two_cells = t.recursive(1, |t, me| {
+        let empty = t.empty_list();
+        let ints = t.list(int);
+        let alone = t.cons_cell(me[0], empty);
+        let before_ints = t.cons_cell(me[0], ints);
+        let cells = t.union(alone, before_ints);
+        vec![t.union(int, cells)]
+    })[0];
+    let one_cell = t.recursive(1, |t, me| {
+        let ints = t.list(int);
+        let cell = t.cons_cell(me[0], ints);
+        vec![t.union(int, cell)]
+    })[0];
+    assert_eq!(two_cells, one_cell, "one meaning has one id");
+}

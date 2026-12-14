@@ -33,6 +33,9 @@
 //! A member's descriptor is indexed like any other, so writing out one
 //! unfolding (`nil | {int, T, T}`) interns to `T` itself.
 //!
+//! A list needs no binder. `T = [] | [h | T]`, with `h` outside the cluster,
+//! is every proper list over `h`, and commits as `list(h)` itself.
+//!
 //! # Deciding questions about one
 //!
 //! Emptiness and containment walk children, and below a recursive type a walk
@@ -948,6 +951,9 @@ impl Types {
             key[class].get_or_insert(shape);
         }
         let key: Vec<Descr> = key.into_iter().map(|d| d.expect("every class has a member")).collect();
+        if let Some(list) = self.list_equation(&key) {
+            return vec![list];
+        }
         if let Some(&cluster) = self.interner.recursion.by_key.get(&key) {
             return self.interner.recursion.clusters[cluster].members.clone();
         }
@@ -955,6 +961,24 @@ impl Types {
             return members;
         }
         self.add_cluster(key)
+    }
+
+    /// A cluster of one member that is `[] | [h | itself]`, with `h` a type
+    /// outside the cluster, is every proper list over `h`: the list type,
+    /// which names no binder.
+    fn list_equation(&mut self, key: &[Descr]) -> Option<Ty> {
+        let [member] = key else {
+            return None;
+        };
+        let [clause] = member.lists.as_slice() else {
+            return None;
+        };
+        let ([sig], []) = (clause.pos.as_slice(), clause.neg.as_slice()) else {
+            return None;
+        };
+        let cons = sig.cons.filter(|_| sig.empty && member.lists_alone())?;
+        let itself = self.type_var(TypeVarId(CANON_TAG));
+        (cons.tail == Some(itself) && cons.head != itself).then(|| self.list(cons.head))
     }
 
     /// Binder aliases can expose identical siblings in two tuple products.

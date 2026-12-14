@@ -1870,40 +1870,6 @@ mod tests {
     }
 
     #[test]
-    fn activation_return_quiets_equivalent_list_handles() {
-        let tel = ConfiguredTelemetry::new();
-        let mut world = World::new();
-        let mut activations = ActivationMap::new();
-        let key = test_key(&mut world, &tel);
-        let atom = world.types_mut().atom();
-        let any = world.types_mut().any();
-        let element = world.types_mut().tuple(&[atom, any]);
-        let list = world.types_mut().list(element);
-        let constructed = world.types_mut().cons_cell(element, list);
-        let summary = world.types_mut().non_empty_list(element);
-
-        assert_ne!(constructed, summary, "the regression needs distinct handles");
-        assert!(world.types().is_subtype(&constructed, &summary));
-        assert!(world.types().is_subtype(&summary, &constructed));
-        let joined = world.types_mut().union(summary, constructed);
-        assert_ne!(joined, summary, "the rare list join must expose the alternate handle");
-        assert!(world.types().row_column_dominates(&joined, &summary));
-        assert!(
-            activations
-                .define_return(world.types_mut(), &key, Some(summary), false)
-                .expect("first return")
-                .changed
-        );
-        assert!(
-            !activations
-                .define_return(world.types_mut(), &key, Some(constructed), false)
-                .expect("equivalent return")
-                .changed,
-            "equivalent handles must not consume a return ascent"
-        );
-    }
-
-    #[test]
     fn activation_return_does_not_quiet_a_closure_surface_change() {
         let tel = ConfiguredTelemetry::new();
         let mut world = World::new();

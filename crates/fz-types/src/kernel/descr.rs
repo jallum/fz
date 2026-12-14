@@ -112,6 +112,19 @@ impl Descr {
         }
     }
 
+    /// Whether the type holds nothing but lists that carry no brand.
+    pub(super) fn lists_alone(&self) -> bool {
+        self.basic == BasicBits::NONE
+            && self.atoms == AtomSet::none()
+            && self.opaques == FiniteSet::none()
+            && self.brands == FiniteSet::any()
+            && self.vars == VarSet::none()
+            && self.tuples.is_empty()
+            && self.resources.is_empty()
+            && self.funcs.is_empty()
+            && self.maps.is_empty()
+    }
+
     pub(super) fn builtin_opaque(builtin: BuiltinOpaque) -> Self {
         let mut d = Self::unbranded();
         d.opaques = FiniteSet::lit(OpaqueTag::Builtin(builtin));
