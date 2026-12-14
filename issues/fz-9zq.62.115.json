@@ -1,6 +1,7 @@
 {
   "assignee": "",
   "blocked_by": [
+    "fz-9zq.62.110",
     "fz-t93.10"
   ],
   "blocks": [],
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "An activation reads one input row",
   "type": "task",
-  "updated_at": "2026-12-14T00:04:50Z"
+  "updated_at": "2026-12-14T01:32:01Z"
 }
