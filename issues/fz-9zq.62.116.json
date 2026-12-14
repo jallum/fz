@@ -5,7 +5,7 @@
   ],
   "blocks": [],
   "created": "2026-12-14T08:26:32Z",
-  "description": "A return that adds nothing is not compared twice. Delete define_return's `row_column_dominates(joined, current)` early return, added by f193109d4 to quiet equivalent list handles. With one handle per list type (fz-9zq.62.111's kernel rules) equivalent list handles no longer arise, so the check has nothing to quiet.\n\nMeasured (Remediation) on the .111 rules' tree with the five lines deleted: the same three pieces give the same result as without the deletion (library non-drive 2311 passed / 1 failed, the same premise test; drive_test 563 / 0; contract harness passes). Their prediction was that something would move; nothing did.\n\nDone when: the early return and anything only it used are gone, in their own commit stacked on fz-9zq.62.111's; a refactor changes no observable (no machine-code change, checked by comparing built output on the fixtures); whether it was already dead before .111 is measured and stated; the workspace's integration binaries pass; bench cycles first, any rise to the user. Removal ledger names the lines and f193109d4.",
+  "description": "A return that adds nothing is not compared twice. Delete define_return's `row_column_dominates(joined, current)` early return, added by f193109d4 to quiet equivalent list handles. With one handle per list type (fz-9zq.62.111's kernel rules) equivalent list handles no longer arise, so the check has nothing to quiet.\n\nMeasured (Remediation) on the .111 rules' tree with the five lines deleted: the same three pieces give the same result as without the deletion (library non-drive 2311 passed / 1 failed, the same premise test; drive_test 563 / 0; contract harness passes). Their prediction was that something would move; nothing did.\n\nDone when: the early return and anything only it used are gone, in their own commit stacked on fz-9zq.62.111's; a refactor changes no observable (no machine-code change, checked by comparing built output on the fixtures); whether it was already dead before .111 is measured and stated; the workspace's integration binaries pass; bench cycles first, any rise to the user. Removal ledger names the lines and f193109d4.\n\n\nPR: #1579 (draft, base the .111 branch #1578, head 9d2c13caa). Measured: the early return was already dead before .111; bench shows no difference from .111.",
   "id": "fz-9zq.62.116",
   "labels": [],
   "parent": "fz-9zq.62",
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "A return that adds nothing is not compared twice",
   "type": "task",
-  "updated_at": "2026-12-14T08:26:33Z"
+  "updated_at": "2026-12-14T09:37:01Z"
 }
