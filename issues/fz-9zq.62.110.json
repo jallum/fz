@@ -14,7 +14,7 @@
   "parent": "fz-9zq.62",
   "priority": 1,
   "status": "open",
-  "title": "A constructed list is typed as its cells",
-  "type": "A call cycle's inputs are the equations its calls state; lists are built cell by cell",
-  "updated_at": "2026-12-14T02:16:48Z"
+  "title": "A call cycle's inputs are the equations its calls state; lists are built cell by cell",
+  "type": "task",
+  "updated_at": "2026-12-14T02:16:54Z"
 }
