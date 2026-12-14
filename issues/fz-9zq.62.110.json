@@ -4,7 +4,6 @@
     "fz-t93.10"
   ],
   "blocks": [
-    "fz-9zq.62.111",
     "fz-9zq.62.115"
   ],
   "created": "2026-12-13T22:10:41Z",
@@ -16,5 +15,5 @@
   "status": "open",
   "title": "A call cycle's inputs are the equations its calls state; lists are built cell by cell",
   "type": "task",
-  "updated_at": "2026-12-14T02:16:54Z"
+  "updated_at": "2026-12-14T09:36:57Z"
 }
