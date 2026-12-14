@@ -1171,6 +1171,46 @@ impl Types {
         d.lists = clauses.into_iter().map(|c| self.list_normal_form(c)).collect();
         axis::merge_empty_list_clause(&mut d.lists);
         self.merge_clauses_that_differ_only_in_head(&mut d.lists);
+        self.merge_cells_that_differ_only_in_tail(&mut d.lists);
+    }
+
+    /// Union the tails of cells that have the same first cell: one cell over
+    /// either tail holds exactly the lists the two held.
+    fn merge_cells_that_differ_only_in_tail(&mut self, clauses: &mut Vec<Conj<ListSig>>) {
+        let mut at = 0;
+        while at < clauses.len() {
+            let Some((sig, cell, tail)) = Self::plain_cell(&clauses[at]) else {
+                at += 1;
+                continue;
+            };
+            let twin = (at + 1..clauses.len()).find_map(|next| {
+                let (other, other_cell, other_tail) = Self::plain_cell(&clauses[next])?;
+                (other_cell.head == cell.head && !self.coordinate_names_committing(tail, other_tail)).then_some((
+                    next,
+                    other.empty,
+                    other_tail,
+                ))
+            });
+            let Some((next, other_empty, other_tail)) = twin else {
+                at += 1;
+                continue;
+            };
+            let either = self.union(tail, other_tail);
+            let merged = ListSig {
+                empty: sig.empty || other_empty,
+                cons: Some(self.cell_sig(cell.head, either)),
+            };
+            clauses.remove(next);
+            clauses[at] = self.list_normal_form(Conj::pos_of(merged));
+        }
+    }
+
+    /// The one positive cell a clause is, with its tail, when it is no more
+    /// than that.
+    fn plain_cell(clause: &Conj<ListSig>) -> Option<(ListSig, ConsSig, Ty)> {
+        let sig = axis::plain_cons(clause)?;
+        let cell = sig.cons?;
+        Some((sig, cell, cell.tail?))
     }
 
     /// Union the heads of cells that allow exactly the same tails. For summary
@@ -1226,6 +1266,7 @@ impl Types {
     /// empty-clause drop below removes it, and rewriting what is about to go
     /// is work for nobody.
     fn list_normal_form(&mut self, mut c: Conj<ListSig>) -> Conj<ListSig> {
+        self.read_cell_over_its_own_list(&mut c);
         if c.has_exact_tail() {
             if !c.pos.is_empty() && c.neg.iter().any(ListSig::is_exact_empty) {
                 for sig in &mut c.pos {
@@ -1270,6 +1311,32 @@ impl Types {
                 axis::list_clause_of(denotation, &mut |d| self.intern(d))
             }
             _ => c,
+        }
+    }
+
+    /// A cell says its first cell and its tail. A list without a tail says
+    /// its first cell, its cells and its terminator, and those decide what
+    /// may follow the first cell. A cell whose tail is exactly that is the
+    /// list, and is spelled as it.
+    ///
+    /// Cells of a member still being committed are left as written: what
+    /// may follow them would be a new type naming that member.
+    fn read_cell_over_its_own_list(&mut self, clause: &mut Conj<ListSig>) {
+        let ([sig], []) = (clause.pos.as_mut_slice(), clause.neg.as_slice()) else {
+            return;
+        };
+        let Some(cell) = sig.cons else {
+            return;
+        };
+        let Some(tail) = cell.tail else {
+            return;
+        };
+        if self.coordinate_names_committing(cell.elem, cell.last) {
+            return;
+        }
+        let list = ConsSig { tail: None, ..cell };
+        if self.cons_tail(list) == tail {
+            sig.cons = Some(list);
         }
     }
 

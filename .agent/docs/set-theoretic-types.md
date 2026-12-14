@@ -277,7 +277,13 @@ improper when `t` may be a non-list. A list whose first cell is the whole of `el
 (`head == elem`, the same `Ty`) is the homogeneous list and has the id and
 canonical form it has without a head; `[1, :a]` is the only shape that keeps its
 head apart. Clauses that differ only in
-`head` merge into one clause over the union of the heads. `Types::forget_list_heads`
+`head` merge into one clause over the union of the heads. Positional cells with the
+same `head` merge into one cell over the union of their tails
+(`merge_cells_that_differ_only_in_tail`), so `[int] | [int, int]` is
+`[int | ([] | [int])]`. A positional cell whose tail is exactly what its summary
+allows after the first cell, `cons(E, L) ∪ L` for its own `elem` and `last`, is that
+summary and stores no tail (`read_cell_over_its_own_list`): `[int | list(int)]` is
+`non_empty_list(int)`, and with `[]` it is `list(int)`. `Types::forget_list_heads`
 widens every positive signature's `head` to its `elem`, at any depth through positive
 children, and leaves each subtracted signature as written: a widened subtrahend would
 remove first cells the type holds. An arrow's arguments and result keep their

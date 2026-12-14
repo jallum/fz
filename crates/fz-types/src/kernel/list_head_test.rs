@@ -354,3 +354,63 @@ fn subtracting_an_exact_suffix_retains_the_empty_alternative_and_other_ending() 
     let nullable_cut = t.union(nil, cut);
     assert_eq!(t.difference(left, nullable_cut), other);
 }
+
+/// `[int | list(int)]` is every non-empty list of ints, and with `[]` it is
+/// `list(int)`: a cell over the list of its own head says nothing the list
+/// does not.
+#[test]
+fn a_cell_over_the_list_of_its_head_is_that_list() {
+    let mut t = Types::new();
+    let int = t.int();
+    let list = t.list(int);
+    let cell = t.cons_cell(int, list);
+    let non_empty = t.non_empty_list(int);
+    assert_eq!(cell, non_empty, "one more cell of the same list");
+    let empty = t.empty_list();
+    assert_eq!(t.union(empty, cell), list, "and with `[]`, the list itself");
+}
+
+/// `[int | list(int | binary)]` has a first cell narrower than the rest: it
+/// keeps that head, and its cells are the list's.
+#[test]
+fn a_cell_over_a_wider_list_keeps_its_narrower_head() {
+    let mut t = Types::new();
+    let int = t.int();
+    let binary = t.str_t();
+    let either = t.union(int, binary);
+    let list = t.list(either);
+    let cell = t.cons_cell(int, list);
+    assert_eq!(cell, int_headed(&mut t), "the list with a narrower first cell");
+    let tail = t.list_tail_type(&cell);
+    assert_eq!(tail, list, "what follows the first cell is the list");
+}
+
+/// `[any | any]` is every non-empty list, proper or not: a cell over
+/// anything is the list of anything that ends in anything.
+#[test]
+fn a_cell_of_anything_over_anything_is_every_non_empty_list() {
+    let mut t = Types::new();
+    let any = t.any();
+    let cell = t.cons_cell(any, any);
+    let every = t.cons(any, any);
+    assert!(t.is_equivalent(&cell, &every));
+    assert_eq!(cell, every, "one meaning has one id");
+}
+
+/// Cells with one head that differ only in what follows are one cell over
+/// either tail: `[int] | [int, int]` is `[int | ([] | [int])]`, and
+/// `[int] | [int | non-empty ints]` is every non-empty list of ints.
+#[test]
+fn cells_with_one_head_merge_their_tails() {
+    let mut t = Types::new();
+    let int = t.int();
+    let empty = t.empty_list();
+    let one = t.cons_cell(int, empty);
+    let two = t.cons_cell(int, one);
+    let one_or_two = t.union(one, two);
+    let none_or_one = t.union(empty, one);
+    assert_eq!(one_or_two, t.cons_cell(int, none_or_one), "one cell over either tail");
+    let several = t.non_empty_list(int);
+    let two_or_more = t.cons_cell(int, several);
+    assert_eq!(t.union(one, two_or_more), several, "every non-empty list of ints");
+}
