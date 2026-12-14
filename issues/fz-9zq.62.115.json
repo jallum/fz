@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-14T00:04:45Z",
+  "description": "An activation key holds one input row: the join of what its callers handed it. A difference between callers is either in the function's name (a variant, i.e. in the activation key) or it is merged into an ordinary parameter; no rows are kept apart inside one key.\n\nThe rule and its cost were put to the user by Remediation as a yes or no, and the user answered \"proceed.\" (relayed; Remediation's reading, labelled theirs). The named cost: some compile-time errors that depend on a pairing no clause tests become run-time raises, shown by the payload test widening from `:empty | :key` to `:empty | :integer_key | :key`. This is a precision change that the user ruled on. #1576 (fz-9zq.62.17) is judged by the same rule.\n\nOrder given: (1) measure one row per key with pass-through literal atoms and captured closures kept in the key (the one-row arm's two lowering failures: 02060, the atom literal handed to Keyword.fetch!/2; 02276, the closure captured in the reducer handed to List.reduce_cont/3); report numbers before building; (2) build it as its own ticket on top of fz-t93.10; (3) what stays red after that is separate known work (01979, the 16-round return limit, the two list forms).\n\nDone when: an activation key holds one row; the code that keeps rows apart is gone (dominance on insert, row fusion, the re-sort and re-join per insertion, fold_joint_step if it has no other use) together with the tests that held it, named in the PR's removal ledger; fixtures 02060 and 02276 compile and match Elixir; the payload test states the wider result with the user's ruling named; gate green except the reds listed as separate tickets; bench cycles first, in-use memory, any rise to the user. Base: fz-t93.10's branch.\n\nEvidence: the decoder redo proposal page (https://claude.ai/artifact/GzQWQZP3JtieWtc7Tbh1RA), arm-A-one-row-per-key.patch (fz-probes/62-103/bank/): 10,570 passed / 24 failed, five of six decoders compile, distiller 11,333 / 18,227 / 116,867 against 12,212 / 18,765 / 121,755 with the budget (measured on the earlier base).",
+  "id": "fz-9zq.62.115",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "An activation reads one input row",
+  "type": "task",
+  "updated_at": "2026-12-14T00:04:45Z"
+}
