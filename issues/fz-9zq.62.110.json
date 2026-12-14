@@ -1,6 +1,7 @@
 {
   "assignee": "",
   "blocked_by": [
+    "fz-9zq.62.111",
     "fz-t93.10"
   ],
   "blocks": [
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "A call cycle's inputs are the equations its calls state; lists are built cell by cell",
   "type": "task",
-  "updated_at": "2026-12-14T09:36:57Z"
+  "updated_at": "2026-12-14T09:36:58Z"
 }

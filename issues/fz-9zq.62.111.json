@@ -2,6 +2,7 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [
+    "fz-9zq.62.110",
     "fz-9zq.62.116"
   ],
   "created": "2026-12-13T22:10:42Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "The kernel holds one handle per list type",
   "type": "task",
-  "updated_at": "2026-12-14T09:36:57Z"
+  "updated_at": "2026-12-14T09:36:58Z"
 }
