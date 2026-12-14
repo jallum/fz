@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-9zq.62.110"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.62.116"
+  ],
   "created": "2026-12-13T22:10:42Z",
   "description": "The kernel holds one handle per list type. A list type has a summary form and an exact form (census: about 20 mechanisms hang off four upstream points), and the kernel answers one question about a list type two ways. One handle per list type removes the guessing back of relations the analysis never handed over.\n\nDone when: the census's upstream points are one; the mechanisms that only converted between the two forms are removed in the ledger; gate green; bench cycles first, any rise to the user. Follows the list-construction rule ticket (A list is typed as its cells). Source: the user-approved \"Decoder redo proposal\" (https://claude.ai/artifact/GzQWQZP3JtieWtc7Tbh1RA; source fz-probes/62-103/proposal/index.html), step table and removal ledger there. Base: the redo base (commit 14, bd213d19e; #1571's branch). Old stack tagged archive/fz-9zq.62-stack-20261213 (6ef5fef9a).\n\nFolded in (Remediation, measured; proposal A): the kernel's three list normal-form rules in crates/fz-types are this ticket's first commit and stand alone. (1) The equation `T = [] | [h | T]` commits as list(h), no binder. (2) A cell whose tail is exactly what its own summary allows after the first cell is that summary: `[int | list(int)]` is non_empty_list(int). (3) Cells with one head union their tails: `[int] | [int, int]` is `[int | ([] | [int])]`. Together `X = [] | [int] | [int | Y], Y = [int] | [int | Y]` solves to list(int), non_empty_list(int) by id. Measured on 294b916f9 (#1577 head) + the rules, same test binary, capped pieces: kernel suite 700/700; library non-drive 2311 passed / 1 failed; drive_test 563 / 0; contract harness passes, no fixture reports; no pin moves; fmt and clippy clean on fz-types; set-theoretic-types.md updated. Not yet run: the workspace's integration binaries; bench.\nTest removal, named plainly (a pin removal; needs the user's word): semantic_test `activation_return_quiets_equivalent_list_handles` opens with assert_ne!(cons_cell(e, list(e)), non_empty_list(e)); rule 2 makes those one handle, so its scenario cannot be built. Remediation proposes deleting it; the kernel test `a_cell_over_the_list_of_its_head_is_that_list` pins the fact at its source.\nOrder: Remediation measured these rules green on the #1577 head with no dependence on fz-9zq.62.110, so they may land before it. The board still has .111 blocked by .110 (the user-approved step order); flipping it is the user's call. Base for a draft: fz-9zq.62.112/hand-solved-tests-state-rows-and-analyses. Removal B (fz-9zq.62.116) stacks on this.",
   "id": "fz-9zq.62.111",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "The kernel holds one handle per list type",
   "type": "task",
-  "updated_at": "2026-12-14T08:26:31Z"
+  "updated_at": "2026-12-14T08:26:33Z"
 }
