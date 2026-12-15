@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-15T19:01:59Z",
+  "description": "A path returning a kind its function's result excludes is code no run reaches. A function whose @spec result is narrower than its body panics the native compiler on develop.\n\nFault (Remediation's probe, develop f320f9eea release binary, Elixir 1.18; not re-run by the Coordinator):\n  defmodule M do\n    @spec pick(any, any) :: tuple | false\n    def pick(k, h), do: if(is_tuple(h) and elem(h, 0) == k, do: h, else: false)\n  end\n  IO.inspect(M.pick(:a, 1))\nElixir and develop's interp print false. develop's `run` panics: native_codegen/fn_ctx.rs:971 \"cannot coerce atom and numeric raw ABI reprs\". The body's walked return is `int | false`; refine_observed_return intersects it with the spec and the return becomes `false`; the return lane is an atom and the untaken `do: h` path hands it a raw integer. Fix: coerce_to treats atom\u003c-\u003enumber as a refuted proof, the trap eight other arms of the same file already write for a value that contradicts its lane. Files: src/compiler2/native_codegen/fn_ctx.rs, src/compiler2/drive_test.rs. This is what fixture 02061 hits on the .110 arm (:lists.keyfind_walk, whose spec is true); on the arm the matrix goes 19 -\u003e 18.\n\nNot this ticket: whether a body that returns outside its spec is believed to return inside it (the wrong result `is_integer(x)` false where Elixir prints true). That is the design question recorded in fz-i89 (result side); with this ticket, `run` compiles such a program and the process dies with a trap (exit 132) when the breaking path runs; neither matches Elixir.\n\nDone when: a native test of the program above, red first on develop, prints false like interp; an interpreter twin; fixture_matrix green at its commit; the trap is the one the file's other arms write. Own commit and draft PR on develop, independent of the .62 chain. Label in the PR: fixes a refused valid program.",
+  "id": "fz-sc8.402",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 1,
+  "status": "open",
+  "title": "A path returning a kind its function's result excludes is code no run reaches",
+  "type": "bug",
+  "updated_at": "2026-12-15T19:01:59Z"
+}
