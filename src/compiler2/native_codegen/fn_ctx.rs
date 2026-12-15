@@ -959,17 +959,18 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         }
     }
 
-    /// A raw scalar word converted to another raw scalar lane.
+    /// A raw scalar word converted to another raw scalar lane. An atom asked
+    /// for as a number, or a number as an atom, contradicts the proof that
+    /// typed the lane, so the code that asks is code no run reaches: see
+    /// `after_a_refuted_proof`.
     fn coerce_to(&mut self, val: ir::Value, from: ArgRepr, to: ArgRepr) -> ir::Value {
         match (from, to) {
             (ArgRepr::RawInt, ArgRepr::RawF64) => self.b.ins().fcvt_from_sint(types::F64, val),
             (ArgRepr::RawF64, ArgRepr::RawInt) => self.b.ins().fcvt_to_sint(types::I64, val),
-            (ArgRepr::RawAtom, ArgRepr::RawInt)
-            | (ArgRepr::RawAtom, ArgRepr::RawF64)
-            | (ArgRepr::RawInt, ArgRepr::RawAtom)
-            | (ArgRepr::RawF64, ArgRepr::RawAtom) => {
-                panic!("cannot coerce atom and numeric raw ABI reprs")
+            (ArgRepr::RawAtom, ArgRepr::RawInt) | (ArgRepr::RawInt | ArgRepr::RawF64, ArgRepr::RawAtom) => {
+                self.after_a_refuted_proof()
             }
+            (ArgRepr::RawAtom, ArgRepr::RawF64) => self.after_a_refuted_float_proof(),
             _ => unreachable!("{from:?} is not coerced to {to:?} as one raw word"),
         }
     }
