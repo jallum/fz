@@ -2,14 +2,15 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-15T20:01:05Z",
   "created": "2026-12-15T18:06:09Z",
   "description": "The interpreter binds a field of an unread tuple or list as unread. A program Elixir runs stops under `fz2 interp` with \"winning outcome lacks subject SubjectId(2)\" while `fz2 run` prints the right answer.\n\nFault (Remediation's probe; on develop f320f9eea's release binary and on 885097913 in debug; not re-run by the Coordinator): `{_, b} = {7, [1]}; dbg(size(b))` with `size/1` guarded `is_integer` / `is_list`. `fz2 run` prints 2; `fz2 interp` stops. Cause as Remediation reads it: ir_interp/dispatch_exec.rs `resolve_subject` answers \"no lanes\" for a struct field and a map value of a parent that holds no lanes, but a tuple field, list head and list tail go on to ask the absent parent for a word. Today only one path (interp) shows the wrong result; fixtures 00426 and 00428 reach it from a list match under the .110 arm's exact list types.\n\nFix as Remediation proposes it: state the rule once above the projection kinds and remove the two copies (net fewer lines).\n\nDone when: two interpreter tests, red first, pass (the probe above and a list-head/list-tail variant); the rule is stated once in resolve_subject; fixture_matrix is green at its commit; no change to run-path output. Touches only src/ir_interp/dispatch_exec.rs and src/compiler2/drive_test.rs; its own commit and draft PR on develop, independent of the .62 chain. Not a refactor: it corrects a result, label it so in the PR.\n\nNearest existing: fz-sc8.250 (closed; a boolean case on interp), fz-9zq.62.93 (mentions the same message from a different cause).\n\nPR: #1580 (draft, base develop), commit 587958d3f. Red observed on develop f320f9eea in debug for all three forms (tuple field, list head, list tail), green after. Gate: fmt, clippy, doc clean; workspace tests 0 failed; fixture_matrix 5515 passed.",
   "id": "fz-sc8.399",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "The interpreter binds a field of an unread tuple or list as unread",
   "type": "bug",
-  "updated_at": "2026-12-15T18:13:30Z"
+  "updated_at": "2026-12-15T20:01:05Z"
 }
