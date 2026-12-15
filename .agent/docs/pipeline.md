@@ -1122,7 +1122,12 @@ A union travels in lanes only where its demand reads it field by field
 (`lane_union_field_tys`): a union asked for whole is one reference, and so is
 the union at a boundary, which crosses as the one value it is. A held union
 that escapes into a list, a map or a message is built where it escapes, from
-the member its tag names (`materialize_union_lanes`). A consumer's clause
+the member its tag names (`materialize_union_lanes`). The other way, a value
+held whole that is handed to a union's lanes (`encode_union_lanes`) is one
+member where its own type says which, a tuple of one arity or nothing but
+atoms; any other whole value is asked at run time, member by member, whatever
+its type, so a callable wrapper's argument typed `any` is asked too. That type
+is the one the caller holds the value at. A consumer's clause
 dispatch on such a value compares lane 0 against the clause's atom, so
 `{:ok, v, r}` has `v` and `r` in registers already. The entry dispatch demand
 is read against the settled input types (`RuntimeDemandFormulaInput::joined_inputs`),
