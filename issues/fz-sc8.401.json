@@ -2,14 +2,15 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-15T18:44:46Z",
   "created": "2026-12-15T18:40:14Z",
   "description": "A direct closure call encodes its arguments against the callee's executable with the callee's value ids. In jobs/native.rs the arguments of a direct closure call were encoded against the callee's executable using the caller's value id, so the type read for an argument was some other value's (Remediation observed `:new` read for the accumulator). A direct function call passes the caller's executable; the closure call now does too.\n\nFound with the reducer probe of the sibling ticket (accumulator `:first | {:acc, {int, atom}}` over `Enumerable.reduce/3` on a map). On the .110 arm the same program compiled and printed \"** (ArithmeticError)\" or nil fields: a wrong result, found by a probe, not by the matrix. Whether this fault has a red of its own on develop is not yet known: Remediation will check, and split or fold depending on the result; if it has none on develop, this ticket folds into the sibling.\n\nDone when: a test reproduces the wrong argument type (red first, observed on develop or stated as arm-only); the closure call passes the caller's executable; fixture_matrix is green at its commit. File: src/compiler2/jobs/native.rs. Own commit and draft PR on develop.",
   "id": "fz-sc8.401",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "A direct closure call encodes its arguments against the callee's executable",
   "type": "bug",
-  "updated_at": "2026-12-15T18:40:14Z"
+  "updated_at": "2026-12-15T18:44:46Z"
 }
