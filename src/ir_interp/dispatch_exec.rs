@@ -576,9 +576,9 @@ impl<'a> Dispatch<'a> {
         }
     }
 
-    /// Whether the subject is a value its type fixes entirely, so it holds no
-    /// lanes at run time. What is read out of such a value is fixed by the type
-    /// too, and holds no lanes either.
+    /// Whether the subject holds no lanes at run time: nothing reads it, or its
+    /// type fixes it entirely. What is read out of such a value holds no lanes
+    /// either.
     fn holds_no_lanes(&mut self, subject: SubjectId) -> Result<bool, DispatchStop> {
         self.resolve_subject(subject)?;
         Ok(matches!(self.state.get(subject), Some(BackendBoundValue::Absent)))
@@ -606,6 +606,9 @@ impl<'a> Dispatch<'a> {
                     )));
                 }
             },
+            SubjectSource::Projection(projection) if self.holds_no_lanes(projection.source)? => {
+                BackendBoundValue::Absent
+            }
             SubjectSource::Projection(projection) => match &projection.kind {
                 ProjectionKind::TupleField(index) => {
                     self.resolve_subject(projection.source)?;
@@ -626,12 +629,8 @@ impl<'a> Dispatch<'a> {
                     }
                 }
                 ProjectionKind::StructField(field) => {
-                    if self.holds_no_lanes(projection.source)? {
-                        BackendBoundValue::Absent
-                    } else {
-                        let parent = self.subject_word(projection.source)?;
-                        BackendBoundValue::Runtime(required(interp_named_field(proc, self.module, parent, field).ok())?)
-                    }
+                    let parent = self.subject_word(projection.source)?;
+                    BackendBoundValue::Runtime(required(interp_named_field(proc, self.module, parent, field).ok())?)
                 }
                 ProjectionKind::ListHead => {
                     let parent = self.subject_word(projection.source)?;
@@ -642,12 +641,8 @@ impl<'a> Dispatch<'a> {
                     BackendBoundValue::Runtime(required(interp_list_tail(proc, parent).ok())?)
                 }
                 ProjectionKind::MapValue { key } => {
-                    if self.holds_no_lanes(projection.source)? {
-                        BackendBoundValue::Absent
-                    } else {
-                        let map = self.subject_word(projection.source)?;
-                        BackendBoundValue::Runtime(required(self.map_lookup(map, key)?)?)
-                    }
+                    let map = self.subject_word(projection.source)?;
+                    BackendBoundValue::Runtime(required(self.map_lookup(map, key)?)?)
                 }
                 ProjectionKind::BitstringField(_) => return Err(DispatchStop::NoMatch),
             },

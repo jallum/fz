@@ -4,12 +4,14 @@
 - Is simple, elegant and holistic -- no quick-fixes, shims, shams, shortcuts.
 - Contains all of the necessary references, details, strategies and tactics -- it is grounded in fact because it is the fruit of research and due-diligence. 
 - Cares as much about what we _remove_ as what we add or change. What goes away? What _could_ go away?
+- Removing a compensation (a budget, a cap, a fallback, a special case) is not finished until the code and tests built to live with it are found and removed too.
 - Leaves guideposts for the future -- what documentation needs to be updated? What topics help us in the future?
 - Considers adding measurements/metrics/telemetry to provide better signal.
 - Tracks and *removes* the temporary fixtures, scaffolding and affordances put in place during construction.
 
 ## Work Rules
 - Do not cover up errors or unmet expectations; They should be loud and proud.
+- A red test is a question before it is a task. Name what it guards and ask whether that is still needed. The right fix may be to delete the test and the code behind it.
 - Don't commit until you're proud of the work.
 - Understand each task thoroughly before undertaking it. Do not guess; research and verify No hidden surprises.
 - Before building a subsystem of any complexity, examine the existing patterns, authorities, and analogous code; reuse or collapse them unless evidence proves they cannot serve.
@@ -36,6 +38,7 @@
 
 ## Best Practices
 - Chase down open questions with the scientific method: well designed experiments around hypotheses and let data guide our decisions.
+- To learn whether code is needed, delete it and measure. That it runs proves only that it is reached.
 - Comments should be timeless information, and only included when it's not possible to push that information into the code with better names, breaking things into functions, etc.
 - Local correctness does not guarantee global architectural alignment.
 - Data-model -> up, so that the problem is correct-by-construction.
@@ -48,4 +51,5 @@
 - Code should live in the right modules, modules should live in the right places.
 - Tests should observe telemetry wherever possible. Not available? Consider judiciously adding (or extending) events.
 - Tests should clearly state the _intent_ that they're capturing, and not just mechanically assert it.
+- A test should reach what it guards directly. One that relies on an unrelated mechanism to set up its case will fail for the wrong reason when that mechanism changes.
 - "patching" is the _wrong_ way to look at writing software -- patches on top of patches just creates AI-slop. Instead, it's best to step back and take a wider look at the problem. There is usually a holistic solution that makes the intial problem melt away.
