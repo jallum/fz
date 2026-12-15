@@ -1455,7 +1455,8 @@ fn write_compiler2_semantic(out: &mut String, ev: &Event<'_, '_, '_>) {
             if index > 0 {
                 out.push(',');
             }
-            out.push_str("{\"activation\":");
+            out.push_str("{\"kind\":");
+            write_str_lit(out, "ActivationInputs");
             write_activation_key(out, activation);
             if let Some(alternatives) = world.activation_input_alternatives(activation) {
                 out.push_str(",\"rows\":[");

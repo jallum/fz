@@ -9507,6 +9507,42 @@ fn compiler2_interp_unquoting_a_number_splices_it() {
     assert_eq!(counts, "{3, 2.5, {:foo, [], [3]}, {:foo, [], [2.5]}}");
 }
 
+/// What `main` dbg-prints, interpreted, when its body is `body` and `size/1`
+/// answers from its argument's type alone. Nothing reads that argument, so
+/// nothing reads the tuple or list it was matched out of.
+fn interp_dbg_with_a_size_that_reads_nothing(body: &str) -> String {
+    let source = format!(
+        "def size(v) when is_integer(v), do: 1\n\
+         def size(v) when is_list(v), do: 2\n\
+         def main() do\n{body}\nend\n"
+    );
+    dbg_of_run(&source, |compiler, root| {
+        compiler.run_root_interp(root).expect("the program runs interpreted");
+    })
+}
+
+/// A match that binds a field of a tuple nothing reads binds a value nothing
+/// reads: the interpreter hands the clause no lanes for it and runs on.
+#[test]
+fn compiler2_interp_a_field_of_an_unread_tuple_is_bound_unread() {
+    let printed = interp_dbg_with_a_size_that_reads_nothing("  {_, b} = {7, [1]}\n  dbg(size(b))");
+    assert_eq!(printed, "2");
+}
+
+/// The head of a list nothing reads is bound the same way.
+#[test]
+fn compiler2_interp_the_head_of_an_unread_list_is_bound_unread() {
+    let printed = interp_dbg_with_a_size_that_reads_nothing("  [b | _] = [[1]]\n  dbg(size(b))");
+    assert_eq!(printed, "2");
+}
+
+/// And so is its tail.
+#[test]
+fn compiler2_interp_the_tail_of_an_unread_list_is_bound_unread() {
+    let printed = interp_dbg_with_a_size_that_reads_nothing("  [_ | t] = [7, 8]\n  dbg(size(t))");
+    assert_eq!(printed, "2");
+}
+
 /// Read at `any`, the same two results stay a word and a kind, and nothing
 /// selects between them.
 #[test]

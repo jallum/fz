@@ -1115,3 +1115,44 @@ fn an_activation_that_entered_a_cycle_names_the_entry_in_its_identity() {
         "the entry and the slots the cycle supplies are a nested identity beside the activation's own"
     );
 }
+
+#[test]
+fn every_line_of_a_compile_with_activation_inputs_is_a_json_object() {
+    let telemetry = ConfiguredTelemetry::new();
+    let (buf, writer) = vec_writer();
+    JsonlBackend::new_writer(writer).install(&telemetry);
+    let mut compiler = crate::compiler2::Compiler2::new(telemetry);
+    compiler.submit_code(crate::compiler2::CodeSubmission {
+        name: Some("activation_inputs.fz".to_string()),
+        text: "def twice(x), do: [x, x]\ndef main(), do: twice(1)\n".to_string(),
+    });
+    compiler.submit_root(crate::compiler2::RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: crate::compiler2::ExecutableNeed::Value,
+    });
+
+    let outcome = compiler.drive();
+
+    assert!(matches!(outcome, fz_engine::DriveOutcome::Resolved));
+    let output = String::from_utf8(buf.borrow().clone()).unwrap();
+    let lines = output
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap_or_else(|error| panic!("{error}: {line}")))
+        .collect::<Vec<_>>();
+    let defined = lines
+        .iter()
+        .filter(|line| line["name"] == serde_json::json!(["fz", "compiler2", "activation_inputs", "defined"]))
+        .flat_map(|line| line["semantic"]["activations"].as_array().cloned().unwrap_or_default())
+        .collect::<Vec<_>>();
+    assert!(
+        !defined.is_empty(),
+        "the compile defines the inputs of at least one activation"
+    );
+    for activation in &defined {
+        assert_eq!(activation["kind"], "ActivationInputs", "{activation}");
+        assert!(activation["function_id"].is_u64(), "{activation}");
+        assert!(activation["arrow"].is_u64(), "{activation}");
+    }
+}
