@@ -9543,6 +9543,72 @@ fn compiler2_interp_the_tail_of_an_unread_list_is_bound_unread() {
     assert_eq!(printed, "2");
 }
 
+/// A reducer whose accumulator is `:first` or a tagged tuple, handed to
+/// `Enumerable.reduce/3` over a map: the map's reduce calls it through a value
+/// it knows only as a function, so each call hands the accumulator whole.
+const UNION_ACCUMULATOR_THROUGH_A_FUNCTION_VALUE_SOURCE: &str = "defmodule M do\n\
+     \x20 def start(0), do: :first\n\
+     \x20 def start(n), do: {:acc, {n, :seed}}\n\
+     end\n\
+     def main() do\n\
+     \x20 dbg(Enumerable.reduce(%{2 => :two, 1 => :one}, {:cont, M.start(String.length(\"ab\") - 2)}, fn {k, _v}, s ->\n\
+     \x20   case s do\n\
+     \x20     :first -> {:cont, {:acc, {k, :new}}}\n\
+     \x20     {:acc, {ak, av}} -> {:cont, {:acc, {ak + k, av}}}\n\
+     \x20   end\n\
+     \x20 end))\n\
+     end\n";
+
+/// Natively, a whole value handed to a parameter laid out as a union's lanes
+/// is asked at run time which member it is, and the reducer sees `:first`
+/// first and the tagged tuple after.
+#[test]
+fn compiler2_native_a_whole_value_is_asked_which_union_member_it_is() {
+    let printed = dbg_of_run(UNION_ACCUMULATOR_THROUGH_A_FUNCTION_VALUE_SOURCE, |compiler, root| {
+        compiler.run_root_jit(root).expect("the program runs natively");
+    });
+    assert_eq!(printed, "{:done, {:acc, {3, :new}}}");
+}
+
+/// The interpreter holds every value whole and gives the same answer.
+#[test]
+fn compiler2_interp_a_union_accumulator_reaches_its_reducer_through_a_function_value() {
+    let printed = dbg_of_run(UNION_ACCUMULATOR_THROUGH_A_FUNCTION_VALUE_SOURCE, |compiler, root| {
+        compiler.run_root_interp(root).expect("the program runs interpreted");
+    });
+    assert_eq!(printed, "{:done, {:acc, {3, :new}}}");
+}
+
+/// The same reducer, keeping the accumulator's fields as they are and
+/// pairing the key with the second: once the accumulator is a tagged tuple,
+/// the reducer is called directly with it held whole.
+const UNION_ACCUMULATOR_HANDED_WHOLE_TO_A_KNOWN_CLOSURE_SOURCE: &str = "defmodule M do\n\
+     \x20 def start(0), do: :first\n\
+     \x20 def start(n), do: {:acc, {n, :seed}}\n\
+     end\n\
+     def main() do\n\
+     \x20 dbg(Enumerable.reduce(%{2 => :two, 1 => :one}, {:cont, M.start(String.length(\"ab\") - 2)}, fn {k, _v}, s ->\n\
+     \x20   case s do\n\
+     \x20     :first -> {:cont, {:acc, {k, :new}}}\n\
+     \x20     {:acc, {ak, av}} -> {:cont, {:acc, {ak, {k, av}}}}\n\
+     \x20   end\n\
+     \x20 end))\n\
+     end\n";
+
+/// Natively, a direct call of a known closure reads each argument's type
+/// where the caller holds it: the accumulator is asked which member it is,
+/// and the reducer reads the fields of the tuple it was handed.
+#[test]
+fn compiler2_native_a_closure_call_reads_its_arguments_types_from_the_caller() {
+    let printed = dbg_of_run(
+        UNION_ACCUMULATOR_HANDED_WHOLE_TO_A_KNOWN_CLOSURE_SOURCE,
+        |compiler, root| {
+            compiler.run_root_jit(root).expect("the program runs natively");
+        },
+    );
+    assert_eq!(printed, "{:done, {:acc, {1, {2, :new}}}}");
+}
+
 /// Read at `any`, the same two results stay a word and a kind, and nothing
 /// selects between them.
 #[test]
