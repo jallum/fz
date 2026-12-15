@@ -13824,6 +13824,38 @@ fn compiler2_variable_callee_is_absence_not_an_earned_any() {
     assert_eq!(dbg.lines(), expected.as_slice());
 }
 
+/// A function declared to answer a tuple or `false`, called with an integer:
+/// the path that would hand the integer back is one no run takes, and the
+/// answer is the atom alone.
+const RESULT_SPEC_EXCLUDES_AN_UNTAKEN_PATHS_KIND_SOURCE: &str = "defmodule M do\n\
+     \x20 @spec pick(any, any) :: tuple | false\n\
+     \x20 def pick(k, h) do\n\
+     \x20   if is_tuple(h) and elem(h, 0) == k, do: h, else: false\n\
+     \x20 end\n\
+     end\n\
+     def main() do\n\
+     \x20 dbg(M.pick(:a, 1))\n\
+     end\n";
+
+/// Natively, the untaken path is written down as code no run reaches: the
+/// program compiles and prints `false`.
+#[test]
+fn compiler2_native_a_path_returning_a_kind_the_result_excludes_is_unreached() {
+    let printed = dbg_of_run(RESULT_SPEC_EXCLUDES_AN_UNTAKEN_PATHS_KIND_SOURCE, |compiler, root| {
+        compiler.run_root_jit(root).expect("the program runs natively");
+    });
+    assert_eq!(printed, "false");
+}
+
+/// The interpreter never takes the path and gives the same answer.
+#[test]
+fn compiler2_interp_a_path_returning_a_kind_the_result_excludes_is_untaken() {
+    let printed = dbg_of_run(RESULT_SPEC_EXCLUDES_AN_UNTAKEN_PATHS_KIND_SOURCE, |compiler, root| {
+        compiler.run_root_interp(root).expect("the program runs interpreted");
+    });
+    assert_eq!(printed, "false");
+}
+
 /// A call through a parameter the `@spec` declares as an arrow names no closure
 /// target, but the arrow's declared return is ground: that return is the call's
 /// answer. Without it the callsite has no result type and the lowering stops at

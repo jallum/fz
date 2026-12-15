@@ -558,6 +558,8 @@ RawInt/RawF64/RawAtom -> Stored : the word and a constant kind; no box
 ValueRef -> Stored : the ref's payload and kind, read from the ref
 ValueRef -> RawAtom : unbox the atom id via the ref API
 ValueRef -> RawInt/RawF64 : none; a ref holds no number, so the path is a refuted proof and traps
+RawAtom <-> RawInt/RawF64 : none; an atom is no number, so the path is a refuted proof and traps. A path
+                       that returns an integer from a function whose result is typed an atom is one
 matching lanes : pass through
 ```
 
