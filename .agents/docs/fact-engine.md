@@ -1367,8 +1367,9 @@ by a dispatch on the argument types.
 
 A construction's first-class surfaces are the `unnamed` surfaces recorded for it
 plus the surfaces of the first-class targets that name it (the targets whose
-function and capture types are the construction's, from
-`callable_flow_edges_for_targets`). They join before `ground_dispatch_surfaces`
+function is the construction's and whose capture types contain the
+construction's, from `callable_flow_edges_for_targets`: a target that two
+closures of one function reach names the join of their captures). They join before `ground_dispatch_surfaces`
 grounds templates. A construction's capture types are read through the fold its
 target's key went through: `ExecutableFacts::folded_capture_types` holds each
 local producer's captures folded under the producer's own lambda
