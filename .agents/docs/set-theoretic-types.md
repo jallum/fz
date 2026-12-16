@@ -306,7 +306,12 @@ its non-list part, plus each of its list clauses' `last` less the `last` of ever
 subtracted signature whose head set and cells cover that clause's. After removing
 the `:a`-headed lists ending in `:x` and then those ending in `:y` from the
 non-empty lists over `:a | :b` ending in `:x | :y`, the head is `:b`; after
-removing the `:a`-headed and the `:b`-headed lists ending in `:x`, the ending is `:y`. `Types::list_element_type` is positive-only. The
+removing the `:a`-headed and the `:b`-headed lists ending in `:x`, the ending is `:y`.
+A clause that states an exact tail and subtracts a cell is followed tail by tail,
+and the endings are joined over the clauses the walk passes. A clause it meets
+again adds nothing, so a cell over its own type is passed once: for
+`t = binary | [] | ([int | t] less [any | []])` the ending is `binary`.
+`Types::list_element_type` is positive-only. The
 projection joins across clauses. For example, removing
 both uniform families from proper lists over `:a | :b` leaves lists containing
 both atoms. Their tails are exactly the non-empty lists over `:a | :b`.
