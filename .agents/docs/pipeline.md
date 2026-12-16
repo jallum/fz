@@ -731,7 +731,11 @@ orders at or below the owner's by typed origin (`return_edge_is_cut`) is
 replaced by a cut, so what remains strictly climbs and is acyclic. A capture
 input reads the interfaces of the captures of a directly called closure
 (`direct_callable_descr`), so interfaces also wait on one another along capture
-inputs; a closure standing among its own capture surface is cut at that one
+inputs. Several activations of one closure combine what they ask of each
+capture part by part; a capture that one asks for as a word and another as its
+parts travels as the word, and the call into the second opens it
+(`combine_capture_requirements`; fixtures `02400`, `02402`). A closure
+standing among its own capture surface is cut at that one
 position (`&capture == position`), and a longer chain cannot close a cycle
 because a closure's captures exist before the closure does. Lambdas that
 capture one another's calls settle (fixture `01299`). A GROUNDED CLOSURE-CALL edge

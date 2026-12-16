@@ -1,0 +1,29 @@
+#---
+# purpose: "two Collectable structs whose names are different literal atoms collect a list and a stream through Enum.into/2, and each result carries its own name"
+# oracle: self
+# oracle.stamp: 8fe0fac6cda59d87
+#---
+defmodule Log do
+  defstruct [:name]
+end
+
+defimpl Collectable, for: Log do
+  def into(log) do
+    {[], fn acc, cmd ->
+      case cmd do
+        {:cont, x} -> [x | acc]
+        :done -> {log.name, acc}
+        :halt -> :ok
+      end
+    end}
+  end
+end
+
+defmodule Main do
+  def main() do
+    IO.inspect(Enum.into([1, 2], %Log{name: :a}))
+    IO.inspect(Enum.into(Stream.map([1, 2, 3], fn x -> x end), %Log{name: :s}))
+  end
+end
+
+Main.main()

@@ -1147,6 +1147,12 @@ fn plan_callable_flows(
     (plans, requested, unresolved)
 }
 
+/// The edges from the callable `value` builds to the targets it can reach.
+///
+/// A target names the capture types its caller holds, and a caller that two
+/// closures of one function reach holds the join of theirs. So a closure reaches
+/// every target whose capture types contain its own, not only the targets that
+/// name exactly its own.
 fn callable_flow_edges_for_targets(
     types: &Types,
     executable: &ExecutableKey,
@@ -1171,7 +1177,7 @@ fn callable_flow_edges_for_targets(
                     .activation_inputs
                     .iter()
                     .zip(capture_tys.iter())
-                    .all(|(target, capture)| types.is_equivalent(target, capture))
+                    .all(|(target, capture)| types.is_subtype(capture, target))
         })
         .map(|target| CallableFlowEdge {
             surface: target.surface.clone(),

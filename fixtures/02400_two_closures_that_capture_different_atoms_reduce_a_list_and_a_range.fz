@@ -1,0 +1,27 @@
+#---
+# purpose: "two closures of one lambda that capture different literal atoms are each called by a reducer lambda, one over a list and one over a range, and each keeps its own atom"
+# oracle: self
+# oracle.stamp: edc5f381d3e3888e
+#---
+defmodule Main do
+  def maker(name) do
+    {[], fn acc, cmd ->
+      case cmd do
+        {:cont, x} -> [x | acc]
+        :done -> {name, acc}
+      end
+    end}
+  end
+
+  def collect(enumerable, name) do
+    {initial, fun} = maker(name)
+    fun.(Enum.reduce(enumerable, initial, fn x, acc -> fun.(acc, {:cont, x}) end), :done)
+  end
+
+  def main() do
+    IO.inspect(collect([1, 2], :a))
+    IO.inspect(collect(1..3, :s))
+  end
+end
+
+Main.main()
