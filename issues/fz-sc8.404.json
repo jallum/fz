@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-16T15:12:29Z",
+  "description": "An extern call that is refused is held and then dropped: the body compiles to a trap and the program stops silently on run and build, while interp prints Elixir's output. Reproduces on develop b04b2085a with no arm involved. Found by Remediation on the equations arm (fz-probes/62-103/refuse/).\n\nReproduction, refuse/c.fz (15 lines): choose/1 returns one of two closures by System.argv(); one closure's body calls :erlang.float_to_binary(0.5, decimals: n) with n of type int | float; main prints :before, calls the closure, prints :after.\n- Elixir: :before, \"0.5\", :after.\n- develop b04b2085a (clean tree, binary in the fz-rb2 worktree): run prints :before then exits 132 with no message; interp prints Elixir's output. The three paths disagree.\n- 19715b9ba, build: same, exit 132.\n- Control, refuse/a.fz: the same extern call written directly in main is error[spec/violation] on both. So the refusal exists; in c.fz it is held, never proven (the call f.(x) chooses its targets by narrowing, so no refusal flows through it), never printed, and the body compiles to a trap.\n\nNot established: whether an ordinary fz function refused the same way also traps silently.\n\nRule (the user's, standing): if we can prove a fault at compile time we raise it then; if we cannot, we deliver the same result as Elixir in all cases. So this ends in exactly one of the two, never a silent trap. Which one it becomes is a rule question (externs fit whole says error); the owner proposes it to the user from the evidence before building. Related, closed: fz-xxd.15 (a value of the wrong kind passed to a typed extern is a Fz error, not a host panic).\n\nDone when: refuse/c.fz is a fixture, red first, on interp, run and build, with all three agreeing (a compile error naming the call, or Elixir's output); the held refusal is never dropped silently. Owner: Callables.",
+  "id": "fz-sc8.404",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 1,
+  "status": "open",
+  "title": "[BUG] An extern call that is refused is a compile error or runs as Elixir, never a silent trap",
+  "type": "bug",
+  "updated_at": "2026-12-16T15:12:29Z"
+}
