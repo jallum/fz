@@ -414,3 +414,22 @@ fn cells_with_one_head_merge_their_tails() {
     let two_or_more = t.cons_cell(int, several);
     assert_eq!(t.union(one, two_or_more), several, "every non-empty list of ints");
 }
+
+/// `t = binary | [] | ([int | t] and not a one-element list)`: a cell of
+/// integers over the type itself, cut by an exclusion. A walk to the end of
+/// such a list passes cells of the same clause for as long as the list goes
+/// on, and ends in a binary: the one-element exclusion leaves no cell
+/// standing over `[]`.
+#[test]
+fn the_ending_of_a_cell_over_its_own_type_under_an_exclusion_is_found() {
+    let mut t = Types::new();
+    let (int, binary, any, empty) = (t.int(), t.str_t(), t.any(), t.empty_list());
+    let one_element = t.cons_cell(any, empty);
+    let walked = t.recursive(1, |t, own| {
+        let cell = t.cons_cell(int, own[0]);
+        let longer = t.difference(cell, one_element);
+        let ends = t.union(binary, empty);
+        vec![t.union(ends, longer)]
+    })[0];
+    assert_eq!(t.list_terminator_type(&walked), binary);
+}
