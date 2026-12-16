@@ -132,6 +132,13 @@ Tuple-field demand may stop at its highest observed index. Transport applies
 that prefix to the exact tuple type and emits `Nothing` for omitted trailing
 positions, so a partial four-tuple remains a four-field structural layout
 instead of being mistaken for a different tuple shape and boxed.
+A tuple built from other values takes which items it carries from its own
+demand and how each carried item travels from the item's layout: an item whose
+field the demand ignores is `Nothing` in the tuple's layout, even when the item
+has a lane of its own for another reader, such as a call that took it as an
+argument. Runtime demand keeps an item live for the construction by the same
+per-item demand (`RuntimeDemand::of_tuple_items`), so a continuation that
+builds the tuple captures exactly the items the construction reads.
 `TransportInterface(E)`, `TransportBody(E)`, `CallableConstruction(...)`,
 and `MaterializedExecutable(E)` read `Settled(ExecutableFacts(E))` directly.
 World fact values are not copied into `ProductMemo` and therefore have no

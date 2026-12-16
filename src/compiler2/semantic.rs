@@ -804,6 +804,20 @@ impl RuntimeDemand {
         !self.callable.is_empty()
     }
 
+    /// What a tuple built to meet this demand asks of each of its `arity`
+    /// items, or `None` when it asks nothing of the tuple at all. A callable
+    /// demand asks for the tuple as a value, to call it rather than to read
+    /// fields out of it, so every item is needed whole. An item whose field is
+    /// ignored is not read after the tuple is built: it is neither kept live
+    /// for the construction nor given a lane in the tuple's layout.
+    pub fn of_tuple_items(&self, arity: usize) -> Option<Vec<RuntimeDemand>> {
+        if self.is_callable() {
+            Some(vec![RuntimeDemand::whole(); arity])
+        } else {
+            self.shape.field_prefix(arity)
+        }
+    }
+
     pub fn join(&self, other: &Self) -> Self {
         let mut joined = self.clone();
         joined.join_assign(other);

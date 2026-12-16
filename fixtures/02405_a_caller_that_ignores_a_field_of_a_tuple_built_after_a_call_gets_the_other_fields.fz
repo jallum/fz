@@ -1,0 +1,39 @@
+#---
+# purpose: "a function builds a tuple after a call that took one of the tuple's values as its argument, its caller reads only the other fields, and the caller gets them"
+# oracle: self
+# oracle.stamp: f6e31fd71b5260b8
+#---
+defmodule Main do
+  def mk(cps), do: [length(cps)]
+
+  def after_one_call({sep, cps, :undefined}), do: {sep, cps, mk(cps)}
+  def after_one_call({_, _, _} = done), do: done
+
+  def after_two_calls({sep, cps, :undefined}) do
+    made = mk(cps)
+    again = mk(made)
+    {sep, cps, made, again}
+  end
+
+  def in_a_case(cps) do
+    case mk(cps) do
+      [n] when n > 1 -> {:many, cps, n}
+      [n] -> {:one, cps, n}
+    end
+  end
+
+  def outer(bin, {sep, _, pat}), do: {bin, sep, pat}
+
+  def ends(bin, {sep, _, _, pat}), do: {bin, sep, pat}
+
+  def tagged({tag, _, n}), do: {tag, n}
+
+  def main() do
+    IO.inspect(outer("x", after_one_call({[1], [2, 3], :undefined})))
+    IO.inspect(ends("x", after_two_calls({[1], [2, 3], :undefined})))
+    IO.inspect(tagged(in_a_case([2, 3])))
+    IO.inspect(tagged(in_a_case([2])))
+  end
+end
+
+Main.main()
