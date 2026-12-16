@@ -38,6 +38,100 @@ fn chain(t: &mut Types) -> Ty {
     })[0]
 }
 
+/// Two equations written the same are one type. Each heads a cell of the
+/// other's, and the two cells go on differently, so once the equations are
+/// one type it heads two of its own cells:
+/// `T = int | [T | [binary]] | [T | [atom]]`. That is the type the one
+/// equation writes, though the two writings need not share an id.
+#[test]
+fn equations_written_the_same_that_head_each_others_cells_have_a_solution() {
+    let mut t = Types::new();
+    let solved = t.recursive(2, |t, unknowns| {
+        let (int, binary, atom, empty) = (t.int(), t.str_t(), t.atom(), t.empty_list());
+        let binaries = t.cons_cell(binary, empty);
+        let atoms = t.cons_cell(atom, empty);
+        let first = t.cons_cell(unknowns[0], binaries);
+        let second = t.cons_cell(unknowns[1], atoms);
+        let cells = t.union(first, second);
+        let body = t.union(int, cells);
+        vec![body, body]
+    });
+    assert_eq!(solved[0], solved[1], "two equations written the same have one solution");
+    let nested = {
+        let (int, binary, atom, empty) = (t.int(), t.str_t(), t.atom(), t.empty_list());
+        let binaries = t.cons_cell(binary, empty);
+        let atoms = t.cons_cell(atom, empty);
+        let inner = t.cons_cell(int, binaries);
+        t.cons_cell(inner, atoms)
+    };
+    assert!(
+        t.is_subtype(&nested, &solved[0]),
+        "`{}` does not hold `{}`",
+        t.display(&solved[0]),
+        t.display(&nested)
+    );
+    let written_once = t.recursive(1, |t, me| {
+        let (int, binary, atom, empty) = (t.int(), t.str_t(), t.atom(), t.empty_list());
+        let binaries = t.cons_cell(binary, empty);
+        let atoms = t.cons_cell(atom, empty);
+        let first = t.cons_cell(me[0], binaries);
+        let second = t.cons_cell(me[0], atoms);
+        let cells = t.union(first, second);
+        vec![t.union(int, cells)]
+    })[0];
+    assert!(
+        t.is_equivalent(&written_once, &solved[0]),
+        "`{}` written as two equations is not `{}` written as one",
+        t.display(&solved[0]),
+        t.display(&written_once)
+    );
+}
+
+/// Three equations that hold one another as the heads of cells, two of them
+/// written the same and the third lacking one member, are one system with a
+/// solution: nested character data whose pieces are lists of the same data.
+#[test]
+fn equations_that_hold_one_another_as_heads_have_a_solution() {
+    let mut t = Types::new();
+    let solved = t.recursive(3, |t, unknowns| {
+        let (int, binary, empty) = (t.int(), t.str_t(), t.empty_list());
+        let no = t.atom_lit("no");
+        let binary_or_no = t.union(binary, no);
+        let pair = t.cons_cell(binary, binary_or_no);
+        let rest = t.union(binary_or_no, pair);
+        let ints = t.cons_cell(int, empty);
+        let three = {
+            let two = t.cons_cell(int, ints);
+            t.cons_cell(int, two)
+        };
+        let after_three = {
+            let inner = t.cons_cell(three, binary);
+            let middle = t.cons_cell(binary, inner);
+            t.cons_cell(three, middle)
+        };
+        let up_to_four = {
+            let one_or_none = t.union(empty, ints);
+            let two = t.cons_cell(int, one_or_none);
+            let two_or_none = t.union(empty, two);
+            let three = t.cons_cell(int, two_or_none);
+            t.cons_cell(int, three)
+        };
+        let after_four = t.cons_cell(up_to_four, binary);
+        let other_rest = t.union(after_four, after_three);
+        let first = t.cons_cell(unknowns[0], rest);
+        let second = t.cons_cell(unknowns[1], rest);
+        let third = t.cons_cell(unknowns[2], other_rest);
+        let shared = {
+            let two = t.union(first, second);
+            t.union(two, third)
+        };
+        let with_ints = t.union(shared, ints);
+        vec![with_ints, shared, with_ints]
+    });
+    assert_eq!(solved[0], solved[2], "two equations written the same have one solution");
+    assert!(t.is_subtype(&solved[1], &solved[0]));
+}
+
 #[test]
 fn a_recursive_type_names_itself_where_it_repeats() {
     let mut t = Types::new();

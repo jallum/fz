@@ -1176,10 +1176,18 @@ impl Types {
 
     /// Union the tails of cells that have the same first cell: one cell over
     /// either tail holds exactly the lists the two held.
+    ///
+    /// The merged cell says its cells anew, as its head joined with whatever
+    /// the joined tail holds. Cells whose head or tails are of a member still
+    /// being committed are left as written: that join would be a new type
+    /// naming the member.
     fn merge_cells_that_differ_only_in_tail(&mut self, clauses: &mut Vec<Conj<ListSig>>) {
         let mut at = 0;
         while at < clauses.len() {
-            let Some((sig, cell, tail)) = Self::plain_cell(&clauses[at]) else {
+            let Some((sig, cell, tail)) = Self::plain_cell(&clauses[at]).filter(|(_, cell, _)| {
+                // The head is asked about alone: both cells have the same one.
+                !self.coordinate_names_committing(cell.head, cell.head)
+            }) else {
                 at += 1;
                 continue;
             };
