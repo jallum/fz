@@ -202,7 +202,8 @@ pub struct World {
     static_callees: StaticCalleeMap,
     static_reach: StaticReachMap,
     executable_reach: HashMap<ReachSeed, std::rc::Rc<ExecutableGraph>>,
-    transport_interfaces: HashMap<ExecutableKey, std::rc::Rc<TransportLayouts>>,
+    transport_inputs: HashMap<ExecutableKey, std::rc::Rc<TransportLayouts>>,
+    transport_returns: HashMap<ExecutableKey, std::rc::Rc<TransportLayouts>>,
     transport_bodies: HashMap<ExecutableKey, std::rc::Rc<TransportLayouts>>,
     protocol_callbacks: ProtocolCallbackMap,
     protocol_impls: ProtocolImplMap,
@@ -456,7 +457,8 @@ impl World {
             static_callees: StaticCalleeMap::new(),
             static_reach: StaticReachMap::new(),
             executable_reach: HashMap::default(),
-            transport_interfaces: HashMap::default(),
+            transport_inputs: HashMap::default(),
+            transport_returns: HashMap::default(),
             transport_bodies: HashMap::default(),
             protocol_callbacks: ProtocolCallbackMap::new(),
             protocol_impls: ProtocolImplMap::new(),
@@ -2277,18 +2279,32 @@ impl World {
             .collect()
     }
 
-    /// Publishes an executable's interface layouts; true when they differ from
-    /// what was published before.
-    pub(crate) fn define_transport_interface(
+    /// Publishes the layouts of an executable's inputs; true when they differ
+    /// from what was published before.
+    pub(crate) fn define_transport_inputs(
         &mut self,
         executable: ExecutableKey,
         layouts: std::rc::Rc<TransportLayouts>,
     ) -> bool {
-        define_changed(&mut self.transport_interfaces, executable, layouts)
+        define_changed(&mut self.transport_inputs, executable, layouts)
     }
 
-    pub(crate) fn transport_interface(&self, executable: &ExecutableKey) -> Option<&std::rc::Rc<TransportLayouts>> {
-        self.transport_interfaces.get(executable)
+    pub(crate) fn transport_inputs(&self, executable: &ExecutableKey) -> Option<&std::rc::Rc<TransportLayouts>> {
+        self.transport_inputs.get(executable)
+    }
+
+    /// Publishes the layout of an executable's return; true when it differs
+    /// from what was published before.
+    pub(crate) fn define_transport_return(
+        &mut self,
+        executable: ExecutableKey,
+        layouts: std::rc::Rc<TransportLayouts>,
+    ) -> bool {
+        define_changed(&mut self.transport_returns, executable, layouts)
+    }
+
+    pub(crate) fn transport_return(&self, executable: &ExecutableKey) -> Option<&std::rc::Rc<TransportLayouts>> {
+        self.transport_returns.get(executable)
     }
 
     /// Publishes an executable's body layouts; true when they differ from what
@@ -3750,7 +3766,8 @@ impl World {
             | FactKey::RuntimeDemandInput(_)
             | FactKey::RuntimeDemand(_)
             | FactKey::RuntimeDemandInputs(_)
-            | FactKey::TransportInterface(_)
+            | FactKey::TransportInputs(_)
+            | FactKey::TransportReturn(_)
             | FactKey::TransportBody(_)
             | FactKey::IncomingInputSlot(_) => Some(Self::unresolved_internal_issue(fact)),
         }
