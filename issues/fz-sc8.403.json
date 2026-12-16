@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-16T02:46:50Z",
+  "description": "Two closures of one lambda that differ only in a captured literal atom fail on develop (c2beb78ae), with no spike involved. Found by Remediation while reading why fixture 01171 goes red under the key-rule spike; the spike only exposed it.\n\nReproductions (fz-probes/62-103/direct/); Elixir prints {:a, [2, 1]} and {:s, [3, 2, 1]} for each:\n- h3.fz (22 lines, no protocol, no struct): build fails, \"native attempted to materialize direct-only callable\".\n- h8.fz (same, two lists): builds, dies at run time with exit 132 and no output; fz2 interp says \"backend callable construction ... matched no member\".\n- e3.fz: the same through Collectable and Enum.into.\nControls that work: the same atom twice, integer or binary names, is_atom(name).\n\nObserved (probe tree: direct/base-probe-tree.patch; record: r3x/NOTES.md D-M):\n1. The reducer lambda's key widens the captured atom (closure[...](atom)), so one body serves both closures.\n2. Run-time symptom: runtime_demand::callable_flow_edges_for_targets keeps a target for a producer only when capture types are equivalent; the row whose capture is the join of both closures is dropped for both producers, so the collector's construction wrapper lacks a member. Keeping targets by containment made h8 and h1 print Elixir's output in one probe run (experiment, not a fix; no suite run).\n3. Build symptom: the shared body's capture demand becomes opaque (two targets); the transport interface of :lists.foldl/3 and Enum.reduce/3 then takes the reducer as a generic word while their runtime demand for the same parameter still says direct, so the caller builds no word. Containment does not change this one.\n\nNot established: why the full 01171 builds on the base without the spike; whether the many_senders interp red and the arm's 01140/01744 are the same bug.\n\nRelated, closed: fz-sc8.33 (two closures through a helper), fz-sc8.368 (different captured functions share a result type). This one differs: same lambda, closures differ in a captured atom.\n\nDone when: h3 and h8 (and e3) are fixtures, red first, that build and run as Elixir on interp, run and build; found on develop, independent of the .62 stack. Owner: Callables.",
+  "id": "fz-sc8.403",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 1,
+  "status": "open",
+  "title": "[BUG] Two closures that differ in a captured literal atom build and run as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-12-16T02:46:50Z"
+}
