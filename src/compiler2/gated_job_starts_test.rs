@@ -82,12 +82,13 @@ fn job_kind(job: &Job) -> &'static str {
         Job::DeriveExecutableFacts(_) => "DeriveExecutableFacts",
         Job::DeriveCallableConstructionTarget(_) => "DeriveCallableConstructionTarget",
         Job::DeriveRuntimeDemand(_) => "DeriveRuntimeDemand",
-        Job::DeriveTransportInterface(_) => "DeriveTransportInterface",
+        Job::DeriveTransportInputs(_) => "DeriveTransportInputs",
+        Job::DeriveTransportReturn(_) => "DeriveTransportReturn",
         Job::DeriveTransportBody(_) => "DeriveTransportBody",
     }
 }
 
-/// The 12 job kinds given a static gate (`.agents/docs/fact-engine.md`,
+/// The 13 job kinds given a static gate (`.agents/docs/fact-engine.md`,
 /// "A job's gates"). A blocked-only run of any other kind means a job started
 /// before its declared inputs existed.
 const GATED_KINDS: &[&str] = &[
@@ -101,7 +102,8 @@ const GATED_KINDS: &[&str] = &[
     "DeriveRuntimeDemand",
     "LowerFunction",
     "DeriveStaticCallees",
-    "DeriveTransportInterface",
+    "DeriveTransportInputs",
+    "DeriveTransportReturn",
     "DeriveTransportBody",
 ];
 
@@ -248,7 +250,7 @@ end
         move |_, _, _, _world, completion| {
             let transport = matches!(
                 completion.job,
-                Job::DeriveTransportInterface(_) | Job::DeriveTransportBody(_)
+                Job::DeriveTransportInputs(_) | Job::DeriveTransportReturn(_) | Job::DeriveTransportBody(_)
             );
             if transport && completion.step.changed.is_empty() && !completion.step.blocked.is_empty() {
                 observed.borrow_mut().push(format!("{:?}", completion.job));

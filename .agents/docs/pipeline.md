@@ -80,9 +80,9 @@ product   RootBackendProduct(root)
             position-owned callable construction facts
 ```
 
-Transport layouts are facts, not products: `TransportInterface(E)` holds the
-layout of each of `E`'s inputs and of its return, and `TransportBody(E)` holds
-the layout of every other position `E` owns.
+Transport layouts are facts, not products: `TransportInputs(E)` holds the
+layout of each of `E`'s inputs, `TransportReturn(E)` the layout of its return,
+and `TransportBody(E)` the layout of every other position `E` owns.
 
 The product inventory is not a root projection stack. A demanded executable forms
 the product chain below, and each product can name only its exact product/fact
@@ -93,7 +93,7 @@ BackendExecutable(E)
   <- AbiExecutable(E)
      <- MaterializedExecutable(E)
      <- ExecutableEffects(E)
-     <- Settled(TransportInterface(E)), Settled(TransportBody(E)), TransportInterface of each callee named by E
+     <- Settled(TransportInputs(E)), Settled(TransportReturn(E)), Settled(TransportBody(E)), TransportInputs and TransportReturn of each callee named by E
      <- CallableConstruction positions named by E
      <- Settled(RuntimeDemand(E)), Settled(IncomingInputSlot(slot))
 ```
@@ -139,7 +139,7 @@ has a lane of its own for another reader, such as a call that took it as an
 argument. Runtime demand keeps an item live for the construction by the same
 per-item demand (`RuntimeDemand::of_tuple_items`), so a continuation that
 builds the tuple captures exactly the items the construction reads.
-`TransportInterface(E)`, `TransportBody(E)`, `CallableConstruction(...)`,
+`TransportInputs(E)`, `TransportReturn(E)`, `TransportBody(E)`, `CallableConstruction(...)`,
 and `MaterializedExecutable(E)` read `Settled(ExecutableFacts(E))` directly.
 World fact values are not copied into `ProductMemo` and therefore have no
 product settlement, displacement, cache-hit, or re-entry lifecycle.
@@ -280,7 +280,7 @@ submit_root(main/0)
       pulls AbiExecutable(E)
         pulls MaterializedExecutable(E)
           waits on settled ExecutableFacts(E) and ReturnType(E.activation)
-          waits on settled RuntimeDemand(E), TransportInterface(E) and TransportBody(E)
+          waits on settled RuntimeDemand(E), TransportInputs(E), TransportReturn(E) and TransportBody(E)
         pulls ExecutableEffects(E)
         pulls EntryCapture (one per owned capture), resume, input, return, and callable-boundary transport products
       reads exact ABI prerequisites for return endpoints and construction members/captures
@@ -681,8 +681,8 @@ import-edge metadata is derived from those term targets rather than from a
 parallel side table or synthetic stub body.
 
 Backend-required transport positions wait for the settled transport fact that
-holds them: `TransportInterface(E)` for an input or the return, `TransportBody(E)`
-for every other position. Backend and ABI products consume layouts, so their
+holds them: `TransportInputs(E)` for an input, `TransportReturn(E)` for the
+return, `TransportBody(E)` for every other position. Backend and ABI products consume layouts, so their
 waits test the exact owner's fact.
 The input inventory comes from `RuntimeDemand::is_ignore()`: an input with
 neither physical nor callable demand has no ABI position. An ignored transport
@@ -710,17 +710,26 @@ source allocation. Equal publication preserves allocation and revision;
 unrelated edges cannot invalidate the slot. There is no relation product or
 root-wide relation inventory.
 
-Each executable owns two transport facts, both scoped to its root. The
-interface, `TransportInterface(E)`, holds the layouts at `ExecutableInput` and
-`ExecutableReturn`: the only positions another executable reads. The body,
-`TransportBody(E)`, holds every other position `E` owns, its member set derived
-from `E`'s facts (call edges, entry captures, resumes, local backend positions
-and every value its pruned body retains). A job computes the positions it owns
-inline, each from the owner's `ExecutableFacts`, settled `RuntimeDemand`, and
-the positions the normalized origin names, memoized for the run; a position of
-another executable is one read of that executable's interface, and a read of an
-interface that has not settled waits for it. A fact reports `changed` only when
-its layouts differ. `ExecutableFacts` distinguishes direct call returns from
+Each executable owns three transport facts, all scoped to its root. Its
+interface is the positions another executable reads, and it is two facts:
+`TransportInputs(E)` holds the layouts at `ExecutableInput` and
+`TransportReturn(E)` the layout at `ExecutableReturn`. They are separate
+because they stand on different things. An input is stated outright from its
+type and demand, and a callable input from the capture inputs of its targets;
+no input stands on a return. A return stands on the returns of the calls it
+passes on. So a return that waits on a recursion never holds up an input: a
+function that returns through a closure it hands to another function has that
+function read the closure's capture inputs while the closure's return still
+waits (fixture `02407`). The body, `TransportBody(E)`, holds every other
+position `E` owns, its member set derived from `E`'s facts (call edges, entry
+captures, resumes, local backend positions and every value its pruned body
+retains). A job computes the positions its fact publishes inline, with the body
+positions they stand on, each from the owner's `ExecutableFacts`, settled
+`RuntimeDemand`, and the positions the normalized origin names, memoized for
+the run; an input or return another fact publishes -- another executable's, or
+the job's own executable's -- is one read of that fact, and a read of a fact
+that has not settled waits for it. A fact reports `changed` only when its
+layouts differ. `ExecutableFacts` distinguishes direct call returns from
 public callable returns before transport: direct returns refine from the
 selected target position, while public returns project every nonempty result to
 `ValueRef`. Recursion is cut out of the recipe before it is evaluated, from
@@ -728,16 +737,17 @@ settled facts alone: an edge naming the return of a direct callee that reaches
 the position's owner (the callee's `ExecutableReach(callee, Direct)` fact, which
 skips call sites whose return arrives through a closure call) and whose function
 orders at or below the owner's by typed origin (`return_edge_is_cut`) is
-replaced by a cut, so what remains strictly climbs and is acyclic. A capture
-input reads the interfaces of the captures of a directly called closure
-(`direct_callable_descr`), so interfaces also wait on one another along capture
-inputs; a closure standing among its own capture surface is cut at that one
+replaced by a cut, so what remains strictly climbs and is acyclic. A callable
+input reads the capture inputs of the targets its demand names
+(`direct_callable_descr`), so input facts wait on one another along capture
+inputs, and the job's gates name them (`demanded_capture_positions`); a closure
+standing among its own capture surface is cut at that one
 position (`&capture == position`), and a longer chain cannot close a cycle
 because a closure's captures exist before the closure does. Lambdas that
 capture one another's calls settle (fixture `01299`). A GROUNDED CLOSURE-CALL edge
 reaches its callee through a value, so a closure built outside a recursion
 and threaded back through it leaves caller and lambda statically unrelated
-while their interfaces still cycle. That edge is cut exactly when its target
+while their returns still cycle. That edge is cut exactly when its target
 reaches the owner in the `ExecutableReach(callee, All)` fact, which follows every
 settled `ExecutableFacts` call target; when it does not, the edge adds no
 reachability the graph did not already have, and keeping it is what preserves
@@ -761,8 +771,8 @@ Evaluating a recipe reports every unready child it can name in that round: a
 tuple or alternatives recipe collects all of its unready children into one
 wait set, and a direct callable collects all of its unready captures, so a fact
 job runs once to discover its waits and once to resume. The reach facts the cut
-asks for are waited on together, before any interface is read, so one
-interface job takes up to three runs. A tuple stops at its first cut, so a
+asks for are waited on together, before any return is read, so one
+return job takes up to three runs. A tuple stops at its first cut, so a
 field beyond a cut is never read, while an unready field before it is waited on
 first. A closure-call return reads its callee's layout before it can name the
 target's recipe, so that callee stays a separate, earlier wait.
