@@ -2023,15 +2023,7 @@ pub(super) fn propagate_steps_reverse(
                 }
             }
             LoweredStep::Tuple { value, items } => {
-                let demand = take_live_demand(live, *value);
-                // A callable demand is a demand on the tuple as a value -- it
-                // asks to call the thing, not to read fields out of it -- so
-                // every item it is built from is needed whole.
-                let fields = if demand.is_callable() {
-                    Some(vec![RuntimeDemand::whole(); items.len()])
-                } else {
-                    demand.shape.field_prefix(items.len())
-                };
+                let fields = take_live_demand(live, *value).of_tuple_items(items.len());
                 for (item, demand) in items.iter().zip(fields.into_iter().flatten()) {
                     let demand = boundary_value_flow_demand(facts, callable_flows, item.value, demand);
                     note_live_demand(facts, out, live, item.value, demand);

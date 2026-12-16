@@ -1,0 +1,39 @@
+#---
+# purpose: "a caller reads some fields of a returned tuple and gets them when the tuple is built with no call before it, after a call on another value, with every field read, with the first field unread, or with the unread value nested"
+# oracle: self
+# oracle.stamp: 91ee95cffe961207
+#---
+defmodule Main do
+  def mk(cps), do: [length(cps)]
+
+  def no_call({sep, cps, :undefined}), do: {sep, cps, [700]}
+
+  def call_on_another({sep, cps, :undefined}), do: {sep, cps, mk(sep)}
+
+  def every_field_read({sep, cps, :undefined}), do: {sep, cps, mk(cps)}
+
+  def first_unread({sep, cps, :undefined}), do: {sep, cps, mk(cps)}
+
+  def nested({sep, cps, :undefined}), do: {sep, {cps, :kept}, mk(cps)}
+
+  def outer(bin, {sep, _, pat}), do: {bin, sep, pat}
+
+  def outer_again(bin, {sep, _, pat}), do: {bin, sep, pat}
+
+  def every(bin, {sep, cps, pat}), do: {bin, sep, cps, pat}
+
+  def last_two(bin, {_, cps, pat}), do: {bin, cps, pat}
+
+  def inner(bin, {sep, {_, tag}, pat}), do: {bin, sep, tag, pat}
+
+  def main() do
+    seps = {[1], [2, 3], :undefined}
+    IO.inspect(outer("x", no_call(seps)))
+    IO.inspect(outer_again("x", call_on_another(seps)))
+    IO.inspect(every("x", every_field_read(seps)))
+    IO.inspect(last_two("x", first_unread(seps)))
+    IO.inspect(inner("x", nested(seps)))
+  end
+end
+
+Main.main()

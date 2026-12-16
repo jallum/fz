@@ -432,3 +432,21 @@ fn only_the_body_whose_direct_edge_can_be_cut_subscribes_to_reach() {
         }
     }
 }
+
+/// A function builds a tuple after a call that took one of the tuple's values
+/// as its argument, and its one caller reads the other two fields. The value
+/// has a lane of its own, as the call's argument, but nothing keeps it for the
+/// construction after the call, so the returned tuple carries no lane for it.
+#[test]
+fn a_built_tuple_has_no_lane_for_a_field_its_reader_ignores() {
+    let text = "def mk(cps), do: [length(cps)]\n\
+                def compile({sep, cps, :undefined}), do: {sep, cps, mk(cps)}\n\
+                def outer(bin, {sep, _, pat}), do: {bin, sep, pat}\n\
+                def main(), do: outer(\"x\", compile({[1], [2, 3], :undefined}))\n";
+    let (mut observed, root) = Observed::new(text);
+    observed.compiler.compile_root_jit(root).expect("compiles");
+    assert_eq!(
+        interface_skeletons(&mut observed, &[("compile", 1)]),
+        ["compile: in0=tuple(lane:Value,lane:Value,nothing) ret=tuple(lane:Value,nothing,lane:Value)"]
+    );
+}
