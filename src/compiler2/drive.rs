@@ -270,7 +270,8 @@ pub enum Job {
     DeriveExecutableFacts(ExecutableKey),
     DeriveCallableConstructionTarget(CallableConstructionTargetKey),
     DeriveRuntimeDemand(ExecutableKey),
-    DeriveTransportInterface(ExecutableKey),
+    DeriveTransportInputs(ExecutableKey),
+    DeriveTransportReturn(ExecutableKey),
     DeriveTransportBody(ExecutableKey),
 }
 
@@ -303,7 +304,8 @@ impl SemanticOrd<Types> for Job {
                 | (Job::AnalyzeActivation(left), Job::AnalyzeActivation(right)) => left.semantic_cmp(right, types),
                 (Job::DeriveExecutableFacts(left), Job::DeriveExecutableFacts(right))
                 | (Job::DeriveRuntimeDemand(left), Job::DeriveRuntimeDemand(right))
-                | (Job::DeriveTransportInterface(left), Job::DeriveTransportInterface(right))
+                | (Job::DeriveTransportInputs(left), Job::DeriveTransportInputs(right))
+                | (Job::DeriveTransportReturn(left), Job::DeriveTransportReturn(right))
                 | (Job::DeriveTransportBody(left), Job::DeriveTransportBody(right)) => left.semantic_cmp(right, types),
                 (Job::DeriveCallableConstructionTarget(left), Job::DeriveCallableConstructionTarget(right)) => {
                     left.semantic_cmp(right, types)
@@ -338,8 +340,9 @@ fn job_order_rank(job: &Job) -> u8 {
         Job::DeriveStaticReach(_) => 23,
         Job::DeriveExecutableReach(..) => 24,
         Job::CheckDeclarations(_) => 25,
-        Job::DeriveTransportInterface(_) => 26,
-        Job::DeriveTransportBody(_) => 27,
+        Job::DeriveTransportInputs(_) => 26,
+        Job::DeriveTransportReturn(_) => 27,
+        Job::DeriveTransportBody(_) => 28,
     }
 }
 
@@ -394,9 +397,11 @@ pub enum FactKey {
     RuntimeDemandInput(ExecutableKey),
     RuntimeDemand(ExecutableKey),
     RuntimeDemandInputs(ExecutableKey),
-    /// The layouts of an executable's inputs and its return: every position
+    /// The layouts of an executable's inputs. With its return, every position
     /// another executable can read.
-    TransportInterface(ExecutableKey),
+    TransportInputs(ExecutableKey),
+    /// The layout of an executable's return.
+    TransportReturn(ExecutableKey),
     /// The layouts of every other position an executable owns, which nothing
     /// outside it reads.
     TransportBody(ExecutableKey),
@@ -455,7 +460,8 @@ impl FactKey {
             FactKey::RuntimeDemandInput(_) => "an executable's runtime-demand input",
             FactKey::RuntimeDemand(_) => "an executable's runtime demand",
             FactKey::RuntimeDemandInputs(_) => "an executable's runtime-demand inputs",
-            FactKey::TransportInterface(_) => "an executable's transport interface",
+            FactKey::TransportInputs(_) => "an executable's input layouts",
+            FactKey::TransportReturn(_) => "an executable's return layout",
             FactKey::TransportBody(_) => "an executable's transport body",
             FactKey::IncomingInputSlot(_) => "an incoming input slot",
         }
@@ -503,7 +509,8 @@ impl FactKey {
             | (FactKey::RuntimeDemandInput(left), FactKey::RuntimeDemandInput(right))
             | (FactKey::RuntimeDemand(left), FactKey::RuntimeDemand(right))
             | (FactKey::RuntimeDemandInputs(left), FactKey::RuntimeDemandInputs(right))
-            | (FactKey::TransportInterface(left), FactKey::TransportInterface(right))
+            | (FactKey::TransportInputs(left), FactKey::TransportInputs(right))
+            | (FactKey::TransportReturn(left), FactKey::TransportReturn(right))
             | (FactKey::TransportBody(left), FactKey::TransportBody(right)) => left.semantic_cmp(right, types),
             _ => std::cmp::Ordering::Equal,
         }
@@ -549,9 +556,10 @@ fn fact_diagnostic_rank(fact: &FactKey) -> u8 {
         FactKey::Raisable(_) => 39,
         FactKey::StaticReach(_) => 40,
         FactKey::ExecutableReach(..) => 41,
-        FactKey::TransportInterface(_) => 42,
-        FactKey::TransportBody(_) => 43,
-        FactKey::ReturnForInputs(..) => 44,
+        FactKey::TransportInputs(_) => 42,
+        FactKey::TransportReturn(_) => 43,
+        FactKey::TransportBody(_) => 44,
+        FactKey::ReturnForInputs(..) => 45,
     }
 }
 
@@ -1186,7 +1194,8 @@ impl World {
             FactKey::Recursive(function) => Some(Job::DeriveRecursive(*function)),
             FactKey::StaticReach(function) => Some(Job::DeriveStaticReach(*function)),
             FactKey::ExecutableReach(seed) => Some(Job::DeriveExecutableReach(seed.clone())),
-            FactKey::TransportInterface(executable) => Some(Job::DeriveTransportInterface(executable.clone())),
+            FactKey::TransportInputs(executable) => Some(Job::DeriveTransportInputs(executable.clone())),
+            FactKey::TransportReturn(executable) => Some(Job::DeriveTransportReturn(executable.clone())),
             FactKey::TransportBody(executable) => Some(Job::DeriveTransportBody(executable.clone())),
             FactKey::InputDemand(function) => Some(Job::DeriveInputDemand(*function)),
             FactKey::EntryDispatch(function) => Some(Job::PlanEntryDispatch(*function)),

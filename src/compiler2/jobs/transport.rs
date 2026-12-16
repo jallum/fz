@@ -1332,21 +1332,12 @@ fn direct_callable_descr(
     position: &TransportPosition,
     target: &CallableTarget,
 ) -> DirectCallableDescr {
-    let Some(capture_count) = target.activation_inputs.len().checked_sub(target.surface.inputs.len()) else {
+    let Some(captures) = target_capture_positions(target) else {
         return DirectCallableDescr::Unavailable;
     };
-    let executable = ExecutableKey {
-        activation: target.activation.clone(),
-        need: target.need,
-    };
-    let executable = ExecutableSymbol::new(&executable);
-    let mut capture_layouts = Vec::with_capacity(capture_count);
+    let mut capture_layouts = Vec::with_capacity(captures.len());
     let mut waiting = false;
-    for semantic_index in 0..capture_count {
-        let capture = TransportPosition::ExecutableInput {
-            executable: executable.clone(),
-            semantic_index,
-        };
+    for capture in captures {
         if &capture == position {
             // This position IS one of the captures it would have to read: a
             // closure standing among its own capture surface. Nothing can be
@@ -1379,6 +1370,41 @@ fn direct_callable_descr(
             .expect("source arity fits its descriptor"),
         capture_layouts: capture_layouts.into_boxed_slice(),
     })
+}
+
+/// The capture inputs of `target`, in order: the leading inputs of its
+/// activation that its surface does not name. `None` when the activation has
+/// fewer inputs than the surface.
+fn target_capture_positions(target: &CallableTarget) -> Option<impl ExactSizeIterator<Item = TransportPosition>> {
+    let capture_count = target
+        .activation_inputs
+        .len()
+        .checked_sub(target.surface.inputs.len())?;
+    let executable = ExecutableSymbol::new(&ExecutableKey {
+        activation: target.activation.clone(),
+        need: target.need,
+    });
+    Some(
+        (0..capture_count).map(move |semantic_index| TransportPosition::ExecutableInput {
+            executable: executable.clone(),
+            semantic_index,
+        }),
+    )
+}
+
+/// Every capture input a layout derived for `demand` may read: those of the
+/// targets a callable demand names, at each depth `layout_from_demand` walks.
+/// A superset of what one derivation reads, which stops at the first target
+/// that answers for the whole position.
+pub(super) fn demanded_capture_positions(demand: &RuntimeDemand, out: &mut Vec<TransportPosition>) {
+    if demand.is_callable() {
+        if !demand.callable.is_first_class() {
+            let targets = demand.callable.targets.iter();
+            out.extend(targets.filter_map(target_capture_positions).flatten());
+        }
+    } else if let ShapeDemand::TupleFields(fields) = &demand.shape {
+        fields.iter().for_each(|field| demanded_capture_positions(field, out));
+    }
 }
 
 /// The executable a closure callsite could ground its return against:

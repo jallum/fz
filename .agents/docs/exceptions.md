@@ -1030,18 +1030,22 @@ the raise. `Process::ended_in_failure` and
 
 `tests/exception_cost_test.rs` counts `compiler2.job` spans over programs that
 differ in one thing. A function that neither raises nor handles costs what it
-costs in a program with no raise. A raise site costs 17 jobs and a handler 17.
+costs in a program with no raise. A raise site costs 17 jobs and a handler 18.
+The handler reads its argument, so its executable lays out its inputs; the
+raise site's function ignores its argument, nothing reads its inputs, and it
+lays out none.
 
-An exception type that is declared and raised once costs 41. Each of its three
+An exception type that is declared and raised once costs 43. Each of its three
 functions is one executable, and each executable owns one
-`DeriveTransportInterface` and one `DeriveTransportBody` job; those are
-counted in its row:
+`DeriveTransportReturn` and one `DeriveTransportBody` job, and one
+`DeriveTransportInputs` job where its inputs are read; those are counted in its
+row:
 
 | what | jobs |
 |---|---|
-| the function that raises it (five `AnalyzeActivation` jobs) | 18 |
-| its `exception/1` | 9 |
-| its `message/1` (one `AnalyzeActivation` job) | 13 |
+| the function that raises it (five `AnalyzeActivation` jobs; no inputs job) | 18 |
+| its `exception/1` | 10 |
+| its `message/1` (one `AnalyzeActivation` job) | 14 |
 | its module's definition | 1 |
 
 `message/1` is analysed from its caller's row and is never seeded wide, and

@@ -526,8 +526,8 @@ fn retained_transport_obligations_follow_the_exact_input_demand_edit() {
     assert!(
         compiler
             .world()
-            .transport_interface(&forward)
-            .and_then(|interface| interface.layout_at(&position))
+            .transport_inputs(&forward)
+            .and_then(|inputs| inputs.layout_at(&position))
             .is_some_and(|layout| {
                 !matches!(
                     compiler.world().shape(layout.structural),
