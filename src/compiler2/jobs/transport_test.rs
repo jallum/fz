@@ -711,34 +711,29 @@ fn a_recipe_with_three_unready_children_starts_once_all_three_have_settled() {
     compiler.compile_root_jit(root).expect("compiles");
 
     let runs = runs.borrow();
-    let main_interface_runs: Vec<_> = runs
+    let main_return_runs: Vec<_> = runs
         .iter()
-        .filter(|(job, _, _)| matches!(job, Job::DeriveTransportInterface(executable) if executable.activation.function == main))
+        .filter(|(job, _, _)| matches!(job, Job::DeriveTransportReturn(executable) if executable.activation.function == main))
         .collect();
     assert_eq!(
-        main_interface_runs.len(),
+        main_return_runs.len(),
         1,
-        "the interface is derived in one run: {:?}",
-        main_interface_runs
+        "the return is derived in one run: {:?}",
+        main_return_runs
             .iter()
             .map(|(_, blocked, _)| blocked)
             .collect::<Vec<_>>()
     );
-    let (_, blocked, reads) = main_interface_runs[0];
+    let (_, blocked, reads) = main_return_runs[0];
     assert!(
         blocked.is_empty(),
         "nothing it stands on is missing when it starts: {blocked:?}"
     );
-    let interface_reads = reads
+    let return_reads = reads
         .iter()
-        .filter(
-            |fact| matches!(fact, FactKey::TransportInterface(executable) if executable.activation.function != main),
-        )
+        .filter(|fact| matches!(fact, FactKey::TransportReturn(executable) if executable.activation.function != main))
         .count();
-    assert_eq!(
-        interface_reads, 3,
-        "a tuple of three calls stands on their three interfaces"
-    );
+    assert_eq!(return_reads, 3, "a tuple of three calls stands on their three returns");
 }
 
 /// A cycle's cut edge is chosen by the functions' typed origins, not by the

@@ -137,8 +137,9 @@ const SEAM_FACTS: &[(&str, &str)] = &[];
 // inliner, rather than an arithmetic exception, owns removing it later.
 // A job gated on a fact its subject already carries never starts to
 // discover that fact missing, then wake once the fact lands
-// (`Job::missing_gates`).
-const EXPECTED_OPERATOR_REF_NO_DUMP_JOB_STARTS: usize = 402;
+// (`Job::missing_gates`). Each executable lays out its return and its body,
+// and each one that takes inputs its inputs: 21 return and 20 inputs jobs.
+const EXPECTED_OPERATOR_REF_NO_DUMP_JOB_STARTS: usize = 421;
 const ENUM_REDUCE_OPERATOR_REF_SOURCE: &str = r#"
 def main() do
   {
@@ -428,11 +429,11 @@ fn compiler2_transport_tuple_fields_root_keeps_its_unboxed_lanes() {
     );
 }
 
-/// A composed return stands on the interface of each callee it names, and its
-/// job does not start until those interfaces have settled: the callee
-/// interfaces are gates, so no run of it stops to wait on one.
+/// A composed return stands on the return of each callee it names, and its job
+/// does not start until those returns have settled: the callee returns are
+/// gates, so no run of it stops to wait on one.
 #[test]
-fn compiler2_a_composed_return_stands_on_the_interface_of_each_callee_it_names() {
+fn compiler2_a_composed_return_stands_on_the_return_of_each_callee_it_names() {
     let tel = ConfiguredTelemetry::new();
     let reads = std::rc::Rc::new(std::cell::RefCell::new(Vec::<(FactKey, FactKey)>::new()));
     let waits = std::rc::Rc::new(std::cell::RefCell::new(Vec::<(FactKey, FactKey)>::new()));
@@ -440,8 +441,8 @@ fn compiler2_a_composed_return_stands_on_the_interface_of_each_callee_it_names()
     tel.attach_raw_event2::<World, super::world::JobCompletion, _>(
         &["fz", "compiler2", "work_graph", "applied"],
         move |_, _, _, world, completion| {
-            if let super::Job::DeriveTransportInterface(executable) = &completion.job {
-                let owner = FactKey::TransportInterface(executable.clone());
+            if let super::Job::DeriveTransportReturn(executable) = &completion.job {
+                let owner = FactKey::TransportReturn(executable.clone());
                 for fact in world.job_reads(&completion.job) {
                     observed_reads.borrow_mut().push((owner.clone(), fact.fact().clone()));
                 }
@@ -459,14 +460,14 @@ fn compiler2_a_composed_return_stands_on_the_interface_of_each_callee_it_names()
     let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
     let _ = pull_backend_for_test(&tel, &mut world, root);
 
-    let foreign_interface = |(owner, fact): &(FactKey, FactKey)| matches!(fact, FactKey::TransportInterface(callee) if owner != &FactKey::TransportInterface(callee.clone()));
+    let foreign_return = |(owner, fact): &(FactKey, FactKey)| matches!(fact, FactKey::TransportReturn(callee) if owner != &FactKey::TransportReturn(callee.clone()));
     assert!(
-        reads.borrow().iter().any(foreign_interface),
-        "a composed return stands on the interface of a callee it names"
+        reads.borrow().iter().any(foreign_return),
+        "a composed return stands on the return of a callee it names"
     );
     assert!(
-        !waits.borrow().iter().any(foreign_interface),
-        "the callee interfaces gate the job, so no run stops to wait on one"
+        !waits.borrow().iter().any(foreign_return),
+        "the callee returns gate the job, so no run stops to wait on one"
     );
 }
 
@@ -3385,10 +3386,10 @@ fn compiler2_packaged_return_layout_is_the_one_the_interface_fact_holds() {
     let packaged =
         retained_shape_at(&plan, &main_return).expect("packaged root product should publish main return shape");
     let held = world
-        .transport_interface(plan.entry())
-        .expect("the entry's interface fact settles before the root product is packaged")
+        .transport_return(plan.entry())
+        .expect("the entry's return fact settles before the root product is packaged")
         .layout_at(&main_return)
-        .expect("the interface holds the entry's return");
+        .expect("the return fact holds the entry's return");
 
     assert_eq!(
         shape_descr(&world, packaged),
@@ -4886,16 +4887,16 @@ fn a_literal_abi_gets_its_return_layout_from_materialization() {
     let session = driver.session();
     let memo = session.memo();
     let materialized = ProductKey::MaterializedExecutable(executable.clone());
-    let interface = FactUse::settled(FactKey::TransportInterface(executable.clone()));
+    let returned = FactUse::settled(FactKey::TransportReturn(executable.clone()));
     assert!(memo.product_dependencies(abi).unwrap().contains_key(&materialized));
-    assert!(memo.fact_dependencies(&materialized).unwrap().contains_key(&interface));
+    assert!(memo.fact_dependencies(&materialized).unwrap().contains_key(&returned));
     let direct = memo.fact_dependencies(abi).unwrap();
     assert!(
         direct.contains_key(&FactUse::settled(FactKey::TransportBody(executable.clone()))),
         "the ABI still obtains local value layouts from the body fact"
     );
     assert!(
-        !direct.contains_key(&interface),
+        !direct.contains_key(&returned),
         "the literal's materialized return already supplies its entire ABI interface"
     );
 }

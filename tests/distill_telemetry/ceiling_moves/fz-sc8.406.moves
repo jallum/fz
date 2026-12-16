@@ -1,0 +1,3 @@
+# An executable's input layouts and its return layout are separate facts, each with its own job, where one interface job laid out both: 1,260 interface jobs become 1,229 inputs jobs and 1,254 return jobs, so derivations rise 1,223. A reader that needs an input and the return reads two facts where it read one: reads handed rise 4,622 (121,236 to 125,858); the ceiling moves to that measured figure, 2,011 of the rise falling inside its earlier slack. Rise accepted by the user.
+derivations +1223
+reads handed +2611

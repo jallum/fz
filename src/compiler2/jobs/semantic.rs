@@ -568,7 +568,8 @@ pub(super) fn retire_unclaimed(world: &World, job: &Job, activation: &Activation
         }
         Job::DeriveExecutableReach(_)
         | Job::DeriveExecutableFacts(_)
-        | Job::DeriveTransportInterface(_)
+        | Job::DeriveTransportInputs(_)
+        | Job::DeriveTransportReturn(_)
         | Job::DeriveTransportBody(_) => {
             // Nothing claims the executable, so it has no facts and nothing is
             // laid out for it: the job publishes nothing, and its readers hear

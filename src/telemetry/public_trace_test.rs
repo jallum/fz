@@ -2022,8 +2022,9 @@ const ANALYSIS_CLAIM_RATCHET: [AnalysisClaimRatchet; 3] = [
         shifts: shifts(2, 8),
         analyze_evaluations: 158,
         analyze_zero_change: 6,
-        // Macro readiness is a retained content dependency.
-        total_evaluations: 725,
+        // Macro readiness is a retained content dependency. Each of the seven
+        // executables lays out its inputs and its return as two facts.
+        total_evaluations: 732,
     },
     AnalysisClaimRatchet {
         fixture: "fixtures/00571_enum_predicate_search.fz",
@@ -2032,7 +2033,7 @@ const ANALYSIS_CLAIM_RATCHET: [AnalysisClaimRatchet; 3] = [
         shifts: shifts(25, 75),
         analyze_evaluations: 591,
         analyze_zero_change: 25,
-        total_evaluations: 1185,
+        total_evaluations: 1192,
     },
     AnalysisClaimRatchet {
         fixture: "fixtures/00420_enum_take_drop_split.fz",
@@ -2041,7 +2042,7 @@ const ANALYSIS_CLAIM_RATCHET: [AnalysisClaimRatchet; 3] = [
         shifts: shifts(40, 66),
         analyze_evaluations: 633,
         analyze_zero_change: 22,
-        total_evaluations: 1596,
+        total_evaluations: 1603,
     },
 ];
 

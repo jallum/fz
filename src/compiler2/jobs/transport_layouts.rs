@@ -1,18 +1,24 @@
-//! The executable-scoped transport facts: `TransportInterface(e)` and
-//! `TransportBody(e)`.
+//! The executable-scoped transport facts: `TransportInputs(e)`,
+//! `TransportReturn(e)` and `TransportBody(e)`.
 //!
 //! An executable's interface is the layout of each of its inputs and of its
-//! return: the positions another executable can read. Its body is the layout
-//! of every other position it owns, which nothing outside it reads.
+//! return: the positions another executable can read. The inputs and the
+//! return are separate facts because they stand on different things. An input
+//! is stated outright from its type and demand, and a callable input from the
+//! capture inputs of its targets; no input stands on a return. A return stands
+//! on the returns of the calls it passes on. Its body is the layout of every
+//! other position the executable owns, which nothing outside it reads.
 //!
-//! A job computes the positions it owns inline, each from the executable's own
-//! facts and from the positions it aliases, memoized for the run. A position
-//! of another executable is always an input or a return, and is one read of
-//! that executable's interface fact; a read of an interface that has not
-//! settled waits for it. A body reads its own inputs and return the same way,
-//! from its own settled interface. The interfaces wait on each other only
-//! along the return edges that survive the cut (`cut_in_component_returns`)
-//! and along the inputs of the callable targets a callable demand names.
+//! A job computes the positions its fact publishes inline, with the body
+//! positions they stand on, each from the executable's own facts and from the
+//! positions it aliases, memoized for the run. A position of another
+//! executable is always an input or a return, and is one read of the fact that
+//! publishes it; a read of a fact that has not settled waits for it. A return
+//! reads its own inputs the same way, and a body its own inputs and return.
+//! Returns wait on each other only along the return edges that survive the
+//! cut (`cut_in_component_returns`), and inputs only along the captures of the
+//! callable targets a callable demand names, which exist before the callable
+//! does. A return that waits therefore never holds up an input.
 
 use std::rc::Rc;
 
@@ -32,38 +38,79 @@ use super::super::world::World;
 use super::transport::{
     DirectClosureTarget, RecipeLayout, TransportRecipe, assemble_local_callable, bottom_transport_layout,
     callable_capture_demands, callable_capture_tys, contract_transport_layout, cut_transport_layout,
-    entry_capture_value, evaluate_transport_recipe, executable_key_for_transport_position, local_callable_construction,
-    origin_transport_recipe, position_aliases_caller_return, position_demand, position_requires_value_ref, position_ty,
-    resume_payload_origin, return_edge_is_cut, with_value_ref_carrier,
+    demanded_capture_positions, entry_capture_value, evaluate_transport_recipe, executable_key_for_transport_position,
+    local_callable_construction, origin_transport_recipe, position_aliases_caller_return, position_demand,
+    position_requires_value_ref, position_ty, resume_payload_origin, return_edge_is_cut, with_value_ref_carrier,
 };
 use fz_engine::{FactUse, FatalError, SemanticOrd};
 
 /// The transport fact a job derives.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LayoutFact {
-    Interface,
+    Inputs,
+    Return,
     Body,
 }
 
 impl LayoutFact {
+    /// The fact that publishes the layout at `position`.
+    fn publishing(position: &TransportPosition) -> Self {
+        match position {
+            TransportPosition::ExecutableInput { .. } => Self::Inputs,
+            TransportPosition::ExecutableReturn { .. } => Self::Return,
+            _ => Self::Body,
+        }
+    }
+
+    fn key(self, executable: &ExecutableKey) -> FactKey {
+        match self {
+            Self::Inputs => FactKey::TransportInputs(executable.clone()),
+            Self::Return => FactKey::TransportReturn(executable.clone()),
+            Self::Body => FactKey::TransportBody(executable.clone()),
+        }
+    }
+
     fn job(self, executable: &ExecutableKey) -> Job {
         match self {
-            Self::Interface => Job::DeriveTransportInterface(executable.clone()),
+            Self::Inputs => Job::DeriveTransportInputs(executable.clone()),
+            Self::Return => Job::DeriveTransportReturn(executable.clone()),
             Self::Body => Job::DeriveTransportBody(executable.clone()),
         }
     }
 
     fn members(self, inputs: &LayoutInputs) -> Vec<TransportPosition> {
         match self {
-            Self::Interface => inputs.interface_positions(),
+            Self::Inputs => inputs.input_positions(),
+            Self::Return => vec![inputs.return_position()],
             Self::Body => inputs.body_positions(),
+        }
+    }
+
+    /// Whether a job deriving this fact computes `position`, one of its own
+    /// executable's, itself. An input or a return another fact publishes is
+    /// read from that fact instead.
+    fn computes(self, position: &TransportPosition) -> bool {
+        let publisher = Self::publishing(position);
+        publisher == self || publisher == Self::Body
+    }
+
+    fn define(self, world: &mut World, executable: ExecutableKey, layouts: Rc<TransportLayouts>) -> bool {
+        match self {
+            Self::Inputs => world.define_transport_inputs(executable, layouts),
+            Self::Return => world.define_transport_return(executable, layouts),
+            Self::Body => world.define_transport_body(executable, layouts),
         }
     }
 }
 
-/// The facts an interface job cannot start without.
-pub(super) fn derive_transport_interface_gates(world: &World, executable: &ExecutableKey) -> Vec<FactKey> {
-    layout_gates(world, executable, LayoutFact::Interface)
+/// The facts an inputs job cannot start without.
+pub(super) fn derive_transport_inputs_gates(world: &World, executable: &ExecutableKey) -> Vec<FactKey> {
+    layout_gates(world, executable, LayoutFact::Inputs)
+}
+
+/// The facts a return job cannot start without.
+pub(super) fn derive_transport_return_gates(world: &World, executable: &ExecutableKey) -> Vec<FactKey> {
+    layout_gates(world, executable, LayoutFact::Return)
 }
 
 /// The facts a body job cannot start without.
@@ -71,28 +118,26 @@ pub(super) fn derive_transport_body_gates(world: &World, executable: &Executable
     layout_gates(world, executable, LayoutFact::Body)
 }
 
-/// The executable's own facts and the demand on its inputs and return (and,
-/// for a body, its own interface), then, once those have settled, everything
-/// its positions will read from outside it: the reaches its cuts ask, and the
-/// interfaces of the callees the cuts keep.
+/// The executable's own facts and the demand on its inputs and return, then,
+/// once those have settled, every published layout its positions will read:
+/// the reaches its cuts ask, and the inputs and returns -- its own or a
+/// callee's -- that the positions it computes stand on.
 ///
 /// All of it is nameable from the facts alone: the walk follows each
-/// position's recipe through the positions the executable owns, asks each cut
-/// of the reach that decides it, and names a foreign input or return only
-/// once its edge is known to survive. A job that discovered these while
+/// position's recipe through the positions the job computes, asks each cut
+/// of the reach that decides it, and names an input or return only once its
+/// edge is known to survive. A body therefore waits for its own inputs only
+/// where a body position reads one, and an executable with no inputs has no
+/// inputs fact for anything to wait on. A job that discovered these while
 /// running would stop at its first run to wait on the reaches, again to wait on
-/// the interfaces they cleared, and run a third time to conclude; started
+/// the facts they cleared, and run a third time to conclude; started
 /// behind its gates it runs once. A foreign read the walk cannot foresee --
-/// through a closure call or the captures of a callable -- is still a wait the
-/// run records.
+/// through a closure call -- is still a wait the run records.
 fn layout_gates(world: &World, executable: &ExecutableKey, which: LayoutFact) -> Vec<FactKey> {
     let mut prefix = vec![
         FactKey::ExecutableFacts(executable.clone()),
         FactKey::RuntimeDemand(executable.clone()),
     ];
-    if which == LayoutFact::Body {
-        prefix.push(FactKey::TransportInterface(executable.clone()));
-    }
     prefix.retain(|fact| !world.fact_is_settled(fact));
     if !prefix.is_empty() {
         return prefix;
@@ -145,6 +190,11 @@ impl<'w> NamingWalk<'w> {
         if !inputs.asks_the_cut(world, position, &recipe, &demand) {
             return;
         }
+        let mut captures = Vec::new();
+        demanded_capture_positions(&demand, &mut captures);
+        for capture in captures {
+            self.follow(capture);
+        }
         let mut blocked = false;
         cut_recipe(
             inputs.owner(),
@@ -171,18 +221,18 @@ impl<'w> NamingWalk<'w> {
         }
     }
 
-    /// A position of this executable is walked in turn, except the inputs and
-    /// return a body reads from its own settled interface; a position of
-    /// another executable is its interface.
+    /// A position the job computes is walked in turn; any other is named by
+    /// the fact that publishes it.
     fn follow(&mut self, child: TransportPosition) {
         let inputs = self.inputs;
-        if child.executable() != &inputs.symbol {
-            if is_interface_position(&child) {
-                let owner = executable_key_for_transport_position(inputs.root(), &child);
-                self.name(FactKey::TransportInterface(owner));
-            }
-        } else if self.which == LayoutFact::Interface || !is_interface_position(&child) {
+        if child.executable() == &inputs.symbol && self.which.computes(&child) {
             self.frontier.push(child);
+            return;
+        }
+        let publisher = LayoutFact::publishing(&child);
+        if publisher != LayoutFact::Body {
+            let owner = executable_key_for_transport_position(inputs.root(), &child);
+            self.name(publisher.key(&owner));
         }
     }
 }
@@ -220,7 +270,7 @@ fn reaches_owner(
 /// takes depends on the callee's evaluated layout, which a gate cannot compute
 /// without evaluating the callee's position a second time. The gate is
 /// therefore a superset, and an executable that keeps the extra gate waits on
-/// an interface the run would read next to settle the same position.
+/// a fact the run would read next to settle the same position.
 fn recipe_positions(recipe: &TransportRecipe, out: &mut Vec<TransportPosition>) {
     match recipe {
         TransportRecipe::Alias(position) => out.push(position.clone()),
@@ -241,43 +291,19 @@ fn recipe_positions(recipe: &TransportRecipe, out: &mut Vec<TransportPosition>) 
     }
 }
 
-fn is_interface_position(position: &TransportPosition) -> bool {
-    matches!(
-        position,
-        TransportPosition::ExecutableInput { .. } | TransportPosition::ExecutableReturn { .. }
-    )
+pub(super) fn derive_transport_inputs(world: &mut World, executable: &ExecutableKey) -> Result<JobEffects, FatalError> {
+    derive_layouts(world, executable, LayoutFact::Inputs)
 }
 
-pub(super) fn derive_transport_interface(
-    world: &mut World,
-    executable: &ExecutableKey,
-) -> Result<JobEffects, FatalError> {
-    derive_layouts(
-        world,
-        executable,
-        LayoutFact::Interface,
-        FactKey::TransportInterface(executable.clone()),
-        World::define_transport_interface,
-    )
+pub(super) fn derive_transport_return(world: &mut World, executable: &ExecutableKey) -> Result<JobEffects, FatalError> {
+    derive_layouts(world, executable, LayoutFact::Return)
 }
 
 pub(super) fn derive_transport_body(world: &mut World, executable: &ExecutableKey) -> Result<JobEffects, FatalError> {
-    derive_layouts(
-        world,
-        executable,
-        LayoutFact::Body,
-        FactKey::TransportBody(executable.clone()),
-        World::define_transport_body,
-    )
+    derive_layouts(world, executable, LayoutFact::Body)
 }
 
-fn derive_layouts(
-    world: &mut World,
-    executable: &ExecutableKey,
-    which: LayoutFact,
-    fact: FactKey,
-    define: impl FnOnce(&mut World, ExecutableKey, Rc<TransportLayouts>) -> bool,
-) -> Result<JobEffects, FatalError> {
+fn derive_layouts(world: &mut World, executable: &ExecutableKey, which: LayoutFact) -> Result<JobEffects, FatalError> {
     let inputs = LayoutInputs::settled(world, executable);
     let mut layouts = ExecutableLayouts::new(&inputs, which);
     let mut positions = which.members(&inputs);
@@ -302,7 +328,8 @@ fn derive_layouts(
         unanswered, 0,
         "{executable:?}: a position with no layout stands on a fact the job waits for"
     );
-    let changed = define(world, executable.clone(), Rc::new(answers.into_iter().collect()));
+    let fact = which.key(executable);
+    let changed = which.define(world, executable.clone(), Rc::new(answers.into_iter().collect()));
     Ok(JobEffects {
         reads,
         outputs: vec![fact.clone()],
@@ -311,20 +338,17 @@ fn derive_layouts(
     })
 }
 
-/// The fact that holds the layout at `position`: its executable's interface
-/// for an input or its return, its body for any other position.
+/// The fact that holds the layout at `position`: its executable's inputs for
+/// an input, its return for the return, its body for any other position.
 pub(crate) fn layout_fact(executable: &ExecutableKey, position: &TransportPosition) -> FactKey {
-    if is_interface_position(position) {
-        FactKey::TransportInterface(executable.clone())
-    } else {
-        FactKey::TransportBody(executable.clone())
-    }
+    LayoutFact::publishing(position).key(executable)
 }
 
 /// The layouts a transport fact holds, once it has been derived.
 pub(crate) fn fact_layouts<'w>(world: &'w World, fact: &FactKey) -> Option<&'w Rc<TransportLayouts>> {
     match fact {
-        FactKey::TransportInterface(executable) => world.transport_interface(executable),
+        FactKey::TransportInputs(executable) => world.transport_inputs(executable),
+        FactKey::TransportReturn(executable) => world.transport_return(executable),
         FactKey::TransportBody(executable) => world.transport_body(executable),
         other => unreachable!("{other:?} holds no transport layouts"),
     }
@@ -365,16 +389,19 @@ impl LayoutInputs {
         self.executable.activation.function
     }
 
-    fn interface_positions(&self) -> Vec<TransportPosition> {
-        let inputs = (0..self.runtime.input_demands.len()).map(|semantic_index| TransportPosition::ExecutableInput {
-            executable: self.symbol.clone(),
-            semantic_index,
-        });
-        inputs
-            .chain([TransportPosition::ExecutableReturn {
+    fn input_positions(&self) -> Vec<TransportPosition> {
+        (0..self.runtime.input_demands.len())
+            .map(|semantic_index| TransportPosition::ExecutableInput {
                 executable: self.symbol.clone(),
-            }])
+                semantic_index,
+            })
             .collect()
+    }
+
+    fn return_position(&self) -> TransportPosition {
+        TransportPosition::ExecutableReturn {
+            executable: self.symbol.clone(),
+        }
     }
 
     fn body_positions(&self) -> Vec<TransportPosition> {
@@ -506,7 +533,7 @@ pub(super) struct ExecutableLayouts<'i> {
     which: LayoutFact,
     uses: UseCollector,
     read: HashSet<FactKey>,
-    interfaces: HashMap<ExecutableKey, Rc<TransportLayouts>>,
+    published: HashMap<FactKey, Rc<TransportLayouts>>,
     slots: HashMap<TransportPosition, Slot>,
 }
 
@@ -517,7 +544,7 @@ impl<'i> ExecutableLayouts<'i> {
             which,
             uses: UseCollector::new(which.job(&inputs.executable)),
             read: HashSet::default(),
-            interfaces: HashMap::default(),
+            published: HashMap::default(),
             slots: HashMap::default(),
         };
         layouts.record_read(FactKey::ExecutableFacts(inputs.executable.clone()));
@@ -561,8 +588,8 @@ impl<'i> ExecutableLayouts<'i> {
     /// settled -- the wait is already recorded.
     pub(super) fn read(&mut self, world: &mut World, position: &TransportPosition) -> Option<TransportLayout> {
         let own = position.executable() == &self.inputs.symbol;
-        if !own || (self.which == LayoutFact::Body && is_interface_position(position)) {
-            return self.read_interface(world, position);
+        if !own || !self.which.computes(position) {
+            return self.read_published(world, position);
         }
         match self.slots.get(position) {
             Some(Slot::Done(layout)) => return *layout,
@@ -578,28 +605,25 @@ impl<'i> ExecutableLayouts<'i> {
         layout
     }
 
-    /// An input or a return, read from its executable's interface fact -- the
-    /// body's own, once settled, or another executable's.
-    fn read_interface(&mut self, world: &World, position: &TransportPosition) -> Option<TransportLayout> {
+    /// An input or a return, read from the fact that publishes it -- this
+    /// executable's own, once settled, or another executable's.
+    fn read_published(&mut self, world: &World, position: &TransportPosition) -> Option<TransportLayout> {
+        let publisher = LayoutFact::publishing(position);
         assert!(
-            is_interface_position(position),
-            "only an executable's inputs and return are read from its interface: {position:?}"
+            publisher != LayoutFact::Body,
+            "only an executable's inputs and return are read from outside the job that computes them: {position:?}"
         );
-        let key = executable_key_for_transport_position(self.inputs.root(), position);
-        if !self.interfaces.contains_key(&key) {
-            if !self.settled(world, FactKey::TransportInterface(key.clone())) {
+        let fact = publisher.key(&executable_key_for_transport_position(self.inputs.root(), position));
+        if !self.published.contains_key(&fact) {
+            if !self.settled(world, fact.clone()) {
                 return None;
             }
-            let interface = Rc::clone(
-                world
-                    .transport_interface(&key)
-                    .expect("a settled transport interface has a value"),
-            );
-            self.interfaces.insert(key.clone(), interface);
+            let layouts = Rc::clone(fact_layouts(world, &fact).expect("a settled transport fact has a value"));
+            self.published.insert(fact.clone(), layouts);
         }
-        let layout = self.interfaces[&key]
+        let layout = self.published[&fact]
             .layout_at(position)
-            .unwrap_or_else(|| panic!("the interface of {key:?} publishes {position:?}"));
+            .unwrap_or_else(|| panic!("{fact:?} publishes {position:?}"));
         Some(layout)
     }
 
@@ -738,7 +762,7 @@ impl<'i> ExecutableLayouts<'i> {
     }
 
     /// Cuts the recursion out of a recipe before it is evaluated, so evaluation
-    /// is a function of settled facts and of interfaces that can settle without
+    /// is a function of settled facts and of returns that can settle without
     /// it. A return that needs the cycle contract checks every direct edge,
     /// including one the ordering keeps. `None` while a reach it asks has not settled; every reach the
     /// recipe asks is waited on at once.
