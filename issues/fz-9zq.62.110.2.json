@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-9zq.62.110.1"
+    "fz-9zq.62.110.1",
+    "fz-9zq.62.110.12"
   ],
   "blocks": [
     "fz-9zq.62.110.3",
@@ -18,5 +19,5 @@
   "status": "open",
   "title": "The arm carries no probes, no test-only accessors and no warnings",
   "type": "task",
-  "updated_at": "2026-12-17T23:26:00Z"
+  "updated_at": "2026-12-17T23:29:14Z"
 }
