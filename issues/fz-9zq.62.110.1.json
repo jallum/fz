@@ -12,9 +12,15 @@
   "id": "fz-9zq.62.110.1",
   "labels": [],
   "parent": "fz-9zq.62.110",
+  "comments": [
+    {
+      "text": "Done on the arm as snapshot fz-probes/62-103/named/B78-working-tree.patch (uncommitted, as the arm stays until its reds are green or the user says otherwise). grep finds no FZ_SPIKE in src or crates. Release backend dumps byte-identical to B77 run without switches on the distiller, 02060, 02071. Debug lib reds 35 = B77's list exactly (B78-red-lib.txt). Debug matrix (B77 no switches, same code path): 5,530 passed, 10 failed: 01140 x3 (fz-9zq.62.110.14), 01143 x3 (.110.13), 01160 x3 (.110.15), many_senders run pin. Release, local: distiller 47.7 G, 2,003 functions; 02060 104.2 G, 2,690 functions; 02071 10.1 G, 635 functions.",
+      "timestamp": "2026-12-17T23:42:59Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "The arm's spike switches are deleted; the default path stands",
   "type": "task",
-  "updated_at": "2026-12-17T23:40:36Z"
+  "updated_at": "2026-12-17T23:42:59Z"
 }
