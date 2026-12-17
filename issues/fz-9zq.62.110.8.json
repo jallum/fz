@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-9zq.62.110.7"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.62.110.9"
+  ],
   "created": "2026-12-17T23:25:54Z",
   "description": "Plan step 4 (NOTES D-AX). A cycle's equation is stored once over its parameters; a call from outside the cycle applies it by a map from parameters to the caller's terms. Rule: a cycle that only passes its parameters through is applied by Types::instantiate on its solved type variables; a cycle that reads into a parameter (head, tail, field, capture) is applied by substituting the caller's terms and solving in the caller's system. Measured at B77 (cycles worked out): distiller none 1,586 / passed 7,522 / reads-into 892; 02060 1,183 / 6,159 / 2,658 (30,000 of 40,492 members). The remaining work at B77 is driven by first statements from new callers (02060: 7,193 of 10,000).\n\nRemoved: per-publisher statement lists, normalize_contributions and the clash folds at job conclusion (clash_fold: 8 production / 6 test files), the handed_on seat rule (no seat for a call that leaves the cycle), and their tests and test-only helpers.\n\nDone when: paper case and reduced fixture written first with a held prediction; oracle 0 different; counts against develop; release line; lib reds and matrix no worse.",
   "id": "fz-9zq.62.110.8",
