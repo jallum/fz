@@ -6,13 +6,13 @@
     "fz-9zq.62.110.2"
   ],
   "created": "2026-12-17T23:25:49Z",
-  "description": "The arm (worktree fz-eq, snapshot fz-probes/62-103/named/B77-working-tree.patch) is measured with FZ_SPIKE_BRANDS=3 and FZ_SPIKE_SEAT_CALLABLES=1. Their behaviour becomes the code: a key keeps a callable's shape (literals widened) in recursive and non-recursive bodies alike, and a seat keeps a handed-on callable's identity.\n\nRemoved: BodyKeying::consumes_callable_identity and body_consumes_callable_identity (jobs/keying.rs); KeyDemand::consumes_callable_identity, reads_closure_identity and the brand-erasure branch of derive_activation_key_arrow_uncanonical; Types::erase_closure_identity, its free function, Mapper::EraseClosureIdentity and ClosureTypes::erase_closure_identity; ClassReach::Returned (folds into Demanded); the address-var callable branch of convergence_class_at and its KeyCollapse parameter; the SPIKE function and both env reads. Tests of the removed mechanisms are deleted (erasure tests in types_test, recursive_test, walker_cost_test, rewrite_test); struct literals lose the field; a test whose intent still holds is retargeted. Doc comments that describe brand erasure in keys are rewritten.\n\nDone when: grep finds none of the names above; release fz2 without switches gives backend dumps byte-identical to B77 with both switches on the distiller, 02060 and 02071; debug lib red list equals named/B77-red-lib.txt minus deleted tests; matrix as B77 (1 red: many_senders).",
+  "description": "The arm had two spike switches, FZ_SPIKE_BRANDS (world.rs keying, kernel spike_recursive_keys_keep_callables) and FZ_SPIKE_SEAT_CALLABLES (semantic.rs seat keeps_identity). The default build never reads them as set, so deleting them changes nothing a user runs. Measured (release, arm B77, local): with both switches the distiller has 3,440 functions and 02071 869; without, 2,003 and 635 (develop 1,925 and 552); 02060 2,690 either way. Folding them in (tried as fz-probes/62-103/named/F1-working-tree.patch) turned 29 lib tests red, including a job-order dependence of the backend plan on fixtures 571, 420, 183 and a canon ceiling rise on 00420 (367 \u003e 315). They also masked three arm bugs, filed as their own tickets: 01143 (solver unreachable), 01140 (direct-only callable), 01160 (runaway).\n\nRemoved: the switch reads, the SPIKE function in crates/fz-types/src/kernel/mod.rs and its term in convergence_class_at, keeps_identity in the seat rule of jobs/semantic.rs.\n\nDone when: grep finds no FZ_SPIKE in src or crates; backend dumps of the distiller, 02060 and 02071 byte-identical to B77 run without switches; lib red list equals named/B77-red-lib.txt.",
   "id": "fz-9zq.62.110.1",
   "labels": [],
   "parent": "fz-9zq.62.110",
   "priority": 1,
   "status": "in_progress",
-  "title": "The arm's key switches are the only path; the switched-off branches and their tests are gone",
+  "title": "The arm's spike switches are deleted; the default path stands",
   "type": "task",
-  "updated_at": "2026-12-17T23:29:13Z"
+  "updated_at": "2026-12-17T23:40:28Z"
 }
