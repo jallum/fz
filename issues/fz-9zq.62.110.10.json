@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-17T23:25:56Z",
+  "description": "Plan step 7, one commit each with its tests and test-only helpers: the old row container for stated activations; the remaining recursive key collapse (fz-y6w convergence collapse) where the equation bounds the ascent; the 16-round return bound (removal needs the user's approval). Then the bench.\n\nDone when: each mechanism is gone with its tests; bench recorded; the bound's removal has the user's word.",
+  "id": "fz-9zq.62.110.10",
+  "labels": [],
+  "parent": "fz-9zq.62.110",
+  "priority": 1,
+  "status": "open",
+  "title": "The arm's last superseded mechanisms are removed, each in its own commit",
+  "type": "task",
+  "updated_at": "2026-12-17T23:25:56Z"
+}
