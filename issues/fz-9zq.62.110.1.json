@@ -3,6 +3,7 @@
   "blocked_by": [],
   "blocks": [
     "fz-9zq.62.110.12",
+    "fz-9zq.62.110.13",
     "fz-9zq.62.110.2"
   ],
   "created": "2026-12-17T23:25:49Z",
@@ -14,5 +15,5 @@
   "status": "in_progress",
   "title": "The arm's spike switches are deleted; the default path stands",
   "type": "task",
-  "updated_at": "2026-12-17T23:40:28Z"
+  "updated_at": "2026-12-17T23:40:32Z"
 }
