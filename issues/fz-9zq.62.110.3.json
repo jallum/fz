@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.62.110.2"
+  ],
   "blocks": [],
   "created": "2026-12-17T23:25:50Z",
   "description": "B77 fails 35 lib tests (fz-probes/62-103/named/B77-red-lib.txt): 18 in drive_test, 3 transport_contract_test, 2 public_trace_test, 2 type_equations_test, 2 runtime_demand_answers_test, and one each in work_start_reason_test, product_drive_test, transport_layouts_test, semantic_test, group_conclusion_test, gated_job_starts_test, fixture_contract_harness_test, canon_test. Develop fails 0.\n\nEach failure is read and put in one class: (a) tests a mechanism the arm removed: deleted with that mechanism; (b) pins an old, worse result: retargeted with the cause stated in the commit; (c) a real regression: fixed at its source; (d) a count rise: stopped and taken to the user before any pin moves. Each group is banked as it goes green.\n\nDone when: debug cargo test --lib has 0 failures; every retarget names its cause; no rise moved without the user's word.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "The arm's debug library tests fail no more than develop's",
   "type": "task",
-  "updated_at": "2026-12-17T23:25:50Z"
+  "updated_at": "2026-12-17T23:25:58Z"
 }
