@@ -7,6 +7,7 @@
     "fz-9zq.62.110.15",
     "fz-9zq.62.110.2"
   ],
+  "closed_at": "2026-12-17T23:43:00Z",
   "created": "2026-12-17T23:25:49Z",
   "description": "The arm had two spike switches, FZ_SPIKE_BRANDS (world.rs keying, kernel spike_recursive_keys_keep_callables) and FZ_SPIKE_SEAT_CALLABLES (semantic.rs seat keeps_identity). The default build never reads them as set, so deleting them changes nothing a user runs. Measured (release, arm B77, local): with both switches the distiller has 3,440 functions and 02071 869; without, 2,003 and 635 (develop 1,925 and 552); 02060 2,690 either way. Folding them in (tried as fz-probes/62-103/named/F1-working-tree.patch) turned 29 lib tests red, including a job-order dependence of the backend plan on fixtures 571, 420, 183 and a canon ceiling rise on 00420 (367 \u003e 315). They also masked three arm bugs, filed as their own tickets: 01143 (solver unreachable), 01140 (direct-only callable), 01160 (runaway).\n\nRemoved: the switch reads, the SPIKE function in crates/fz-types/src/kernel/mod.rs and its term in convergence_class_at, keeps_identity in the seat rule of jobs/semantic.rs.\n\nDone when: grep finds no FZ_SPIKE in src or crates; backend dumps of the distiller, 02060 and 02071 byte-identical to B77 run without switches; lib red list equals named/B77-red-lib.txt.",
   "id": "fz-9zq.62.110.1",
@@ -19,8 +20,8 @@
     }
   ],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "The arm's spike switches are deleted; the default path stands",
   "type": "task",
-  "updated_at": "2026-12-17T23:42:59Z"
+  "updated_at": "2026-12-17T23:43:00Z"
 }
