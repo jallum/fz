@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-17T23:40:29Z",
+  "description": "Without the spike switches, fixtures/01143_enum_sort_keeps_equal_elements_in_their_original_order.fz panics in stated.rs Equations::holdings: unreachable \"a name off the cycle is settled before the cycle that names it\" (B77, release and debug). So a cycle being worked out reads an unknown the cycle search did not reach: holdings follows something that names does not record. Develop compiles and runs it.\n\nReduce to the smallest program that panics; find which read (reading, narrowing, derived term) reaches the unsettled unknown and why `name` did not record it; fix where the naming graph is built, not by settling on demand.\n\nDone when: 01143 matches Elixir in interp/run/build; a stated_test case pins the reduced program; oracle 0 different on the three programs.",
+  "id": "fz-9zq.62.110.13",
+  "labels": [],
+  "parent": "fz-9zq.62.110",
+  "priority": 1,
+  "status": "open",
+  "title": "Fixture 01143 compiles on the arm: every name a cycle reads is settled before it",
+  "type": "bug",
+  "updated_at": "2026-12-17T23:40:29Z"
+}
