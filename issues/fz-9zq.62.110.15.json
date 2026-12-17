@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-17T23:40:31Z",
+  "description": "Without the spike switches, fixtures/01160_enum_functions_take_any_enumerable_as_in_elixir.fz (3,424 bytes) does not finish interp within 120 s on the arm (B77 release). Develop compiles it quickly. A tiny fixture taking over a second is a correctness fault.\n\nProfile with telemetry (jobs, walks, askings, cycles worked out) against develop's figures; find the work that grows beyond the source.\n\nDone when: 01160 matches Elixir in interp/run/build without switches and its compile is within develop's order.",
+  "id": "fz-9zq.62.110.15",
+  "labels": [],
+  "parent": "fz-9zq.62.110",
+  "priority": 1,
+  "status": "open",
+  "title": "Fixture 01160 compiles on the arm in the time develop takes",
+  "type": "bug",
+  "updated_at": "2026-12-17T23:40:31Z"
+}
