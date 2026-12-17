@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-9zq.62.110.1"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.62.110.7"
+  ],
   "created": "2026-12-17T23:40:30Z",
   "description": "Without the spike switches, fixtures/01140_erlang_float_to_binary_writes_a_float_in_fixed_notation.fz fails in interp: \"backend encode_call_args callee_fn=226 ... interpreter attempted to materialize direct-only callable FunctionId(443)/2: a callable that travels as a value is built by a construction and arrives in a lane\". Develop runs it. FZ_SPIKE_BRANDS=3 hid it by keeping callable brands in every key.\n\nReduce; find where the arm's keys or seats hand a callable value to a call that the backend treats as direct-only; fix at that decision.\n\nDone when: 01140 matches Elixir in interp/run/build without switches; a reduced test pins it.",
   "id": "fz-9zq.62.110.14",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "Fixture 01140 runs on the arm: a callable that travels as a value is built by a construction",
   "type": "bug",
-  "updated_at": "2026-12-17T23:40:34Z"
+  "updated_at": "2026-12-17T23:40:35Z"
 }
