@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-17T23:25:56Z",
+  "description": "Agent docs describe the stated-equations solver (cycles, standing, application, keys) in present tense; cargo fmt; debug cargo test --workspace green; matrix green; Coordinator told before push; one draft PR per banked commit stacked with --base on the lower branch (never gh stack link); worktree removed after push.\n\nDone when: the PRs are open and the Coordinator has their numbers.",
+  "id": "fz-9zq.62.110.11",
+  "labels": [],
+  "parent": "fz-9zq.62.110",
+  "priority": 1,
+  "status": "open",
+  "title": "The arm lands as stacked draft PRs",
+  "type": "task",
+  "updated_at": "2026-12-17T23:25:56Z"
+}
