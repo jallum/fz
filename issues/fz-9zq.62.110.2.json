@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.62.110.1"
+  ],
   "blocks": [],
   "created": "2026-12-17T23:25:49Z",
   "description": "Removed from the arm: env probes FZ_CLIMB, FZ_CLIMB_ORACLE, FZ_CLIMB_NESTED, FZ_CLIMB_MOVED, FZ_CLIMB_ANSWERS, FZ_STATED, FZ_PROBE_NOFOLD, FZ_PROBE_MONOTONE, FZ_PROBE_DRIVE_SECS, FZ_PROBE_STALL, FZ_PROBE_SEAT, FZ_PROBE_RESTATES; stated.rs's probe module (new_statement, alike, compared) and oracle code; states_already. Test-only production code: World::activation_of_unknown and Statements::activation_of_unknown exist only for the EquationsCapture harness: the equations-settled event loans the activation key with each unknown instead, and the accessors go. Any other accessor, counter or event field read only by tests goes or is replaced by telemetry. The three compiler warnings (unused activation, caller in semantic.rs; Settled fields read only by tests) are fixed by removing what is unused.\n\nDone when: grep finds no FZ_CLIMB/FZ_STATED/FZ_PROBE in src or crates; cargo build and cargo test --no-run have zero warnings; backend dumps byte-identical to the previous ticket's; lib red list unchanged.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "The arm carries no probes, no test-only accessors and no warnings",
   "type": "task",
-  "updated_at": "2026-12-17T23:25:49Z"
+  "updated_at": "2026-12-17T23:25:57Z"
 }
