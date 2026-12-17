@@ -2,6 +2,7 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [
+    "fz-9zq.62.110.12",
     "fz-9zq.62.110.2"
   ],
   "created": "2026-12-17T23:25:49Z",
@@ -13,5 +14,5 @@
   "status": "in_progress",
   "title": "The arm's key switches are the only path; the switched-off branches and their tests are gone",
   "type": "task",
-  "updated_at": "2026-12-17T23:26:23Z"
+  "updated_at": "2026-12-17T23:29:13Z"
 }
