@@ -1,6 +1,7 @@
 {
   "assignee": "",
   "blocked_by": [
+    "fz-9zq.62.110.13",
     "fz-9zq.62.110.3"
   ],
   "blocks": [
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "Stated terms carry no type: a name off its cycle is read as the World's row",
   "type": "task",
-  "updated_at": "2026-12-17T23:26:02Z"
+  "updated_at": "2026-12-17T23:40:32Z"
 }
