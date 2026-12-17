@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-17T23:25:51Z",
+  "description": "On the arm the unit suite overflows its stack on a 2,560-element list literal (recorded at B75 in r3x/NOTES.md). Develop compiles it. Reduce to the smallest literal that overflows, find the recursion that grows with the literal's length, make it iterative or bounded at its source.\n\nDone when: the literal compiles in debug and release, a test pins it, and the recursion depth no longer grows with the element count.",
+  "id": "fz-9zq.62.110.4",
+  "labels": [],
+  "parent": "fz-9zq.62.110",
+  "priority": 1,
+  "status": "open",
+  "title": "The arm compiles the 2,560-element literal without overflowing the stack",
+  "type": "task",
+  "updated_at": "2026-12-17T23:25:51Z"
+}
