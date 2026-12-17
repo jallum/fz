@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-17T23:29:12Z",
+  "description": "Brand erasure in activation keys (removed by fz-9zq.62.110.1) was the only producer of an anonymous closure literal (ClosureLit with fn_id None, displayed `#?`). With it gone no type can hold one, so the concept is dead code across the kernel (67 fn_id sites in crates/fz-types/src, outside tests).\n\nRemoved: the Option on ClosureLit::fn_id (it becomes the lambda's ClosureTarget); the anonymous laws in emptiness.rs (an anonymous literal is every brand at once; neg covering anon pos) and sigs.rs (meeting an anonymous literal); the `#?` form in format.rs and `closure[?]` in canon.rs; LitArrowShape's Option brand; the debug_assert and expects in callable_identity_literal about anonymous literals (mod.rs ~4456-4467, ~5976-6025); tests that build or assert anonymous literals.\n\nDone when: no fn_id Option and no 'anonymous' literal text in crates/fz-types/src; backend dumps byte-identical on the distiller, 02060, 02071; lib reds unchanged.",
+  "id": "fz-9zq.62.110.12",
+  "labels": [],
+  "parent": "fz-9zq.62.110",
+  "priority": 1,
+  "status": "open",
+  "title": "A closure literal always names its lambda: the anonymous literal is gone",
+  "type": "task",
+  "updated_at": "2026-12-17T23:29:12Z"
+}
