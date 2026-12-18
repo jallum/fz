@@ -4,14 +4,15 @@
     "fz-9zq.62.110.7.11"
   ],
   "blocks": [],
+  "closed_at": "2026-12-18T20:54:40Z",
   "created": "2026-12-18T20:41:41Z",
   "description": "call_key identifies any call to the entry function from a seated caller with the entry's own key. A loop started inside the loop's own callback (Enum.each inside Enum.each; probes b13/s5, b13/m/b4, o73/m/n3) is then solved as the outer loop: inner and outer lists share one row and Enum.map_list's return does not converge. Rule: the entry is identified only by a call that closes the cycle (the entry statically reaches the caller). A seated caller the entry does not reach enters the function again as a seated member, and that member keeps its own key when it calls itself. The question needs the entry's cycle facts, so a seated caller calling its entry function reads or waits on Recursive and StaticReach of the callee (no wait for any other call: the wider wait moved the reach and recursion pins). Rejected form, recorded: keying the nested entry fresh by argument types fixes b4 but makes o73/m/z8 (Enum.zip of a map inside Enum.each) ascend. Red-first test on n3; guard test on z8. Gate: lib red list equals HEAD's; run-set.sh 1 differing (01160).",
   "id": "fz-9zq.62.110.7.12",
   "labels": [],
   "parent": "fz-9zq.62.110.7",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "The entry function called again from inside its cycle is another member of the cycle",
   "type": "bug",
-  "updated_at": "2026-12-18T20:47:35Z"
+  "updated_at": "2026-12-18T20:54:40Z"
 }
