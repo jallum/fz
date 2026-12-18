@@ -11,9 +11,15 @@
   "id": "fz-9zq.62.110.3",
   "labels": [],
   "parent": "fz-9zq.62.110",
+  "comments": [
+    {
+      "text": "Classified all 35 (fz-probes/62-103/named/F13-red-lib-classes.md). None is fixable ahead of the design steps: 10 are the blend (.15, fixed by .9), 7 keying mechanics (.9), 4 the hand-on seats (.8; clean A/B in NOTES D-BB), 14 count rises (to the user with .9's page). Each owner ticket carries its names. No pin moved. The workspace gate in .11 still requires 0.",
+      "timestamp": "2026-12-18T00:58:05Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "The arm's debug library tests fail no more than develop's",
   "type": "task",
-  "updated_at": "2026-12-18T00:45:07Z"
+  "updated_at": "2026-12-18T00:58:05Z"
 }
