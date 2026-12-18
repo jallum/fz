@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-9zq.62.110.8.1"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.62.110.8.3"
+  ],
   "created": "2026-12-18T02:54:48Z",
   "description": "Reading Answer(callee, args) where the callee is on another cycle reads the callee's answer holdings with each Column(c) within the callee replaced by args[c] within the caller. Done when: stated_test pins a callee returning a tuple of its argument read by two callers as two answers; paper prediction checked; one commit.",
   "id": "fz-9zq.62.110.8.2",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "A caller reads an answer from another cycle by substituting its arguments",
   "type": "task",
-  "updated_at": "2026-12-18T02:54:51Z"
+  "updated_at": "2026-12-18T02:54:52Z"
 }
