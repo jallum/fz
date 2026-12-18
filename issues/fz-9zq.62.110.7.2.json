@@ -20,11 +20,15 @@
     {
       "text": "arm-73i (named/H73i-wip.patch): previous variant plus 'a standing row keeps its origin while it grows or narrows'. All 16 programs match develop with the seat off. Lib: 35 failed + 2 unfinished at the cap + 1 stack overflow (already red at HEAD), against 35 at HEAD; 17 new, 15 fixed (named/R73i-red-lib.txt). New reds untriaged; matrix not run; probes still in the tree.",
       "timestamp": "2026-12-18T15:31:10Z"
+    },
+    {
+      "text": "Tree is at named/H73j-clean.patch: H73i with the four probes out and the seat's code path deleted (no warnings; 16 of 16 match develop). Step 2 (01350): develop ends it with 1 clash fold and 3 lambda keys; this tree folds twice and still climbs through 18 lambda keys until the 16-round bound. Tried and rejected (named/H73k-rejected.patch): joining into an origin's published row the sampled row of every statement in it; 01350 unchanged and o73/t1.fz then fails to converge. Next on this step: observe cont/3's sampled rows and published rows round by round against develop before changing anything.",
+      "timestamp": "2026-12-18T18:24:31Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An entering row belongs to the standing row that holds it; an in-cycle row keeps the origin it was walked under",
   "type": "task",
-  "updated_at": "2026-12-18T18:19:53Z"
+  "updated_at": "2026-12-18T18:24:31Z"
 }
