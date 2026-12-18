@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.62.110.11"
+  ],
   "created": "2026-12-18T00:26:32Z",
   "description": "On the arm, a closure mapped by Enum.map inside a closure that a nested Enum.each walks has its own answer fed back into map_list's list column: the column grows [int] -\u003e [{t,t}] | [int] -\u003e ... without repeating, and the compile either fails with type/return-did-not-converge on Enum.map_list/2 or runs into the drive limit. Develop compiles both programs and prints the right output.\n\nReproducers (fz-probes/62-103/b13/m):\n- b4.fz (smallest, error): inputs = fn n -\u003e [Enum.map([n], fn i -\u003e {i, i} end), Enum.map([n], fn i -\u003e {n, i} end)] end; Enum.each([2, 3], fn n -\u003e Enum.each(inputs.(n), fn l -\u003e l end) end)\n- x4.fz: the same with 1..n and IO.inspect(l). Develop prints [{1, 1}, {2, 2}] ...\n- b13/s5.fz: the same with Enum.sort(l); drive limit after 1,300 jobs, with the time spent in normalize_contributions -\u003e clash_fold on Enum.map_list/2 rows of growing size (31 -\u003e 2,800 characters).\n\nAlready established: it is older than the naming fix in .13 (same row sizes with and without it); it needs Enum.map AND Enum.each (Main-written map/each, and a shared identity function, do not reproduce it); two closures with different captures are needed. Not yet known: which statement carries the answer into the list column, and whether 01160 (.15) is the same defect.\n\nDone when: b4, x4 and s5 compile and print what develop prints; a stated_test pins the smallest program; the oracle and dumps say which term carried the answer back and why, and the fix is where that term is built.",
   "id": "fz-9zq.62.110.16",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Enum.map's answer does not flow back into its own list input",
   "type": "bug",
-  "updated_at": "2026-12-18T00:26:32Z"
+  "updated_at": "2026-12-18T00:26:33Z"
 }
