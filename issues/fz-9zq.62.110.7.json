@@ -9,6 +9,7 @@
   "blocks": [
     "fz-9zq.62.110.15",
     "fz-9zq.62.110.5",
+    "fz-9zq.62.110.6",
     "fz-9zq.62.110.8.4",
     "fz-9zq.62.110.9"
   ],
@@ -27,5 +28,5 @@
   "status": "in_progress",
   "title": "A cycle's inputs are solved per origin; a statement off the cycle reads the row it was walked under",
   "type": "task",
-  "updated_at": "2026-12-18T19:24:23Z"
+  "updated_at": "2026-12-18T19:24:24Z"
 }
