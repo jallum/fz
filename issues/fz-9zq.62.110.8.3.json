@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-9zq.62.110.8.2"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.62.110.8.4"
+  ],
   "created": "2026-12-18T02:54:49Z",
   "description": "Removes call_key's handed_on seat, handed_on_slots, CallResolution::handed_on and the seat tests that pin it (named in the commit). Done when: the four hand-on reds (NOTES D-BB) pass; a_tree_insert_settles_to_the_recursive_tree does not hang; no new red; removal is its own commit.",
   "id": "fz-9zq.62.110.8.3",
