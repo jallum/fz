@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [
     "fz-9zq.62.110.8.2"
@@ -10,8 +10,8 @@
   "labels": [],
   "parent": "fz-9zq.62.110.8",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A call states its callee and arguments as one term",
   "type": "task",
-  "updated_at": "2026-12-18T02:54:51Z"
+  "updated_at": "2026-12-18T02:55:01Z"
 }
