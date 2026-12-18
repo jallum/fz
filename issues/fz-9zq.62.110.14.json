@@ -12,9 +12,15 @@
   "id": "fz-9zq.62.110.14",
   "labels": [],
   "parent": "fz-9zq.62.110",
+  "comments": [
+    {
+      "text": "Folded into .15 (NOTES D-BA): the direct-only callable is a symptom of one key's correlated rows solved column-wise. The nested comprehensions' outer and inner closures share a foldl_1 column, and the inner closure's capture is joined with the inner ints. Reproducers b14/e.fz and p5.fz are on .15.",
+      "timestamp": "2026-12-18T00:43:38Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Fixture 01140 runs on the arm: a callable that travels as a value is built by a construction",
   "type": "bug",
-  "updated_at": "2026-12-18T00:39:27Z"
+  "updated_at": "2026-12-18T00:43:38Z"
 }
