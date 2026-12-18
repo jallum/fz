@@ -11,9 +11,15 @@
   "id": "fz-9zq.62.110.4",
   "labels": [],
   "parent": "fz-9zq.62.110",
+  "comments": [
+    {
+      "text": "Located (2026-12-17, 0a26d4ebd release): chain/w2560.fz overflows (exit 134); w640 takes 0.96 s against develop's 0.04 s. Stack: analyze_entry -\u003e CallEmission::stated_as -\u003e ActivationContribution::keyed -\u003e Types::is_subtype(sent, key) -\u003e is_subtype_walked -\u003e clauses_within -\u003e split -\u003e is_disjoint -\u003e every_meet -\u003e is_empty_walked -\u003e list_clause_empty -\u003e list_clause_pieces -\u003e is_empty_walked, once per cell (7,177 frames). Here sent is the literal's exact type: the arm types a list literal cell by cell (literal_term_ty folds cons_cell), where develop's cells_ty keeps the first cell and a list of the rest. Not the old row container, as NOTES had guessed. Two places can decide it: (a) the kernel walks a cons chain without recursing per cell (emptiness, subtype, every walk over an exact literal); (b) literal typing keeps develop's first-cell form, giving up exactness the stated walk test pins. To settle with the user.",
+      "timestamp": "2026-12-18T01:00:47Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "The arm compiles the 2,560-element literal without overflowing the stack",
   "type": "task",
-  "updated_at": "2026-12-17T23:26:05Z"
+  "updated_at": "2026-12-18T01:00:47Z"
 }
