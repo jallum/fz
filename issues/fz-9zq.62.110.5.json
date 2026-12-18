@@ -1,8 +1,7 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-9zq.62.110.2",
-    "fz-9zq.62.110.9"
+    "fz-9zq.62.110.2"
   ],
   "blocks": [
     "fz-9zq.62.110.11"
@@ -16,5 +15,5 @@
   "status": "open",
   "title": "The arm's many_senders park pin is explained and settled",
   "type": "task",
-  "updated_at": "2026-12-18T02:52:50Z"
+  "updated_at": "2026-12-18T19:24:20Z"
 }
