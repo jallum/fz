@@ -1,8 +1,6 @@
 {
   "assignee": "",
-  "blocked_by": [
-    "fz-9zq.62.110.7.2"
-  ],
+  "blocked_by": [],
   "blocks": [],
   "created": "2026-12-18T03:11:53Z",
   "description": "Own commit: whatever .7.2 leaves without a reader (names_something rule for Columns, carried samples, sample comparisons in says_the_same), with their tests and test-only helpers. Done when: removal commit with no observable change.",
@@ -13,5 +11,5 @@
   "status": "open",
   "title": "Mechanisms origins made dead are removed",
   "type": "task",
-  "updated_at": "2026-12-18T03:11:54Z"
+  "updated_at": "2026-12-18T18:19:53Z"
 }
