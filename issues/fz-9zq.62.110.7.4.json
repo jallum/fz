@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-18T18:19:44Z",
+  "description": "The World's per-activation origin record is never retracted, so an edit that removes a caller leaves its origin standing. Red at H73i: runtime_demand_answers_test::breaking_and_reclosing_a_cycle_rederives_its_inputs and ::the_same_text_submitted_again_ends_on_a_fresh_compilers_answer (settled demand after the edit differs from a fresh compile). Done when: both are green unchanged; an origin record exists only while a standing row or a stated row has it; one commit.",
+  "id": "fz-9zq.62.110.7.4",
+  "labels": [],
+  "parent": "fz-9zq.62.110.7",
+  "priority": 2,
+  "status": "open",
+  "title": "An origin leaves with the rows that entered it",
+  "type": "task",
+  "updated_at": "2026-12-18T18:19:44Z"
+}
