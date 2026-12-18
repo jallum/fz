@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-18T20:41:40Z",
+  "description": "names_what_the_cycle_supplies counts a closure as supplied by the cycle when one of its captures is. The call handed that closure then takes a seat with the callable slot open, the key no longer states which lambda it is, and native lowering fails with 'attempted to materialize direct-only callable' (probes b14/e, l, p5; fixture 01140; x4). Fix: a Closure term names nothing the cycle supplies. Red-first test in jobs/semantic_test.rs on a nested comprehension: every Enum.reduce/3 activation states its reducer slot and the program lowers. Gate: lib red list equals HEAD's (R71-red-lib.txt); run-set.sh goes from 8 differing to 3 (s5, b4, 01160).",
+  "id": "fz-9zq.62.110.7.11",
+  "labels": [],
+  "parent": "fz-9zq.62.110.7",
+  "priority": 2,
+  "status": "open",
+  "title": "A closure handed to a call is the function it names, whatever it captures",
+  "type": "bug",
+  "updated_at": "2026-12-18T20:41:40Z"
+}
