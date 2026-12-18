@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-18T18:19:44Z",
+  "description": "H73i waits on StaticReach(callee) for every call to decide whether the call is inside the callee's cycle. That derives static callees for functions nothing else asks about. Red at H73i: drive_test::compiler2_one_plus_two_never_starts_a_job_for_the_untaken_coercion_externs (a job runs for fz_op_add_if/2), reach_test::static_reach_on_enum_take_drop_split_covers_the_call_graph (a reach with no recursion verdict asked), public_trace_test::deriving_recursion_from_call_graph_facts_extracts_each_body_once (DeriveStaticReach off its pin on 00567). Done when: the three tests are green unchanged, or a count that falls is re-pinned with its cause; the 16 programs still match; one commit.",
+  "id": "fz-9zq.62.110.7.5",
+  "labels": [],
+  "parent": "fz-9zq.62.110.7",
+  "priority": 2,
+  "status": "open",
+  "title": "The cycle question starts no job for a function the program does not reach",
+  "type": "task",
+  "updated_at": "2026-12-18T18:19:44Z"
+}
