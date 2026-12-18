@@ -1,6 +1,8 @@
 {
   "assignee": "Jason Allum",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.62.110.7"
+  ],
   "blocks": [
     "fz-9zq.62.110.10",
     "fz-9zq.62.110.15",
@@ -24,5 +26,5 @@
   "status": "in_progress",
   "title": "An activation key is the parameter list its equation reads",
   "type": "task",
-  "updated_at": "2026-12-18T03:03:04Z"
+  "updated_at": "2026-12-18T03:11:31Z"
 }
