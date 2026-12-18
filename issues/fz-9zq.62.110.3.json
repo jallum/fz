@@ -7,7 +7,7 @@
     "fz-9zq.62.110.7"
   ],
   "created": "2026-12-17T23:25:50Z",
-  "description": "B77 fails 35 lib tests (fz-probes/62-103/named/B77-red-lib.txt): 18 in drive_test, 3 transport_contract_test, 2 public_trace_test, 2 type_equations_test, 2 runtime_demand_answers_test, and one each in work_start_reason_test, product_drive_test, transport_layouts_test, semantic_test, group_conclusion_test, gated_job_starts_test, fixture_contract_harness_test, canon_test. Develop fails 0.\n\nEach failure is read and put in one class: (a) tests a mechanism the arm removed: deleted with that mechanism; (b) pins an old, worse result: retargeted with the cause stated in the commit; (c) a real regression: fixed at its source; (d) a count rise: stopped and taken to the user before any pin moves. Each group is banked as it goes green.\n\nDone when: debug cargo test --lib has 0 failures; every retarget names its cause; no rise moved without the user's word.",
+  "description": "The 35 lib reds on 0a26d4ebd are classed in fz-probes/62-103/named/F13-red-lib-classes.md. This ticket fixes the four regressions that are neither the blend nor keying: recursive_input_folds_leave_a_finite_cursor_but_keep_constructor_growth and an_edit_that_joins_a_cycle_through_a_later_callee (the product path stalls on runtime demand with no ready producer), an_edit_that_brings_an_outside_function_into_a_cycle, and lambdas_capturing_each_others_calls_settle_though_their_interfaces_wait_on_each_other. Each is fixed at its source with a red-first reading of the cause, or shown to be the blend or keying and moved.\n\nThe blend reds (7, plus 3 probable) are on .15's done-when; the keying reds (7) on .9's; the 14 count rises go to the user after .9 (counts move again through .7-.9), no pin moved without the user's word. The workspace gate in .11 still requires 0.\n\nDone when: the four pass or are moved with evidence; F13-red-lib-classes.md is current.",
   "id": "fz-9zq.62.110.3",
   "labels": [],
   "parent": "fz-9zq.62.110",
@@ -15,5 +15,5 @@
   "status": "in_progress",
   "title": "The arm's debug library tests fail no more than develop's",
   "type": "task",
-  "updated_at": "2026-12-18T00:43:49Z"
+  "updated_at": "2026-12-18T00:45:07Z"
 }
