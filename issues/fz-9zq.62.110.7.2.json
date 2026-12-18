@@ -7,7 +7,7 @@
     "fz-9zq.62.110.7.3"
   ],
   "created": "2026-12-18T03:11:52Z",
-  "description": "One step (each half fails without the other, NOTES D-BD). (1) Origins: a row that names something stated from the callee's cycle joins the walked origin; any other row is an origin of its own; the walk waits on StaticReach(callee) and the row carries in_cycle; one published row per origin. (2) An Answer off every cycle is read as an application: the callee's answer terms with Column(c) replaced by the call's args[c] within the caller (closes ascents such as build/insert in 01354 without a seat). (3) call_key's handed_on seat, handed_on_slots and CallResolution::handed_on go. WIP: fz-probes/62-103/named/O72-wip.patch. Done when: b4 x4 s5 e l p5 w3 w8 h1 01140 01143 01160 01354 match develop; stated_test pins w8 and the build/insert ascent; lib reds no worse than 35 with no hang; matrix no worse; one behaviour commit, the seat removal noted in it.",
+  "description": "The behaviour commit. Rule (NOTES D-BF, fz-probes/62-103/r3x): a row stated from outside the callee's static cycle is a row of the callee's standing sampled row that holds what the call sent, and that row keeps its origin while it grows or narrows; a row that names something, stated from inside the cycle, keeps the origin its publisher walked. One published row per origin. Start: fz-probes/62-103/named/H73i-wip.patch on 7d547020b, with its four probes taken out (FZ_PROBE_KEY, FZ_PROBE_PUB, 'if false \u0026\u0026' in call_key, pub(crate) on dump::activation_label). The application reading is not built. Steps: (1) red-first tests through real compiles: two lambdas through one shared key keep their own rows (o72/w8.fz); recursion through a callable ends (o72/r1.fz, r2.fz); an accumulator inside a cycle keeps its base (01160's chunk_by_run shape, o73/t1.fz); build/insert (01354) folds as develop does. (2) fixture 01350 (two functions that call each other and wrap the accumulator) no longer dies in analysis: 6 lib tests. (3) drive_test::a_tree_insert_settles_to_the_recursive_tree is green. Done when: the 16 programs in D-BF match develop; no lib test that is green at 7d547020b is red except those owned by .7.4, .7.5 and .7.6, each in the red ledger with its owner; no hang, no stack overflow that HEAD lacks; one commit.",
   "id": "fz-9zq.62.110.7.2",
   "labels": [],
   "parent": "fz-9zq.62.110.7",
@@ -23,7 +23,7 @@
   ],
   "priority": 2,
   "status": "in_progress",
-  "title": "Rows are solved per origin; an off-cycle answer is read as an application; the hand-on seat goes",
+  "title": "An entering row belongs to the standing row that holds it; an in-cycle row keeps the origin it was walked under",
   "type": "task",
-  "updated_at": "2026-12-18T15:31:10Z"
+  "updated_at": "2026-12-18T18:19:43Z"
 }
