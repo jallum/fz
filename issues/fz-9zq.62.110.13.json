@@ -12,9 +12,15 @@
   "id": "fz-9zq.62.110.13",
   "labels": [],
   "parent": "fz-9zq.62.110",
+  "comments": [
+    {
+      "text": "0a26d4ebd. Cause: the loop over inputs' lists held Enum.map cells whose heads were a closure's answer on a cycle; the holder named only its own statements' mentions, so when the answer moved the holder stayed settled and the sort reading through it was solved first. Fix: name() also counts the held cells' mentions (not for a stale unknown), and a cycle's members are named again once worked out. Red-first stated_test (fixture reduced, panics without the fix). Lib reds 35 = 35 (same set); matrix 10 -\u003e 7 (01143 x3 fixed). Reductions in fz-probes/62-103/b13. Found on the way: .16 (map_list answer growing into its own list input; older than this fix, was behind the panic in b13/s5).",
+      "timestamp": "2026-12-18T00:26:57Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Fixture 01143 compiles on the arm: every name a cycle reads is settled before it",
   "type": "bug",
-  "updated_at": "2026-12-17T23:52:13Z"
+  "updated_at": "2026-12-18T00:26:57Z"
 }
