@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.62.110.8.2"
+  ],
   "created": "2026-12-18T02:54:48Z",
   "description": "Answer(callee, args): the arguments a call passes ride on the term that reads its result, and a callee's input statements are those arguments. Paper: fz-probes/62-103/step4/paper.md. Done when: stated_test pins two callers of one loop reading their own answers; lib reds and matrix unchanged; one commit.",
   "id": "fz-9zq.62.110.8.1",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A call states its callee and arguments as one term",
   "type": "task",
-  "updated_at": "2026-12-18T02:54:48Z"
+  "updated_at": "2026-12-18T02:54:51Z"
 }
