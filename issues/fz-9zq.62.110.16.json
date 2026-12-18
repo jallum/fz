@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [
     "fz-9zq.62.110.11",
@@ -11,8 +11,8 @@
   "labels": [],
   "parent": "fz-9zq.62.110",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Enum.map's answer does not flow back into its own list input",
   "type": "bug",
-  "updated_at": "2026-12-18T00:26:43Z"
+  "updated_at": "2026-12-18T00:27:06Z"
 }
