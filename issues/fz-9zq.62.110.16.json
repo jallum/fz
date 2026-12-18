@@ -10,9 +10,15 @@
   "id": "fz-9zq.62.110.16",
   "labels": [],
   "parent": "fz-9zq.62.110",
+  "comments": [
+    {
+      "text": "Folded into .15: the same defect (NOTES D-AZ). Recursive keys drop callables, so Enum.each's foldl_1 is shared by the outer and inner each, and its correlated rows blend column-wise. The reproducers and done-when moved to .15, which .9 now blocks.",
+      "timestamp": "2026-12-18T00:39:14Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Enum.map's answer does not flow back into its own list input",
   "type": "bug",
-  "updated_at": "2026-12-18T00:27:06Z"
+  "updated_at": "2026-12-18T00:39:14Z"
 }
