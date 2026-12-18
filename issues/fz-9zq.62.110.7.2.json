@@ -24,11 +24,15 @@
     {
       "text": "Tree is at named/H73j-clean.patch: H73i with the four probes out and the seat's code path deleted (no warnings; 16 of 16 match develop). Step 2 (01350): develop ends it with 1 clash fold and 3 lambda keys; this tree folds twice and still climbs through 18 lambda keys until the 16-round bound. Tried and rejected (named/H73k-rejected.patch): joining into an origin's published row the sampled row of every statement in it; 01350 unchanged and o73/t1.fz then fails to converge. Next on this step: observe cont/3's sampled rows and published rows round by round against develop before changing anything.",
       "timestamp": "2026-12-18T18:24:31Z"
+    },
+    {
+      "text": "2026-12-18: the origin rule (H73n) fixes the 8 blend programs but every decoder (o73/frames.fz, fixtures 01974-01979) then hits the drive limit or 'D.continue/4 did not converge'; HEAD compiles them in 0.1 s. Restoring the seat beside the rule (73p) does not bring them back. On HEAD, two seat fixes (fz-9zq.62.110.7.11, fz-9zq.62.110.7.12) bring the 27-program set from 8 differing to 1 (01160) with the library red list unchanged. 01160's remaining stall is the budget collapse of many lambdas through one Enum.each loop key (8 lines reproduce; fz-probes/62-103/o73/m/dd.fz). This ticket stays open for that; patches H73n-clean and A9 are in fz-probes/62-103/named.",
+      "timestamp": "2026-12-18T20:41:42Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An entering row belongs to the standing row that holds it; an in-cycle row keeps the origin it was walked under",
   "type": "task",
-  "updated_at": "2026-12-18T19:24:27Z"
+  "updated_at": "2026-12-18T20:41:42Z"
 }
