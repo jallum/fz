@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-18T18:19:45Z",
+  "description": "Count pins that move at H73i: stated_test a_loop_that_wraps_its_argument_solves_to_one_recursive_type (22 unknowns, pin 8; worked out 5 times, pin 2), three_closures_over_one_list_work_the_loop_out_once (22, pin 13), a_walk_that_reads_its_own_tail_holds_the_list_and_one_list_of_its_later_cells and an_accumulator_built_from_the_heads_of_a_list_is_a_list (worked out 3 times, pin 2); canon_test canon_is_faithful_over_the_full_arena_of_both_target_fixtures (341 ids on 00420, pin 315); semantic_test waiting_for_one_more_callback_does_not_reread_the_earlier_callbacks. Re-measure after .7.2, .7.4 and .7.5. Done when: each count is back at its pin, or lower and re-pinned with its cause, or higher and on one page to the user with the cause; no rise is re-pinned without the user's word.",
+  "id": "fz-9zq.62.110.7.6",
+  "labels": [],
+  "parent": "fz-9zq.62.110.7",
+  "priority": 2,
+  "status": "open",
+  "title": "The counts per-origin rows moved are settled",
+  "type": "task",
+  "updated_at": "2026-12-18T18:19:45Z"
+}
