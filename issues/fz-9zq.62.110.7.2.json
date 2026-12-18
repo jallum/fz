@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.62.110.7.1"
+  ],
   "blocks": [],
   "created": "2026-12-18T03:11:52Z",
   "description": "Behaviour: origins from rows stated off the callee's static cycle; in-cycle statements join the origin they were walked under; off-cycle names read the walked row; one published row per origin. Done when: NOTES D-BC prediction checked (b4, x4, s5, e, l, p5, 01140, 01160 match develop; blend lib reds pass); a stated_test pins b4; lib and matrix otherwise no worse; one commit.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A row stated from outside a cycle is an origin, published and walked on its own",
   "type": "task",
-  "updated_at": "2026-12-18T03:11:52Z"
+  "updated_at": "2026-12-18T03:11:54Z"
 }
