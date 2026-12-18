@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-18T18:19:47Z",
+  "description": "Removal, own commit, no observable change on the commit that passed .7.7 (the seat is already off there). Goes: handed_on_slots, names_what_the_cycle_supplies, supplied_inputs, cycle_entry (jobs/semantic.rs), the handed_on parameter of prepare_function_call and call_key and the 'own' chain in call_key, whatever of CallResolution only they read; the tests and fixtures that pin a callee taking a seat in its caller's cycle (candidates named by grep: semantic_test the_non_entry_member_of_a_cycle_keeps_supplied_slots_in_its_seat_*, a_cycle_member_takes_its_supplied_input_types_from_its_rows_*, transport_contract_test handed_on.fz; each read before it is deleted, kept if it pins develop's in-cycle seat instead); test-only helpers left without a caller. Develop's in-cycle seat (cycle_supplied_slots) stays. Done when: activations and backend dumps of the 16 programs and the suite's red list are identical before and after; docs that describe the seat updated.",
+  "id": "fz-9zq.62.110.7.8",
+  "labels": [],
+  "parent": "fz-9zq.62.110.7",
+  "priority": 2,
+  "status": "open",
+  "title": "The hand-on seat is removed",
+  "type": "task",
+  "updated_at": "2026-12-18T18:19:47Z"
+}
