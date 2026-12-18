@@ -14,9 +14,15 @@
   "id": "fz-9zq.62.110.7",
   "labels": [],
   "parent": "fz-9zq.62.110",
+  "comments": [
+    {
+      "text": "Design check before building (2026-12-17, after D-AZ..D-BB): a Column's sample today is the walked row's column (jobs/semantic.rs:948, row_columns), so a statement made while walking one row carries that row's types. 'Read the World's row' as written would read activation_inputs_joined, which world.rs documents as correlation-blind; with the blend now the arm's central defect (.15), this step could widen it. Two readings to settle before building: (1) read the row the statement was made under (the walk's row), keeping correlation; (2) do .8 first, where a call outside the cycle is an application of the callee's stored equation, so a caller's terms are substituted per call and no joined row is read. Taking it to the user with the run's report.",
+      "timestamp": "2026-12-18T00:59:27Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Stated terms carry no type: a name off its cycle is read as the World's row",
   "type": "task",
-  "updated_at": "2026-12-18T00:58:27Z"
+  "updated_at": "2026-12-18T00:59:27Z"
 }
