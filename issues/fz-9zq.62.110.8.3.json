@@ -1,7 +1,6 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-9zq.62.110.7",
     "fz-9zq.62.110.8.2",
     "fz-9zq.62.110.9"
   ],
@@ -17,5 +16,5 @@
   "status": "open",
   "title": "A call that leaves the cycle takes no seat (handed_on removed)",
   "type": "task",
-  "updated_at": "2026-12-18T03:11:32Z"
+  "updated_at": "2026-12-18T04:10:23Z"
 }
