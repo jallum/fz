@@ -25,11 +25,15 @@
     {
       "text": "Superseded by .7: an origin is the application (one external row of the cycle), so per-application reading needs no substitution machinery. Closed unbuilt.",
       "timestamp": "2026-12-18T03:11:29Z"
+    },
+    {
+      "text": "Reopened in substance: the application reading is needed to close ascents once the seat goes (NOTES D-BD). Built as part of .7.2.",
+      "timestamp": "2026-12-18T04:10:25Z"
     }
   ],
   "priority": 2,
   "status": "closed",
   "title": "A caller reads an answer from another cycle by substituting its arguments",
   "type": "task",
-  "updated_at": "2026-12-18T03:11:29Z"
+  "updated_at": "2026-12-18T04:10:25Z"
 }
