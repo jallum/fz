@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-18T18:19:48Z",
+  "description": "The arm added ActivationInput.bounded (jobs/semantic.rs:1124-1132, world.rs normalize_contributions twice) fed by BodyKeying.cycle_inputs_bounded (jobs/keying.rs:294 and its bounded module); develop folds every contribution. Probe arm-73e: with the exemption off, all 16 programs are unchanged. Done when: with it off, suite and matrix are identical to the commit that passed .7.7, and the field, the keying fact, the module and their tests (drive_test, world_test) are removed in one commit; or a named test moves, and the ticket closes with that test and the exemption stays.",
+  "id": "fz-9zq.62.110.7.10",
+  "labels": [],
+  "parent": "fz-9zq.62.110.7",
+  "priority": 2,
+  "status": "open",
+  "title": "The bounded exemption from the clash fold is removed, or kept with its measured reason",
+  "type": "task",
+  "updated_at": "2026-12-18T18:19:48Z"
+}
