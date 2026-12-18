@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-9zq.62.110.2"
+    "fz-9zq.62.110.2",
+    "fz-9zq.62.110.9"
   ],
   "blocks": [
     "fz-9zq.62.110.11"
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "The arm compiles 01860 and its figures are recorded",
   "type": "task",
-  "updated_at": "2026-12-17T23:26:06Z"
+  "updated_at": "2026-12-18T02:52:51Z"
 }

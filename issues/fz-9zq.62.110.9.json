@@ -6,7 +6,8 @@
   "blocks": [
     "fz-9zq.62.110.10",
     "fz-9zq.62.110.15",
-    "fz-9zq.62.110.5"
+    "fz-9zq.62.110.5",
+    "fz-9zq.62.110.6"
   ],
   "created": "2026-12-17T23:25:55Z",
   "description": "Plan step 6. A key keeps exactly the parameters the stored equation reads. Removed: the closure-identity remains of keying, the static cycle_supplied mask and cycle_inputs_bounded (BodyKeying), the callable branch of recursive key collapse, and their tests. Then the count: keys and bodies on the distiller against develop (1,854 base) and the arm; then the bench (ssh bench, cycles first). The body-count rise or fall goes to the user with the step-6 page.\n\nDone when: the page is written and the user has decided; the removals are in.",
@@ -23,5 +24,5 @@
   "status": "open",
   "title": "An activation key is the parameter list its equation reads",
   "type": "task",
-  "updated_at": "2026-12-18T02:52:50Z"
+  "updated_at": "2026-12-18T02:52:51Z"
 }
