@@ -6,9 +6,7 @@
     "fz-9zq.62.110.16",
     "fz-9zq.62.110.3"
   ],
-  "blocks": [
-    "fz-9zq.62.110.8"
-  ],
+  "blocks": [],
   "created": "2026-12-17T23:25:53Z",
   "description": "Step 3's remaining ledger rows (proposal fz-probes/62-103/eq-proposal/index.html): StatedInput::Column(column, sample) and StatedInput::Answer(key, sample) lose their sample type; reading a name that is not an unknown reads the World's row for the input or the activation's return. Removed: the sample fields, Stated::says_the_same / Equations::say_the_same sample comparisons, the probe alike/new_statement, and tests that pin them. Measured at B77: statements alike but for a finished type are 845 of 10,000 new ones on 02060.\n\nDone when: no Ty in Column/Answer; oracle 0 different; backend dumps equal or every difference explained; lib reds unchanged.",
   "id": "fz-9zq.62.110.7",
@@ -24,5 +22,5 @@
   "status": "in_progress",
   "title": "Stated terms carry no type: a name off its cycle is read as the World's row",
   "type": "task",
-  "updated_at": "2026-12-18T00:59:27Z"
+  "updated_at": "2026-12-18T02:52:48Z"
 }

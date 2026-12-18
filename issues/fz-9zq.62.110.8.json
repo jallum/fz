@@ -1,8 +1,6 @@
 {
   "assignee": "",
-  "blocked_by": [
-    "fz-9zq.62.110.7"
-  ],
+  "blocked_by": [],
   "blocks": [
     "fz-9zq.62.110.9"
   ],
@@ -21,5 +19,5 @@
   "status": "open",
   "title": "A call into another cycle applies that cycle's stored equation",
   "type": "task",
-  "updated_at": "2026-12-18T00:58:04Z"
+  "updated_at": "2026-12-18T02:52:48Z"
 }
