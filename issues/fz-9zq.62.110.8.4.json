@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-18T02:54:50Z",
+  "description": "The World publishes ActivationInputs from the equations for every key. Removes normalize_contributions, fold_clashes_against_standing_row, the conclusion clash folds, conclude_preserving_frontier/recursive_seed_narrowed/reset_recursive_evidence, per-publisher statement lists, and their tests and test-only helpers. Done when: matrix and lib reds no worse; removals in their own commit; release line for the distiller and 02060.",
+  "id": "fz-9zq.62.110.8.4",
+  "labels": [],
+  "parent": "fz-9zq.62.110.8",
+  "priority": 2,
+  "status": "open",
+  "title": "Every activation's inputs are the equations' solution (old row container removed)",
+  "type": "task",
+  "updated_at": "2026-12-18T02:54:50Z"
+}
