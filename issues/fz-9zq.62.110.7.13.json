@@ -16,11 +16,15 @@
     {
       "text": "G1 (named/G1.patch): handing on an answer only when the entry statically reaches the answering function keeps 01160 fixed and restores 01959, 01968, 02065, 02068; 01951, 02060, 02145, 02273 still fail. Not a rule yet: read which answers those four hand on (Stream.apply_funs/2 in 02145 is the smallest).",
       "timestamp": "2026-12-18T21:21:59Z"
+    },
+    {
+      "text": "2026-12-18: method from here (user's instruction): no rule is tried in the branch tree. Fork A, in a clean worktree at 9557d0adc, takes a census of every handed-on answer (callee, answering function, reach both ways, seated or not, constructor-carrying, argument terms) over 01160, its 8-line reduction and the eight fixtures, derives the rule from the table or states the gap, and proves a rule only with the whole gate (27-set, m/ cases, lib red list by name, full matrix with limit reds re-run alone). Report lands in fz-probes/62-103/o73/forkA-report.md.",
+      "timestamp": "2026-12-18T22:38:02Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The answer of a call is not something the cycle supplies",
   "type": "bug",
-  "updated_at": "2026-12-18T21:21:59Z"
+  "updated_at": "2026-12-18T22:38:02Z"
 }
