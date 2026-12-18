@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-9zq.62.110.7",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A closure handed to a call is the function it names, whatever it captures",
   "type": "bug",
-  "updated_at": "2026-12-18T20:41:40Z"
+  "updated_at": "2026-12-18T20:41:42Z"
 }
