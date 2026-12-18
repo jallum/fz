@@ -16,11 +16,15 @@
     {
       "text": "No red found: two callers of a shared recursive loop (spin/2 passing its argument back) and of a shared non-recursive pair/1 already read their own answers on 9c4877aca, so substitution has nothing observable to fix. Closed unbuilt. What the hand-on seat really holds (fixture 01354): build/3 hands insert/2 its growing accumulator; without the seat each round's exact type mints a new insert key (the hang). Removing the seat needs .9's key rule first.",
       "timestamp": "2026-12-18T02:59:47Z"
+    },
+    {
+      "text": "Correction: the evidence above does not hold. spin/2 returns its argument, and a returned position keeps its literals in the key, so spin(:x,2) and spin(:y,2) were two activations: nothing was shared, nothing tested. Whether substitution is needed depends on .9: if a key drops a slot its equation only passes through, callers share the activation and must read the answer by substitution. .9 owns that question.",
+      "timestamp": "2026-12-18T03:03:03Z"
     }
   ],
   "priority": 2,
   "status": "closed",
   "title": "A caller reads an answer from another cycle by substituting its arguments",
   "type": "task",
-  "updated_at": "2026-12-18T02:59:48Z"
+  "updated_at": "2026-12-18T03:03:03Z"
 }
