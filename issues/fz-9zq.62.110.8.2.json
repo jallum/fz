@@ -20,11 +20,15 @@
     {
       "text": "Correction: the evidence above does not hold. spin/2 returns its argument, and a returned position keeps its literals in the key, so spin(:x,2) and spin(:y,2) were two activations: nothing was shared, nothing tested. Whether substitution is needed depends on .9: if a key drops a slot its equation only passes through, callers share the activation and must read the answer by substitution. .9 owns that question.",
       "timestamp": "2026-12-18T03:03:03Z"
+    },
+    {
+      "text": "Superseded by .7: an origin is the application (one external row of the cycle), so per-application reading needs no substitution machinery. Closed unbuilt.",
+      "timestamp": "2026-12-18T03:11:29Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A caller reads an answer from another cycle by substituting its arguments",
   "type": "task",
-  "updated_at": "2026-12-18T03:03:04Z"
+  "updated_at": "2026-12-18T03:11:29Z"
 }
