@@ -8,9 +8,15 @@
   "id": "fz-9zq.62.110.7.13",
   "labels": [],
   "parent": "fz-9zq.62.110.7",
+  "comments": [
+    {
+      "text": "2026-12-18: commit 5d09ab8b8 withdrawn from the branch (never pushed; kept as fz-probes/62-103/named/7.13-answers-not-handed-on.patch). The full fixture matrix showed it turns eight fixtures red that pass without it: 01959, 01968, 02065, 02068 (native attempted to materialize direct-only callable), 02145, 02273 (Stream.apply_funs/2 return did not converge), 01951, 02060 (drive limit, release too). So an answer of a cycle activation must stay handed on in those programs and must not be in 01160. The rule to find is which answers: 01160's are answers of callees that only hold a seat because they were handed the loop's element (Enum.min(e) inside the callback); read the eight fixtures' handed-on answers with keys.py before proposing one. The 27-program set and the library suite did not catch this; the matrix is the gate for a keying change.",
+      "timestamp": "2026-12-18T21:20:09Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "The answer of a call is not something the cycle supplies",
   "type": "bug",
-  "updated_at": "2026-12-18T21:20:08Z"
+  "updated_at": "2026-12-18T21:20:09Z"
 }
