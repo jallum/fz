@@ -32,11 +32,15 @@
     {
       "text": "2026-12-18 (later): three seat fixes are committed (.7.11 ed0fab913, .7.12 9557d0adc, .7.13 5d09ab8b8): all 27 programs of o73/run-set.sh match develop and the library red list is 33, a subset of the 35. The origin rule on top of them (named/E1.patch = H73p with the committed seat code) still fails every decoder and t1; 73i's red list shows the rule alone would green 15 of the 33. Observed in frames.fz under E1: the seated continue/4 is walked on two rows where HEAD walks one joined row, so two of its contributing rows carry different origins and never meet the clash fold. Next step for this ticket: an event that reports, per stated row, the callee key, origin, enters and in_cycle, then read which of the decoder's rows is taken as entering.",
       "timestamp": "2026-12-18T21:08:34Z"
+    },
+    {
+      "text": "2026-12-18: Fork B, in a clean worktree at 9557d0adc plus named/E1.patch, adds a per-stated-row probe (publisher, callee key, walked origin, in_cycle, names, enters, assigned origin and the origin_of clause), traces the second origin of the seated continue/4 in frames.fz to the statement that created it, names the cause, and tests at most one correction with the whole gate. Report lands in fz-probes/62-103/o73/forkB-report.md.",
+      "timestamp": "2026-12-18T22:38:03Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An entering row belongs to the standing row that holds it; an in-cycle row keeps the origin it was walked under",
   "type": "task",
-  "updated_at": "2026-12-18T21:08:34Z"
+  "updated_at": "2026-12-18T22:38:03Z"
 }
