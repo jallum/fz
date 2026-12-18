@@ -16,11 +16,15 @@
     {
       "text": "Folded .14 in (NOTES D-BA). 01140's 'direct-only callable' is the same blend: b14/e.fz (nested for, inner IO.puts(x + n)) fails on 9b18188c3 with :lists.foldl/3 returning outer and inner comprehension results joined; b14/p5.fz and 01140 still fail under the recursive-key probe because the inner closure's capture x is typed int | float and both closures share one foldl_1 column. More reproducers: b14/e.fz, b14/l.fz (red since .13's naming change), b14/p5.fz. Done-when extended: 01140, e, l, p5 match develop on interp/run/build.",
       "timestamp": "2026-12-18T00:43:37Z"
+    },
+    {
+      "text": "Lib reds owned here (F13-red-lib-classes.md): alternate_recursive_commands_keep_their_own_reachable_answers, compiler2_budget_keeps_payload_with_its_frame_through_a_call, compiler2_tuple_frame_bindings_keep_the_tag_with_its_accumulator, cycle_dispatch_keeps_a_scalar_argument_separate_from_a_constructed_argument, list_bindings_forward_only_pairs_from_the_same_frame, analyze_activation_preserves_real_rows_without_publishing_their_cartesian_blend, a_program_defines_only_the_exception_modules_it_can_raise; probably the two native codegen shapes and a_function_that_rebuilds_a_list_is_typed_as_its_equations_state.",
+      "timestamp": "2026-12-18T00:45:07Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "The equations do not blend the correlated rows of one key (01160, 01140, map_list growth)",
   "type": "bug",
-  "updated_at": "2026-12-18T00:43:37Z"
+  "updated_at": "2026-12-18T00:45:07Z"
 }
