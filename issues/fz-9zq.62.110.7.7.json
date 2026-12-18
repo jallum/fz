@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.62.110.7.6"
+  ],
   "blocks": [],
   "created": "2026-12-18T18:19:46Z",
   "description": "Done when, on the commit after .7.2, .7.4, .7.5 and .7.6: debug lib suite's red list is a subset of 7d547020b's (fz-probes/62-103/named/R71-red-lib.txt) and the run prints its 'test result' line; type_equations_test::a_frame_stack_is_* finish; drive_test::recursive_input_folds_leave_a_finite_cursor_but_keep_constructor_growth does not overflow its stack (it fails without overflow at HEAD); fixture_matrix has no red that HEAD lacks (HEAD: 01140 x3, 01160 x3, many_senders) and 01140 and 01160 are green; release line run for any fixture at the drive limit; lists saved under fz-probes/62-103/named/.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "The origin step passes the gate in both profiles",
   "type": "task",
-  "updated_at": "2026-12-18T18:19:46Z"
+  "updated_at": "2026-12-18T18:19:52Z"
 }
