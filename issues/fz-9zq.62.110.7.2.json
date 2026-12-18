@@ -11,9 +11,15 @@
   "id": "fz-9zq.62.110.7.2",
   "labels": [],
   "parent": "fz-9zq.62.110.7",
+  "comments": [
+    {
+      "text": "Second look (NOTES D-BF, fz-probes/62-103/r3x). Corrections to this ticket's premises, all observed on 16 programs against develop: (1) origin identity by (publisher, walked origin) never ends when recursion goes through a callable (new reproducers o72/r1.fz, r2.fz); (2) develop ends 01354 by its clash fold (3 insert keys, 4 folds), and value identity for entering rows gives that back with no seat; (3) 01160 is a different failure from 01354: an accumulator inside a static cycle; (4) the application reading is needed by none of the 16 and is dropped; (5) the seat's transport fault has a located cause for 4 programs (a closure counted as supplied because a capture is). Best variant so far (named/H73h-wip.patch): entering row = the standing sampled row that holds what the call sent; in-cycle naming row = the walked origin; seat off. 14 of 16 match; open: o73/t1.fz (an inherited origin's row alternates none/binary), 01143 (transport panic). Lib and matrix not yet run on it.",
+      "timestamp": "2026-12-18T15:17:29Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Rows are solved per origin; an off-cycle answer is read as an application; the hand-on seat goes",
   "type": "task",
-  "updated_at": "2026-12-18T04:10:22Z"
+  "updated_at": "2026-12-18T15:17:29Z"
 }
