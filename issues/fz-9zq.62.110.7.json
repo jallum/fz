@@ -9,7 +9,7 @@
   ],
   "blocks": [],
   "created": "2026-12-17T23:25:53Z",
-  "description": "Step 3's remaining ledger rows (proposal fz-probes/62-103/eq-proposal/index.html): StatedInput::Column(column, sample) and StatedInput::Answer(key, sample) lose their sample type; reading a name that is not an unknown reads the World's row for the input or the activation's return. Removed: the sample fields, Stated::says_the_same / Equations::say_the_same sample comparisons, the probe alike/new_statement, and tests that pin them. Measured at B77: statements alike but for a finished type are 845 of 10,000 new ones on 02060.\n\nDone when: no Ty in Column/Answer; oracle 0 different; backend dumps equal or every difference explained; lib reds unchanged.",
+  "description": "The blend's cause (NOTES D-AZ..D-BC): the equations solve one unknown per input column and the World publishes one joined row per key, so callers sharing a key (recursive keys erase callables) blend. Rule: a row stated from outside the callee's static cycle (StaticReach; constructions are edges) is an ORIGIN of the callee, identified by what it states (off-cycle names read the row the statement was walked under, so an origin is a value row, as develop's real rows are). A statement made inside the cycle joins the origin of the row it was walked under. Node::Input(key, origin, column); Within = (key, origin); the World publishes one row per origin, each walked on its own. Steps (one commit each): .7.1 origin plumbing with one origin per key (every observable identical); .7.2 origins from outside rows, publication per origin (behaviour); .7.3 removals made dead (names_something rule, carried samples, stated-row restate by sample). Done when: b4, x4, s5, b14/e, l, p5, 01140, 01160 match develop; the blend lib reds pass; lib reds and matrix otherwise no worse; release line for distiller and 02060 with walks counted.",
   "id": "fz-9zq.62.110.7",
   "labels": [],
   "parent": "fz-9zq.62.110",
@@ -21,7 +21,7 @@
   ],
   "priority": 1,
   "status": "in_progress",
-  "title": "Stated terms carry no type: a name off its cycle reads the row its statement was walked under",
+  "title": "A cycle's inputs are solved per origin; a statement off the cycle reads the row it was walked under",
   "type": "task",
-  "updated_at": "2026-12-18T02:53:02Z"
+  "updated_at": "2026-12-18T03:11:28Z"
 }
