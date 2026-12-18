@@ -2,8 +2,7 @@
   "assignee": "",
   "blocked_by": [
     "fz-9zq.62.110.1",
-    "fz-9zq.62.110.7",
-    "fz-9zq.62.110.9"
+    "fz-9zq.62.110.7"
   ],
   "blocks": [
     "fz-9zq.62.110.11"
@@ -27,5 +26,5 @@
   "status": "open",
   "title": "The equations do not blend the correlated rows of one key (01160, 01140, map_list growth)",
   "type": "bug",
-  "updated_at": "2026-12-18T03:11:32Z"
+  "updated_at": "2026-12-18T19:24:23Z"
 }
