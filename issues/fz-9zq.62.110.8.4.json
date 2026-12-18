@@ -1,6 +1,7 @@
 {
   "assignee": "",
   "blocked_by": [
+    "fz-9zq.62.110.7",
     "fz-9zq.62.110.8.3"
   ],
   "blocks": [],
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "Every activation's inputs are the equations' solution (old row container removed)",
   "type": "task",
-  "updated_at": "2026-12-18T02:54:52Z"
+  "updated_at": "2026-12-18T03:11:33Z"
 }
