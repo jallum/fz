@@ -15,11 +15,15 @@
     {
       "text": "Second look (NOTES D-BF, fz-probes/62-103/r3x). Corrections to this ticket's premises, all observed on 16 programs against develop: (1) origin identity by (publisher, walked origin) never ends when recursion goes through a callable (new reproducers o72/r1.fz, r2.fz); (2) develop ends 01354 by its clash fold (3 insert keys, 4 folds), and value identity for entering rows gives that back with no seat; (3) 01160 is a different failure from 01354: an accumulator inside a static cycle; (4) the application reading is needed by none of the 16 and is dropped; (5) the seat's transport fault has a located cause for 4 programs (a closure counted as supplied because a capture is). Best variant so far (named/H73h-wip.patch): entering row = the standing sampled row that holds what the call sent; in-cycle naming row = the walked origin; seat off. 14 of 16 match; open: o73/t1.fz (an inherited origin's row alternates none/binary), 01143 (transport panic). Lib and matrix not yet run on it.",
       "timestamp": "2026-12-18T15:17:29Z"
+    },
+    {
+      "text": "arm-73i (named/H73i-wip.patch): previous variant plus 'a standing row keeps its origin while it grows or narrows'. All 16 programs match develop with the seat off. Lib: 35 failed + 2 unfinished at the cap + 1 stack overflow (already red at HEAD), against 35 at HEAD; 17 new, 15 fixed (named/R73i-red-lib.txt). New reds untriaged; matrix not run; probes still in the tree.",
+      "timestamp": "2026-12-18T15:31:10Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Rows are solved per origin; an off-cycle answer is read as an application; the hand-on seat goes",
   "type": "task",
-  "updated_at": "2026-12-18T15:17:29Z"
+  "updated_at": "2026-12-18T15:31:10Z"
 }
