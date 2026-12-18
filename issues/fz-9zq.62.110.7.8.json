@@ -11,9 +11,15 @@
   "id": "fz-9zq.62.110.7.8",
   "labels": [],
   "parent": "fz-9zq.62.110.7",
+  "comments": [
+    {
+      "text": "The seat's code path (handed_on_slots, names_what_the_cycle_supplies, supplied_inputs, cycle_entry, the handed_on parameter, CallResolution.args) is deleted in .7.2's commit: switched off it is dead code, which the build rejects, so switching it off and deleting it are one step. This ticket keeps what the compiler does not flag: the tests and fixtures that pin a seated callee, and the docs.",
+      "timestamp": "2026-12-18T18:22:33Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "The hand-on seat is removed",
   "type": "task",
-  "updated_at": "2026-12-18T18:19:54Z"
+  "updated_at": "2026-12-18T18:22:33Z"
 }
