@@ -4,6 +4,7 @@
     "fz-9zq.62.110.7.6"
   ],
   "blocks": [
+    "fz-9zq.62.110.7.3",
     "fz-9zq.62.110.7.8"
   ],
   "created": "2026-12-18T18:19:46Z",
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "The origin step passes the gate in both profiles",
   "type": "task",
-  "updated_at": "2026-12-18T18:19:54Z"
+  "updated_at": "2026-12-18T18:19:55Z"
 }
