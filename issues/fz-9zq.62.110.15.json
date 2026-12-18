@@ -4,8 +4,7 @@
     "fz-9zq.62.110.1"
   ],
   "blocks": [
-    "fz-9zq.62.110.11",
-    "fz-9zq.62.110.7"
+    "fz-9zq.62.110.11"
   ],
   "created": "2026-12-17T23:40:31Z",
   "description": "Fixture 01160 (3,424 bytes) does not finish interp within 150 s on the arm; develop compiles it at once. Smaller reproducers, all fine on develop: fz-probes/62-103/b13/m/b4.fz (type/return-did-not-converge on Enum.map_list/2), m/x4.fz (same), b13/s5.fz (drive limit after 1,300 jobs).\n\nCause (NOTES D-AZ): two Enum.each calls reach :lists.foldl's foldl_1/3 under one key, because a recursive key drops callables (kernel convergence_class_at, the KeyCollapse::NonRecursive branch). The key's rows are correlated, ([2,3], outer lambda) and (mapped lists, inner lambda), but the equations solve one unknown per column. So the reducer column holds both lambdas, the entry column both ints and lists, and the outer lambda is handed lists. The shared key also makes a recursion the program lacks (outer lambda -\u003e Enum.each -\u003e the same foldl_1 activation). The property is develop's: semantic_test::analyze_activation_preserves_real_rows_without_publishing_their_cartesian_blend, red on the arm.\n\nEvidence that the key decides it: with recursive keys keeping callables (probe, every key), b4/x4/s5 print develop's output and 01160 matches in 1 s; lib reds 35 -\u003e 52 (named/P16keep-red-lib.txt), so the probe is not the fix. .9's rule (a key keeps the parameters its equation reads; an applied callable is read) is.\n\nDone when (after .9): b4, x4, s5 and 01160 match on interp/run/build without switches, 01160's compile within develop's order; a stated_test pins b4; the cartesian-blend test passes or is retargeted with its cause.",
