@@ -1,8 +1,6 @@
 {
   "assignee": "",
-  "blocked_by": [
-    "fz-9zq.62.110.8"
-  ],
+  "blocked_by": [],
   "blocks": [
     "fz-9zq.62.110.10",
     "fz-9zq.62.110.15",
@@ -25,5 +23,5 @@
   "status": "open",
   "title": "An activation key is the parameter list its equation reads",
   "type": "task",
-  "updated_at": "2026-12-18T02:59:49Z"
+  "updated_at": "2026-12-18T02:59:50Z"
 }
