@@ -14,7 +14,7 @@
   "parent": "fz-9zq.62.110",
   "priority": 1,
   "status": "open",
-  "title": "Callers sharing a recursive key that applies their callable do not blend their rows (01160, map_list growth)",
+  "title": "The equations do not blend the correlated rows of one key (01160, 01140, map_list growth)",
   "type": "bug",
-  "updated_at": "2026-12-18T00:39:13Z"
+  "updated_at": "2026-12-18T00:43:37Z"
 }
