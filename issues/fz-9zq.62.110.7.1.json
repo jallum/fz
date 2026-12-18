@@ -9,9 +9,15 @@
   "id": "fz-9zq.62.110.7.1",
   "labels": [],
   "parent": "fz-9zq.62.110.7",
+  "comments": [
+    {
+      "text": "9c4877aca: dumps identical on five programs; lib reds the same 35. Published rows carry their origin in .7.2, where origins other than the default first exist.",
+      "timestamp": "2026-12-18T03:16:20Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Statements carry the origin of the row they were walked under (one origin per key)",
   "type": "task",
-  "updated_at": "2026-12-18T03:11:55Z"
+  "updated_at": "2026-12-18T03:16:20Z"
 }
