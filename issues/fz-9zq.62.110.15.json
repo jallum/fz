@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-9zq.62.110.1"
+    "fz-9zq.62.110.1",
+    "fz-9zq.62.110.9"
   ],
   "blocks": [
     "fz-9zq.62.110.11"
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "Callers sharing a recursive key that applies their callable do not blend their rows (01160, map_list growth)",
   "type": "bug",
-  "updated_at": "2026-12-18T00:39:12Z"
+  "updated_at": "2026-12-18T00:39:13Z"
 }
