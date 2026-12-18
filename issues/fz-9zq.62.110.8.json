@@ -11,9 +11,15 @@
   "id": "fz-9zq.62.110.8",
   "labels": [],
   "parent": "fz-9zq.62.110",
+  "comments": [
+    {
+      "text": "Lib reds owned here (NOTES D-BB, F13-red-lib-classes.md): recursive_input_folds_leave_a_finite_cursor_but_keep_constructor_growth, an_edit_that_joins_a_cycle_through_a_later_callee_ends_on_a_fresh_compilers_answer, an_edit_that_brings_an_outside_function_into_a_cycle_ends_on_a_fresh_compilers_answer, lambdas_capturing_each_others_calls_settle_though_their_interfaces_wait_on_each_other. All four pass with call_key's hand-on seat block skipped and fail with it (clean A/B); skipping it alone breaks the seat tests and hangs a_tree_insert_settles_to_the_recursive_tree, so they go with the hand-on removal here.",
+      "timestamp": "2026-12-18T00:58:04Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A call into another cycle applies that cycle's stored equation",
   "type": "task",
-  "updated_at": "2026-12-17T23:26:02Z"
+  "updated_at": "2026-12-18T00:58:04Z"
 }
