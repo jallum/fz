@@ -12,6 +12,12 @@
   "id": "fz-9zq.62.110.8.3",
   "labels": [],
   "parent": "fz-9zq.62.110.8",
+  "comments": [
+    {
+      "text": "Folded into .7.2: origins and the hand-on seat cannot coexist (NOTES D-BD).",
+      "timestamp": "2026-12-18T04:10:23Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A call that leaves the cycle takes no seat (handed_on removed)",
