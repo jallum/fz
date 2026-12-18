@@ -28,11 +28,15 @@
     {
       "text": "2026-12-18: the origin rule (H73n) fixes the 8 blend programs but every decoder (o73/frames.fz, fixtures 01974-01979) then hits the drive limit or 'D.continue/4 did not converge'; HEAD compiles them in 0.1 s. Restoring the seat beside the rule (73p) does not bring them back. On HEAD, two seat fixes (fz-9zq.62.110.7.11, fz-9zq.62.110.7.12) bring the 27-program set from 8 differing to 1 (01160) with the library red list unchanged. 01160's remaining stall is the budget collapse of many lambdas through one Enum.each loop key (8 lines reproduce; fz-probes/62-103/o73/m/dd.fz). This ticket stays open for that; patches H73n-clean and A9 are in fz-probes/62-103/named.",
       "timestamp": "2026-12-18T20:41:42Z"
+    },
+    {
+      "text": "2026-12-18 (later): three seat fixes are committed (.7.11 ed0fab913, .7.12 9557d0adc, .7.13 5d09ab8b8): all 27 programs of o73/run-set.sh match develop and the library red list is 33, a subset of the 35. The origin rule on top of them (named/E1.patch = H73p with the committed seat code) still fails every decoder and t1; 73i's red list shows the rule alone would green 15 of the 33. Observed in frames.fz under E1: the seated continue/4 is walked on two rows where HEAD walks one joined row, so two of its contributing rows carry different origins and never meet the clash fold. Next step for this ticket: an event that reports, per stated row, the callee key, origin, enters and in_cycle, then read which of the decoder's rows is taken as entering.",
+      "timestamp": "2026-12-18T21:08:34Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An entering row belongs to the standing row that holds it; an in-cycle row keeps the origin it was walked under",
   "type": "task",
-  "updated_at": "2026-12-18T20:41:42Z"
+  "updated_at": "2026-12-18T21:08:34Z"
 }
