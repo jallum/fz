@@ -12,6 +12,12 @@
   "id": "fz-9zq.62.110.15",
   "labels": [],
   "parent": "fz-9zq.62.110",
+  "comments": [
+    {
+      "text": "Folded .14 in (NOTES D-BA). 01140's 'direct-only callable' is the same blend: b14/e.fz (nested for, inner IO.puts(x + n)) fails on 9b18188c3 with :lists.foldl/3 returning outer and inner comprehension results joined; b14/p5.fz and 01140 still fail under the recursive-key probe because the inner closure's capture x is typed int | float and both closures share one foldl_1 column. More reproducers: b14/e.fz, b14/l.fz (red since .13's naming change), b14/p5.fz. Done-when extended: 01140, e, l, p5 match develop on interp/run/build.",
+      "timestamp": "2026-12-18T00:43:37Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "The equations do not blend the correlated rows of one key (01160, 01140, map_list growth)",
