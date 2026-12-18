@@ -14,11 +14,15 @@
     {
       "text": "9c4877aca: dumps identical on five programs; lib reds the same 35. Published rows carry their origin in .7.2, where origins other than the default first exist.",
       "timestamp": "2026-12-18T03:16:20Z"
+    },
+    {
+      "text": "Correction to the comment above: the commit is 7d547020b (the first attempt failed the pre-commit clippy type-complexity lint; the hash quoted above is the previous commit). Same verification.",
+      "timestamp": "2026-12-18T03:16:50Z"
     }
   ],
   "priority": 2,
   "status": "closed",
   "title": "Statements carry the origin of the row they were walked under (one origin per key)",
   "type": "task",
-  "updated_at": "2026-12-18T03:16:21Z"
+  "updated_at": "2026-12-18T03:16:50Z"
 }
