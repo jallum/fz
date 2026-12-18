@@ -1,6 +1,7 @@
 {
   "assignee": "",
   "blocked_by": [
+    "fz-9zq.62.110.8",
     "fz-9zq.62.110.9"
   ],
   "blocks": [
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "The arm's last superseded mechanisms are removed, each in its own commit",
   "type": "task",
-  "updated_at": "2026-12-17T23:26:04Z"
+  "updated_at": "2026-12-18T02:59:51Z"
 }
