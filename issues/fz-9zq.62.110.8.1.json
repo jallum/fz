@@ -4,6 +4,7 @@
   "blocks": [
     "fz-9zq.62.110.8.2"
   ],
+  "closed_at": "2026-12-18T02:57:44Z",
   "created": "2026-12-18T02:54:48Z",
   "description": "Answer(callee, args): the arguments a call passes ride on the term that reads its result. Nothing reads them yet (.8.2 does), so this is a refactor: every observable identical. Done when: backend dumps byte-identical on 01143, 02071, 00567, 01032, two_callers; lib reds the same 35; one commit.",
   "id": "fz-9zq.62.110.8.1",
@@ -16,7 +17,7 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A call states its callee and arguments as one term",
   "type": "task",
   "updated_at": "2026-12-18T02:57:44Z"
