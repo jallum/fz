@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-18T03:11:51Z",
+  "description": "Plumbing: ActivationInputRow, the walk, stated rows and answers carry an origin; Node::Input(key, origin, column); Within = (key, origin). Every key has one origin, so every observable is identical. Done when: backend dumps byte-identical on 01143, 02071, 00567, 01032, two_callers; lib reds the same 35; one commit.",
+  "id": "fz-9zq.62.110.7.1",
+  "labels": [],
+  "parent": "fz-9zq.62.110.7",
+  "priority": 2,
+  "status": "open",
+  "title": "Statements carry the origin of the row they were walked under (one origin per key)",
+  "type": "task",
+  "updated_at": "2026-12-18T03:11:51Z"
+}
