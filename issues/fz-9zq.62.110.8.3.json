@@ -7,6 +7,7 @@
   "blocks": [
     "fz-9zq.62.110.8.4"
   ],
+  "closed_at": "2026-12-18T04:10:24Z",
   "created": "2026-12-18T02:54:49Z",
   "description": "Removes call_key's handed_on seat, handed_on_slots, CallResolution::handed_on and the seat tests that pin it (named in the commit). Done when: the four hand-on reds (NOTES D-BB) pass; a_tree_insert_settles_to_the_recursive_tree does not hang; no new red; removal is its own commit.",
   "id": "fz-9zq.62.110.8.3",
@@ -19,8 +20,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A call that leaves the cycle takes no seat (handed_on removed)",
   "type": "task",
-  "updated_at": "2026-12-18T04:10:23Z"
+  "updated_at": "2026-12-18T04:10:24Z"
 }
