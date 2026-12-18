@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [
     "fz-9zq.62.110.13",
     "fz-9zq.62.110.14",
@@ -15,8 +15,8 @@
   "labels": [],
   "parent": "fz-9zq.62.110",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Stated terms carry no type: a name off its cycle is read as the World's row",
   "type": "task",
-  "updated_at": "2026-12-18T00:39:12Z"
+  "updated_at": "2026-12-18T00:58:27Z"
 }
