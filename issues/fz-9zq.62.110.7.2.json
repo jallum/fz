@@ -7,13 +7,13 @@
     "fz-9zq.62.110.7.3"
   ],
   "created": "2026-12-18T03:11:52Z",
-  "description": "Behaviour: origins from rows stated off the callee's static cycle; in-cycle statements join the origin they were walked under; off-cycle names read the walked row; one published row per origin. Done when: NOTES D-BC prediction checked (b4, x4, s5, e, l, p5, 01140, 01160 match develop; blend lib reds pass); a stated_test pins b4; lib and matrix otherwise no worse; one commit.",
+  "description": "One step (each half fails without the other, NOTES D-BD). (1) Origins: a row that names something stated from the callee's cycle joins the walked origin; any other row is an origin of its own; the walk waits on StaticReach(callee) and the row carries in_cycle; one published row per origin. (2) An Answer off every cycle is read as an application: the callee's answer terms with Column(c) replaced by the call's args[c] within the caller (closes ascents such as build/insert in 01354 without a seat). (3) call_key's handed_on seat, handed_on_slots and CallResolution::handed_on go. WIP: fz-probes/62-103/named/O72-wip.patch. Done when: b4 x4 s5 e l p5 w3 w8 h1 01140 01143 01160 01354 match develop; stated_test pins w8 and the build/insert ascent; lib reds no worse than 35 with no hang; matrix no worse; one behaviour commit, the seat removal noted in it.",
   "id": "fz-9zq.62.110.7.2",
   "labels": [],
   "parent": "fz-9zq.62.110.7",
   "priority": 2,
   "status": "in_progress",
-  "title": "A row stated from outside a cycle is an origin, published and walked on its own",
+  "title": "Rows are solved per origin; an off-cycle answer is read as an application; the hand-on seat goes",
   "type": "task",
-  "updated_at": "2026-12-18T03:16:22Z"
+  "updated_at": "2026-12-18T04:10:22Z"
 }
