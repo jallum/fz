@@ -20,11 +20,15 @@
     {
       "text": "2026-12-18: method from here (user's instruction): no rule is tried in the branch tree. Fork A, in a clean worktree at 9557d0adc, takes a census of every handed-on answer (callee, answering function, reach both ways, seated or not, constructor-carrying, argument terms) over 01160, its 8-line reduction and the eight fixtures, derives the rule from the table or states the gap, and proves a rule only with the whole gate (27-set, m/ cases, lib red list by name, full matrix with limit reds re-run alone). Report lands in fz-probes/62-103/o73/forkA-report.md.",
       "timestamp": "2026-12-18T22:38:02Z"
+    },
+    {
+      "text": "2026-12-18, fork A (report fz-probes/62-103/o73/forkA-report.md, census rows o73/forkA-census-rows.txt; clean worktree at 9557d0adc). NO rule over static reach or recursion decides which answers are handed on. Census: attributes of one call (entry reaches answerer, answerer reaches entry/caller, seated, constructor-carrying, argument terms) do not separate 01160's hand-ons (IO.inspect/1 \u003c- Enum.X, 134 rows) from 02145/02273's (Map.new lambda \u003c- Stream.apply_funs/2). Adding 'recursive' for caller/answerer/callee separates the ten programs, but inside the class 01160 must lose, the rows with a recursive callee are the ones 02060 needs, and handing on exactly those stops m/z6, z8, z12 converging: the decision at one call depends on the decisions at the calls that produced its argument. Entry-relative reach is the wrong frame (the same call is entry-reached under one entry and not under another). Candidates on clean trees: AS (entry reaches answerer OR answerer recursive; named/forkA-AS.patch): 27-set 0 differ, all nine fixtures ok in release, but lib 38 red (3 added, none removed) and 02060 red in the debug matrix alone, twice (8805 jobs at the limit; tip finishes) - REFUTED. RSC (named/forkA-RSC.patch): z6/z8/z12 do not converge - REFUTED. Conclusion: a key-level rule about answers is the wrong altitude. 01160's cause is the blend where it starts (every Enum.each lambda shares one foldl_1 entry key), which is what the origin rule (.7.2) solves: 01160 matches develop on the origin-rule builds (arm-forkB2-1, and 20390 jobs exit 0 on arm-forkB2-5). Proposed to the user: close this ticket as answered by .7.2. Side finding, not investigated: 01959's 'materialize absent value' under no-hand-on is :unicode.scan/2 (binary, a1) seated in convert's cycle with one slot keyed by a sample - a separate defect that handing on hides.",
+      "timestamp": "2026-12-18T23:45:10Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The answer of a call is not something the cycle supplies",
   "type": "bug",
-  "updated_at": "2026-12-18T22:38:02Z"
+  "updated_at": "2026-12-18T23:45:10Z"
 }
