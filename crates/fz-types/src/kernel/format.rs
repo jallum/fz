@@ -10,12 +10,59 @@ use super::bits::basic_names;
 use super::conj::Conj;
 use super::descr::Descr;
 use super::sigs::{ArrowSig, ListSig, MapSig, ResourceSig, TupleSig};
+use crate::fast_hash::{HashMap, HashSet};
 use crate::finite_set::FiniteSet;
 
 /// Display of a type by handle, so a recursive type can be written with its
-/// binder.
+/// binder and a shared one is written once.
+///
+/// A compound type that occurs in more than one place is bound and named
+/// wherever it occurs when that makes the text shorter than writing it out
+/// at each place, so the text grows with the type's distinct handles rather
+/// than with the tree they unfold to:
+///
+/// ```text
+/// let $0 = {{int, int}, {int, int}} in {{$0, $0}, {$0, $0}}
+/// ```
+///
+/// Bindings are numbered in the order their bodies finish, so every body
+/// names only bindings before it. A type whose repeated parts are shorter
+/// written out is written as before, without `let`.
 pub(crate) fn display_ty(cx: TyCtx<'_>, ty: &Ty) -> String {
-    Render::new(cx).ty(ty)
+    let counting = Render::new(cx, Sharing::Count(RefCell::default()));
+    counting.ty(ty);
+    let Sharing::Count(counts) = counting.sharing else {
+        unreachable!("the counting rendering counts")
+    };
+    let occurrences = counts.into_inner().into_iter().filter(|(_, n)| *n > 1).collect();
+    Render::new(
+        cx,
+        Sharing::Bind {
+            occurrences,
+            written_out: RefCell::default(),
+            names: RefCell::default(),
+            bindings: RefCell::default(),
+        },
+    )
+    .document(ty)
+}
+
+/// How a rendering treats a compound type it meets more than once.
+enum Sharing {
+    /// Counts how often each compound type is written. One met again is not
+    /// walked again, so counting costs the distinct handles.
+    Count(RefCell<HashMap<Ty, usize>>),
+    /// Writes a type that occurs in more than one place once, as a binding,
+    /// and names it wherever it occurs, unless writing it out is shorter.
+    Bind {
+        /// How many places each compound type occurs in, where that is more
+        /// than one.
+        occurrences: HashMap<Ty, usize>,
+        /// The repeated types found shorter written out.
+        written_out: RefCell<HashSet<Ty>>,
+        names: RefCell<HashMap<Ty, usize>>,
+        bindings: RefCell<Vec<String>>,
+    },
 }
 
 /// One rendering. A member of a recursive type is written `μt. body` where it
@@ -23,14 +70,29 @@ pub(crate) fn display_ty(cx: TyCtx<'_>, ty: &Ty) -> String {
 struct Render<'a> {
     cx: TyCtx<'a>,
     entered: RefCell<Vec<Ty>>,
+    sharing: Sharing,
 }
 
 impl<'a> Render<'a> {
-    fn new(cx: TyCtx<'a>) -> Self {
+    fn new(cx: TyCtx<'a>, sharing: Sharing) -> Self {
         Self {
             cx,
             entered: RefCell::new(Vec::new()),
+            sharing,
         }
+    }
+
+    /// The whole text: the type, behind the bindings it names.
+    fn document(&self, ty: &Ty) -> String {
+        let text = self.ty(ty);
+        let Sharing::Bind { bindings, .. } = &self.sharing else {
+            return text;
+        };
+        let bindings = bindings.take();
+        if bindings.is_empty() {
+            return text;
+        }
+        format!("let {} in {text}", bindings.join("; "))
     }
 
     /// Whether a terminator is exactly `[]`: the list it ends is proper.
@@ -40,7 +102,7 @@ impl<'a> Render<'a> {
 
     fn ty(&self, ty: &Ty) -> String {
         if !self.cx.recursion.is_member(*ty) {
-            return self.descr(self.cx.descr(ty));
+            return self.non_member(ty);
         }
         if let Some(depth) = self.entered.borrow().iter().position(|t| t == ty) {
             return binder_name(depth);
@@ -50,6 +112,65 @@ impl<'a> Render<'a> {
         let body = self.descr(self.cx.descr(ty));
         self.entered.borrow_mut().pop();
         format!("μ{}. {body}", binder_name(depth))
+    }
+
+    /// A type outside any recursion. It cannot reach a binder above it, so its
+    /// text is the same wherever it is written and can be bound.
+    fn non_member(&self, ty: &Ty) -> String {
+        let d = self.cx.descr(ty);
+        if d.children().next().is_none() {
+            return self.descr(d);
+        }
+        match &self.sharing {
+            Sharing::Count(counts) => {
+                let seen = {
+                    let mut counts = counts.borrow_mut();
+                    let count = counts.entry(*ty).or_default();
+                    *count += 1;
+                    *count > 1
+                };
+                if seen { String::new() } else { self.descr(d) }
+            }
+            Sharing::Bind {
+                occurrences,
+                written_out,
+                ..
+            } => match occurrences.get(ty) {
+                Some(&places) if !written_out.borrow().contains(ty) => self.shared(ty, places),
+                _ => self.descr(d),
+            },
+        }
+    }
+
+    /// A type that occurs in `places` places: its name, binding it the first
+    /// time, or its text where that is shorter than a binding. A binding's
+    /// body is written outside every binder, which it cannot reach; text
+    /// written out is written where it stands, as any other type is.
+    fn shared(&self, ty: &Ty, places: usize) -> String {
+        let Sharing::Bind {
+            names,
+            bindings,
+            written_out,
+            ..
+        } = &self.sharing
+        else {
+            unreachable!("only the binding rendering names shared types")
+        };
+        if let Some(name) = names.borrow().get(ty) {
+            return format!("${name}");
+        }
+        let outer = self.entered.take();
+        let body = self.descr(self.cx.descr(ty));
+        self.entered.replace(outer);
+        let next = bindings.borrow().len();
+        let name = format!("${next}");
+        if places * body.len() <= bound_length(&name, body.len(), places, next == 0) {
+            written_out.borrow_mut().insert(*ty);
+            return self.descr(self.cx.descr(ty));
+        }
+        names.borrow_mut().insert(*ty, next);
+        bindings.borrow_mut().push(format!("{name} = {body}"));
+        name
     }
 
     fn descr(&self, d: &Descr) -> String {
@@ -72,6 +193,15 @@ impl<'a> Render<'a> {
         parts.extend(d.maps.iter().map(|c| self.map_clause(c)));
         brand_refinement(&d.brands, parts.join(" | "))
     }
+}
+
+/// The text a type of `body` bytes costs when bound as `name` and named in
+/// `places` places: its binding, its separator (or the `let … in` around the
+/// first binding), and each place's name.
+fn bound_length(name: &str, body: usize, places: usize, first: bool) -> usize {
+    let binding = name.len() + " = ".len() + body;
+    let separator = if first { "let  in ".len() } else { "; ".len() };
+    binding + separator + places * name.len()
 }
 
 /// The name of the binder entered at `depth`: `t`, `u`, ... `z`, then `t1`.

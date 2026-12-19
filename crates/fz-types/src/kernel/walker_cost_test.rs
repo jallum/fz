@@ -436,3 +436,26 @@ fn the_type_test_envelope_of_a_doubling_tower_maps_each_handle_once() {
         "{reads} descriptor reads for a tower of {DEPTH}"
     );
 }
+
+/// Text a rendering may spend on each distinct handle of the tower: one
+/// definition of the handle and its references to the handles inside it.
+const RENDERED_PER_HANDLE: usize = 64;
+
+/// A rendering is a walk whose output is text, so it obeys the same rule:
+/// its length counts the tower's distinct handles, not the leaves they
+/// unfold to. Telemetry renders every type it names, so a rendering that
+/// unfolds sharing makes the log of a small program unbounded.
+#[test]
+fn the_display_of_a_doubling_tower_is_linear_in_its_handles() {
+    let mut t = Types::new();
+    let int = t.int();
+    let tower = doubling_tower(&mut t, int, DEPTH);
+
+    let rendered = t.display(&tower);
+
+    assert!(
+        rendered.len() <= RENDERED_PER_HANDLE * DEPTH,
+        "{} bytes to display a tower of {DEPTH}",
+        rendered.len()
+    );
+}
