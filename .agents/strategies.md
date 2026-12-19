@@ -37,5 +37,5 @@ subsystem model.
   read/write interleaving, and resolve each knot by reordering, splitting the
   borrow or, last, sharing by handle.
 
-- [Inspect Fz test coverage](../.agents/skills/fz-coverage/SKILL.md) when you
+- [Inspect Fz test coverage](skills/fz-coverage/SKILL.md) when you
   need file rankings, uncovered source ranges, or evidence for a behavioral test.

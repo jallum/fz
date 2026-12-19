@@ -8,7 +8,7 @@ no telemetry, and depends on nothing in the compiler. Its only dependency is
 `foldhash`, for its own private hash tables (`src/fast_hash.rs`).
 
 The compiler's `compiler2` module is the engine's client. The engine is
-described in full in `.agent/docs/fact-engine.md`.
+described in full in `.agents/docs/fact-engine.md`.
 
 ## Modules
 

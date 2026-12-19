@@ -3131,7 +3131,7 @@ fn a_tie_break_folded_into_the_seat_loses_a_covering_seat() {
 /// reconciling them is the `Covering` one, not a residue anybody owns.
 ///
 /// This is why [`canonically_order_separated_neighbours`]'s doc and
-/// `.agent/docs/dispatch-matrix.md` state the limit as "pairwise separated
+/// `.agents/docs/dispatch-matrix.md` state the limit as "pairwise separated
 /// END TO END" and not as "blocked only by a pair whose order means
 /// something". The first draft of both said the latter, and this gate is
 /// what refuted it.

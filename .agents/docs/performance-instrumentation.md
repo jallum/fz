@@ -365,7 +365,7 @@ The pre-deletion full-matrix census at exact old HEAD `7f2bcc2de` drove all 515
 non-deferred fixture paths through run/interp/build serially. Its 1,708
 `demand.cone.settled` events all reported `external_members=0`; the exact
 command and result live in
-`.agent/measurements/fz-kdt.4-external-members-census.txt`. The removed
+`.agents/measurements/fz-kdt.4-external-members-census.txt`. The removed
 external/displacement path therefore had no observed owner to preserve.
 
 **Positioned product obligations** — settlement values expose their structural

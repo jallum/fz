@@ -512,7 +512,7 @@ fn matches_other_struct_axis(predicate: &RuntimeTypePredicate, value: RuntimeAny
 ///
 /// The measured population is
 /// `compiler2_no_value_reaches_a_construction_member_that_never_named_it`'s
-/// table, and the corpus recipe is in `.agent/docs/dispatch-matrix.md`.
+/// table, and the corpus recipe is in `.agents/docs/dispatch-matrix.md`.
 pub(crate) mod surface_membership {
     use super::{
         ListShape, PositionScope, RuntimeTestAxis, RuntimeTypePredicate, RuntimeValueReader, axis_admits,

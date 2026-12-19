@@ -99,7 +99,7 @@ ground clause, and for a var-bearing clause that needs no element arithmetic; a
 var-bearing clause that needs it is stored as it was built, because the meet the
 kernel would compute reads a variable as disjoint from everything and stops
 being true once the variable is substituted
-(`.agent/docs/set-theoretic-types.md`). This module reads the denotation either
+(`.agents/docs/set-theoretic-types.md`). This module reads the denotation either
 way, so `non_empty_list(α) \ non_empty_list(int)` renders as the
 `non_empty_list(α)` it denotes, and the two ids over it reach the census as one
 denotation holding two ids — the residue itself — rather than as a difference

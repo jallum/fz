@@ -558,7 +558,7 @@ function in a `clif` dump ends with the symbol every callee reference (`fn0`,
 These answer the questions you actually have while changing things:
 *Did this call get folded? Did this function get specialized? Did
 the compiler skip something — and why?* How a source file becomes a running
-program is in [.agent/docs/pipeline.md](.agent/docs/pipeline.md).
+program is in [.agents/docs/pipeline.md](.agents/docs/pipeline.md).
 
 ---
 

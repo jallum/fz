@@ -657,7 +657,7 @@ fn fixtures_describe_themselves() {
 }
 
 /// The inclusive number ranges claimed by the rows of the block table in
-/// `.agent/docs/fixtures.md`: lines shaped `| `NNNNN-NNNNN` | owner |`.
+/// `.agents/docs/fixtures.md`: lines shaped `| `NNNNN-NNNNN` | owner |`.
 fn claimed_fixture_blocks(doc: &str) -> Vec<(u32, u32)> {
     doc.lines()
         .filter_map(|line| {
@@ -691,7 +691,7 @@ fn unclaimed_fixture_violations(dir: &Path, claims: &[(u32, u32)]) -> Vec<String
             (!claimed).then(|| {
                 format!(
                     "{}: number {number:05} lies in no claimed block; claim a block in the table in \
-                     .agent/docs/fixtures.md (Reserved ranges), or renumber the fixture into its epic's block",
+                     .agents/docs/fixtures.md (Reserved ranges), or renumber the fixture into its epic's block",
                     path.display()
                 )
             })
@@ -700,16 +700,16 @@ fn unclaimed_fixture_violations(dir: &Path, claims: &[(u32, u32)]) -> Vec<String
 }
 
 fn fixtures_lie_in_claimed_blocks() {
-    let doc = fs::read_to_string(".agent/docs/fixtures.md").expect("read .agent/docs/fixtures.md");
+    let doc = fs::read_to_string(".agents/docs/fixtures.md").expect("read .agents/docs/fixtures.md");
     let claims = claimed_fixture_blocks(&doc);
     assert!(
         !claims.is_empty(),
-        "no `| `NNNNN-NNNNN` | owner |` rows found in .agent/docs/fixtures.md"
+        "no `| `NNNNN-NNNNN` | owner |` rows found in .agents/docs/fixtures.md"
     );
     let violations = unclaimed_fixture_violations(Path::new("fixtures"), &claims);
     assert!(
         violations.is_empty(),
-        "every fixture number must lie in a block claimed in .agent/docs/fixtures.md:\n{}",
+        "every fixture number must lie in a block claimed in .agents/docs/fixtures.md:\n{}",
         violations.join("\n")
     );
 }

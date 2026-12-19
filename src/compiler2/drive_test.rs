@@ -16223,7 +16223,7 @@ const WRAPPER_MEMBER_STRESSES: [&str; 2] = ["wrappers:1", "wrappers:6"];
 ///       cargo run --bin fz2 -- run fixtures/01452_dispatch_seat_element_blind.fz
 ///
 /// The full recipe -- every fixture, every door, N seeds -- is in
-/// `.agent/docs/dispatch-matrix.md`.
+/// `.agents/docs/dispatch-matrix.md`.
 #[test]
 fn compiler2_dispatch_answers_the_same_under_a_permuted_arm_order() {
     assert_no_answer_moves(&ARM_ORDER_CENSUS, &ARM_ORDER_STRESSES);
@@ -16280,7 +16280,7 @@ fn assert_no_answer_moves(fixtures: &[&str], stresses: &[&str]) {
 /// `FZ_STRESS_ASSERT_SURFACE_MEMBERSHIP` tripwire measures that gap on the
 /// production interpreter path by re-asking each admitted value's own test
 /// under `PositionScope::Full`; this is the same census the shell recipe in
-/// `.agent/docs/dispatch-matrix.md` reads off stderr, driven in process so the
+/// `.agents/docs/dispatch-matrix.md` reads off stderr, driven in process so the
 /// population cannot grow unnoticed.
 ///
 /// TWO ASSERTIONS, IN THIS ORDER, because a zero has two ways of being wrong
@@ -16617,7 +16617,7 @@ fn compiler2_a_selection_sites_label_names_the_wrapper_the_dump_prints() {
 /// half the seeds, so one seed can be blind on a callsite this corpus does not
 /// have yet. `arms:reverse` is still exercised by `ARM_ORDER_STRESSES`, which
 /// drives the cheap in-process ANSWER gates, and
-/// `.agent/docs/dispatch-matrix.md` carries the recipe for the full six-seed
+/// `.agents/docs/dispatch-matrix.md` carries the recipe for the full six-seed
 /// corpus sweep, which is where a wider question gets asked.
 #[test]
 fn compiler2_a_permuted_arm_order_renders_the_same_artifact() {
@@ -16676,7 +16676,7 @@ const ARM_ORDER_ARTIFACT_CENSUS: [&str; 21] = [
 /// moved the identical 21 fixtures at base and the reversal moved none, so a
 /// third seed is a duplicate reading and the reversal is an empty one -- the
 /// gate's doc has the injection numbers that say so. The corpus recipe in
-/// `.agent/docs/dispatch-matrix.md` drives all six seeds and the reversal.
+/// `.agents/docs/dispatch-matrix.md` drives all six seeds and the reversal.
 const ARM_ORDER_ARTIFACT_STRESSES: [&str; 2] = ["arms:1", "arms:6"];
 
 /// One fixture's canonical `BackendProgram` -- the comparand the `--dump
@@ -25971,7 +25971,7 @@ fn shared_fact_readers_and_waiters_use_typed_activation_job_order() {
 /// The fixtures whose backend products carry the `[] -> [τ]` ascent ladder,
 /// and how many rung/slot readings each one holds.
 ///
-/// The corpus census (the recipe in `.agent/docs/type-specialization.md`, over
+/// The corpus census (the recipe in `.agents/docs/type-specialization.md`, over
 /// `--dump backend=` on all 597 fixtures) reads 58 rungs over 16 fixtures at
 /// fz-kdt.183, up from 53 over 15. These five carry the two runtime modules the
 /// six NEW rungs live in plus the three heaviest ladder fixtures, so the gate
@@ -26097,7 +26097,7 @@ fn compiler2_no_ascent_rung_sits_on_a_freight_slot_of_a_recursive_key() {
 /// structural depth.
 ///
 /// The comparand is the one the corpus census recipe in
-/// `.agent/docs/type-specialization.md` reads off `--dump backend=` -- the
+/// `.agents/docs/type-specialization.md` reads off `--dump backend=` -- the
 /// canonical type body -- but the relation here is BROADER: this gate asks the
 /// question of each slot independently, where the census counts a sibling pair
 /// only when EVERY column stands in the relation. That is deliberate (a gate

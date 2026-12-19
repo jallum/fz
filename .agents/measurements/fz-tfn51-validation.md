@@ -185,7 +185,7 @@ gates; a final factual record review follows before commit.
 ## Open pull requests
 
 Root enumerated every open PR file inventory. Only stacked base PR #110 touches
-the relevant paths, through `.agent/docs/fact-engine.md`; its head
+the relevant paths, through `.agents/docs/fact-engine.md`; its head
 `c2c723c63afdbda22078bb0a164cb313b8c7dfa8` is already an ancestor of this
 branch. No other open PR changes `rooted.rs`, `rooted/`, or the two relevant
 agent docs. There is no separate implementation to import or reconcile.

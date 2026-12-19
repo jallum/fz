@@ -1726,7 +1726,7 @@ impl References {
 /// A cumulative fact present at bottom renders `0` and an absent one renders
 /// `null`, and no reader can tell those apart, so both read as 0 here --
 /// `FactChange::content_changed` says the same thing
-/// (`.agent/docs/fact-engine.md`, *Absence is bottom*). Only a cumulative fact
+/// (`.agents/docs/fact-engine.md`, *Absence is bottom*). Only a cumulative fact
 /// is ever minted at 0, so a replacing fact's appearance and retraction still
 /// count as movements.
 fn revision(change: &Json, field: &str) -> u64 {

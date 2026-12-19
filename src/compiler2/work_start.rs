@@ -6,7 +6,7 @@ use fz_engine::{ClientReason, WorkStart};
 /// anything else. The engine adds its own `ChangedRevisionWake` (see
 /// `fz_engine::WorkStart`).
 ///
-/// The pull-based northstar (`../pull-based.html`, `.agent/docs/telemetry.md`)
+/// The pull-based northstar (`../pull-based.html`, `.agents/docs/telemetry.md`)
 /// allows exactly these ways, with `ChangedRevisionWake`, for a job to start:
 ///
 /// - `Ignition`: an external submission (`World::submit_code`,

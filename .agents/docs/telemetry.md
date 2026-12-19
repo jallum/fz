@@ -224,7 +224,7 @@ of a repeated event. This matters most for joined facts like
 Revision **0** is a real, renderable value: it means a cumulative fact
 (`ReturnType`, `ActivationInputs`) is present at the bottom of its join, which a
 `Current` reader cannot tell from absence, so `null -> 0` on the stream is a
-publisher appearing and not a change (`.agent/docs/fact-engine.md`, *Absence is
+publisher appearing and not a change (`.agents/docs/fact-engine.md`, *Absence is
 bottom*). Reading a stream for content movement means comparing
 `old_revision.unwrap_or(0)` against `new_revision.unwrap_or(0)`, not comparing
 the two optionals.
@@ -370,7 +370,7 @@ No rendered string determines public event order.
 `old_settled`/`new_settled` and `movements[].settled` render TRANSITIVE
 finality (fz-kdt.44): `true` means the fact's whole upstream cone is
 quiescent, not merely that its own publishers are clean
-(`.agent/docs/fact-engine.md`, *Content, cleanliness and finality are three
+(`.agents/docs/fact-engine.md`, *Content, cleanliness and finality are three
 questions*). Two consequences for anyone reading the stream. First, `changed`
 arrays got SMALLER — a fact that is transitively unfinal stops flipping its
 settled bit on each local dirty/clean cycle, worth -5% of the log on 00181 and
