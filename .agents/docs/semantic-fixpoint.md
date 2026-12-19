@@ -173,7 +173,7 @@ verdict its contract gave it (`CallResolution::reach`, `Alternative`,
 (`merge_call_emission`) and fold by target and activation (`merge_reached`): a
 target any arrival admits is admitted, and a target stays rejected only while
 every arrival rejects it. A rejection is a claim, so a rejection of a path that
-does not survive `analyze_paths` is dropped when the walk concludes
+does not survive its group of paths (`Paths`) is dropped when the walk concludes
 (`WalkClaims::into_held`). A call that may answer without naming a target (a
 callable nothing can narrow) holds its verdicts with `answers_unnamed`: that
 answer is one more alternative, and it never faults.
@@ -194,8 +194,8 @@ rejected the observed arguments. A dispatch can be proven faulty by a
 mixture of disjoint target contracts and faults inside target bodies.
 A missing or withdrawn edge supplies no proof. A target chosen by narrowing
 its argument supplies none either: `CallTargetSummary.narrowed` is set when the
-caller's argument is strictly wider than the target's input (`analyze_tail`
-marks it on direct-call and closure-call sites, `merge_call_targets` ANDs it
+caller's argument is strictly wider than the target's input (the entry walk's
+`direct_call` and `closure_call` mark it, `merge_call_targets` ANDs it
 across observations of one target), and `proven_refusals` skips such a target,
 so a call is doomed only by targets that take exactly what was sent. A protocol
 dispatch on an `any` receiver therefore reaches its impls by narrowing, and an
@@ -692,8 +692,13 @@ claims it, so it can never settle.
 
 ## What a path through the walk answers
 
-`analyze_entry` and everything it calls answer each path with a `PathResult`
-(`jobs/semantic.rs`), not an `Option<Ty>`:
+The entry walk (`EntryWalker` in `jobs/semantic_entry_walk.rs`) answers each
+path with a `PathResult` (`jobs/semantic.rs`), not an `Option<Ty>`. It runs as
+one loop over a stack of frames: entering an entry pushes the frame that
+records its answer in the walk table, a branching tail pushes a frame that
+enters its arms one at a time and joins their answers, and a call or value
+tail enters the entry it delivers to without a frame of its own. A body's
+length and its nesting cost heap, never the compiler's own stack.
 
 | Answer | Meaning |
 | --- | --- |
