@@ -577,11 +577,14 @@ jobs of one climb so that readers outside it hear one answer.
   the drain ending in `internal/unresolved-wait`.
 - **A join wakes the members it satisfies.** A join or merge can make a fact
   concluded for a job that is parked on it with no fact changing, so no change
-  announces it. `Groups` records each job a join or merge moved, and the
-  completion that follows (`Scheduler::wake_moved_waiters`) wakes every moved
-  job whose `Concluded` waits all hold for it (`is_concluded_for`) and whose
-  other waits are satisfied, through the same `wake_if_satisfied` that a
-  changed fact uses. A moved job still missing another answer stays parked.
+  announces it. That happens whichever end of the wait moved: the reader into
+  the publisher's group, or the publisher into the reader's. `Groups` records
+  each job a join or merge moved, and the completion that follows
+  (`Scheduler::wake_moved_waiters`) looks at every moved job and every job
+  parked on a fact a moved job publishes. It wakes each one whose `Concluded`
+  waits all hold for it (`is_concluded_for`) and whose other waits are
+  satisfied, through the same `wake_if_satisfied` that a changed fact uses. A
+  job still missing another answer stays parked.
 - **Quiescence.** A publisher in an open group counts as dirty in
   `quiescent_cone`: the drain arbiter does not certify a fact whose cone holds
   one, because the group is still climbing.
