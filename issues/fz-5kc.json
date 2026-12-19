@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T16:13:16Z",
+  "description": "Found by fz-engine-2 in the fz-t93.64 bench (2026-12-19; also present in #1601's bench); filed by the Coordinator after a board search (LC_UUID, output binary, compiler executable, reproducible: only fz-sc8.343 (closed: a native build is byte-identical from run to run) and fz-ny2 (native DUMP order) are near; neither covers this). Observed: a BYTE COPY of the compiler executable builds a distiller binary with a different LC_UUID and scattered data-section bytes, so output md5 cannot compare arms; each arm is stable run to run. Also: the runtime archives of two builds differed only in the embedded worktree path ('built from .../fz-t93-61/runtime'). The output binary therefore depends on the compiler executable's identity (path? mtime? an embedded build id?), which fz-sc8.343's done-when ('byte-identical') did not cover (same compiler, same path).\nDone when: the cause is NAMED from an experiment (copy the compiler to a new path and to a new mtime separately; diff the two outputs; the first differing bytes mapped to a symbol/section; hypotheses: the compiler's own path or build id embedded in output; the linker's UUID derived from inputs including a path), then either (a) the output is a function of the program and the compiler's CONTENT only (byte copies build identical binaries; red-first test builds with a copied compiler and compares md5), or (b) the dependency is named and accepted by the user with its reason. Removal ledger by name for whatever embeds the identity. Priority P3; not a pin.",
+  "id": "fz-5kc",
+  "labels": [],
+  "priority": 3,
+  "status": "open",
+  "title": "The output binary does not depend on which copy of the compiler built it",
+  "type": "bug",
+  "updated_at": "2026-12-19T16:13:16Z"
+}
