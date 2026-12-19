@@ -342,6 +342,65 @@ mod tests {
         ActivationKey::from_inputs(root, function, &[any, any], world.types_mut())
     }
 
+    /// A cycle's demand is owned from outside the cycle. So an ask from outside
+    /// moves the asked key's fact when it arrives and when it leaves, even when
+    /// it asks for nothing the cycle's own members do not already ask for:
+    /// otherwise the members would never hear that their cycle gained or lost
+    /// its owner.
+    #[test]
+    fn an_ask_from_outside_a_cycle_moves_its_fact_even_when_it_asks_nothing_new() {
+        use crate::compiler2::identity::{CycleSeat, SuppliedSlots};
+        let mut world = World::new();
+        let tel = ConfiguredTelemetry::new();
+        let activation = test_key(&mut world, &tel);
+        let entry = ExecutableKey {
+            activation: activation.clone(),
+            need: ExecutableNeed::Value,
+        };
+        let member = ExecutableKey {
+            activation: ActivationKey {
+                seat: Some(CycleSeat {
+                    entry: (activation.function, activation.arrow),
+                    supplied: SuppliedSlots::from_slots([0]),
+                }),
+                ..activation
+            },
+            need: ExecutableNeed::Value,
+        };
+        let from_inside = Job::DeriveRuntimeDemand(member);
+        let from_outside = Job::SeedRoot(activation.root);
+        let whole = TargetDemandContribution {
+            return_demand: Some(RuntimeDemand::whole()),
+        };
+        let asking = || HashMap::from_iter([(entry.clone(), whole.clone())]);
+        let mut asks = crate::compiler2::world::runtime_demand_asks();
+
+        let member_asks = asks.conclude_exact(world.types_mut(), from_inside.clone(), HashSet::default(), asking());
+        assert_eq!(member_asks.changed_keys, HashSet::from_iter([entry.clone()]));
+
+        let owner_arrives = asks.conclude_exact(world.types_mut(), from_outside.clone(), HashSet::default(), asking());
+        assert_eq!(
+            owner_arrives.changed_keys,
+            HashSet::from_iter([entry.clone()]),
+            "the cycle gained an owner"
+        );
+
+        let member_asks_again = asks.conclude_exact(world.types_mut(), from_inside, member_asks.output_keys, asking());
+        assert!(member_asks_again.changed_keys.is_empty(), "nothing changed");
+
+        let owner_leaves = asks.conclude_exact(
+            world.types_mut(),
+            from_outside,
+            owner_arrives.output_keys,
+            HashMap::default(),
+        );
+        assert_eq!(
+            owner_leaves.changed_keys,
+            HashSet::from_iter([entry]),
+            "the cycle lost its owner"
+        );
+    }
+
     #[test]
     fn runtime_demand_contributions_replace_and_retract_one_exact_publisher() {
         let mut world = World::new();
