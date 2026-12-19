@@ -1831,6 +1831,41 @@ mod tests {
     }
 
     #[test]
+    fn guarded_returns_do_not_build_the_whole_type_until_a_reader_asks_for_it() {
+        let tel = ConfiguredTelemetry::new();
+        let mut world = World::new();
+        let mut activations = ActivationMap::new();
+        let key = test_key(&mut world, &tel);
+        let types = world.types_mut();
+        let number = types.int();
+        let atom = types.atom_lit("answer");
+
+        let changes = activations.define_guarded_returns(
+            types,
+            &key,
+            vec![
+                ([number].as_slice().into(), Some(number)),
+                ([atom].as_slice().into(), Some(atom)),
+            ],
+            false,
+        );
+        assert!(changes.whole);
+        assert!(changes.rows.iter().all(|(_, changed)| *changed));
+        let slot = activations.get(&key).expect("the activation published both guards");
+        assert!(slot.has_return_evidence());
+        assert_eq!(
+            slot.return_ty(),
+            None,
+            "publication should leave the whole projection uncomputed"
+        );
+
+        let answer = activations.project_return(types, &key, true);
+        let expected = types.union(number, atom);
+        assert_eq!(answer, Some(expected));
+        assert_eq!(activations.get(&key).and_then(|slot| slot.return_ty()), Some(&expected));
+    }
+
+    #[test]
     fn activation_return_joins_within_an_epoch_and_narrows_only_on_rebase() {
         let tel = ConfiguredTelemetry::new();
         let mut world = World::new();

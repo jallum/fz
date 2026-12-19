@@ -17,6 +17,8 @@
 use crate::dispatch_matrix::ProjectionKind;
 use crate::fast_hash::HashMap;
 
+use std::rc::Rc;
+
 use super::body::{
     CallArg, CallSiteId, ControlDestination, DirectCallee, LoweredBody, LoweredEntry, LoweredMapKey, LoweredStep,
     LoweredTail, OpenConstructor, OutcomeArgument, SubjectOriginRoot, SubjectOwner, ValueId,
@@ -51,7 +53,7 @@ pub(crate) struct CallEquation {
 pub(crate) struct ActivationEquations {
     pub(crate) function: String,
     /// The input rows the analysis read: one type per parameter in each.
-    pub(crate) rows: Vec<Vec<Ty>>,
+    pub(crate) rows: Vec<Rc<[Ty]>>,
     /// Each parameter, and each value a reached pattern reads out of one.
     pub(crate) reads: Vec<TypedTerm>,
     /// Every value a reached step builds.

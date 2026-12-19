@@ -363,10 +363,9 @@ every non-initial demand job names changed content, not readiness alone.
 
 The pre-deletion full-matrix census at exact old HEAD `7f2bcc2de` drove all 515
 non-deferred fixture paths through run/interp/build serially. Its 1,708
-`demand.cone.settled` events all reported `external_members=0`; the exact
-command and result live in
-`.agents/measurements/fz-kdt.4-external-members-census.txt`. The removed
+`demand.cone.settled` events all reported `external_members=0`. The removed
 external/displacement path therefore had no observed owner to preserve.
+See the [census command and results](https://github.com/jallum/fz/blob/321411be7890554c9161e0559fba85d3e1fa707c/.agents/measurements/fz-kdt.4-external-members-census.txt).
 
 **Positioned product obligations** — settlement values expose their structural
 shape id and carrier separately. A carrier of `absent` does not imply a

@@ -136,8 +136,13 @@ maps without `:b`, one reachability input per path -- is analyzed once per path
 and judged over all of them: a call whose callee's `@spec` refuses it is a
 `spec/violation` only when every path refuses it, since the clause body serves
 every path at once. A surviving path drops the refused alternatives' claims. A
-definitely non-map base also records a claim after joining the scopes
-that reached the read. Each activation replaces its claims when it reruns.
+read of a field no tuple of the argument has is a claim of the path that makes
+it, judged the same way: a two-field match over a value of several shapes walks
+the rest of the body once per shape, and a read that fails on some shapes and
+answers on another is left to run time (fixture `02423`). The paths that fail
+at one read share one claim, so the read is reported once, naming the union of
+their tuples. A definitely non-map base also records a claim after joining the
+scopes that reached the read. Each activation replaces its claims when it reruns.
 Map-base diagnostics read whether the site and the incoming type admit maps
 or other values. The kernel reads these facts from the inhabited outer axes
 of the interned type. A type containing variables or denoting every value
@@ -829,11 +834,10 @@ tuple component is universally necessary.
 A measured flow-sensitive alternative added capture-layout relevance as a
 fourth component of the existing `InputDemand` fact. It safely recovered six
 executables, but added 3,173 work-graph applies across 478 backend-producing
-fixtures while removing only 89 product evaluations. The deterministic
-comparison and complete mover classification are recorded in
-[`fz-kdt.169-capture-key-proof`](../measurements/fz-kdt.169-capture-key-proof.md).
-The recurring read/join/transform cost is disproportionate, so that component
-was rejected and capture relevance remains implicit in the retained tuple.
+fixtures while removing only 89 product evaluations. The recurring
+read/join/transform cost is disproportionate, so that component was rejected
+and capture relevance remains implicit in the retained tuple.
+See the [capture-key comparison and classification](https://github.com/jallum/fz/blob/321411be7890554c9161e0559fba85d3e1fa707c/.agents/measurements/fz-kdt.169-capture-key-proof.md).
 
 List-family convergence is coarse at the key exactly where the slot is
 FREIGHT. On a slot both `InputDemand::forwarded_dispatch` and

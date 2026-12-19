@@ -36,7 +36,7 @@ use super::super::namespace::NamespaceSymbol;
 use super::super::protocol::ProtocolCallbackImpl;
 use super::super::semantic::{
     ActivationAnalysis, ActivationInput, Alternative, CallSiteKey, CallSiteResolution, CallSiteSummary,
-    CallSiteTargets, CallTargetSummary, CallVerdicts, Refusal, Rejection, SelectedCallee, TrimmedPlans,
+    CallSiteTargets, CallTargetSummary, CallVerdicts, Refusal, Rejection, ReturnEvidence, SelectedCallee, TrimmedPlans,
     UndefinedFunction, Verdict,
 };
 use super::super::semantic::{callee_check, callee_takes_no_call_of_arity};
@@ -266,6 +266,9 @@ struct WalkClaims {
 enum Claim {
     /// A fault of the activation's own body.
     Fault(Diagnostic),
+    /// A read of field `index` that no tuple has, joined over the tuples of
+    /// every path that faults there, so one read is reported once.
+    FieldPastEveryArity { site: Span, index: i64, tuples: Ty },
     /// A contract's rejection of a call, held through the call's verdicts.
     Rejection,
 }
@@ -273,6 +276,33 @@ enum Claim {
 impl WalkClaims {
     fn fault(&mut self, diagnostic: Diagnostic) {
         self.claim(Claim::Fault(diagnostic));
+    }
+
+    /// Claims a read past every arity of `tuple`. A path that faults at a
+    /// read another path already claimed stands behind that same claim,
+    /// which widens to cover its tuples too.
+    fn field_past_every_arity(&mut self, types: &mut Types, site: Span, index: i64, tuple: Ty) {
+        let held = self.claims.iter_mut().enumerate().find_map(|(id, claim)| match claim {
+            Claim::FieldPastEveryArity {
+                site: at,
+                index: read,
+                tuples,
+            } if *at == site && *read == index => Some((id, tuples)),
+            _ => None,
+        });
+        match held {
+            Some((id, tuples)) => {
+                *tuples = types.union(*tuples, tuple);
+                self.selected.push(id);
+            }
+            None => {
+                self.claim(Claim::FieldPastEveryArity {
+                    site,
+                    index,
+                    tuples: tuple,
+                });
+            }
+        }
     }
 
     /// Claims the rejection of one call and answers the claim its verdict
@@ -290,7 +320,7 @@ impl WalkClaims {
 
     /// What the walk stands behind: its own faults, and each reached call
     /// that has an alternative whose rejection some surviving path claimed.
-    fn into_held(mut self, calls: &[CallEmission]) -> Vec<Refusal> {
+    fn into_held(mut self, types: &Types, calls: &[CallEmission]) -> Vec<Refusal> {
         self.selected.sort_unstable();
         self.selected.dedup();
         let selected = self.selected;
@@ -299,7 +329,11 @@ impl WalkClaims {
             .into_iter()
             .enumerate()
             .filter_map(|(id, claim)| match claim {
-                Claim::Fault(diagnostic) if selected.binary_search(&id).is_ok() => Some(Refusal::Body(diagnostic)),
+                _ if selected.binary_search(&id).is_err() => None,
+                Claim::Fault(diagnostic) => Some(Refusal::Body(diagnostic)),
+                Claim::FieldPastEveryArity { site, index, tuples } => {
+                    Some(Refusal::Body(field_past_every_arity(types, &tuples, index, site)))
+                }
                 _ => None,
             })
             .collect();
@@ -575,16 +609,26 @@ fn walk_activation(
         world.release_refusals(tel, &Job::AnalyzeActivation(activation.clone()));
         return Ok(JobEffects::wait_on_current(activation_inputs_fact));
     };
-    let input_rows: Vec<Vec<Ty>> = alternatives.rows().iter().map(|row| row.columns().to_vec()).collect();
+    let input_rows: Vec<Rc<[Ty]>> = alternatives.rows().iter().map(|row| row.columns().into()).collect();
     let row_entries: Vec<Rc<[MapReach]>> = alternatives.rows().iter().map(|row| row.entry().into()).collect();
+    let function = activation.function;
+    let is_extern = world.function_body_shape(function).is_extern();
+    let guarded = !is_extern
+        && activation.seat.is_some()
+        && input_rows.len() > 1
+        && input_rows.iter().enumerate().all(|(index, row)| {
+            input_rows[..index].iter().all(|other| {
+                row.iter()
+                    .zip(other.iter())
+                    .any(|(left, right)| world.types().is_disjoint(left, right))
+            })
+        });
 
     // `FunctionDefined`, `EntryDispatch(function)`, and `LoweredBody`
     // (non-extern only) are this job's start gate (`analyze_activation_gates`,
     // demanded by `Job::missing_gates`): the scheduler never starts this job
     // until all three exist, so none of them is waited for here.
-    let function = activation.function;
     let function_fact = FactKey::FunctionDefined(function);
-    let is_extern = world.function_body_shape(function).is_extern();
     let lowered_fact = FactKey::LoweredBody(function);
     let dispatch_fact = FactKey::EntryDispatch(function);
 
@@ -624,6 +668,7 @@ fn walk_activation(
 
     let mut analysis_calls = Vec::new();
     let mut answering_clauses = Vec::new();
+    let mut guarded_returns = Vec::new();
     let mut walks = EntryWalkTable::new();
     let mut value_types = ValueMap::new();
     // The activation's return evidence. A path with no value yet is
@@ -643,7 +688,8 @@ fn walk_activation(
     // rather than refined against a walked observation that does not exist.
     let lowered_body = (!is_extern).then(|| world.lowered_body(function));
     if let Some(LoweredBody::Clauses { clauses, entries, .. }) = lowered_body.as_deref() {
-        for (row_entry, row_clauses) in row_entries.iter().zip(&row_clause_inputs) {
+        for ((row_entry, row_clauses), inputs) in row_entries.iter().zip(&row_clause_inputs).zip(&input_rows) {
+            let mut row_return = PathResult::NO_PATH;
             for (clause_id, paths) in row_clauses {
                 let clause = &clauses[*clause_id as usize];
                 let clause_return = analyze_paths(world, &mut walk, paths.clone(), |world, walk, clause_inputs| {
@@ -694,7 +740,16 @@ fn walk_activation(
                 if clause_return.evidence().is_some_and(|ty| !world.types().is_empty(&ty)) {
                     answering_clauses.push(*clause_id);
                 }
-                return_evidence = join_path_results(world, return_evidence, clause_return);
+                row_return = join_path_results(world, row_return, clause_return);
+            }
+            if guarded {
+                guarded_returns.push((Rc::clone(inputs), row_return.evidence()));
+                // The walk event needs the kind, not the union of positive types.
+                if return_evidence.evidence().is_none() {
+                    return_evidence = join_path_results(world, return_evidence, row_return);
+                }
+            } else {
+                return_evidence = join_path_results(world, return_evidence, row_return);
             }
         }
         judge_map_bases(
@@ -706,8 +761,13 @@ fn walk_activation(
     }
     answering_clauses.sort_unstable();
     answering_clauses.dedup();
-    for columns in &input_rows {
+    for (index, columns) in input_rows.iter().enumerate() {
         if let Some(contract_return_ty) = activation_contract_return(world, function, columns, walk.uses) {
+            if guarded {
+                let answer = &mut guarded_returns[index].1;
+                *answer = answer.map(|ty| refine_observed_return(world, ty, Some(contract_return_ty)));
+                continue;
+            }
             return_evidence = if is_extern {
                 // An extern's declaration is its only witness: the contract
                 // applied to this row IS the return, not a refinement of a
@@ -818,20 +878,25 @@ fn walk_activation(
     // reader-visible content -- a silent missed movement. Retiring an
     // activation clears its slot, which keeps this true.
     debug_assert!(
-        world.has_fact(&FactKey::ReturnType(activation.clone()))
-            || world.activation_return_evidence(activation).is_none(),
+        world.has_fact(&FactKey::ReturnType(activation.clone())) || !world.has_activation_return(activation),
         "a ReturnType claim is absent while its store holds content -- revision-0 minting would lie"
     );
-    let held = std::mem::take(&mut walk.claims).into_held(&analysis_calls);
+    let held = std::mem::take(&mut walk.claims).into_held(world.types(), &analysis_calls);
     world.replace_map_warnings(activation, warnings);
     world.hold_refusals(tel, Job::AnalyzeActivation(activation.clone()), held);
     if !walk.withholds_return() {
-        let return_changed = super::super::drive::ExecutionContext::new(world, tel)
-            .define_activation_return(activation, return_evidence.evidence());
-        let return_fact = FactKey::ReturnType(activation.clone());
-        outputs.push(return_fact.clone());
-        if return_changed {
-            changed.push(return_fact);
+        let evidence = if guarded {
+            ReturnEvidence::Guarded(guarded_returns)
+        } else {
+            ReturnEvidence::Whole(return_evidence.evidence())
+        };
+        for (fact, moved) in
+            super::super::drive::ExecutionContext::new(world, tel).publish_activation_return(activation, evidence)
+        {
+            if moved {
+                changed.push(fact.clone());
+            }
+            outputs.push(fact);
         }
     }
 
@@ -966,7 +1031,7 @@ fn raises_of(
     function: FunctionId,
     trimmed: &TrimmedPlans,
     calls: &[CallEmission],
-    input_rows: &[Vec<Ty>],
+    input_rows: &[Rc<[Ty]>],
     calls_a_value_that_can_fail: bool,
 ) -> Vec<(RaiseKind, Raised)> {
     let failing_plans = trimmed
@@ -1715,9 +1780,10 @@ fn callee_function(callee: &DirectCallee, emission: Option<&CallEmission>) -> Op
 /// with a constant index: the call holds field `index` of the tuple's type,
 /// provided no other clause of the function can answer a value.
 /// When the tuple is known to be a tuple and none the type admits has that
-/// field, no value can come back: the call is a proven fault, reported at the
-/// call as a spec violation, as a call outside a spec's domain is. A library
-/// body is not judged (`function_contract_is_enforced`).
+/// field, no value can come back on this path: the path claims the fault, as
+/// a path reaching a call outside a spec's domain claims its rejection, and
+/// the walk refuses the program only when every path to the read claims it.
+/// A library body is not judged (`function_contract_is_enforced`).
 #[allow(clippy::too_many_arguments)]
 fn narrow_forwarded_read(
     world: &mut World,
@@ -1728,30 +1794,30 @@ fn narrow_forwarded_read(
     args: &[CallArg],
     values: &SemanticValues,
     call_return: CallReturn,
-    uses: &mut UseCollector,
-) -> Result<CallReturn, WalkStop> {
+    walk: &mut SemanticWalk,
+) -> CallReturn {
     let CallReturn::Known(ty) = call_return else {
-        return Ok(call_return);
+        return call_return;
     };
     let Some(function) = callee_function(callee, emission) else {
-        return Ok(call_return);
+        return call_return;
     };
     let Some(read) = forwarded_read(world, function) else {
-        return Ok(call_return);
+        return call_return;
     };
     let Some(written) = args
         .get(read.index)
         .and_then(|arg| values.int_constants.get(&arg.value))
     else {
-        return Ok(call_return);
+        return call_return;
     };
     let sound =
-        emission.is_some_and(|emission| only_reading_clause_answers(world, &emission.activations, function, uses));
+        emission.is_some_and(|emission| only_reading_clause_answers(world, &emission.activations, function, walk.uses));
     if !sound {
-        return Ok(call_return);
+        return call_return;
     }
     let Some(tuple) = args.get(read.tuple).and_then(|arg| value_ty(values, arg.value)) else {
-        return Ok(call_return);
+        return call_return;
     };
     // An index below the first field is past every tuple as surely as one
     // above the last.
@@ -1767,24 +1833,23 @@ fn narrow_forwarded_read(
             && !world.types().is_empty(&tuple)
             && !world.is_bootstrap(world.function_definition(activation.function).0.owner);
         if judged {
-            return Err(emit_field_past_every_arity(world, &tuple, *written, callsite.span()));
+            walk.claims
+                .field_past_every_arity(world.types_mut(), callsite.span(), *written, tuple);
         }
-        return Ok(call_return);
+        return call_return;
     }
     let narrowed = world.types_mut().intersect(ty, field);
-    Ok(CallReturn::Known(narrowed))
+    CallReturn::Known(narrowed)
 }
 
-fn emit_field_past_every_arity(world: &World, tuple: &Ty, index: i64, span: Span) -> WalkStop {
-    let observed = world.types().display_for_diag(tuple);
-    WalkStop::failed(
-        Diagnostic::error(
-            codes::SPEC_VIOLATION,
-            format!("field {index} lies outside every tuple the argument can be, {observed}"),
-            span,
-        )
-        .with_label("this read always fails"),
+fn field_past_every_arity(types: &Types, tuple: &Ty, index: i64, span: Span) -> Diagnostic {
+    let observed = types.display_for_diag(tuple);
+    Diagnostic::error(
+        codes::SPEC_VIOLATION,
+        format!("field {index} lies outside every tuple the argument can be, {observed}"),
+        span,
     )
+    .with_label("this read always fails")
 }
 
 /// Join two targets of the same call (several protocol targets, or several
@@ -1982,8 +2047,8 @@ fn analyze_tail(
                 args,
                 values,
                 call_return,
-                walk.uses,
-            )?;
+                walk,
+            );
             if let Some(mut emission) = emission {
                 let passed = args
                     .iter()
@@ -4032,18 +4097,15 @@ fn prepare_function_call(
     arg_types: &[Ty],
 ) -> (ActivationKey, CallReturn) {
     let activation = call_key(world, caller, function, arg_types);
-    let fact = FactKey::ReturnType(activation.clone());
-    let call_return = match uses.answer(world, fact) {
-        AnswerUse::Partner(_) => match world.activation_return(&activation) {
-            Some(ty) => CallReturn::Known(ty),
-            None => CallReturn::Unknown(UnknownWhy::PartnerRead),
-        },
-        AnswerUse::Concluded(_) => match world.activation_return(&activation) {
-            Some(ty) => CallReturn::Known(ty),
-            None => CallReturn::NeverReturns(NoReturnWhy::CalleeNeverReturns),
-        },
-        AnswerUse::Wait(_) => CallReturn::awaited(uses),
+    let (fact, projected) = world.call_return_projection(&activation, arg_types);
+    let absent = match uses.answer(world, fact) {
+        AnswerUse::Partner(_) => CallReturn::Unknown(UnknownWhy::PartnerRead),
+        AnswerUse::Concluded(_) => CallReturn::NeverReturns(NoReturnWhy::CalleeNeverReturns),
+        AnswerUse::Wait(_) => return (activation, CallReturn::awaited(uses)),
     };
+    let call_return = projected
+        .or_else(|| world.project_activation_return(&activation))
+        .map_or(absent, CallReturn::Known);
     (activation, call_return)
 }
 

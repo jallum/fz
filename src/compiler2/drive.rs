@@ -7,6 +7,7 @@
 use crate::diag::Diagnostic;
 use crate::diag::driver::emit_through;
 use crate::fast_hash::HashSet;
+use std::rc::Rc;
 use std::time::Duration;
 
 use crate::telemetry::{RawSpanStop0, RawSpanTelemetry, TelemetryExt};
@@ -16,7 +17,7 @@ use super::identity::{ActivationKey, ExecutableKey, FunctionId, ModuleId, RootId
 use super::pull::{ProductKey, ProductScope};
 use super::reach::ReachSeed;
 use super::semantic::{CallSiteKey, CallableConstructionTargetKey};
-use super::types::Types;
+use super::types::{Ty, Types};
 use super::work_start::{JobStartCause, WorkStartReason};
 use super::world::World;
 use fz_engine::SemanticOrd;
@@ -385,6 +386,7 @@ pub enum FactKey {
     ActivationInputs(ActivationKey),
     ActivationAnalyzed(ActivationKey),
     ReturnType(ActivationKey),
+    ReturnForInputs(ActivationKey, Rc<[Ty]>),
     CallSiteTargets(CallSiteKey),
     CallSiteSummary(CallSiteKey),
     Executable(ExecutableKey),
@@ -446,7 +448,7 @@ impl FactKey {
             FactKey::Activation(_) => "a call's activation",
             FactKey::ActivationInputs(_) => "a call's activation inputs",
             FactKey::ActivationAnalyzed(_) => "a call's activation analysis",
-            FactKey::ReturnType(_) => "a call's return type",
+            FactKey::ReturnType(_) | FactKey::ReturnForInputs(..) => "a call's return type",
             FactKey::CallSiteTargets(_) => "a call site's targets",
             FactKey::CallSiteSummary(_) => "a call site's summary",
             FactKey::Executable(_) => "an executable",
@@ -490,6 +492,9 @@ impl FactKey {
             | (FactKey::ActivationInputs(left), FactKey::ActivationInputs(right))
             | (FactKey::ActivationAnalyzed(left), FactKey::ActivationAnalyzed(right))
             | (FactKey::ReturnType(left), FactKey::ReturnType(right)) => left.semantic_cmp(right, types),
+            (FactKey::ReturnForInputs(left, a), FactKey::ReturnForInputs(right, b)) => left
+                .semantic_cmp(right, types)
+                .then_with(|| types.cmp_activation_tys(a, b)),
             (FactKey::CallSiteTargets(left), FactKey::CallSiteTargets(right))
             | (FactKey::CallSiteSummary(left), FactKey::CallSiteSummary(right)) => left.semantic_cmp(right, types),
             (FactKey::CallableConstructionTarget(left), FactKey::CallableConstructionTarget(right)) => {
@@ -550,6 +555,7 @@ fn fact_diagnostic_rank(fact: &FactKey) -> u8 {
         FactKey::ExecutableReach(..) => 41,
         FactKey::TransportInterface(_) => 42,
         FactKey::TransportBody(_) => 43,
+        FactKey::ReturnForInputs(..) => 44,
     }
 }
 
@@ -562,6 +568,7 @@ impl ClaimShape for FactKey {
         matches!(
             self,
             FactKey::ReturnType(_)
+                | FactKey::ReturnForInputs(..)
                 | FactKey::ActivationInputs(_)
                 | FactKey::RuntimeDemandInput(_)
                 | FactKey::IncomingInputSlot(_)
@@ -993,6 +1000,7 @@ impl World {
             // seed is demanded along with it.
             FactKey::ActivationAnalyzed(activation)
             | FactKey::ReturnType(activation)
+            | FactKey::ReturnForInputs(activation, _)
             | FactKey::CallSiteTargets(CallSiteKey { activation, .. })
             | FactKey::CallSiteSummary(CallSiteKey { activation, .. }) => {
                 let activation = activation.clone();
@@ -1204,6 +1212,7 @@ impl World {
             }
             FactKey::ActivationAnalyzed(activation)
             | FactKey::ReturnType(activation)
+            | FactKey::ReturnForInputs(activation, _)
             | FactKey::CallSiteTargets(CallSiteKey { activation, .. })
             | FactKey::CallSiteSummary(CallSiteKey { activation, .. }) => {
                 Some(Job::AnalyzeActivation(activation.clone()))

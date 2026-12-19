@@ -17994,6 +17994,61 @@ fn a_literal_index_outside_every_tuple_the_argument_can_be_is_a_spec_violation_n
     }
 }
 
+/// A machine whose second field grows one field wider at each of three
+/// states. Its run returns `{state, built}` where `built` is `:v`, a pair, a
+/// triple or a four-tuple, depending on how long the input was.
+const GROWING_TUPLE_MACHINE: &str = "defmodule Machine do\n\
+     \x20 def run(<<_, rest::bits>>, {state, built}), do: run(rest, step(state, built))\n\
+     \x20 def run(<<>>, result), do: result\n\
+     \x20 defp step(:s0, x), do: {:s1, {x, :p}}\n\
+     \x20 defp step(:s1, x), do: {:s2, {x, :p, :p}}\n\
+     \x20 defp step(:s2, x), do: {:s3, {x, :p, :p, :p}}\n\
+     \x20 defp step(:s3, x), do: {:s3, x}\n\
+     end\n";
+
+/// Destructuring the run's result walks the rest of `main` once per shape
+/// `built` can have. A read of field 3 fails on the pair and the triple but
+/// answers on the four-tuple, so it is not a fault the compile can prove:
+/// the program compiles and runs as Elixir does.
+#[test]
+fn a_read_that_fails_on_some_shapes_of_a_destructured_value_is_not_a_proven_fault() {
+    let source = format!(
+        "{GROWING_TUPLE_MACHINE}def main() do\n\
+         \x20 {{state, built}} = Machine.run(\"abcd\", {{:s0, :v}})\n\
+         \x20 dbg({{state, tuple_size(built), elem(built, 3)}})\n\
+         end\n"
+    );
+    let printed = dbg_of_run(&source, |compiler, root| {
+        compiler.run_root_interp(root).expect("the program compiles and runs");
+    });
+    assert_eq!(printed, "{:s3, 4, :p}");
+}
+
+/// The same destructure with a read no shape of `built` can answer: field 4
+/// lies past the four-tuple, the triple and the pair, and `:v` is no tuple.
+/// Every path to the read fails, so the compile proves the fault and refuses
+/// the program, once, naming every tuple the paths brought to the read.
+#[test]
+fn a_read_that_fails_on_every_shape_of_a_destructured_value_is_a_proven_fault() {
+    let reports = diagnostics_of_a_failed_compile(&format!(
+        "{GROWING_TUPLE_MACHINE}def main() do\n\
+         \x20 {{_state, built}} = Machine.run(\"abcd\", {{:s0, :v}})\n\
+         \x20 dbg(elem(built, 4))\n\
+         end\n"
+    ));
+    assert_eq!(
+        reports,
+        vec![(
+            codes::SPEC_VIOLATION.0,
+            "field 4 lies outside every tuple the argument can be, \
+             {:v, :p} | {{:v, :p}, :p, :p} | {{{:v, :p}, :p, :p}, :p, :p, :p}"
+                .to_string(),
+            "elem(built, 4)".to_string(),
+        )],
+        "the read is refused once, as a spec violation"
+    );
+}
+
 /// However a call spells a module nothing defines, the compile says one
 /// thing: that module is not defined, under the call that names it. The
 /// function the call sits in is written in the source, so its not finishing

@@ -1,0 +1,27 @@
+#---
+# purpose: "a recursive decoder's return still admits the populated list and map after its initial empty-accumulator row retires"
+# kind: run
+# oracle: self
+# oracle.stamp: b8e6ab914871cbc8
+#---
+defmodule DecoderCase do
+  def decode(b), do: val(b)
+  def val(<<"true", r :: binary>>), do: {:ok, true, r}
+  def val(<<"{", r :: binary>>), do: object(r, %{})
+  def val(<<"[", r :: binary>>), do: array(r, [])
+  def val(b), do: {:error, b}
+  def object(<<"}", r :: binary>>, acc), do: {:ok, acc, r}
+  def object(b, acc), do: object_value(val(b), acc)
+  def object_value({:ok, v, r}, acc), do: object(r, Map.put(acc, "k", v))
+  def object_value(other, _acc), do: other
+  def array(<<"]", r :: binary>>, acc), do: {:ok, acc, r}
+  def array(b, acc), do: array_value(val(b), acc)
+  def array_value({:ok, v, r}, acc), do: array(r, [v | acc])
+  def array_value(other, _acc), do: other
+  def main() do
+    {:ok, [%{"k" => true}], ""} = decode("[{true}]")
+    IO.inspect(:ok)
+  end
+end
+
+DecoderCase.main()

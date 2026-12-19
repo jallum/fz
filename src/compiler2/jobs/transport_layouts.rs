@@ -439,7 +439,8 @@ impl LayoutInputs {
         demand: &RuntimeDemand,
     ) -> bool {
         let typed = !position_aliases_caller_return(&self.facts, position)
-            || world.activation_return(&self.executable.activation).is_some();
+            || (world.has_fact(&FactKey::ReturnType(self.executable.activation.clone()))
+                && world.has_activation_return(&self.executable.activation));
         typed && !demands_nothing(demand, recipe)
     }
 
