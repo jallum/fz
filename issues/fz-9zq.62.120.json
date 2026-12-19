@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.120",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "2026-12-18, user: 'we might want to add one more, to limit the amount of time a single job can run to x milliseconds.' Added to the proposal as a third limit, --x-limit-job-time \u003cms\u003e, default none. Read on develop 8f295d914: the drive loop checks its limit only between steps (product_drive/agenda.rs run()), so nothing today can stop a job that does not return; fz2 starts no thread of its own. So this limit cannot be a check at the job's end: it has to be a watchdog. Proposed shape: a handler on the fz.compiler2.job span (start_job_span in drive.rs already hands it the Job and its start cause) records which job started and when in a cell a watchdog thread can read; if the same job is still running at its deadline the watchdog prints the gave-up message naming that job and ends the process. The compiler core learns nothing new: no check inside jobs. Open point: the watchdog cannot touch World, so the job's name has to be rendered when the job starts (a cost paid only when the flag is given) or reported as kind plus ids. Specimen: fz-9zq.71 (one job past 15 s). Wall clock, so not a verdict any test should rest on.",
+      "timestamp": "2026-12-19T03:14:16Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "The drive limit and a job budget are stop handlers the front end installs, set by --x-limit flags",
   "type": "task",
-  "updated_at": "2026-12-19T03:04:21Z"
+  "updated_at": "2026-12-19T03:14:16Z"
 }
