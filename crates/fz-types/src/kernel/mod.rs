@@ -7034,6 +7034,9 @@ mod attrs_test;
 mod walker_cost_test;
 
 #[cfg(test)]
+mod sharing_test;
+
+#[cfg(test)]
 mod map_domains_test;
 
 #[cfg(test)]

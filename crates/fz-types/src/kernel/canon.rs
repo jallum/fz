@@ -41,6 +41,7 @@ use super::emptiness::{self, NonEmptyLists};
 use super::format::binder_name;
 use super::format::brand_refinement;
 use super::map_line;
+use super::sharing::{SharedWalk, Sharing, can_share, render_shared};
 use super::sigs::{ArrowSig, ClosureLit, ListSig, MapSig, ResourceSig, TupleSig};
 use super::{CallableValueKind, MapKey, Ty, TyCtx, TypeVarId, Types};
 
@@ -60,6 +61,7 @@ pub struct TyCanon<'a> {
     /// The members of recursive types the rendering is inside, outermost
     /// first; a member met again is named by its depth here.
     entered: Vec<Ty>,
+    sharing: Sharing,
     #[cfg(any(test, feature = "test-support"))]
     alpha_names: Option<HashMap<TypeVarId, usize>>,
     #[cfg(any(test, feature = "test-support"))]
@@ -74,6 +76,7 @@ impl<'a> TyCanon<'a> {
             fingerprints: HashMap::default(),
             whole: HashMap::default(),
             entered: Vec::new(),
+            sharing: Sharing::Off,
             #[cfg(any(test, feature = "test-support"))]
             alpha_names: None,
             #[cfg(any(test, feature = "test-support"))]
@@ -100,7 +103,9 @@ impl<'a> TyCanon<'a> {
             return Arc::clone(hit);
         }
         let cx = types.ctx();
-        let text: Arc<str> = format!("{} {}", self.fingerprint_at(cx, ty), self.body(cx, ty)).into();
+        let fingerprint = self.fingerprint_at(cx, ty);
+        let body = render_shared(&mut CanonWalk { canon: self, cx }, ty);
+        let text: Arc<str> = format!("{fingerprint} {body}").into();
         self.whole.insert(ty, Arc::clone(&text));
         text
     }
@@ -151,13 +156,31 @@ impl<'a> TyCanon<'a> {
     /// so it is remembered only when nothing is. Any other type that mentions
     /// a member is not reachable from that member, so its text never depends
     /// on what is entered.
+    ///
+    /// A body is remembered only while sharing is off: a sharing walk writes
+    /// a type's shared parts by name, which belongs to one rendering.
     fn body(&mut self, cx: TyCtx<'_>, ty: Ty) -> Arc<str> {
-        if let Some(hit) = self.bodies.get(&ty) {
+        let remembered = self.sharing.is_off();
+        if remembered && let Some(hit) = self.bodies.get(&ty) {
             return Arc::clone(hit);
+        }
+        if can_share(cx, ty) {
+            if let Some(text) = self.sharing.occurrence(ty) {
+                return text;
+            }
+            self.sharing.enter(ty);
+            let text: Arc<str> = self.descr_body(cx, cx.descr(&ty), Provenance::Interned).into();
+            self.sharing.leave();
+            if remembered {
+                self.bodies.insert(ty, Arc::clone(&text));
+            }
+            return text;
         }
         if !cx.recursion.is_member(ty) {
             let text: Arc<str> = self.descr_body(cx, cx.descr(&ty), Provenance::Interned).into();
-            self.bodies.insert(ty, Arc::clone(&text));
+            if remembered {
+                self.bodies.insert(ty, Arc::clone(&text));
+            }
             return text;
         }
         if let Some(depth) = self.entered.iter().position(|t| *t == ty) {
@@ -169,7 +192,7 @@ impl<'a> TyCanon<'a> {
         let inner = self.descr_body(cx, cx.descr(&ty), Provenance::Interned);
         self.entered.pop();
         let text: Arc<str> = format!("μ{binder}. {inner}").into();
-        if outermost {
+        if outermost && remembered {
             self.bodies.insert(ty, Arc::clone(&text));
         }
         text
@@ -502,6 +525,29 @@ impl<'a> TyCanon<'a> {
         clause: fn(&mut Self, TyCtx<'_>, &Conj<T>) -> String,
     ) -> Vec<String> {
         clauses.iter().map(|c| clause(self, cx, c)).collect()
+    }
+}
+
+/// One rendering's walk, for [`render_shared`].
+struct CanonWalk<'r, 'a, 'c> {
+    canon: &'r mut TyCanon<'a>,
+    cx: TyCtx<'c>,
+}
+
+impl SharedWalk for CanonWalk<'_, '_, '_> {
+    fn sharing(&mut self) -> &mut Sharing {
+        &mut self.canon.sharing
+    }
+
+    fn walk(&mut self, ty: Ty) -> String {
+        self.canon.body(self.cx, ty).to_string()
+    }
+
+    fn shared_body(&mut self, ty: Ty) -> String {
+        let outer = std::mem::take(&mut self.canon.entered);
+        let text = self.canon.descr_body(self.cx, self.cx.descr(&ty), Provenance::Interned);
+        self.canon.entered = outer;
+        text
     }
 }
 

@@ -459,3 +459,21 @@ fn the_display_of_a_doubling_tower_is_linear_in_its_handles() {
         rendered.len()
     );
 }
+
+/// The canonical rendering, which defines every type the telemetry stream
+/// and the backend dump name, is bounded the same way.
+#[test]
+fn the_canonical_rendering_of_a_doubling_tower_is_linear_in_its_handles() {
+    let mut t = Types::new();
+    let int = t.int();
+    let tower = doubling_tower(&mut t, int, DEPTH);
+    let labels = |target: ClosureTarget| format!("{target:?}");
+
+    let rendered = TyCanon::new(&labels).render(&t, tower);
+
+    assert!(
+        rendered.len() <= RENDERED_PER_HANDLE * DEPTH,
+        "{} bytes to canonically render a tower of {DEPTH}",
+        rendered.len()
+    );
+}
