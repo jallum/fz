@@ -10,8 +10,8 @@
   "labels": [],
   "parent": "fz-t93",
   "priority": 1,
-  "status": "in_progress",
+  "status": "open",
   "title": "A read-free derivation owned by a run in an open group is not vetoed at quiescence",
   "type": "bug",
-  "updated_at": "2026-12-19T19:05:39Z"
+  "updated_at": "2026-12-19T19:05:58Z"
 }
