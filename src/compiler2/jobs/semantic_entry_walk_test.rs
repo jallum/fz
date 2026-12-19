@@ -1,48 +1,36 @@
+use crate::compiler2::drive_harness::{entries_walked, on_a_small_stack};
 use crate::compiler2::{CodeSubmission, Compiler2, ExecutableNeed, RootSubmission};
-use crate::telemetry::{Capture, ConfiguredTelemetry, Value};
+use crate::telemetry::{Capture, ConfiguredTelemetry};
 use fz_engine::DriveOutcome;
 
-/// The stack the walk runs on: the size Rust gives a spawned thread.
-const WALK_STACK: usize = 2 << 20;
-
-/// Drives `def f(x)` with `steps` as its body to settled facts, on a thread
-/// with [`WALK_STACK`], and returns the most entries one semantic walk
-/// visited. Driving settles every activation's analysis and lowers nothing.
+/// Drives `def f(x)` with `steps` as its body to settled facts on a small
+/// stack, and returns the most entries one semantic walk visited. Driving
+/// settles every activation's analysis and lowers nothing further.
 fn deepest_walk(steps: String) -> u64 {
-    std::thread::Builder::new()
-        .stack_size(WALK_STACK)
-        .spawn(move || {
-            let tel = ConfiguredTelemetry::new();
-            let walks = Capture::new();
-            walks.install(&tel, &["fz", "compiler2", "semantic", "walk"]);
-            let mut compiler = Compiler2::new(tel);
-            compiler.submit_code(CodeSubmission {
-                name: Some("long_body.fz".to_string()),
-                text: format!("def f(x) do\n{steps}    x\nend\ndef main(), do: IO.inspect(f(0))\n"),
-            });
-            compiler.submit_root(RootSubmission {
-                module_name: None,
-                name: "main".to_string(),
-                arity: 0,
-                need: ExecutableNeed::Value,
-            });
-            assert!(
-                matches!(compiler.drive(), DriveOutcome::Resolved),
-                "the program settles"
-            );
-            walks
-                .events()
-                .iter()
-                .map(|event| match event.measurements.get("entries_walked") {
-                    Some(Value::U64(walked)) => *walked,
-                    other => panic!("the walk reports entries_walked, found {other:?}"),
-                })
-                .max()
-                .expect("the program has semantic walks")
-        })
-        .expect("spawn the walk's thread")
-        .join()
-        .expect("the walk finishes on its thread's stack")
+    on_a_small_stack(move || {
+        let tel = ConfiguredTelemetry::new();
+        let walks = Capture::new();
+        walks.install(&tel, &["fz", "compiler2", "semantic", "walk"]);
+        let mut compiler = Compiler2::new(tel);
+        compiler.submit_code(CodeSubmission {
+            name: Some("long_body.fz".to_string()),
+            text: format!("def f(x) do\n{steps}    x\nend\ndef main(), do: IO.inspect(f(0))\n"),
+        });
+        compiler.submit_root(RootSubmission {
+            module_name: None,
+            name: "main".to_string(),
+            arity: 0,
+            need: ExecutableNeed::Value,
+        });
+        assert!(
+            matches!(compiler.drive(), DriveOutcome::Resolved),
+            "the program settles"
+        );
+        entries_walked(&walks)
+            .into_iter()
+            .max()
+            .expect("the program has semantic walks")
+    })
 }
 
 /// Each call's return enters the entry that continues the body, so a body of

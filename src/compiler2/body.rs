@@ -998,6 +998,26 @@ impl ControlDispatch {
 }
 
 impl LoweredTail {
+    /// The `index`th entry a branching tail enters: an `if`'s then and else;
+    /// a dispatch's outcomes, then its miss; a receive's outcomes, then its
+    /// `after`; a `try`'s body, then its handler. `None` past the last, and
+    /// for a tail that does not branch.
+    pub(crate) fn branch(&self, index: usize) -> Option<ControlEntryId> {
+        match self {
+            Self::If {
+                then_entry, else_entry, ..
+            } => [*then_entry, *else_entry].get(index).copied(),
+            Self::Dispatch { dispatch, .. } => dispatch.successors().nth(index),
+            Self::Receive(receive) => match receive.outcomes.get(index) {
+                Some(edge) => Some(edge.target),
+                None if index == receive.outcomes.len() => receive.after.as_ref().map(|after| after.entry),
+                None => None,
+            },
+            Self::Try { body, handler, .. } => [*body, *handler].get(index).copied(),
+            Self::Value { .. } | Self::DirectCall { .. } | Self::ClosureCall { .. } | Self::Unreachable => None,
+        }
+    }
+
     pub(crate) fn outcome_edges(&self) -> &[OutcomeEdge] {
         match self {
             Self::Dispatch { dispatch, .. } => &dispatch.outcomes,

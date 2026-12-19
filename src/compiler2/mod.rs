@@ -18,6 +18,7 @@ pub(crate) mod dispatch;
 mod dispatch_reachability;
 mod drive;
 mod dump;
+mod entry_walk;
 mod env_projection;
 mod executable_facts;
 mod frontdoor;
