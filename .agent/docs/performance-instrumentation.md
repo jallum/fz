@@ -63,8 +63,9 @@ investigation reads: which formula ran, on what evidence, and what it moved.
 
 **Return ascents** — `fz.compiler2.return_type.defined` fires on every round
 that moves an activation's return evidence. It names the activation
-(`root_id`/`function_id`/`arrow`) and projects the evidence standing after the round plus `ascents`, the ladder's
-own round counter since the last rebase — not a fact revision.
+(`root_id`/`function_id`/`arrow`) and projects the evidence standing after the
+round. The compiler keeps no counter of the rounds: a handler that wants one
+counts the events per activation.
 `fz.compiler2.type.clash_folded` fires where a type that repeated itself was
 folded instead of climbing. No count of ascents stops a compile: a climb that
 gains an atom or a constructor each round runs to its end, and the number of

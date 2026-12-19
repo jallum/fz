@@ -1166,14 +1166,6 @@ impl World {
         self.activations.get(key).and_then(|slot| slot.return_ty().copied())
     }
 
-    /// How many strict ascents the activation's return evidence has taken
-    /// since its last rebase. An activation with no slot has taken none.
-    pub(crate) fn activation_return_ascents(&self, key: &ActivationKey) -> u32 {
-        #[cfg(test)]
-        self.telemetry_query_count.set(self.telemetry_query_count.get() + 1);
-        self.activations.get(key).map_or(0, |slot| slot.return_ascents())
-    }
-
     fn conclude_activation_input_contributions(
         &mut self,
         job: &Job,
@@ -4409,15 +4401,11 @@ impl World {
         self.activations.define_analysis(key, analysis)
     }
 
-    fn define_activation_return_outcome(
-        &mut self,
-        key: &ActivationKey,
-        evidence: Option<Ty>,
-    ) -> super::semantic::ReturnDefine {
+    fn define_activation_return(&mut self, key: &ActivationKey, evidence: Option<Ty>) -> bool {
         let rebased = self.work_graph.rebased(&Job::AnalyzeActivation(key.clone()));
-        let outcome = self.activations.define_return(&mut self.types, key, evidence, rebased);
+        let changed = self.activations.define_return(&mut self.types, key, evidence, rebased);
         self.report_clash_folds(ClashSite::Return, key.function);
-        outcome
+        changed
     }
 
     pub fn define_callsite_summary(
@@ -5052,11 +5040,11 @@ impl<T: Telemetry> ExecutionContext<'_, T> {
         // The publisher of a ReturnType claim is, by construction, the
         // activation's own analysis job — its rebase state selects join
         // (the within-epoch ascent) or replace (the narrowing path).
-        let outcome = self.world.define_activation_return_outcome(key, evidence);
-        if outcome.changed {
+        let changed = self.world.define_activation_return(key, evidence);
+        if changed {
             self.emit_world_key(&["fz", "compiler2", "return_type", "defined"], key);
         }
-        outcome.changed
+        changed
     }
 
     pub fn define_callsite_summary(

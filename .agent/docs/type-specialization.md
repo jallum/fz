@@ -546,11 +546,9 @@ instead, so each rung would key a new activation with a fresh budget; the
 evidence row of each rung repeats the standing row's tuple, the clash rule folds
 the accumulator column where it grew, and the program compiles and runs.
 
-These counts are whole-compile totals on one cold compile, not the ladder's own
-round counter. `ActivationSlot::ascents` resets to zero when an activation is
-rebased and the climb starts again, while every revision in the new epoch still
-fires `return_type.defined`, so a warm or re-driven world counts the epochs
-together and `ascents` does not.
+These counts are whole-compile totals on one cold compile. A rebase starts an
+activation's climb again, and every revision in the new epoch still fires
+`return_type.defined`, so a warm or re-driven world counts the epochs together.
 
 ```text
 fib(0,0,1), fib(1,0,1), fib(10,0,1), fib(20,0,1)
