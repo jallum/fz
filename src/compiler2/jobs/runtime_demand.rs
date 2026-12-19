@@ -6,10 +6,11 @@ use std::rc::Rc;
 
 use super::super::body::{
     CallArg, CallInputMode, CallSiteId, ControlDestination, ControlDispatch, ControlEntryId, DeliveredValueSource,
-    LoweredBody, LoweredEntry, LoweredStep, LoweredTail, SubjectOwner, ValueId,
+    DirectCallee, LoweredBody, LoweredEntry, LoweredStep, LoweredTail, SubjectOwner, ValueId,
 };
 use super::super::callsite_dispatch::dispatch_stress;
 use super::super::drive::{AnswerUse, FactKey, Job, JobEffects, UseCollector, settled_uses};
+use super::super::entry_walk::{EnterResult, Entered, EntryWalk, ResumeResult, Resumed, walk_entries};
 use super::super::executable_facts::{
     ExecutableFacts, LocalCallableProducer, RuntimeDemandFacts, project_missing_runtime_demand_types,
 };
@@ -1308,19 +1309,22 @@ fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaI
     let mut walks = EntryDemandWalkTable::new(facts.body.value_count());
     for clause_id in walked_clauses {
         let clause = &clauses[clause_id as usize];
-        let mut live = collect_entry_live_demands(
-            types,
-            executable,
-            entries.as_slice(),
-            clause.entry,
-            &demands.own_return_demand,
-            facts,
-            demands,
-            &mut out,
-            &mut call_return_demands,
-            &mut callable_flows,
-            &mut walks,
-        );
+        let mut live = walk_entries(
+            &mut DemandWalk {
+                types,
+                executable,
+                entries: entries.as_slice(),
+                outgoing_demand: &demands.own_return_demand,
+                facts,
+                demands,
+                out: &mut out,
+                call_return_demands: &mut call_return_demands,
+                callable_flows: &mut callable_flows,
+                walks: &mut walks,
+            },
+            DemandArg::Clause(clause.entry),
+        )
+        .unwrap_or_else(|never| match never {});
         let entry_plan = facts.body.decision_plan(SubjectOwner::Clause(clause_id));
         for argument in &clause.arguments {
             let read = live.remove(&argument.parameter).unwrap_or_else(RuntimeDemand::ignore);
@@ -1372,448 +1376,413 @@ fn extern_param_demand(wire: ExternTy, projects: Option<ProjectedProperty>) -> R
     }
 }
 
-fn collect_entry_external_demands(
-    types: &Types,
-    executable: &ExecutableKey,
-    entries: &[LoweredEntry],
-    entry_id: ControlEntryId,
-    outgoing_demand: &RuntimeDemand,
-    facts: &RuntimeDemandFacts<'_>,
-    demands: &RuntimeDemandFormulaSnapshot,
-    out: &mut ExecutableRuntimeDemand,
-    call_return_demands: &mut HashMap<CallSiteId, RuntimeDemand>,
-    callable_flows: &mut CallableFlowBuilder,
-    walks: &mut EntryDemandWalkTable,
-) -> LiveDemands {
-    // What this join answers depends only on the entry and the demand flowing
-    // out of it. A join reached again with the same outgoing demand answers
-    // with the external demands it already recorded -- walking it again would
-    // record nothing new (every recorder below joins by union), so the second
-    // arrival just returns the stored answer.
-    let key = (entry_id, outgoing_demand.clone());
-    if let Some(cached) = walks.get(&key) {
-        return cached.clone();
+/// What each entry of one executable demands of values outside it, given
+/// `outgoing_demand`, the demand on the executable's own return.
+struct DemandWalk<'a, 'f> {
+    types: &'a Types,
+    executable: &'a ExecutableKey,
+    entries: &'a [LoweredEntry],
+    outgoing_demand: &'a RuntimeDemand,
+    facts: &'a RuntimeDemandFacts<'f>,
+    demands: &'a RuntimeDemandFormulaSnapshot,
+    out: &'a mut ExecutableRuntimeDemand,
+    call_return_demands: &'a mut HashMap<CallSiteId, RuntimeDemand>,
+    callable_flows: &'a mut CallableFlowBuilder,
+    walks: &'a mut EntryDemandWalkTable,
+}
+
+/// How the demand walk enters an entry.
+enum DemandArg {
+    /// A clause's own entry: what it demands of every value it reads.
+    Clause(ControlEntryId),
+    /// An entry another entry enters: what it demands of values outside
+    /// itself, its input and captures among them.
+    Entered(ControlEntryId),
+}
+
+/// An entry part-way through the demand walk.
+struct DemandVisit {
+    entry: ControlEntryId,
+    /// Whether its answer is what it demands outside itself, which the walk
+    /// table records.
+    entered: bool,
+    live: LiveDemands,
+    /// How many entries it has entered.
+    walked: usize,
+    tail_call_return: Option<(CallSiteId, ValueId)>,
+}
+
+impl DemandVisit {
+    fn enter(mut self, target: ControlEntryId) -> Resumed<Self, DemandArg, LiveDemands> {
+        self.walked += 1;
+        Resumed::Enter(self, DemandArg::Entered(target))
     }
-    let entry = &entries[entry_id.as_u32() as usize];
-    let mut live = collect_entry_live_demands(
-        types,
-        executable,
-        entries,
-        entry_id,
-        outgoing_demand,
-        facts,
-        demands,
-        out,
-        call_return_demands,
-        callable_flows,
-        walks,
-    );
-    let delivered = entry
-        .origin
-        .input_value()
-        .and_then(|value| live.remove(&value).map(|demand| (value, demand)))
-        .map(|(value, demand)| {
-            let demand = upgrade_joined_delivered_callable_value_demand(facts, callable_flows, value, demand);
-            record_delivered_call_return_demands(facts, call_return_demands, value, &demand);
-            join_map_demand(&mut out.value_demands, value, demand.clone());
-            (value, demand)
+}
+
+impl EntryWalk for DemandWalk<'_, '_> {
+    type Arg = DemandArg;
+    type Answer = LiveDemands;
+    type Visit = DemandVisit;
+    type Stop = std::convert::Infallible;
+
+    fn enter(&mut self, arg: DemandArg) -> EnterResult<Self> {
+        let (entry, entered) = match arg {
+            DemandArg::Clause(entry) => (entry, false),
+            DemandArg::Entered(entry) => {
+                // What this join answers depends only on the entry and the
+                // demand flowing out of it. A join reached again with the same
+                // outgoing demand answers with the external demands it already
+                // recorded -- walking it again would record nothing new (every
+                // recorder below joins by union), so the second arrival just
+                // takes the stored answer.
+                if let Some(cached) = self.walks.get(&(entry, self.outgoing_demand.clone())) {
+                    return Ok(Entered::Answered(cached.clone()));
+                }
+                (entry, true)
+            }
+        };
+        Ok(Entered::Walking(DemandVisit {
+            entry,
+            entered,
+            live: LiveDemands::new(),
+            walked: 0,
+            tail_call_return: None,
+        }))
+    }
+
+    fn resume(&mut self, mut visit: DemandVisit, answered: Option<LiveDemands>) -> ResumeResult<Self> {
+        let entries = self.entries;
+        let entry = &entries[visit.entry.as_u32() as usize];
+        match &entry.tail {
+            LoweredTail::Value { value, dest } => {
+                let (boundary_demand, external_demands) = match self.destination(dest, answered) {
+                    Ok(demands) => demands,
+                    Err(target) => return Ok(visit.enter(target)),
+                };
+                self.deliver_value(&mut visit.live, *value, boundary_demand, external_demands);
+            }
+            LoweredTail::DirectCall {
+                value,
+                callsite,
+                callee,
+                args,
+                dest,
+            } => {
+                let (boundary_demand, external_demands) = match self.destination(dest, answered) {
+                    Ok(demands) => demands,
+                    Err(target) => return Ok(visit.enter(target)),
+                };
+                self.deliver_call_return(&mut visit.live, *value, *callsite, boundary_demand, external_demands);
+                self.direct_call(&mut visit.live, *callsite, callee, args);
+                visit.tail_call_return = Some((*callsite, *value));
+            }
+            LoweredTail::ClosureCall {
+                value,
+                callsite,
+                callee,
+                args,
+                dest,
+                ..
+            } => {
+                let (boundary_demand, external_demands) = match self.destination(dest, answered) {
+                    Ok(demands) => demands,
+                    Err(target) => return Ok(visit.enter(target)),
+                };
+                self.deliver_call_return(&mut visit.live, *value, *callsite, boundary_demand, external_demands);
+                self.closure_call(&mut visit.live, *callsite, *callee, args);
+                visit.tail_call_return = Some((*callsite, *value));
+            }
+            tail => {
+                if let Some(external_demands) = answered {
+                    merge_live_demands(&mut visit.live, external_demands);
+                }
+                if visit.walked == 0 {
+                    self.before_branches(tail, &mut visit.live);
+                }
+                if let LoweredTail::Receive(receive) = tail
+                    && visit.walked == receive.outcomes.len()
+                    && let Some(after) = &receive.after
+                {
+                    note_live_demand(
+                        self.facts,
+                        self.out,
+                        &mut visit.live,
+                        after.timeout,
+                        RuntimeDemand::whole(),
+                    );
+                }
+                if let Some(target) = tail.branch(visit.walked) {
+                    return Ok(visit.enter(target));
+                }
+                self.after_branches(tail, &mut visit.live);
+            }
+        }
+        let live = self.finish_live(entry, visit.live, visit.tail_call_return);
+        Ok(Resumed::Answered(match visit.entered {
+            true => self.finish_entered(visit.entry, live),
+            false => live,
+        }))
+    }
+}
+
+impl DemandWalk<'_, '_> {
+    /// What the destination of a value or a call demands of the value it is
+    /// handed (`Ok` with what it demands of values outside it), or the entry
+    /// that must answer first.
+    fn destination(
+        &self,
+        dest: &ControlDestination,
+        answered: Option<LiveDemands>,
+    ) -> Result<(RuntimeDemand, LiveDemands), ControlEntryId> {
+        match (dest, answered) {
+            (ControlDestination::Return, _) => Ok((self.outgoing_demand.clone(), LiveDemands::new())),
+            (ControlDestination::Deliver(target), None) => Err(*target),
+            (ControlDestination::Deliver(target), Some(mut external_demands)) => {
+                let delivered = self.entries[target.as_u32() as usize]
+                    .origin
+                    .input_value()
+                    .expect("delivered control edges should target a resume entry");
+                let delivered_demand = external_demands.remove(&delivered).unwrap_or(RuntimeDemand::ignore());
+                Ok((delivered_demand, external_demands))
+            }
+        }
+    }
+
+    fn deliver_value(
+        &mut self,
+        live: &mut LiveDemands,
+        value: ValueId,
+        boundary_demand: RuntimeDemand,
+        external_demands: LiveDemands,
+    ) {
+        let demand = boundary_value_flow_demand(self.facts, self.callable_flows, value, boundary_demand);
+        note_live_demand(self.facts, self.out, live, value, demand);
+        merge_live_demands(live, external_demands);
+    }
+
+    /// What a call's value is demanded as, which is what the call is asked
+    /// to return.
+    fn deliver_call_return(
+        &mut self,
+        live: &mut LiveDemands,
+        value: ValueId,
+        callsite: CallSiteId,
+        boundary_demand: RuntimeDemand,
+        external_demands: LiveDemands,
+    ) {
+        let demand = boundary_value_flow_demand(self.facts, self.callable_flows, value, boundary_demand);
+        note_live_demand(self.facts, self.out, live, value, demand.clone());
+        record_call_return_demand(self.call_return_demands, callsite, demand);
+        merge_live_demands(live, external_demands);
+    }
+
+    /// What a direct call demands of its arguments and of the module value
+    /// it names.
+    fn direct_call(&mut self, live: &mut LiveDemands, callsite: CallSiteId, callee: &DirectCallee, args: &[CallArg]) {
+        let facts = self.facts;
+        let arg_demands = direct_call_arg_demands(
+            self.types,
+            self.executable,
+            callsite,
+            args,
+            facts,
+            self.demands,
+            self.callable_flows,
+        );
+        record_call_arg_demands(self.out, callsite, arg_demands.as_slice());
+        for (arg, demand) in args.iter().zip(arg_demands) {
+            note_live_demand(facts, self.out, live, arg.value, demand);
+        }
+        if let Some(module) = callee.module_value()
+            && facts.callsite_reads_its_module(callsite)
+        {
+            let ty = facts.value_type(module);
+            let asked = boundary_value_flow_demand_at(
+                facts,
+                self.callable_flows,
+                module,
+                Cow::Owned(facts.dispatch_demand(ty)),
+                ty,
+            );
+            note_live_demand(facts, self.out, live, module, asked.into_owned());
+        }
+        if let Some(module) = callee.module_value()
+            && facts
+                .callsites
+                .get(&callsite)
+                .is_some_and(CallSiteSummary::may_be_undefined)
+        {
+            let shown = facts.boundary_demand(facts.value_type(module));
+            note_live_demand(
+                facts,
+                self.out,
+                live,
+                module,
+                boundary_value_demand(facts, module, shown),
+            );
+        }
+    }
+
+    /// What a closure call demands of its callee and its arguments.
+    fn closure_call(&mut self, live: &mut LiveDemands, callsite: CallSiteId, callee: ValueId, args: &[CallArg]) {
+        let facts = self.facts;
+        let check = facts.value_types.get(&callee).map_or(CalleeCheck::KindAndArity, |ty| {
+            callee_check(self.types, *ty, args.len())
         });
-    let capture_demands = entry
-        .captures
-        .iter()
-        .map(|capture| {
-            let demand = live.remove(capture).unwrap_or(RuntimeDemand::ignore());
-            continuation_capture_demand(facts, callable_flows, *capture, demand)
-        })
-        .collect::<Vec<_>>();
-    record_entry_capture_demands(out, entry_id, capture_demands.iter());
-    for param in &entry.params {
-        if let Some(demand) = live.remove(param) {
-            walks.note_parameter(*param, demand);
+        let callee_callable = closure_callee_demand(
+            self.types,
+            facts,
+            args,
+            facts.callsites.get(&callsite),
+            check,
+            facts
+                .callsite_needs
+                .get(&callsite)
+                .copied()
+                .unwrap_or(ExecutableNeed::Value),
+        );
+        let callee_demand = RuntimeDemand::callable(callee_callable);
+        self.callable_flows.record_direct_demand(facts, callee, &callee_demand);
+        record_first_class_boundary_demand(facts, self.callable_flows, callee, &callee_demand, None);
+        note_live_demand(facts, self.out, live, callee, callee_demand);
+        let arg_demands = closure_call_arg_demands(
+            self.types,
+            self.executable,
+            callsite,
+            args,
+            facts,
+            self.demands,
+            self.callable_flows,
+        );
+        record_call_arg_demands(self.out, callsite, arg_demands.as_slice());
+        for (arg, demand) in args.iter().zip(arg_demands) {
+            note_live_demand(facts, self.out, live, arg.value, demand);
         }
     }
-    // What remains of `live` is what the entry demands of values outside it;
-    // the entry's own input and captures join it, and its parameters do not.
-    if let Some((value, demand)) = delivered {
-        live.insert(value, demand);
-    }
-    for (capture, demand) in entry.captures.iter().zip(capture_demands) {
-        if !demand.is_ignore() {
-            join_live_demand(&mut live, *capture, demand);
-        }
-    }
-    walks.record(key, live.clone());
-    live
-}
 
-fn collect_entry_live_demands(
-    types: &Types,
-    executable: &ExecutableKey,
-    entries: &[LoweredEntry],
-    entry_id: ControlEntryId,
-    outgoing_demand: &RuntimeDemand,
-    facts: &RuntimeDemandFacts<'_>,
-    demands: &RuntimeDemandFormulaSnapshot,
-    out: &mut ExecutableRuntimeDemand,
-    call_return_demands: &mut HashMap<CallSiteId, RuntimeDemand>,
-    callable_flows: &mut CallableFlowBuilder,
-    walks: &mut EntryDemandWalkTable,
-) -> LiveDemands {
-    let entry = &entries[entry_id.as_u32() as usize];
-    let mut live = LiveDemands::new();
-    let mut tail_call_return = None;
-    match &entry.tail {
-        LoweredTail::Value { value, dest } => {
-            let (boundary_demand, external_demands) = destination_demands(
-                types,
-                executable,
-                entries,
-                dest,
-                outgoing_demand,
-                facts,
-                demands,
-                out,
-                call_return_demands,
-                callable_flows,
-                walks,
-            );
-            let demand = boundary_value_flow_demand(facts, callable_flows, *value, boundary_demand);
-            note_live_demand(facts, out, &mut live, *value, demand);
-            merge_live_demands(&mut live, external_demands);
+    /// What a branching tail demands before it enters its first entry: an
+    /// `if` its condition, a decision and a receive their bindings.
+    fn before_branches(&mut self, tail: &LoweredTail, live: &mut LiveDemands) {
+        let bindings = match tail {
+            LoweredTail::If { cond, .. } => {
+                note_live_demand(self.facts, self.out, live, *cond, RuntimeDemand::whole());
+                return;
+            }
+            LoweredTail::Dispatch { bindings, .. } => bindings,
+            LoweredTail::Receive(receive) => &receive.bindings,
+            _ => return,
+        };
+        for value in bindings.pinned.iter().chain(bindings.prepared.iter()) {
+            note_live_demand(self.facts, self.out, live, *value, RuntimeDemand::whole());
         }
-        LoweredTail::DirectCall {
-            value,
-            callsite,
-            callee,
-            args,
-            dest,
-        } => {
-            let (boundary_demand, external_demands) = destination_demands(
-                types,
-                executable,
-                entries,
-                dest,
-                outgoing_demand,
-                facts,
-                demands,
-                out,
-                call_return_demands,
-                callable_flows,
-                walks,
-            );
-            let demand = boundary_value_flow_demand(facts, callable_flows, *value, boundary_demand);
-            note_live_demand(facts, out, &mut live, *value, demand.clone());
-            record_call_return_demand(call_return_demands, *callsite, demand);
-            tail_call_return = Some((*callsite, *value));
-            merge_live_demands(&mut live, external_demands);
-            let arg_demands = direct_call_arg_demands(
-                types,
-                executable,
-                *callsite,
-                args.as_slice(),
-                facts,
-                demands,
-                callable_flows,
-            );
-            record_call_arg_demands(out, *callsite, arg_demands.as_slice());
-            for (arg, demand) in args.iter().zip(arg_demands) {
-                note_live_demand(facts, out, &mut live, arg.value, demand);
-            }
-            if let Some(module) = callee.module_value()
-                && facts.callsite_reads_its_module(*callsite)
-            {
-                let ty = facts.value_type(module);
-                let asked = boundary_value_flow_demand_at(
-                    facts,
-                    callable_flows,
-                    module,
-                    Cow::Owned(facts.dispatch_demand(ty)),
-                    ty,
+    }
+
+    /// What a branching tail demands once every entry it enters has answered:
+    /// a decision of its inputs, through what its arms read of the
+    /// parameters it hands them; a receive records what its outcomes read of
+    /// the captures they share.
+    fn after_branches(&mut self, tail: &LoweredTail, live: &mut LiveDemands) {
+        let facts = self.facts;
+        match tail {
+            LoweredTail::Dispatch { inputs, dispatch, .. } => {
+                let walks = &*self.walks;
+                let callable_flows = &mut *self.callable_flows;
+                let input_demands = inline_dispatch_input_demands(
+                    dispatch,
+                    |parameter| handed_to_arm_demand(facts, callable_flows, parameter, walks.parameter(parameter)),
+                    |ordinal, slot, demand| facts.join_input_demand(slot, demand, facts.value_type(inputs[ordinal])),
                 );
-                note_live_demand(facts, out, &mut live, module, asked.into_owned());
+                for (input, demand) in inputs.iter().zip(input_demands) {
+                    note_live_demand(facts, self.out, live, *input, demand.handed_on());
+                }
             }
-            if let Some(module) = callee.module_value()
-                && facts
-                    .callsites
-                    .get(callsite)
-                    .is_some_and(CallSiteSummary::may_be_undefined)
-            {
-                let shown = facts.boundary_demand(facts.value_type(module));
-                note_live_demand(
-                    facts,
-                    out,
-                    &mut live,
-                    module,
-                    boundary_value_demand(facts, module, shown),
-                );
-            }
-        }
-        LoweredTail::ClosureCall {
-            value,
-            callsite,
-            callee,
-            args,
-            dest,
-            ..
-        } => {
-            let (boundary_demand, external_demands) = destination_demands(
-                types,
-                executable,
-                entries,
-                dest,
-                outgoing_demand,
-                facts,
-                demands,
-                out,
-                call_return_demands,
-                callable_flows,
-                walks,
-            );
-            let demand = boundary_value_flow_demand(facts, callable_flows, *value, boundary_demand);
-            note_live_demand(facts, out, &mut live, *value, demand.clone());
-            record_call_return_demand(call_return_demands, *callsite, demand);
-            tail_call_return = Some((*callsite, *value));
-            merge_live_demands(&mut live, external_demands);
-            let check = facts
-                .value_types
-                .get(callee)
-                .map_or(CalleeCheck::KindAndArity, |ty| callee_check(types, *ty, args.len()));
-            let callee_callable = closure_callee_demand(
-                types,
-                facts,
-                args.as_slice(),
-                facts.callsites.get(callsite),
-                check,
-                facts
-                    .callsite_needs
-                    .get(callsite)
-                    .copied()
-                    .unwrap_or(ExecutableNeed::Value),
-            );
-            let callee_demand = RuntimeDemand::callable(callee_callable);
-            callable_flows.record_direct_demand(facts, *callee, &callee_demand);
-            record_first_class_boundary_demand(facts, callable_flows, *callee, &callee_demand, None);
-            note_live_demand(facts, out, &mut live, *callee, callee_demand);
-            let arg_demands = closure_call_arg_demands(
-                types,
-                executable,
-                *callsite,
-                args.as_slice(),
-                facts,
-                demands,
-                callable_flows,
-            );
-            record_call_arg_demands(out, *callsite, arg_demands.as_slice());
-            for (arg, demand) in args.iter().zip(arg_demands) {
-                note_live_demand(facts, out, &mut live, arg.value, demand);
-            }
-        }
-        LoweredTail::If {
-            cond,
-            then_entry,
-            else_entry,
-        } => {
-            note_live_demand(facts, out, &mut live, *cond, RuntimeDemand::whole());
-            merge_live_demands(
-                &mut live,
-                collect_entry_external_demands(
-                    types,
-                    executable,
-                    entries,
-                    *then_entry,
-                    outgoing_demand,
-                    facts,
-                    demands,
-                    out,
-                    call_return_demands,
-                    callable_flows,
-                    walks,
-                ),
-            );
-            merge_live_demands(
-                &mut live,
-                collect_entry_external_demands(
-                    types,
-                    executable,
-                    entries,
-                    *else_entry,
-                    outgoing_demand,
-                    facts,
-                    demands,
-                    out,
-                    call_return_demands,
-                    callable_flows,
-                    walks,
-                ),
-            );
-        }
-        LoweredTail::Dispatch {
-            inputs,
-            bindings,
-            dispatch,
-        } => {
-            for value in bindings.pinned.iter().chain(bindings.prepared.iter()) {
-                note_live_demand(facts, out, &mut live, *value, RuntimeDemand::whole());
-            }
-            for target in dispatch.successors() {
-                merge_live_demands(
-                    &mut live,
-                    collect_entry_external_demands(
-                        types,
-                        executable,
-                        entries,
-                        target,
-                        outgoing_demand,
-                        facts,
-                        demands,
-                        out,
-                        call_return_demands,
-                        callable_flows,
-                        walks,
-                    ),
-                );
-            }
-            let input_demands = inline_dispatch_input_demands(
-                dispatch,
-                |parameter| handed_to_arm_demand(facts, callable_flows, parameter, walks.parameter(parameter)),
-                |ordinal, slot, demand| facts.join_input_demand(slot, demand, facts.value_type(inputs[ordinal])),
-            );
-            for (input, demand) in inputs.iter().zip(input_demands) {
-                note_live_demand(facts, out, &mut live, *input, demand.handed_on());
-            }
-        }
-        LoweredTail::Receive(receive) => {
-            for value in receive.bindings.pinned.iter().chain(receive.bindings.prepared.iter()) {
-                note_live_demand(facts, out, &mut live, *value, RuntimeDemand::whole());
-            }
-            for clause in &receive.outcomes {
-                merge_live_demands(
-                    &mut live,
-                    collect_entry_external_demands(
-                        types,
-                        executable,
-                        entries,
-                        clause.target,
-                        outgoing_demand,
-                        facts,
-                        demands,
-                        out,
-                        call_return_demands,
-                        callable_flows,
-                        walks,
-                    ),
-                );
-            }
-            if let Some(after) = &receive.after {
-                note_live_demand(facts, out, &mut live, after.timeout, RuntimeDemand::whole());
-                merge_live_demands(
-                    &mut live,
-                    collect_entry_external_demands(
-                        types,
-                        executable,
-                        entries,
-                        after.entry,
-                        outgoing_demand,
-                        facts,
-                        demands,
-                        out,
-                        call_return_demands,
-                        callable_flows,
-                        walks,
-                    ),
-                );
-            }
-            let ignore = RuntimeDemand::ignore();
-            for target in receive
-                .outcomes
-                .iter()
-                .map(|edge| edge.target)
-                .chain(receive.after.iter().map(|after| after.entry))
-            {
-                let shared = entries[target.as_u32() as usize]
-                    .captures
+            LoweredTail::Receive(receive) => {
+                let ignore = RuntimeDemand::ignore();
+                for target in receive
+                    .outcomes
                     .iter()
-                    .map(|capture| live.get(capture).unwrap_or(&ignore));
-                record_entry_capture_demands(out, target, shared);
+                    .map(|edge| edge.target)
+                    .chain(receive.after.iter().map(|after| after.entry))
+                {
+                    let shared = self.entries[target.as_u32() as usize]
+                        .captures
+                        .iter()
+                        .map(|capture| live.get(capture).unwrap_or(&ignore));
+                    record_entry_capture_demands(self.out, target, shared);
+                }
             }
+            _ => {}
         }
-        LoweredTail::Try { body, handler, .. } => {
-            for target in [*body, *handler] {
-                merge_live_demands(
-                    &mut live,
-                    collect_entry_external_demands(
-                        types,
-                        executable,
-                        entries,
-                        target,
-                        outgoing_demand,
-                        facts,
-                        demands,
-                        out,
-                        call_return_demands,
-                        callable_flows,
-                        walks,
-                    ),
-                );
-            }
-        }
-        LoweredTail::Unreachable => {}
     }
 
-    propagate_steps_reverse(
-        types,
-        entry.steps.as_slice(),
-        &mut live,
-        facts,
-        demands,
-        out,
-        callable_flows,
-    );
-    if let Some((callsite, value)) = tail_call_return {
-        live.remove(&value);
-        if let Some(demand) = out.value_demands.get(&value).cloned() {
-            record_call_return_demand(call_return_demands, callsite, demand);
+    /// What an entry demands of every value it reads, once its tail has: its
+    /// steps, read backwards, turn demands on the values they define into
+    /// demands on the values they read.
+    fn finish_live(
+        &mut self,
+        entry: &LoweredEntry,
+        mut live: LiveDemands,
+        tail_call_return: Option<(CallSiteId, ValueId)>,
+    ) -> LiveDemands {
+        propagate_steps_reverse(
+            self.types,
+            entry.steps.as_slice(),
+            &mut live,
+            self.facts,
+            self.demands,
+            self.out,
+            self.callable_flows,
+        );
+        if let Some((callsite, value)) = tail_call_return {
+            live.remove(&value);
+            if let Some(demand) = self.out.value_demands.get(&value).cloned() {
+                record_call_return_demand(self.call_return_demands, callsite, demand);
+            }
         }
+        live
     }
-    live
-}
 
-fn destination_demands(
-    types: &Types,
-    executable: &ExecutableKey,
-    entries: &[LoweredEntry],
-    dest: &ControlDestination,
-    outgoing_demand: &RuntimeDemand,
-    facts: &RuntimeDemandFacts<'_>,
-    demands: &RuntimeDemandFormulaSnapshot,
-    out: &mut ExecutableRuntimeDemand,
-    call_return_demands: &mut HashMap<CallSiteId, RuntimeDemand>,
-    callable_flows: &mut CallableFlowBuilder,
-    walks: &mut EntryDemandWalkTable,
-) -> (RuntimeDemand, LiveDemands) {
-    match dest {
-        ControlDestination::Return => (outgoing_demand.clone(), LiveDemands::new()),
-        ControlDestination::Deliver(entry_id) => {
-            let delivered = entries[entry_id.as_u32() as usize]
-                .origin
-                .input_value()
-                .expect("delivered control edges should target a resume entry");
-            let mut external_demands = collect_entry_external_demands(
-                types,
-                executable,
-                entries,
-                *entry_id,
-                outgoing_demand,
-                facts,
-                demands,
-                out,
-                call_return_demands,
-                callable_flows,
-                walks,
-            );
-            let delivered_demand = external_demands.remove(&delivered).unwrap_or(RuntimeDemand::ignore());
-            (delivered_demand, external_demands)
+    /// What an entered entry demands of values outside it: its input and its
+    /// captures join what it reads of enclosing entries, and its parameters
+    /// do not. The walk table records the answer.
+    fn finish_entered(&mut self, entry_id: ControlEntryId, mut live: LiveDemands) -> LiveDemands {
+        let facts = self.facts;
+        let entry = &self.entries[entry_id.as_u32() as usize];
+        let delivered = entry
+            .origin
+            .input_value()
+            .and_then(|value| live.remove(&value).map(|demand| (value, demand)))
+            .map(|(value, demand)| {
+                let demand = upgrade_joined_delivered_callable_value_demand(facts, self.callable_flows, value, demand);
+                record_delivered_call_return_demands(facts, self.call_return_demands, value, &demand);
+                join_map_demand(&mut self.out.value_demands, value, demand.clone());
+                (value, demand)
+            });
+        let capture_demands = entry
+            .captures
+            .iter()
+            .map(|capture| {
+                let demand = live.remove(capture).unwrap_or(RuntimeDemand::ignore());
+                continuation_capture_demand(facts, self.callable_flows, *capture, demand)
+            })
+            .collect::<Vec<_>>();
+        record_entry_capture_demands(self.out, entry_id, capture_demands.iter());
+        for param in &entry.params {
+            if let Some(demand) = live.remove(param) {
+                self.walks.note_parameter(*param, demand);
+            }
         }
+        if let Some((value, demand)) = delivered {
+            live.insert(value, demand);
+        }
+        for (capture, demand) in entry.captures.iter().zip(capture_demands) {
+            if !demand.is_ignore() {
+                join_live_demand(&mut live, *capture, demand);
+            }
+        }
+        self.walks
+            .record((entry_id, self.outgoing_demand.clone()), live.clone());
+        live
     }
 }
 
