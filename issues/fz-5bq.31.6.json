@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T02:43:15Z",
+  "description": "f = fn x -\u003e x + 1 end in a module body, then @x f.(1): Elixir gives 2, fz fails with 'cannot escape #fn'. A remote capture (\u0026String.upcase/1) already works. A known difference left open by fz-5bq.31.4 (#1594), whose body states it; fz-engine's review required a ticket rather than only a doc note and a pinning test. Child under fz-5bq.31 after .4; independent of .5. Supersedes Elixir Parity's proposal 3 to the user.\n\nDone when: fixtures, red first, show a body variable holding an anonymous function, called in body code and in an attribute, on interp, run and build; the pinning test for the gap is replaced. Owner: Elixir Parity. Draft PR only. Filed 2026-12-19 by the Coordinator on Elixir Parity's relay (unverified).",
+  "id": "fz-5bq.31.6",
+  "labels": [],
+  "parent": "fz-5bq.31",
+  "priority": 2,
+  "status": "open",
+  "title": "A body variable can hold a function, as in Elixir",
+  "type": "feature",
+  "updated_at": "2026-12-19T02:43:15Z"
+}
