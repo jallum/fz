@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-pk2"
+  ],
   "blocks": [],
   "created": "2026-12-19T14:36:27Z",
   "description": "Filed by the Coordinator from Bugs and Cleanup's fz-ib9 reader census (2026-12-19, develop 3000a1efb; owner Bugs and Cleanup). FOURTH SIGHTING of the dense per-entry table, not in fz-ib9's text: the needs walk's NeedVisit.wanted = ValueMap::new() per entry visited (callsite_needs.rs:434), inserting by global value id (:451, :471, :488): a table grown to the entry's global ids per visit.\nData model (decided once on fz-ib9; no new type): a ValueMap is a table over a body (built once per body/executable/activation, indexed by its ids); an environment that lives per entry, visit or path holds only what it binds: BTreeMap\u003cValueId, V\u003e, as LiveDemands (fz-5zg) and SemanticValues already do. Change: NeedVisit.wanted -\u003e BTreeMap\u003cValueId, _\u003e.\nRed first: the needs walk's per-visit environment size observed by an event per visit carrying the env (the handler derives its length; loan raw data, no producer-side tally), summed and pinned linear on a generated n-call chain (as the tails_read pin of fz-pk2). Done when: pin green; chain\u003cn\u003e instructions in the needs path linear (n = 1000/2000/4000/8000 before/after); every observable identical (matrix, workspace, backend dumps, stats; distiller instruction count stated); removals by name (the dense table construction; any ValueMap API left unused is removed too). Refactor balance applies. Blocked by fz-pk2 (#1621) only to keep the stack simple.",
@@ -10,5 +12,5 @@
   "status": "open",
   "title": "The needs walk's per-visit environment holds only what the visit wants",
   "type": "bug",
-  "updated_at": "2026-12-19T14:36:27Z"
+  "updated_at": "2026-12-19T14:36:29Z"
 }
