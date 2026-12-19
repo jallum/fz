@@ -9,9 +9,15 @@
   "id": "fz-9zq.62.110.17",
   "labels": [],
   "parent": "fz-9zq.62.110",
+  "comments": [
+    {
+      "text": "2026-12-18, fork C (report fz-probes/62-103/o73/forkC-report.md; observation only, release, clean worktree). The job: AnalyzeActivation of Main.main/0, five runs on both compilers; runs 3-5 take 0.07 s on develop and 6.0-6.5 s at the tip (99.7% of the run). A process sample puts 91% of main-thread samples in \u003cStatedInput as PartialEq\u003e::eq recursing into itself, reached from two row-membership tests: jobs/semantic.rs:1146 (standing.stated.contains(\u0026row) in walk_activation) and stated.rs:146 (by_key[at].contains(\u0026row) in Statements::state_inputs). The terms are StatedInput::Answer(key, passed terms, ty): a1 + ... + a1000 is 999 nested Kernel.+/2 calls, so the k-th answer term nests k deep; 999 rows of one callee key compared pairwise is ~1.66e8 term comparisons per site per analysis (derived from the source, not counted by a probe). First commit: 9c4877aca (.8.1, 'A call's answer term carries the terms the call passed'): 9b18188c3 and 0a26d4ebd exit 0 three times each (main/0 analyses 0.12-0.20 s); 9c4877aca hits the limit three times (7 s analyses). At the tip no production code reads the field; only derived PartialEq/Eq/Hash/Clone do. Not ticket .4's kernel walk (no kernel frames in the sample). So the fix is the removal already ticketed as .7.9 (an answer term carries no argument terms), which no longer needs .7.2 first. Fork C2 proves the removal on a clean tree with the full gate.",
+      "timestamp": "2026-12-19T00:21:55Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "The arm compiles a thousand sequential calls (01253) inside the drive limit",
   "type": "bug",
-  "updated_at": "2026-12-18T22:52:03Z"
+  "updated_at": "2026-12-19T00:21:55Z"
 }
