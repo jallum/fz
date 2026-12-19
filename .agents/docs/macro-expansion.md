@@ -134,9 +134,30 @@ A module-body item that is not a definition is such an expression too: a
 (`IO.puts("hi")`, `{a, b} = pair`, `Enum.each(...)`) goes to
 `ScopeSession::apply_statement`, which runs it with `Evaluation::Run`: the
 evaluator's value is `nil`, so what the expression evaluates to need not be
-code. The evaluator runs with the module as walked so far and no body
-variables, so a variable a body expression binds does not reach the next one.
-Fixtures `02390` and `02391` hold the running.
+code. Fixtures `02390` and `02391` hold the running.
+
+A variable a body expression binds is a variable of the body code after it,
+as in Elixir. `apply_statement` reads the names of the statement
+(`definition_time::names_of`, from the scope walk `jobs::block_names`: the
+names it reads and the names it leaves bound) and, when the statement binds
+any, evaluates it with `Evaluation::Bind`, whose macro value is
+`Macro.escape` of the list of those variables. `ScopeSession::body_bindings`
+keeps each name with that quoted value, a later binding of a name replacing
+the earlier. Every later `evaluate_at_definition` (a statement, an attribute
+value, a `defstruct` field list, a documentation attribute, an `unquote`
+fragment) prepends `name = <value>` to its evaluator's body for each body
+variable its expression reads, and only those. A body variable is not a
+variable of a `def` body, which stays `lower/unbound` as in Elixir. A value
+that `Macro.escape` cannot write as code (an anonymous function) cannot be
+carried and refuses the module with `Macro.escape`'s words; a remote capture
+`&Mod.fun/n` can. The value travels as code, not as an argument, because a
+macro's result is validated and stamped as quoted syntax and a later
+evaluator is another program. The run-once entry of an evaluator is therefore
+keyed on its expression and on the binding values it carries
+(`World::definition_time_evaluator`), so an edited callee of a body variable
+reaches the attributes computed from it.
+A nested `defmodule` does not see the enclosing body's variables (Elixir does): its session starts with no bindings.
+Fixture `02392` holds the carrying.
 
 A macro of the module being defined is not callable from a definition-time
 expression (a body statement, an attribute value, an `unquote` fragment): the
@@ -154,7 +175,7 @@ in as quoted code, in the name, a parameter or the body. The walk evaluates it
 with the definition-time evaluator (`definition_time::Evaluation::Quote`, the
 one `defstruct` defaults use), whose body is `quote do <the clause> end`, so a
 quote's own `unquote` does the splicing. The evaluator runs with the module as
-walked so far and no module-body variables. `apply_fragment` reads the result
+walked so far and the body variables its `unquote`s read. `apply_fragment` reads the result
 as a written clause and publishes it like one, and a result that is not
 quoted code is refused with `macro/invalid-quoted-expr`. A fragment whose name
 is a literal (`unquote(:true)`) reserves it with the body's other names
