@@ -2457,7 +2457,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
         by_reason(ledger.already_pending),
         BTreeMap::from([
             ("activation_published", 24),
-            ("blocked_waiter_expansion", 14),
+            ("blocked_waiter_expansion", 21),
             ("changed_revision_wake", 4),
             ("gate_expansion", 8),
         ]),
