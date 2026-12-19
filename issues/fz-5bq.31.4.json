@@ -7,7 +7,7 @@
     "fz-5bq.31.5"
   ],
   "created": "2026-12-19T02:02:40Z",
-  "description": "A variable bound in a module body is visible to later body code, module attributes and unquote, as in Elixir. Child 4 under fz-5bq.31; stacked on .3. Built, uncommitted (lib suite 2898 passed per Elixir Parity).\n\nDone when: fixtures, red first, show each shape on interp, run and build. Owner: Elixir Parity. Draft PR only. Narrower than the first plan's child 3: the for/if/Enum.each part moved to .5. Filed 2026-12-19 by the Coordinator on Elixir Parity's relay (unverified).",
+  "description": "\nA variable bound in a module body is visible to later body code, module attributes and unquote, as in Elixir. Child 4 under fz-5bq.31; stacked on .3. Built, uncommitted (lib suite 2898 passed per Elixir Parity).\n\nDone when: fixtures, red first, show each shape on interp, run and build. Owner: Elixir Parity. Draft PR only. Narrower than the first plan's child 3: the for/if/Enum.each part moved to .5. Filed 2026-12-19 by the Coordinator on Elixir Parity's relay (unverified).\n\nPR: #1594 (draft).",
   "id": "fz-5bq.31.4",
   "labels": [],
   "parent": "fz-5bq.31",
@@ -15,5 +15,5 @@
   "status": "open",
   "title": "A body variable reaches later body code, attributes and unquote, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-12-19T02:02:42Z"
+  "updated_at": "2026-12-19T02:19:46Z"
 }
