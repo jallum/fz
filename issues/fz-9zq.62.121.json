@@ -13,11 +13,15 @@
     {
       "text": "2026-12-19 (Remediation) the kernel loop on a cut of 01860's own unknowns, read off 01860.fz lines 1560-1730 and 2056-2066 (acc a, value v; floats, booleans, maps and the stack left out). fz-probes/77-21-frames/{prediction-01860-cut.md, kernel-fold-01860-cut.patch, kernel-fold-01860-cut-output.txt}; throwaway tree removed.\nA (arrays, default callbacks: a = [] | [v | a]; v = int | a): no fixpoint in 12 rounds; grows one level per two rounds (a prints at 17 ... 332), stays inside the hand solution, never reaches it.\nC (custom callbacks: a = [] | [v|a] | [{binary,v}|a] | [{:as,a}] | [{:os,a}]; v = {:i,binary} | {:s,binary} | :NULL | {:arr,a} | {:obj,a}): a prints at 95, 387, 1,177, 4,333, 17,515, 44,436, 134,957, 328,910, 464,522, 794,087, 1,259,264, 2,054,006 over 12 rounds; round 12 takes 10.6 s; v closes at round 7 wider than stated.\nAC (both through the same parameters, as the program runs them): a prints at 134, 529, 1,982, 6,613, 18,204, 56,647, 171,428, 521,553 over 8 rounds; round 8 takes 166 s.\nNone closes. Limit: a hand-made cut shows the mechanism on 01860's equations, not its share of 01860's compile.",
       "timestamp": "2026-12-19T08:26:34Z"
+    },
+    {
+      "text": "2026-12-19 share measured on 01860's real compile (Remediation); fz-probes/77-21-frames/{prediction-01860-share.md, share-probe.patch}; throwaway tree removed. Instrument checked on frames.fz first: folds 239.81 G of 264.88 G = 90.5%.\n01860, release, develop 075e006dd, stopped by job count: at 14,000 jobs folds are 47.10 G of 158.63 G = 29.7%; at 14,600 jobs 57.88 of 228.25 G = 25.4%; at 16,000 jobs 59.46 of 285.50 G = 20.8%. Of the instructions added between 14,600 and 16,000 jobs, folds are 2.8%. By site at 16,000: returns 43.38 G, guarded returns 14.21 G, input columns 1.87 G (0.7% of the process). Spread over 855 labels; ten costliest hold 47.7% (string/9, string/7, string_ascii/9, false/6, object_key/6, float_decode/8, number_frac/7, string_utf8/10, object_push/8, unescape/9).\nSo: this ticket's fault is the cost of frames.fz (fz-9zq.62.77.21) and is real in the kernel on 01860's equations, but it is NOT where 01860's compile spends its instructions. My prediction that folds would be over 60% of the prefix is refuted. This ticket should not be described as the root of 01860's cost.",
+      "timestamp": "2026-12-19T08:31:53Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Unknowns that are recursive through each other are closed together",
   "type": "bug",
-  "updated_at": "2026-12-19T08:26:34Z"
+  "updated_at": "2026-12-19T08:31:53Z"
 }
