@@ -1,0 +1,16 @@
+#---
+# purpose: "a statement in a module body may use g/1 by its bare name though the module defines g/1 and imports L.g/1 below the definition, as in Elixir: the statement reaches L.g/1, and a module body is no function for the definition to conflict with"
+# kind: run
+# oracle: self
+# oracle.stamp: ceceeca02e537c69
+#---
+defmodule L do
+  def g(x), do: x * 1000
+end
+defmodule M do
+  def g(x), do: x + 1
+  import L
+  IO.inspect(g(1))
+  def main(), do: IO.inspect(M.g(1))
+end
+M.main()

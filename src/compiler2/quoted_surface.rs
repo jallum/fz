@@ -1830,6 +1830,45 @@ fn first_non_attr_node(root: &QuotedSourceRoot, sources: &SourceMap) -> Result<Q
     ))
 }
 
+/// Where a definition's first clause writes the name it defines: `node` in
+/// `def node(x) when is_integer(x), do: x`.
+pub(crate) fn definition_name_span(root: &QuotedSourceRoot, sources: &SourceMap) -> Result<Span, QuotedSourceError> {
+    let clause = first_non_attr_node(root, sources)?;
+    let mut head = clause
+        .tail
+        .call_args()
+        .next()
+        .ok_or_else(|| QuotedSourceError::new("expected a definition to have a head"))??;
+    loop {
+        let node = head
+            .ast_node(sources)?
+            .ok_or_else(|| QuotedSourceError::new("expected quoted function head AST node"))?;
+        let name = node.head.atom_name()?;
+        if name != "when" {
+            return Ok(name_at_start_of(node.span.unwrap_or(Span::DUMMY), &name, sources));
+        }
+        head = node
+            .tail
+            .call_args()
+            .next()
+            .ok_or_else(|| QuotedSourceError::new("quoted `when` function head expects head and guard"))??;
+    }
+}
+
+/// The part of `head` that is `name`, when the head is written name first as
+/// `node(x)` is; an operator's head, `a + b`, is the whole of it.
+fn name_at_start_of(head: Span, name: &str, sources: &SourceMap) -> Span {
+    if head.is_dummy() {
+        return head;
+    }
+    let written = &sources.code(head.source_version).bytes[head.start as usize..head.end as usize];
+    if written.starts_with(name) {
+        Span::new(head.source_version, head.start, head.start + name.len() as u32)
+    } else {
+        head
+    }
+}
+
 fn expect_surface_node(root: &QuotedSourceRoot, sources: &SourceMap) -> Result<QuotedAstNode, QuotedSourceError> {
     root.cursor()
         .ast_node(sources)?

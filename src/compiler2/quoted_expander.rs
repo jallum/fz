@@ -13,7 +13,7 @@ use super::identity::{FunctionId, ModuleId};
 use super::jobs::is_guard_expr;
 use super::macro_run::{ExpansionAnswer, ExpansionRequest, MacroExpansion, MacroRun, MacroWarning};
 use super::module_interface::{InterfaceRequester, ReferencingCall};
-use super::namespace::NamespaceSymbol;
+use super::namespace::{BareCallable, NamespaceSymbol};
 use super::pull::{ProductKey, ProductSessions, ProductValue};
 use super::quote_imports::{QuoteSite, annotated_definition_head, annotated_parts, is_definition_head};
 use super::quoted_function::decode_standalone_expr;
@@ -27,7 +27,7 @@ use super::source::{
 };
 use super::source_sugar::{rewrite_guard_membership, rewrite_source_sugar};
 use super::token_payload::decode_token;
-use super::world::World;
+use super::world::{BareUser, World};
 
 pub(crate) const MAX_MACRO_EXPANSION_DEPTH: usize = 64;
 
@@ -687,6 +687,31 @@ pub(crate) trait QuotedExpansionCtx {
             .map(Some)
     }
 
+    /// Refuses a bare call inside a function that reaches an imported macro
+    /// when the function's module defines `head/arity` itself. A call that
+    /// reaches a function is lowered, and refused there.
+    fn refuse_imported_macro_the_module_defines(
+        &mut self,
+        node: &QuotedAstNode,
+        scope: ScopeSnapshot,
+        head: &str,
+        arity: usize,
+        callable: &BareCallable,
+    ) -> Result<(), fz_engine::FatalError> {
+        let (NamespaceSymbol::Macro(_), Some(function)) = (&callable.reached, scope.function_id()) else {
+            return Ok(());
+        };
+        let user = BareUser {
+            module: scope.module_id(),
+            function,
+        };
+        let used_at = node.span.unwrap_or(Span::DUMMY);
+        match self.world().bare_use_refusal(user, head, arity, callable, used_at) {
+            Some(refusal) => Err(emit_job_diagnostic(self.telemetry(), refusal)),
+            None => Ok(()),
+        }
+    }
+
     /// What the unqualified call `head/arity` names: what its `imports:`
     /// metadata says it imports, and otherwise what the scope binds the name to.
     fn local_call_symbol(
@@ -697,7 +722,13 @@ pub(crate) trait QuotedExpansionCtx {
         arity: usize,
     ) -> Result<Option<NamespaceSymbol>, fz_engine::FatalError> {
         let imported = self.imported_module(&node.meta, arity)?;
-        let symbol = call_node_symbol(self.world(), imported, scope, head, arity);
+        let callable = call_node_callable(self.world(), imported, scope, head, arity);
+        if imported.is_none()
+            && let Some(callable) = &callable
+        {
+            self.refuse_imported_macro_the_module_defines(node, scope, head, arity, callable)?;
+        }
+        let symbol = callable.map(|callable| callable.reached);
         if let Some(NamespaceSymbol::Macro(function)) = symbol
             && self.runs_in_the_body_of_the_module_that_defines(function, scope)
         {
@@ -2806,17 +2837,31 @@ fn call_node_symbol(
     head: &str,
     arity: usize,
 ) -> Option<NamespaceSymbol> {
-    let here = world.lookup_callable_namespace(scope.namespace(), head, arity);
+    call_node_callable(world, imported, scope, head, arity).map(|callable| callable.reached)
+}
+
+/// `call_node_symbol`, with the other meaning the scope holds for the name.
+/// A call its metadata gives to an import has that one meaning.
+fn call_node_callable(
+    world: &mut World,
+    imported: Option<ModuleId>,
+    scope: ScopeSnapshot,
+    head: &str,
+    arity: usize,
+) -> Option<BareCallable> {
+    let here = world.lookup_bare_callable(scope.namespace(), head, arity);
     let Some(module) = imported else {
         return here;
     };
     match here {
-        Some(
-            NamespaceSymbol::Function(function)
-            | NamespaceSymbol::Macro(function)
-            | NamespaceSymbol::Callable(function),
-        ) if world.function_module(function) == module => here,
-        _ => world.lookup_module_callable(module, head, arity),
+        Some(BareCallable {
+            reached:
+                NamespaceSymbol::Function(function) | NamespaceSymbol::Macro(function) | NamespaceSymbol::Callable(function),
+            ..
+        }) if world.function_module(function) == module => here,
+        _ => world
+            .lookup_module_callable(module, head, arity)
+            .map(BareCallable::with_one_meaning),
     }
 }
 

@@ -545,8 +545,11 @@ reaches it.
 - A body `alias` is applied by rewriting `__aliases__` to the module atom
   (`rebound_alias`).
 - `import M` replaces the bindings an earlier `import M` made in the same scope
-  (`Entry::ImportsReplaced`), at module level too; `import M, only: ...` and
-  `except:` replace likewise.
+  (`Entry::ImportsReplaced`), at module level too; `import M, only: ...`
+  replaces likewise, and so does `except:` where `M` is not imported yet.
+  `except:` records each name it leaves out (`Entry::ImportExcepted`); where
+  `M` is already imported it records only those, binding nothing again. The
+  next replacing import of `M` ends the exceptions too.
 - The options read are `only:` (a list, `:macros`, `:functions`, `:sigils`),
   `except:`, `warn:`, `alias A.{B, C}` and `require M, as:`.
 - A macro call standing as a statement of a body block expands its result as

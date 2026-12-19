@@ -43,6 +43,73 @@ struct Import {
     arity: usize,
 }
 
+/// Where a scope's binding of a callable name comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CallableOrigin {
+    /// A definition no `import` brought in.
+    Local(FunctionId),
+    /// The module an `import` took the name from.
+    Imported(ModuleId),
+}
+
+/// What one pass over a scope says of one module's import of one name. An
+/// import that replaces the module's bindings ends the exceptions before it,
+/// so only the exceptions since the newest such import count.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct ImportOf {
+    imported: bool,
+    excepted_arities: Vec<usize>,
+}
+
+impl ImportOf {
+    /// Whether the scope imports the module without leaving the name out at
+    /// `arity`.
+    pub(crate) fn brings_in(&self, arity: usize) -> bool {
+        self.imported && !self.excepted_arities.contains(&arity)
+    }
+}
+
+/// An entry of a scope that no later import of its module has replaced or
+/// left out.
+enum Live<'a> {
+    Bound(&'a str, &'a NamespaceSymbol, Option<ModuleId>),
+    Excepted(ModuleId, &'a str, usize),
+}
+
+/// What a bare callable name and arity reach in a scope.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BareCallable {
+    /// The binding resolution picks.
+    pub(crate) reached: NamespaceSymbol,
+    /// The module an `import` took `reached` from.
+    pub(crate) imported_from: Option<ModuleId>,
+    /// The other meaning the scope holds for the same name and arity.
+    pub(crate) rival: Option<Rival>,
+}
+
+impl BareCallable {
+    /// A callable no scope was walked for, so nothing rivals it.
+    pub(crate) fn with_one_meaning(reached: NamespaceSymbol) -> Self {
+        Self {
+            reached,
+            imported_from: None,
+            rival: None,
+        }
+    }
+}
+
+/// A second meaning of a bare name and arity: a module's own function on one
+/// side, an import from another module on the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Rival {
+    /// Resolution picked a module's own function, and this module's import
+    /// names it too.
+    ImportFrom(ModuleId),
+    /// Resolution picked an import, and the scope holds this function of a
+    /// module too.
+    LocalDefinition(FunctionId),
+}
+
 /// What one link of a scope's binding chain says.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Entry {
@@ -156,9 +223,14 @@ impl NamespaceStore {
     /// `head`, with every binding an earlier import of `module` made retired
     /// when there is one, so the import about to be bound replaces it.
     pub fn replace_imports_of(&mut self, head: Namespace, module: ModuleId) -> Namespace {
-        let imported = self
-            .entries(head)
-            .any(|entry| matches!(entry, Entry::Named { imported_from: Some(from), .. } if from.module == module));
+        let imported = self.entries(head).any(|entry| match entry {
+            Entry::Named {
+                imported_from: Some(Import { module: from, .. }),
+                ..
+            }
+            | Entry::ImportExcepted { module: from, .. } => *from == module,
+            _ => false,
+        });
         if imported {
             self.push(head, Entry::ImportsReplaced(module))
         } else {
@@ -238,8 +310,10 @@ impl NamespaceStore {
         self.named_origins(head).map(|(name, symbol, _)| (name, symbol))
     }
 
-    /// `named`, with the module an `import` took each binding from.
-    pub fn named_origins(&self, head: Namespace) -> impl Iterator<Item = (&str, &NamespaceSymbol, Option<ModuleId>)> {
+    /// The chain's live entries from `head`, newest first: the named bindings
+    /// a later import of the same module has neither replaced nor left out,
+    /// and the names its imports left out that no later import replaced.
+    fn live(&self, head: Namespace) -> impl Iterator<Item = Live<'_>> {
         let mut replaced: Vec<ModuleId> = Vec::new();
         let mut excepted: Vec<(ModuleId, &str, usize)> = Vec::new();
         self.entries(head).filter_map(move |entry| match entry {
@@ -254,13 +328,14 @@ impl NamespaceStore {
                 {
                     None
                 }
-                _ => Some((name.as_str(), symbol, imported_from.map(|import| import.module))),
+                _ => Some(Live::Bound(name, symbol, imported_from.map(|import| import.module))),
             },
             Entry::ImportExcepted { module, name, arity } => {
-                if !replaced.contains(module) {
-                    excepted.push((*module, name, *arity));
+                if replaced.contains(module) {
+                    return None;
                 }
-                None
+                excepted.push((*module, name, *arity));
+                Some(Live::Excepted(*module, name, *arity))
             }
             Entry::ImportsReplaced(module) => {
                 replaced.push(*module);
@@ -268,6 +343,45 @@ impl NamespaceStore {
             }
             Entry::RequiredMacro(_) | Entry::RequiredModule(_) => None,
         })
+    }
+
+    /// `named`, with the module an `import` took each binding from.
+    pub fn named_origins(&self, head: Namespace) -> impl Iterator<Item = (&str, &NamespaceSymbol, Option<ModuleId>)> {
+        self.live(head).filter_map(|entry| match entry {
+            Live::Bound(name, symbol, imported_from) => Some((name, symbol, imported_from)),
+            Live::Excepted(..) => None,
+        })
+    }
+
+    /// Shows `each` every live binding of `name` in the chain from `head`,
+    /// newest first, with the module an `import` took it from, and answers in
+    /// the same pass what the scope's import of `importer` does with `name`.
+    pub(crate) fn bindings_of<'a>(
+        &'a self,
+        head: Namespace,
+        name: &str,
+        importer: ModuleId,
+        mut each: impl FnMut(&'a NamespaceSymbol, Option<ModuleId>),
+    ) -> ImportOf {
+        let mut import = ImportOf::default();
+        for entry in self.live(head) {
+            match entry {
+                Live::Bound(bound, symbol, imported_from) => {
+                    import.imported |= imported_from == Some(importer);
+                    if bound == name {
+                        each(symbol, imported_from);
+                    }
+                }
+                Live::Excepted(module, excepted, arity) if module == importer => {
+                    import.imported = true;
+                    if excepted == name {
+                        import.excepted_arities.push(arity);
+                    }
+                }
+                Live::Excepted(..) => {}
+            }
+        }
+        import
     }
 
     pub fn lookup(&self, head: Namespace, name: &str) -> Option<&NamespaceSymbol> {
@@ -298,24 +412,26 @@ impl NamespaceStore {
             .find_map(|(bound, symbol)| (bound == name && predicate(symbol)).then_some(symbol))
     }
 
-    pub fn lookup_best_matching<T: Ord>(
-        &self,
+    /// The binding of `name` that `score` ranks highest, the newest among
+    /// equals, with the module an `import` took it from, and what the scope's
+    /// import of `importer` does with `name`. `score` is shown every live
+    /// binding of the name, newest first.
+    pub(crate) fn lookup_best_matching<'a, T: Ord>(
+        &'a self,
         head: Namespace,
         name: &str,
-        mut score: impl FnMut(&NamespaceSymbol) -> Option<T>,
-    ) -> Option<&NamespaceSymbol> {
-        let mut best: Option<(T, &NamespaceSymbol)> = None;
-        for (bound, symbol) in self.named(head) {
-            if bound != name {
-                continue;
-            }
-            if let Some(candidate) = score(symbol)
-                && best.as_ref().is_none_or(|(current, _)| candidate > *current)
+        importer: ModuleId,
+        mut score: impl FnMut(&NamespaceSymbol, Option<ModuleId>) -> Option<T>,
+    ) -> (Option<(&'a NamespaceSymbol, Option<ModuleId>)>, ImportOf) {
+        let mut best: Option<(T, &NamespaceSymbol, Option<ModuleId>)> = None;
+        let import = self.bindings_of(head, name, importer, |symbol, imported_from| {
+            if let Some(candidate) = score(symbol, imported_from)
+                && best.as_ref().is_none_or(|(current, _, _)| candidate > *current)
             {
-                best = Some((candidate, symbol));
+                best = Some((candidate, symbol, imported_from));
             }
-        }
-        best.map(|(_, symbol)| symbol)
+        });
+        (best.map(|(_, symbol, imported_from)| (symbol, imported_from)), import)
     }
 
     pub fn restore(&self, savepoint: Namespace) -> Namespace {

@@ -1,0 +1,17 @@
+#---
+# purpose: "struct/1 is a Kernel function whose body calls Kernel's struct/2 by its bare name, and a program that calls it runs as in Elixir: a module's import of its own function is no second meaning of the name"
+# kind: run
+# oracle: self
+# oracle.stamp: 6f8d652998ed53fa
+#---
+defmodule S do
+  defstruct a: 1, b: 2
+end
+defmodule Main do
+  def main() do
+    IO.inspect(struct(%S{a: 5}))
+    IO.inspect(struct(S))
+    IO.inspect(struct(S, b: 7))
+  end
+end
+Main.main()
