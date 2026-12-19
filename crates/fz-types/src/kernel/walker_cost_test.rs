@@ -324,3 +324,40 @@ fn an_addressed_vector_is_recognised_without_rebuilding_a_type() {
         "an addressed vector is read, not rebuilt"
     );
 }
+
+/// Admitting `[]` through a doubling tower over a list widens the list once
+/// and rebuilds each level once: the tower's handles, not its leaves, are
+/// what the widening visits.
+#[test]
+fn admitting_the_empty_list_through_a_doubling_tower_widens_each_handle_once() {
+    let mut t = Types::new();
+    let int = t.int();
+    let empty = t.empty_list();
+    let list = t.cons_cell(int, empty);
+    let tower = doubling_tower(&mut t, list, DEPTH);
+
+    let (widened, reads) = reads_during(&mut t, |t| t.with_empty_lists(tower));
+
+    let open = t.with_empty_lists(list);
+    let expected = doubling_tower(&mut t, open, DEPTH);
+    assert_eq!(widened, expected);
+    assert!(
+        reads <= LINEAR_IN_DEPTH,
+        "{reads} descriptor reads for a tower of {DEPTH}"
+    );
+}
+
+/// A tower with no list anywhere has nothing to admit `[]` to, and its
+/// attributes say so: the widening answers the tower itself and reads no
+/// descriptor below it.
+#[test]
+fn admitting_the_empty_list_through_a_tower_without_lists_reads_no_descriptor() {
+    let mut t = Types::new();
+    let int = t.int();
+    let tower = doubling_tower(&mut t, int, DEPTH);
+
+    let (widened, reads) = reads_during(&mut t, |t| t.with_empty_lists(tower));
+
+    assert_eq!(widened, tower);
+    assert_eq!(reads, 0, "{reads} descriptor reads for a tower with no list");
+}

@@ -4708,9 +4708,27 @@ impl Types {
     /// Admit `[]` to pure list families at the root or through positive tuple
     /// coordinates. The nonempty lists and tuple exclusions keep their
     /// original alternatives. Recursive members and types containing variables
-    /// are returned unchanged.
+    /// are returned unchanged, and so is a type with no list anywhere, which
+    /// its attributes say without a walk. Each handle is widened once,
+    /// however many coordinates share it.
     pub fn with_empty_lists(&mut self, ty: Ty) -> Ty {
-        if self.is_recursive_member(&ty) || self.has_vars(&ty) {
+        if self.ctx().attrs(&ty).path_free() {
+            return ty;
+        }
+        self.with_empty_lists_sharing(ty, &mut TyMemo::default())
+    }
+
+    fn with_empty_lists_sharing(&mut self, ty: Ty, widened: &mut TyMemo<Ty>) -> Ty {
+        if let Some(answer) = widened.get(&ty) {
+            return answer;
+        }
+        let answer = self.with_empty_lists_of(ty, widened);
+        widened.remember(ty, answer);
+        answer
+    }
+
+    fn with_empty_lists_of(&mut self, ty: Ty, widened: &mut TyMemo<Ty>) -> Ty {
+        if self.ctx().attrs(&ty).path_free() || self.is_recursive_member(&ty) || self.has_vars(&ty) {
             return ty;
         }
         let descr = self.descr(&ty);
@@ -4724,7 +4742,7 @@ impl Types {
         for conjunction in &mut descr.tuples {
             for signature in &mut conjunction.pos {
                 for elem in signature.elems.iter_mut() {
-                    *elem = self.with_empty_lists(*elem);
+                    *elem = self.with_empty_lists_sharing(*elem, widened);
                 }
             }
         }
