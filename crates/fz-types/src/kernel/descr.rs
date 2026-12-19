@@ -816,7 +816,11 @@ impl Descr {
         if !cx.reaches_recursion(self) {
             return self.is_empty_walked(cx);
         }
-        cx.recursion.assume(Question::Empty(self), || self.is_empty_walked(cx))
+        cx.recursion.assume(
+            Question::Empty(self),
+            || cx.parts_are_finished(self),
+            || self.is_empty_walked(cx),
+        )
     }
 
     fn is_empty_walked(&self, cx: TyCtx<'_>) -> bool {
@@ -844,8 +848,11 @@ impl Descr {
         if !(cx.reaches_recursion(self) || cx.reaches_recursion(other)) {
             return self.is_subtype_walked(cx, other);
         }
-        cx.recursion
-            .assume(Question::Subtype(self, other), || self.is_subtype_walked(cx, other))
+        cx.recursion.assume(
+            Question::Subtype(self, other),
+            || cx.parts_are_finished(self) && cx.parts_are_finished(other),
+            || self.is_subtype_walked(cx, other),
+        )
     }
 
     fn is_subtype_walked(&self, cx: TyCtx<'_>, other: &Descr) -> bool {
@@ -874,8 +881,11 @@ impl Descr {
         if !(cx.reaches_recursion(self) || cx.reaches_recursion(other)) {
             return self.is_disjoint_walked(cx, other);
         }
-        cx.recursion
-            .assume(Question::Disjoint(self, other), || self.is_disjoint_walked(cx, other))
+        cx.recursion.assume(
+            Question::Disjoint(self, other),
+            || cx.parts_are_finished(self) && cx.parts_are_finished(other),
+            || self.is_disjoint_walked(cx, other),
+        )
     }
 
     fn is_disjoint_walked(&self, cx: TyCtx<'_>, other: &Descr) -> bool {
