@@ -1,0 +1,6 @@
+# A live input row of File.Stream.line_step/4 widens from {:done, %{}} to {:done, map}.
+# File.Stream.step/3 rereads that row's result once, even though another input row
+# already supplied map to its joined return. Requests stay at 12212.
+# Measured against stock 321411be7. User approval: "Approve this exact increase".
+derivations +1
+reads handed +13

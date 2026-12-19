@@ -241,8 +241,8 @@ the bodies it needs are ready.
 
 ## Two kinds of fact content: cumulative and replacing
 
-`FactKey::is_cumulative` declares each fact's content algebra. `ReturnType`
-and `ActivationInputs` are **cumulative**: their `World` stores maintain a
+`FactKey::is_cumulative` declares each fact's content algebra. `ReturnType`,
+`ReturnForInputs`, and `ActivationInputs` are **cumulative**: their `World` stores maintain a
 join, so content only grows between ground shifts. The one exception is
 knowledge: a publisher that learns it no longer feeds an activation withdraws
 its row (*Retraction and preservation*). Every other
@@ -472,6 +472,23 @@ callsite's targets moving wake different readers. `World::demand_fact_producer`
 maps every one of those keys to the one job, exactly as `Activation`/
 `ActivationInputs` both map to `SeedActivation` when that job is their
 producer at all (see *One activation, one existence producer*).
+
+### Guarded returns
+
+When a recursive activation analyzes disjoint input rows, each row carries its
+own return evidence. A call uses that evidence only when a live row covers its
+arguments in the callee's parameter frame. The caller records a dependency on
+`ReturnForInputs` when that projection differs from the whole return. A caller
+without a covering result reads `ReturnType`. Backend consumers also use that
+whole projection. Publication keeps the row answers separately and builds the
+whole union when it is read. Subsequent publications compare it only once a
+whole-return reader has observed it.
+
+A row can disappear as an input fold grows. Its old return ceases to certify
+calls on that row immediately. If a reader still depends on the old key, the
+activation publishes the transition to the whole projection on that key.
+The outstanding dependency keeps the claim alive until the reader reruns.
+The retired claim carries no separate return value.
 
 ## One activation, one existence producer
 

@@ -548,6 +548,106 @@ fn summary_has_function(summary: &CallSiteSummary, function: FunctionId) -> bool
         .any(|target| target.callee == SelectedCallee::Function(function))
 }
 
+/// Both calls use the same recursive activation and reach the same clause.
+/// Each caller should still see only the answer supported by its input.
+#[test]
+fn a_shared_recursive_activation_answers_each_call_from_its_own_inputs() {
+    let tel = ConfiguredTelemetry::new();
+    let functions = FunctionCapture::new();
+    functions.install(&tel);
+    let callsites = CallsiteCapture::new();
+    callsites.install(&tel);
+    let mut world = World::new();
+    world.submit_code(
+        Some("guarded_call_answers.fz".to_string()),
+        r#"
+defmodule Seat do
+  def drive(:entry, box), do: {args(nil, box), args([:item], box)}
+  def drive(_, _), do: :stop
+
+  def args(value, box) do
+    drive(:stop, box)
+    {value, box}
+  end
+end
+
+def main(), do: Seat.drive(:entry, {:box})
+"#
+        .to_string(),
+    );
+    let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
+    drive_backend_product_to_settlement(&mut world, &tel, root, "both calls should settle");
+
+    let drive = function_id(&functions, "drive", 2);
+    let args = function_id(&functions, "args", 2);
+    let mut calls = crate::fast_hash::HashMap::default();
+    for record in callsites.all() {
+        if record.key.activation.function == drive && summary_has_function(&record.summary, args) {
+            calls.insert(record.key, record.summary);
+        }
+    }
+    assert_eq!(calls.len(), 2, "drive/2 must publish both calls");
+    let types = world.types_mut();
+    let nil = types.nil();
+    let item = types.atom_lit("item");
+    let empty = types.empty_list();
+    let list = types.cons(item, empty);
+    let boxed = types.atom_lit("box");
+    let boxed = types.tuple(&[boxed]);
+    let expected = [nil, list].map(|input| (input, types.tuple(&[input, boxed])));
+
+    let [nil_call, list_call] = expected.map(|(input, _)| {
+        calls
+            .values()
+            .find(|summary| {
+                let [target] = summary.targets.as_slice() else {
+                    return false;
+                };
+                let actual = target.surface_inputs[0];
+                types.is_equivalent(&actual, &input)
+            })
+            .unwrap_or_else(|| panic!("expected a call passing {}", types.display(&input)))
+    });
+    let activation = nil_call.targets[0].activation.as_ref().expect("args/2 is analysed");
+    assert_eq!(
+        list_call.targets[0].activation.as_ref(),
+        Some(activation),
+        "the two calls must share an activation"
+    );
+    for (call, (input, expected)) in [nil_call, list_call].into_iter().zip(expected) {
+        let actual = call.return_ty.expect("the call should have an answer");
+        assert!(
+            types.is_equivalent(&actual, &expected),
+            "args/2 called with {} should answer {}, got {}",
+            types.display(&input),
+            types.display(&expected),
+            types.display(&actual)
+        );
+    }
+}
+
+#[test]
+fn a_traversal_can_finish_after_the_return_guard_it_read_is_replaced() {
+    use super::drive_harness::Drive;
+    use super::dump::DumpStage;
+
+    let source = r#"
+defmodule Main do
+  def main() do
+    call = {{:., [], [:mod, :fun]}, [], [{:x, [], nil}]}
+    log = fn node, acc -> {node, [node | acc]} end
+    {_, post_order} = Macro.postwalk(call, [], log)
+    Enum.each(Enum.reverse(post_order), &IO.inspect/1)
+  end
+end
+
+Main.main()
+"#;
+    Drive::source("postwalk_guard_retirement.fz", source)
+        .program_entry()
+        .dump_stage(DumpStage::Backend);
+}
+
 #[test]
 fn compiler2_semantic_analysis_does_not_reach_continuation_after_never_return() {
     let tel = crate::telemetry::ConfiguredTelemetry::new();

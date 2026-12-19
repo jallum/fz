@@ -2505,6 +2505,17 @@ fn write_fact_identity(out: &mut String, fact: &crate::compiler2::FactKey) {
         | FactKey::ActivationInputs(key)
         | FactKey::ActivationAnalyzed(key)
         | FactKey::ReturnType(key) => write_activation_key(out, key),
+        FactKey::ReturnForInputs(key, guard) => {
+            write_activation_key(out, key);
+            out.push_str(",\"guard\":[");
+            for (index, ty) in guard.iter().enumerate() {
+                if index != 0 {
+                    out.push(',');
+                }
+                push_u64(out, ty.as_u32() as u64);
+            }
+            out.push(']');
+        }
         FactKey::CallSiteTargets(key) | FactKey::CallSiteSummary(key) => write_callsite_key_identity(out, key),
         FactKey::CallableConstructionTarget(key) => write_callable_construction_target_key(out, key),
         FactKey::Executable(key)
@@ -2767,6 +2778,7 @@ fn fact_kind(fact: &crate::compiler2::FactKey) -> &'static str {
         FactKey::ActivationInputs(_) => "ActivationInputs",
         FactKey::ActivationAnalyzed(_) => "ActivationAnalyzed",
         FactKey::ReturnType(_) => "ReturnType",
+        FactKey::ReturnForInputs(..) => "ReturnForInputs",
         FactKey::CallSiteTargets(_) => "CallSiteTargets",
         FactKey::CallSiteSummary(_) => "CallSiteSummary",
         FactKey::Executable(_) => "Executable",
