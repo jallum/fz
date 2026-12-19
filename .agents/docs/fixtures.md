@@ -7,6 +7,12 @@ flat directory of `NNNNN_name.fz` files, each numbered, each carrying a
 compiler2 unit tests reach any of them by number. `fixtures2/` holds numbered
 compiler-contract fixtures that have not yet moved into `fixtures/`.
 
+A source that only a Rust test can run (one with no root of its own, or one the
+test completes with an interface it builds by hand) is not a fixture. It lives
+in `src/compiler2/test_sources/`, unnumbered, beside the tests that
+`include_str!` it. `00069` and `00576` are holes for that reason: their sources
+moved there, and the numbers are not reused.
+
 `tests/fixture_matrix.rs` is the behavioural harness. It discovers every `.fz`
 under `fixtures/`, reads the frontmatter block at the top, and runs the file
 through the compiler2 matrix (`run`, `interp`, `build`) unless the filename

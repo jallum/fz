@@ -6234,8 +6234,8 @@ fn compiler2_enum_reduce_operator_ref_activates_kernel_plus() {
 
     let mut compiler = Compiler2::new(tel);
     compiler.submit_code(CodeSubmission {
-        name: Some("fixtures/enum_reduce_operator_ref.fz".to_string()),
-        text: include_str!("fixtures/enum_reduce_operator_ref.fz").to_string(),
+        name: Some("test_sources/enum_reduce_operator_ref.fz".to_string()),
+        text: include_str!("test_sources/enum_reduce_operator_ref.fz").to_string(),
     });
     let root_id = compiler.submit_root(RootSubmission {
         module_name: None,
@@ -27697,9 +27697,9 @@ fn compiler2_malformed_type_alias_in_second_file_points_at_that_files_span() {
     // auto-scoped -- exercising exactly the multi-file shape this bug hid
     // behind: a real second source version whose decoded tokens must retain
     // that version rather than the first submission's.
-    let second_source = include_str!("../../fixtures/00576_malformed_type_alias_second_file.fz");
+    let second_source = include_str!("test_sources/malformed_type_alias_second_file.fz");
     let second_code = compiler.submit_code(CodeSubmission {
-        name: Some("fixtures/00576_malformed_type_alias_second_file.fz".to_string()),
+        name: Some("test_sources/malformed_type_alias_second_file.fz".to_string()),
         text: second_source.to_string(),
     });
     let second_version = compiler
@@ -27726,7 +27726,9 @@ fn compiler2_malformed_type_alias_in_second_file_points_at_that_files_span() {
         "the diagnostic span must point at the second file's immutable source version"
     );
 
-    let comma_offset = second_source.find(',').expect("fixture contains `,`") as u32;
+    let alias_body = ":: ,";
+    let comma_offset =
+        (second_source.find(alias_body).expect("the alias body is a bare `,`") + alias_body.len() - 1) as u32;
     assert!(
         span.start <= comma_offset && span.end > comma_offset,
         "span [{}, {}) must bracket the malformed `,` at offset {comma_offset} inside the second file",

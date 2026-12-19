@@ -109,8 +109,8 @@ fn import_from_external_interface_carries_provider_boundary_call_without_provide
         }]),
     );
     compiler.submit_code(CodeSubmission {
-        name: Some("fixtures/00069_import_from_external_interface.fz".to_string()),
-        text: include_str!("../../fixtures/00069_import_from_external_interface.fz").to_string(),
+        name: Some("test_sources/import_from_external_interface.fz".to_string()),
+        text: include_str!("test_sources/import_from_external_interface.fz").to_string(),
     });
     let root = compiler.submit_root(RootSubmission {
         module_name: Some("User".to_string()),
