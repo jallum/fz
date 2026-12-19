@@ -7,13 +7,13 @@
     "fz-5bq.31.3"
   ],
   "created": "2026-12-19T01:24:34Z",
-  "description": "A module-body expression is evaluated once, when the module is defined, as in Elixir. Child 2 of 3 under fz-5bq.31; stacked on child 1.\n\nDone when: fixtures, red first, show once-at-definition evaluation and its output order on interp, run and build; a telemetry event or test observes the single evaluation. Owner: Elixir Parity. Elixir Parity wants fz-engine's view on the run-once cache (a world-level cache of the evaluator per body expression; no eviction; keys partly on a weak program pointer) before any push. Draft PR only. Evidence: /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq31/summary.txt. Filed by the Coordinator 2026-12-19 on Elixir Parity's relay of the user's 'proceed' (unverified).",
+  "description": "evaluate_at_definition rebuilt its evaluator on each walk, for module-body expressions, attributes and defstruct alike; fixed there with no new cache (fz-engine's review finding). Child 2 under fz-5bq.31; stacked on .1. Local commit d88a62c5f.\n\nDone when: fixtures, red first, show an expression, an attribute and a defstruct each evaluated exactly once however often the walk repeats, on interp, run and build; a telemetry event or test observes the single evaluation. Owner: Elixir Parity. Draft PR only; the user marks ready. Evidence: /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq31/summary.txt. Retitled 2026-12-19 by the Coordinator on Elixir Parity's relay (unverified).",
   "id": "fz-5bq.31.2",
   "labels": [],
   "parent": "fz-5bq.31",
   "priority": 2,
   "status": "open",
-  "title": "A module-body expression runs once at definition time, as in Elixir",
+  "title": "A definition-time expression runs once, however often its walk repeats",
   "type": "feature",
-  "updated_at": "2026-12-19T01:24:37Z"
+  "updated_at": "2026-12-19T02:02:38Z"
 }
