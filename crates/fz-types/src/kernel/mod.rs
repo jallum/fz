@@ -24,6 +24,7 @@ mod map_line;
 mod memo;
 mod order;
 mod recursive;
+mod sharing;
 mod sigs;
 mod split;
 
