@@ -15,11 +15,15 @@
     {
       "text": "2026-12-18, fork C (report fz-probes/62-103/o73/forkC-report.md; observation only, release, clean worktree). The job: AnalyzeActivation of Main.main/0, five runs on both compilers; runs 3-5 take 0.07 s on develop and 6.0-6.5 s at the tip (99.7% of the run). A process sample puts 91% of main-thread samples in \u003cStatedInput as PartialEq\u003e::eq recursing into itself, reached from two row-membership tests: jobs/semantic.rs:1146 (standing.stated.contains(\u0026row) in walk_activation) and stated.rs:146 (by_key[at].contains(\u0026row) in Statements::state_inputs). The terms are StatedInput::Answer(key, passed terms, ty): a1 + ... + a1000 is 999 nested Kernel.+/2 calls, so the k-th answer term nests k deep; 999 rows of one callee key compared pairwise is ~1.66e8 term comparisons per site per analysis (derived from the source, not counted by a probe). First commit: 9c4877aca (.8.1, 'A call's answer term carries the terms the call passed'): 9b18188c3 and 0a26d4ebd exit 0 three times each (main/0 analyses 0.12-0.20 s); 9c4877aca hits the limit three times (7 s analyses). At the tip no production code reads the field; only derived PartialEq/Eq/Hash/Clone do. Not ticket .4's kernel walk (no kernel frames in the sample). So the fix is the removal already ticketed as .7.9 (an answer term carries no argument terms), which no longer needs .7.2 first. Fork C2 proves the removal on a clean tree with the full gate.",
       "timestamp": "2026-12-19T00:21:55Z"
+    },
+    {
+      "text": "2026-12-18: fixed by 25684da85 (.7.9, the answer term carries no argument terms). Control and treatment in one clean worktree (fork C2, o73/forkC2-report.md): 01253 limit at 262 jobs -\u003e exit 0, develop's output, 542 jobs; main/0 analyses 6.6-8.2 s -\u003e 0.12-0.20 s. Re-verified on the branch tree: full debug matrix 5536 passed / 4 failed (01160 x3, many_senders), 01253 green on all three paths; lib the same 35 names. Name of the breakage: a bug in our implementation (a field added by .8.1 for a reading never built; derived equality walked it).",
+      "timestamp": "2026-12-19T01:05:19Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "The arm compiles a thousand sequential calls (01253) inside the drive limit",
   "type": "bug",
-  "updated_at": "2026-12-19T00:22:03Z"
+  "updated_at": "2026-12-19T01:05:19Z"
 }
