@@ -1,0 +1,30 @@
+#---
+# purpose: "A defstruct field computed by a call that prints runs once, when the module is defined, though the module body after it makes the walk run again; the print appears once and the default is its value"
+# kind: run
+# oracle: self
+# oracle.stamp: 7344d4ffaf48333e
+#---
+defmodule Helper do
+  def noisy_default(n) do
+    IO.puts("computing the default")
+    n * 2
+  end
+
+  def twice(n), do: n * 2
+end
+
+defmodule Tally do
+  defstruct count: Helper.noisy_default(2)
+  @later Helper.twice(3)
+
+  def later(), do: @later
+end
+
+defmodule Main do
+  def main() do
+    IO.inspect(%Tally{}.count)
+    IO.inspect(%Tally{}.count + Tally.later())
+  end
+end
+
+Main.main()
