@@ -521,7 +521,10 @@ The narrowing is sound only if no other clause of the callee answers a value:
 answers one, and a call is narrowed only when that list is at most the first
 clause. `Kernel.elem/2` qualifies because each of its other clauses raises.
 When the argument is entirely tuples and none the type admits the shifted field
-(a shifted index below zero admits none), the call can never answer: it is a
+(a shifted index below zero admits none), the call can never answer on that
+path. The path claims the fault (`WalkClaims::field_past_every_arity`), and the
+walk holds it only when every path into the clause claims something, as it does
+a `@spec` rejection (see `semantic-fixpoint.md`). A held claim is a
 `spec/violation` at the call (the same library-code gate as
 `function_contract_is_enforced`) whose message names the index as written,
 `field W lies outside every tuple the argument can be`. An unknown argument, a

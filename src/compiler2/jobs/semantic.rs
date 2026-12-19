@@ -266,6 +266,9 @@ struct WalkClaims {
 enum Claim {
     /// A fault of the activation's own body.
     Fault(Diagnostic),
+    /// A read of field `index` that no tuple has, joined over the tuples of
+    /// every path that faults there, so one read is reported once.
+    FieldPastEveryArity { site: Span, index: i64, tuples: Ty },
     /// A contract's rejection of a call, held through the call's verdicts.
     Rejection,
 }
@@ -273,6 +276,33 @@ enum Claim {
 impl WalkClaims {
     fn fault(&mut self, diagnostic: Diagnostic) {
         self.claim(Claim::Fault(diagnostic));
+    }
+
+    /// Claims a read past every arity of `tuple`. A path that faults at a
+    /// read another path already claimed stands behind that same claim,
+    /// which widens to cover its tuples too.
+    fn field_past_every_arity(&mut self, types: &mut Types, site: Span, index: i64, tuple: Ty) {
+        let held = self.claims.iter_mut().enumerate().find_map(|(id, claim)| match claim {
+            Claim::FieldPastEveryArity {
+                site: at,
+                index: read,
+                tuples,
+            } if *at == site && *read == index => Some((id, tuples)),
+            _ => None,
+        });
+        match held {
+            Some((id, tuples)) => {
+                *tuples = types.union(*tuples, tuple);
+                self.selected.push(id);
+            }
+            None => {
+                self.claim(Claim::FieldPastEveryArity {
+                    site,
+                    index,
+                    tuples: tuple,
+                });
+            }
+        }
     }
 
     /// Claims the rejection of one call and answers the claim its verdict
@@ -290,7 +320,7 @@ impl WalkClaims {
 
     /// What the walk stands behind: its own faults, and each reached call
     /// that has an alternative whose rejection some surviving path claimed.
-    fn into_held(mut self, calls: &[CallEmission]) -> Vec<Refusal> {
+    fn into_held(mut self, types: &Types, calls: &[CallEmission]) -> Vec<Refusal> {
         self.selected.sort_unstable();
         self.selected.dedup();
         let selected = self.selected;
@@ -299,7 +329,11 @@ impl WalkClaims {
             .into_iter()
             .enumerate()
             .filter_map(|(id, claim)| match claim {
-                Claim::Fault(diagnostic) if selected.binary_search(&id).is_ok() => Some(Refusal::Body(diagnostic)),
+                _ if selected.binary_search(&id).is_err() => None,
+                Claim::Fault(diagnostic) => Some(Refusal::Body(diagnostic)),
+                Claim::FieldPastEveryArity { site, index, tuples } => {
+                    Some(Refusal::Body(field_past_every_arity(types, &tuples, index, site)))
+                }
                 _ => None,
             })
             .collect();
@@ -822,7 +856,7 @@ fn walk_activation(
             || world.activation_return_evidence(activation).is_none(),
         "a ReturnType claim is absent while its store holds content -- revision-0 minting would lie"
     );
-    let held = std::mem::take(&mut walk.claims).into_held(&analysis_calls);
+    let held = std::mem::take(&mut walk.claims).into_held(world.types(), &analysis_calls);
     world.replace_map_warnings(activation, warnings);
     world.hold_refusals(tel, Job::AnalyzeActivation(activation.clone()), held);
     if !walk.withholds_return() {
@@ -1715,9 +1749,10 @@ fn callee_function(callee: &DirectCallee, emission: Option<&CallEmission>) -> Op
 /// with a constant index: the call holds field `index` of the tuple's type,
 /// provided no other clause of the function can answer a value.
 /// When the tuple is known to be a tuple and none the type admits has that
-/// field, no value can come back: the call is a proven fault, reported at the
-/// call as a spec violation, as a call outside a spec's domain is. A library
-/// body is not judged (`function_contract_is_enforced`).
+/// field, no value can come back on this path: the path claims the fault, as
+/// a path reaching a call outside a spec's domain claims its rejection, and
+/// the walk refuses the program only when every path to the read claims it.
+/// A library body is not judged (`function_contract_is_enforced`).
 #[allow(clippy::too_many_arguments)]
 fn narrow_forwarded_read(
     world: &mut World,
@@ -1728,30 +1763,30 @@ fn narrow_forwarded_read(
     args: &[CallArg],
     values: &SemanticValues,
     call_return: CallReturn,
-    uses: &mut UseCollector,
-) -> Result<CallReturn, WalkStop> {
+    walk: &mut SemanticWalk,
+) -> CallReturn {
     let CallReturn::Known(ty) = call_return else {
-        return Ok(call_return);
+        return call_return;
     };
     let Some(function) = callee_function(callee, emission) else {
-        return Ok(call_return);
+        return call_return;
     };
     let Some(read) = forwarded_read(world, function) else {
-        return Ok(call_return);
+        return call_return;
     };
     let Some(written) = args
         .get(read.index)
         .and_then(|arg| values.int_constants.get(&arg.value))
     else {
-        return Ok(call_return);
+        return call_return;
     };
     let sound =
-        emission.is_some_and(|emission| only_reading_clause_answers(world, &emission.activations, function, uses));
+        emission.is_some_and(|emission| only_reading_clause_answers(world, &emission.activations, function, walk.uses));
     if !sound {
-        return Ok(call_return);
+        return call_return;
     }
     let Some(tuple) = args.get(read.tuple).and_then(|arg| value_ty(values, arg.value)) else {
-        return Ok(call_return);
+        return call_return;
     };
     // An index below the first field is past every tuple as surely as one
     // above the last.
@@ -1767,24 +1802,23 @@ fn narrow_forwarded_read(
             && !world.types().is_empty(&tuple)
             && !world.is_bootstrap(world.function_definition(activation.function).0.owner);
         if judged {
-            return Err(emit_field_past_every_arity(world, &tuple, *written, callsite.span()));
+            walk.claims
+                .field_past_every_arity(world.types_mut(), callsite.span(), *written, tuple);
         }
-        return Ok(call_return);
+        return call_return;
     }
     let narrowed = world.types_mut().intersect(ty, field);
-    Ok(CallReturn::Known(narrowed))
+    CallReturn::Known(narrowed)
 }
 
-fn emit_field_past_every_arity(world: &World, tuple: &Ty, index: i64, span: Span) -> WalkStop {
-    let observed = world.types().display_for_diag(tuple);
-    WalkStop::failed(
-        Diagnostic::error(
-            codes::SPEC_VIOLATION,
-            format!("field {index} lies outside every tuple the argument can be, {observed}"),
-            span,
-        )
-        .with_label("this read always fails"),
+fn field_past_every_arity(types: &Types, tuple: &Ty, index: i64, span: Span) -> Diagnostic {
+    let observed = types.display_for_diag(tuple);
+    Diagnostic::error(
+        codes::SPEC_VIOLATION,
+        format!("field {index} lies outside every tuple the argument can be, {observed}"),
+        span,
     )
+    .with_label("this read always fails")
 }
 
 /// Join two targets of the same call (several protocol targets, or several
@@ -1982,8 +2016,8 @@ fn analyze_tail(
                 args,
                 values,
                 call_return,
-                walk.uses,
-            )?;
+                walk,
+            );
             if let Some(mut emission) = emission {
                 let passed = args
                     .iter()
