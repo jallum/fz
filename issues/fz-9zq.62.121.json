@@ -9,9 +9,15 @@
   "id": "fz-9zq.62.121",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "2026-12-19 (Remediation) the kernel loop on a cut of 01860's own unknowns, read off 01860.fz lines 1560-1730 and 2056-2066 (acc a, value v; floats, booleans, maps and the stack left out). fz-probes/77-21-frames/{prediction-01860-cut.md, kernel-fold-01860-cut.patch, kernel-fold-01860-cut-output.txt}; throwaway tree removed.\nA (arrays, default callbacks: a = [] | [v | a]; v = int | a): no fixpoint in 12 rounds; grows one level per two rounds (a prints at 17 ... 332), stays inside the hand solution, never reaches it.\nC (custom callbacks: a = [] | [v|a] | [{binary,v}|a] | [{:as,a}] | [{:os,a}]; v = {:i,binary} | {:s,binary} | :NULL | {:arr,a} | {:obj,a}): a prints at 95, 387, 1,177, 4,333, 17,515, 44,436, 134,957, 328,910, 464,522, 794,087, 1,259,264, 2,054,006 over 12 rounds; round 12 takes 10.6 s; v closes at round 7 wider than stated.\nAC (both through the same parameters, as the program runs them): a prints at 134, 529, 1,982, 6,613, 18,204, 56,647, 171,428, 521,553 over 8 rounds; round 8 takes 166 s.\nNone closes. Limit: a hand-made cut shows the mechanism on 01860's equations, not its share of 01860's compile.",
+      "timestamp": "2026-12-19T08:26:34Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "Unknowns that are recursive through each other are closed together",
   "type": "bug",
-  "updated_at": "2026-12-19T08:20:57Z"
+  "updated_at": "2026-12-19T08:26:34Z"
 }
