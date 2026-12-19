@@ -83,8 +83,6 @@ Behavioural keys, read by the matrix:
   contract (see [Pass/fail rules](#passfail-rules)).
 - `diagnostic.code:` — for `expect: diagnostic`, the telemetry code to assert
   (e.g. `spec/violation`).
-- `defer:` — a rationale for whole-fixture deferral. The fixture then runs
-  nowhere and surfaces as an ignored trial carrying the rationale.
 - `defer.<path>:` — per-path deferral, where `<path>` is `run`, `interp`, or
   `build`.
 - `oracle:` — `self` when the fixture's source is an Elixir program (Elixir
@@ -266,7 +264,7 @@ require the build to succeed first, then judge the binary's exit. `expect:
 diagnostic` expects the build itself to fail, so the build outcome is what
 `check()` judges.
 
-A deferral, whether `defer:`, `defer.<path>:` or the `kind: test` build leg, is
+A deferral, whether `defer.<path>:` or the `kind: test` build leg, is
 an ignored trial whose kind is the reason (`--list --ignored` names each).
 Forced to run with `--include-ignored` it fails, so no trial passes without
 checking.
