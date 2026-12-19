@@ -1466,7 +1466,12 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     ) -> Result<Evaluated<QuotedSourceRoot>, FatalError> {
         let name = definition_time::evaluator_name(self.definition_time_evaluations);
         self.definition_time_evaluations += 1;
-        let evaluator = definition_time::evaluator(expr, evaluation, &name, span);
+        let function_id =
+            self.world
+                .reference_declared_callable(self.current_module, name.clone(), 0, declared_callable_kind(true));
+        let evaluator = self.world.definition_time_evaluator(function_id, expr, || {
+            definition_time::evaluator(expr, evaluation, &name, span)
+        });
         let function = FunctionForm {
             source: evaluator.definition,
             name,
@@ -1486,7 +1491,8 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         )?;
         let scope = ScopeSnapshot::module(self.current_module, self.namespace);
         let owner = expr.clone();
-        match self.expand_macro_invocation(&owner, evaluator.invocation, publication.function, scope, 0, &[])? {
+        let invocation = evaluator.invocation;
+        match self.expand_macro_invocation(&owner, invocation, publication.function, scope, 0, &[])? {
             ExpandedValue::Complete(value) => Ok(Evaluated::Value(owner.subroot(value))),
             ExpandedValue::Blocked(effects) => Ok(Evaluated::Blocked(effects)),
         }

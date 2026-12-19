@@ -3,43 +3,110 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::exec::runtime::DbgCapture;
 use crate::telemetry::ConfiguredTelemetry;
 
 use super::definition_time::is_evaluator_name;
+use super::identity::FunctionSource;
 use super::{CodeSubmission, Compiler2, ExecutableNeed, FunctionId, QuotedSourceRoot, RootSubmission, World};
+
+/// A compiler whose telemetry counts the definition-time evaluators that ran.
+struct CountingCompiler {
+    compiler: Compiler2<ConfiguredTelemetry>,
+    diagnostics: crate::telemetry::Capture,
+    expansions: Rc<RefCell<Vec<FunctionId>>>,
+    sources_noted: Rc<RefCell<Vec<FunctionId>>>,
+    discarded: Rc<RefCell<Vec<FunctionId>>>,
+    printed: DbgCapture,
+}
+
+impl CountingCompiler {
+    fn new() -> Self {
+        let tel = ConfiguredTelemetry::new();
+        let diagnostics = crate::telemetry::Capture::new();
+        diagnostics.install(&tel, &["fz", "diag"]);
+        let expansions = Rc::new(RefCell::new(Vec::<FunctionId>::new()));
+        let observed = Rc::clone(&expansions);
+        tel.attach_raw_event3::<World, FunctionId, QuotedSourceRoot, _>(
+            &["fz", "compiler2", "macro", "expanded"],
+            move |_, _, _, _, function, _| observed.borrow_mut().push(*function),
+        );
+        let sources_noted = Rc::new(RefCell::new(Vec::<FunctionId>::new()));
+        let noted = Rc::clone(&sources_noted);
+        tel.attach_raw_event3::<World, FunctionId, FunctionSource, _>(
+            &["fz", "compiler2", "compiler_service", "define"],
+            move |_, _, _, _, function, _| noted.borrow_mut().push(*function),
+        );
+        let discarded = Rc::new(RefCell::new(Vec::<FunctionId>::new()));
+        let observed_discarded = Rc::clone(&discarded);
+        tel.attach_raw_event2::<World, FunctionId, _>(
+            &["fz", "compiler2", "macro", "run_discarded"],
+            move |_, _, _, _, function| observed_discarded.borrow_mut().push(*function),
+        );
+        let printed = DbgCapture::new();
+        let mut compiler = Compiler2::new(tel);
+        compiler.set_output(printed.sink());
+        Self {
+            compiler,
+            diagnostics,
+            expansions,
+            sources_noted,
+            discarded,
+            printed,
+        }
+    }
+
+    fn submit(&mut self, source: &str) {
+        self.compiler.submit_code(CodeSubmission {
+            name: Some("definition_time.fz".into()),
+            text: source.into(),
+        });
+    }
+
+    fn run_main(&mut self, root: super::RootId) -> i64 {
+        self.compiler
+            .run_root_interp(root)
+            .unwrap_or_else(|failure| panic!("{failure:?}: {:?}", self.diagnostics.events()))
+    }
+
+    fn main_root(&mut self) -> super::RootId {
+        self.compiler.submit_root(RootSubmission {
+            module_name: None,
+            name: "main".into(),
+            arity: 0,
+            need: ExecutableNeed::Value,
+        })
+    }
+
+    /// How many times the source of any definition-time evaluator has been
+    /// noted as changed: each is a new revision of the evaluator function.
+    fn evaluator_revisions(&self) -> usize {
+        self.sources_noted
+            .borrow()
+            .iter()
+            .filter(|function| is_evaluator_name(self.compiler.world().function_ref(**function).name()))
+            .count()
+    }
+
+    /// How many times a definition-time evaluator has run so far; a run the
+    /// macro memo answers is not one.
+    fn evaluations(&self) -> usize {
+        self.expansions
+            .borrow()
+            .iter()
+            .filter(|function| is_evaluator_name(self.compiler.world().function_ref(**function).name()))
+            .count()
+    }
+}
 
 /// Runs `source`'s `main/0` and gives back its value with how many times a
 /// definition-time evaluator ran.
 fn run_counting_evaluations(source: &str) -> (i64, usize) {
-    let tel = ConfiguredTelemetry::new();
-    let diagnostics = crate::telemetry::Capture::new();
-    diagnostics.install(&tel, &["fz", "diag"]);
-    let expansions = Rc::new(RefCell::new(Vec::<FunctionId>::new()));
-    let observed = Rc::clone(&expansions);
-    tel.attach_raw_event3::<World, FunctionId, QuotedSourceRoot, _>(
-        &["fz", "compiler2", "macro", "expanded"],
-        move |_, _, _, _, function, _| observed.borrow_mut().push(*function),
-    );
-    let mut compiler = Compiler2::new(tel);
-    compiler.submit_code(CodeSubmission {
-        name: Some("definition_time.fz".into()),
-        text: source.into(),
-    });
-    let root = compiler.submit_root(RootSubmission {
-        module_name: None,
-        name: "main".into(),
-        arity: 0,
-        need: ExecutableNeed::Value,
-    });
-    let value = compiler
-        .run_root_interp(root)
-        .unwrap_or_else(|failure| panic!("{failure:?}: {:?}", diagnostics.events()));
-    let evaluations = expansions
-        .borrow()
-        .iter()
-        .filter(|function| is_evaluator_name(compiler.world().function_ref(**function).name()))
-        .count();
-    (value, evaluations)
+    let mut counting = CountingCompiler::new();
+    counting.submit(source);
+    let root = counting.main_root();
+    let value = counting.run_main(root);
+    (value, counting.evaluations())
 }
 
 #[test]
@@ -219,4 +286,104 @@ fn a_module_body_expression_is_read_and_then_refused_as_no_macro() {
         ));
         assert_eq!(code, "macro/not-a-defmacro", "`{body}`");
     }
+}
+
+/// Elixir runs each expression of a module body once. The walk that reaches an
+/// expression runs again whenever a fact it waited on arrives, so the run is
+/// the one thing that must not repeat: `@a` is evaluated before `@b` waits on
+/// a module defined later in the file.
+#[test]
+fn an_attribute_runs_once_though_a_later_one_makes_the_walk_wait() {
+    let (value, evaluations) = run_counting_evaluations(
+        "defmodule M do\n @a Helper.twice(1)\n @b Later.twice(2)\n def get(), do: @a + @b\nend\n\
+         defmodule Helper do\n def twice(n), do: n * 2\nend\n\
+         defmodule Later do\n def twice(n), do: n * 2\nend\n\
+         def main(), do: M.get()\n",
+    );
+    assert_eq!(value, 6);
+    assert_eq!(evaluations, 2, "one run for `@a` and one for `@b`");
+}
+
+/// A kept compiler never answers a body from an earlier text of it: after the
+/// module's attribute is edited, the body runs again and the new value is seen.
+#[test]
+fn an_edited_module_body_runs_again_and_its_new_value_is_seen() {
+    let program = |attribute: i64| {
+        format!(
+            "defmodule Helper do\n def twice(n), do: n * 2\nend\n\
+             defmodule M do\n @a Helper.twice({attribute})\n def get(), do: @a\nend\n\
+             def main(), do: M.get()\n"
+        )
+    };
+    let mut counting = CountingCompiler::new();
+    counting.submit(&program(4));
+    let root = counting.main_root();
+    assert_eq!(counting.run_main(root), 8);
+    assert_eq!(counting.evaluations(), 1);
+
+    counting.submit(&program(5));
+    assert_eq!(counting.run_main(root), 10);
+    assert_eq!(counting.evaluations(), 2);
+}
+
+/// An evaluator is published once however often the walk reaches it: its
+/// source is a new revision only the first time, so its macro program is never
+/// rebuilt by a rerun.
+#[test]
+fn an_evaluator_is_one_revision_however_often_the_walk_reruns() {
+    let mut counting = CountingCompiler::new();
+    counting.submit(
+        "defmodule M do\n @a Helper.twice(1)\n @b Later.twice(2)\n @c Later.twice(3)\n\
+         def get(), do: @a + @b + @c\nend\n\
+         defmodule Helper do\n def twice(n), do: n * 2\nend\n\
+         defmodule Later do\n def twice(n), do: n * 2\nend\n\
+         def main(), do: M.get()\n",
+    );
+    let root = counting.main_root();
+    assert_eq!(counting.run_main(root), 12);
+    assert_eq!(
+        counting.evaluator_revisions(),
+        3,
+        "one revision for each of the three evaluators"
+    );
+    assert_eq!(counting.evaluations(), 3);
+}
+
+/// What an evaluator remembers lives exactly as long as its macro memo: when
+/// the macro's products are retired, nothing of the source it ran on is kept.
+#[test]
+fn retiring_an_evaluators_macro_releases_what_the_walk_remembered() {
+    let mut counting = CountingCompiler::new();
+    counting.submit("defmodule M do\n @a 1 + 1\n def get(), do: @a\nend\ndef main(), do: M.get()\n");
+    let root = counting.main_root();
+    assert_eq!(counting.run_main(root), 2);
+    assert_eq!(counting.compiler.world().definition_time_evaluator_count(), 1);
+    let evaluators: Vec<FunctionId> = counting.expansions.borrow().clone();
+    for function in evaluators {
+        let macro_root = counting.compiler.world_mut().macro_root(function);
+        counting.compiler.retire_root_products(macro_root);
+    }
+    assert_eq!(counting.compiler.world().definition_time_evaluator_count(), 0);
+}
+
+/// A body expression whose macro run must wait for another module's macro:
+/// the run is discarded with its output and run again once the wait ends, so
+/// its side effect is delivered once, with the run that finishes.
+#[test]
+fn a_side_effect_before_a_wait_inside_one_body_expression_happens_once() {
+    let mut counting = CountingCompiler::new();
+    counting.submit(
+        "defmodule M do\n require Later\n @a (IO.puts(\"before\"); Macro.expand_once(quote(do: Later.m()), __ENV__))\n\
+         def get(), do: 1\nend\n\
+         defmodule Later do\n defmacro m(), do: 1\nend\n\
+         def main(), do: M.get()\n",
+    );
+    let root = counting.main_root();
+    assert_eq!(counting.run_main(root), 1);
+    assert!(
+        !counting.discarded.borrow().is_empty(),
+        "the run waited for `Later.m` before it could finish"
+    );
+    assert_eq!(counting.evaluations(), 1);
+    assert_eq!(counting.printed.lines(), ["before"]);
 }

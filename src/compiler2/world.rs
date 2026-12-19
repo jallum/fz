@@ -115,7 +115,6 @@ struct WarningDiagnosticKey {
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct MacroInvocationKey {
-    function: FunctionId,
     source: QuotedSourceRoot,
     scope: ScopeSnapshot,
     context: ExpansionContext,
@@ -125,6 +124,16 @@ struct MacroInvocationKey {
 struct MemoizedMacroExpansion {
     product: Weak<BackendProgram>,
     output: MacroExpansion,
+}
+
+/// What the World remembers of one macro function: its runs by invocation, and
+/// when the macro is a module body's evaluator, the evaluator a walk built for
+/// it with the expression it was built for. All of it ends together, when the
+/// macro's root is retired.
+#[derive(Default)]
+struct MacroMemo {
+    expansions: HashMap<MacroInvocationKey, MemoizedMacroExpansion>,
+    evaluator: Option<(QuotedSourceRoot, definition_time::Evaluator)>,
 }
 
 impl WarningDiagnosticKey {
@@ -226,7 +235,10 @@ pub struct World {
     incoming_input_contributions: ContributionMap<InputSlot, Job, IncomingInputSources>,
     roots: RootMap,
     macro_roots: HashMap<FunctionId, RootId>,
-    macro_expansions: HashMap<MacroInvocationKey, MemoizedMacroExpansion>,
+    macro_memos: HashMap<FunctionId, MacroMemo>,
+    /// Where the compile's prints go: a program's own, and what a macro run
+    /// prints while the program is compiled.
+    output: Box<dyn fz_runtime::output::OutputSink>,
     namespaces: NamespaceStore,
     types: Types,
     pub(super) whole_value_lane_counts: HashMap<Ty, usize>,
@@ -477,7 +489,8 @@ impl World {
             incoming_input_contributions: ContributionMap::new(),
             roots: RootMap::new(),
             macro_roots: HashMap::default(),
-            macro_expansions: HashMap::default(),
+            macro_memos: HashMap::default(),
+            output: Box::new(fz_runtime::output::StdoutOutput),
             namespaces: NamespaceStore::new(),
             types,
             whole_value_lane_counts: HashMap::default(),
@@ -555,12 +568,15 @@ impl World {
         }
     }
 
-    /// The runtime boundary: hand the backend interpreter the types and the
-    /// transport store together. This is the *only* place the whole store leaves
-    /// World — every compiler-internal access goes through the interning gateway
-    /// below, never the raw interners.
-    pub(crate) fn types_mut_and_transport(&mut self) -> (&mut Types, &TransportStore) {
-        (&mut self.types, &self.transport)
+    /// The runtime boundary: hand the backend interpreter the types, the
+    /// transport store and where the program prints, together. This is the
+    /// *only* place the whole store leaves World — every compiler-internal
+    /// access goes through the interning gateway below, never the raw
+    /// interners.
+    pub(crate) fn types_transport_and_output(
+        &mut self,
+    ) -> (&mut Types, &TransportStore, &dyn fz_runtime::output::OutputSink) {
+        (&mut self.types, &self.transport, self.output.as_ref())
     }
 
     // ---- Transport interning gateway ------------------------------------
@@ -1616,6 +1632,14 @@ impl World {
         )
     }
 
+    pub(crate) fn set_output(&mut self, output: Box<dyn fz_runtime::output::OutputSink>) {
+        self.output = output;
+    }
+
+    pub(crate) fn output(&self) -> &dyn fz_runtime::output::OutputSink {
+        self.output.as_ref()
+    }
+
     pub(crate) fn memoized_macro_expansion(
         &self,
         function: FunctionId,
@@ -1625,8 +1649,7 @@ impl World {
         call_site: &CallSite,
         product: &Rc<BackendProgram>,
     ) -> Option<MacroExpansion> {
-        let entry = self.macro_expansions.get(&MacroInvocationKey {
-            function,
+        let entry = self.macro_memos.get(&function)?.expansions.get(&MacroInvocationKey {
             source: source.clone(),
             scope,
             context,
@@ -1646,9 +1669,8 @@ impl World {
         product: &Rc<BackendProgram>,
         output: MacroExpansion,
     ) {
-        self.macro_expansions.insert(
+        self.macro_memos.entry(function).or_default().expansions.insert(
             MacroInvocationKey {
-                function,
                 source,
                 scope,
                 context,
@@ -1661,19 +1683,48 @@ impl World {
         );
     }
 
-    pub(crate) fn retire_macro_expansions_for_root(&mut self, root: RootId) {
+    /// The evaluator of `expr` as an earlier walk built it, when `function`
+    /// was last evaluated for the same `expr` (its source node), else the one
+    /// `build` makes, which is remembered in its place. The macro memo keys on
+    /// the invocation node, so a walk that runs again reaches the memoized run
+    /// only by handing it the same node; the evaluator lives and dies with that
+    /// memo (`retire_macro_memos_for_root`). An evaluator is named by its
+    /// ordinal in the walk, so an item inserted before it shifts the ordinals
+    /// after it: their entries are replaced and their expressions run again.
+    pub(crate) fn definition_time_evaluator(
+        &mut self,
+        function: FunctionId,
+        expr: &QuotedSourceRoot,
+        build: impl FnOnce() -> definition_time::Evaluator,
+    ) -> definition_time::Evaluator {
+        if let Some((remembered, evaluator)) = self.macro_memos.get(&function).and_then(|memo| memo.evaluator.as_ref())
+            && remembered == expr
+        {
+            return evaluator.clone();
+        }
+        let evaluator = build();
+        self.macro_memos.entry(function).or_default().evaluator = Some((expr.clone(), evaluator.clone()));
+        evaluator
+    }
+
+    #[cfg(test)]
+    pub(crate) fn definition_time_evaluator_count(&self) -> usize {
+        self.macro_memos
+            .values()
+            .filter(|memo| memo.evaluator.is_some())
+            .count()
+    }
+
+    pub(crate) fn retire_macro_memos_for_root(&mut self, root: RootId) {
         let function = self.root_entry(root).function;
         if self.macro_roots.get(&function) == Some(&root) {
-            self.macro_expansions.retain(|key, _| key.function != function);
+            self.macro_memos.remove(&function);
         }
     }
 
     #[cfg(test)]
     pub(crate) fn macro_expansion_count(&self, function: FunctionId) -> usize {
-        self.macro_expansions
-            .keys()
-            .filter(|key| key.function == function)
-            .count()
+        self.macro_memos.get(&function).map_or(0, |memo| memo.expansions.len())
     }
 
     /// The module already known by `name`, if any is.
@@ -5181,7 +5232,7 @@ impl<T: Telemetry> ExecutionContext<'_, T> {
         if let Some(request) = output.asked() {
             return Ok(MacroRun::Asked(request));
         }
-        output.print();
+        output.print(self.world.output());
         Ok(MacroRun::Finished {
             root: run?,
             warnings: output.into_warnings(),

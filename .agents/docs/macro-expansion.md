@@ -103,6 +103,32 @@ exception:
   exported interface, so a call from another module is refused as a call to a
   `defp` is (`01783`, `01784`).
 
+## A definition-time expression runs once
+
+`ScopeSession::evaluate_at_definition` runs every expression the module body
+holds at definition time (an attribute value, a `defstruct` field list, a
+documentation attribute, an `unquote` fragment) as a private macro named
+`__definition_time_<ordinal>__` and a call of it. A walk that waits on a fact
+runs again from its start, so each such expression is reached again. The macro
+memo keys on the invocation node and the evaluator's program, so the call is
+the one evaluator (definition and call) `World::definition_time_evaluator`
+remembers in the evaluator function's `MacroMemo` (beside its runs), for as long
+as the walk hands it the same expression root (its source node): the second
+reach builds nothing, publishes the same definition (no new revision) and is a
+memo hit, so the expression's prints and side effects happen once. The whole
+`MacroMemo` is dropped when the macro's root is retired
+(`retire_macro_memos_for_root`). An evaluator is named by its ordinal
+in the walk, so an item inserted before it shifts the ordinals after it: those
+entries are replaced and their expressions run again. The memo, like every
+macro memo, keys on source identity: a file submitted again is parsed anew,
+and its bodies run again even when its text is byte-identical.
+
+A run's output is delivered only when the run finishes (`MacroRunOutput`), to the
+output sink the World owns (`Compiler2::set_output` sets it; `World::output`
+reads it), where a program's own prints go. A run that must wait for another
+macro's expansion (`macro.run_discarded`) is discarded with what it printed and run again
+once the wait ends, so a side effect before a wait still happens once.
+
 ## Unquote Fragments
 
 A `def`, `defp`, `defmacro` or `defmacrop` clause with an `unquote` outside any
@@ -822,7 +848,7 @@ cannot rewrite this way.
 A macro run answers a `MacroExpansion` (`macro_run.rs`): the expanded root
 and the warnings its body emitted with `IO.warn`, in the order it emitted them.
 `run_macro_on_source` hands the interpreter a `MacroRunOutput` sink. A print
-is kept and goes to stdout when the run is the last, and the interpreter's warning hook records each `IO.warn`
+is kept and goes to the World's output sink when the run is the last, and the interpreter's warning hook records each `IO.warn`
 as a `MacroWarning` (message, and the file and line when the call named any).
 `macro_step` reports each one through `emit_warning_once` as
 `macro/warning`, so compilation continues, and the diagnostic reaches stderr

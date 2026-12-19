@@ -16,7 +16,7 @@
 use std::cell::{Cell, RefCell};
 
 use fz_runtime::any_value::Stored;
-use fz_runtime::output::{Expansion, OutputSink, STDOUT_OUTPUT, Warning};
+use fz_runtime::output::{Expansion, OutputSink, Warning};
 
 use crate::diag::{Diagnostic, codes};
 use crate::source::{SourceMap, Span};
@@ -103,11 +103,10 @@ impl MacroRunOutput {
         *self.asked.borrow()
     }
 
-    /// Hands what the run printed to standard output, as a program's prints
-    /// are.
-    pub(crate) fn print(&self) {
-        STDOUT_OUTPUT.emit(&self.printed.borrow());
-        STDOUT_OUTPUT.flush();
+    /// Hands what the run printed to `output`, as a program's prints are.
+    pub(crate) fn print(&self, output: &dyn OutputSink) {
+        output.emit(&self.printed.borrow());
+        output.flush();
     }
 }
 

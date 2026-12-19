@@ -1911,7 +1911,11 @@ pub(crate) trait QuotedExpansionCtx {
                 MacroRun::Asked(request) => {
                     match self.answer_expansion_request(owner, request, caller_scope, depth)? {
                         Answered::Ready(answer) => answers.push(answer),
-                        Answered::Blocked(effects) => return Ok(ExpandedValue::Blocked(effects)),
+                        Answered::Blocked(effects) => {
+                            let (world, tel) = self.split();
+                            tel.raw_event2(&["fz", "compiler2", "macro", "run_discarded"], &*world, &function);
+                            return Ok(ExpandedValue::Blocked(effects));
+                        }
                     }
                 }
             }
