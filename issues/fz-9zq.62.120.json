@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T03:04:21Z",
+  "description": "From: the-equations-on-develop. Proposed by the user 2026-12-18 ('cli args --x-limit-drive-time, etc.'; 'these could be implemented as optionally installed telemetry handlers?'), under the policy of the same day: a limit may stop a compile, loudly; it never changes what a finished compile produces. NOT STARTED; the shape below is my proposal and waits for the user's word on flag names and defaults.\n\nToday (develop 8f295d914, read): Compiler2 holds drive_timeout: Option\u003cDuration\u003e (compiler.rs), set to FZ2_COMPILER_DRIVE_TIMEOUT = 15 s at two places in cli.rs. It travels as AgendaPolicy.timeout into product_drive/agenda.rs run(), which takes a deadline at the start of EACH drive and, between steps, when the deadline has passed and jobs are pending, emits fz.compiler2.drive.timed_out and returns Stop::TimedOut { jobs_ran, pending_jobs }; product_drive.rs turns that into 'exceeded N ms drive limit after J jobs with P pending'. The distiller reads the drive.timed_out event (tests/distill_telemetry/drive_timed_out.jsonl). Wall-clock time makes the verdict depend on machine load (02060 went red in a matrix run from load alone; the load-gated-suites rule exists because of it).\n\nProposal: (1) one stop request the drive loop reads between steps where it reads the deadline today, carrying a reason; the loop holds no clock and no number. (2) Two handlers that set it: a drive-time handler (the 15 s rule, started on the fz.compiler2.drive span) and a job-budget handler (counts fz.compiler2.job span starts; the same count on every machine). (3) fz2 installs them from flags: --x-limit-drive-time \u003cms\u003e (default 15000 so nothing changes unasked; 0 = none) and --x-limit-jobs \u003cn\u003e (default none until a census of job counts over the fixtures gives a defensible figure). (4) The stop's message says the compiler gave up, which limit, and names where the work went (the handler has the per-function tallies already); it is not a program error. Tests and CI can install tight ones; an investigation installs none.\n\nRemoval ledger: Compiler2::drive_timeout and set_drive_timeout; AgendaPolicy.timeout; the Instant in the agenda loop; FZ2_COMPILER_DRIVE_TIMEOUT as a constant the engine side knows.\n\nMust balance for the default: with no flag given, the same programs stop with the same message and the same drive.timed_out event as today.\n\nOpen questions for the user: flag names; whether a job budget gets a default now; whether the time limit stays per drive or becomes per compile.\n\nNot in this ticket: PRODUCT_DRIVE_BUDGET (50,000 pulls per drive and jobs per fact wait) folding into the same mechanism; ACTIVATION_INPUT_ROW_BUDGET, which changes the answer and is a removal of its own (see fz-t93.10).",
+  "id": "fz-9zq.62.120",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 1,
+  "status": "open",
+  "title": "The drive limit and a job budget are stop handlers the front end installs, set by --x-limit flags",
+  "type": "task",
+  "updated_at": "2026-12-19T03:04:21Z"
+}
