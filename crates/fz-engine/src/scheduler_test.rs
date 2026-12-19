@@ -4942,9 +4942,14 @@ fn a_deferred_job_stays_deferred_when_its_producer_parks_on_an_external_wait() {
 /// that fact into view again, so no wake can come, and waking it would only
 /// re-run the same question. The completion is refused loudly instead of
 /// leaving the job satisfied-and-asleep.
+///
+/// The refusal is a per-completion scan, so it runs in debug builds only. A
+/// release build reports the same fault at the drain instead, where
+/// `assert_no_ready_job_is_asleep` names the job asleep with its wait met.
 #[test]
+#[cfg(debug_assertions)]
 #[should_panic(expected = "already met")]
-fn compiler2_scheduler_a_completion_may_not_wait_on_a_current_fact_already_present() {
+fn compiler2_scheduler_a_completion_may_not_wait_on_a_current_fact_already_present_in_debug_builds() {
     let mut scheduler = TestScheduler::new();
     let publisher = 1_u32;
     let waiter = 2_u32;
