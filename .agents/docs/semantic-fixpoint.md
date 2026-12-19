@@ -480,8 +480,8 @@ key loses the publisher's row (`superseded_activations`); an activation
 nothing calls any more (`Activation` unclaimed) is retired
 (`semantic::retire_unclaimed`, [`fact-engine`](fact-engine.md)): its job
 concludes without running the analysis and withdraws every row it published
-(the runtime-demand job of its executables retires too when the activation has
-no input types),
+(the jobs about its executables retire too when its key leaves a slot to its
+cycle that no evidence supplies: `Job::lacks_its_claim`),
 which cascades down the callees it fed, each retired in turn; and a rebased conclusion, from any publisher (`AnalyzeActivation`,
 `SeedRoot`, `SeedActivation`), replaces its rows rather than joining them, as
 every other publisher's does

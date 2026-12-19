@@ -831,7 +831,9 @@ while let Some(job) = pop_runnable():
         enqueue dependents and dirty their claims
 ```
 
-`World::pop_runnable` is the one way a job leaves the agenda. A job whose last
+`World::pop_runnable` is the one way a job leaves the agenda. A job whose
+ground is gone (`jobs::has_lost_its_ground`, see Retirement) leaves it to
+retire, whatever it waits on or is gated by. A job whose last
 run read an answer at `Concluded` that is being derived again would find it
 missing and wait for it (`World::answer_use`), and so would a job whose
 standing `Concluded` wait no longer holds for it (`Scheduler::unheld_waits`:
@@ -839,9 +841,10 @@ the answering job is the reader's partner, or the fact has concluded for the
 reader; a wake asks only the weaker group-blind question). Either waits for
 that answer without running (`Scheduler::wait_without_running`) and is woken by
 it like any other waiter. After an edit this lets callees answer before their callers walk.
-An answer whose producer is retired (a job on a lambda its owner no longer
-mints; `World::is_orphaned`, see macro-expansion.md) will never be published
-again, so it does not hold a reader back: the reader runs and finds it gone.
+An answer whose producer retired without it will never be published while the
+producer's ground stays gone, so it does not hold a reader back
+(`World::is_retired_without`, asking `Scheduler::retired_without_for`): the
+reader runs and finds it gone.
 A job whose run fails changed nothing, so it goes back on the agenda under the
 cause that queued it (`Scheduler::return_failed_run`): the drive stops with the
 failure, and the next drive runs the job again. It never stays blocked on waits
@@ -850,13 +853,28 @@ an earlier run left, which may be met by the time anything looks.
 **Retirement.** A job whose ground is gone concludes without running its body
 (`jobs::run`, `retire_ungrounded`). There are two grounds: a job on an orphaned
 generated lambda, and an activation no caller claims (its `Activation` fact is
-absent). The unclaimed activation's `AnalyzeActivation` always retires; the
-`DeriveRuntimeDemand` job of one of its executables retires when the
-activation has no input types (no rows, and a key that leaves a slot to its
-cycle), because there is nothing to derive from until a caller claims it
-again. An unclaimed executable whose key states its inputs still runs. The
-completion goes through `World::complete_job` like any other, with
-`JobEffects::retired` set. A retired runtime-demand job withdraws its demand
+absent). The unclaimed activation's `AnalyzeActivation` retires. A job about
+one of its executables (`DeriveExecutableFacts`, `DeriveRuntimeDemand`,
+`DeriveTransportInterface`, `DeriveTransportBody`, a callee's
+`DeriveExecutableReach`) retires when the activation also needs a claim
+(`Job::lacks_its_claim`, `World::needs_a_claim`): it has no input types of its
+own, because its key leaves a slot to its cycle and no caller's evidence
+supplies it. A key that names its inputs is the truth by itself, and its
+executables stand without a caller. The completion goes through
+`World::complete_job` like any other, with `JobEffects::retired` set.
+
+A retirement is a known answer, not a silence. The engine records it
+(`CompletionEffects::retired`, `DependencyIndex::is_retired`), and every fact
+the retired job answers and does not publish is known not to exist
+(`Scheduler::answered_absent`). A standing wait on such a fact is met, so the
+waiters wake (`wake_waiters_on_retirement`, found by walking the blocked
+jobs' waits for that answerer) and, about the same unclaimed executable,
+retire in turn: the cone of transport jobs a retracted root left behind
+unwinds. Absence follows the group rule a published answer does
+(`Groups::withholds_from`): a member of the retired job's group hears it at
+once, any other reader when the group closes, and the close releases it. A
+conclusion that merely did not publish a fact has not answered it, since a
+partner still climbing may publish it next. A retired runtime-demand job withdraws its demand
 for transport and concludes `RuntimeDemandInputs` as asking nothing of any
 input: nothing claims the activation, so that answer is known, and a demand
 still waiting on it (one an edit has not yet re-derived) hears it instead of

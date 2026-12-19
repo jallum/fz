@@ -673,3 +673,53 @@ fn a_seated_key_keeps_input_evidence_only_while_something_claims_it() {
     }
     assert!(evidence_checked > 0, "the cycle seats a key with input evidence");
 }
+
+/// Breaking a cycle leaves keys its members seated, which nothing claims any
+/// more and whose inputs only a caller supplied. Nothing is built for such a
+/// key, so no job about one of its executables runs its body: each retires,
+/// and its readers hear that what it answers does not exist, so the jobs the
+/// old cycle left waiting on one another retire in turn.
+#[test]
+fn no_job_about_an_executable_nothing_claims_runs_its_body() {
+    let program = |c: &str| format!("{WHICH_B_RAN}{A_CALLS_B}{B_SENDS_WHOLE_AND_CALLS_C}{c}");
+    let sources = [
+        program(C_CALLS_A),
+        program(C_STOPS),
+        program(C_CALLS_A),
+        program(C_STOPS),
+        program(C_CALLS_A),
+    ];
+    let (mut kept, kept_root) = compiler_for_edits();
+    let ran_unclaimed: Rc<RefCell<Vec<Job>>> = Rc::default();
+    let retired_executable_jobs = Rc::new(RefCell::new(0));
+    let (ran, retired) = (Rc::clone(&ran_unclaimed), Rc::clone(&retired_executable_jobs));
+    kept.telemetry().attach_raw_event2::<World, JobCompletion, _>(
+        &["fz", "compiler2", "work_graph", "applied"],
+        move |_, _, _, world, completion| {
+            if matches!(completion.job, Job::AnalyzeActivation(_)) || completion.job.subject_activation().is_none() {
+                return;
+            }
+            if completion.retired {
+                *retired.borrow_mut() += 1;
+            } else if completion.job.lacks_its_claim(world).is_some() {
+                ran.borrow_mut().push(completion.job.clone());
+            }
+        },
+    );
+    for (step, text) in sources.iter().enumerate() {
+        kept.submit_code(CodeSubmission {
+            name: Some("program.fz".into()),
+            text: text.clone(),
+        });
+        assert_eq!(kept.run_root_interp(kept_root), Ok(3), "retained build at step {step}");
+        assert_eq!(
+            ran_unclaimed.borrow().as_slice(),
+            &[] as &[Job],
+            "step {step}: a job about an executable nothing claims ran its body"
+        );
+    }
+    assert!(
+        *retired_executable_jobs.borrow() > 0,
+        "breaking the cycle retires jobs about the executables it seated"
+    );
+}

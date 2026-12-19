@@ -129,32 +129,51 @@ fn retire_orphan(world: &mut World, job: &Job) -> Option<(RetirementGround, JobE
     ))
 }
 
-/// A job on an activation no caller claims: the read of its `Activation`
-/// wakes it on a first or later claim.
-///
-/// The activation's analysis always retires. The runtime-demand job of one of
-/// its executables retires only when the activation has no input types, which
-/// is the case of no rows and a key that leaves a slot to its cycle: there is
-/// nothing to derive from until a caller claims the activation again. An
-/// unclaimed executable whose key states its inputs still runs, and returns to
-/// bottom when its last owner retracts.
+/// A job on an activation no caller claims (`Job::lacks_its_claim`): its
+/// analysis, or any job about one of its executables. The read of its
+/// `Activation` wakes it on a first or later claim.
 fn retire_unclaimed(world: &World, job: &Job) -> Option<(RetirementGround, JobEffects)> {
-    let activation = match job {
-        Job::AnalyzeActivation(activation) => activation,
-        Job::DeriveRuntimeDemand(executable) if has_no_input_types(world, &executable.activation) => {
-            &executable.activation
-        }
-        _ => return None,
-    };
+    let activation = job.lacks_its_claim(world)?;
     let effects = semantic::retire_unclaimed(world, job, activation)?;
     Some((RetirementGround::UnclaimedActivation, effects))
 }
 
-fn has_no_input_types(world: &World, activation: &super::ActivationKey) -> bool {
-    world.activation_input_types(activation).is_none()
+/// Whether `job`'s ground is gone, so it retires whatever it waits on: its
+/// function is a generated lambda its owner no longer mints, or nothing
+/// claims its activation.
+pub(crate) fn has_lost_its_ground(world: &World, job: &Job) -> bool {
+    let orphaned = job
+        .subject_function(world)
+        .is_some_and(|function| world.is_orphaned(function) && world.generated_owner(function).is_some());
+    orphaned || job.lacks_its_claim(world).is_some()
 }
 
 impl Job {
+    /// The activation this job is about: its analysis, or a job about one of
+    /// its executables.
+    pub(crate) fn subject_activation(&self) -> Option<&super::ActivationKey> {
+        match self {
+            Job::AnalyzeActivation(activation) => Some(activation),
+            Job::DeriveExecutableReach(crate::compiler2::reach::ReachSeed::Callee(executable))
+            | Job::DeriveExecutableFacts(executable)
+            | Job::DeriveTransportInterface(executable)
+            | Job::DeriveTransportBody(executable)
+            | Job::DeriveRuntimeDemand(executable) => Some(&executable.activation),
+            _ => None,
+        }
+    }
+
+    /// The activation this job is about, when that activation needs a claim
+    /// and nothing claims it. An analysis always needs its claim. An
+    /// executable's jobs need one only when its key does not name its own
+    /// inputs (`World::needs_a_claim`): a key that does is the truth by
+    /// itself, and its executables stand without a caller.
+    pub(crate) fn lacks_its_claim<'a>(&'a self, world: &World) -> Option<&'a super::ActivationKey> {
+        let activation = self.subject_activation()?;
+        let needs_a_claim = matches!(self, Job::AnalyzeActivation(_)) || world.needs_a_claim(activation);
+        (needs_a_claim && !world.has_fact(&FactKey::Activation(activation.clone()))).then_some(activation)
+    }
+
     /// The function this job is about, for the kinds whose subject is one.
     pub(crate) fn subject_function(&self, world: &World) -> Option<super::FunctionId> {
         match self {

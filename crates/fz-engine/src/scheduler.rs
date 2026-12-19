@@ -476,6 +476,10 @@ pub struct DerivationEffects<P, F> {
 pub struct CompletionEffects<P: Publisher, F> {
     pub derivations: Vec<DerivationEffects<P, F>>,
     pub waits: StandingWaits<F, P::Run>,
+    /// The job's ground is gone and it concluded without running: every
+    /// fact it answers and does not publish is known not to exist, and its
+    /// waiters hear that (`Scheduler::answered_absent`).
+    pub retired: bool,
 }
 
 impl<P: Publisher, F: Eq + Hash> CompletionEffects<P, F> {
@@ -495,6 +499,7 @@ impl<P: Publisher, F: Eq + Hash> CompletionEffects<P, F> {
                 changed,
             }],
             waits,
+            retired: false,
         }
     }
 }
@@ -682,6 +687,57 @@ where
         external
             .external_state(key)
             .map_or_else(|| self.facts.is_quiet(key), |state| state.settled)
+    }
+
+    /// Whether `reader`'s `wait` is met: the fact satisfies it, or the job
+    /// that answers it has answered that the fact is absent
+    /// (`answered_absent`).
+    fn wait_is_met(
+        &self,
+        reader: &P::Run,
+        wait: &FactUse<F>,
+        answerer: Answerer<&P::Run>,
+        external: &impl ExternalDependencyStates<F>,
+    ) -> bool {
+        self.dependency_satisfies(wait, external) || self.answered_absent(wait.fact(), answerer, reader)
+    }
+
+    /// Whether `answerer` retired without `key` and that answer has reached
+    /// `reader`: a read of it is a read of a known absence, not a wait.
+    pub fn retired_without_for(&self, answerer: &P::Run, key: &F, reader: &P::Run) -> bool {
+        self.answered_absent(key, Answerer::Job(answerer), reader)
+    }
+
+    /// The job that answers `key` retired without it (`has_concluded_without`),
+    /// and its group does not withhold that answer
+    /// from `reader`: a member of the answerer's group hears it at once, any
+    /// other reader once the group closes, just as with a published answer
+    /// (`is_concluded_for`). An answerer that has not concluded has not
+    /// answered yet, and the wait stays unmet: an unknown is never read as
+    /// absent.
+    fn answered_absent(&self, key: &F, answerer: Answerer<&P::Run>, reader: &P::Run) -> bool {
+        let Answerer::Job(producer) = answerer else {
+            return false;
+        };
+        self.has_concluded_without(key, producer) && !self.groups.borrow().withholds_from(producer, Some(reader))
+    }
+
+    /// `producer` answers `key`, its last completion was a retirement
+    /// (`CompletionEffects::retired`), and that answer still stands: nothing
+    /// publishes the fact, and `producer` is not queued to run again, left no
+    /// wait standing, and claims no output for `key`. A conclusion that merely
+    /// did not publish `key` has not answered it: a partner still climbing may
+    /// publish it next, so only a retirement is a known absence.
+    fn has_concluded_without(&self, key: &F, producer: &P::Run) -> bool {
+        self.deps.is_retired(producer)
+            && self.facts.publishers(key).next().is_none()
+            && !self.deps.blocked(producer)
+            && !self.agenda.contains(producer)
+            && !self
+                .deps
+                .derivations_of(producer)
+                .iter()
+                .any(|publisher| self.deps.output_keys(publisher).contains(key))
     }
 
     pub(crate) fn dependency_satisfies(&self, usage: &FactUse<F>, external: &impl ExternalDependencyStates<F>) -> bool {
@@ -1004,7 +1060,9 @@ where
         let FactUse::Concluded(key) = wait else {
             return true;
         };
-        self.answerer_exempts_concluded_wait(reader, answerer, joins) || self.is_concluded_for(reader, key)
+        self.answerer_exempts_concluded_wait(reader, answerer, joins)
+            || self.is_concluded_for(reader, key)
+            || self.answered_absent(key, answerer, reader)
     }
 
     /// Whether the answerer alone meets a `Concluded` wait: an external owner
@@ -1230,11 +1288,17 @@ where
             "external dependencies cannot be published as scheduler facts"
         );
         let waiting = !effects.waits.is_empty();
+        let retired = effects.retired;
+        assert!(
+            !(retired && waiting),
+            "a retired job concludes without running, so it leaves no wait standing: {job:?}"
+        );
         let own = P::of_run(job);
         let mut blocked = effects.waits.uses().cloned().collect::<Vec<_>>();
         blocked.sort_by(|left, right| left.semantic_cmp(right, ctx));
         self.assert_no_current_wait_already_met(job, &effects.waits, external);
         self.deps.replace_waits(job.clone(), effects.waits);
+        self.deps.record_retired(job.clone(), retired);
 
         let previously_owned = self.deps.derivations_of(job).clone();
         let mut pending_changes = Vec::new();
@@ -1354,9 +1418,19 @@ where
         let (dispatched, mut movements) = self.dispatch_changes(pending_changes, ground_shifts, external, ctx);
         let mut wakes = moved_wakes;
         wakes.extend(dispatched);
-        let released = self.close_group_if_idle(job, ctx);
+        let (released, released_retirements) = self.close_group_if_idle(job, ctx);
         if !released.is_empty() {
             let (more_wakes, more_movements) = self.dispatch_changes(released, None, external, ctx);
+            wakes.extend(more_wakes);
+            movements.extend(more_movements);
+        }
+        let mut absence_changes = Vec::new();
+        let retirements = retired.then(|| job.clone()).into_iter().chain(released_retirements);
+        for answerer in retirements {
+            self.wake_waiters_on_retirement(&answerer, &mut absence_changes, &mut wakes, external, ctx);
+        }
+        if !absence_changes.is_empty() {
+            let (more_wakes, more_movements) = self.dispatch_changes(absence_changes, None, external, ctx);
             wakes.extend(more_wakes);
             movements.extend(more_movements);
         }
@@ -1374,8 +1448,9 @@ where
     /// Closes `job`'s group when this completion left none of its members
     /// queued or waiting, and reports each fact of the group that a job is
     /// parked on a `Concluded` wait for and that thereby concluded, so
-    /// readers outside the group hear it once.
-    fn close_group_if_idle<Ctx>(&mut self, job: &P::Run, ctx: &Ctx) -> Vec<FactChange<F>>
+    /// readers outside the group hear it once. The other members that retired
+    /// are returned, so their absences reach outside readers the same way.
+    fn close_group_if_idle<Ctx>(&mut self, job: &P::Run, ctx: &Ctx) -> (Vec<FactChange<F>>, Vec<P::Run>)
     where
         F: SemanticOrd<Ctx>,
     {
@@ -1384,8 +1459,16 @@ where
             .get_mut()
             .close_if_idle(job, |member| self.agenda.contains(member) || self.deps.blocked(member))
         else {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         };
+        let retirements = self
+            .groups
+            .borrow()
+            .members_or_self(job)
+            .iter()
+            .filter(|member| *member != job && self.deps.is_retired(member))
+            .cloned()
+            .collect();
         let mut concluded: Vec<F> = self
             .deps
             .concluded_waits()
@@ -1399,7 +1482,8 @@ where
             .cloned()
             .collect();
         concluded.sort_by(|left, right| left.semantic_cmp(right, ctx));
-        concluded.iter().map(|key| self.facts.report_conclusion(key)).collect()
+        let changes = concluded.iter().map(|key| self.facts.report_conclusion(key)).collect();
+        (changes, retirements)
     }
 
     /// Drains a wave of fact changes into wakes. An ascent re-runs readers,
@@ -2052,7 +2136,7 @@ where
     fn is_runnable_at_drain(&self, job: &P::Run, external: &impl ExternalDependencyStates<F>) -> bool {
         let mut joins = PartnerJoins::default();
         self.deps.waits_for(job).iter().all(|(wait, answerer)| {
-            self.dependency_satisfies(wait, external) && self.wait_holds_for(job, wait, answerer, &mut joins)
+            self.wait_is_met(job, wait, answerer, external) && self.wait_holds_for(job, wait, answerer, &mut joins)
         })
     }
 
@@ -2177,7 +2261,7 @@ where
         self.deps
             .waits_for(job)
             .iter()
-            .filter(move |(wait, _)| !self.dependency_satisfies(wait, external))
+            .filter(move |(wait, answerer)| !self.wait_is_met(job, wait, *answerer, external))
     }
 
     /// The waiter half of a movement's dispatch, on its own so a PRESENCE
@@ -2228,7 +2312,7 @@ where
         if waits.last_unmet.is_none() && self.agenda.contains(&job) {
             return;
         }
-        let unmet = waits.find_unmet(|wait| self.dependency_satisfies(wait, external));
+        let unmet = waits.find_unmet(|wait, answerer| self.wait_is_met(&job, wait, answerer, external));
         if waits.last_unmet != unmet {
             self.deps.record_wait_check(&job, unmet);
         }
@@ -2240,6 +2324,34 @@ where
         let own = P::of_run(&job);
         self.dirty_claims(&own, pending_changes, ctx);
         self.enqueue_step(job, cause, false, wakes);
+    }
+
+    /// Wakes the jobs waiting on facts that retired `job` answers and does
+    /// not publish, when its answer reaches them (`answered_absent`): at its
+    /// retirement, and for readers outside its group again when the group
+    /// closes. An absence changes no fact, so no fact change reaches them.
+    fn wake_waiters_on_retirement<Ctx>(
+        &mut self,
+        job: &P::Run,
+        pending_changes: &mut impl Extend<FactChange<F>>,
+        wakes: &mut Vec<Wake<P::Run, F>>,
+        external: &impl ExternalDependencyStates<F>,
+        ctx: &Ctx,
+    ) where
+        P: SemanticOrd<Ctx>,
+        P::Run: SemanticOrd<Ctx>,
+        F: SemanticOrd<Ctx>,
+    {
+        let mut waiting = self.deps.waits_answered_by(job);
+        waiting.sort_by(|(left, left_wait), (right, right_wait)| {
+            left.semantic_cmp(right, ctx)
+                .then_with(|| left_wait.semantic_cmp(right_wait, ctx))
+        });
+        for (waiter, wait) in waiting {
+            if self.answered_absent(wait.fact(), Answerer::Job(job), &waiter) {
+                self.wake_if_satisfied(waiter, &wait, pending_changes, wakes, external, ctx);
+            }
+        }
     }
 
     /// A join or merge can put a parked reader and the publisher of a fact it

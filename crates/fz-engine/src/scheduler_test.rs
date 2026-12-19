@@ -1958,6 +1958,7 @@ fn compiler2_scheduler_a_concluded_derivation_is_final_while_its_job_waits() {
                     changed,
                 }],
                 waits: dead_waits([current("late")]),
+                retired: false,
             },
             &TestOrder,
         );
@@ -2001,7 +2002,15 @@ fn compiler2_scheduler_a_concluded_derivation_is_final_while_its_job_waits() {
 fn an_omitted_answer_loses_readiness_when_waiting_and_ownership_on_conclusion() {
     let mut scheduler: Scheduler<TestDerivation, &'static str> = Scheduler::new();
     let run = |scheduler: &mut Scheduler<TestDerivation, &'static str>, derivations, waits| {
-        scheduler.complete_ordered(&1, CompletionEffects { derivations, waits }, &TestOrder)
+        scheduler.complete_ordered(
+            &1,
+            CompletionEffects {
+                derivations,
+                waits,
+                retired: false,
+            },
+            &TestOrder,
+        )
     };
     let answer = |slot, key, reads| DerivationEffects {
         publisher: (1, slot),
@@ -5364,5 +5373,75 @@ fn what_a_reader_is_told_about_two_producers_does_not_depend_on_which_it_asks_fi
         partnership_in_order(1, 3),
         partnership_in_order(3, 1),
         "(partner of 1, partner of 3) and who is grouped with 9, whichever is asked first"
+    );
+}
+
+/// Job 2 answers "x". Job 1 parks on a `Settled` wait for it. Job 2's ground
+/// then goes and it retires without "x": the answer is known, the fact does
+/// not exist. No fact moved, yet job 1 must wake on that answer, or it waits
+/// on a fact nobody will ever publish.
+#[test]
+fn a_job_that_retires_wakes_the_jobs_waiting_on_a_fact_it_answers() {
+    let mut scheduler = TestScheduler::new();
+    let wait = FactUse::settled("x");
+    scheduler.wait_without_running(1, waits_answered_by(2, [wait.clone()]));
+    assert!(!scheduler.is_queued(&1));
+
+    let step = scheduler.complete_ordered(
+        &2,
+        CompletionEffects {
+            retired: true,
+            ..CompletionEffects::single(2, HashSet::default(), StandingWaits::default(), Vec::new(), Vec::new())
+        },
+        &TestOrder,
+    );
+
+    assert!(scheduler.facts().publishers(&"x").next().is_none());
+    assert_eq!(
+        step.wakes
+            .iter()
+            .map(|wake| (wake.job, wake.cause.clone()))
+            .collect::<Vec<_>>(),
+        vec![(1, wait)]
+    );
+    assert!(scheduler.is_queued(&1));
+}
+
+/// A conclusion that merely did not publish a fact has not answered it: a
+/// partner still climbing may publish it next. Only a retirement is a known
+/// absence, so job 1 stays parked.
+#[test]
+fn a_conclusion_without_a_fact_is_not_an_answer_that_it_is_absent() {
+    let mut scheduler = TestScheduler::new();
+    scheduler.wait_without_running(1, waits_answered_by(2, [FactUse::settled("x")]));
+    let step = scheduler.complete_ordered(
+        &2,
+        CompletionEffects::single(2, HashSet::default(), StandingWaits::default(), Vec::new(), Vec::new()),
+        &TestOrder,
+    );
+    assert!(step.wakes.is_empty());
+    assert!(!scheduler.is_queued(&1));
+}
+
+/// A retired job concludes without running, so it cannot leave a wait
+/// standing: an answer still being derived is unknown, not absent.
+#[test]
+#[should_panic(expected = "leaves no wait standing")]
+fn a_retirement_leaves_no_wait_standing() {
+    let mut scheduler = TestScheduler::new();
+    scheduler.wait_without_running(1, waits_answered_by(2, [FactUse::settled("x")]));
+    scheduler.complete_ordered(
+        &2,
+        CompletionEffects {
+            retired: true,
+            ..CompletionEffects::single(
+                2,
+                HashSet::default(),
+                dead_waits([current("y")]),
+                Vec::new(),
+                Vec::new(),
+            )
+        },
+        &TestOrder,
     );
 }

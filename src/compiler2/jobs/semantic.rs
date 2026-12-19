@@ -553,17 +553,33 @@ pub(super) fn retire_unclaimed(world: &World, job: &Job, activation: &Activation
     if world.has_fact(&activation_fact) {
         return None;
     }
-    if let Job::DeriveRuntimeDemand(executable) = job {
-        // Nothing claims the activation, so the demand is known to ask nothing
-        // of its inputs, and a demand still waiting on it hears that. It has no
-        // demand for transport. Its activation read wakes it if a caller
-        // supplies this key again.
-        return Some(JobEffects {
-            reads: current_uses([activation_fact]),
-            outputs: vec![FactKey::RuntimeDemandInputs(executable.clone())],
-            retired: true,
-            ..JobEffects::default()
-        });
+    match job {
+        Job::DeriveRuntimeDemand(executable) => {
+            // Nothing claims the activation, so the demand is known to ask
+            // nothing of its inputs, and a demand still waiting on it hears
+            // that. It has no demand for transport. Its activation read wakes
+            // it if a caller supplies this key again.
+            return Some(JobEffects {
+                reads: current_uses([activation_fact]),
+                outputs: vec![FactKey::RuntimeDemandInputs(executable.clone())],
+                retired: true,
+                ..JobEffects::default()
+            });
+        }
+        Job::DeriveExecutableReach(_)
+        | Job::DeriveExecutableFacts(_)
+        | Job::DeriveTransportInterface(_)
+        | Job::DeriveTransportBody(_) => {
+            // Nothing claims the executable, so it has no facts and nothing is
+            // laid out for it: the job publishes nothing, and its readers hear
+            // that what it answers does not exist.
+            return Some(JobEffects {
+                reads: current_uses([activation_fact]),
+                retired: true,
+                ..JobEffects::default()
+            });
+        }
+        _ => {}
     }
     let (outputs, standing_reads) = world.standing_claims_and_reads(job);
     // Order is immaterial: JobEffects.reads lands in the ledger's read SET.

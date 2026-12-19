@@ -947,7 +947,11 @@ impl World {
         let step = self.work_graph.complete_with_ground_shifts(
             recursive_reset.shifts,
             &job,
-            CompletionEffects { derivations, waits },
+            CompletionEffects {
+                derivations,
+                waits,
+                retired: effects.retired,
+            },
             external,
             &self.types,
         );
@@ -1149,6 +1153,14 @@ impl World {
     pub(crate) fn activation_inputs_joined(&self, key: &ActivationKey) -> Option<&[Ty]> {
         self.fact_revision(&FactKey::ActivationInputs(key.clone()))?;
         Some(self.activation_inputs.get(key)?.joined())
+    }
+
+    /// Whether `key`'s executables stand only while a caller claims it: it has
+    /// no input types of its own (`activation_input_types`), so its inputs come
+    /// from a caller's evidence alone. A key that names its inputs is the
+    /// truth by itself, and its executables stand without a caller.
+    pub(crate) fn needs_a_claim(&self, key: &ActivationKey) -> bool {
+        self.activation_input_types(key).is_none()
     }
 
     /// The types an activation's inputs carry: the joined evidence its callers
