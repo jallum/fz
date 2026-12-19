@@ -10,12 +10,11 @@ use super::super::drive::emit_job_diagnostic;
 use super::super::identity::{ExecutableKey, FunctionId};
 use super::super::transport::TransportPosition;
 use super::transport::joined_input_ty;
-use crate::compiler2::ValueMap;
 use crate::literal_term::LiteralTerm;
 
 use crate::fast_hash::{HashMap, HashSet};
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 
 use crate::ast::BitType;
@@ -7165,12 +7164,16 @@ fn share_native_values(ctx: &mut NativeFnCtx, env: &ValueEnv, values: impl IntoI
     }
 }
 
+/// The values one entry binds, as it is lowered. It holds only what the entry
+/// binds, never a slot for every value of its body: an entry is lowered once
+/// per body position, so a table over the body per entry would cost the body
+/// once for each.
 #[derive(Default, Clone)]
 struct ValueEnv {
-    values: ValueMap<NativeBoundValue>,
+    values: BTreeMap<ValueId, NativeBoundValue>,
     /// The inputs a clause was entered with as one property of them. Such an
     /// input is not a value: only the extern that reads that property takes it.
-    served: ValueMap<ServedBinding>,
+    served: BTreeMap<ValueId, ServedBinding>,
 }
 
 /// The property of a clause's input, as the variable that holds it.
