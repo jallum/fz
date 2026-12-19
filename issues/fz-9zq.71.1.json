@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T05:40:01Z",
+  "description": "Types::with_empty_lists recurses into every tuple field with no memory of handles done. Path: AnalyzeActivation completion -\u003e World::conclude_activation_input_contributions -\u003e normalize_contributions -\u003e ActivationInputAlternatives::insert_row -\u003e Types::fuse_list_rows. On develop a 12-level shared tuple costs 797,371 allocations for 13 distinct parts. Fix: a per-call memo (TyMemo); measured: a doubling tower of depth 6/8/10 costs 47/57/67 descriptor reads.\nDone when: red walker_cost test (reads linear in distinct handles), green after; gate green; the moved count recorded. Evidence: Bugs and Cleanup's sampling of the fz-9zq.71 repro on develop c9d920b92 (mail 1797658781). A tuple repeating one value, {x,...,x}, is one interned handle per level but spells a tree of the product of widths; three type-kernel walkers answer once per occurrence instead of once per handle, breaking the invariant stated in walker_cost_test.rs ('a walker over interned types costs the number of distinct handles'). Nothing in compiler2 rebuilds the type; the kernel unfolds shared handles. All three are on develop, each hides the next. Owner: Bugs and Cleanup. One red walker_cost test first, one commit, one draft PR (stacked on its predecessor); count moved goes in the ticket; output and dumps identical.",
+  "id": "fz-9zq.71.1",
+  "labels": [],
+  "parent": "fz-9zq.71",
+  "priority": 1,
+  "status": "open",
+  "title": "with_empty_lists widens each interned handle once",
+  "type": "bug",
+  "updated_at": "2026-12-19T05:40:01Z"
+}
