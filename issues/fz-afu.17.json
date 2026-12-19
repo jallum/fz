@@ -11,9 +11,9 @@
   "id": "fz-afu.17",
   "labels": [],
   "parent": "fz-afu",
-  "priority": 2,
+  "priority": 1,
   "status": "open",
   "title": "kind: test fixtures run through fz2 build",
   "type": "task",
-  "updated_at": "2026-12-19T06:29:31Z"
+  "updated_at": "2026-12-19T06:29:32Z"
 }
