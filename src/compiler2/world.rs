@@ -4561,13 +4561,7 @@ impl World {
                 self.types.address_inputs(&mut target.surface_inputs);
             }
         }
-        // A fresh-root activation can be rebased before it has crossed a
-        // submission boundary, so retention is not evidence that its prior
-        // callsite summary is still valid. The scheduler's rebase bit is the
-        // publisher's ground-change signal; an absent current summary is
-        // already handled as an insertion by `CallSiteMap::define`.
-        let rebased = self.work_graph.rebased(&Job::AnalyzeActivation(key.activation.clone()));
-        self.callsites.define(&mut self.types, rebased, key, resolution)
+        self.callsites.define(&mut self.types, key, resolution)
     }
 
     pub(crate) fn define_executable_facts(

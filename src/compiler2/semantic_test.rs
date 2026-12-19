@@ -718,82 +718,6 @@ mod tests {
     }
 
     #[test]
-    fn callsite_summary_join_keeps_return_evidence_when_later_snapshot_is_pending() {
-        let _tel = ConfiguredTelemetry::new();
-        let mut world = World::new();
-        let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
-        let caller = world.root_function(root);
-        let callee = world.submit_root(None, "callee".to_string(), 1, ExecutableNeed::Value);
-        let callee = world.root_function(callee);
-        let int = world.types_mut().int();
-        let caller_activation = ActivationKey::from_inputs(root, caller, &[], world.types_mut());
-        let callee_activation = ActivationKey::from_inputs(root, callee, &[int], world.types_mut());
-        let key = CallSiteKey {
-            activation: caller_activation,
-            callsite: CallSiteId::from_u32(0),
-        };
-        let ready = CallSiteSummary {
-            last_resort: None,
-            targets: vec![CallTargetSummary {
-                selector: None,
-                narrowed: false,
-                callee: SelectedCallee::Function(callee),
-                surface_inputs: vec![int],
-                activation: Some(callee_activation.clone()),
-                activation_inputs: Some(vec![int]),
-                extern_params: None,
-                extern_projects: None,
-                return_ty: Some(int),
-            }],
-            return_ty: Some(int),
-        };
-        let pending = CallSiteSummary {
-            last_resort: None,
-            targets: vec![CallTargetSummary {
-                selector: None,
-                narrowed: false,
-                callee: SelectedCallee::Function(callee),
-                surface_inputs: vec![int],
-                activation: Some(callee_activation),
-                activation_inputs: Some(vec![int]),
-                extern_params: None,
-                extern_projects: None,
-                return_ty: None,
-            }],
-            return_ty: None,
-        };
-        let mut map = CallSiteMap::new();
-
-        assert!(map.define(
-            world.types_mut(),
-            false,
-            key.clone(),
-            CallSiteResolution::Resolved(ready)
-        ));
-        assert!(
-            !map.define(
-                world.types_mut(),
-                false,
-                key.clone(),
-                CallSiteResolution::Resolved(pending)
-            ),
-            "a pending later snapshot must not erase concrete return evidence"
-        );
-        let stored = map.resolved(&key).expect("joined callsite summary");
-        assert_eq!(stored.return_ty, Some(int));
-        assert_eq!(stored.targets[0].return_ty, Some(int));
-
-        assert!(
-            !map.define(world.types_mut(), false, key.clone(), CallSiteResolution::Unresolved),
-            "an unresolved re-emission is the lattice bottom: it moves nothing"
-        );
-        assert_eq!(
-            map.resolved(&key).expect("the resolved answer stands").return_ty,
-            Some(int),
-        );
-    }
-
-    #[test]
     fn callsite_summary_snapshot_does_not_manufacture_or_retain_activation_keys_for_same_callee() {
         let _tel = ConfiguredTelemetry::new();
         let mut world = World::new();
@@ -829,18 +753,16 @@ mod tests {
 
         assert!(map.define(
             world.types_mut(),
-            false,
             key.clone(),
             CallSiteResolution::Resolved(summary_for(int_activation.clone(), int))
         ));
         assert!(map.define(
             world.types_mut(),
-            false,
             key.clone(),
             CallSiteResolution::Resolved(summary_for(float_activation.clone(), float))
         ));
 
-        let stored = map.resolved(&key).expect("joined callsite summary");
+        let stored = map.resolved(&key).expect("the stored callsite summary");
         assert_eq!(stored.targets.len(), 1);
         assert!(
             !stored
@@ -904,12 +826,7 @@ mod tests {
         };
         let mut map = CallSiteMap::new();
 
-        assert!(map.define(
-            world.types_mut(),
-            false,
-            key.clone(),
-            CallSiteResolution::Resolved(summary)
-        ));
+        assert!(map.define(world.types_mut(), key.clone(), CallSiteResolution::Resolved(summary)));
 
         let stored = map.resolved(&key).expect("stored callsite summary");
         assert_eq!(stored.targets.len(), 2);
@@ -928,7 +845,7 @@ mod tests {
     }
 
     #[test]
-    fn callsite_summary_join_is_quiet_for_equivalent_return_and_surface_types() {
+    fn a_callsite_observed_again_with_equivalent_types_reports_no_change() {
         let _tel = ConfiguredTelemetry::new();
         let mut world = World::new();
         let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
@@ -969,18 +886,12 @@ mod tests {
 
         assert!(map.define(
             world.types_mut(),
-            false,
             key.clone(),
             CallSiteResolution::Resolved(summary(joined))
         ));
         assert!(
-            !map.define(
-                world.types_mut(),
-                false,
-                key,
-                CallSiteResolution::Resolved(summary(rejoined))
-            ),
-            "equivalent joined callsite evidence should not churn the semantic fact"
+            !map.define(world.types_mut(), key, CallSiteResolution::Resolved(summary(rejoined))),
+            "an observation equivalent to the stored one is not a change"
         );
     }
 

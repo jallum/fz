@@ -298,36 +298,6 @@ impl CallSiteSummary {
         self.return_ty.unwrap_or_else(|| types.none())
     }
 
-    /// Replaces this summary with `observed`, joining the returns of targets
-    /// both name, and reports whether the stored summary changed.
-    fn replace_targets_join_returns(&mut self, types: &mut Types, mut observed: Self) -> bool {
-        observed.coalesce_targets(types);
-        for observed_target in &mut observed.targets {
-            if let Some(current_target) = self
-                .targets
-                .iter()
-                .find(|target| same_call_target(target, observed_target))
-            {
-                merge_callsite_input_vec(
-                    types,
-                    &mut observed_target.surface_inputs,
-                    &current_target.surface_inputs,
-                );
-                merge_callsite_optional_input_vec(
-                    types,
-                    &mut observed_target.activation_inputs,
-                    current_target.activation_inputs.as_deref(),
-                );
-                observed_target.return_ty =
-                    join_optional_ty(types, current_target.return_ty, observed_target.return_ty);
-            }
-        }
-        observed.return_ty = join_optional_ty(types, self.return_ty, observed.return_ty);
-        let changed = *self != observed;
-        *self = observed;
-        changed
-    }
-
     fn coalesce_targets(&mut self, types: &mut Types) {
         let mut coalesced = Vec::<CallTargetSummary>::new();
         for target in self.targets.drain(..) {
@@ -2164,13 +2134,14 @@ impl CallSiteMap {
         Self::default()
     }
 
-    /// `Unresolved` is bottom: it publishes only where nothing stands yet, so
-    /// a round that stopped resolving a callsite reports `changed = false` and
-    /// leaves the resolved answer at its own revision.
+    /// A run's observation of a callsite replaces what it last observed, with
+    /// one exception: `Unresolved` is kept only where nothing stands yet. A
+    /// site that stops resolving keeps the targets it last named, so that
+    /// when it resolves again `superseded_activations` withdraws the ones it
+    /// no longer names. Returns whether the stored summary changed.
     pub fn define(
         &mut self,
         types: &mut Types,
-        rebased: bool,
         key: CallSiteKey,
         observed: CallSiteResolution<CallSiteSummary>,
     ) -> bool {
@@ -2178,18 +2149,8 @@ impl CallSiteMap {
             return self.define_unresolved(key);
         };
         summary.coalesce_targets(types);
-        if let Some(CallSiteResolution::Resolved(current)) = self.slots.get_mut(&key) {
-            if !rebased {
-                return current.replace_targets_join_returns(types, summary);
-            }
-            if *current == summary {
-                return false;
-            }
-            *current = summary;
-            return true;
-        }
-        self.slots.insert(key, CallSiteResolution::Resolved(summary));
-        true
+        let summary = CallSiteResolution::Resolved(summary);
+        self.slots.insert(key, summary.clone()).as_ref() != Some(&summary)
     }
 
     fn define_unresolved(&mut self, key: CallSiteKey) -> bool {
