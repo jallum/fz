@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T06:18:21Z",
+  "description": "When the StaticReach read in require_call_key_facts is narrowed (recorded only for some calls), the three-function edit sequence in runtime_demand_answers_test (an_edit_that_breaks_a_three_function_cycle_twice_...) fails at step 3 with 'waited on an executable's runtime demand with no ready producer'. Traced to a ring of Concluded waits among stale seated keys. #1601 (fz-t93.61) records the read for every call keyed into a cycle, which hides the ring; the ring itself is not fixed.\nRepro: /Users/j5n/Workspace/fz-probes/t93_61/narrow/narrow_with_probes.diff applied on #1601's base, then that test. Waits evidence: fz-probes/t93_61/dev/narrow_waits.txt.\nDone when: the narrowed read (or any keying that leaves stale seated keys) ends on a fresh compiler's answer at every step, with no no-ready-producer stall, and a test pins the ring. Removal ledger by name in the PR (a fix that adds a second wait path beside the old one is rejected).\nOwner: fz-engine-2. Does not block fz-t93.61. Proposed by fz-engine-2; user answered 'approved.' to 'File a ticket for the waiting loop?' in that session (claimed, quoted in PR #1601). Board search: 'no ready producer', 'stale', 'ring', 'Concluded wait', 'cycle key': no duplicate; nearest fz-t93.54 (stale value, not a stall), fz-t93.24 and fz-9zq.68/.69 (closed, other wake defects).",
+  "id": "fz-t93.64",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 2,
+  "status": "open",
+  "title": "Stale cycle keys left by an edit wait on each other's finished answers in a loop that never resolves",
+  "type": "bug",
+  "updated_at": "2026-12-19T06:18:21Z"
+}
