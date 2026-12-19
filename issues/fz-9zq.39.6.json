@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T16:39:11Z",
+  "description": "Filed by the Coordinator 2026-12-19 on codex-static-reach's request (handoff agreed in writing with fz-engine; the user's coordination instruction is CLAIMED, relayed). Owner: codex-static-reach. One commit INSIDE fz-engine's typed-Cycle (C1) series (the series is one PR on fz-engine's branch; this commit is written on a branch from that head, handed to fz-engine by mail with the gate result, and cherry-picked keeping authorship); it lands BEFORE the readers move. Parent fz-9zq.39; fz-engine keeps the Cycle fact, granularity and retirement coverage (fz-9zq.39.5).\nWhy: fixture 02278 under C1 (internal error on an ExecutableKey; a closure built inside a closure of the same lambda). SeedActivation builds a fully addressed key's inputs from its key arrow (a0..a3), so analysis reaches 1 entry and 0 calls; when the construction target offers its real capture evidence analysis reaches 2 entries and 2 calls and 02278 matches stdout on interp, JIT and AOT (evidence fz-probes/codex-static-reach/cycle-02278.html). 'Unknown treated as none.' Census on develop c1e7ecbf3 (no C1): 190 all-address SeedActivation starts across 61 fixtures; replayed with real construction rows: all 190 displaced with identical rows, entries, calls and callsite IDs (fz-probes/codex-static-reach/evidence/02278/develop-seed-comparisons.jsonl): so the defect is C1-only; this is why the commit lives in the C1 series and not on develop.\nRule: a seeded activation takes inputs from evidence (rows or captures), never from the key arrow. Bounded to DeriveCallableConstructionTarget / SeedActivation / the construction request's lifetime.\nDone when: red-first test on 02278's reduced form (red under the C1 prototype, green with the commit); 02278 prints Elixir's output on interp, run and build once C1 readers are migrated; no develop observable changes (census of the 190 seeds identical); the gate (workspace, matrix, both profiles) green at the commit; removal ledger by name (whatever seeds from the key arrow, and any test asserting it); any rise goes to the user as a number.",
+  "id": "fz-9zq.39.6",
+  "labels": [],
+  "parent": "fz-9zq.39",
+  "priority": 1,
+  "status": "open",
+  "title": "A seeded activation takes its inputs from evidence, never from its key arrow",
+  "type": "bug",
+  "updated_at": "2026-12-19T16:39:11Z"
+}
