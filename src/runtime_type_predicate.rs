@@ -338,8 +338,8 @@ fn list_shape_of(value: RuntimeAnyValue) -> Option<ListShape> {
 ///   list inside a tuple position, walks too.
 ///
 /// The gap between the two readings is the one-sided filter's acceptance
-/// residue -- the head is exact on rejection and erasing on acceptance, and the
-/// tail is what no emitted test reads. That gap is what the
+/// residue -- the head is exact on rejection and erasing on acceptance, and a
+/// tail is read only where the clause names it exactly. That gap is what the
 /// [`surface_membership`] tripwire measures.
 ///
 /// COST. The `Lowered` reading is one load and one disjunction. The `Full`
@@ -364,16 +364,32 @@ fn matches_list_elements(
                 // alone.
                 return true;
             };
-            lists
-                .heads()
-                .iter()
-                .any(|question| admits_element(question, reader, head, scope))
+            lists.cells().iter().any(|cell| {
+                admits_element(&cell.head, reader, head, scope) && tail_admitted(cell, reader, value, scope)
+            })
         }
-        PositionScope::Full => lists
-            .heads()
-            .iter()
-            .any(|question| first_refused_element(question, reader, value).is_none()),
+        PositionScope::Full => lists.cells().iter().any(|cell| {
+            first_refused_element(&cell.head, reader, value).is_none() && tail_admitted(cell, reader, value, scope)
+        }),
     }
+}
+
+/// Whether a cons cell's tail passes the tail question its clause states. A
+/// clause that states none admits every tail, and so does a tail the
+/// representation's owner could not produce.
+fn tail_admitted(
+    cell: &ConsQuestion,
+    reader: &RuntimeValueReader<'_>,
+    value: RuntimeAnyValue,
+    scope: PositionScope,
+) -> bool {
+    let Some(question) = &cell.tail else {
+        return true;
+    };
+    let Some(tail) = (reader.list_tail)(value) else {
+        return true;
+    };
+    admits_element(question, reader, tail, scope)
 }
 
 /// Whether `question` admits `element` on any axis the element's kind reaches.
@@ -689,9 +705,9 @@ pub(crate) mod surface_membership {
         }
         let (index, element) = predicate
             .lists
-            .heads()
+            .cells()
             .iter()
-            .filter_map(|question| first_refused_element(question, reader, value))
+            .filter_map(|cell| first_refused_element(&cell.head, reader, value))
             .max_by_key(|(index, _)| *index)?;
         Some(format!(
             "element {index} = {} is outside every clause the surface names",
