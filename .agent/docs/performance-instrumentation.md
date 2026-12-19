@@ -329,18 +329,21 @@ different measures, carried by the same completion record and grouped by the
 same typed executable identity. The count is not part of that identity.
 
 **Transport-layout facts** — `work_graph.applied` names each
-`DeriveTransportInterface(E)` and `DeriveTransportBody(E)` completion with its
-exact reads; each completion is one derivation. Every other layout read is a
-read of another executable's interface fact. Measured by kind over a
-`--log-telemetry` stream:
+`DeriveTransportInputs(E)`, `DeriveTransportReturn(E)` and
+`DeriveTransportBody(E)` completion with its exact reads; each completion is
+one derivation. Every other layout read is a read of the fact that publishes
+another executable's inputs or return. Measured by kind over a
+`--log-telemetry` stream, as completions that published and the
+`reads_handed` of every run of the kind:
 
-| program | TransportInterface completions / reads | TransportBody completions / reads | ExecutableFacts completions |
-| --- | ---: | ---: | ---: |
-| `00420_enum_take_drop_split` | 273 / 1,533 | 242 / 1,825 | 273 |
-| `tools/distill-telemetry.exs` | 1,147 / 6,688 | 1,010 / 7,883 | 1,140 |
+| program | TransportInputs completions / reads | TransportReturn completions / reads | TransportBody completions / reads | ExecutableFacts completions |
+| --- | ---: | ---: | ---: | ---: |
+| `00420_enum_take_drop_split` | 271 / 811 | 271 / 1,250 | 240 / 1,842 | 271 |
+| `tools/distill-telemetry.exs` | 1,244 / 3,801 | 1,245 / 6,014 | 1,113 / 8,963 | 1,263 |
 
-The layout jobs' gates (`derive_transport_interface_gates`,
-`derive_transport_body_gates`) are re-evaluated at every scheduler pop.
+The layout jobs' gates (`derive_transport_inputs_gates`,
+`derive_transport_return_gates`, `derive_transport_body_gates`) are
+re-evaluated at every scheduler pop.
 
 The fresh peer-input map belongs to that one formula snapshot. Its immutable
 input vectors move into the snapshot once rather than being cloned to make a

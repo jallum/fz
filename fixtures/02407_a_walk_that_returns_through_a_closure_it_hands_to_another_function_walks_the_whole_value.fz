@@ -1,0 +1,37 @@
+#---
+# purpose: "a function walks a nested value by handing another function a closure that calls it back, returns what that function returns, and the whole value is walked"
+# oracle: self
+# oracle.stamp: f3c39006b0a69701
+#---
+defmodule Main do
+  def nest(0), do: 1
+  def nest(n), do: [nest(n - 1), n]
+
+  def each(_f, []), do: []
+  def each(f, [h | t]), do: [f.(h) | each(f, t)]
+
+  def walk(list, fun) when is_list(list), do: each(fn x -> walk(fun.(x), fun) end, list)
+  def walk(x, _fun), do: x
+
+  def tree(0), do: 1
+  def tree(n), do: {:a, [], [tree(n - 1), [n]]}
+
+  def prewalk({form, meta, args}, fun) when is_atom(form), do: {form, meta, prewalk_args(args, fun)}
+  def prewalk(list, fun) when is_list(list), do: prewalk_args(list, fun)
+  def prewalk(x, _fun), do: x
+
+  def prewalk_args(args, fun) when is_list(args), do: :lists.map(fn x -> prewalk(fun.(x), fun) end, args)
+  def prewalk_args(args, _fun), do: args
+
+  def bump(x) when is_integer(x), do: x + 1000
+  def bump(x), do: x
+
+  def main() do
+    IO.inspect(walk(nest(2), fn x -> x end))
+    IO.inspect(walk(nest(3), &bump/1))
+    IO.inspect(prewalk(tree(2), fn x -> x end))
+    IO.inspect(prewalk(tree(2), &bump/1))
+  end
+end
+
+Main.main()

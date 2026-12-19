@@ -998,13 +998,13 @@ under `GateExpansion` rather than the calling demand's own reason. Both call
 sites consult the one `missing_gates` answer; neither keeps its own notion of
 readiness.
 
-Eighteen job kinds declare gates — `SeedRoot`, `DefineFunction`,
+Nineteen job kinds declare gates — `SeedRoot`, `DefineFunction`,
 `ExpandFunctionSource`, `ScopeCode`, `DefineModule`, `CheckDeclarations`,
 `DeriveInputDemand`, `DeriveRecursive`, `DeriveStaticReach`,
 `DeriveExecutableReach`,
 `DeriveRuntimeDemand`, `LowerFunction`, `DeriveFunctionContract`,
 `DeriveStaticCallees`, `AnalyzeActivation`, `DeriveExecutableFacts`,
-`DeriveTransportInterface`, and `DeriveTransportBody` —
+`DeriveTransportInputs`, `DeriveTransportReturn`, and `DeriveTransportBody` —
 each in the `jobs/*.rs` module that owns the kind's body, named
 `<job>_gates` beside it (`DeriveFunctionContract`'s one gate, its function's
 definition, is written in the match itself). Every other
@@ -1374,9 +1374,10 @@ executables in a component reach one another and a later component cannot
 reach an earlier one. For a forward one-way query the graph follows edges
 until it finds the target component or exhausts the possible paths.
 
-The transport layouts are facts of the same shape. `TransportInterface(E)` is
-the layouts at `E`'s inputs and return and `TransportBody(E)` the layouts at
-every other position `E` owns (`jobs/transport_layouts.rs`). The body enumerates
+The transport layouts are facts of the same shape. `TransportInputs(E)` is
+the layouts at `E`'s inputs, `TransportReturn(E)` the layout at its return, and
+`TransportBody(E)` the layouts at every other position `E` owns
+(`jobs/transport_layouts.rs`). The body enumerates
 its positions from its pruned body and runtime demand. Materialization collects
 the positions on both sides of a call when it connects the caller and callee.
 It borrows the pruned body to read those layouts and copies the body when it
@@ -1390,13 +1391,14 @@ order within each group. To enumerate local call arguments or entry captures,
 filter `abi.transport.position_layouts.positions()` by `abi.transport.executable`
 and the `CallArg` or `EntryCapture` variant. Both layouts remain available by
 position through `layout_at`.
-Both jobs gate on
-`ExecutableFacts(E)` and `RuntimeDemand(E)`, compute the positions they own
-inline, and read another executable's position as one read of its interface
-fact, waiting when that has not settled. Interfaces wait on each other along return edges that survive the cut and
-along the capture inputs of directly called closures; a closure among its own
-capture surface is cut at that position, and the drain names the interface
-fact of any wait that never settles. A re-entrant read of a position inside one job is a loud panic. A walk that meets an
+The three jobs gate on
+`ExecutableFacts(E)` and `RuntimeDemand(E)`, compute the positions their fact
+publishes inline, and read another executable's input or return as one read of
+the fact that publishes it, waiting when that has not settled. Returns wait on
+each other along return edges that survive the cut. Inputs wait on each other
+along the capture inputs of directly called closures, and never on a return; a
+closure among its own capture surface is cut at that position, and the drain
+names the fact of any wait that never settles. A re-entrant read of a position inside one job is a loud panic. A walk that meets an
 edge fact not yet answered waits on it and runs again when it lands. The
 input-demand solver's cycle test is a different question and not a reach
 fact: `forwarding_reach` (`jobs/keying.rs`) follows only the calls that
@@ -1508,7 +1510,7 @@ A `PullSession` owns one scope's retained product memo and scheduling
 relations. Most sessions are root sessions, living for that root's lifetime
 in `Compiler2`; `ProductSessions` additionally keeps one program session,
 whose `PullSession` has no root and lives for the compiler's lifetime. The
-transport facts `TransportInterface(E)` and `TransportBody(E)` live in the
+transport facts `TransportInputs(E)`, `TransportReturn(E)` and `TransportBody(E)` live in the
 World, not the memo. `MaterializedExecutable` embeds the
 positioned layout answers it consumed. A closure callee's carrier selects its
 physical invocation: `ValueRef` uses the public wrapper, while `Absent` permits
