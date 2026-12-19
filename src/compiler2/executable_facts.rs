@@ -370,12 +370,7 @@ pub(crate) fn field_filling_reaches(
     let callsites = settled_callsites(world, activation, analysis);
     let body = world.lowered_body(activation.function);
     let any_list = world.types_mut().any_list();
-    let context = NeedContext {
-        world,
-        callsites: &callsites,
-        caller: activation.function,
-        any_list,
-    };
+    let context = NeedContext::new(world, &callsites, activation.function, any_list, &body);
     let mut callees = context.field_filling_callees(&body, executable.need);
     callees.sort_unstable();
     callees.dedup();
@@ -396,12 +391,7 @@ pub(crate) fn out_of_cycle_callee_facts(
     let callsites = settled_callsites(world, activation, analysis);
     let body = world.lowered_body(activation.function);
     let any_list = world.types_mut().any_list();
-    let context = NeedContext {
-        world,
-        callsites: &callsites,
-        caller: activation.function,
-        any_list,
-    };
+    let context = NeedContext::new(world, &callsites, activation.function, any_list, &body);
     let mut keys: Vec<ExecutableKey> = Vec::new();
     for key in context.out_of_cycle_callees(&body) {
         if !keys.contains(&key) {
@@ -449,12 +439,7 @@ pub(crate) fn project_executable_facts(
             destination: world.types_mut().destination(),
             nothing: world.types_mut().none(),
         };
-        let context = NeedContext {
-            world,
-            callsites: &callsites,
-            caller: activation.function,
-            any_list,
-        };
+        let context = NeedContext::new(world, &callsites, activation.function, any_list, &body);
         let needs = callsite_needs(
             &context,
             &body,

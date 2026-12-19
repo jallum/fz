@@ -221,6 +221,14 @@ unknown, so arms that differ only in a value already consumed deliver the same
 scope. Doubling a chain of branches whose arms raise or call an unanalyzed
 function at most doubles every walker's count, summed over all rounds.
 
+`fz.compiler2.executable_facts.walk` also carries `entries_scanned`: how many
+entries were read to count, for each entry, the tails that deliver to it. A
+resume entry with one delivery is the continuation of one call, which is what
+lets a call fill a constructor's field. The count is taken once per body, when
+the walk's `NeedContext` is built, so `entries_scanned` is the body's entry
+count; a count that grows with the square is a question that went back to
+reading every entry per call.
+
 `fz.compiler2.semantic.walk` also carries the activation it walked (`function_id`,
 `root_id`, `arrow`) and the answer the run concluded with: `return_kind`
 (`value`, `unknown`, `awaited` or `never_returns`), `return_why` (the reason for

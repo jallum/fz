@@ -27,29 +27,50 @@ use crate::fz_ir::OwnershipMode;
 /// The facts about callees the walk reads: nothing in a body says whether a
 /// callee can be given a destination.
 pub(super) struct NeedContext<'w> {
-    pub world: &'w World,
-    pub callsites: &'w HashMap<CallSiteId, CallSiteSummary>,
+    world: &'w World,
+    callsites: &'w HashMap<CallSiteId, CallSiteSummary>,
     /// The function whose calls are being asked.
-    pub caller: FunctionId,
+    caller: FunctionId,
     /// The type every list is a subtype of.
-    pub any_list: Ty,
+    any_list: Ty,
+    /// How many tails hand their value to each entry of the body, by entry.
+    /// A resume entry that joins several deliveries is not the continuation
+    /// of any one call.
+    deliveries: Vec<u32>,
 }
 
-/// How many tails hand their value to `target`. A resume entry that joins
-/// several deliveries is not the continuation of any one call.
-fn deliveries_to(entries: &[LoweredEntry], target: ControlEntryId) -> usize {
-    entries
-        .iter()
-        .filter(|entry| match &entry.tail {
-            LoweredTail::Value { dest, .. }
+impl<'w> NeedContext<'w> {
+    pub(super) fn new(
+        world: &'w World,
+        callsites: &'w HashMap<CallSiteId, CallSiteSummary>,
+        caller: FunctionId,
+        any_list: Ty,
+        body: &LoweredBody,
+    ) -> Self {
+        let LoweredBody::Clauses { entries, .. } = body;
+        let mut deliveries = vec![0; entries.len()];
+        for entry in entries {
+            if let LoweredTail::Value { dest, .. }
             | LoweredTail::DirectCall { dest, .. }
-            | LoweredTail::ClosureCall { dest, .. } => *dest == ControlDestination::Deliver(target),
-            _ => false,
-        })
-        .count()
-}
+            | LoweredTail::ClosureCall { dest, .. } = &entry.tail
+                && let ControlDestination::Deliver(target) = dest
+            {
+                deliveries[target.as_u32() as usize] += 1;
+            }
+        }
+        Self {
+            world,
+            callsites,
+            caller,
+            any_list,
+            deliveries,
+        }
+    }
 
-impl NeedContext<'_> {
+    /// How many entries of the body were read to count their deliveries.
+    fn entries_scanned(&self) -> u64 {
+        self.deliveries.len() as u64
+    }
     /// The functions called by the calls of `body` that the walk may ask to fill a
     /// field: a call whose result only fills a constructor's field, and, in an
     /// executable that itself fills a field, every direct tail call.
@@ -187,7 +208,7 @@ impl NeedContext<'_> {
         let ControlEntryOrigin::DeliveredResume { value: result } = entry.origin else {
             return None;
         };
-        if deliveries_to(entries, target) != 1 {
+        if self.deliveries[target.as_u32() as usize] != 1 {
             return None;
         }
         let [step] = entry.steps.as_slice() else {
@@ -322,10 +343,15 @@ impl CallsiteNeedWalkTable {
 /// visited. A join reached again with a need the walk table already answered
 /// costs nothing further, so this count grows with the entries the body
 /// contains rather than with the number of paths that reach them.
-fn emit_executable_facts_walk(tel: &impl crate::telemetry::Telemetry, function: FunctionId, entries_walked: u64) {
+fn emit_executable_facts_walk(
+    tel: &impl crate::telemetry::Telemetry,
+    function: FunctionId,
+    entries_walked: u64,
+    entries_scanned: u64,
+) {
     tel.dispatch(
         &["fz", "compiler2", "executable_facts", "walk"],
-        &crate::measurements! { entries_walked: entries_walked },
+        &crate::measurements! { entries_walked: entries_walked, entries_scanned: entries_scanned },
         &crate::metadata! { function_id: u64::from(function.as_u32()) },
     );
 }
@@ -351,7 +377,7 @@ pub(super) fn callsite_needs(
         let clause: &LoweredClause = &clauses[*clause_id as usize];
         walk.entry(clause.entry, executable_need);
     }
-    emit_executable_facts_walk(tel, function, walk.table.entries_walked);
+    emit_executable_facts_walk(tel, function, walk.table.entries_walked, context.entries_scanned());
     walk.out
 }
 
@@ -504,3 +530,7 @@ fn record_callsite_need(out: &mut HashMap<CallSiteId, ExecutableNeed>, callsite:
         },
     }
 }
+
+#[cfg(test)]
+#[path = "callsite_needs_test.rs"]
+mod callsite_needs_test;
