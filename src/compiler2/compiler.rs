@@ -5,6 +5,7 @@ use fz_runtime::exec_ctx::Argv;
 use std::rc::Rc;
 use std::time::Duration;
 
+use super::ExecutableNeed;
 use super::NativeProgram;
 use super::artifact::BackendProgram;
 use super::code::SourceOwner;
@@ -13,7 +14,6 @@ use super::dump::DumpStage;
 use super::identity::{ActivationKey, ExecutableKey, FunctionId, RootId};
 use super::pull::{ProductKey, ProductSessions, PullWait};
 use super::world::World;
-use super::{ExecutableNeed, ModuleId, ModuleInterface};
 use super::{FactKey, Job};
 use fz_engine::DriveOutcome;
 use fz_engine::FactUse;
@@ -77,7 +77,6 @@ impl std::fmt::Display for RunFailure {
 pub struct Compiler2<T: Telemetry> {
     world: World,
     telemetry: T,
-    output: Box<dyn fz_runtime::output::OutputSink>,
     program_args: Argv,
     requested_output: Box<dyn super::dump::RequestedOutputSink>,
     drive_timeout: Option<Duration>,
@@ -105,7 +104,6 @@ impl<T: RawSpanTelemetry> Compiler2<T> {
         Self {
             world: World::new(),
             telemetry,
-            output: Box::new(fz_runtime::output::StdoutOutput),
             program_args: Argv::default(),
             requested_output: Box::new(super::dump::NullRequestedOutput),
             drive_timeout: None,
@@ -124,7 +122,7 @@ impl<T: RawSpanTelemetry> Compiler2<T> {
     }
 
     pub fn set_output(&mut self, output: Box<dyn fz_runtime::output::OutputSink>) {
-        self.output = output;
+        self.world.set_output(output);
     }
 
     /// The command line `System.argv/0` reads when a root runs.
@@ -158,16 +156,6 @@ impl<T: RawSpanTelemetry> Compiler2<T> {
     pub fn submit_scoped_prelude(&mut self, submission: CodeSubmission) -> SourceOwner {
         let CodeSubmission { name, text } = submission;
         self.world.register_scoped_prelude(name, text)
-    }
-
-    /// Registers another module's interface without handing this compiler
-    /// that module's source: the front door for an embedder that owns a
-    /// module out-of-band (a host-provided module, or a sibling compilation
-    /// unit compiled elsewhere) and wants code submitted here to import
-    /// against it. The module settles on the published interface alone —
-    /// no body definition is required or implied.
-    pub fn submit_module_interface(&mut self, module_name: String, interface: ModuleInterface) -> ModuleId {
-        self.world.submit_module_interface(module_name, interface)
     }
 
     /// Submits one root request and seeds whatever source-surface work it needs.
@@ -348,13 +336,13 @@ impl<T: RawSpanTelemetry> Compiler2<T> {
     pub fn run_root_interp(&mut self, root: RootId) -> Result<i64, RunFailure> {
         let program = self.product_backend_program_for_root(root)?;
         let tel = &self.telemetry;
-        let (types, transport) = self.world.types_mut_and_transport();
+        let (types, transport, output) = self.world.types_transport_and_output();
         signal_execution_ready(tel);
         crate::ir_interp::run_backend_main(
             types,
             transport,
             tel,
-            self.output.as_ref(),
+            output,
             &self.program_args,
             &program,
             self.counting,
@@ -404,7 +392,7 @@ impl<T: RawSpanTelemetry> Compiler2<T> {
         ExecutionContext::with_product_sessions(&mut self.world, &self.telemetry, &mut self.product_sessions)
             .apply_product_changes(changes);
         if retired {
-            self.world.retire_macro_expansions_for_root(root);
+            self.world.retire_macro_memos_for_root(root);
         }
         retired
     }
@@ -504,12 +492,12 @@ impl<T: RawSpanTelemetry> Compiler2<T> {
             .map_err(|err| format!("compiler2 root {} JIT compile failed: {err}", root.as_u32()))?;
         let tel = &self.telemetry;
         let mut runtime = crate::exec::runtime::Runtime::new(&compiled, 1, tel)
-            .with_output(self.output.as_ref())
+            .with_output(self.world.output())
             .with_argv(&self.program_args);
         signal_execution_ready(tel);
         runtime.spawn(program.entry);
         runtime.run_until_idle();
-        self.output.flush();
+        self.world.output().flush();
         RunFailure::from_main_status(runtime.halted().unwrap_or(0))
     }
 

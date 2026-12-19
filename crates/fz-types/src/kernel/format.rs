@@ -9,13 +9,14 @@ use super::TyCtx;
 use super::bits::basic_names;
 use super::conj::Conj;
 use super::descr::Descr;
+use super::sharing::{SharedWalk, Sharing, can_share, render_shared};
 use super::sigs::{ArrowSig, ListSig, MapSig, ResourceSig, TupleSig};
 use crate::finite_set::FiniteSet;
 
 /// Display of a type by handle, so a recursive type can be written with its
-/// binder.
+/// binder and each repeated part is written once ([`super::sharing`]).
 pub(crate) fn display_ty(cx: TyCtx<'_>, ty: &Ty) -> String {
-    Render::new(cx).ty(ty)
+    render_shared(&mut Render::new(cx), *ty)
 }
 
 /// One rendering. A member of a recursive type is written `μt. body` where it
@@ -23,6 +24,21 @@ pub(crate) fn display_ty(cx: TyCtx<'_>, ty: &Ty) -> String {
 struct Render<'a> {
     cx: TyCtx<'a>,
     entered: RefCell<Vec<Ty>>,
+    sharing: RefCell<Sharing>,
+}
+
+impl SharedWalk for Render<'_> {
+    fn sharing(&mut self) -> &mut Sharing {
+        self.sharing.get_mut()
+    }
+
+    fn walk(&mut self, ty: Ty) -> String {
+        self.ty(&ty)
+    }
+
+    fn shared_body(&mut self, ty: Ty) -> String {
+        self.descr(self.cx.descr(&ty))
+    }
 }
 
 impl<'a> Render<'a> {
@@ -30,6 +46,7 @@ impl<'a> Render<'a> {
         Self {
             cx,
             entered: RefCell::new(Vec::new()),
+            sharing: RefCell::default(),
         }
     }
 
@@ -39,6 +56,9 @@ impl<'a> Render<'a> {
     }
 
     fn ty(&self, ty: &Ty) -> String {
+        if can_share(self.cx, *ty) {
+            return self.shareable(*ty);
+        }
         if !self.cx.recursion.is_member(*ty) {
             return self.descr(self.cx.descr(ty));
         }
@@ -50,6 +70,19 @@ impl<'a> Render<'a> {
         let body = self.descr(self.cx.descr(ty));
         self.entered.borrow_mut().pop();
         format!("μ{}. {body}", binder_name(depth))
+    }
+
+    /// A compound type outside any recursion: what sharing writes for it, or
+    /// its text.
+    fn shareable(&self, ty: Ty) -> String {
+        let replaced = self.sharing.borrow_mut().occurrence(ty);
+        if let Some(text) = replaced {
+            return text.to_string();
+        }
+        self.sharing.borrow_mut().enter(ty);
+        let text = self.descr(self.cx.descr(&ty));
+        self.sharing.borrow_mut().leave();
+        text
     }
 
     fn descr(&self, d: &Descr) -> String {

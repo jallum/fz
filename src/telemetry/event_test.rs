@@ -31,10 +31,24 @@ fn metadata_macro_handles_strings_and_bools() {
     assert!(matches!(m.get("enabled"), Some(Value::Bool(true))));
 }
 
+/// `metadata!` and `measurements!` take their keys as literal names, so a
+/// repeated key is refused when the call is compiled: the assertion they
+/// expand to evaluates this function. A call that repeats a key does not
+/// build in any profile, so no test can run one.
+#[test]
+fn the_macros_refuse_a_repeated_key_when_they_are_compiled() {
+    use crate::telemetry::keys_are_distinct;
+    assert!(!keys_are_distinct(&["world", "first", "world"]));
+    assert!(keys_are_distinct(&["world", "first", "worlds"]));
+}
+
+/// Pairs built with computed keys are checked when they are built, in every
+/// build profile.
 #[test]
 #[should_panic(expected = "duplicate telemetry key")]
-fn metadata_macro_rejects_duplicate_keys() {
-    let _ = metadata! { world: "first", world: "second" };
+fn pairs_with_computed_keys_refuse_a_repeated_key() {
+    let key = ["world", "world"];
+    let _ = Metadata::from_pairs(key.map(|key| (key, Value::from("value"))));
 }
 
 #[test]

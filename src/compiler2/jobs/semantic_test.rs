@@ -1655,7 +1655,7 @@ fn a_callback_caller_tracks_the_return_across_edits_without_reading_the_body() {
             let ty = world
                 .activation_return_evidence(&key)
                 .expect("main returns the callback result");
-            Some(world.types().display_for_diag(&ty))
+            Some(world.types().display(&ty))
         }
         DriveOutcome::Fatal { .. } => None,
         other => panic!("unexpected drive outcome: {other:?}"),

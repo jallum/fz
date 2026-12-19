@@ -1262,16 +1262,18 @@ impl Heap {
         unsafe { closure_capture_value(closure_addr, idx) }
     }
 
-    /// Initialize an unpublished Struct's generic payload slot.
+    /// Initialize an unpublished Struct's generic payload slot. The struct now
+    /// holds `value`, so a list, struct or binary in it becomes shared.
     ///
     /// # Safety
     /// The caller exclusively owns the unpublished object. The written value
-    /// must be a published finite immutable term, with no path back to this object.
+    /// must be a finite immutable term, with no path back to this object.
     /// Collector tests may construct non-language graphs only while keeping them
     /// outside all runtime term operations.
     pub unsafe fn write_field(&mut self, obj: *mut u8, index: usize, value: AnyValue) {
         let layout = self.struct_layout(obj, index);
-        unsafe { write_field_at(obj, SlotLayout::slot_offset(index), layout.kind_offset(index), value) };
+        unsafe { self.store_struct_field(obj, SlotLayout::slot_offset(index), layout.kind_offset(index), value) }
+            .expect("a struct field holds a well-formed term");
     }
 
     /// Store `value` as the field of `object` whose raw word is at

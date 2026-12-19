@@ -26,7 +26,6 @@
 //!     kind: run            # or `test`; defaults to run if `def main` is present
 //!     expect: success      # or `abort` (run-time) / `diagnostic` (compile-time)
 //!     diagnostic.code: spec/violation  # for telemetry-backed diagnostic fixtures
-//!     defer: rationale     # optional whole-fixture deferral
 //!     defer.build: rationale  # optional per-path deferral
 //!     oracle: self         # the fixture is valid Elixir: its stdout owns expected.txt
 //!                          # (or `oracle: <file>.exs`, a hand-written Elixir twin)
@@ -171,11 +170,6 @@ fn main() {
                 continue;
             }
         };
-        if header.paths.is_empty() {
-            let why = header.defer.clone().unwrap_or_default();
-            trials.push(deferred_trial(format!("matrix::{}", name), why));
-            continue;
-        }
         for path in &header.paths {
             let trial_name = format!("matrix::{}::{}", name, path.id());
             if let Some(reason) = header.defer_for_path(*path) {
@@ -850,7 +844,6 @@ struct Header {
     kind: Kind,
     expect: Expect,
     diagnostic_code: Option<String>,
-    defer: Option<String>,
     path_deferrals: Vec<(FixtureMatrixPath, String)>,
     /// Relative path (within the fixture dir) to an Elixir twin whose stdout
     /// owns `expected.txt`. See `oracle_goldens_match_elixir`.
@@ -1079,13 +1072,9 @@ fn header_from_fixture_metadata(path: &Path, source: &str, metadata: &FixtureMet
         .purpose
         .clone()
         .ok_or_else(|| format!("{}: missing `purpose:`", path.display()))?;
-    let paths = if metadata.matrix.defer.is_some() {
-        Vec::new()
-    } else {
-        fixture_matrix_paths_from_filename(path)
-            .map_err(|e| format!("{}: {}", path.display(), e))?
-            .unwrap_or_else(|| FixtureMatrixPath::ALL.to_vec())
-    };
+    let paths = fixture_matrix_paths_from_filename(path)
+        .map_err(|e| format!("{}: {}", path.display(), e))?
+        .unwrap_or_else(|| FixtureMatrixPath::ALL.to_vec());
     let kind = match metadata.matrix.kind {
         Some(Fixture2Kind::Run) => Kind::Run,
         Some(Fixture2Kind::Test) => Kind::Test,
@@ -1142,7 +1131,6 @@ fn header_from_fixture_metadata(path: &Path, source: &str, metadata: &FixtureMet
         kind,
         expect,
         diagnostic_code: metadata.matrix.diagnostic_code.clone(),
-        defer: metadata.matrix.defer.clone(),
         path_deferrals,
         oracle: metadata.matrix.oracle.clone(),
         oracle_stamp: metadata.matrix.oracle_stamp.clone(),

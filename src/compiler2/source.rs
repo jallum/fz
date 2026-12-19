@@ -239,6 +239,19 @@ impl QuotedSourceHeap {
         }
     }
 
+    /// `root` is held by the compiler from here on, so a run that reaches it
+    /// never writes it in place: the heap marks it shared, as a container does
+    /// for what it stores.
+    fn hold(&self, root: Stored) -> Stored {
+        if let AnyValue::HeapRef(held) = root.value("a held quoted source") {
+            self.process_mut()
+                .heap
+                .mark_published_ref_aliased(held)
+                .expect("held quoted source is a well-formed term");
+        }
+        root
+    }
+
     fn key(self: &Rc<Self>, root: Stored) -> QuotedSourceKey {
         QuotedSourceKey {
             heap_id: Rc::as_ptr(self) as usize,
@@ -302,7 +315,7 @@ impl QuotedSourceBuilder {
         if let Some(existing) = self.heap.interned_lists.borrow().get(&key).copied() {
             return existing;
         }
-        let list = self.list(items);
+        let list = self.heap.hold(self.list(items));
         self.heap.interned_lists.borrow_mut().insert(key, list);
         list
     }
@@ -462,6 +475,7 @@ impl QuotedSourceRoot {
     /// with the same rooting contract), not just `Stored` or
     /// `QuotedSourceKey`.
     pub fn new(heap: Rc<QuotedSourceHeap>, root: Stored) -> Self {
+        let root = heap.hold(root);
         Self {
             key: heap.key(root),
             heap,
@@ -493,7 +507,7 @@ impl QuotedSourceRoot {
         self.heap
             .source_sugar_rewrites
             .borrow_mut()
-            .insert((source.word, source.kind), rewritten);
+            .insert((source.word, source.kind), self.heap.hold(rewritten));
     }
 
     /// Semantic structural equality, fast-failing at the first difference.

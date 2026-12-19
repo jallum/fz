@@ -40,7 +40,6 @@ pub struct FixtureMatrixMetadata {
     pub kind: Option<FixtureKind>,
     pub expect: Option<FixtureExpect>,
     pub diagnostic_code: Option<String>,
-    pub defer: Option<String>,
     pub path_deferrals: Vec<PathDeferral>,
     pub oracle: Option<String>,
     /// The `oracle.stamp` the header records: 16 lowercase hex digits, the
@@ -243,7 +242,6 @@ pub fn parse_fixture_metadata(source: &str) -> Result<Option<FixtureMetadata>, F
                     key,
                 )?;
             }
-            "defer" => set_singleton(&mut metadata.matrix.defer, unquote(value).to_string(), line_no, key)?,
             "oracle" => set_singleton(&mut metadata.matrix.oracle, unquote(value).to_string(), line_no, key)?,
             "oracle.stamp" => set_singleton(
                 &mut metadata.matrix.oracle_stamp,

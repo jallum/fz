@@ -50,6 +50,8 @@ pub mod value;
 pub use bus::ConfiguredTelemetry;
 #[cfg(test)]
 pub use capture::Capture;
+#[doc(hidden)]
+pub use event::keys_are_distinct;
 pub use event::{Measurements, Metadata};
 #[cfg(test)]
 pub use handler::Event;

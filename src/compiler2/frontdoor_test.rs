@@ -1136,15 +1136,37 @@ fn compiler2_frontdoor_accepts_any_expression_at_the_top_level_of_a_file() {
     assert_eq!(items[2].int_value().expect("literal item"), 42);
 }
 
+/// Elixir's module body is a block of expressions: whatever is not a
+/// definition form is read as the expression it is.
 #[test]
-fn compiler2_frontdoor_refuses_an_expression_at_item_position_inside_a_module() {
+fn compiler2_frontdoor_reads_any_expression_at_item_position_inside_a_module() {
     let tel = ConfiguredTelemetry::new();
-    let (error, _) = parse_quoted_error("module_expr.fz", "defmodule M do\n  42\nend\n", &tel);
-    assert!(
-        error.msg.contains("at item position"),
-        "a module body still accepts only items; got `{}`",
-        error.msg
-    );
+    for (body, mentions) in [
+        ("42", &["defmodule"][..]),
+        ("x", &["x"]),
+        ("_ = 1", &["="]),
+        ("{a, b} = {1, 2}", &["a", "b", "="]),
+        ("[1, 2] |> Enum.map(&inc/1)", &["|>", "Enum", "map"]),
+        ("IO.puts(\"hi\")", &["IO", "puts"]),
+        ("if true do\n 1\n end", &["if"]),
+        ("for n <- [1, 2] do\n def f(), do: n\n end", &["for", "def"]),
+    ] {
+        let source = format!("defmodule M do\n  {body}\nend\n");
+        let parsed = parse_quoted_program("module_expr.fz", &source, &tel)
+            .unwrap_or_else(|error| panic!("`{body}` is an item of a module body: {}", error.msg));
+        assert_quoted_mentions(&parsed, mentions);
+    }
+}
+
+/// A file's top level and a module body hold the same items.
+#[test]
+fn compiler2_frontdoor_reads_the_same_items_at_a_file_top_level_and_in_a_module() {
+    let tel = ConfiguredTelemetry::new();
+    for item in ["42", "x", "{a, b} = {1, 2}", "for n <- [1] do\n n\n end"] {
+        let top = parse_quoted_program("top.fz", &format!("{item}\n"), &tel);
+        let body = parse_quoted_program("body.fz", &format!("defmodule M do\n {item}\nend\n"), &tel);
+        assert!(top.is_ok() && body.is_ok(), "`{item}` parses in both places");
+    }
 }
 
 #[test]

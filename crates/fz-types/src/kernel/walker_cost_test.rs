@@ -324,3 +324,156 @@ fn an_addressed_vector_is_recognised_without_rebuilding_a_type() {
         "an addressed vector is read, not rebuilt"
     );
 }
+
+/// Admitting `[]` through a doubling tower over a list widens the list once
+/// and rebuilds each level once: the tower's handles, not its leaves, are
+/// what the widening visits.
+#[test]
+fn admitting_the_empty_list_through_a_doubling_tower_widens_each_handle_once() {
+    let mut t = Types::new();
+    let int = t.int();
+    let empty = t.empty_list();
+    let list = t.cons_cell(int, empty);
+    let tower = doubling_tower(&mut t, list, DEPTH);
+
+    let (widened, reads) = reads_during(&mut t, |t| t.with_empty_lists(tower));
+
+    let open = t.with_empty_lists(list);
+    let expected = doubling_tower(&mut t, open, DEPTH);
+    assert_eq!(widened, expected);
+    assert!(
+        reads <= LINEAR_IN_DEPTH,
+        "{reads} descriptor reads for a tower of {DEPTH}"
+    );
+}
+
+/// A tower with no list anywhere has nothing to admit `[]` to, and its
+/// attributes say so: the widening answers the tower itself and reads no
+/// descriptor below it.
+#[test]
+fn admitting_the_empty_list_through_a_tower_without_lists_reads_no_descriptor() {
+    let mut t = Types::new();
+    let int = t.int();
+    let tower = doubling_tower(&mut t, int, DEPTH);
+
+    let (widened, reads) = reads_during(&mut t, |t| t.with_empty_lists(tower));
+
+    assert_eq!(widened, tower);
+    assert_eq!(reads, 0, "{reads} descriptor reads for a tower with no list");
+}
+
+/// `{t, t}` whose two fields must hold the same value, nested `depth` deep.
+fn equal_field_tower(t: &mut Types, leaf: Ty, depth: usize) -> Ty {
+    (0..depth).fold(leaf, |inner, _| t.tuple_with_equal_fields(&[inner, inner], &[(0, 1)]))
+}
+
+/// Whether a tuple whose fields must agree holds a value is asked of its
+/// fields, and each field is an interned handle whose emptiness is settled
+/// where it was interned. Joining two such towers and comparing them read
+/// each level a bounded number of times, not once per path down the tree.
+/// Asking each field anew triples the reads per level, so the depth here is
+/// kept to what a failing run can finish. A join normalizes each level it
+/// builds, fusing rectangles and asking emptiness, so it is allowed four
+/// single walks' worth of reads per level.
+#[test]
+fn towers_whose_fields_must_agree_are_joined_and_compared_once_per_handle() {
+    const DEPTH: usize = 10;
+    const LINEAR_IN_DEPTH: usize = 8 * DEPTH;
+    const JOIN_LINEAR_IN_DEPTH: usize = 4 * LINEAR_IN_DEPTH;
+    let mut t = Types::new();
+    let a = t.atom_lit("a");
+    let b = t.atom_lit("b");
+    let left = equal_field_tower(&mut t, a, DEPTH);
+    let right = equal_field_tower(&mut t, b, DEPTH);
+
+    let (joined, union_reads) = reads_during(&mut t, |t| t.union(left, right));
+    let (inside, subtype_reads) = reads_during(&mut t, |t| t.is_subtype(&left, &right));
+
+    assert!(t.is_subtype(&left, &joined) && t.is_subtype(&right, &joined));
+    assert!(!inside);
+    assert!(
+        union_reads <= JOIN_LINEAR_IN_DEPTH,
+        "{union_reads} descriptor reads joining towers of {DEPTH}"
+    );
+    assert!(
+        subtype_reads <= LINEAR_IN_DEPTH,
+        "{subtype_reads} descriptor reads comparing towers of {DEPTH}"
+    );
+}
+
+/// A runtime type test reads a value's tags, so its envelope rewrites only
+/// variables and callables. A tower with neither is its own envelope, and
+/// its attributes say so without a walk.
+#[test]
+fn the_type_test_envelope_of_a_tower_without_callables_reads_no_descriptor() {
+    let mut t = Types::new();
+    let int = t.int();
+    let tower = doubling_tower(&mut t, int, DEPTH);
+
+    let (envelope, reads) = reads_during(&mut t, |t| t.runtime_type_test_envelope(tower));
+
+    assert_eq!(envelope, tower);
+    assert_eq!(reads, 0, "{reads} descriptor reads for a tower with nothing to rewrite");
+}
+
+/// Where a list sits under the shared tuples the attributes cannot vouch
+/// for the whole tower, so the envelope maps it, once per handle.
+#[test]
+fn the_type_test_envelope_of_a_doubling_tower_maps_each_handle_once() {
+    let mut t = Types::new();
+    let int = t.int();
+    let empty = t.empty_list();
+    let list = t.cons_cell(int, empty);
+    let tower = doubling_tower(&mut t, list, DEPTH);
+
+    let (envelope, reads) = reads_during(&mut t, |t| t.runtime_type_test_envelope(tower));
+
+    let leaf = t.runtime_type_test_envelope(list);
+    let expected = doubling_tower(&mut t, leaf, DEPTH);
+    assert_eq!(envelope, expected);
+    assert!(
+        reads <= LINEAR_IN_DEPTH,
+        "{reads} descriptor reads for a tower of {DEPTH}"
+    );
+}
+
+/// Text a rendering may spend on each distinct handle of the tower: one
+/// definition of the handle and its references to the handles inside it.
+const RENDERED_PER_HANDLE: usize = 64;
+
+/// A rendering is a walk whose output is text, so it obeys the same rule:
+/// its length counts the tower's distinct handles, not the leaves they
+/// unfold to. Telemetry renders every type it names, so a rendering that
+/// unfolds sharing makes the log of a small program unbounded.
+#[test]
+fn the_display_of_a_doubling_tower_is_linear_in_its_handles() {
+    let mut t = Types::new();
+    let int = t.int();
+    let tower = doubling_tower(&mut t, int, DEPTH);
+
+    let rendered = t.display(&tower);
+
+    assert!(
+        rendered.len() <= RENDERED_PER_HANDLE * DEPTH,
+        "{} bytes to display a tower of {DEPTH}",
+        rendered.len()
+    );
+}
+
+/// The canonical rendering, which defines every type the telemetry stream
+/// and the backend dump name, is bounded the same way.
+#[test]
+fn the_canonical_rendering_of_a_doubling_tower_is_linear_in_its_handles() {
+    let mut t = Types::new();
+    let int = t.int();
+    let tower = doubling_tower(&mut t, int, DEPTH);
+    let labels = |target: ClosureTarget| format!("{target:?}");
+
+    let rendered = TyCanon::new(&labels).render(&t, tower);
+
+    assert!(
+        rendered.len() <= RENDERED_PER_HANDLE * DEPTH,
+        "{} bytes to canonically render a tower of {DEPTH}",
+        rendered.len()
+    );
+}

@@ -39,6 +39,28 @@ pub(super) fn free_names(expr: &Expr) -> HashSet<Var> {
     walk.free
 }
 
+/// What `expr` does to the names around it when it runs as a statement of a
+/// block: the names it reads that it does not bind itself, and the names it
+/// leaves bound for the statements after it, in the order of their last
+/// bindings in the source.
+pub(crate) struct BlockNames {
+    pub(crate) free: HashSet<Var>,
+    pub(crate) bound: Vec<Var>,
+}
+
+pub(crate) fn block_names(expr: &Expr) -> BlockNames {
+    let mut walk = ScopeWalk::default();
+    walk.expr(expr);
+    let bound = walk
+        .bindings
+        .iter()
+        .enumerate()
+        .filter(|(id, binding)| walk.scope.get(&binding.var) == Some(id))
+        .map(|(_, binding)| binding.var.clone())
+        .collect();
+    BlockNames { free: walk.free, bound }
+}
+
 /// The names a lambda's clauses read from the scope around the lambda.
 pub(super) fn lambda_free_names(clauses: &[LambdaClause]) -> HashSet<Var> {
     let mut walk = ScopeWalk::default();
