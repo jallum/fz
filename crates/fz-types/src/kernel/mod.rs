@@ -260,6 +260,9 @@ pub struct Types {
     structural_surfaces: TyMemo<Ty>,
     /// Memoized `runtime_reading`: each type with its brands erased.
     runtime_readings: TyMemo<Ty>,
+    /// Memoized `runtime_type_test_envelope`, and the same envelope of every
+    /// part a positive test reads: each type as a runtime test sees it.
+    type_test_envelopes: TyMemo<Ty>,
     list_head_forgettings: TyMemo<Ty>,
     input_list_head_forgettings: TyMemo<Ty>,
     /// Memoized `widen_literals`: each type with its finite atom sets widened.
@@ -911,6 +914,7 @@ impl Types {
             value_lane_reprs: TyMemo::default(),
             structural_surfaces: TyMemo::default(),
             runtime_readings: TyMemo::default(),
+            type_test_envelopes: TyMemo::default(),
             list_head_forgettings: TyMemo::default(),
             input_list_head_forgettings: TyMemo::default(),
             literal_widenings: TyMemo::default(),
@@ -6152,10 +6156,18 @@ fn runtime_envelope(
         if !types.ctx().attrs(&ty).has_runtime_metadata() {
             return ty;
         }
-    } else if is_envelope_leaf(types.descr(&ty)) {
+    } else if nothing_for_a_test_to_rewrite(types, ty, purpose) || is_envelope_leaf(types.descr(&ty)) {
         return types.unchanged(ty);
     }
     let mapper = || recursive::Mapper::RuntimeEnvelope(polarity, purpose, bounds.clone());
+    if purpose == RuntimeEnvelopePurpose::Predicate && polarity == RuntimeEnvelopePolarity::Positive {
+        return types.memoized(
+            mapper(),
+            |t| &mut t.type_test_envelopes,
+            ty,
+            |types| runtime_envelope_of(types, ty, polarity, purpose, bounds),
+        );
+    }
     types
         .map_type(mapper, ty, |types| {
             runtime_envelope_of(types, ty, polarity, purpose, bounds)
@@ -6239,6 +6251,13 @@ fn runtime_envelope_of(
         .filter_map(|conj| runtime_structural_conj(types, conj, polarity, purpose, bounds, runtime_map_sig))
         .collect();
     types.intern(descr)
+}
+
+/// A runtime test rewrites only variables and callables, and a type with no
+/// list, callable or variable at any depth has neither: its attributes say
+/// it is its own envelope without a walk.
+fn nothing_for_a_test_to_rewrite(types: &Types, ty: Ty, purpose: RuntimeEnvelopePurpose) -> bool {
+    purpose == RuntimeEnvelopePurpose::Predicate && types.ctx().attrs(&ty).path_free()
 }
 
 /// A descriptor with no variable and no structural axis: nothing in it is

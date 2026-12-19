@@ -181,7 +181,7 @@ gh pr list --state open --limit 200 --json files --jq '.[].files[].path' | grep 
 | `02360-02379` | fz-5bq (the `02180-02199` block is full) |
 | `02380-02399` | fz-5bq (the `02360-02379` block is full) |
 | `02400-02419` | fz-sc8 (the `02300-02319` block is full; in use through `02406`; `02400`-`02404` are held for fz-sc8.403 and fz-sc8.404) |
-| `02420-02439` | fz-9zq (the `01340-01359` and `01960-01979` blocks are full; in use through `02423`) |
+| `02420-02439` | fz-9zq (the `01340-01359` and `01960-01979` blocks are full; in use through `02425`) |
 
 
 ### Routing and ordering

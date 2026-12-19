@@ -400,3 +400,39 @@ fn towers_whose_fields_must_agree_are_joined_and_compared_once_per_handle() {
         "{subtype_reads} descriptor reads comparing towers of {DEPTH}"
     );
 }
+
+/// A runtime type test reads a value's tags, so its envelope rewrites only
+/// variables and callables. A tower with neither is its own envelope, and
+/// its attributes say so without a walk.
+#[test]
+fn the_type_test_envelope_of_a_tower_without_callables_reads_no_descriptor() {
+    let mut t = Types::new();
+    let int = t.int();
+    let tower = doubling_tower(&mut t, int, DEPTH);
+
+    let (envelope, reads) = reads_during(&mut t, |t| t.runtime_type_test_envelope(tower));
+
+    assert_eq!(envelope, tower);
+    assert_eq!(reads, 0, "{reads} descriptor reads for a tower with nothing to rewrite");
+}
+
+/// Where a list sits under the shared tuples the attributes cannot vouch
+/// for the whole tower, so the envelope maps it, once per handle.
+#[test]
+fn the_type_test_envelope_of_a_doubling_tower_maps_each_handle_once() {
+    let mut t = Types::new();
+    let int = t.int();
+    let empty = t.empty_list();
+    let list = t.cons_cell(int, empty);
+    let tower = doubling_tower(&mut t, list, DEPTH);
+
+    let (envelope, reads) = reads_during(&mut t, |t| t.runtime_type_test_envelope(tower));
+
+    let leaf = t.runtime_type_test_envelope(list);
+    let expected = doubling_tower(&mut t, leaf, DEPTH);
+    assert_eq!(envelope, expected);
+    assert!(
+        reads <= LINEAR_IN_DEPTH,
+        "{reads} descriptor reads for a tower of {DEPTH}"
+    );
+}
