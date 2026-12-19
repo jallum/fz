@@ -1,0 +1,35 @@
+#---
+# purpose: "a loop moves through twenty states and at each one wraps what it has built in a tuple one field wider than the last, and its caller reads the state it stopped in and the width of the outermost tuple"
+# kind: run
+# oracle: self
+# oracle.stamp: 621794bafb8fa969
+#---
+defmodule Machine do
+  def run(<<_, rest::bits>>, {state, built}), do: run(rest, step(state, built))
+  def run(<<>>, result), do: result
+
+  defp step(:s0, x), do: {:s1, {x, :p}}
+  defp step(:s1, x), do: {:s2, {x, :p, :p}}
+  defp step(:s2, x), do: {:s3, {x, :p, :p, :p}}
+  defp step(:s3, x), do: {:s4, {x, :p, :p, :p, :p}}
+  defp step(:s4, x), do: {:s5, {x, :p, :p, :p, :p, :p}}
+  defp step(:s5, x), do: {:s6, {x, :p, :p, :p, :p, :p, :p}}
+  defp step(:s6, x), do: {:s7, {x, :p, :p, :p, :p, :p, :p, :p}}
+  defp step(:s7, x), do: {:s8, {x, :p, :p, :p, :p, :p, :p, :p, :p}}
+  defp step(:s8, x), do: {:s9, {x, :p, :p, :p, :p, :p, :p, :p, :p, :p}}
+  defp step(:s9, x), do: {:s10, {x, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p}}
+  defp step(:s10, x), do: {:s11, {x, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p}}
+  defp step(:s11, x), do: {:s12, {x, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p}}
+  defp step(:s12, x), do: {:s13, {x, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p}}
+  defp step(:s13, x), do: {:s14, {x, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p}}
+  defp step(:s14, x), do: {:s15, {x, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p}}
+  defp step(:s15, x), do: {:s16, {x, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p}}
+  defp step(:s16, x), do: {:s17, {x, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p}}
+  defp step(:s17, x), do: {:s18, {x, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p}}
+  defp step(:s18, x), do: {:s19, {x, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p}}
+  defp step(:s19, x), do: {:s20, {x, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p, :p}}
+  defp step(:s20, x), do: {:s20, x}
+end
+
+{state, built} = Machine.run("abcdefghijklmnopqrstuvwxyz", {:s0, :v})
+IO.inspect({state, tuple_size(built)})

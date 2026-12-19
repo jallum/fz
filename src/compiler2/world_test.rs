@@ -1390,9 +1390,7 @@ fn a_fresh_recursive_input_cannot_support_itself_after_its_seed_withdraws() {
             input
         });
         publish(&mut world, recursive, echo);
-        super::drive::ExecutionContext::new(&mut world, &NullTelemetry)
-            .define_activation_return(&key, Some(echo))
-            .unwrap();
+        super::drive::ExecutionContext::new(&mut world, &NullTelemetry).define_activation_return(&key, Some(echo));
         assert_eq!(
             world.activation_input_alternatives(&key).unwrap().rows().len(),
             2 + usize::from(surviving_seed == Some("live")),
@@ -1450,9 +1448,7 @@ fn an_overlapping_fresh_restart_does_not_hide_a_retained_return_reset() {
         (second, first, b, a)
     };
     let echo = world.types_mut().atom_lit("echo");
-    super::drive::ExecutionContext::new(&mut world, &NullTelemetry)
-        .define_activation_return(&retained, Some(echo))
-        .unwrap();
+    super::drive::ExecutionContext::new(&mut world, &NullTelemetry).define_activation_return(&retained, Some(echo));
     world.complete_job(
         Job::AnalyzeActivation(retained.clone()),
         JobEffects {
@@ -1461,9 +1457,7 @@ fn an_overlapping_fresh_restart_does_not_hide_a_retained_return_reset() {
         },
     );
     world.submit_code(Some("additional.fz".into()), "def additional(), do: 1".into());
-    super::drive::ExecutionContext::new(&mut world, &NullTelemetry)
-        .define_activation_return(&fresh, Some(echo))
-        .unwrap();
+    super::drive::ExecutionContext::new(&mut world, &NullTelemetry).define_activation_return(&fresh, Some(echo));
 
     let publisher = Job::AnalyzeActivation(world.activation_key(root, publisher, &[]));
     world.complete_job(

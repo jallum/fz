@@ -4413,7 +4413,7 @@ impl World {
         &mut self,
         key: &ActivationKey,
         evidence: Option<Ty>,
-    ) -> Result<super::semantic::ReturnDefine, super::semantic::ReturnDiverged> {
+    ) -> super::semantic::ReturnDefine {
         let rebased = self.work_graph.rebased(&Job::AnalyzeActivation(key.clone()));
         let outcome = self.activations.define_return(&mut self.types, key, evidence, rebased);
         self.report_clash_folds(ClashSite::Return, key.function);
@@ -5045,22 +5045,18 @@ impl<T: Telemetry> ExecutionContext<'_, T> {
         changed
     }
 
-    pub fn define_activation_return(
-        &mut self,
-        key: &ActivationKey,
-        evidence: Option<Ty>,
-    ) -> Result<bool, super::semantic::ReturnDiverged> {
+    pub fn define_activation_return(&mut self, key: &ActivationKey, evidence: Option<Ty>) -> bool {
         // Return evidence is produced in the activation's addressed frame (clause
         // returns over addressed inputs), so it is already canonical — the old
         // encounter-order pass diverged it from the key (fz-hwn.27.8).
         // The publisher of a ReturnType claim is, by construction, the
         // activation's own analysis job — its rebase state selects join
         // (the within-epoch ascent) or replace (the narrowing path).
-        let outcome = self.world.define_activation_return_outcome(key, evidence)?;
+        let outcome = self.world.define_activation_return_outcome(key, evidence);
         if outcome.changed {
             self.emit_world_key(&["fz", "compiler2", "return_type", "defined"], key);
         }
-        Ok(outcome.changed)
+        outcome.changed
     }
 
     pub fn define_callsite_summary(

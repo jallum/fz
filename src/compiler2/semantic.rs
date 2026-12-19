@@ -1174,30 +1174,16 @@ impl TrimmedPlans {
 pub struct ActivationSlot {
     first_submission: Option<SourceOwner>,
     return_ty: Option<Ty>,
-    /// Strict ascents of the return evidence since the last rebase. Past
-    /// `RETURN_ASCENT_BOUND` the compile stops.
+    /// Strict ascents of the return evidence since the last rebase.
     ascents: u32,
     analysis: Option<ActivationAnalysis>,
 }
-
-/// How many strict ascents one return may take in an epoch. A return that
-/// repeats itself folds into a recursive type within a few rounds, so a climb
-/// this long is a ladder nothing folds: the compile stops and names it rather
-/// than writing a type the program never earned.
-pub const RETURN_ASCENT_BOUND: u32 = 16;
 
 /// The outcome of installing one round's return evidence.
 #[derive(Debug, Clone, Copy)]
 pub struct ReturnDefine {
     pub changed: bool,
     pub ascents: u32,
-}
-
-/// A return that climbed past `RETURN_ASCENT_BOUND`, and the type it had
-/// reached.
-#[derive(Debug, Clone, Copy)]
-pub struct ReturnDiverged {
-    pub reached: Ty,
 }
 
 #[derive(Debug, Default)]
@@ -1772,52 +1758,49 @@ impl ActivationMap {
     /// descent is unrepresentable. A `rebased` publisher REPLACES instead:
     /// the only narrowing path, taken when its ground shifted.
     ///
-    /// A ladder that repeats itself ends at its clash fold. One that climbs
-    /// past `RETURN_ASCENT_BOUND` without folding is `ReturnDiverged`, so the
-    /// climb always ends, and it never ends by writing a type nothing earned.
+    /// A ladder that repeats itself ends at its clash fold. Any other is
+    /// climbed one join at a time for as many rounds as it has: nothing here
+    /// counts them, and no type is written that the evidence did not earn.
     pub fn define_return(
         &mut self,
         types: &mut Types,
         key: &ActivationKey,
         evidence: Option<Ty>,
         rebased: bool,
-    ) -> Result<ReturnDefine, ReturnDiverged> {
+    ) -> ReturnDefine {
         let slot = self.slot(key);
         if rebased {
             let changed = slot.return_ty != evidence;
             slot.return_ty = evidence;
             slot.ascents = 0;
-            return Ok(ReturnDefine { changed, ascents: 0 });
+            return ReturnDefine { changed, ascents: 0 };
         }
         let unchanged = ReturnDefine {
             changed: false,
             ascents: slot.ascents,
         };
         let Some(next) = evidence else {
-            return Ok(unchanged);
+            return unchanged;
         };
         let joined = match slot.return_ty {
             None => next,
-            Some(current) if current == next => return Ok(unchanged),
+            Some(current) if current == next => return unchanged,
             Some(current) => types.union(current, next),
         };
         if Some(joined) == slot.return_ty {
-            return Ok(unchanged);
+            return unchanged;
         }
         slot.ascents += 1;
         let joined = match slot.return_ty {
             Some(previous) => types.clash_fold(previous, joined).unwrap_or(joined),
             None => joined,
         };
-        if slot.ascents > RETURN_ASCENT_BOUND {
-            return Err(ReturnDiverged { reached: joined });
-        }
         let changed = Some(joined) != slot.return_ty;
         slot.return_ty = Some(joined);
-        Ok(ReturnDefine {
+        ReturnDefine {
             changed,
             ascents: slot.ascents,
-        })
+        }
     }
 
     pub fn define_analysis(&mut self, key: &ActivationKey, analysis: ActivationAnalysis) -> bool {

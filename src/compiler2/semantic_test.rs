@@ -1783,7 +1783,6 @@ mod tests {
         assert!(
             activations
                 .define_return(world.types_mut(), &key, Some(any), false)
-                .expect("a return within its bound")
                 .changed
         );
         // Within an epoch evidence only ascends: int joins into any and
@@ -1791,7 +1790,6 @@ mod tests {
         assert!(
             !activations
                 .define_return(world.types_mut(), &key, Some(int), false)
-                .expect("a return within its bound")
                 .changed
         );
         assert_eq!(activations.get(&key).and_then(|slot| slot.return_ty()), Some(&any));
@@ -1800,7 +1798,6 @@ mod tests {
         assert!(
             activations
                 .define_return(world.types_mut(), &key, Some(int), true)
-                .expect("a return within its bound")
                 .changed
         );
         assert_eq!(activations.get(&key).and_then(|slot| slot.return_ty()), Some(&int));
@@ -1815,24 +1812,13 @@ mod tests {
         let int = world.types_mut().int();
 
         // No evidence adds nothing — before and after real evidence lands.
-        assert!(
-            !activations
-                .define_return(world.types_mut(), &key, None, false)
-                .expect("a return within its bound")
-                .changed
-        );
+        assert!(!activations.define_return(world.types_mut(), &key, None, false).changed);
         assert!(
             activations
                 .define_return(world.types_mut(), &key, Some(int), false)
-                .expect("a return within its bound")
                 .changed
         );
-        assert!(
-            !activations
-                .define_return(world.types_mut(), &key, None, false)
-                .expect("a return within its bound")
-                .changed
-        );
+        assert!(!activations.define_return(world.types_mut(), &key, None, false).changed);
         assert_eq!(activations.get(&key).and_then(|slot| slot.return_ty()), Some(&int));
     }
 
@@ -1849,7 +1835,6 @@ mod tests {
         assert!(
             activations
                 .define_return(world.types_mut(), &key, Some(int), false)
-                .expect("a return within its bound")
                 .changed
         );
         // Equal republication is quiet — the load-bearing scheduler
@@ -1857,13 +1842,11 @@ mod tests {
         assert!(
             !activations
                 .define_return(world.types_mut(), &key, Some(int), false)
-                .expect("a return within its bound")
                 .changed
         );
         assert!(
             activations
                 .define_return(world.types_mut(), &key, Some(atom), false)
-                .expect("a return within its bound")
                 .changed
         );
         assert_eq!(activations.get(&key).and_then(|slot| slot.return_ty()), Some(&both));
@@ -1893,13 +1876,11 @@ mod tests {
         assert!(
             activations
                 .define_return(world.types_mut(), &key, Some(narrow_list), false)
-                .expect("narrow return")
                 .changed
         );
         assert!(
             activations
                 .define_return(world.types_mut(), &key, Some(wide_list), false)
-                .expect("wide return")
                 .changed,
             "a closure shape change must still publish"
         );
@@ -1946,13 +1927,11 @@ mod tests {
         assert!(
             activations
                 .define_return(world.types_mut(), &key, Some(loose_list), false)
-                .expect("loose return")
                 .changed
         );
         assert!(
             activations
                 .define_return(world.types_mut(), &key, Some(ground_list), false)
-                .expect("ground return")
                 .changed,
             "grounding a closure surface must still publish"
         );
@@ -1990,13 +1969,11 @@ mod tests {
         assert!(
             activations
                 .define_return(world.types_mut(), &key, Some(one), false)
-                .expect("one-cell return")
                 .changed
         );
         assert!(
             activations
                 .define_return(world.types_mut(), &key, Some(two), false)
-                .expect("two-cell return")
                 .changed,
             "a genuinely new exact length must still ascend"
         );
@@ -2015,13 +1992,11 @@ mod tests {
         assert!(
             activations
                 .define_return(world.types_mut(), &key, Some(closure), false)
-                .expect("a return within its bound")
                 .changed
         );
         assert!(
             activations
                 .define_return(world.types_mut(), &key, Some(int), false)
-                .expect("a return within its bound")
                 .changed
         );
         let joined = *activations
@@ -2035,37 +2010,26 @@ mod tests {
     }
 
     #[test]
-    fn a_return_that_climbs_past_its_bound_without_repeating_diverges() {
+    fn a_return_that_gains_an_atom_each_round_ascends_for_every_atom() {
         let tel = ConfiguredTelemetry::new();
         let mut world = World::new();
         let mut activations = ActivationMap::new();
         let key = test_key(&mut world, &tel);
 
         // Atom-by-atom growth ascends strictly and never builds a tuple, list,
-        // resource or map, so no clash can fold it. It climbs the bound, and
-        // the next ascent is the divergence, carrying what it had reached.
+        // resource or map, so no clash can fold it. Its length is the number
+        // of atoms offered, and the slot takes every one.
         let mut reached = world.types_mut().none();
-        for index in 0..RETURN_ASCENT_BOUND {
+        for index in 0..64 {
             let atom = world.types_mut().atom_lit(&format!("a{index}"));
             reached = world.types_mut().union(reached, atom);
-            let outcome = activations
-                .define_return(world.types_mut(), &key, Some(atom), false)
-                .expect("a climb within its bound is an ordinary ascent");
-            assert!(outcome.changed, "each fresh atom is a strict ascent");
+            let outcome = activations.define_return(world.types_mut(), &key, Some(atom), false);
+            assert!(outcome.changed, "atom {index} is a strict ascent");
         }
-        let atom = world.types_mut().atom_lit("past");
-        let diverged = activations
-            .define_return(world.types_mut(), &key, Some(atom), false)
-            .expect_err("the ascent past the bound diverges");
-        let reached = world.types_mut().union(reached, atom);
         assert_eq!(
-            diverged.reached, reached,
-            "the divergence names the type the climb reached"
-        );
-        assert_ne!(
             activations.get(&key).and_then(|slot| slot.return_ty()),
-            Some(&world.types_mut().any()),
-            "nothing earned `any`, so it is never written",
+            Some(&reached),
+            "the return holds every atom it was given",
         );
     }
 
@@ -2080,11 +2044,9 @@ mod tests {
         // rung gives a list element a list its ancestor already is, so the
         // slot folds and the ascent reaches a fixed point within a few rounds.
         let mut ty = world.types_mut().int();
-        for round in 0..RETURN_ASCENT_BOUND {
+        for round in 0..8 {
             ty = world.types_mut().list(ty);
-            let outcome = activations
-                .define_return(world.types_mut(), &key, Some(ty), false)
-                .expect("a return within its bound");
+            let outcome = activations.define_return(world.types_mut(), &key, Some(ty), false);
             if !outcome.changed {
                 assert!(
                     !world.types_mut().take_clash_folds().is_empty(),
@@ -2093,7 +2055,7 @@ mod tests {
                 return;
             }
         }
-        panic!("a nested list must fold within the ascent bound");
+        panic!("a nested list folds within a few rounds");
     }
 
     #[test]
@@ -2117,9 +2079,7 @@ mod tests {
             world.types_mut().list(bin),
         ];
         for rung in rungs {
-            let outcome = activations
-                .define_return(world.types_mut(), &key, Some(rung), false)
-                .expect("a return within its bound");
+            let outcome = activations.define_return(world.types_mut(), &key, Some(rung), false);
             assert!(outcome.changed);
             assert!(
                 world.types_mut().take_clash_folds().is_empty(),
