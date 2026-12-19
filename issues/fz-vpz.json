@@ -11,6 +11,6 @@
   "priority": 3,
   "status": "open",
   "title": "The needs walk's per-visit environment holds only what the visit wants",
-  "type": "bug",
-  "updated_at": "2026-12-19T15:01:42Z"
+  "type": "A ValueMap is a table over a body, and nothing else",
+  "updated_at": "2026-12-19T15:01:43Z"
 }
