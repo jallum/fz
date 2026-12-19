@@ -174,7 +174,7 @@ pub trait Types {
 
     /// Binary least-upper-bound in the **refinement lattice** — the
     /// finite-height widening join the specialization worklist uses to settle a
-    /// recursive slot (`.agent/docs/type-specialization.md`). Distinct from
+    /// recursive slot (`.agents/docs/type-specialization.md`). Distinct from
     /// `union` (the exact set-theoretic join, infinite height): `refine_widen`
     /// collapses literal axes to their base recursively, so a slot ascends only
     /// a bounded chain — `int_lit(1) ⊔ int_lit(2) = int`, and structurally

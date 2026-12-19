@@ -1859,7 +1859,7 @@ mod pinned_verdicts {
 
     // X5. A BRANDED argument at a ground pattern field is ACCEPTED, and that
     // is the refinement law reaching the structural gate.
-    // `.agent/docs/set-theoretic-types.md` ("Brands carry their inner"):
+    // `.agents/docs/set-theoretic-types.md` ("Brands carry their inner"):
     // a brand narrows the `brands` slot of its inner and nothing else, so
     // `Meters(int) <: int` while `int` is NOT a `Meters(int)`. A witness that
     // is the ARGUMENT is what puts that law under the gate: the gate asks

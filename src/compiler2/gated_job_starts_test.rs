@@ -87,7 +87,7 @@ fn job_kind(job: &Job) -> &'static str {
     }
 }
 
-/// The 12 job kinds given a static gate (`.agent/docs/fact-engine.md`,
+/// The 12 job kinds given a static gate (`.agents/docs/fact-engine.md`,
 /// "A job's gates"). A blocked-only run of any other kind means a job started
 /// before its declared inputs existed.
 const GATED_KINDS: &[&str] = &[

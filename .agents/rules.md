@@ -16,7 +16,7 @@
 - Understand each task thoroughly before undertaking it. Do not guess; research and verify No hidden surprises.
 - Before building a subsystem of any complexity, examine the existing patterns, authorities, and analogous code; reuse or collapse them unless evidence proves they cannot serve.
 - Elegance, simplicity and "correct by construction" are what we push for.
-- Research material can be found in the .agent/docs.md (agent facing), .agent/strategies.md (working loops), and in the guides (user facing).
+- Research material can be found in the .agents/docs.md (agent facing), .agents/strategies.md (working loops), and in the guides (user facing).
 - TDD is the law. Prove things work the way you say they do. Tests must pass.
 - Deferrals and omissions **REQUIRE** prior authorization.
 - Warnings are _errors_ if it's something we control.
@@ -42,12 +42,12 @@
 - Comments should be timeless information, and only included when it's not possible to push that information into the code with better names, breaking things into functions, etc.
 - Local correctness does not guarantee global architectural alignment.
 - Data-model -> up, so that the problem is correct-by-construction.
-- Use the strategy triggers in `.agent/strategies.md`.
+- Use the strategy triggers in `.agents/strategies.md`.
 - Prefer short functions with crisp names over comments.
 - Modules should have a coherent focus.
 - Deeply nested code is a smell. Long functions are a smell.
 - Data should be immutable where possible (esp. after construction).
-- A copy that exists only so the code compiles (a `.clone()`, a `.to_vec()`, a `collect`, a placeholder value, a hand-placed `drop`) is borrow-checker appeasement: it hides an ownership question instead of answering it. Fix who owns what and the copy goes away. See `.agent/strategies/ownership-shape.md`.
+- A copy that exists only so the code compiles (a `.clone()`, a `.to_vec()`, a `collect`, a placeholder value, a hand-placed `drop`) is borrow-checker appeasement: it hides an ownership question instead of answering it. Fix who owns what and the copy goes away. See `.agents/strategies/ownership-shape.md`.
 - Code should live in the right modules, modules should live in the right places.
 - Tests should observe telemetry wherever possible. Not available? Consider judiciously adding (or extending) events.
 - Tests should clearly state the _intent_ that they're capturing, and not just mechanically assert it.

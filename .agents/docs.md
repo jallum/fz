@@ -5,7 +5,7 @@ before touching an area where the shape of the system matters.
 
 Read:
 
-- [agent-docs](docs/agent-docs.md) — writing or revising `.agent/docs` guidance.
+- [agent-docs](docs/agent-docs.md) — writing or revising `.agents/docs` guidance.
 - [guides](docs/guides.md) — writing user-facing `guides/*.html`: voice, shape, callouts, and the compact contract each leaves the reader.
 - [northstar](../northstar.html) — the current world model: lazy `runtime.fz` bootstrap, namespace savepoints, local interned `Types`/`Ty`, joined activation facts, product-keyed pull artifacts, and the worked quicksort / `Enum.reduce` examples.
 - [fact engine](docs/fact-engine.md) — the domain-free fixpoint spine: jobs as rules, reads/waits/owned outputs, the deduped agenda, value-based fact slots with revisions, and the drive loop.

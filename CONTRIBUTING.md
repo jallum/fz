@@ -14,7 +14,7 @@ cargo test --workspace
 The set-theoretic type system is its own workspace crate, `crates/fz-types`,
 and `cargo test -p fz-types` runs its tests on their own. What the crate owns
 and what stays in the compiler is in
-[.agent/docs/type-world.md](.agent/docs/type-world.md).
+[.agents/docs/type-world.md](.agents/docs/type-world.md).
 
 The repository's Cargo configuration defaults to compact output: passing tests
 print progress characters instead of individual names, followed by each test
@@ -46,7 +46,7 @@ than a sample file — it is a tiny promise about the language. If quicksort
 works in the JIT but not in AOT, the fixture matrix catches it.
 
 Fixture conventions — how each fixture pins its claim — are explained in
-[.agent/docs/fixtures.md](.agent/docs/fixtures.md).
+[.agents/docs/fixtures.md](.agents/docs/fixtures.md).
 
 ## CI
 

@@ -4473,7 +4473,7 @@ mod clause_factor_order {
 
 /// fz-kdt.198 — the documented brand law, as pins.
 ///
-/// `.agent/docs/set-theoretic-types.md` states it in one line: `utf8 <:
+/// `.agents/docs/set-theoretic-types.md` states it in one line: `utf8 <:
 /// binary` because a brand is a nominal REFINEMENT of its inner — the same
 /// structure, with the `brands` slot narrowed — while a plain `binary` is not
 /// a `utf8` because its slot is unconstrained. Every consumer of the lattice

@@ -12,7 +12,7 @@ Both layers share one engine. For a list, the work happens in three small
 arguments rather than re-threading a tagged reduce state through every hot step.
 
 The reducer is a callable value. The planner records its identity as a
-[`CallableCapability`](dispatch-as-planner-output.md), and that one fact decides
+`CallableCapability`, and that one fact decides
 whether the reducer call lowers to a direct call or an indirect one. That is the
 key boundary in this subsystem: the *shape* of the reduce loop is fixed, but the
 *reducer edge* inside it is direct or opaque depending on what the planner knows.
@@ -20,10 +20,7 @@ key boundary in this subsystem: the *shape* of the reduce loop is fixed, but the
 This is one application of the planner's general model: source calls, closure
 calls, continuation hops, back edges, and suspension are state transitions over
 recorded facts — call edges, return contracts, and callable capabilities — read
-in codegen rather than reconstructed. See
-[`dispatch-as-planner-output`](dispatch-as-planner-output.md) for those facts,
-and [`lazy-continuation-materialization`](lazy-continuation-materialization.md)
-for when a continuation in this machine becomes a heap closure.
+in codegen rather than reconstructed.
 
 ## The List Reduce Engine
 
@@ -99,7 +96,7 @@ offset and an `(entry, index) -> value` mapper — and `Enum` has no public
 `with_index/3`. The two `with_index/2` shapes are written as two `@spec` arrows
 so a same-name/same-arity overload keeps each arrow's input-to-result
 correlation instead of collapsing the positions into one union (see
-[`specs`](specs.md)).
+[`specs`](../docs/specs.md)).
 
 ## Known vs Opaque Reducers
 

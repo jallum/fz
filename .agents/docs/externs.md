@@ -784,7 +784,7 @@ A `C` extern may not return an aggregate: `extern_return_wire`
 declaration's name, as it refuses an aggregate argument (`extern_param_wire`).
 `fixtures/01099_a_c_extern_that_returns_a_tuple_is_refused` pins the refusal. A
 failure the operation can report is declared with `raises:` and `message:`
-below, never returned as a tuple. A `def` declares its failure with `raises:` and `reason:` too; that failure is a synthesized final clause (`.agent/docs/exceptions.md`, "A built-in function's bad argument").
+below, never returned as a tuple. A `def` declares its failure with `raises:` and `reason:` too; that failure is a synthesized final clause (`.agents/docs/exceptions.md`, "A built-in function's bad argument").
 
 ### A declared failure
 

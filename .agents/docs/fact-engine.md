@@ -680,7 +680,7 @@ No value or revision changes during this certification.
 Drain finality is optimistic in exactly the way settledness has always been
 optimistic: a reader that acts on it may see the cone move again later, and it
 re-wakes through the normal movement path. The flips are published as
-`fz.compiler2.work_graph.quiesced` (`.agent/docs/telemetry.md`) so the settled
+`fz.compiler2.work_graph.quiesced` (`.agents/docs/telemetry.md`) so the settled
 bit never changes without an event on the stream to name it. The event's step
 carries `publishers_checked`, the number of publishers the arbitration's cone
 walks checked, so a walk that revisits publishers shows up as a count above the

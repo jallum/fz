@@ -1,1 +1,1 @@
-.agent/rules.md
+.agents/rules.md
