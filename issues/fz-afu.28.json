@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-afu.27"
+  ],
   "blocks": [],
   "created": "2026-12-19T06:57:53Z",
   "description": "After fz-afu.27 deletes the interface-only front door (World::submit_module_interface), production cannot put callables into a sourceless module's interface (production interfaces for sourceless modules carry expectations only), so World::function_is_provider_boundary (world.rs) can never answer true. Then SelectedCallee::ProviderBoundary, CalleeShape::Boundary, CallTarget/DirectCallTarget::ProviderBoundary, external_call_edges and their arms in transport, native codegen, ir_interp, artifact, frame_free, refusal_proof and jsonl (found by fz-engine: 31 non-test sites in ~20 files) look unreachable.\nMethod (delete and measure): an assertion probe over the lib suite and the full matrix on all three paths shows whether any run reaches function_is_provider_boundary == true; if none, delete the path in one removal PR (own commits per layer, with its tests), removal ledger by name; if something does, record the reach on this ticket and close with the evidence.\nBlocked by fz-afu.27 landing. Owner: fz-engine. Proposed by fz-engine; filed by the Coordinator under the user's removals-outweigh-creations rule (2026-12-19). Duplicate search: ProviderBoundary, provider boundary, provider-boundary: nothing equal.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "The provider-boundary call path goes if nothing can reach it",
   "type": "feature",
-  "updated_at": "2026-12-19T06:57:53Z"
+  "updated_at": "2026-12-19T06:57:54Z"
 }
