@@ -416,7 +416,7 @@ pub(crate) fn project_executable_facts(
     // an executable with none of either.
     let (mut body, extern_wire) = if world.function_body_shape(activation.function).is_extern() {
         (
-            LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new()),
+            LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new(), 0),
             world.extern_wire(activation.function),
         )
     } else {
@@ -454,10 +454,10 @@ pub(crate) fn project_executable_facts(
     let (delivered_value_joins, value_sources, value_origins, callable_origins, return_origins) =
         if extern_wire.is_some() {
             (
-                ValueMap::new(),
+                ValueMap::for_values(0),
                 ValueSources::empty(),
-                ValueMap::new(),
-                ValueMap::new(),
+                ValueMap::for_values(0),
+                ValueMap::for_values(0),
                 Box::default(),
             )
         } else {
@@ -465,12 +465,8 @@ pub(crate) fn project_executable_facts(
             let delivered_value_joins = delivered_value_joins(&body, Some(&reachable));
             let value_sources = ValueSources::of(&body);
             let value_origins = collect_value_origins(&body, Some(&reachable));
-            let callable_origins: ValueMap<LocalCallableProducer> = value_origins
-                .keys()
-                .filter_map(|value| {
-                    local_callable_origin(&body, &value_origins, value, &[]).map(|producer| (value, producer.clone()))
-                })
-                .collect();
+            let callable_origins: ValueMap<LocalCallableProducer> =
+                value_origins.filter_map(|value, _| local_callable_origin(&body, &value_origins, value, &[]).cloned());
             let return_origins = collect_return_origins(&body, &analysis);
             (
                 delivered_value_joins,
@@ -534,18 +530,15 @@ fn folded_capture_types(
     callable_origins: &ValueMap<LocalCallableProducer>,
     value_types: &ValueMap<Ty>,
 ) -> ValueMap<Box<[Ty]>> {
-    callable_origins
-        .iter()
-        .filter_map(|(value, producer)| {
-            let mut captures = producer
-                .captures
-                .iter()
-                .map(|capture| value_types.get(capture).copied())
-                .collect::<Option<Vec<_>>>()?;
-            types.fold_closure_captures(ClosureTarget(producer.function.as_u32()), &mut captures);
-            Some((value, captures.into_boxed_slice()))
-        })
-        .collect()
+    callable_origins.filter_map(|_, producer| {
+        let mut captures = producer
+            .captures
+            .iter()
+            .map(|capture| value_types.get(capture).copied())
+            .collect::<Option<Vec<_>>>()?;
+        types.fold_closure_captures(ClosureTarget(producer.function.as_u32()), &mut captures);
+        Some(captures.into_boxed_slice())
+    })
 }
 
 /// Close the one semantic distinction that disappears at this boundary.
@@ -976,7 +969,7 @@ pub(crate) fn collect_value_origins(
     body: &LoweredBody,
     reachable: Option<&HashSet<ControlEntryId>>,
 ) -> ValueMap<TransportOrigin> {
-    let mut origins = ValueMap::with_capacity(body.value_count());
+    let mut origins = ValueMap::for_values(body.value_count());
     let LoweredBody::Clauses { clauses, entries, .. } = body;
     for (index, clause) in clauses.iter().enumerate() {
         for (semantic_index, value) in clause.params.iter().copied().enumerate() {

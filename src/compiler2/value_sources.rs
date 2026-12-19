@@ -20,14 +20,14 @@ pub(crate) struct ValueSources {
 impl ValueSources {
     pub(crate) fn empty() -> Self {
         Self {
-            carved_from: ValueMap::new(),
+            carved_from: ValueMap::for_values(0),
             closure_callees: ValueSet::for_values(0),
         }
     }
 
     pub(crate) fn of(body: &LoweredBody) -> Self {
         let LoweredBody::Clauses { entries, .. } = body;
-        let mut carved_from = ValueMap::new();
+        let mut carved_from = ValueMap::for_values(body.value_count());
         let mut closure_callees = ValueSet::for_values(body.value_count());
         for (index, entry) in entries.iter().enumerate() {
             match &entry.tail {

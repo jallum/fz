@@ -44,7 +44,7 @@ fn closure(callsite: u32, args: Vec<CallArg>) -> LoweredEntry {
 }
 
 fn body_of(entries: Vec<LoweredEntry>) -> LoweredBody {
-    LoweredBody::clauses(Vec::new(), entries, Vec::new())
+    LoweredBody::clauses(Vec::new(), entries, Vec::new(), 10)
 }
 
 /// A call site's arguments and input mode are each read from

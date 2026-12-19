@@ -97,7 +97,11 @@ impl Derivation<'_> {
     fn fresh(&mut self, analysis: &mut ActivationAnalysis, ty: Ty) -> ValueId {
         let value = ValueId::from_u32(self.next_value);
         self.next_value += 1;
-        analysis.value_types.insert(value, ty);
+        assert_eq!(
+            analysis.value_types.push(ty),
+            value,
+            "an executable's analysis spans the body it derives"
+        );
         value
     }
 

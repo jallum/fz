@@ -762,7 +762,7 @@ fn body_flows(world: &World, body: &LoweredBody, positions: &InputPositions, inp
         uses: vec![DispatchDemand::Ignore; input_count],
         forwards: Vec::new(),
     };
-    let mut seen = ValueMap::with_capacity(body.value_count());
+    let mut seen = ValueMap::for_values(body.value_count());
     let mut asks = Vec::new();
     let mut calls = Vec::new();
     for (value, held_at) in positions {
@@ -842,7 +842,7 @@ fn collect_demands(
 
 fn value_uses(world: &World, body: &LoweredBody) -> ValueMap<Vec<ValueUse>> {
     let LoweredBody::Clauses { entries, .. } = body;
-    let mut uses = ValueMap::<Vec<ValueUse>>::with_capacity(body.value_count());
+    let mut uses = ValueMap::<Vec<ValueUse>>::for_values(body.value_count());
     let mut add = |value: ValueId, usage: ValueUse| uses.entry(value).or_default().push(usage);
     for step in entries.iter().flat_map(|entry| entry.steps.iter()) {
         step_value_uses(step, &mut add);
@@ -1133,7 +1133,7 @@ fn cycle_handoffs(world: &World, members: &[FunctionId]) -> Vec<Handoff> {
         let body = world.lowered_body(member);
         let LoweredBody::Clauses { clauses, entries, .. } = &*body;
         let input_count = clauses.iter().map(|clause| clause.params.len()).max().unwrap_or(0);
-        let mut constructions: ValueMap<Vec<ValueId>> = ValueMap::new();
+        let mut constructions: ValueMap<Vec<ValueId>> = ValueMap::for_values(body.value_count());
         for step in entries.iter().flat_map(|entry| entry.steps.iter()) {
             if let LoweredStep::Tuple { value, items } = step {
                 constructions.insert(*value, items.iter().map(|item| item.value).collect());
@@ -1251,7 +1251,7 @@ fn input_positions(body: &LoweredBody, input_count: usize) -> InputPositions {
     use super::super::executable_facts::collect_value_origins;
     let LoweredBody::Clauses { clauses, .. } = body;
     let origins = collect_value_origins(body, None);
-    let mut positions = InputPositions::with_capacity(body.value_count());
+    let mut positions = InputPositions::for_values(body.value_count());
     for clause in clauses {
         for (slot, value) in clause.params.iter().copied().enumerate().take(input_count) {
             let known = positions.entry(value).or_default();
@@ -1344,7 +1344,7 @@ fn returned_values(body: &LoweredBody, entries: &[super::super::body::LoweredEnt
             frontier.push(*value);
         }
     }
-    let mut built: ValueMap<Vec<ValueId>> = ValueMap::with_capacity(body.value_count());
+    let mut built: ValueMap<Vec<ValueId>> = ValueMap::for_values(body.value_count());
     for step in entries.iter().flat_map(|entry| entry.steps.iter()) {
         match step {
             LoweredStep::Tuple { value, items } => {

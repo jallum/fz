@@ -2321,10 +2321,10 @@ fn fake_effect_materialized(
     MaterializedExecutable {
         entry_dispatch: None,
         return_ty: effect_test_ty(),
-        runtime_demand: Rc::new(ExecutableRuntimeDemand::default()),
+        runtime_demand: Rc::new(ExecutableRuntimeDemand::for_values(1)),
         position_layouts: TransportLayouts::default(),
         original_entry_ids: Vec::new(),
-        value_types: ValueMap::new(),
+        value_types: ValueMap::for_values(1),
         effects,
         struct_modules: Box::default(),
         body: super::super::LoweredBody::clauses(
@@ -2346,6 +2346,7 @@ fn fake_effect_materialized(
                 tail: LoweredTail::Unreachable,
             }],
             Vec::new(),
+            1,
         ),
         extern_wire: None,
         call_edges: callees

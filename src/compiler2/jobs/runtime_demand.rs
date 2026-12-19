@@ -131,7 +131,7 @@ impl EntryDemandWalkTable {
     fn new(value_count: usize) -> Self {
         Self {
             answers: HashMap::default(),
-            parameters: ValueMap::with_capacity(value_count),
+            parameters: ValueMap::for_values(value_count),
             entries_walked: 0,
             demands_held: 0,
         }
@@ -755,7 +755,7 @@ fn trivial_value_clause_ids(body: &LoweredBody, reachable: &[u32]) -> Vec<u32> {
         .collect()
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub(super) struct CallableFlowBuilder {
     direct_surfaces: ValueMap<BTreeSet<CallableSurface>>,
     direct_targets: ValueMap<BTreeSet<CallableTarget>>,
@@ -767,8 +767,14 @@ static NO_SURFACES: BTreeSet<CallableSurface> = BTreeSet::new();
 static NO_TARGETS: BTreeSet<CallableTarget> = BTreeSet::new();
 
 impl CallableFlowBuilder {
-    fn new() -> Self {
-        Self::default()
+    /// No flows yet, over a body that mints `value_count` values.
+    pub(super) fn for_values(value_count: usize) -> Self {
+        Self {
+            direct_surfaces: ValueMap::for_values(value_count),
+            direct_targets: ValueMap::for_values(value_count),
+            first_class_surfaces: ValueMap::for_values(value_count),
+            first_class_targets: ValueMap::for_values(value_count),
+        }
     }
 
     fn direct_surfaces(&self, value: ValueId) -> &BTreeSet<CallableSurface> {
@@ -1257,13 +1263,13 @@ fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaI
     let executable = &input.member;
     let facts = &input.facts;
     let demands = &input.current;
-    let mut callable_flows = CallableFlowBuilder::new();
+    let value_count = facts.body.value_count();
+    let mut callable_flows = CallableFlowBuilder::for_values(value_count);
     let mut out = ExecutableRuntimeDemand {
         callable_activation_inputs: facts.callable_activation_inputs.to_vec(),
         return_demand: demands.own_return_demand.clone(),
         input_demands: vec![RuntimeDemand::ignore(); executable.input_len(types)],
-        value_demands: ValueMap::with_capacity(facts.body.value_count()),
-        ..ExecutableRuntimeDemand::default()
+        ..ExecutableRuntimeDemand::for_values(value_count)
     };
     let mut call_return_demands = HashMap::default();
 
@@ -1287,7 +1293,7 @@ fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaI
         return DerivedExecutableDemand {
             demand: out,
             call_return_demands,
-            callable_flows: CallableFlowBuilder::new(),
+            callable_flows: CallableFlowBuilder::for_values(value_count),
             entries_walked: 0,
             demands_held: 0,
         };

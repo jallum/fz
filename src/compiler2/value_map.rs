@@ -4,6 +4,13 @@
 //! one body are a small dense range and a slot per id is cheaper than hashing
 //! one: no hasher, no second copy of the key, and iteration follows the id
 //! rather than a per-process random seed. A set of values is a `ValueSet`.
+//!
+//! A table is made for a body's whole range at once (`for_values`) and holds a
+//! slot for every value of it, so it belongs to work done once per body. It
+//! grows only as its body does: `push` holds a value the body just minted. What
+//! lives per entry, per visit or per call holds only the values it binds, in a
+//! `BTreeMap<ValueId, _>`: a table over the body there would cost the body once
+//! for each.
 
 use super::body::ValueId;
 
@@ -17,27 +24,17 @@ pub struct ValueMap<V> {
     len: usize,
 }
 
-impl<V> Default for ValueMap<V> {
-    fn default() -> Self {
-        Self {
-            slots: Vec::new(),
-            len: 0,
-        }
-    }
-}
-
 impl<V> ValueMap<V> {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// A table with room for the ids of a body that mints `value_count`
-    /// values, so filling it never grows it.
-    pub fn with_capacity(value_count: usize) -> Self {
-        Self {
-            slots: Vec::with_capacity(value_count),
-            len: 0,
-        }
+    /// An empty table over the values of a body that mints `value_count`
+    /// values: a slot for each, so filling it never grows it.
+    pub fn for_values(value_count: usize) -> Self {
+        assert!(
+            value_count <= MAX_SLOT,
+            "a body of {value_count} values is outside any body's range"
+        );
+        let mut slots = Vec::with_capacity(value_count);
+        slots.resize_with(value_count, || None);
+        Self { slots, len: 0 }
     }
 
     pub fn len(&self) -> usize {
@@ -69,29 +66,35 @@ impl<V> ValueMap<V> {
         previous
     }
 
-    pub fn remove(&mut self, value: &ValueId) -> Option<V> {
-        let removed = self.slots.get_mut(value.as_u32() as usize)?.take();
-        if removed.is_some() {
-            self.len -= 1;
-        }
-        removed
+    /// A value newly minted in the body this table spans, holding `v`: its id
+    /// is the body's old count, and the table now spans the larger body.
+    pub fn push(&mut self, v: V) -> ValueId {
+        let value = ValueId::from_u32(self.slots.len() as u32);
+        assert!(
+            self.slots.len() < MAX_SLOT,
+            "a body mints more values than any body's range"
+        );
+        self.slots.push(Some(v));
+        self.len += 1;
+        value
     }
 
+    /// Empty every slot; the table still spans its body.
     pub fn clear(&mut self) {
-        self.slots.clear();
+        self.slots.fill_with(|| None);
         self.len = 0;
     }
 
-    /// Keep only the entries `keep` accepts.
-    pub fn retain(&mut self, mut keep: impl FnMut(&ValueId, &mut V) -> bool) {
-        for (index, slot) in self.slots.iter_mut().enumerate() {
-            if let Some(v) = slot
-                && !keep(&ValueId::from_u32(index as u32), v)
-            {
-                *slot = None;
-                self.len -= 1;
+    /// A table over the same body holding what `make` makes of each entry it
+    /// answers for.
+    pub fn filter_map<W>(&self, mut make: impl FnMut(ValueId, &V) -> Option<W>) -> ValueMap<W> {
+        let mut made = ValueMap::for_values(self.slots.len());
+        for (value, v) in self.iter() {
+            if let Some(w) = make(value, v) {
+                made.insert(value, w);
             }
         }
+        made
     }
 
     pub fn entry(&mut self, value: ValueId) -> ValueEntry<'_, V> {
@@ -118,12 +121,10 @@ impl<V> ValueMap<V> {
     }
 
     fn slot(&mut self, value: ValueId) -> &mut Option<V> {
-        let index = value.as_u32() as usize;
-        assert!(index < MAX_SLOT, "value id {index} is outside any body's range");
-        if index >= self.slots.len() {
-            self.slots.resize_with(index + 1, || None);
-        }
-        &mut self.slots[index]
+        let count = self.slots.len();
+        self.slots
+            .get_mut(value.as_u32() as usize)
+            .unwrap_or_else(|| panic!("value {value:?} is outside a table over {count} values"))
     }
 }
 
@@ -195,25 +196,11 @@ impl<V> std::ops::Index<&ValueId> for ValueMap<V> {
     }
 }
 
-impl<V> FromIterator<(ValueId, V)> for ValueMap<V> {
-    fn from_iter<I: IntoIterator<Item = (ValueId, V)>>(iter: I) -> Self {
-        let mut map = Self::default();
-        map.extend(iter);
-        map
-    }
-}
-
 impl<V> Extend<(ValueId, V)> for ValueMap<V> {
     fn extend<I: IntoIterator<Item = (ValueId, V)>>(&mut self, iter: I) {
         for (value, v) in iter {
             self.insert(value, v);
         }
-    }
-}
-
-impl<V, const N: usize> From<[(ValueId, V); N]> for ValueMap<V> {
-    fn from(pairs: [(ValueId, V); N]) -> Self {
-        pairs.into_iter().collect()
     }
 }
 
