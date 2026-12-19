@@ -23,6 +23,7 @@ use super::dump::{DumpKind, DumpSpec, FileRequestedOutput, max_requested_stage, 
 use super::quoted_surface::{MacroCallForm, ScopeForm, ScopeSurface, read_module_body_surface, read_scope_surface};
 use super::source_publish::PROGRAM_ENTRY;
 use super::{CodeSubmission, Compiler2, ExecutableNeed, RootId, RootSubmission, RunFailure, parse_quoted_program};
+use crate::execution_ready::signal_execution_ready;
 
 // Keep the frontdoor drive budget aligned with the slowest fixture path budget;
 // larger Enum protocol frontiers can legitimately take more than five seconds
@@ -357,8 +358,8 @@ fn test_command(
         let module_arg = test.module_arg();
         let mut command = Command::new(&exe);
         command.arg("run-test-root").arg(&path).arg(&module_arg).arg(&test.name);
-        if options.interp {
-            command.arg("--interp");
+        if let Some(flag) = options.backend.flag() {
+            command.arg(flag);
         }
         for name in options.counting.names() {
             command.arg(COUNT_OPTION).arg(name);
@@ -422,14 +423,14 @@ fn run_test_root_command(
     args: &[String],
     diagnostic_status: &DiagnosticStatus,
 ) -> Result<(), CliError> {
-    let usage = "fz2 run-test-root [--interp] [--count <name>] <src.fz> <module|-> <name>";
-    let mut interp = false;
+    let usage = "fz2 run-test-root [--interp|--build] [--count <name>] <src.fz> <module|-> <name>";
+    let mut backend = TestBackend::Jit;
     let mut counting = Counting::NONE;
     let mut positional = Vec::new();
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--interp" => interp = true,
+            flag if TestBackend::from_flag(flag).is_some() => backend = TestBackend::from_flag(flag).unwrap(),
             COUNT_OPTION => counting = counting.with(parse_count_name(usage, args.next())?),
             other => positional.push(other),
         }
@@ -451,40 +452,119 @@ fn run_test_root_command(
         diagnostic_status,
     );
     compiler.set_counting(counting);
-    if interp {
-        compiler
+    match backend {
+        TestBackend::Interp => compiler
             .run_root_interp(root)
-            .map_err(|failure| CliError::run("fz2 test", failure))?;
-    } else {
-        compiler
+            .map(drop)
+            .map_err(|failure| CliError::run("fz2 test", failure)),
+        TestBackend::Jit => compiler
             .run_root_jit(root)
-            .map_err(|failure| CliError::run("fz2 test", failure))?;
+            .map(drop)
+            .map_err(|failure| CliError::run("fz2 test", failure)),
+        TestBackend::Build => build_and_run_test_root(&mut compiler, root, name),
     }
-    Ok(())
+}
+
+/// Builds one test root into a binary under the system temp directory and runs
+/// it: the binary's own stdout, stderr and exit status are the test's.
+fn build_and_run_test_root(
+    compiler: &mut Compiler2<ConfiguredTelemetry>,
+    root: RootId,
+    name: &str,
+) -> Result<(), CliError> {
+    let artifact = compiler
+        .compile_root_aot(root, name)
+        .map_err(|error| CliError::failure(format!("fz2 test: {error}")))?;
+    emit_through(compiler.telemetry(), artifact.diagnostics.as_slice());
+    if artifact
+        .diagnostics
+        .as_slice()
+        .iter()
+        .any(|diag| diag.severity == Severity::Error)
+    {
+        return Err(CliError::failure("fz2 test: build failed with codegen diagnostics"));
+    }
+    let binary = TempBinary(std::env::temp_dir().join(format!("fz2_test_{}_{name}", std::process::id())));
+    aot_link::link_aot_artifact(&artifact, &binary.0, compiler.telemetry())
+        .map_err(|error| CliError::failure(format!("fz2 test: {error}")))?;
+    signal_execution_ready(compiler.telemetry());
+    let mut child = Command::new(&binary.0)
+        .spawn()
+        .map_err(|error| CliError::failure(format!("fz2 test: run {}: {error}", binary.0.display())))?;
+    // The running image no longer needs its file, and a kill of this process
+    // (the matrix's timeout) cannot run a destructor, so the file goes now.
+    drop(binary);
+    let status = child
+        .wait()
+        .map_err(|error| CliError::failure(format!("fz2 test: wait for {name}: {error}")))?;
+    match status.code() {
+        Some(0) => Ok(()),
+        Some(code) => Err(CliError::run("fz2 test", RunFailure::MainExited(code))),
+        None => Err(CliError::failure(format!("fz2 test: {name} was killed ({status})"))),
+    }
+}
+
+/// A built test binary's file, removed when this owner is dropped.
+struct TempBinary(PathBuf);
+
+impl Drop for TempBinary {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Which backend runs each discovered test.
+#[derive(Clone, Copy)]
+enum TestBackend {
+    Jit,
+    Interp,
+    /// Ahead of time: the test root is built into a binary and that binary is run.
+    Build,
+}
+
+impl TestBackend {
+    /// The flag that selects this backend on `fz2 test` and `run-test-root`.
+    fn flag(self) -> Option<&'static str> {
+        match self {
+            TestBackend::Jit => None,
+            TestBackend::Interp => Some("--interp"),
+            TestBackend::Build => Some("--build"),
+        }
+    }
+
+    fn from_flag(flag: &str) -> Option<TestBackend> {
+        [TestBackend::Interp, TestBackend::Build]
+            .into_iter()
+            .find(|backend| backend.flag() == Some(flag))
+    }
 }
 
 struct TestOptions {
     path: PathBuf,
-    interp: bool,
+    backend: TestBackend,
     counting: Counting,
 }
 
 fn parse_test_options(args: &[String]) -> Result<TestOptions, CliError> {
-    let usage = "fz2 test [--interp] [--count <name>] <src.fz>";
+    let usage = "fz2 test [--interp|--build] [--count <name>] <src.fz>";
     let mut path = None;
-    let mut interp = false;
+    let mut backend = TestBackend::Jit;
     let mut counting = Counting::NONE;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--interp" => interp = true,
+            flag if TestBackend::from_flag(flag).is_some() => backend = TestBackend::from_flag(flag).unwrap(),
             COUNT_OPTION => counting = counting.with(parse_count_name(usage, args.next())?),
             other if !other.starts_with('-') && path.is_none() => path = Some(PathBuf::from(other)),
             other => return Err(CliError::usage(format!("{usage}\nunknown arg `{other}`"))),
         }
     }
     let path = path.ok_or_else(|| CliError::usage(usage))?;
-    Ok(TestOptions { path, interp, counting })
+    Ok(TestOptions {
+        path,
+        backend,
+        counting,
+    })
 }
 
 /// One discovered `test(:name) do ... end` item, qualified by the

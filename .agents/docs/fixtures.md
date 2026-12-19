@@ -220,19 +220,22 @@ each path:
 |----------|------------------------------------------------------------------------------------|
 | `run`    | `fz2 run <fixture.fz>` (or `fz2 test <fixture.fz>` when `kind: test`)              |
 | `interp` | `fz2 interp <fixture.fz>` (or `fz2 test --interp <fixture.fz>` when `kind: test`)  |
-| `build`  | `fz2 build <fixture.fz> -o <tmp>` then run the binary                              |
+| `build`  | `fz2 build <fixture.fz> -o <tmp>` then run the binary (or `fz2 test --build <fixture.fz>` when `kind: test`) |
 
 `fz2 test` discovers every `test(:name) do ... end` item in the source, at top
 level or nested inside a `defmodule`, and runs each as its own root in its own
 subprocess, because a check that raises aborts its process on the JIT backend.
 `--interp` runs each discovered test through the backend interpreter instead of
-the JIT. A test nested in a `defmodule` is qualified by its enclosing module's
+the JIT, and `--build` compiles each discovered test root ahead of time into a
+temporary binary, runs it and exits with its status; the parent prints the same
+report on every backend. A test nested in a `defmodule` is qualified by its enclosing module's
 dotted alias in both its display name and its root (e.g. `MathTest.test_helper`);
 a top-level test is unqualified.
 
-The `build` leg runs only `kind: run` fixtures. A `kind: test` fixture declares
-that leg deferred, because each discovered test is its own root and there is no
-single `main/0` to build against.
+A `kind: test` fixture has no `main/0` for `fz2 build` to seed, so its `build`
+leg is `fz2 test --build`: each discovered test is its own root, built and run
+as its own binary, and its stdout, stderr and exit status are those of the `run`
+and `interp` legs.
 
 Each runner captures a `Ran { status, stdout, diagnostics }` with no verdict
 applied. `check()` then applies the fixture's `expect:` policy in one place, so
@@ -264,7 +267,7 @@ require the build to succeed first, then judge the binary's exit. `expect:
 diagnostic` expects the build itself to fail, so the build outcome is what
 `check()` judges.
 
-A deferral, whether `defer.<path>:` or the `kind: test` build leg, is
+A deferral, `defer.<path>:`, is
 an ignored trial whose kind is the reason (`--list --ignored` names each).
 Forced to run with `--include-ignored` it fails, so no trial passes without
 checking.
@@ -314,8 +317,9 @@ byte. `execution_guard_covers_the_program_not_the_compile` pins its position end
 to end: a compile-heavy fixture runs under a two-second execution CPU limit,
 which only a byte written ahead of the compile can blow.
 
-`fz2 test` announces once per test, from inside the child process that runs it,
-so each test's program gets its own execution window. The parent `fz2 test`
+`fz2 test` announces once per test, from inside the child process that runs it
+(for `--build`, after the test's binary is linked and just before it runs), so
+each test's program gets its own execution window. The parent `fz2 test`
 runs no program and writes no byte. The residual is exact: the compile of test
 N+1 happens inside test N's execution window, under the same CPU limit, and only
 the first test's compile is covered by the setup guard.
