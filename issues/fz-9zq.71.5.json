@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T07:44:16Z",
+  "description": "Proposed by Bugs and Cleanup (fz-9zq.71.4 census, 2026-12-19); filed by the Coordinator after a duplicate search (telemetry renders, renders each, log-telemetry, renderer: nothing equal; fz-nhb.36 is closed and about defguards). Owner: Bugs and Cleanup, queued after fz-y11.48-.51.\nEvidence: --log-telemetry on fixture 02425 or the list_leaf program (the fz-9zq.71.4 tower) writes 837 MB / 918 MB in 15 s and hits the drive limit, while the same compile without the log takes 0.1 s. A telemetry handler renders types as text, and text unfolds shared tuples: the walker fault again, in the renderer. The producing event is not yet located. Consequence: per-function key counts and any telemetry-based test cannot run on exactly the programs that need them.\nDone when: a red test on a shared-tuple tower shows the rendered size is exponential in depth today and linear in distinct handles after (a per-handle reference, or one rendering of each handle); the offending event named; the 02425 / list_leaf telemetry runs finish inside the drive limit with a log of bounded size; removal ledger by name for any rendering path it replaces. Telemetry rule: loan raw data to the event; the handler derives (no producer-side widening).",
+  "id": "fz-9zq.71.5",
+  "labels": [],
+  "parent": "fz-9zq.71",
+  "priority": 2,
+  "status": "open",
+  "title": "Telemetry renders each interned type in size linear in its distinct handles",
+  "type": "bug",
+  "updated_at": "2026-12-19T07:44:16Z"
+}
