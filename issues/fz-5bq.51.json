@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T05:53:37Z",
+  "description": "After fz-5bq.50 (#1599) Heap::write_field and Heap::store_struct_field do the same thing and differ only in addressing. Fold one into the other (behaviour-preserving; every caller keeps its observable); removal ledger by name; GC reviews, Elixir Parity builds. GC asked that the fold not ride in #1599.\nDone when: one function stores a field; the other and any test that existed only for it are gone; gate green; no machine-code change on the default path beyond what the fold removes (cycles and instructions on a same-binary control, the rule that a refactor balances every observable). Blocked by fz-5bq.50. Duplicate search: write_field, store_struct_field, field store: nothing equal (fz-3sy.11 closed, about struct allocation).",
+  "id": "fz-5bq.51",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 2,
+  "status": "open",
+  "title": "One field store on the heap",
+  "type": "feature",
+  "updated_at": "2026-12-19T05:53:37Z"
+}
