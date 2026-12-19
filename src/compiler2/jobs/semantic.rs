@@ -724,17 +724,19 @@ fn walk_activation(
                         values.insert(argument.parameter, ty);
                     }
                     merge_value_types(world, &mut value_types, &values);
-                    EntryWalker {
-                        world,
-                        tel,
-                        entries: entries.as_slice(),
-                        walks: &mut walks,
-                        value_types: &mut value_types,
-                        calls: &mut analysis_calls,
-                        activation,
-                        walk,
-                    }
-                    .walk_entry(clause.entry, values)
+                    walk_entries(
+                        &mut EntryWalker {
+                            world,
+                            tel,
+                            entries: entries.as_slice(),
+                            walks: &mut walks,
+                            value_types: &mut value_types,
+                            calls: &mut analysis_calls,
+                            activation,
+                            walk,
+                        },
+                        (clause.entry, values),
+                    )
                 })?;
                 if clause_return.evidence().is_some_and(|ty| !world.types().is_empty(&ty)) {
                     answering_clauses.push(clause_id);
@@ -4120,4 +4122,5 @@ mod semantic_test;
 
 #[path = "semantic_entry_walk.rs"]
 mod semantic_entry_walk;
+use super::super::entry_walk::walk_entries;
 use semantic_entry_walk::{EntryWalker, Paths};

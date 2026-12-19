@@ -1,11 +1,11 @@
-//! The walk of an activation's entries. It runs as one loop over a stack of
-//! frames, so a body's chain of continuations and its nested branches cost
-//! heap, not the compiler's own stack: a body of ten thousand calls in a row
-//! walks at the depth of one.
+//! The walk of an activation's entries, on [`walk_entries`]: a body's chain
+//! of continuations and its nested branches cost heap, not the compiler's own
+//! stack.
 
 use super::*;
 use crate::compiler2::body::{ControlDispatch, ControlEntryId, LoweredReceive, OutcomeEdge};
 use crate::compiler2::dispatch_reachability::project_subject;
+use crate::compiler2::entry_walk::{EnterResult, Entered, EntryWalk, ResumeResult, Resumed};
 use crate::dispatch_matrix::pattern::PatternDispatchPlan;
 
 /// Everything one walk of an activation's entries reads and writes.
@@ -20,24 +20,29 @@ pub(super) struct EntryWalker<'a, 'u, T> {
     pub(super) walk: &'a mut SemanticWalk<'u>,
 }
 
-/// What the walk does next: enter an entry with a scope, or hand an answer
-/// to the frame waiting for it.
-enum Step {
-    Enter(ControlEntryId, SemanticValues),
-    Done(PathResult),
+/// An entry part-way through the walk: what the walk table records of it,
+/// and what its tail waits on.
+pub(super) struct EntryVisit<'a> {
+    entry: ControlEntryId,
+    /// The scope it was entered with, which keys its answer.
+    scope: SemanticValues,
+    /// Where its claims begin.
+    mark: usize,
+    stage: Stage<'a>,
 }
 
-/// Something the walk returns to once the entry it entered has answered.
-enum Frame<'a> {
-    /// An entry whose answer the walk table records: what an entry answers
-    /// depends only on the entry and the scope flowing in.
-    Record {
-        entry: ControlEntryId,
-        scope: SemanticValues,
-        /// Where this entry's claims begin.
-        mark: usize,
-    },
-    /// An `if` whose then-arm is being walked.
+enum Stage<'a> {
+    /// Its steps are applied; its tail has not started. It holds the values
+    /// they leave.
+    Start(SemanticValues),
+    Waiting(Waiting<'a>),
+}
+
+/// What an entry's tail waits on.
+enum Waiting<'a> {
+    /// The entry a value or a call delivers to, whose answer is the entry's.
+    Delivered,
+    /// An `if`'s then-arm.
     Then {
         else_entry: ControlEntryId,
         values: SemanticValues,
@@ -47,44 +52,30 @@ enum Frame<'a> {
     Join {
         with: PathResult,
     },
-    Arms(ArmsFrame<'a>),
-    Try(TryFrame),
+    Arms(Arms<'a>),
+    Try(TryArms),
 }
 
-impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
-    /// What `entry`, entered with `scope`, answers, walking everything it
-    /// reaches.
-    pub(super) fn walk_entry(&mut self, entry: ControlEntryId, scope: SemanticValues) -> Result<PathResult, WalkStop> {
-        let mut frames = Vec::new();
-        let mut step = Step::Enter(entry, scope);
-        loop {
-            step = match step {
-                Step::Enter(entry, scope) => self.enter(entry, scope, &mut frames)?,
-                Step::Done(answer) => match frames.pop() {
-                    None => return Ok(answer),
-                    Some(frame) => self.resume(frame, answer, &mut frames)?,
-                },
-            };
-        }
-    }
+/// What a tail does next: wait on an entry it enters with a scope, or answer.
+type Next<'a> = Resumed<Waiting<'a>, (ControlEntryId, SemanticValues), PathResult>;
 
-    fn enter(
-        &mut self,
-        entry_id: ControlEntryId,
-        scope: SemanticValues,
-        frames: &mut Vec<Frame<'a>>,
-    ) -> Result<Step, WalkStop> {
+impl<'a, T: crate::telemetry::Telemetry> EntryWalk for EntryWalker<'a, '_, T> {
+    type Arg = (ControlEntryId, SemanticValues);
+    type Answer = PathResult;
+    type Visit = EntryVisit<'a>;
+    type Stop = WalkStop;
+
+    fn enter(&mut self, (entry_id, scope): (ControlEntryId, SemanticValues)) -> EnterResult<Self> {
         // A join reached again with the same scope answers with the evidence
         // it already recorded -- walking it again would record nothing new
         // (`merge_value_types` and every call-emission join are idempotent on
         // equal input), so the second arrival just takes the stored answer.
         if let Some(answer) = self.walks.get(entry_id, &scope) {
             self.walk.claims.selected.extend_from_slice(&answer.claims);
-            return Ok(Step::Done(answer.ty));
+            return Ok(Entered::Answered(answer.ty));
         }
         let mark = self.walk.claims.selected.len();
-        let entries = self.entries;
-        let entry = &entries[entry_id.as_u32() as usize];
+        let entry = &self.entries[entry_id.as_u32() as usize];
         let mut local = scope.clone();
         apply_steps(
             self.world,
@@ -95,43 +86,67 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
             self.walk,
         )?;
         merge_value_types(self.world, self.value_types, &local);
-        frames.push(Frame::Record {
+        Ok(Entered::Walking(EntryVisit {
             entry: entry_id,
             scope,
             mark,
-        });
-        self.start_tail(entry_id, &entry.tail, local, frames)
+            stage: Stage::Start(local),
+        }))
     }
 
-    fn resume(&mut self, frame: Frame<'a>, answer: PathResult, frames: &mut Vec<Frame<'a>>) -> Result<Step, WalkStop> {
-        match frame {
-            Frame::Record { entry, scope, mark } => {
-                let mut claims = self.walk.claims.selected[mark..].to_vec();
+    fn resume(&mut self, mut visit: EntryVisit<'a>, answered: Option<PathResult>) -> ResumeResult<Self> {
+        let next = match visit.stage {
+            Stage::Start(local) => {
+                let entries = self.entries;
+                self.start_tail(visit.entry, &entries[visit.entry.as_u32() as usize].tail, local)?
+            }
+            Stage::Waiting(waiting) => self.go_on(
+                waiting,
+                answered.expect("a visit waiting on an entry is handed its answer"),
+            ),
+        };
+        Ok(match next {
+            Resumed::Enter(waiting, arg) => {
+                visit.stage = Stage::Waiting(waiting);
+                Resumed::Enter(visit, arg)
+            }
+            Resumed::Answered(answer) => {
+                // What an entry answers depends only on the entry and the
+                // scope flowing in, so the walk table records it under both.
+                let mut claims = self.walk.claims.selected[visit.mark..].to_vec();
                 claims.sort_unstable();
                 claims.dedup();
                 self.walks.record(
-                    entry,
-                    scope,
+                    visit.entry,
+                    visit.scope,
                     EntryAnswer {
                         ty: answer,
                         claims: claims.into_boxed_slice(),
                     },
                 );
-                Ok(Step::Done(answer))
+                Resumed::Answered(answer)
             }
-            Frame::Then { else_entry, values } => {
+        })
+    }
+}
+
+impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
+    /// What a tail waiting on an entry does once that entry has answered.
+    fn go_on(&mut self, waiting: Waiting<'a>, answer: PathResult) -> Next<'a> {
+        match waiting {
+            Waiting::Delivered => Resumed::Answered(answer),
+            Waiting::Then { else_entry, values } => {
                 let scope = entry_scope(self.entries, else_entry, &values, None, &[]);
-                frames.push(Frame::Join { with: answer });
-                Ok(Step::Enter(else_entry, scope))
+                Resumed::Enter(Waiting::Join { with: answer }, (else_entry, scope))
             }
-            Frame::Join { with } => Ok(Step::Done(join_path_results(self.world, with, answer))),
-            Frame::Arms(mut arms) => {
+            Waiting::Join { with } => Resumed::Answered(join_path_results(self.world, with, answer)),
+            Waiting::Arms(mut arms) => {
                 arms.absorb(self.world, self.walk, answer);
-                Ok(self.advance_arms(arms, frames))
+                self.advance_arms(arms)
             }
-            Frame::Try(mut handlers) => {
+            Waiting::Try(mut handlers) => {
                 handlers.absorb(self.world, self.walk, self.activation, answer);
-                Ok(self.advance_handlers(handlers, frames))
+                self.advance_handlers(handlers)
             }
         }
     }
@@ -141,8 +156,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         entry_id: ControlEntryId,
         tail: &'a LoweredTail,
         values: SemanticValues,
-        frames: &mut Vec<Frame<'a>>,
-    ) -> Result<Step, WalkStop> {
+    ) -> Result<Next<'a>, WalkStop> {
         match tail {
             LoweredTail::Value { value, dest } => Ok(self.deliver_value(dest, *value, &values)),
             LoweredTail::DirectCall {
@@ -163,11 +177,11 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                 then_entry, else_entry, ..
             } => {
                 let scope = entry_scope(self.entries, *then_entry, &values, None, &[]);
-                frames.push(Frame::Then {
+                let waiting = Waiting::Then {
                     else_entry: *else_entry,
                     values,
-                });
-                Ok(Step::Enter(*then_entry, scope))
+                };
+                Ok(Resumed::Enter(waiting, (*then_entry, scope)))
             }
             LoweredTail::Dispatch {
                 inputs,
@@ -176,26 +190,26 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                 ..
             } => Ok(
                 match self.start_dispatch(entry_id, inputs, dispatch, &bindings.pinned, values) {
-                    Ok(arms) => self.advance_arms(arms, frames),
-                    Err(answer) => Step::Done(answer),
+                    Ok(arms) => self.advance_arms(arms),
+                    Err(answer) => Resumed::Answered(answer),
                 },
             ),
             LoweredTail::Receive(receive) => {
                 let arms = self.start_receive(receive, values);
-                Ok(self.advance_arms(arms, frames))
+                Ok(self.advance_arms(arms))
             }
             LoweredTail::Try { body, handler, .. } => {
                 let scope = entry_scope(self.entries, *body, &values, None, &[]);
-                frames.push(Frame::Try(TryFrame {
+                let waiting = Waiting::Try(TryArms {
                     handler: *handler,
                     values,
                     raised: None,
-                }));
-                Ok(Step::Enter(*body, scope))
+                });
+                Ok(Resumed::Enter(waiting, (*body, scope)))
             }
             // Control no execution reaches contributes no value: the join
             // identity, not a type.
-            LoweredTail::Unreachable => Ok(Step::Done(PathResult::NeverReturns(NoReturnWhy::Unreachable))),
+            LoweredTail::Unreachable => Ok(Resumed::Answered(PathResult::NeverReturns(NoReturnWhy::Unreachable))),
         }
     }
 
@@ -207,14 +221,14 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         args: &[CallArg],
         dest: &ControlDestination,
         values: &SemanticValues,
-    ) -> Result<Step, WalkStop> {
+    ) -> Result<Next<'a>, WalkStop> {
         let Some(arg_types) = args
             .iter()
             .map(|arg| value_ty(values, arg.value))
             .collect::<Option<Vec<_>>>()
         else {
             self.calls.push(reached_but_unresolved(self.activation, callsite));
-            return Ok(Step::Done(PathResult::Unknown(UnknownWhy::DirectCallOperand)));
+            return Ok(Resumed::Answered(PathResult::Unknown(UnknownWhy::DirectCallOperand)));
         };
         let (emission, call_return) = if call_inputs_unknown(values, callee.module_value(), args) {
             self.calls.push(reached_but_unresolved(self.activation, callsite));
@@ -233,7 +247,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                 DirectCallee::ModuleValue { module, function } => {
                     let Some(module_ty) = value_ty(values, *module) else {
                         self.calls.push(reached_but_unresolved(self.activation, callsite));
-                        return Ok(Step::Done(PathResult::Unknown(UnknownWhy::ModuleValueOperand)));
+                        return Ok(Resumed::Answered(PathResult::Unknown(UnknownWhy::ModuleValueOperand)));
                     };
                     resolve_module_value_call(
                         self.world,
@@ -278,7 +292,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         args: &[CallArg],
         dest: &ControlDestination,
         values: &SemanticValues,
-    ) -> Result<Step, WalkStop> {
+    ) -> Result<Next<'a>, WalkStop> {
         let (Some(callee_ty), Some(arg_types)) = (
             value_ty(values, callee),
             args.iter()
@@ -286,7 +300,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                 .collect::<Option<Vec<_>>>(),
         ) else {
             self.calls.push(reached_but_unresolved(self.activation, callsite));
-            return Ok(Step::Done(PathResult::Unknown(UnknownWhy::ClosureCallOperand)));
+            return Ok(Resumed::Answered(PathResult::Unknown(UnknownWhy::ClosureCallOperand)));
         };
         let (emission, call_return) = if call_inputs_unknown(values, Some(callee), args) {
             self.calls.push(reached_but_unresolved(self.activation, callsite));
@@ -327,15 +341,15 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         value: ValueId,
         call_return: CallReturn,
         values: &SemanticValues,
-    ) -> Step {
+    ) -> Next<'a> {
         let delivered_ty = match call_return {
             CallReturn::Known(ty) => ty,
             CallReturn::Awaited => {
                 self.walk.mark_unknown();
                 any_ty(self.world)
             }
-            CallReturn::Unknown(why) => return Step::Done(PathResult::Unknown(why)),
-            CallReturn::NeverReturns(why) => return Step::Done(PathResult::NeverReturns(why)),
+            CallReturn::Unknown(why) => return Resumed::Answered(PathResult::Unknown(why)),
+            CallReturn::NeverReturns(why) => return Resumed::Answered(PathResult::NeverReturns(why)),
         };
         let mut delivered = values.clone();
         delivered.insert(value, delivered_ty);
@@ -346,7 +360,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         self.deliver_value(dest, value, &delivered)
     }
 
-    fn deliver_value(&mut self, dest: &ControlDestination, value: ValueId, values: &SemanticValues) -> Step {
+    fn deliver_value(&mut self, dest: &ControlDestination, value: ValueId, values: &SemanticValues) -> Next<'a> {
         // The value may have picked up its unknown mark anywhere upstream in
         // this entry's steps, not only at a call tail, so a plain `Value` tail
         // delivering it flags the run too.
@@ -355,18 +369,18 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         }
         // No evidence for the delivered value means no evidence for the path.
         let Some(delivered) = value_ty(values, value) else {
-            return Step::Done(PathResult::Unknown(UnknownWhy::DeliveredValue));
+            return Resumed::Answered(PathResult::Unknown(UnknownWhy::DeliveredValue));
         };
         // A proven-empty value is evidence: nothing flows past this point, the
         // path is dead.
         if self.world.types().is_empty(&delivered) {
-            return Step::Done(PathResult::Value(delivered));
+            return Resumed::Answered(PathResult::Value(delivered));
         }
         match dest {
-            ControlDestination::Return => Step::Done(PathResult::Value(delivered)),
+            ControlDestination::Return => Resumed::Answered(PathResult::Value(delivered)),
             ControlDestination::Deliver(entry_id) => {
                 let scope = entry_scope(self.entries, *entry_id, values, Some((value, delivered)), &[]);
-                Step::Enter(*entry_id, scope)
+                Resumed::Enter(Waiting::Delivered, (*entry_id, scope))
             }
         }
     }
@@ -380,7 +394,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         dispatch: &'a ControlDispatch,
         pinned: &[ValueId],
         values: SemanticValues,
-    ) -> Result<ArmsFrame<'a>, PathResult> {
+    ) -> Result<Arms<'a>, PathResult> {
         let Some(input_tys) = inputs
             .iter()
             .map(|input| value_ty(&values, *input))
@@ -421,7 +435,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         if fail_reachable && dispatch.plan.last_resort == Some(LastResort::Raise) {
             self.walks.raised.push(input_tys[0]);
         }
-        Ok(ArmsFrame::new(
+        Ok(Arms::new(
             ArmSource::Dispatch { inputs, dispatch },
             values,
             pins,
@@ -430,12 +444,12 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         ))
     }
 
-    fn start_receive(&mut self, receive: &'a LoweredReceive, values: SemanticValues) -> ArmsFrame<'a> {
+    fn start_receive(&mut self, receive: &'a LoweredReceive, values: SemanticValues) -> Arms<'a> {
         // Mailbox messages are a runtime boundary: `any` is earned here.
         let any = self.world.types_mut().any();
         let pins = pinned_tys(&values, &receive.bindings.pinned);
         let reachability = calculate_dispatch_reachability(self.world.types_mut(), &receive.dispatch, &[any], &pins);
-        ArmsFrame::new(
+        Arms::new(
             ArmSource::Receive(receive),
             values,
             pins,
@@ -446,7 +460,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
 
     /// Enters the next path of the arms, or answers their join once every
     /// path and the entry after them have answered.
-    fn advance_arms(&mut self, mut arms: ArmsFrame<'a>, frames: &mut Vec<Frame<'a>>) -> Step {
+    fn advance_arms(&mut self, mut arms: Arms<'a>) -> Next<'a> {
         loop {
             let Some((edge, paths)) = arms.arm.as_mut() else {
                 match arms.outcomes.next() {
@@ -461,8 +475,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
             match paths.next(self.walk) {
                 Some(path) => {
                     let scope = arms.arm_scope(self.world, self.entries, edge, path);
-                    frames.push(Frame::Arms(arms));
-                    return Step::Enter(edge.target, scope);
+                    return Resumed::Enter(Waiting::Arms(arms), (edge.target, scope));
                 }
                 None => {
                     let (_, paths) = arms.arm.take().expect("the arm being walked");
@@ -473,16 +486,15 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         match arms.last {
             Some(last) => {
                 let scope = entry_scope(self.entries, last, &arms.values, None, &[]);
-                frames.push(Frame::Join { with: arms.merged });
-                Step::Enter(last, scope)
+                Resumed::Enter(Waiting::Join { with: arms.merged }, (last, scope))
             }
-            None => Step::Done(arms.merged),
+            None => Resumed::Answered(arms.merged),
         }
     }
 
     /// Enters the handler for the next kind of raise the program can make, or
     /// answers the join of the body and every handler.
-    fn advance_handlers(&mut self, mut handlers: TryFrame, frames: &mut Vec<Frame<'a>>) -> Step {
+    fn advance_handlers(&mut self, mut handlers: TryArms) -> Next<'a> {
         let raised = handlers.raised.as_mut().expect("the body of the try has answered");
         while let Some(&kind) = RaiseKind::ALL.get(raised.next_kind) {
             raised.next_kind += 1;
@@ -511,10 +523,9 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                 .collect::<Vec<_>>();
             let handler = handlers.handler;
             let scope = entry_scope(self.entries, handler, &handlers.values, None, &params);
-            frames.push(Frame::Try(handlers));
-            return Step::Enter(handler, scope);
+            return Resumed::Enter(Waiting::Try(handlers), (handler, scope));
         }
-        Step::Done(raised.joined)
+        Resumed::Answered(raised.joined)
     }
 }
 
@@ -546,7 +557,7 @@ impl<'a> ArmSource<'a> {
 /// The arms of a dispatch or a receive, walked one path at a time, then the
 /// entry after them: a dispatch's miss when a subject can miss, a receive's
 /// `after`. Their answers join.
-struct ArmsFrame<'a> {
+struct Arms<'a> {
     source: ArmSource<'a>,
     values: SemanticValues,
     pins: Vec<Option<Ty>>,
@@ -557,7 +568,7 @@ struct ArmsFrame<'a> {
     last: Option<ControlEntryId>,
 }
 
-impl<'a> ArmsFrame<'a> {
+impl<'a> Arms<'a> {
     fn new(
         source: ArmSource<'a>,
         values: SemanticValues,
@@ -622,7 +633,7 @@ impl<'a> ArmsFrame<'a> {
 
 /// A `try`: its body, then a handler for each kind of raise its program can
 /// make, on what that kind hands over.
-struct TryFrame {
+struct TryArms {
     handler: ControlEntryId,
     values: SemanticValues,
     /// Present once the body has answered.
@@ -637,7 +648,7 @@ struct Handlers {
     joined: PathResult,
 }
 
-impl TryFrame {
+impl TryArms {
     fn absorb(&mut self, world: &mut World, walk: &mut SemanticWalk, activation: &ActivationKey, answer: PathResult) {
         match &mut self.raised {
             None => {
