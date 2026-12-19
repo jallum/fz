@@ -489,6 +489,99 @@ fn an_edit_that_breaks_a_three_function_cycle_twice_ends_on_a_fresh_compilers_an
     assert_edits_end_on_fresh(&["a", "b", "c"], &programs, &[3, 3, 3, 3, 3]);
 }
 
+/// A runtime demand whose activation nothing claims any more is known to ask
+/// nothing of its inputs, and its job retires with that answer. A demand an
+/// edit has not yet re-derived can still be waiting on it, and it hears an
+/// answer instead of waiting for one that never comes. The answer is known only
+/// once a claim has been withdrawn: in a fresh compile every claimer runs
+/// before the demand it claims, and no demand retires.
+#[test]
+fn a_demand_nothing_claims_any_more_answers_that_it_asks_nothing() {
+    let program = |c: &str| format!("{WHICH_B_RAN}{A_CALLS_B}{B_SENDS_WHOLE_AND_CALLS_C}{c}");
+    let sources = [
+        program(C_CALLS_A),
+        program(C_STOPS),
+        program(C_CALLS_A),
+        program(C_STOPS),
+        program(C_CALLS_A),
+    ];
+    let observe = |compiler: &mut Compiler2<ConfiguredTelemetry>| {
+        let analysed: Rc<RefCell<Vec<super::ActivationKey>>> = Rc::default();
+        let retired: Rc<RefCell<Vec<(super::ExecutableKey, bool)>>> = Rc::default();
+        let seen = Rc::clone(&analysed);
+        compiler.telemetry().attach_raw_event2::<World, JobCompletion, _>(
+            &["fz", "compiler2", "work_graph", "applied"],
+            move |_, _, _, _, completion| {
+                if let Job::AnalyzeActivation(key) = &completion.job
+                    && !completion.retired
+                {
+                    seen.borrow_mut().push(key.clone());
+                }
+            },
+        );
+        let (claimed_before, kept) = (Rc::clone(&analysed), Rc::clone(&retired));
+        compiler.telemetry().attach_raw_event2::<World, JobRetirement, _>(
+            &["fz", "compiler2", "job", "retired"],
+            move |_, _, _, _, retirement| {
+                if let Job::DeriveRuntimeDemand(executable) = &retirement.job
+                    && matches!(retirement.ground, RetirementGround::UnclaimedActivation)
+                {
+                    let known = claimed_before.borrow().contains(&executable.activation);
+                    kept.borrow_mut().push((executable.clone(), known));
+                }
+            },
+        );
+        retired
+    };
+    let (mut kept, kept_root) = compiler_for_edits();
+    let kept_retired = observe(&mut kept);
+    let mut unclaimed_answers_checked = 0;
+    for (step, text) in sources.iter().enumerate() {
+        kept.submit_code(CodeSubmission {
+            name: Some("program.fz".into()),
+            text: text.clone(),
+        });
+        assert_eq!(kept.run_root_interp(kept_root), Ok(3), "retained build at step {step}");
+        let transported = kept.retained_backend_program(kept_root);
+        let world = kept.world();
+        for (executable, known) in kept_retired.borrow_mut().drain(..) {
+            assert!(
+                known,
+                "step {step}: {executable:?} retired before anything had claimed it"
+            );
+            if world.has_fact(&FactKey::Activation(executable.activation.clone())) {
+                continue;
+            }
+            assert!(
+                transported.executables().iter().all(|built| built.key != executable),
+                "step {step}: {executable:?} is claimed by nothing, so nothing is built for it"
+            );
+            unclaimed_answers_checked += 1;
+            let nothing = vec![super::RuntimeDemand::ignore(); executable.input_len(world.types())];
+            assert_eq!(
+                world.runtime_demand_inputs(&executable),
+                Some(nothing.as_slice()),
+                "step {step}: {executable:?} is claimed by nothing, so it asks nothing of its inputs"
+            );
+        }
+        let (mut fresh, fresh_root) = compiler_for_edits();
+        let fresh_retired = observe(&mut fresh);
+        fresh.submit_code(CodeSubmission {
+            name: Some("program.fz".into()),
+            text: text.clone(),
+        });
+        assert_eq!(fresh.run_root_interp(fresh_root), Ok(3), "fresh build at step {step}");
+        assert!(
+            fresh_retired.borrow().is_empty(),
+            "step {step}: a fresh compile retires no demand, since every claimer runs before the demand it claims"
+        );
+    }
+    assert!(
+        unclaimed_answers_checked > 0,
+        "breaking the cycle leaves a demand that nothing claims"
+    );
+}
+
 /// `main` runs `a` then `c` on a three-field tuple and reports which body
 /// sent first: the whole tuple (3) or a field of it (7).
 const MAIN_A_THEN_C: &str = "def main() do\n  [p, q] = System.argv()\n  n = length([p, q])\n  {_, _, _} = a({p, q, p}, n)\n  {_, _, _} = c({p, q, p}, n)\n  receive do\n    {_, _, _} -> 3\n    _ -> 7\n  end\nend\n";
