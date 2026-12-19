@@ -1,0 +1,4 @@
+# A malformed @type body, submitted as the second of two files once a root from
+# the first file is already active. Alone it defines no function.
+#
+@type bad :: ,
