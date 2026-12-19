@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-t93.64"
+  ],
   "blocks": [],
   "created": "2026-12-19T15:51:43Z",
   "description": "Proposed by fz-engine-2 (fz-t93.64 condition 3 result, 2026-12-19); filed by the Coordinator after a board search (unclaimed activation, has_no_input_types, retract, transport waiters: see the duplicate check in the ledger). Owner: fz-engine-2. Draft PR, after fz-t93.64's fix lands (686eec4ac).\nWhy: fz-t93.64's fix makes a retired DeriveRuntimeDemand conclude. The planned removal of the has_no_input_types exception (jobs/mod.rs retire_unclaimed) turned 3 lib tests red (removal alone: green at #1601's head and at 686eec4ac; red at the removal commit 633fbc5de): compiler2_redefining_main_retracts_the_old_root_frontier_and_activates_foo and target_fixture_reports_exercise_all_five_request_scenarios (cause: stranded transport jobs: DeriveTransportInterface/Body for every executable of a retracted old root stay blocked on Settled RuntimeDemand / ExecutableFacts of executables whose activation nothing claims: e.g. 35 waits after main is redefined over quicksort; with the exception the unclaimed demand job still ran and settled, so those jobs finished: work for executables nobody wants; under the AND rule a blocked transport job never re-runs, so retiring it on pick-up would not reach it) and compiler_retains_exact_root_products_across_requests_and_releases_them_on_retirement (asserts the old meaning: a formerly reached executable returns to bottom after its last owner retracts reads runtime_demand(..) == Some(ignore); retirement withdraws the demand: None). Diff and the 3 reds: fz-probes/t93_64/carve_out_removal.patch.\nWhat: jobs about an unclaimed activation conclude (or are never left waiting): transport waiters on a retracted executable are retired; then the exception goes. It is a transport/agenda design question: paper-first if the authority is not obvious (who decides a transport job is unwanted: the same Activation claim that retirement reads: one authority).\nRemoval ledger: has_no_input_types and the exception in jobs/mod.rs retire_unclaimed; the fact-engine / semantic-fixpoint exception text; and the product_drive test's 'return to bottom' assertion RESTATED as 'withdrawn' (a test change named plainly: the old meaning is superseded by the fix, not weakened).\nDone when: the three tests green with the exception deleted (the third restated as above); stranded transport jobs of a retracted root are zero after redefinition (an engine event or existing scheduler telemetry observes it, not a private counter); distiller counts and matrix unchanged or lower, measured at the exact commits; docs updated.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Jobs about an unclaimed activation conclude, so the has_no_input_types exception goes",
   "type": "task",
-  "updated_at": "2026-12-19T15:51:43Z"
+  "updated_at": "2026-12-19T15:51:47Z"
 }
