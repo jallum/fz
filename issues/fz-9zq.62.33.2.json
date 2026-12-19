@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.62.121"
+  ],
   "blocks": [],
   "created": "2026-12-19T08:02:20Z",
   "description": "Proposed by Remediation (fz-9zq.62.77.21 reading, 2026-12-19); filed by the Coordinator after Remediation's board search (list_ty, cells_ty, preserve_prefix, spine, prefix, cell, flat, summar, positions): nothing equal; nearest are fz-9zq.62.33 (open, 'Ordinary construction projects the positional suffix to cells') and its child fz-9zq.62.33.1 (open, the two-item case; commit 5380d63c3 added has_signed_bounded_spine; a broader rule 'regressed working controls'), and the closed rungs fz-9zq.62.6, .13, .46. Owner: Remediation. MEASURE FIRST: no code until the experiment below is read.\nRule (read, not yet observed by a run): src/compiler2/jobs/semantic.rs:4539-4576 fn list_ty types [a, b | tail]: it keeps the items as positional cells only if one of a ladder of conditions on the tail holds (has_finite_spine (+ has_single_spine when the activation has a seat); exactly one item and has_bounded_nonempty_spine; exactly two items and has_signed_bounded_spine; no seat, has_constructed_prefix and row_column_dominates); otherwise line 4575 calls cells_ty (4582), which keeps the first item and makes every cell after it, the tail's included, one union.\nEvidence: on the 23-line frame-stack program (fz-9zq.62.77.21) at 075e006dd the build [:object, p1 | p2] at analysis 28 of 155 (J.object_start/3), both operands exact, falls to cells_ty and is the first type outside the hand solution (test pin FRAMES_FIRST_DEPARTURE); followed by iterates up to 176,071 printed characters (hand solution 44) and 264.5 G instructions / 14.3-14.8 s release for 23 lines. The ladder is five answers to one question, each added for one program.\nDone when: (a) it is known what the flattening is for (which programs do not finish or type wrongly if a built list always keeps its cells; the clash fold is the rule meant to close a growing list); (b) the ladder is replaced by one rule or removed, its predicates removed where nothing else reads them (has_bounded_nonempty_spine, has_signed_bounded_spine, has_constructed_prefix, row_column_dominates, has_single_spine: reader counts first) and the tests that pin single rungs re-asked; (c) FRAMES_FIRST_DEPARTURE moves or goes and the frames compile's instructions are stated before and after; (d) fz-9zq.62.33 and .33.1 are closed or folded into it. Removal ledger is the point: it replaces a ladder, it does not add a sixth rung. Any pin moving, or answers changing, goes to the user.",
@@ -21,5 +23,5 @@
   "status": "open",
   "title": "A list built from exact items over an exact tail keeps its positions",
   "type": "bug",
-  "updated_at": "2026-12-19T08:20:37Z"
+  "updated_at": "2026-12-19T08:20:57Z"
 }
