@@ -1,0 +1,19 @@
+#---
+# purpose: "A module body expression calls another module and reads the attributes set above it, as in Elixir"
+# kind: run
+# oracle: self
+# oracle.stamp: b98a0296e2467749
+#---
+defmodule Helper do
+  def shout(text), do: String.upcase(text)
+end
+
+defmodule Report do
+  @title "report"
+  IO.puts(Helper.shout(@title))
+  @count Enum.count([1, 2, 3])
+  IO.puts("count #{@count}")
+  def count(), do: @count
+end
+
+IO.inspect(Report.count())

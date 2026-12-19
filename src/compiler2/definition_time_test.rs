@@ -276,16 +276,48 @@ fn a_top_level_attribute_may_build_a_struct_of_a_module_defined_above_it() {
     assert_eq!(value, 1);
 }
 
-/// Until a module body runs its expressions, one that is not a definition is
-/// refused at the walk, not at the parser.
+/// A module body's expressions are code, run once each, top to bottom, while
+/// the module is defined; what they evaluate to is dropped.
 #[test]
-fn a_module_body_expression_is_read_and_then_refused_as_no_macro() {
-    for body in ["42", "IO.puts(\"hi\")", "{a, b} = {1, 2}"] {
-        let (code, _) = refusal(&format!(
-            "defmodule M do\n {body}\n def f(), do: 1\nend\ndef main(), do: M.f()\n"
+fn a_module_body_expression_that_is_not_a_definition_runs_once_and_its_value_is_dropped() {
+    for body in [
+        "42",
+        "%{a: 1}",
+        "fn x -> x end",
+        "_ = 1",
+        "{a, b} = {1, 2}",
+        "Helper.twice(21)",
+    ] {
+        let (value, evaluations) = run_counting_evaluations(&format!(
+            "defmodule Helper do\n def twice(n), do: n * 2\nend\n\
+             defmodule M do\n {body}\n def f(), do: 7\nend\ndef main(), do: M.f()\n"
         ));
-        assert_eq!(code, "macro/not-a-defmacro", "`{body}`");
+        assert_eq!(value, 7, "`{body}`");
+        assert_eq!(evaluations, 1, "`{body}` runs once");
     }
+}
+
+/// A body expression that waits on a module defined later makes the walk run
+/// again; it still runs once.
+#[test]
+fn a_body_expression_that_waits_on_another_module_runs_once() {
+    let (value, evaluations) = run_counting_evaluations(
+        "defmodule M do\n Helper.twice(21)\n @a Helper.twice(4)\n def get(), do: @a\nend\n\
+         defmodule Helper do\n def twice(n), do: n * 2\nend\n\
+         def main(), do: M.get()\n",
+    );
+    assert_eq!(value, 8);
+    assert_eq!(evaluations, 2, "one run for the expression and one for the attribute");
+}
+
+/// A body expression that fails fails the module, as it fails Elixir's compile.
+#[test]
+fn a_module_body_expression_that_raises_refuses_the_module() {
+    let diagnostics = refusals("defmodule M do\n raise \"boom\"\n def f(), do: 1\nend\ndef main(), do: M.f()\n");
+    assert!(
+        diagnostics.last(&["fz", "diag", "error"]).is_some(),
+        "the raise is a reported error"
+    );
 }
 
 /// Elixir runs each expression of a module body once. The walk that reaches an
@@ -386,4 +418,26 @@ fn a_side_effect_before_a_wait_inside_one_body_expression_happens_once() {
     );
     assert_eq!(counting.evaluations(), 1);
     assert_eq!(counting.printed.lines(), ["before"]);
+}
+
+/// A macro of the module being defined does not exist yet while its body
+/// runs, as in Elixir: a body statement or an attribute value that calls it
+/// is refused the way the module's own item-position macro call is, and the
+/// module's function bodies, which are compiled afterwards, can call it.
+#[test]
+fn a_macro_of_the_module_is_not_callable_from_its_body_code_but_from_its_functions() {
+    for definition in ["defmacro", "defmacrop"] {
+        for body in ["IO.inspect(mm())", "@a mm()"] {
+            let source = format!(
+                "defmodule M do\n {definition} mm(), do: 1\n {body}\n def get(), do: 1\nend\ndef main(), do: M.get()\n"
+            );
+            let (code, message) = refusal(&source);
+            assert_eq!(code, "macro/own-module-item-call", "{definition} {body}: {message}");
+            assert!(message.contains("mm/0"), "{message}");
+        }
+    }
+    let (value, _) = run_counting_evaluations(
+        "defmodule M do\n defmacro mm(), do: 1\n def get(), do: mm() + 1\nend\ndef main(), do: M.get()\n",
+    );
+    assert_eq!(value, 2);
 }
