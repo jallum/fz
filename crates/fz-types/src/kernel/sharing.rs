@@ -57,6 +57,11 @@ pub(super) enum Sharing {
 }
 
 impl Sharing {
+    /// Whether this walk writes every type out, as a walk without sharing does.
+    pub(super) fn is_off(&self) -> bool {
+        matches!(self, Self::Off)
+    }
+
     /// What to write for `ty` in place of walking it, if anything: nothing
     /// for a type already counted, and its resolution for a resolved one.
     /// When this is `None` the walk writes `ty`, between [`Self::enter`] and
