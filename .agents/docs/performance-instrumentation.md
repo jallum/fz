@@ -250,7 +250,10 @@ the demands held by the answers of the entries the walk visited: what each entry
 asks of values outside itself (its input, its captures and what it reads from
 enclosing entries). A value leaves the walk at the step or tail that defines
 it, so each call added to a body adds the same number; a count that grows with
-the square is a value carried past the entry that defines it.
+the square is a value carried past the entry that defines it. Those demands are
+held in a sparse map per entry (`LiveDemands`), not a table over the body's
+values, so the walk's memory follows the demands held, not the body's size
+times the entries walked.
 
 **Backend requests and pull sessions** —
 `fz.compiler2.backend_request.started` / `finished` bracket one request for a

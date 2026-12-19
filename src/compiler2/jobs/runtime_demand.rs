@@ -1,7 +1,7 @@
 use crate::compiler2::{ValueMap, ValueSet};
 use crate::fast_hash::{HashMap, HashSet};
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use super::super::body::{
@@ -108,17 +108,16 @@ struct DerivedExecutableDemand {
 /// the answer; a later arrival with an equal outgoing demand reuses it and
 /// walks nothing below it. The table lives for one
 /// [`derive_executable_runtime_demand`] call and is never published.
+/// What an entry asks of values outside itself, by value: its input, its
+/// captures and what it reads from enclosing entries. A handful of values,
+/// whatever the size of the body, so it is held sparse.
+pub(super) type LiveDemands = BTreeMap<ValueId, RuntimeDemand>;
+
 struct EntryDemandWalkTable {
-    /// How many values the walked body mints; every demand table of the walk
-    /// is sized to it.
-    value_count: usize,
-    answers: HashMap<(ControlEntryId, RuntimeDemand), ValueMap<RuntimeDemand>>,
+    answers: HashMap<(ControlEntryId, RuntimeDemand), LiveDemands>,
     /// What each walked entry reads of its parameters. A decision that hands
     /// an arm its parameters reads the subjects behind them this much.
     parameters: ValueMap<RuntimeDemand>,
-    /// Tables a merge has emptied, kept so the next entry walked fills one
-    /// instead of allocating.
-    spare_tables: Vec<ValueMap<RuntimeDemand>>,
     /// How many entries this walk actually visited, as opposed to answered
     /// from the memo. [`emit_runtime_demand_walk`] reports it.
     entries_walked: u64,
@@ -130,34 +129,18 @@ struct EntryDemandWalkTable {
 impl EntryDemandWalkTable {
     fn new(value_count: usize) -> Self {
         Self {
-            value_count,
             answers: HashMap::default(),
             parameters: ValueMap::with_capacity(value_count),
-            spare_tables: Vec::new(),
             entries_walked: 0,
             demands_held: 0,
         }
     }
 
-    /// An empty table, taken from the ones the walk has finished with before
-    /// a new one is made.
-    fn demand_table(&mut self) -> ValueMap<RuntimeDemand> {
-        self.spare_tables
-            .pop()
-            .unwrap_or_else(|| ValueMap::with_capacity(self.value_count))
-    }
-
-    /// Keeps an emptied table for the next [`Self::demand_table`].
-    fn recycle(&mut self, table: ValueMap<RuntimeDemand>) {
-        debug_assert!(table.is_empty());
-        self.spare_tables.push(table);
-    }
-
-    fn get(&self, key: &(ControlEntryId, RuntimeDemand)) -> Option<&ValueMap<RuntimeDemand>> {
+    fn get(&self, key: &(ControlEntryId, RuntimeDemand)) -> Option<&LiveDemands> {
         self.answers.get(key)
     }
 
-    fn record(&mut self, key: (ControlEntryId, RuntimeDemand), answer: ValueMap<RuntimeDemand>) {
+    fn record(&mut self, key: (ControlEntryId, RuntimeDemand), answer: LiveDemands) {
         self.demands_held += answer.len() as u64;
         self.answers.insert(key, answer);
         self.entries_walked += 1;
@@ -1401,7 +1384,7 @@ fn collect_entry_external_demands(
     call_return_demands: &mut HashMap<CallSiteId, RuntimeDemand>,
     callable_flows: &mut CallableFlowBuilder,
     walks: &mut EntryDemandWalkTable,
-) -> ValueMap<RuntimeDemand> {
+) -> LiveDemands {
     // What this join answers depends only on the entry and the demand flowing
     // out of it. A join reached again with the same outgoing demand answers
     // with the external demands it already recorded -- walking it again would
@@ -1456,7 +1439,7 @@ fn collect_entry_external_demands(
     }
     for (capture, demand) in entry.captures.iter().zip(capture_demands) {
         if !demand.is_ignore() {
-            join_map_demand(&mut live, *capture, demand);
+            join_live_demand(&mut live, *capture, demand);
         }
     }
     walks.record(key, live.clone());
@@ -1475,9 +1458,9 @@ fn collect_entry_live_demands(
     call_return_demands: &mut HashMap<CallSiteId, RuntimeDemand>,
     callable_flows: &mut CallableFlowBuilder,
     walks: &mut EntryDemandWalkTable,
-) -> ValueMap<RuntimeDemand> {
+) -> LiveDemands {
     let entry = &entries[entry_id.as_u32() as usize];
-    let mut live = walks.demand_table();
+    let mut live = LiveDemands::new();
     let mut tail_call_return = None;
     match &entry.tail {
         LoweredTail::Value { value, dest } => {
@@ -1496,7 +1479,7 @@ fn collect_entry_live_demands(
             );
             let demand = boundary_value_flow_demand(facts, callable_flows, *value, boundary_demand);
             note_live_demand(facts, out, &mut live, *value, demand);
-            merge_live_demands(&mut live, external_demands, walks);
+            merge_live_demands(&mut live, external_demands);
         }
         LoweredTail::DirectCall {
             value,
@@ -1522,7 +1505,7 @@ fn collect_entry_live_demands(
             note_live_demand(facts, out, &mut live, *value, demand.clone());
             record_call_return_demand(call_return_demands, *callsite, demand);
             tail_call_return = Some((*callsite, *value));
-            merge_live_demands(&mut live, external_demands, walks);
+            merge_live_demands(&mut live, external_demands);
             let arg_demands = direct_call_arg_demands(
                 types,
                 executable,
@@ -1590,7 +1573,7 @@ fn collect_entry_live_demands(
             note_live_demand(facts, out, &mut live, *value, demand.clone());
             record_call_return_demand(call_return_demands, *callsite, demand);
             tail_call_return = Some((*callsite, *value));
-            merge_live_demands(&mut live, external_demands, walks);
+            merge_live_demands(&mut live, external_demands);
             let check = facts
                 .value_types
                 .get(callee)
@@ -1646,7 +1629,6 @@ fn collect_entry_live_demands(
                     callable_flows,
                     walks,
                 ),
-                walks,
             );
             merge_live_demands(
                 &mut live,
@@ -1663,7 +1645,6 @@ fn collect_entry_live_demands(
                     callable_flows,
                     walks,
                 ),
-                walks,
             );
         }
         LoweredTail::Dispatch {
@@ -1690,7 +1671,6 @@ fn collect_entry_live_demands(
                         callable_flows,
                         walks,
                     ),
-                    walks,
                 );
             }
             let input_demands = inline_dispatch_input_demands(
@@ -1722,7 +1702,6 @@ fn collect_entry_live_demands(
                         callable_flows,
                         walks,
                     ),
-                    walks,
                 );
             }
             if let Some(after) = &receive.after {
@@ -1742,7 +1721,6 @@ fn collect_entry_live_demands(
                         callable_flows,
                         walks,
                     ),
-                    walks,
                 );
             }
             let ignore = RuntimeDemand::ignore();
@@ -1776,7 +1754,6 @@ fn collect_entry_live_demands(
                         callable_flows,
                         walks,
                     ),
-                    walks,
                 );
             }
         }
@@ -1813,9 +1790,9 @@ fn destination_demands(
     call_return_demands: &mut HashMap<CallSiteId, RuntimeDemand>,
     callable_flows: &mut CallableFlowBuilder,
     walks: &mut EntryDemandWalkTable,
-) -> (RuntimeDemand, ValueMap<RuntimeDemand>) {
+) -> (RuntimeDemand, LiveDemands) {
     match dest {
-        ControlDestination::Return => (outgoing_demand.clone(), ValueMap::new()),
+        ControlDestination::Return => (outgoing_demand.clone(), LiveDemands::new()),
         ControlDestination::Deliver(entry_id) => {
             let delivered = entries[entry_id.as_u32() as usize]
                 .origin
@@ -2024,7 +2001,7 @@ fn delivered_join_has_distinct_callable_producers(facts: &RuntimeDemandFacts<'_>
 pub(super) fn propagate_steps_reverse(
     types: &Types,
     steps: &[LoweredStep],
-    live: &mut ValueMap<RuntimeDemand>,
+    live: &mut LiveDemands,
     facts: &RuntimeDemandFacts<'_>,
     demands: &RuntimeDemandFormulaSnapshot,
     out: &mut ExecutableRuntimeDemand,
@@ -2298,7 +2275,7 @@ fn propagate_lambda_capture_demands(
     demand: RuntimeDemand,
     facts: &RuntimeDemandFacts<'_>,
     all_demands: &RuntimeDemandFormulaSnapshot,
-    live: &mut ValueMap<RuntimeDemand>,
+    live: &mut LiveDemands,
     out: &mut ExecutableRuntimeDemand,
     callable_flows: &mut CallableFlowBuilder,
 ) {
@@ -2852,7 +2829,7 @@ fn unique_in_order<T: PartialEq>(values: impl IntoIterator<Item = T>) -> Vec<T> 
 fn note_live_demand(
     facts: &RuntimeDemandFacts<'_>,
     out: &mut ExecutableRuntimeDemand,
-    live: &mut ValueMap<RuntimeDemand>,
+    live: &mut LiveDemands,
     value: ValueId,
     mut demand: RuntimeDemand,
 ) {
@@ -2862,21 +2839,22 @@ fn note_live_demand(
     if let Some(&ty) = facts.value_types.get(&value) {
         facts.read_against_type(&mut demand, ty);
     }
-    join_map_demand(live, value, demand.clone());
+    join_live_demand(live, value, demand.clone());
     join_map_demand(&mut out.value_demands, value, demand);
 }
 
-/// Joins `observed` into `target`, then hands the emptied table back to the
-/// walk for its next demand table.
-fn merge_live_demands(
-    target: &mut ValueMap<RuntimeDemand>,
-    mut observed: ValueMap<RuntimeDemand>,
-    walks: &mut EntryDemandWalkTable,
-) {
-    for (value, demand) in observed.drain() {
-        join_map_demand(target, value, demand);
+/// Joins `observed` into `target`.
+fn merge_live_demands(target: &mut LiveDemands, observed: LiveDemands) {
+    for (value, demand) in observed {
+        join_live_demand(target, value, demand);
     }
-    walks.recycle(observed);
+}
+
+fn join_live_demand(target: &mut LiveDemands, value: ValueId, demand: RuntimeDemand) {
+    target
+        .entry(value)
+        .and_modify(|existing| existing.join_assign(&demand))
+        .or_insert(demand);
 }
 
 fn join_map_demand(target: &mut ValueMap<RuntimeDemand>, value: ValueId, demand: RuntimeDemand) {
@@ -2930,7 +2908,7 @@ fn record_call_return_demand(
         .or_insert(observed);
 }
 
-fn take_live_demand(live: &mut ValueMap<RuntimeDemand>, value: ValueId) -> RuntimeDemand {
+fn take_live_demand(live: &mut LiveDemands, value: ValueId) -> RuntimeDemand {
     live.remove(&value).unwrap_or(RuntimeDemand::ignore())
 }
 

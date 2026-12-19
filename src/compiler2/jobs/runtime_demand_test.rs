@@ -2,7 +2,7 @@ use crate::fast_hash::HashMap;
 
 use crate::compiler2::ValueMap;
 
-use super::super::runtime_demand::{CallableFlowBuilder, propagate_steps_reverse};
+use super::super::runtime_demand::{CallableFlowBuilder, LiveDemands, propagate_steps_reverse};
 use crate::compiler2::body::{LoweredBody, LoweredStep, ValueId};
 use crate::compiler2::executable_facts::ExecutableFacts;
 use crate::compiler2::identity::{ActivationKey, ExecutableKey, ExecutableNeed, FunctionId, RootId};
@@ -134,7 +134,7 @@ fn propagate_tuple_step_demand(
     let facts = facts.runtime_demand_facts(&projections);
     let snapshot = RuntimeDemandFormulaSnapshot::new(member, RuntimeDemand::ignore(), HashMap::default());
 
-    let mut live = ValueMap::from([(value, demand)]);
+    let mut live = LiveDemands::from([(value, demand)]);
     let mut out = ExecutableRuntimeDemand::default();
     propagate_steps_reverse(
         types,
@@ -372,7 +372,7 @@ mod tests {
             ]),
         };
         let derive = |inputs: &RuntimeDemandFormulaSnapshot| {
-            let mut live = ValueMap::new();
+            let mut live = LiveDemands::new();
             let mut out = ExecutableRuntimeDemand::default();
             propagate_lambda_capture_demands(
                 &types,
