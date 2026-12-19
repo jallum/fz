@@ -435,6 +435,16 @@ destination, and only then does the block's own entry get its id. So entry ids
 run from a chain's end to its start, and the planner's stack grows with how
 deeply blocks nest, never with how many calls a body makes in a row.
 
+A walk that answers an entry from the answers of the entries it enters runs on
+`walk_entries` (`entry_walk.rs`): the walk says how to start an entry
+(`EntryWalk::enter`, which answers at once from the walk's memo or starts a
+visit) and how to go on once an entry it entered has answered
+(`EntryWalk::resume`), and `walk_entries` keeps the visits part-way through on
+a stack of its own. The callsite needs walk (`callsite_needs.rs`) is one; it
+visits a branching tail's entries in `LoweredTail::branch` order. A body's
+chain of calls, and a chain of `if`s whose joins continue the body, cost that
+stack heap, never the compiler's own stack.
+
 `LoweredBody::clauses` is the only way to build a clause body, and it records
 the tables from the steps it is handed, so no body exists whose tables disagree
 with its steps and no later pass rebuilds them. Ownership construction reads

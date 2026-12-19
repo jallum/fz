@@ -18,6 +18,7 @@ use super::body::{
     CallSiteId, ControlDestination, ControlEntryId, ControlEntryOrigin, LoweredBody, LoweredClause, LoweredEntry,
     LoweredStep, LoweredTail, OpenConstructor, ValueId,
 };
+use super::entry_walk::{EnterResult, Entered, EntryWalk, ResumeResult, Resumed, walk_entries};
 use super::identity::{ExecutableKey, ExecutableNeed, FieldRecipe, FunctionId};
 use super::semantic::{CallSiteSummary, TUPLE_LANE_BUDGET};
 use super::types::Ty;
@@ -369,44 +370,85 @@ pub(super) fn callsite_needs(
         entries: match body {
             LoweredBody::Clauses { entries, .. } => entries,
         },
+        outgoing: executable_need,
         out: HashMap::default(),
         table: CallsiteNeedWalkTable::default(),
     };
     let LoweredBody::Clauses { clauses, .. } = body;
     for clause_id in reachable_clauses {
         let clause: &LoweredClause = &clauses[*clause_id as usize];
-        walk.entry(clause.entry, executable_need);
+        walk_entries(&mut walk, clause.entry).unwrap_or_else(|never| match never {});
     }
     emit_executable_facts_walk(tel, function, walk.table.entries_walked, context.entries_scanned());
     walk.out
 }
 
+/// What each entry of one executable needs of the value it is entered with,
+/// given `outgoing`, the need the executable's own return is asked for.
 struct Walk<'a, 'w> {
     context: &'a NeedContext<'w>,
     entries: &'a [LoweredEntry],
+    outgoing: ExecutableNeed,
     out: HashMap<CallSiteId, ExecutableNeed>,
     table: CallsiteNeedWalkTable,
 }
 
-impl Walk<'_, '_> {
-    /// What `entry_id` needs of the value it is entered with, given the need
-    /// its own return is asked for.
-    fn entry(&mut self, entry_id: ControlEntryId, outgoing: ExecutableNeed) -> Option<ExecutableNeed> {
+/// An entry part-way through the needs walk.
+struct NeedVisit {
+    entry: ControlEntryId,
+    /// What the entry's tail wants of the values it reads.
+    wanted: ValueMap<ExecutableNeed>,
+    /// How many entries it has entered.
+    entered: usize,
+}
+
+impl NeedVisit {
+    fn enter(mut self, target: ControlEntryId) -> Resumed<Self, ControlEntryId, Option<ExecutableNeed>> {
+        self.entered += 1;
+        Resumed::Enter(self, target)
+    }
+}
+
+/// What a call's value is wanted as: known from the call alone, or the need
+/// of the entry it delivers to.
+enum CallWanted {
+    Known(Option<ExecutableNeed>),
+    Delivered(ControlEntryId),
+}
+
+impl EntryWalk for Walk<'_, '_> {
+    type Arg = ControlEntryId;
+    type Answer = Option<ExecutableNeed>;
+    type Visit = NeedVisit;
+    type Stop = std::convert::Infallible;
+
+    fn enter(&mut self, entry: ControlEntryId) -> EnterResult<Self> {
         // What this entry answers depends only on itself and the need flowing
         // out of it. A join reached again with the same outgoing need answers
         // with what it already recorded -- walking it again would record
         // nothing new (`record_callsite_need` joins by union).
-        let key = (entry_id, outgoing);
-        if let Some(answer) = self.table.get(&key) {
-            return answer;
-        }
+        Ok(match self.table.get(&(entry, self.outgoing)) {
+            Some(answer) => Entered::Answered(answer),
+            None => Entered::Walking(NeedVisit {
+                entry,
+                wanted: ValueMap::new(),
+                entered: 0,
+            }),
+        })
+    }
+
+    fn resume(&mut self, mut visit: NeedVisit, answered: Option<Option<ExecutableNeed>>) -> ResumeResult<Self> {
         let entries = self.entries;
-        let entry = &entries[entry_id.as_u32() as usize];
-        let mut wanted = ValueMap::new();
+        let entry = &entries[visit.entry.as_u32() as usize];
         match &entry.tail {
             LoweredTail::Value { value, dest } => {
-                if let Some(need) = self.destination_need(dest, outgoing) {
-                    wanted.insert(*value, need);
+                let need = match (visit.entered, dest) {
+                    (0, ControlDestination::Deliver(target)) => return Ok(visit.enter(*target)),
+                    (0, ControlDestination::Return) => returned_need(self.outgoing),
+                    _ => answered.flatten(),
+                };
+                if let Some(need) = need {
+                    visit.wanted.insert(*value, need);
                 }
             }
             LoweredTail::DirectCall {
@@ -415,80 +457,76 @@ impl Walk<'_, '_> {
             | LoweredTail::ClosureCall {
                 value, callsite, dest, ..
             } => {
+                let wanted = match visit.entered {
+                    0 => match self.call_wanted(*callsite, dest) {
+                        CallWanted::Known(wanted) => wanted,
+                        CallWanted::Delivered(target) => return Ok(visit.enter(target)),
+                    },
+                    _ => answered.flatten(),
+                };
                 let direct = matches!(entry.tail, LoweredTail::DirectCall { .. });
-                let need = self.call_need(*callsite, direct, dest, outgoing);
+                let need = self.admitted(*callsite, direct, wanted);
                 record_callsite_need(&mut self.out, *callsite, need);
                 if !matches!(need, ExecutableNeed::Value) {
-                    wanted.insert(*value, need);
+                    visit.wanted.insert(*value, need);
                 }
             }
-            LoweredTail::If {
-                then_entry, else_entry, ..
-            } => {
-                self.entry(*then_entry, outgoing);
-                self.entry(*else_entry, outgoing);
-            }
-            LoweredTail::Dispatch { inputs, dispatch, .. } => {
-                for target in dispatch.successors() {
-                    self.entry(target, outgoing);
+            tail => {
+                if let Some(target) = tail.branch(visit.entered) {
+                    return Ok(visit.enter(target));
                 }
                 // A decision that cannot fail, and whose every outcome proves its
                 // input to be an N-tuple, reads that input as N fields while N
                 // fields fit the lane budget; a wider tuple arrives as one value.
-                if !dispatch.plan.can_fail() {
+                if let LoweredTail::Dispatch { inputs, dispatch, .. } = tail
+                    && !dispatch.plan.can_fail()
+                {
                     for (ordinal, input) in inputs.iter().enumerate() {
                         if let Some(arity) = dispatch.plan.proven_tuple_arity(ordinal)
                             && arity <= TUPLE_LANE_BUDGET
                         {
-                            wanted.insert(*input, ExecutableNeed::TupleFields(arity));
+                            visit.wanted.insert(*input, ExecutableNeed::TupleFields(arity));
                         }
                     }
                 }
             }
-            LoweredTail::Receive(receive) => {
-                for clause in &receive.outcomes {
-                    self.entry(clause.target, outgoing);
-                }
-                if let Some(after) = &receive.after {
-                    self.entry(after.entry, outgoing);
-                }
-            }
-            LoweredTail::Try { body, handler, .. } => {
-                self.entry(*body, outgoing);
-                self.entry(*handler, outgoing);
-            }
-            LoweredTail::Unreachable => {}
         }
         for step in entry.steps.iter().rev() {
             for defined in super::body::step_defined_values(step) {
-                wanted.remove(&defined);
+                visit.wanted.remove(&defined);
             }
         }
-        let answer = entry.origin.input_value().and_then(|value| wanted.remove(&value));
-        self.table.record(key, answer);
-        answer
+        let answer = entry.origin.input_value().and_then(|value| visit.wanted.remove(&value));
+        self.table.record((visit.entry, self.outgoing), answer);
+        Ok(Resumed::Answered(answer))
+    }
+}
+
+impl Walk<'_, '_> {
+    /// What the call at `callsite`, which delivers to `dest`, is wanted as:
+    /// into the field of the constructor its continuation returns, when the
+    /// call can write there; otherwise what its destination wants.
+    fn call_wanted(&self, callsite: CallSiteId, dest: &ControlDestination) -> CallWanted {
+        match (dest, self.outgoing) {
+            (ControlDestination::Return, ExecutableNeed::Into(recipe)) => {
+                CallWanted::Known(Some(ExecutableNeed::Into(recipe)))
+            }
+            (ControlDestination::Deliver(target), ExecutableNeed::Value | ExecutableNeed::Into(_)) => {
+                match self.context.field_site(self.entries, *target).filter(|site| {
+                    self.context.in_call_cycle(callsite) || self.context.callee_writes_into(callsite, site.recipe)
+                }) {
+                    Some(site) => CallWanted::Known(Some(ExecutableNeed::Into(site.recipe))),
+                    None => CallWanted::Delivered(*target),
+                }
+            }
+            (ControlDestination::Return, outgoing) => CallWanted::Known(returned_need(outgoing)),
+            (ControlDestination::Deliver(target), _) => CallWanted::Delivered(*target),
+        }
     }
 
-    /// What the call at `callsite`, which delivers to `dest`, is asked for.
-    fn call_need(
-        &mut self,
-        callsite: CallSiteId,
-        direct: bool,
-        dest: &ControlDestination,
-        outgoing: ExecutableNeed,
-    ) -> ExecutableNeed {
-        let wanted = match (dest, outgoing) {
-            (ControlDestination::Return, ExecutableNeed::Into(recipe)) => Some(ExecutableNeed::Into(recipe)),
-            (ControlDestination::Deliver(target), ExecutableNeed::Value | ExecutableNeed::Into(_)) => self
-                .context
-                .field_site(self.entries, *target)
-                .filter(|site| {
-                    self.context.in_call_cycle(callsite) || self.context.callee_writes_into(callsite, site.recipe)
-                })
-                .map(|site| ExecutableNeed::Into(site.recipe))
-                .or_else(|| self.destination_need(dest, outgoing)),
-            _ => self.destination_need(dest, outgoing),
-        };
+    /// What the call is asked for: what it is wanted as, when the callee can
+    /// return that.
+    fn admitted(&self, callsite: CallSiteId, direct: bool, wanted: Option<ExecutableNeed>) -> ExecutableNeed {
         match wanted {
             None => ExecutableNeed::Value,
             Some(ExecutableNeed::Into(recipe)) if !self.context.admits(callsite, direct, recipe) => {
@@ -497,19 +535,17 @@ impl Walk<'_, '_> {
             Some(need) => need,
         }
     }
+}
 
-    /// What the value a tail delivers to `dest` is wanted as.
-    fn destination_need(&mut self, dest: &ControlDestination, outgoing: ExecutableNeed) -> Option<ExecutableNeed> {
-        match dest {
-            ControlDestination::Return => match outgoing {
-                ExecutableNeed::Value => None,
-                need @ ExecutableNeed::TupleFields(_) => Some(need),
-                // A value written into a field is not passed on as a value; the
-                // executable fills it where it returns it.
-                ExecutableNeed::Into(_) => None,
-            },
-            ControlDestination::Deliver(entry_id) => self.entry(*entry_id, outgoing),
-        }
+/// What a value the executable returns is wanted as, given the need its
+/// return is asked for.
+fn returned_need(outgoing: ExecutableNeed) -> Option<ExecutableNeed> {
+    match outgoing {
+        ExecutableNeed::Value => None,
+        need @ ExecutableNeed::TupleFields(_) => Some(need),
+        // A value written into a field is not passed on as a value; the
+        // executable fills it where it returns it.
+        ExecutableNeed::Into(_) => None,
     }
 }
 

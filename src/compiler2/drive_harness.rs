@@ -1375,3 +1375,41 @@ pub(crate) fn named_module_id(world: &crate::compiler2::World, modules: &[Module
         .find(|module| world.module_name(*module) == Some(&expected))
         .unwrap_or_else(|| panic!("indexed module `{name}`"))
 }
+
+/// Runs `work` on a thread with the stack Rust gives a spawned thread
+/// (2 MiB), for a test that pins how deep a walk of the compiler goes.
+pub(crate) fn on_a_small_stack<R: Send + 'static>(work: impl FnOnce() -> R + Send + 'static) -> R {
+    std::thread::Builder::new()
+        .stack_size(2 << 20)
+        .spawn(work)
+        .expect("spawn the small stack's thread")
+        .join()
+        .expect("the work finishes on the small stack")
+}
+
+/// Drives `world` until `fact` settles, demanding nothing but it: its
+/// producer waits on the facts it is gated on, and each drive lands one more
+/// of them, as the macro door's loop does.
+pub(crate) fn settle_only(world: &mut World, tel: &ConfiguredTelemetry, fact: &FactKey) {
+    let mut sessions = super::pull::ProductSessions::default();
+    while !world.fact_is_settled(fact) {
+        let demanded = world.demand_fact_producer(fact, super::WorkStartReason::Ignition);
+        let outcome = super::drive::ExecutionContext::drive_standalone(world, tel, &mut sessions, None);
+        assert!(
+            matches!(outcome, DriveOutcome::Resolved) && demanded > 0,
+            "{fact:?} should settle: {outcome:?}"
+        );
+    }
+}
+
+/// The `entries_walked` each captured walk event reports.
+pub(crate) fn entries_walked(walks: &crate::telemetry::Capture) -> Vec<u64> {
+    walks
+        .events()
+        .iter()
+        .map(|event| match event.measurements.get("entries_walked") {
+            Some(Value::U64(walked)) => *walked,
+            other => panic!("the walk reports entries_walked, found {other:?}"),
+        })
+        .collect()
+}
