@@ -245,7 +245,12 @@ facts and runtime demand* in [fact engine](fact-engine.md)). It is zero wherever
 contains the one before it; `eval({:add, a, b}), do: eval(a) + eval(b)` over
 tagged tuples is a program where it is not. A walk reports
 `standing_demands_kept: 1` when joining the standing input vector of a recursive
-group changes the conclusion it would otherwise publish.
+group changes the conclusion it would otherwise publish. `demands_held` counts
+the demands held by the answers of the entries the walk visited: what each entry
+asks of values outside itself (its input, its captures and what it reads from
+enclosing entries). A value leaves the walk at the step or tail that defines
+it, so each call added to a body adds the same number; a count that grows with
+the square is a value carried past the entry that defines it.
 
 **Backend requests and pull sessions** —
 `fz.compiler2.backend_request.started` / `finished` bracket one request for a

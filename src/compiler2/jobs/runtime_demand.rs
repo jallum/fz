@@ -98,6 +98,8 @@ struct DerivedExecutableDemand {
     callable_flows: CallableFlowBuilder,
     /// How many (entry, outgoing demand) pairs the walk visited.
     entries_walked: u64,
+    /// How many demands the answers of the visited entries hold.
+    demands_held: u64,
 }
 
 /// One walk's memo: an entry reached again with the same outgoing demand
@@ -120,6 +122,9 @@ struct EntryDemandWalkTable {
     /// How many entries this walk actually visited, as opposed to answered
     /// from the memo. [`emit_runtime_demand_walk`] reports it.
     entries_walked: u64,
+    /// How many demands on values outside their entry the recorded answers
+    /// hold, summed. [`emit_runtime_demand_walk`] reports it.
+    demands_held: u64,
 }
 
 impl EntryDemandWalkTable {
@@ -130,6 +135,7 @@ impl EntryDemandWalkTable {
             parameters: ValueMap::with_capacity(value_count),
             spare_tables: Vec::new(),
             entries_walked: 0,
+            demands_held: 0,
         }
     }
 
@@ -152,6 +158,7 @@ impl EntryDemandWalkTable {
     }
 
     fn record(&mut self, key: (ControlEntryId, RuntimeDemand), answer: ValueMap<RuntimeDemand>) {
+        self.demands_held += answer.len() as u64;
         self.answers.insert(key, answer);
         self.entries_walked += 1;
     }
@@ -323,6 +330,7 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
         break (derived, plans, unresolved);
     };
     let derived_entries_walked = derived.entries_walked;
+    let derived_demands_held = derived.demands_held;
     let returns_awaiting_answers = callsite_returns_reaching(&input.facts, &answers.unanswered);
     let return_contributions =
         call_return_demand_contributions(&input.facts, &derived.call_return_demands, &HashSet::default());
@@ -428,6 +436,7 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
         tel,
         executable.activation.function,
         derived_entries_walked,
+        derived_demands_held,
         input.facts.sources_inspected.get(),
         own_input_demands_kept,
         standing_demands_kept,
@@ -1228,6 +1237,8 @@ fn read_input_demands_against(facts: &RuntimeDemandFacts<'_>, input_demands: &mu
 /// visited. A join reached again with a demand the walk table already
 /// answered costs nothing further, so this count grows with the entries the
 /// body contains rather than with the number of paths that reach them.
+/// `demands_held` counts the demands those entries' answers hold: what each
+/// asks of values outside itself.
 /// `sources_inspected` counts the steps and tails examined to find where a
 /// value comes from or whether it is called: one per value asked.
 /// `own_input_demands_kept` counts the evaluations whose answer for the
@@ -1237,12 +1248,14 @@ fn emit_runtime_demand_walk(
     tel: &impl Telemetry,
     function: FunctionId,
     entries_walked: u64,
+    demands_held: u64,
     sources_inspected: u64,
     own_input_demands_kept: u64,
     standing_demands_kept: bool,
 ) {
     let mut measurements = crate::measurements! {
         entries_walked: entries_walked,
+        demands_held: demands_held,
         sources_inspected: sources_inspected,
         own_input_demands_kept: own_input_demands_kept,
     };
@@ -1292,6 +1305,7 @@ fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaI
             call_return_demands,
             callable_flows: CallableFlowBuilder::new(),
             entries_walked: 0,
+            demands_held: 0,
         };
     }
     let LoweredBody::Clauses { clauses, entries, .. } = &facts.body;
@@ -1360,6 +1374,7 @@ fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaI
         call_return_demands,
         callable_flows,
         entries_walked: walks.entries_walked,
+        demands_held: walks.demands_held,
     }
 }
 
@@ -1777,10 +1792,11 @@ fn collect_entry_live_demands(
         out,
         callable_flows,
     );
-    if let Some((callsite, value)) = tail_call_return
-        && let Some(demand) = out.value_demands.get(&value).cloned()
-    {
-        record_call_return_demand(call_return_demands, callsite, demand);
+    if let Some((callsite, value)) = tail_call_return {
+        live.remove(&value);
+        if let Some(demand) = out.value_demands.get(&value).cloned() {
+            record_call_return_demand(call_return_demands, callsite, demand);
+        }
     }
     live
 }
@@ -2016,10 +2032,12 @@ pub(super) fn propagate_steps_reverse(
 ) {
     for step in steps.iter().rev() {
         match step {
-            LoweredStep::Const { .. } => {}
+            LoweredStep::Const { value, .. } => {
+                live.remove(value);
+            }
             LoweredStep::FunctionRef { value, .. } => {
-                if let Some(demand) = live.get(value) {
-                    callable_flows.record_direct_demand(facts, *value, demand);
+                if let Some(demand) = live.remove(value) {
+                    callable_flows.record_direct_demand(facts, *value, &demand);
                 }
             }
             LoweredStep::Tuple { value, items } => {
