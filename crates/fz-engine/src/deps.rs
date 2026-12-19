@@ -31,6 +31,9 @@ pub struct DependencyIndex<P: Publisher, F> {
     /// conclusion replaces this set, so the publishers a re-run no longer
     /// reaches are the ones it retracts.
     derivations: HashMap<P::Run, OrderedSet<P>>,
+    /// The jobs whose last completion was a retirement: each answers that
+    /// the facts it answers and does not publish do not exist.
+    retired: HashSet<P::Run>,
     /// Answers for an absent key: a publisher or job with no entry owns, waits
     /// on and publishes nothing.
     no_outputs: OrderedSet<F>,
@@ -48,6 +51,7 @@ impl<P: Publisher, F> Default for DependencyIndex<P, F> {
             blocked: HashSet::default(),
             outputs: HashMap::default(),
             derivations: HashMap::default(),
+            retired: HashSet::default(),
             no_outputs: OrderedSet::default(),
             no_waits: StandingWaits::default(),
             no_derivations: OrderedSet::default(),
@@ -301,6 +305,34 @@ where
     /// Every publisher `job` currently owns, in emission order.
     pub fn derivations_of(&self, job: &P::Run) -> &OrderedSet<P> {
         self.derivations.get(job).unwrap_or(&self.no_derivations)
+    }
+
+    /// Records whether `job`'s last completion was a retirement.
+    pub fn record_retired(&mut self, job: P::Run, retired: bool) {
+        if retired {
+            self.retired.insert(job);
+        } else {
+            self.retired.remove(&job);
+        }
+    }
+
+    pub fn is_retired(&self, job: &P::Run) -> bool {
+        self.retired.contains(job)
+    }
+
+    /// Every blocked job with a standing wait `answerer` answers, with that
+    /// wait. A walk over the blocked jobs: it is asked only when a job
+    /// retires, which an edit or an orphaned lambda causes.
+    pub fn waits_answered_by<'a>(&'a self, answerer: &'a P::Run) -> Vec<(P::Run, FactUse<F>)> {
+        self.blocked
+            .iter()
+            .flat_map(|job| {
+                self.waits_for(job)
+                    .iter()
+                    .filter(move |(_, by)| by.job() == Some(&answerer))
+                    .map(move |(wait, _)| (job.clone(), wait.clone()))
+            })
+            .collect()
     }
 
     /// Records the publishers `job` owns after a run, in emission order. That

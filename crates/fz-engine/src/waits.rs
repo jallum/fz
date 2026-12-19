@@ -77,14 +77,18 @@ impl<F, J> StandingWaits<F, J> {
 
     /// Start with the last obstacle. Wrap around before declaring readiness:
     /// previously satisfied waits can have been withdrawn in the meantime.
-    pub(crate) fn find_unmet(&self, satisfied: impl Fn(&FactUse<F>) -> bool) -> Option<usize> {
+    pub(crate) fn find_unmet(&self, satisfied: impl Fn(&FactUse<F>, Answerer<&J>) -> bool) -> Option<usize> {
         let start = self.last_unmet.unwrap_or(0);
         let (prefix, suffix) = self.waits.split_at(start);
         suffix
             .iter()
-            .position(|(wait, _)| !satisfied(wait))
+            .position(|(wait, answerer)| !satisfied(wait, answerer.as_ref()))
             .map(|at| start + at)
-            .or_else(|| prefix.iter().position(|(wait, _)| !satisfied(wait)))
+            .or_else(|| {
+                prefix
+                    .iter()
+                    .position(|(wait, answerer)| !satisfied(wait, answerer.as_ref()))
+            })
     }
 
     /// Each wait with who answers it.

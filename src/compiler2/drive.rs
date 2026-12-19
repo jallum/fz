@@ -1064,6 +1064,10 @@ impl World {
     /// missing both a read and a standing wait is parked as `Read`.
     pub(crate) fn pop_runnable(&mut self, tel: &impl crate::telemetry::Telemetry) -> Option<(Job, JobStartCause)> {
         while let Some((job, cause)) = self.work_graph.pop() {
+            if super::jobs::has_lost_its_ground(self, &job) {
+                self.work_graph.record_run_start(&cause);
+                return Some((job, cause));
+            }
             let gates = job.missing_gates(self);
             if !gates.is_empty() {
                 self.record_reparked(tel, &job, &cause, ParkCause::Gate);
@@ -1111,7 +1115,7 @@ impl World {
                 FactUse::Concluded(DependencyKey::Fact(fact)) => Some(fact.clone()),
                 _ => None,
             })
-            .filter(|fact| !self.is_read_of_retired_job(fact))
+            .filter(|fact| !self.is_retired_without(job, fact))
             .filter_map(|fact| match self.answer_use(job, fact, joins) {
                 AnswerUse::Wait(wait) => Some(fact_dependency(wait)),
                 AnswerUse::Partner(_) | AnswerUse::Concluded(_) => None,
@@ -1123,28 +1127,16 @@ impl World {
     /// of several waits must not run while another is still unanswered, or it
     /// would immediately re-park on the one it was never actually given.
     fn unheld_waits_to_park_on(&self, job: &Job, joins: &mut PartnerJoins<Job>) -> OrderedSet<FactUse<DependencyKey>> {
-        self.work_graph
-            .unheld_waits(job, joins)
-            .into_iter()
-            .filter(|wait| match wait.fact() {
-                DependencyKey::Fact(fact) => !self.is_read_of_retired_job(fact),
-                DependencyKey::Product(_) => true,
-            })
-            .cloned()
-            .collect()
+        self.work_graph.unheld_waits(job, joins).into_iter().cloned().collect()
     }
 
-    /// A retired job concludes empty and will publish nothing, so a reader
-    /// need not wait for an answer it required before the job lost its ground.
-    fn is_read_of_retired_job(&self, fact: &FactKey) -> bool {
-        if let FactKey::RuntimeDemand(key) | FactKey::RuntimeDemandInputs(key) = fact
-            && self.activation_input_types(&key.activation).is_none()
-        {
-            return true;
-        }
-        self.fact_producer(fact)
-            .and_then(|producer| producer.subject_function(self))
-            .is_some_and(|function| self.is_orphaned(function))
+    /// Whether the job that answers `fact` retired without it, an answer that
+    /// has reached `reader`: the read stands on a known absence.
+    fn is_retired_without(&self, reader: &Job, fact: &FactKey) -> bool {
+        self.fact_producer(fact).is_some_and(|producer| {
+            self.work_graph
+                .retired_without_for(&producer, &DependencyKey::Fact(fact.clone()), reader)
+        })
     }
 
     /// The job that publishes `fact`, when one job does.
