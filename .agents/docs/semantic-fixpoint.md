@@ -136,8 +136,13 @@ maps without `:b`, one reachability input per path -- is analyzed once per path
 and judged over all of them: a call whose callee's `@spec` refuses it is a
 `spec/violation` only when every path refuses it, since the clause body serves
 every path at once. A surviving path drops the refused alternatives' claims. A
-definitely non-map base also records a claim after joining the scopes
-that reached the read. Each activation replaces its claims when it reruns.
+read of a field no tuple of the argument has is a claim of the path that makes
+it, judged the same way: a two-field match over a value of several shapes walks
+the rest of the body once per shape, and a read that fails on some shapes and
+answers on another is left to run time (fixture `02423`). The paths that fail
+at one read share one claim, so the read is reported once, naming the union of
+their tuples. A definitely non-map base also records a claim after joining the
+scopes that reached the read. Each activation replaces its claims when it reruns.
 Map-base diagnostics read whether the site and the incoming type admit maps
 or other values. The kernel reads these facts from the inhabited outer axes
 of the interned type. A type containing variables or denoting every value

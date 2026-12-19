@@ -1,0 +1,18 @@
+#---
+# purpose: "a two-field match splits the rest of the script into one path per shape the matched value can have; a read of field 3 fails on the pair and the triple but answers on the four-tuple, so the program compiles and prints what Elixir prints"
+# kind: run
+# oracle: self
+# oracle.stamp: a056237c65f556e7
+#---
+defmodule Machine do
+  def run(<<_, rest::bits>>, {state, built}), do: run(rest, step(state, built))
+  def run(<<>>, result), do: result
+
+  defp step(:s0, x), do: {:s1, {x, :p}}
+  defp step(:s1, x), do: {:s2, {x, :p, :p}}
+  defp step(:s2, x), do: {:s3, {x, :p, :p, :p}}
+  defp step(:s3, x), do: {:s3, x}
+end
+
+{state, built} = Machine.run("abcdefghijklmnopqrstuvwxyz", {:s0, :v})
+IO.inspect({state, tuple_size(built), elem(built, 3)})
