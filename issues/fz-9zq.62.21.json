@@ -27,11 +27,15 @@
     {
       "text": "Verified PR #1603 GitHub CI run 50455281301 at exact head 3c726cd90457e1345870bd7a750a41f48019a2b5. Lint and test passed, including 01951 in the workspace suite. Badge and push-only coverage were skipped. PR remains a draft.",
       "timestamp": "2026-12-19T06:58:09Z"
+    },
+    {
+      "text": "Controlled follow-up at #1603 head vs 265bf188a. Distiller median cycles +0.22% (byte-copy deltas -0.70% to +0.38%), instructions +0.34%, wall 0.850 s unchanged. 01253 median cycles +1.22% (byte-copy -0.87% to +0.96%), instructions +0.55%, wall 1.230 to 1.240 s. Earlier 01253 +199 MB peak RSS did not reproduce (bench +0.09 MB); local malloc sampling saw hundreds of MB of reserved allocator variation with byte-identical stock binaries. 01253 trace has 102 analyzed activation jobs, zero seated activations and zero ReturnForInputs facts. Thus that workload does not retain guarded row evidence. Earlier 01979 +0.3% instructions remains a local observation. Follow-up raw data and allocator samples: /tmp/fz-return-fold.iTcTl1/bench-distill-01253.",
+      "timestamp": "2026-12-19T07:02:30Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "A call to a shared recursive activation reads the return supported by its inputs",
   "type": "bug",
-  "updated_at": "2026-12-19T06:58:09Z"
+  "updated_at": "2026-12-19T07:02:30Z"
 }
