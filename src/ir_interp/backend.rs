@@ -2178,7 +2178,7 @@ fn eval_steps<T: Telemetry + ?Sized>(
                         function.as_u32(),
                         function.denotation(),
                         callable_value_arity(program, *function, captures.len()),
-                        env_values(transport, runtime.cur_proc(), env, captures)?,
+                        &env_values(transport, runtime.cur_proc(), env, captures)?,
                     )?)
                 };
                 env.insert(*value, bound);
@@ -3153,7 +3153,7 @@ fn construction_callable_value(
     let value = if captures.is_empty() {
         AnyValue::FnRef(fn_id, arity, wrapper.denotation)
     } else {
-        make_closure_on_proc(proc, fn_id.0, wrapper.denotation, arity, captures.to_vec())?
+        make_closure_on_proc(proc, fn_id.0, wrapper.denotation, arity, captures)?
     };
     Ok(BackendBoundValue::Runtime(value))
 }
@@ -4299,7 +4299,7 @@ fn make_closure_on_proc(
     code: u32,
     denotation: fz_runtime::any_value::ClosureDenotationId,
     arity: u16,
-    captures: Vec<AnyValue>,
+    captures: &[AnyValue],
 ) -> Result<AnyValue, String> {
     let heap = &mut unsafe { &mut *proc }.heap;
     let bits = heap.alloc_closure_slots(denotation, arity, captures.len(), 0);
@@ -4319,7 +4319,7 @@ fn make_closure(
     code: u32,
     denotation: fz_runtime::any_value::ClosureDenotationId,
     arity: u16,
-    captures: Vec<AnyValue>,
+    captures: &[AnyValue],
 ) -> Result<AnyValue, String> {
     make_closure_on_proc(runtime.cur_proc(), code, denotation, arity, captures)
 }
