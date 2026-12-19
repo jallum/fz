@@ -2,14 +2,15 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-19T18:55:52Z",
   "created": "2026-12-19T17:11:42Z",
   "description": "Proposed by fz-engine (fz-probes/zq39/typed/k3/02047.md; engine unit test in k3.diff); filed by the Coordinator 2026-12-19 after a board search (wake_moved_waiters, satisfied-and-asleep, Concluded, groups differ: nothing open and equal; CLOSED neighbours with the same symptom: fz-9zq.39.4 'a kept compiler no longer panics when an edit closes a call cycle a second time', fz-t93.56 'after a failed round a job left blocked on a fact that later appears is never woken': the dig says whether this is a third instance of one cause, in which case fold the three into ONE mechanism, not a third special case). Owner: fz-engine-2 (scheduler/engine; Remediation's fz-9zq.62.77.22 owns the debug assertion that reports it, not the waking).\nDefect (engine, develop): a reader parked on Concluded(X) while the reader's group and the publisher's group differ is never woken when a later join merges them so the wait holds. wake_moved_waiters re-asks only the moved job's OWN waits, not the waits of readers waiting on it. Seen as the panic 'a blocked job is satisfied-and-asleep' (assert_no_ready_job_is_asleep) under the typed-cycle prototype (fn 491 Range.reduce_while_step/6 waiting on fn 490's ReturnType; 02047 under K1+NOREC). Reproduced by an engine unit test on UNMODIFIED develop engine code. No source program yet: develop does not reach it today (the debug assertion is the detector; in release the job would sleep forever = a hang).\nDone when: the engine unit test (k3.diff) lands red first on develop and green with the fix, at the engine seam where a group merge happens (a merge re-asks the waits of every reader parked on a job that moved groups: ONE place, no per-site compensation); the cause named by telemetry (the wake events around the merge in the unit test); no change to any observable on the corpus (ordered jobs, wakes, outputs, distiller counts identical: a program that reaches it today would be a develop bug: search the corpus for any); removals by name (any compensating wake elsewhere, per fz-9zq.39.4 / fz-t93.56, folded into the one mechanism or each kept with the case that needs it). Blocks fz-engine's C1 series (typed cycle) for 02047.",
   "id": "fz-9zq.39.7",
   "labels": [],
   "parent": "fz-9zq.39",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "A reader parked on a conclusion whose publisher joins its group is woken by the merge",
   "type": "bug",
-  "updated_at": "2026-12-19T17:11:42Z"
+  "updated_at": "2026-12-19T18:55:52Z"
 }
