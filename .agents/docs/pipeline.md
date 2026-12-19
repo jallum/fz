@@ -425,6 +425,16 @@ Compiler2 lowers one function body as:
 
 That makes local control explicit instead of positional.
 
+Planning (`Lowerer::plan_block` in `jobs/body.rs`) takes a block's straight
+steps up to the control step that ends them (`plan_segment`), and the rest of
+the block, when something follows, is the next block in the same loop. The
+chain is then finished from its last block back: each block's control step is
+given the entry of the block after it as its destination, the blocks nested in
+the step (arms, a `try` body and handler) are planned against that
+destination, and only then does the block's own entry get its id. So entry ids
+run from a chain's end to its start, and the planner's stack grows with how
+deeply blocks nest, never with how many calls a body makes in a row.
+
 `LoweredBody::clauses` is the only way to build a clause body, and it records
 the tables from the steps it is handed, so no body exists whose tables disagree
 with its steps and no later pass rebuilds them. Ownership construction reads

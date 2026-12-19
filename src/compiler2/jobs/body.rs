@@ -100,6 +100,109 @@ impl PendingBlock {
     }
 }
 
+/// A block planned up to the control step that ends it, waiting for the
+/// destination of that step's value.
+struct Segment {
+    span: Span,
+    origin: ControlEntryOrigin,
+    params: Vec<ValueId>,
+    captures: Vec<ValueId>,
+    steps: Vec<LoweredStep>,
+    end: SegmentEnd,
+}
+
+enum SegmentEnd {
+    /// The block ran out of steps; its result is its value.
+    Result(ValueId),
+    /// A control step ends the block.
+    Control(ExprStep),
+}
+
+/// The control step that ends a block's straight steps, with the constants
+/// left for the block that resumes after it.
+struct Control {
+    step: ExprStep,
+    value: ValueId,
+    carried: Unplaced,
+}
+
+/// Plans `block`'s straight steps up to the control step that ends them,
+/// placing each ground constant ahead of its first reader. A call places the
+/// constants it reads and leaves the rest to the block that resumes after it;
+/// any other control step places them all, since its nested blocks may read
+/// any.
+fn plan_segment(block: &mut PendingBlock) -> (Vec<LoweredStep>, Option<Control>) {
+    let mut lowered = Vec::new();
+    let mut unplaced = std::mem::take(&mut block.unplaced);
+    while let Some(step) = block.steps.next() {
+        match step {
+            ExprStep::Const {
+                value,
+                literal: literal @ LiteralTerm::Ground(_),
+            } => unplaced.hold(value, literal),
+            step => match control_value(&step) {
+                Some(value) => {
+                    match call_operands(&step) {
+                        Some(operands) => unplaced.place_before_call(&operands, block, value, &mut lowered),
+                        None => unplaced.place_all(&mut lowered),
+                    }
+                    return (
+                        lowered,
+                        Some(Control {
+                            step,
+                            value,
+                            carried: unplaced,
+                        }),
+                    );
+                }
+                None => {
+                    let step = lower_straight_step(step);
+                    let mut operands = Vec::new();
+                    step_used_values(&step, |value| operands.push(value));
+                    unplaced.place_read_by(&operands, &mut lowered);
+                    lowered.push(step);
+                }
+            },
+        }
+    }
+    unplaced.place_all(&mut lowered);
+    (lowered, None)
+}
+
+/// The value of a step that ends a block's straight steps: a call, or a step
+/// with blocks nested in it.
+fn control_value(step: &ExprStep) -> Option<ValueId> {
+    match step {
+        ExprStep::DirectCall { value, .. }
+        | ExprStep::ClosureCall { value, .. }
+        | ExprStep::If { value, .. }
+        | ExprStep::Dispatch { value, .. } => Some(*value),
+        ExprStep::Receive(receive) => Some(receive.value),
+        ExprStep::Try(try_step) => Some(try_step.value),
+        _ => None,
+    }
+}
+
+/// What a call reads: its module value, if it names one, or its callee, then
+/// its arguments. `None` for a step that is not a call.
+fn call_operands(step: &ExprStep) -> Option<Vec<ValueId>> {
+    match step {
+        ExprStep::DirectCall { callee, args, .. } => Some(
+            callee
+                .module_value()
+                .into_iter()
+                .chain(args.iter().map(|arg| arg.value))
+                .collect(),
+        ),
+        ExprStep::ClosureCall { callee, args, .. } => Some(
+            std::iter::once(*callee)
+                .chain(args.iter().map(|arg| arg.value))
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
 /// Ground constants whose definition waits for the step that reads them. A
 /// constant has no effect, so it is computed where it is used: ahead of its
 /// first reader in the block, or in the block that resumes after a call when
@@ -3975,6 +4078,13 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         self.ownership_pairs_compared += compared.get();
     }
 
+    /// Plans `block` and every block that resumes after one of its control
+    /// steps, returning the entry that starts it. Each resuming block is
+    /// planned before the block it resumes, so it has its entry when that
+    /// block's control step is given its destination; blocks nested in a
+    /// control step are planned after the block that resumes after it. The
+    /// blocks that resume one after another are taken in a loop, so a body's
+    /// length does not deepen the planner's stack; only nesting does.
     fn plan_block(
         &mut self,
         block: PendingBlock,
@@ -3984,300 +4094,252 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         captures: Vec<ValueId>,
         entries: &mut Vec<LoweredEntry>,
     ) -> ControlEntryId {
-        let span = block.span;
-        let (steps, tail) = self.plan_steps(block, dest, entries);
-        let entry_id = ControlEntryId::from_u32(entries.len() as u32);
-        entries.push(LoweredEntry {
-            span,
-            origin,
-            params,
-            captures,
-            capture_owners: Vec::new(),
-            physical_captures: Vec::new(),
-            physical_params: Vec::new(),
-            steps,
-            tail,
-        });
-        entry_id
-    }
-
-    /// Where the value of a control step goes: out of the block when the step
-    /// is the block's last and its result, otherwise into an entry that plans
-    /// the rest of the block.
-    ///
-    /// `unplaced` are the constants the step does not read; the rest of the
-    /// block places them.
-    fn plan_continuation(
-        &mut self,
-        mut rest: PendingBlock,
-        value: ValueId,
-        dest: ControlDestination,
-        unplaced: Unplaced,
-        entries: &mut Vec<LoweredEntry>,
-    ) -> ControlDestination {
-        if rest.resumes_nothing_after(value) {
-            debug_assert!(
-                unplaced.0.is_empty(),
-                "a call that resumes nothing has placed its constants"
-            );
-            return dest;
-        }
-        rest.unplaced = unplaced;
-        let resume = self.plan_block(
-            rest,
-            ControlEntryOrigin::DeliveredResume { value },
-            dest,
-            Vec::new(),
-            Vec::new(),
-            entries,
-        );
-        ControlDestination::Deliver(resume)
-    }
-
-    fn plan_steps(
-        &mut self,
-        mut block: PendingBlock,
-        dest: ControlDestination,
-        entries: &mut Vec<LoweredEntry>,
-    ) -> (Vec<LoweredStep>, LoweredTail) {
-        let mut lowered = Vec::new();
-        let mut unplaced = std::mem::take(&mut block.unplaced);
-        while let Some(step) = block.steps.next() {
-            match step {
-                ExprStep::DirectCall {
-                    value,
-                    callsite,
-                    callee,
-                    args,
-                } => {
-                    let operands = callee
-                        .module_value()
-                        .into_iter()
-                        .chain(args.iter().map(|arg| arg.value));
-                    unplaced.place_before_call(&operands.collect::<Vec<_>>(), &block, value, &mut lowered);
-                    let dest = self.plan_continuation(block, value, dest, unplaced, entries);
-                    return (
-                        lowered,
-                        LoweredTail::DirectCall {
-                            value,
-                            callsite,
-                            callee,
-                            args,
-                            dest,
-                        },
-                    );
-                }
-                ExprStep::ClosureCall {
-                    value,
-                    callsite,
-                    callee,
-                    args,
-                } => {
-                    let operands = std::iter::once(callee).chain(args.iter().map(|arg| arg.value));
-                    unplaced.place_before_call(&operands.collect::<Vec<_>>(), &block, value, &mut lowered);
-                    let dest = self.plan_continuation(block, value, dest, unplaced, entries);
-                    return (
-                        lowered,
-                        LoweredTail::ClosureCall {
-                            value,
-                            callsite,
-                            callee,
-                            args,
-                            dest,
-                        },
-                    );
-                }
-                ExprStep::If {
-                    value,
-                    cond,
-                    then_block,
-                    else_block,
-                } => {
-                    unplaced.place_all(&mut lowered);
-                    let branch_dest = self.plan_continuation(block, value, dest, Unplaced::default(), entries);
-                    let then_entry = self.plan_block(
-                        then_block.into_pending(),
-                        ControlEntryOrigin::Branch,
-                        branch_dest.clone(),
-                        Vec::new(),
-                        Vec::new(),
-                        entries,
-                    );
-                    let else_entry = self.plan_block(
-                        else_block.into_pending(),
-                        ControlEntryOrigin::Branch,
-                        branch_dest,
-                        Vec::new(),
-                        Vec::new(),
-                        entries,
-                    );
-                    return (
-                        lowered,
-                        LoweredTail::If {
-                            cond,
-                            then_entry,
-                            else_entry,
-                        },
-                    );
-                }
-                ExprStep::Dispatch {
-                    value,
-                    inputs,
-                    bindings,
-                    dispatch,
-                } => {
-                    let ExprDispatch {
-                        plan,
-                        arm_blocks,
-                        miss_block,
-                        map_base,
-                    } = *dispatch;
-                    unplaced.place_all(&mut lowered);
-                    let branch_dest = self.plan_continuation(block, value, dest, Unplaced::default(), entries);
-                    let outcomes = arm_blocks
-                        .into_iter()
-                        .map(|arm| {
-                            let params = arm.arguments.iter().map(|argument| argument.parameter).collect();
-                            let target = self.plan_block(
-                                arm.block.into_pending(),
-                                ControlEntryOrigin::Branch,
-                                branch_dest.clone(),
-                                params,
-                                Vec::new(),
-                                entries,
-                            );
-                            super::super::body::OutcomeEdge {
-                                target,
-                                arguments: arm.arguments,
-                            }
-                        })
-                        .collect::<Vec<_>>();
-                    let miss_entry = miss_block.map(|miss_block| {
-                        self.plan_block(
-                            miss_block.into_pending(),
-                            ControlEntryOrigin::Branch,
-                            branch_dest,
-                            Vec::new(),
-                            Vec::new(),
-                            entries,
-                        )
-                    });
-                    return (
-                        lowered,
-                        LoweredTail::Dispatch {
-                            inputs,
-                            bindings,
-                            dispatch: Box::new(
-                                ControlDispatch::new(plan, outcomes, miss_entry).testing_a_map_base(map_base),
-                            ),
-                        },
-                    );
-                }
-                ExprStep::Receive(receive) => {
-                    let ExprReceive {
-                        value,
-                        bindings,
-                        dispatch,
-                        outcomes,
-                        after,
-                        captures,
-                    } = *receive;
-                    unplaced.place_all(&mut lowered);
-                    let branch_dest = self.plan_continuation(block, value, dest, Unplaced::default(), entries);
-                    let receive_dest = branch_dest.clone();
-                    let outcomes = outcomes
-                        .into_iter()
-                        .map(|outcome| {
-                            let target = self.plan_block(
-                                outcome.block.into_pending(),
-                                ControlEntryOrigin::ReceiveOutcome,
-                                branch_dest.clone(),
-                                outcome.arguments.iter().map(|argument| argument.parameter).collect(),
-                                captures.clone(),
-                                entries,
-                            );
-                            super::super::body::OutcomeEdge {
-                                arguments: outcome.arguments,
-                                target,
-                            }
-                        })
-                        .collect::<Vec<_>>();
-                    let after = after.map(|after| {
-                        let entry = self.plan_block(
-                            after.body.into_pending(),
-                            ControlEntryOrigin::ReceiveOutcome,
-                            branch_dest,
-                            Vec::new(),
-                            captures,
-                            entries,
+        let mut segments = Vec::new();
+        let mut next = Some((block, origin, params, captures));
+        while let Some((mut block, origin, params, captures)) = next.take() {
+            let span = block.span;
+            let (steps, control) = plan_segment(&mut block);
+            let end = match control {
+                None => SegmentEnd::Result(block.result),
+                Some(Control { step, value, carried }) => {
+                    if block.resumes_nothing_after(value) {
+                        debug_assert!(
+                            carried.0.is_empty(),
+                            "a call that resumes nothing has placed its constants"
                         );
-                        ReceiveAfter {
-                            span: after.span,
-                            timeout: after.timeout,
-                            entry,
-                        }
-                    });
-                    return (
-                        lowered,
-                        LoweredTail::Receive(Box::new(super::super::body::LoweredReceive {
-                            bindings,
-                            dispatch,
-                            outcomes,
-                            after,
-                            dest: receive_dest,
-                        })),
-                    );
+                    } else {
+                        block.unplaced = carried;
+                        next = Some((
+                            block,
+                            ControlEntryOrigin::DeliveredResume { value },
+                            Vec::new(),
+                            Vec::new(),
+                        ));
+                    }
+                    SegmentEnd::Control(step)
                 }
-                ExprStep::Try(try_step) => {
-                    let ExprTry {
-                        value,
-                        body,
-                        handler,
-                        params,
-                        captures,
-                        bottom,
-                    } = *try_step;
-                    unplaced.place_all(&mut lowered);
-                    let branch_dest = self.plan_continuation(block, value, dest, Unplaced::default(), entries);
-                    let body = self.plan_block(
-                        body.into_pending(),
-                        ControlEntryOrigin::Branch,
-                        branch_dest.clone(),
-                        Vec::new(),
-                        Vec::new(),
-                        entries,
-                    );
-                    let handler = self.plan_block(
-                        handler.into_pending(),
-                        ControlEntryOrigin::Handler,
-                        branch_dest,
-                        params,
-                        captures,
-                        entries,
-                    );
-                    return (lowered, LoweredTail::Try { body, handler, bottom });
-                }
-                ExprStep::Const {
-                    value,
-                    literal: literal @ LiteralTerm::Ground(_),
-                } => unplaced.hold(value, literal),
-                step => {
-                    let step = lower_straight_step(step);
-                    let mut operands = Vec::new();
-                    step_used_values(&step, |value| operands.push(value));
-                    unplaced.place_read_by(&operands, &mut lowered);
-                    lowered.push(step);
-                }
-            }
+            };
+            segments.push(Segment {
+                span,
+                origin,
+                params,
+                captures,
+                steps,
+                end,
+            });
         }
-        unplaced.place_all(&mut lowered);
-        (
-            lowered,
-            LoweredTail::Value {
-                value: block.result,
+        let mut dest = dest;
+        let mut first = None;
+        while let Some(segment) = segments.pop() {
+            let tail = match segment.end {
+                SegmentEnd::Result(value) => LoweredTail::Value { value, dest },
+                SegmentEnd::Control(step) => self.finish_control(step, dest, entries),
+            };
+            let entry_id = ControlEntryId::from_u32(entries.len() as u32);
+            entries.push(LoweredEntry {
+                span: segment.span,
+                origin: segment.origin,
+                params: segment.params,
+                captures: segment.captures,
+                capture_owners: Vec::new(),
+                physical_captures: Vec::new(),
+                physical_params: Vec::new(),
+                steps: segment.steps,
+                tail,
+            });
+            dest = ControlDestination::Deliver(entry_id);
+            first = Some(entry_id);
+        }
+        first.expect("a block plans at least one entry")
+    }
+
+    /// The tail of a control step that ends a block, given where its value
+    /// goes: the blocks nested in it are planned here, each delivering to
+    /// `dest`.
+    fn finish_control(
+        &mut self,
+        step: ExprStep,
+        dest: ControlDestination,
+        entries: &mut Vec<LoweredEntry>,
+    ) -> LoweredTail {
+        match step {
+            ExprStep::DirectCall {
+                value,
+                callsite,
+                callee,
+                args,
+            } => LoweredTail::DirectCall {
+                value,
+                callsite,
+                callee,
+                args,
                 dest,
             },
-        )
+            ExprStep::ClosureCall {
+                value,
+                callsite,
+                callee,
+                args,
+            } => LoweredTail::ClosureCall {
+                value,
+                callsite,
+                callee,
+                args,
+                dest,
+            },
+            ExprStep::If {
+                cond,
+                then_block,
+                else_block,
+                ..
+            } => {
+                let then_entry = self.plan_block(
+                    then_block.into_pending(),
+                    ControlEntryOrigin::Branch,
+                    dest.clone(),
+                    Vec::new(),
+                    Vec::new(),
+                    entries,
+                );
+                let else_entry = self.plan_block(
+                    else_block.into_pending(),
+                    ControlEntryOrigin::Branch,
+                    dest,
+                    Vec::new(),
+                    Vec::new(),
+                    entries,
+                );
+                LoweredTail::If {
+                    cond,
+                    then_entry,
+                    else_entry,
+                }
+            }
+            ExprStep::Dispatch {
+                inputs,
+                bindings,
+                dispatch,
+                ..
+            } => {
+                let ExprDispatch {
+                    plan,
+                    arm_blocks,
+                    miss_block,
+                    map_base,
+                } = *dispatch;
+                let outcomes = arm_blocks
+                    .into_iter()
+                    .map(|arm| {
+                        let params = arm.arguments.iter().map(|argument| argument.parameter).collect();
+                        let target = self.plan_block(
+                            arm.block.into_pending(),
+                            ControlEntryOrigin::Branch,
+                            dest.clone(),
+                            params,
+                            Vec::new(),
+                            entries,
+                        );
+                        super::super::body::OutcomeEdge {
+                            target,
+                            arguments: arm.arguments,
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                let miss_entry = miss_block.map(|miss_block| {
+                    self.plan_block(
+                        miss_block.into_pending(),
+                        ControlEntryOrigin::Branch,
+                        dest,
+                        Vec::new(),
+                        Vec::new(),
+                        entries,
+                    )
+                });
+                LoweredTail::Dispatch {
+                    inputs,
+                    bindings,
+                    dispatch: Box::new(ControlDispatch::new(plan, outcomes, miss_entry).testing_a_map_base(map_base)),
+                }
+            }
+            ExprStep::Receive(receive) => {
+                let ExprReceive {
+                    bindings,
+                    dispatch,
+                    outcomes,
+                    after,
+                    captures,
+                    ..
+                } = *receive;
+                let receive_dest = dest.clone();
+                let outcomes = outcomes
+                    .into_iter()
+                    .map(|outcome| {
+                        let target = self.plan_block(
+                            outcome.block.into_pending(),
+                            ControlEntryOrigin::ReceiveOutcome,
+                            dest.clone(),
+                            outcome.arguments.iter().map(|argument| argument.parameter).collect(),
+                            captures.clone(),
+                            entries,
+                        );
+                        super::super::body::OutcomeEdge {
+                            arguments: outcome.arguments,
+                            target,
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                let after = after.map(|after| {
+                    let entry = self.plan_block(
+                        after.body.into_pending(),
+                        ControlEntryOrigin::ReceiveOutcome,
+                        dest,
+                        Vec::new(),
+                        captures,
+                        entries,
+                    );
+                    ReceiveAfter {
+                        span: after.span,
+                        timeout: after.timeout,
+                        entry,
+                    }
+                });
+                LoweredTail::Receive(Box::new(super::super::body::LoweredReceive {
+                    bindings,
+                    dispatch,
+                    outcomes,
+                    after,
+                    dest: receive_dest,
+                }))
+            }
+            ExprStep::Try(try_step) => {
+                let ExprTry {
+                    body,
+                    handler,
+                    params,
+                    captures,
+                    bottom,
+                    ..
+                } = *try_step;
+                let body = self.plan_block(
+                    body.into_pending(),
+                    ControlEntryOrigin::Branch,
+                    dest.clone(),
+                    Vec::new(),
+                    Vec::new(),
+                    entries,
+                );
+                let handler = self.plan_block(
+                    handler.into_pending(),
+                    ControlEntryOrigin::Handler,
+                    dest,
+                    params,
+                    captures,
+                    entries,
+                );
+                LoweredTail::Try { body, handler, bottom }
+            }
+            step => unreachable!("only a control step ends a block, not {step:?}"),
+        }
     }
 
     /// `pattern = value` is a decision of one row that raises `MatchError`

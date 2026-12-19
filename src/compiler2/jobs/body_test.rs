@@ -333,3 +333,52 @@ fn a_constant_read_before_and_after_a_call_keeps_its_one_definition_and_is_captu
         "the entry after the call captures it"
     );
 }
+
+/// Lowers `def f(x)` whose body is `steps`, then `x`, on a thread with the
+/// stack Rust gives a spawned thread, demanding nothing but `f`'s lowered
+/// body. Answers how many entries the body lowered to.
+fn lowered_entries_on_a_small_stack(steps: String) -> usize {
+    use super::super::drive::{ExecutionContext, FactKey};
+    use super::super::identity::ModuleId;
+    use super::super::{WorkStartReason, World, pull::ProductSessions};
+    std::thread::Builder::new()
+        .stack_size(2 << 20)
+        .spawn(move || {
+            let tel = ConfiguredTelemetry::new();
+            let mut world = World::new();
+            let mut sessions = ProductSessions::default();
+            world.submit_code(
+                Some("long_body.fz".to_string()),
+                format!("def f(x) do\n{steps}    x\nend\n"),
+            );
+            let f = world.reference_function(ModuleId::GLOBAL, "f", 1);
+            // The lowered body's producer waits on the facts it is gated on;
+            // each drive lands one more of them, as the macro door's loop does.
+            loop {
+                if let Some(body) = world.lowered_body_if_defined(f) {
+                    let super::super::body::LoweredBody::Clauses { entries, .. } = &*body;
+                    return entries.len();
+                }
+                let demanded = world.demand_fact_producer(&FactKey::LoweredBody(f), WorkStartReason::Ignition);
+                let outcome = ExecutionContext::drive_standalone(&mut world, &tel, &mut sessions, None);
+                assert!(
+                    matches!(outcome, fz_engine::DriveOutcome::Resolved) && demanded > 0,
+                    "f's lowered body should land: {outcome:?}"
+                );
+            }
+        })
+        .expect("spawn the lowering's thread")
+        .join()
+        .expect("lowering finishes on its thread's stack")
+}
+
+/// Each call's return resumes the rest of the body in a new entry, so a
+/// body of ten thousand calls in a row lowers to a chain of ten thousand
+/// entries: the clause's own, then one after each call but the last, whose
+/// value is the body's. The planner takes that chain in a loop, so the
+/// body's length does not deepen its stack.
+#[test]
+fn a_body_of_ten_thousand_calls_in_a_row_lowers_on_a_small_stack() {
+    let steps = (1..=10_000).map(|i| format!("    x = x + {i}\n")).collect::<String>();
+    assert_eq!(lowered_entries_on_a_small_stack(steps), 10_000);
+}
