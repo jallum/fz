@@ -1174,16 +1174,7 @@ impl TrimmedPlans {
 pub struct ActivationSlot {
     first_submission: Option<SourceOwner>,
     return_ty: Option<Ty>,
-    /// Strict ascents of the return evidence since the last rebase.
-    ascents: u32,
     analysis: Option<ActivationAnalysis>,
-}
-
-/// The outcome of installing one round's return evidence.
-#[derive(Debug, Clone, Copy)]
-pub struct ReturnDefine {
-    pub changed: bool,
-    pub ascents: u32,
 }
 
 #[derive(Debug, Default)]
@@ -1740,10 +1731,9 @@ impl ActivationMap {
     }
 
     pub fn reset_return(&mut self, key: &ActivationKey) -> bool {
-        self.slots.get_mut(key).is_some_and(|slot| {
-            slot.ascents = 0;
-            slot.return_ty.take().is_some()
-        })
+        self.slots
+            .get_mut(key)
+            .is_some_and(|slot| slot.return_ty.take().is_some())
     }
 
     pub fn get(&self, key: &ActivationKey) -> Option<&ActivationSlot> {
@@ -1767,40 +1757,31 @@ impl ActivationMap {
         key: &ActivationKey,
         evidence: Option<Ty>,
         rebased: bool,
-    ) -> ReturnDefine {
+    ) -> bool {
         let slot = self.slot(key);
         if rebased {
             let changed = slot.return_ty != evidence;
             slot.return_ty = evidence;
-            slot.ascents = 0;
-            return ReturnDefine { changed, ascents: 0 };
+            return changed;
         }
-        let unchanged = ReturnDefine {
-            changed: false,
-            ascents: slot.ascents,
-        };
         let Some(next) = evidence else {
-            return unchanged;
+            return false;
         };
         let joined = match slot.return_ty {
             None => next,
-            Some(current) if current == next => return unchanged,
+            Some(current) if current == next => return false,
             Some(current) => types.union(current, next),
         };
         if Some(joined) == slot.return_ty {
-            return unchanged;
+            return false;
         }
-        slot.ascents += 1;
         let joined = match slot.return_ty {
             Some(previous) => types.clash_fold(previous, joined).unwrap_or(joined),
             None => joined,
         };
         let changed = Some(joined) != slot.return_ty;
         slot.return_ty = Some(joined);
-        ReturnDefine {
-            changed,
-            ascents: slot.ascents,
-        }
+        changed
     }
 
     pub fn define_analysis(&mut self, key: &ActivationKey, analysis: ActivationAnalysis) -> bool {
@@ -2029,19 +2010,12 @@ impl ActivationSlot {
         Self {
             first_submission,
             return_ty: None,
-            ascents: 0,
             analysis: None,
         }
     }
 
     pub fn return_ty(&self) -> Option<&Ty> {
         self.return_ty.as_ref()
-    }
-
-    /// Strict ascents of the return evidence since the last rebase: which
-    /// round of the ladder the stored value came from.
-    pub fn return_ascents(&self) -> u32 {
-        self.ascents
     }
 
     pub fn analysis(&self) -> Option<&ActivationAnalysis> {

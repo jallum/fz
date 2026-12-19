@@ -1780,26 +1780,14 @@ mod tests {
         let any = world.types_mut().any();
         let int = world.types_mut().int();
 
-        assert!(
-            activations
-                .define_return(world.types_mut(), &key, Some(any), false)
-                .changed
-        );
+        assert!(activations.define_return(world.types_mut(), &key, Some(any), false));
         // Within an epoch evidence only ascends: int joins into any and
         // disappears — descent is unrepresentable without a ground shift.
-        assert!(
-            !activations
-                .define_return(world.types_mut(), &key, Some(int), false)
-                .changed
-        );
+        assert!(!activations.define_return(world.types_mut(), &key, Some(int), false));
         assert_eq!(activations.get(&key).and_then(|slot| slot.return_ty()), Some(&any));
 
         // The ground shifted (rebase): the fresh derivation replaces.
-        assert!(
-            activations
-                .define_return(world.types_mut(), &key, Some(int), true)
-                .changed
-        );
+        assert!(activations.define_return(world.types_mut(), &key, Some(int), true));
         assert_eq!(activations.get(&key).and_then(|slot| slot.return_ty()), Some(&int));
     }
 
@@ -1812,13 +1800,9 @@ mod tests {
         let int = world.types_mut().int();
 
         // No evidence adds nothing — before and after real evidence lands.
-        assert!(!activations.define_return(world.types_mut(), &key, None, false).changed);
-        assert!(
-            activations
-                .define_return(world.types_mut(), &key, Some(int), false)
-                .changed
-        );
-        assert!(!activations.define_return(world.types_mut(), &key, None, false).changed);
+        assert!(!activations.define_return(world.types_mut(), &key, None, false));
+        assert!(activations.define_return(world.types_mut(), &key, Some(int), false));
+        assert!(!activations.define_return(world.types_mut(), &key, None, false));
         assert_eq!(activations.get(&key).and_then(|slot| slot.return_ty()), Some(&int));
     }
 
@@ -1832,23 +1816,11 @@ mod tests {
         let atom = world.types_mut().atom();
         let both = world.types_mut().union(int, atom);
 
-        assert!(
-            activations
-                .define_return(world.types_mut(), &key, Some(int), false)
-                .changed
-        );
+        assert!(activations.define_return(world.types_mut(), &key, Some(int), false));
         // Equal republication is quiet — the load-bearing scheduler
         // invariant: changed=false wakes nobody.
-        assert!(
-            !activations
-                .define_return(world.types_mut(), &key, Some(int), false)
-                .changed
-        );
-        assert!(
-            activations
-                .define_return(world.types_mut(), &key, Some(atom), false)
-                .changed
-        );
+        assert!(!activations.define_return(world.types_mut(), &key, Some(int), false));
+        assert!(activations.define_return(world.types_mut(), &key, Some(atom), false));
         assert_eq!(activations.get(&key).and_then(|slot| slot.return_ty()), Some(&both));
     }
 
@@ -1873,15 +1845,9 @@ mod tests {
         assert_ne!(joined, narrow_list, "the join must retain the second closure surface");
         assert!(!world.types().row_column_dominates(&joined, &narrow_list));
 
+        assert!(activations.define_return(world.types_mut(), &key, Some(narrow_list), false));
         assert!(
-            activations
-                .define_return(world.types_mut(), &key, Some(narrow_list), false)
-                .changed
-        );
-        assert!(
-            activations
-                .define_return(world.types_mut(), &key, Some(wide_list), false)
-                .changed,
+            activations.define_return(world.types_mut(), &key, Some(wide_list), false),
             "a closure shape change must still publish"
         );
         let published = *activations
@@ -1924,15 +1890,9 @@ mod tests {
             world.types_mut().callable_value_clauses(&ground)
         );
 
+        assert!(activations.define_return(world.types_mut(), &key, Some(loose_list), false));
         assert!(
-            activations
-                .define_return(world.types_mut(), &key, Some(loose_list), false)
-                .changed
-        );
-        assert!(
-            activations
-                .define_return(world.types_mut(), &key, Some(ground_list), false)
-                .changed,
+            activations.define_return(world.types_mut(), &key, Some(ground_list), false),
             "grounding a closure surface must still publish"
         );
         let published = *activations
@@ -1966,15 +1926,9 @@ mod tests {
         let one = world.types_mut().cons_cell(element, empty);
         let two = world.types_mut().cons_cell(element, one);
 
+        assert!(activations.define_return(world.types_mut(), &key, Some(one), false));
         assert!(
-            activations
-                .define_return(world.types_mut(), &key, Some(one), false)
-                .changed
-        );
-        assert!(
-            activations
-                .define_return(world.types_mut(), &key, Some(two), false)
-                .changed,
+            activations.define_return(world.types_mut(), &key, Some(two), false),
             "a genuinely new exact length must still ascend"
         );
     }
@@ -1989,16 +1943,8 @@ mod tests {
         let target = world.reference_function(super::super::super::identity::ModuleId::GLOBAL, "f", 1);
         let closure = world.closure_ty(target, vec![int]);
 
-        assert!(
-            activations
-                .define_return(world.types_mut(), &key, Some(closure), false)
-                .changed
-        );
-        assert!(
-            activations
-                .define_return(world.types_mut(), &key, Some(int), false)
-                .changed
-        );
+        assert!(activations.define_return(world.types_mut(), &key, Some(closure), false));
+        assert!(activations.define_return(world.types_mut(), &key, Some(int), false));
         let joined = *activations
             .get(&key)
             .and_then(|slot| slot.return_ty())
@@ -2023,8 +1969,8 @@ mod tests {
         for index in 0..64 {
             let atom = world.types_mut().atom_lit(&format!("a{index}"));
             reached = world.types_mut().union(reached, atom);
-            let outcome = activations.define_return(world.types_mut(), &key, Some(atom), false);
-            assert!(outcome.changed, "atom {index} is a strict ascent");
+            let changed = activations.define_return(world.types_mut(), &key, Some(atom), false);
+            assert!(changed, "atom {index} is a strict ascent");
         }
         assert_eq!(
             activations.get(&key).and_then(|slot| slot.return_ty()),
@@ -2046,8 +1992,8 @@ mod tests {
         let mut ty = world.types_mut().int();
         for round in 0..8 {
             ty = world.types_mut().list(ty);
-            let outcome = activations.define_return(world.types_mut(), &key, Some(ty), false);
-            if !outcome.changed {
+            let changed = activations.define_return(world.types_mut(), &key, Some(ty), false);
+            if !changed {
                 assert!(
                     !world.types_mut().take_clash_folds().is_empty(),
                     "the ascent ended because a clash folded, round {round}"
@@ -2079,8 +2025,8 @@ mod tests {
             world.types_mut().list(bin),
         ];
         for rung in rungs {
-            let outcome = activations.define_return(world.types_mut(), &key, Some(rung), false);
-            assert!(outcome.changed);
+            let changed = activations.define_return(world.types_mut(), &key, Some(rung), false);
+            assert!(changed);
             assert!(
                 world.types_mut().take_clash_folds().is_empty(),
                 "ordinary growth is not a repeat"

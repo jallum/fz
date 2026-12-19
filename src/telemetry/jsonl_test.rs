@@ -857,7 +857,7 @@ fn jsonl_emits_return_type_revisions() {
     let names = canon_function_names(&trace);
 
     let defined = trace.events_named(&["fz", "compiler2", "return_type", "defined"]);
-    let build_ascents = defined
+    let build_revisions = defined
         .iter()
         .filter(|event| {
             let activation = &event.metadata["activation"];
@@ -865,7 +865,7 @@ fn jsonl_emits_return_type_revisions() {
                 .get(&activation["function_id"].as_u64().expect("an activation function id"))
                 .is_some_and(|name| name == "build/1")
         })
-        .map(|event| {
+        .inspect(|event| {
             let activation = &event.metadata["activation"];
             assert!(
                 activation["root_id"].is_u64() && activation["arrow"].is_u64(),
@@ -876,32 +876,14 @@ fn jsonl_emits_return_type_revisions() {
                 "a revision carries the evidence it installed: {}",
                 event.semantic
             );
-            event.semantic["ascents"]
-                .as_u64()
-                .expect("a revision counts its ascent")
         })
-        .collect::<Vec<_>>();
+        .count();
 
     assert!(
-        build_ascents.len() > 1,
-        "a recursive return climbs more than one round; saw {build_ascents:?} of {} return revisions in total",
+        build_revisions > 1,
+        "a recursive return climbs more than one round; saw {build_revisions} of {} return revisions in total",
         defined.len()
     );
-    // `ascents` counts strict ascents since the activation's last rebase, so it
-    // is monotone within an epoch and starts over at the next one. A revision
-    // whose counter did not climb is therefore not a violation but an epoch
-    // boundary, and the claim to check is that each epoch climbs from one.
-    for epoch in ascent_epochs(&build_ascents) {
-        assert_eq!(
-            epoch.first().copied(),
-            Some(1),
-            "an epoch's first revision is its first ascent: {epoch:?} of {build_ascents:?}"
-        );
-        assert!(
-            epoch.windows(2).all(|pair| pair[0] < pair[1]),
-            "the ascent counter only climbs within an epoch: {epoch:?} of {build_ascents:?}"
-        );
-    }
 
     let folded = trace.events_named(&["fz", "compiler2", "type", "clash_folded"]);
     assert_eq!(folded.len(), 1, "the stream shows the one fold that ended the ladder");
@@ -914,21 +896,6 @@ fn jsonl_emits_return_type_revisions() {
     );
     assert!(fold.metadata["path"].is_string() && fold.metadata["function_id"].is_u64());
     assert!(fold.measurements["ancestor_depth"].is_u64() && fold.measurements["path_len"].is_u64());
-}
-
-/// Splits one activation's ascent counters into epochs. The counter resets to
-/// zero when the activation is rebased and starts climbing again, so a value
-/// that does not exceed its predecessor opens a new epoch rather than breaking
-/// monotonicity.
-fn ascent_epochs(ascents: &[u64]) -> Vec<Vec<u64>> {
-    let mut epochs: Vec<Vec<u64>> = Vec::new();
-    for ascent in ascents {
-        match epochs.last_mut() {
-            Some(epoch) if epoch.last().is_some_and(|last| *last < *ascent) => epoch.push(*ascent),
-            _ => epochs.push(vec![*ascent]),
-        }
-    }
-    epochs
 }
 
 /// The claims that feed the return ascent travel with it: an activation's

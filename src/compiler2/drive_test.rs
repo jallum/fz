@@ -23907,10 +23907,10 @@ fn compiler2_productive_deepening_terminates_by_a_cycle_fold() {
 /// What one cold compile of a tuple-ladder program costs through the product
 /// pull every door makes.
 ///
-/// These are whole-compile totals, not the ladder's own round counter. A rebase
-/// resets `ActivationSlot::ascents` to zero and starts the climb again, and
-/// every revision in the new epoch still fires `return_type.defined`, so a
-/// warm or re-driven world counts the epochs together while `ascents` does not.
+/// These are whole-compile totals. A rebase starts an activation's climb
+/// again, and every revision in the new epoch still fires
+/// `return_type.defined`, so a warm or re-driven world counts the epochs
+/// together.
 #[derive(Debug, PartialEq, Eq)]
 struct TupleLadderCosts {
     build_analyses: Vec<u64>,

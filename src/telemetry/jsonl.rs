@@ -1506,13 +1506,8 @@ fn write_compiler2_semantic(out: &mut String, ev: &Event<'_, '_, '_>) {
     };
     match ev.name {
         ["fz", "compiler2", "return_type", "defined"] => {
-            // `ascents` is the ladder's own round counter, not a fact
-            // revision: it counts strict ascents of this activation's return
-            // evidence since its last rebase.
             out.push_str(",\"semantic\":{\"return\":");
             write_optional_type(out, world, world.activation_return_evidence(activation));
-            out.push_str(",\"ascents\":");
-            push_u64(out, world.activation_return_ascents(activation) as u64);
             out.push('}');
         }
         ["fz", "compiler2", "activation_analysis", "defined"] => {
