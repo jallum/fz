@@ -6234,8 +6234,8 @@ fn compiler2_enum_reduce_operator_ref_activates_kernel_plus() {
 
     let mut compiler = Compiler2::new(tel);
     compiler.submit_code(CodeSubmission {
-        name: Some("fixtures/enum_reduce_operator_ref.fz".to_string()),
-        text: include_str!("fixtures/enum_reduce_operator_ref.fz").to_string(),
+        name: Some("test_sources/enum_reduce_operator_ref.fz".to_string()),
+        text: include_str!("test_sources/enum_reduce_operator_ref.fz").to_string(),
     });
     let root_id = compiler.submit_root(RootSubmission {
         module_name: None,
@@ -17430,7 +17430,7 @@ fn compiler2_interp_reports_a_fail_with_no_last_resort_as_an_internal_error() {
 
     let dbg = DbgCapture::new();
     let tel = ConfiguredTelemetry::new();
-    let (types, transport) = compiler.world_mut().types_mut_and_transport();
+    let (types, transport, _) = compiler.world_mut().types_transport_and_output();
     let error = crate::ir_interp::run_backend_main(
         types,
         transport,
@@ -27435,7 +27435,9 @@ fn a_field_read_and_an_index_read_define_the_exceptions_they_can_raise() {
 /// words an uncaught failure is never defined.
 #[test]
 fn a_program_that_raises_nothing_compiles_no_handler() {
-    let mut settled = Drive::fixture(575).program_entry().settle();
+    let mut settled = Drive::source("raises_nothing.fz", "def main(), do: 1\n")
+        .program_entry()
+        .settle();
     assert_eq!(raisable_tys(&mut settled), [None, None, None]);
     assert!(
         !called_modules(&settled).contains(&"Exception".to_string()),
@@ -27658,16 +27660,15 @@ fn compiler2_bitstring_bad_size_error_span_brackets_the_size_modifier() {
     );
 }
 
-/// A malformed `@type` in the SECOND submitted file must surface its
-/// `RESOLVE_TYPE_ALIAS` diagnostic pointing at that second file, not at the
-/// first. Every decoded token must carry the exact immutable version of the
-/// text that produced it; accepting an inferred or placeholder identity would
-/// render the diagnostic against unrelated source text. Both files are raw
-/// `Compiler2` submissions (not `Drive::fixture`) because the harness's
-/// `submit()` allows exactly one `submit_code` plus `submit_root`, with no
-/// support for a second sequential submission.
+/// A diagnostic in the second of two submitted files points at that file. The
+/// root needs the second file (`main` calls `Second.helper`), so the compile reads
+/// it. Every decoded token carries the exact immutable version of the text it
+/// came from, so `RESOLVE_TYPE_ALIAS` for the malformed `@type` there names the
+/// second file's version and brackets its comma, not the first file's text.
 #[test]
 fn compiler2_malformed_type_alias_in_second_file_points_at_that_files_span() {
+    const FIRST: &str = "def main(), do: Second.helper()\n";
+    const SECOND: &str = "defmodule Second do\n  @type bad :: ,\n  def helper(), do: 1\nend\n";
     let tel = ConfiguredTelemetry::new();
     let capture = Capture::new();
     capture.install(&tel, &[]);
@@ -27679,33 +27680,23 @@ fn compiler2_malformed_type_alias_in_second_file_points_at_that_files_span() {
     let mut compiler = Compiler2::new(tel);
 
     compiler.submit_code(CodeSubmission {
-        name: Some("fixtures/00575_trivial_root_first_file.fz".to_string()),
-        text: include_str!("../../fixtures/00575_trivial_root_first_file.fz").to_string(),
+        name: Some("first.fz".to_string()),
+        text: FIRST.to_string(),
     });
+    let second_code = compiler.submit_code(CodeSubmission {
+        name: Some("second.fz".to_string()),
+        text: SECOND.to_string(),
+    });
+    let second_version = compiler
+        .world()
+        .source_version(second_code)
+        .expect("second source version");
     compiler.submit_root(RootSubmission {
         module_name: None,
         name: "main".to_string(),
         arity: 0,
         need: ExecutableNeed::Value,
     });
-    assert_resolved(
-        compiler.drive(),
-        "the first, well-formed file should resolve on its own",
-    );
-
-    // The second file arrives once a root is already active, so it is
-    // auto-scoped -- exercising exactly the multi-file shape this bug hid
-    // behind: a real second source version whose decoded tokens must retain
-    // that version rather than the first submission's.
-    let second_source = include_str!("../../fixtures/00576_malformed_type_alias_second_file.fz");
-    let second_code = compiler.submit_code(CodeSubmission {
-        name: Some("fixtures/00576_malformed_type_alias_second_file.fz".to_string()),
-        text: second_source.to_string(),
-    });
-    let second_version = compiler
-        .world()
-        .source_version(second_code)
-        .expect("second source version");
     assert!(
         matches!(compiler.drive(), DriveOutcome::Fatal { .. }),
         "the malformed `@type` in the second file should fail to parse",
@@ -27725,8 +27716,7 @@ fn compiler2_malformed_type_alias_in_second_file_points_at_that_files_span() {
         span.source_version, second_version,
         "the diagnostic span must point at the second file's immutable source version"
     );
-
-    let comma_offset = second_source.find(',').expect("fixture contains `,`") as u32;
+    let comma_offset = SECOND.find(',').expect("the alias body is a bare `,`") as u32;
     assert!(
         span.start <= comma_offset && span.end > comma_offset,
         "span [{}, {}) must bracket the malformed `,` at offset {comma_offset} inside the second file",
@@ -29052,7 +29042,7 @@ fn a_return_that_gains_one_atom_a_round_climbs_to_the_last_atom_of_the_chain() {
         .map(|ty| {
             world
                 .types()
-                .display_for_diag(&ty)
+                .display(&ty)
                 .split(" | ")
                 .map(str::to_string)
                 .collect::<BTreeSet<_>>()

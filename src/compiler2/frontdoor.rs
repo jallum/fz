@@ -221,7 +221,7 @@ impl<'t> FrontDoorParser<'t> {
     }
 
     fn parse_program(&mut self) -> Result<QuotedSourceRoot, FrontDoorError> {
-        let items = self.parse_items_until(&[Tok::Eof], &[], Self::parse_file_item)?;
+        let items = self.parse_items_until(&[Tok::Eof], &[], Self::parse_item)?;
         Ok(self.builder.root(self.builder.list(&items)))
     }
 
@@ -240,31 +240,8 @@ impl<'t> FrontDoorParser<'t> {
         Ok(items)
     }
 
-    /// A file's top level holds the same items a module body does, and any
-    /// other expression too: those become the program's `main/0`.
-    fn parse_file_item(&mut self, module_path: &[String]) -> Result<Stored, FrontDoorError> {
-        if self.peek_starts_item_keyword() {
-            return self.parse_item(module_path);
-        }
-        Ok(self.parse_expr(module_path, &[])?.root)
-    }
-
-    fn peek_starts_item_keyword(&self) -> bool {
-        matches!(
-            self.peek(),
-            Tok::At
-                | Tok::Alias
-                | Tok::Import
-                | Tok::Require
-                | Tok::Defmodule
-                | Tok::Defstruct
-                | Tok::Defprotocol
-                | Tok::Defimpl
-                | Tok::Extern
-                | Tok::Defmacro
-        )
-    }
-
+    /// An item of a file or a module body: one of the forms below, or else
+    /// any expression, as in Elixir.
     fn parse_item(&mut self, module_path: &[String]) -> Result<Stored, FrontDoorError> {
         match self.peek() {
             Tok::At => self.parse_attribute_item(module_path),
@@ -277,11 +254,7 @@ impl<'t> FrontDoorParser<'t> {
             Tok::Defimpl => self.parse_protocol_impl_item(module_path),
             Tok::Extern => self.parse_extern_item(),
             Tok::Defmacro => self.parse_defmacro_item(module_path),
-            Tok::Ident(_) | Tok::Upper(_) => self.parse_item_macro_call(module_path),
-            other => self.err(format!(
-                "compiler2 quoted front door does not yet parse {:?} at item position",
-                other
-            )),
+            _ => Ok(self.parse_expr(module_path, &[])?.root),
         }
     }
 

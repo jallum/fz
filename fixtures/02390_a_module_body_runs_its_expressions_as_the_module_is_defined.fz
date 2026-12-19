@@ -1,0 +1,26 @@
+#---
+# purpose: "A module body runs its expressions, top to bottom, while the module is defined, as in Elixir: a print, a match, a literal, a pipeline, an if, a case and an Enum.each, and their values are dropped"
+# kind: run
+# oracle: self
+# oracle.stamp: 193b244bde4e4875
+#---
+defmodule Greeter do
+  IO.puts("defining Greeter")
+  _ = 1
+  42
+  %{a: 1}
+  [1, 2] |> Enum.map(fn n -> n * 2 end) |> IO.inspect()
+  if true do
+    IO.puts("branch taken")
+  end
+  case :ok do
+    :ok -> IO.puts("case ok")
+  end
+  Enum.each([1, 2], fn n -> IO.puts("each #{n}") end)
+  @a 7
+  IO.inspect(@a)
+  def hello(), do: :hi
+end
+
+IO.puts("main")
+IO.inspect(Greeter.hello())

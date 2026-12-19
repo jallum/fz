@@ -117,7 +117,7 @@ impl BaseObservation {
 }
 
 pub(crate) fn not_a_map_error(types: &Types, site: &MapBaseSite, base_ty: &Ty) -> Diagnostic {
-    let observed = types.display_for_diag(base_ty);
+    let observed = types.display(base_ty);
     let (what, base) = site_words(site);
     Diagnostic::error(
         codes::TYPE_NOT_A_MAP,

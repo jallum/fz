@@ -23,7 +23,6 @@ fn fixture_metadata_parser_reads_matrix_and_compiler_keys_together() {
 # kind: test
 # expect: diagnostic
 # diagnostic.code: spec/violation
-# defer: waiting on compiler2
 # defer.build: native tail delivery still red
 # oracle: closure.oracle.exs
 # oracle.stamp: 0123456789abcdef
@@ -48,7 +47,6 @@ def main(), do: 42
                 kind: Some(FixtureKind::Test),
                 expect: Some(FixtureExpect::Diagnostic),
                 diagnostic_code: Some("spec/violation".to_string()),
-                defer: Some("waiting on compiler2".to_string()),
                 path_deferrals: vec![PathDeferral {
                     path: FixtureMatrixPath::Build,
                     rationale: "native tail delivery still red".to_string(),

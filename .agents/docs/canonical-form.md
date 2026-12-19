@@ -72,6 +72,21 @@ For a positional list cell, display shows the head and the exact tail as
 prints `([] | [head | tail])` so the choice remains grouped inside an
 intersection or another cell.
 
+A compound type that occurs in several places within one type is written once,
+as a binding, wherever that makes the text shorter than writing it out at each
+place: `let $0 = {{int, int}, {int, int}} in {{$0, $0}, {$0, $0}}`. Display and
+the canonical form both do this, through one module (`kernel/sharing.rs`); the
+canonical form writes the `let` after its fingerprint. Bindings are separated
+by `; `. Shared types are resolved from the leaves up, a level at a time and,
+within a level, in the order of their texts, so a body names only lower
+numbers and every clause text the canonical form sorts already holds its
+children's final text: the order is still read from structure, never from
+the order types were minted. Writing each `$n` out gives back the full text,
+so a binding changes the length of the text and nothing it says, and the
+canonical form stays injective; the length then grows with the type's
+distinct handles, not with the tree they unfold to. A recursive type's members
+are never bound: they keep `μt.`.
+
 Getting there takes normalization, because one type has many descriptors. Each
 step below rewrites a descriptor to a semantically EQUAL one, which is what
 makes "same rendering implies equivalent" true by construction:

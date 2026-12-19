@@ -1462,8 +1462,9 @@ it copies the alias bit with the cell.
 
 A minor collection does not trace through old blocks, so no old object may come
 to point at a young one unrecorded. The shared mark means one thing, that a second
-holder may exist; it is set by a send, a gift, a capture and a `Share` operand, and
-never by a collection. A write in place into a list cell, a struct or a body frame
+holder may exist; it is set by a send, a gift, a capture, a `Share` operand, a struct
+field write and the compiler's holding a quoted-source root, and never by a
+collection. A write in place into a list cell, a struct or a body frame
 requires the target to be unshared and young; an old target is copied, and the
 write goes to the copy. The age table (`heap/arena.rs`) is the authority for
 "young": one byte per 32-byte granule, bit 0 set under a young block. Both
@@ -1506,8 +1507,11 @@ Materialized language containers publish their list fields at construction:
 list-valued heads, tuple/named-struct fields, closure captures, and map keys/values.
 Map allocation, put, and freeze share `write_ordered_map_entries`. A deep copy
 copies each struct, map node and closure whole and then publishes each value it
-stores in the copy (`copy_then_fix` in `heap/deep_copy.rs`). `Heap::write_field` is an unpublished store by
-field index; the language constructor, not every field write, owns publication. No structural runtime scan is added.
+stores in the copy (`copy_then_fix` in `heap/deep_copy.rs`). `Heap::write_field`
+stores by field index through `store_struct_field`, which shares a list, struct or
+binary the struct now holds, so every field write publishes what it stores, the
+quoted-source builder's and the interpreter's included. No structural runtime scan
+is added.
 
 Cross-process send copies into storage the receiver will own: the sender
 copies into a gift window on its own heap (`sched::gift_copy`), and the receiver

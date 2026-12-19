@@ -115,7 +115,6 @@ struct WarningDiagnosticKey {
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct MacroInvocationKey {
-    function: FunctionId,
     source: QuotedSourceRoot,
     scope: ScopeSnapshot,
     context: ExpansionContext,
@@ -125,6 +124,23 @@ struct MacroInvocationKey {
 struct MemoizedMacroExpansion {
     product: Weak<BackendProgram>,
     output: MacroExpansion,
+}
+
+/// An evaluator a walk built, with what it was built for.
+struct RememberedEvaluator {
+    expr: QuotedSourceRoot,
+    bindings: Vec<definition_time::BodyBinding>,
+    evaluator: definition_time::Evaluator,
+}
+
+/// What the World remembers of one macro function: its runs by invocation, and
+/// when the macro is a module body's evaluator, the evaluator a walk built for
+/// it with the expression it was built for. All of it ends together, when the
+/// macro's root is retired.
+#[derive(Default)]
+struct MacroMemo {
+    expansions: HashMap<MacroInvocationKey, MemoizedMacroExpansion>,
+    evaluator: Option<RememberedEvaluator>,
 }
 
 impl WarningDiagnosticKey {
@@ -226,7 +242,10 @@ pub struct World {
     incoming_input_contributions: ContributionMap<InputSlot, Job, IncomingInputSources>,
     roots: RootMap,
     macro_roots: HashMap<FunctionId, RootId>,
-    macro_expansions: HashMap<MacroInvocationKey, MemoizedMacroExpansion>,
+    macro_memos: HashMap<FunctionId, MacroMemo>,
+    /// Where the compile's prints go: a program's own, and what a macro run
+    /// prints while the program is compiled.
+    output: Box<dyn fz_runtime::output::OutputSink>,
     namespaces: NamespaceStore,
     types: Types,
     pub(super) whole_value_lane_counts: HashMap<Ty, usize>,
@@ -477,7 +496,8 @@ impl World {
             incoming_input_contributions: ContributionMap::new(),
             roots: RootMap::new(),
             macro_roots: HashMap::default(),
-            macro_expansions: HashMap::default(),
+            macro_memos: HashMap::default(),
+            output: Box::new(fz_runtime::output::StdoutOutput),
             namespaces: NamespaceStore::new(),
             types,
             whole_value_lane_counts: HashMap::default(),
@@ -555,12 +575,15 @@ impl World {
         }
     }
 
-    /// The runtime boundary: hand the backend interpreter the types and the
-    /// transport store together. This is the *only* place the whole store leaves
-    /// World — every compiler-internal access goes through the interning gateway
-    /// below, never the raw interners.
-    pub(crate) fn types_mut_and_transport(&mut self) -> (&mut Types, &TransportStore) {
-        (&mut self.types, &self.transport)
+    /// The runtime boundary: hand the backend interpreter the types, the
+    /// transport store and where the program prints, together. This is the
+    /// *only* place the whole store leaves World — every compiler-internal
+    /// access goes through the interning gateway below, never the raw
+    /// interners.
+    pub(crate) fn types_transport_and_output(
+        &mut self,
+    ) -> (&mut Types, &TransportStore, &dyn fz_runtime::output::OutputSink) {
+        (&mut self.types, &self.transport, self.output.as_ref())
     }
 
     // ---- Transport interning gateway ------------------------------------
@@ -673,25 +696,6 @@ impl World {
 
     pub fn boundary(&self, id: BoundaryId) -> &BoundaryDescr {
         self.transport.interners().boundary(id)
-    }
-
-    /// Registers submitted source text under a fresh id and emits the
-    /// `code.submitted` observation. This does NOT enqueue any indexing or
-    /// scoping job: it only makes the code demandable, so a wait on
-    /// `CodeIndexed(source_owner)`/`CodeScoped(source_owner)` reaches the minting job
-    /// through the fact->producer pull (`demand_fact_producer`'s
-    /// `CodeIndexed -> IndexCode`, `CodeScoped -> ScopeCode` arms). The eager
-    /// enqueue that turns registration into a driven work-start is the caller's
-    /// choice — `submit_code` (the external front door) drives it as
-    /// `Ignition`; internal runtime-module minting (`ensure_runtime_module`)
-    /// leaves it to be pulled.
-    pub fn submit_module_interface(&mut self, module_name: String, interface: ModuleInterface) -> ModuleId {
-        let module = self.reference_module(ModuleName::parse_dotted(&module_name).expect("submitted module path"));
-        self.define_module_interface(module, interface);
-        // External front door: the same ignition shape as `submit_code`/`submit_root`.
-        self.work_graph
-            .enqueue(Job::DefineModuleInterface(module), WorkStartReason::Ignition);
-        module
     }
 
     /// Leaves `job` waiting on `waits` without running it.
@@ -1635,6 +1639,14 @@ impl World {
         )
     }
 
+    pub(crate) fn set_output(&mut self, output: Box<dyn fz_runtime::output::OutputSink>) {
+        self.output = output;
+    }
+
+    pub(crate) fn output(&self) -> &dyn fz_runtime::output::OutputSink {
+        self.output.as_ref()
+    }
+
     pub(crate) fn memoized_macro_expansion(
         &self,
         function: FunctionId,
@@ -1644,8 +1656,7 @@ impl World {
         call_site: &CallSite,
         product: &Rc<BackendProgram>,
     ) -> Option<MacroExpansion> {
-        let entry = self.macro_expansions.get(&MacroInvocationKey {
-            function,
+        let entry = self.macro_memos.get(&function)?.expansions.get(&MacroInvocationKey {
             source: source.clone(),
             scope,
             context,
@@ -1665,9 +1676,8 @@ impl World {
         product: &Rc<BackendProgram>,
         output: MacroExpansion,
     ) {
-        self.macro_expansions.insert(
+        self.macro_memos.entry(function).or_default().expansions.insert(
             MacroInvocationKey {
-                function,
                 source,
                 scope,
                 context,
@@ -1680,19 +1690,57 @@ impl World {
         );
     }
 
-    pub(crate) fn retire_macro_expansions_for_root(&mut self, root: RootId) {
+    /// The evaluator of `expr` as an earlier walk built it, when `function`
+    /// was last evaluated for the same `expr` (its source node) with the same
+    /// `bindings`, else the one `build` makes, which is remembered in its
+    /// place. The evaluator carries its bindings' values in its source, so a
+    /// binding that took a new value (its own expression ran again) makes a
+    /// different evaluator. The macro memo keys on
+    /// the invocation node, so a walk that runs again reaches the memoized run
+    /// only by handing it the same node; the evaluator lives and dies with that
+    /// memo (`retire_macro_memos_for_root`). An evaluator is named by its
+    /// ordinal in the walk, so an item inserted before it shifts the ordinals
+    /// after it: their entries are replaced and their expressions run again.
+    pub(crate) fn definition_time_evaluator(
+        &mut self,
+        function: FunctionId,
+        expr: &QuotedSourceRoot,
+        bindings: &[definition_time::BodyBinding],
+        build: impl FnOnce() -> definition_time::Evaluator,
+    ) -> definition_time::Evaluator {
+        if let Some(remembered) = self.macro_memos.get(&function).and_then(|memo| memo.evaluator.as_ref())
+            && remembered.expr == *expr
+            && remembered.bindings == bindings
+        {
+            return remembered.evaluator.clone();
+        }
+        let evaluator = build();
+        self.macro_memos.entry(function).or_default().evaluator = Some(RememberedEvaluator {
+            expr: expr.clone(),
+            bindings: bindings.to_vec(),
+            evaluator: evaluator.clone(),
+        });
+        evaluator
+    }
+
+    #[cfg(test)]
+    pub(crate) fn definition_time_evaluator_count(&self) -> usize {
+        self.macro_memos
+            .values()
+            .filter(|memo| memo.evaluator.is_some())
+            .count()
+    }
+
+    pub(crate) fn retire_macro_memos_for_root(&mut self, root: RootId) {
         let function = self.root_entry(root).function;
         if self.macro_roots.get(&function) == Some(&root) {
-            self.macro_expansions.retain(|key, _| key.function != function);
+            self.macro_memos.remove(&function);
         }
     }
 
     #[cfg(test)]
     pub(crate) fn macro_expansion_count(&self, function: FunctionId) -> usize {
-        self.macro_expansions
-            .keys()
-            .filter(|key| key.function == function)
-            .count()
+        self.macro_memos.get(&function).map_or(0, |memo| memo.expansions.len())
     }
 
     /// The module already known by `name`, if any is.
@@ -4461,7 +4509,7 @@ impl World {
     /// The count itself is kept on `Types` because that is the only handle the
     /// join has; see `Types::activation_input_collapses`.
     pub(crate) fn display_type(&self, ty: &Ty) -> String {
-        self.types.display_for_diag(ty)
+        self.types.display(ty)
     }
 
     pub(crate) fn take_activation_input_collapses(&mut self) -> u64 {
@@ -5200,7 +5248,7 @@ impl<T: Telemetry> ExecutionContext<'_, T> {
         if let Some(request) = output.asked() {
             return Ok(MacroRun::Asked(request));
         }
-        output.print();
+        output.print(self.world.output());
         Ok(MacroRun::Finished {
             root: run?,
             warnings: output.into_warnings(),

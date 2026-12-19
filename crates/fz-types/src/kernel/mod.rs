@@ -24,6 +24,7 @@ mod map_line;
 mod memo;
 mod order;
 mod recursive;
+mod sharing;
 mod sigs;
 mod split;
 
@@ -260,6 +261,9 @@ pub struct Types {
     structural_surfaces: TyMemo<Ty>,
     /// Memoized `runtime_reading`: each type with its brands erased.
     runtime_readings: TyMemo<Ty>,
+    /// Memoized `runtime_type_test_envelope`, and the same envelope of every
+    /// part a positive test reads: each type as a runtime test sees it.
+    type_test_envelopes: TyMemo<Ty>,
     list_head_forgettings: TyMemo<Ty>,
     input_list_head_forgettings: TyMemo<Ty>,
     /// Memoized `widen_literals`: each type with its finite atom sets widened.
@@ -702,6 +706,14 @@ impl TypeInterner {
     }
 
     fn ctx(&self) -> TyCtx<'_> {
+        #[cfg(any(test, feature = "test-support"))]
+        return self.ctx_over(&self.work);
+        #[cfg(not(any(test, feature = "test-support")))]
+        return self.ctx_over();
+    }
+
+    /// A context whose walks count their work into `work`.
+    fn ctx_over<'s>(&'s self, #[cfg(any(test, feature = "test-support"))] work: &'s InterningWork) -> TyCtx<'s> {
         TyCtx {
             arena: &self.arena,
             exact_arrow_evidence: false,
@@ -710,15 +722,15 @@ impl TypeInterner {
             recursion: &self.recursion,
             element_differences: &self.element_differences,
             #[cfg(any(test, feature = "test-support"))]
-            tuple_emptiness_steps: &self.work.tuple_emptiness_steps,
+            tuple_emptiness_steps: &work.tuple_emptiness_steps,
             #[cfg(any(test, feature = "test-support"))]
-            tuple_projection_steps: &self.work.tuple_projection_steps,
+            tuple_projection_steps: &work.tuple_projection_steps,
             #[cfg(any(test, feature = "test-support"))]
-            map_emptiness_steps: &self.work.map_emptiness_steps,
+            map_emptiness_steps: &work.map_emptiness_steps,
             #[cfg(any(test, feature = "test-support"))]
-            map_projection_steps: &self.work.map_projection_steps,
+            map_projection_steps: &work.map_projection_steps,
             #[cfg(any(test, feature = "test-support"))]
-            descr_reads: &self.work.descr_reads,
+            descr_reads: &work.descr_reads,
         }
     }
 
@@ -730,9 +742,15 @@ impl TypeInterner {
     /// the index carries no provably-empty clause on any axis, nothing left to
     /// absorb on the four denotational axes, and no exact duplicate on the
     /// callable axis. This runs on an index MISS, so it costs one sweep per
-    /// distinct descriptor.
+    /// distinct descriptor. Its walks count into counters nobody reads, so
+    /// the work a test observes is the same in debug and release builds.
     #[cfg(debug_assertions)]
     fn debug_assert_dnf_axes_hygienic(&self, d: &Descr) {
+        #[cfg(any(test, feature = "test-support"))]
+        let unobserved = InterningWork::default();
+        #[cfg(any(test, feature = "test-support"))]
+        let cx = self.ctx_over(&unobserved);
+        #[cfg(not(any(test, feature = "test-support")))]
         let cx = self.ctx();
         debug_assert_no_empty_clauses(cx, &d.tuples, emptiness::tuple_clause_empty, "tuples");
         debug_assert_no_empty_clauses(cx, &d.lists, emptiness::list_clause_empty, "lists");
@@ -897,6 +915,7 @@ impl Types {
             value_lane_reprs: TyMemo::default(),
             structural_surfaces: TyMemo::default(),
             runtime_readings: TyMemo::default(),
+            type_test_envelopes: TyMemo::default(),
             list_head_forgettings: TyMemo::default(),
             input_list_head_forgettings: TyMemo::default(),
             literal_widenings: TyMemo::default(),
@@ -4694,9 +4713,27 @@ impl Types {
     /// Admit `[]` to pure list families at the root or through positive tuple
     /// coordinates. The nonempty lists and tuple exclusions keep their
     /// original alternatives. Recursive members and types containing variables
-    /// are returned unchanged.
+    /// are returned unchanged, and so is a type with no list anywhere, which
+    /// its attributes say without a walk. Each handle is widened once,
+    /// however many coordinates share it.
     pub fn with_empty_lists(&mut self, ty: Ty) -> Ty {
-        if self.is_recursive_member(&ty) || self.has_vars(&ty) {
+        if self.ctx().attrs(&ty).path_free() {
+            return ty;
+        }
+        self.with_empty_lists_sharing(ty, &mut TyMemo::default())
+    }
+
+    fn with_empty_lists_sharing(&mut self, ty: Ty, widened: &mut TyMemo<Ty>) -> Ty {
+        if let Some(answer) = widened.get(&ty) {
+            return answer;
+        }
+        let answer = self.with_empty_lists_of(ty, widened);
+        widened.remember(ty, answer);
+        answer
+    }
+
+    fn with_empty_lists_of(&mut self, ty: Ty, widened: &mut TyMemo<Ty>) -> Ty {
+        if self.ctx().attrs(&ty).path_free() || self.is_recursive_member(&ty) || self.has_vars(&ty) {
             return ty;
         }
         let descr = self.descr(&ty);
@@ -4710,7 +4747,7 @@ impl Types {
         for conjunction in &mut descr.tuples {
             for signature in &mut conjunction.pos {
                 for elem in signature.elems.iter_mut() {
-                    *elem = self.with_empty_lists(*elem);
+                    *elem = self.with_empty_lists_sharing(*elem, widened);
                 }
             }
         }
@@ -5186,10 +5223,6 @@ impl Types {
     pub fn display(&self, a: &Ty) -> String {
         format::display_ty(self.ctx(), a)
     }
-
-    pub fn display_for_diag(&self, a: &Ty) -> String {
-        format::display_ty(self.ctx(), a)
-    }
 }
 
 impl SharedTypes for Types {
@@ -5486,10 +5519,6 @@ impl SharedClosureTypes for Types {
 impl SharedRenderTypes for Types {
     fn display(&self, a: &Self::Ty) -> String {
         Types::display(self, a)
-    }
-
-    fn display_for_diag(&self, a: &Self::Ty) -> String {
-        Types::display_for_diag(self, a)
     }
 }
 
@@ -6120,10 +6149,18 @@ fn runtime_envelope(
         if !types.ctx().attrs(&ty).has_runtime_metadata() {
             return ty;
         }
-    } else if is_envelope_leaf(types.descr(&ty)) {
+    } else if nothing_for_a_test_to_rewrite(types, ty, purpose) || is_envelope_leaf(types.descr(&ty)) {
         return types.unchanged(ty);
     }
     let mapper = || recursive::Mapper::RuntimeEnvelope(polarity, purpose, bounds.clone());
+    if purpose == RuntimeEnvelopePurpose::Predicate && polarity == RuntimeEnvelopePolarity::Positive {
+        return types.memoized(
+            mapper(),
+            |t| &mut t.type_test_envelopes,
+            ty,
+            |types| runtime_envelope_of(types, ty, polarity, purpose, bounds),
+        );
+    }
     types
         .map_type(mapper, ty, |types| {
             runtime_envelope_of(types, ty, polarity, purpose, bounds)
@@ -6207,6 +6244,13 @@ fn runtime_envelope_of(
         .filter_map(|conj| runtime_structural_conj(types, conj, polarity, purpose, bounds, runtime_map_sig))
         .collect();
     types.intern(descr)
+}
+
+/// A runtime test rewrites only variables and callables, and a type with no
+/// list, callable or variable at any depth has neither: its attributes say
+/// it is its own envelope without a walk.
+fn nothing_for_a_test_to_rewrite(types: &Types, ty: Ty, purpose: RuntimeEnvelopePurpose) -> bool {
+    purpose == RuntimeEnvelopePurpose::Predicate && types.ctx().attrs(&ty).path_free()
 }
 
 /// A descriptor with no variable and no structural axis: nothing in it is
@@ -6988,6 +7032,9 @@ mod attrs_test;
 
 #[cfg(test)]
 mod walker_cost_test;
+
+#[cfg(test)]
+mod sharing_test;
 
 #[cfg(test)]
 mod map_domains_test;

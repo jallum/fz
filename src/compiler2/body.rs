@@ -192,55 +192,61 @@ pub(crate) fn step_defined_values(step: &LoweredStep) -> impl Iterator<Item = Va
     values.into_iter().flatten()
 }
 
-pub(crate) fn step_used_values(step: &LoweredStep, out: &mut Vec<ValueId>) {
+pub(crate) fn step_used_values(step: &LoweredStep, mut used: impl FnMut(ValueId)) {
     match step {
         LoweredStep::Const { .. } | LoweredStep::FunctionRef { .. } | LoweredStep::PopHandler => {}
-        LoweredStep::Tuple { items, .. } => out.extend(items.iter().map(|item| item.value)),
+        LoweredStep::Tuple { items, .. } => items.iter().for_each(|item| used(item.value)),
         LoweredStep::List { items, tail, .. } => {
-            out.extend(items.iter().copied());
+            items.iter().copied().for_each(&mut used);
             if let Some(tail) = tail {
-                out.push(*tail);
+                used(*tail);
             }
         }
         LoweredStep::Map { entries, .. } => {
             for (key, value) in entries {
-                out.push(key.value);
-                out.push(*value);
+                used(key.value);
+                used(*value);
             }
         }
         LoweredStep::MapUpdate { base, entries, .. } => {
-            out.push(*base);
+            used(*base);
             for (key, value) in entries {
-                out.push(key.value);
-                out.push(*value);
+                used(key.value);
+                used(*value);
             }
         }
-        LoweredStep::Struct { fields, .. } => out.extend(fields.iter().map(|(_, value)| *value)),
+        LoweredStep::Struct { fields, .. } => fields.iter().for_each(|(_, value)| used(*value)),
         LoweredStep::Bitstring { fields, .. } => {
             for field in fields {
-                out.push(field.value);
-                out.extend(field.spec.size.as_ref().and_then(LoweredBitSize::read_value));
+                used(field.value);
+                field
+                    .spec
+                    .size
+                    .as_ref()
+                    .and_then(LoweredBitSize::read_value)
+                    .into_iter()
+                    .for_each(&mut used);
             }
         }
-        LoweredStep::Lambda { captures, .. } => out.extend(captures.iter().copied()),
+        LoweredStep::Lambda { captures, .. } => captures.iter().copied().for_each(used),
         LoweredStep::BinaryOp { left, right, .. } => {
-            out.push(*left);
-            out.push(*right);
+            used(*left);
+            used(*right);
         }
         LoweredStep::UnaryOp { input, .. } => {
-            out.push(*input);
+            used(*input);
         }
         LoweredStep::MapIndex { base, key, .. } => {
-            out.push(*base);
-            out.push(key.value);
+            used(*base);
+            used(key.value);
         }
         LoweredStep::FieldAccess { base, .. } => {
-            out.push(*base);
+            used(*base);
         }
-        LoweredStep::Open { constructor, .. } => out.extend(constructor.operands()),
+        LoweredStep::Open { constructor, .. } => constructor.operands().into_iter().for_each(used),
         LoweredStep::Fill { dest, value, .. } => {
-            out.push(*dest);
-            out.push(*value);
+            used(*dest);
+            used(*value);
         }
     }
 }
@@ -312,9 +318,7 @@ impl StepUses {
             table
                 .defined
                 .extend(step_defined_values(step).map(|value| (index as u32, value)));
-            operands.clear();
-            step_used_values(step, &mut operands);
-            table.used.extend(operands.iter().map(|value| (index as u32, *value)));
+            step_used_values(step, |value| table.used.push((index as u32, value)));
             if let LoweredStep::List {
                 retention: Some(retention),
                 ..

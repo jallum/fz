@@ -4237,14 +4237,17 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             }
             LiteralTerm::Map(entries) => {
                 let in_key_order = LiteralTerm::entries_in_key_order(entries);
-                let written = in_key_order.clone().unwrap_or_else(|| entries.iter().collect());
-                let entries = written
-                    .into_iter()
-                    .map(|(key, value)| (self.literal_var(ctx, key), self.literal_var(ctx, value)))
-                    .collect();
+                let ordered = in_key_order.is_some();
+                let mut vars = |(key, value): &(LiteralTerm, LiteralTerm)| {
+                    (self.literal_var(ctx, key), self.literal_var(ctx, value))
+                };
+                let entries = match in_key_order {
+                    Some(in_key_order) => in_key_order.into_iter().map(&mut vars).collect(),
+                    None => entries.iter().map(&mut vars).collect(),
+                };
                 Prim::MakeMap {
                     entries,
-                    in_key_order: in_key_order.is_some(),
+                    in_key_order: ordered,
                 }
             }
         };

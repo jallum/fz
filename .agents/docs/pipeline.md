@@ -262,8 +262,11 @@ A file with statements and its own `main/0` is the error
 `resolve/script-and-main`: the primary span is the first statement and the
 secondary span is the `def main`. A file with only `def main()` records no
 statements and synthesizes nothing. In any other scope (a module body, a
-prelude, the library) a non-macro item or a macro expansion that is not a
-definition is still `macro/not-a-defmacro`.
+prelude, the library) a non-macro item, and a macro expansion that is not a
+definition, runs at definition time through `evaluate_at_definition`
+(`Evaluation::Run`, see `macro-expansion.md` "A definition-time expression
+runs once") and its value is dropped, as in Elixir. A script's statements run
+in `main/0` after every module body has run.
 
 ## A root's journey
 

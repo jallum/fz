@@ -32,6 +32,7 @@ pub(super) use semantic::callees_awaiting_their_module;
 mod root;
 pub(crate) mod runtime_demand;
 mod scope;
+pub(crate) use scope::{BlockNames, block_names};
 mod semantic;
 mod source;
 #[cfg(test)]
