@@ -1,0 +1,9 @@
+defining Greeter
+[2, 4]
+branch taken
+case ok
+each 1
+each 2
+7
+main
+:hi

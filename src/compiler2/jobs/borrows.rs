@@ -160,11 +160,7 @@ impl ParamWalk {
         match step {
             // Their results are scalars or booleans; a read.
             LoweredStep::BinaryOp { .. } | LoweredStep::UnaryOp { .. } => {}
-            step => {
-                let mut operands = Vec::new();
-                step_used_values(step, &mut operands);
-                self.escape_all(&operands);
-            }
+            step => step_used_values(step, |value| self.escape(&value)),
         }
     }
 

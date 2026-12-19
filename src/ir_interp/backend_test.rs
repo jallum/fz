@@ -423,7 +423,7 @@ fn parked_receive_copies_only_winning_subjects_into_receiver_heap() {
     let retained = interp_list_cons(sender, AnyValue::Int(1), tail, "source").unwrap();
     let message = interp_list_cons(sender, ignored, retained, "message").unwrap();
     let sender_cons_before = unsafe { &*sender }.node.alloc_stats().list_cons.allocs;
-    let (types, transport) = compiler.world_mut().types_mut_and_transport();
+    let (types, transport, _) = compiler.world_mut().types_transport_and_output();
     runtime
         .send_ref(
             types,
@@ -1686,7 +1686,7 @@ fn a_macro_run_makes_no_allocation_per_atom_the_node_holds() {
         let process: Process = IrInterpRuntime::fresh_with_atoms(atoms, Counting::MEMORY)
             .take_process(1)
             .unwrap();
-        let (types, transport) = compiler.world_mut().types_mut_and_transport();
+        let (types, transport, _) = compiler.world_mut().types_transport_and_output();
         let ((_process, result), allocations) = crate::compiler2::allocation_probe::allocations_during(|| {
             run_backend_entry_on_process(
                 types,

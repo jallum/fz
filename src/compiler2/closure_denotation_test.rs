@@ -198,7 +198,7 @@ fn separate_backend_programs_keep_distinct_closures_on_one_process() {
     let mut process = IrInterpRuntime::fresh_with_atoms(Vec::new(), Counting::MEMORY)
         .take_process(1)
         .unwrap();
-    let (types, transport) = compiler.world_mut().types_mut_and_transport();
+    let (types, transport, _) = compiler.world_mut().types_transport_and_output();
     let (returned_process, first) = run_backend_entry_on_process(
         types,
         transport,
@@ -225,7 +225,7 @@ fn separate_backend_programs_keep_distinct_closures_on_one_process() {
     let second_root = submit_root(&mut compiler, "alpha");
     compiler.drive_root_backend_work_starts(second_root).unwrap();
     let second_program = compiler.retained_backend_program(second_root);
-    let (types, transport) = compiler.world_mut().types_mut_and_transport();
+    let (types, transport, _) = compiler.world_mut().types_transport_and_output();
     let (process, second) = run_backend_entry_on_process(
         types,
         transport,

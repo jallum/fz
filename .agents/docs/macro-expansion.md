@@ -103,6 +103,69 @@ exception:
   exported interface, so a call from another module is refused as a call to a
   `defp` is (`01783`, `01784`).
 
+## A definition-time expression runs once
+
+`ScopeSession::evaluate_at_definition` runs every expression the module body
+holds at definition time (an attribute value, a `defstruct` field list, a
+documentation attribute, an `unquote` fragment) as a private macro named
+`__definition_time_<ordinal>__` and a call of it. A walk that waits on a fact
+runs again from its start, so each such expression is reached again. The macro
+memo keys on the invocation node and the evaluator's program, so the call is
+the one evaluator (definition and call) `World::definition_time_evaluator`
+remembers in the evaluator function's `MacroMemo` (beside its runs), for as long
+as the walk hands it the same expression root (its source node): the second
+reach builds nothing, publishes the same definition (no new revision) and is a
+memo hit, so the expression's prints and side effects happen once. The whole
+`MacroMemo` is dropped when the macro's root is retired
+(`retire_macro_memos_for_root`). An evaluator is named by its ordinal
+in the walk, so an item inserted before it shifts the ordinals after it: those
+entries are replaced and their expressions run again. The memo, like every
+macro memo, keys on source identity: a file submitted again is parsed anew,
+and its bodies run again even when its text is byte-identical.
+
+A run's output is delivered only when the run finishes (`MacroRunOutput`), to the
+output sink the World owns (`Compiler2::set_output` sets it; `World::output`
+reads it), where a program's own prints go. A run that must wait for another
+macro's expansion (`macro.run_discarded`) is discarded with what it printed and run again
+once the wait ends, so a side effect before a wait still happens once.
+
+A module-body item that is not a definition is such an expression too: a
+`ScopeForm::Statement` (a literal) or an item call that is bound to no macro
+(`IO.puts("hi")`, `{a, b} = pair`, `Enum.each(...)`) goes to
+`ScopeSession::apply_statement`, which runs it with `Evaluation::Run`: the
+evaluator's value is `nil`, so what the expression evaluates to need not be
+code. Fixtures `02390` and `02391` hold the running.
+
+A variable a body expression binds is a variable of the body code after it,
+as in Elixir. `apply_statement` reads the names of the statement
+(`definition_time::names_of`, from the scope walk `jobs::block_names`: the
+names it reads and the names it leaves bound) and, when the statement binds
+any, evaluates it with `Evaluation::Bind`, whose macro value is
+`Macro.escape` of the list of those variables. `ScopeSession::body_bindings`
+keeps each name with that quoted value, a later binding of a name replacing
+the earlier. Every later `evaluate_at_definition` (a statement, an attribute
+value, a `defstruct` field list, a documentation attribute, an `unquote`
+fragment) prepends `name = <value>` to its evaluator's body for each body
+variable its expression reads, and only those. A body variable is not a
+variable of a `def` body, which stays `lower/unbound` as in Elixir. A value
+that `Macro.escape` cannot write as code (an anonymous function) cannot be
+carried and refuses the module with `Macro.escape`'s words; a remote capture
+`&Mod.fun/n` can. The value travels as code, not as an argument, because a
+macro's result is validated and stamped as quoted syntax and a later
+evaluator is another program. The run-once entry of an evaluator is therefore
+keyed on its expression and on the binding values it carries
+(`World::definition_time_evaluator`), so an edited callee of a body variable
+reaches the attributes computed from it.
+A nested `defmodule` does not see the enclosing body's variables (Elixir does): its session starts with no bindings.
+Fixture `02392` holds the carrying.
+
+A macro of the module being defined is not callable from a definition-time
+expression (a body statement, an attribute value, an `unquote` fragment): the
+module is not compiled yet, as in Elixir. `local_call_symbol` refuses it with
+the item-position diagnostic (`macro/own-module-item-call`) when the function
+being expanded is an evaluator and the macro's module is the scope's module;
+the module's `def` bodies still call it.
+
 ## Unquote Fragments
 
 A `def`, `defp`, `defmacro` or `defmacrop` clause with an `unquote` outside any
@@ -112,7 +175,7 @@ in as quoted code, in the name, a parameter or the body. The walk evaluates it
 with the definition-time evaluator (`definition_time::Evaluation::Quote`, the
 one `defstruct` defaults use), whose body is `quote do <the clause> end`, so a
 quote's own `unquote` does the splicing. The evaluator runs with the module as
-walked so far and no module-body variables. `apply_fragment` reads the result
+walked so far and the body variables its `unquote`s read. `apply_fragment` reads the result
 as a written clause and publishes it like one, and a result that is not
 quoted code is refused with `macro/invalid-quoted-expr`. A fragment whose name
 is a literal (`unquote(:true)`) reserves it with the body's other names
@@ -822,7 +885,7 @@ cannot rewrite this way.
 A macro run answers a `MacroExpansion` (`macro_run.rs`): the expanded root
 and the warnings its body emitted with `IO.warn`, in the order it emitted them.
 `run_macro_on_source` hands the interpreter a `MacroRunOutput` sink. A print
-is kept and goes to stdout when the run is the last, and the interpreter's warning hook records each `IO.warn`
+is kept and goes to the World's output sink when the run is the last, and the interpreter's warning hook records each `IO.warn`
 as a `MacroWarning` (message, and the file and line when the call named any).
 `macro_step` reports each one through `emit_warning_once` as
 `macro/warning`, so compilation continues, and the diagnostic reaches stderr

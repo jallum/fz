@@ -1,0 +1,32 @@
+#---
+# purpose: "each state wraps the value it holds in a tuple one field wider than the last, every field the same value; the type is one stored tuple per state, and checking it costs those twenty, not the product of the widths, so the program compiles and prints what Elixir prints"
+# kind: run
+# oracle: self
+# oracle.stamp: 538bd8231e7f5da9
+#---
+defmodule Machine do
+  def run(<<_, rest::bits>>, {s, v}), do: run(rest, nxt(s, v))
+  def run(<<>>, r), do: r
+  defp nxt(:s0, x), do: {:s2, {x}}
+  defp nxt(:s1, x), do: {:s3, {x, x}}
+  defp nxt(:s2, x), do: {:s4, {x, x, x}}
+  defp nxt(:s3, x), do: {:s5, {x, x, x, x}}
+  defp nxt(:s4, x), do: {:s6, {x, x, x, x, x}}
+  defp nxt(:s5, x), do: {:s7, {x, x, x, x, x, x}}
+  defp nxt(:s6, x), do: {:s8, {x, x, x, x, x, x, x}}
+  defp nxt(:s7, x), do: {:s9, {x, x, x, x, x, x, x, x}}
+  defp nxt(:s8, x), do: {:s10, {x, x, x, x, x, x, x, x, x}}
+  defp nxt(:s9, x), do: {:s11, {x, x, x, x, x, x, x, x, x, x}}
+  defp nxt(:s10, x), do: {:s12, {x, x, x, x, x, x, x, x, x, x, x}}
+  defp nxt(:s11, x), do: {:s13, {x, x, x, x, x, x, x, x, x, x, x, x}}
+  defp nxt(:s12, x), do: {:s14, {x, x, x, x, x, x, x, x, x, x, x, x, x}}
+  defp nxt(:s13, x), do: {:s15, {x, x, x, x, x, x, x, x, x, x, x, x, x, x}}
+  defp nxt(:s14, x), do: {:s16, {x, x, x, x, x, x, x, x, x, x, x, x, x, x, x}}
+  defp nxt(:s15, x), do: {:s17, {x, x, x, x, x, x, x, x, x, x, x, x, x, x, x, x}}
+  defp nxt(:s16, x), do: {:s18, {x, x, x, x, x, x, x, x, x, x, x, x, x, x, x, x, x}}
+  defp nxt(:s17, x), do: {:s19, {x, x, x, x, x, x, x, x, x, x, x, x, x, x, x, x, x, x}}
+  defp nxt(:s18, x), do: {:s20, {x, x, x, x, x, x, x, x, x, x, x, x, x, x, x, x, x, x, x}}
+  defp nxt(:s19, x), do: {:s20, {x, x, x, x, x, x, x, x, x, x, x, x, x, x, x, x, x, x, x, x}}
+end
+{s, _v} = Machine.run("abcdefghij", {:s0, :v})
+IO.inspect(s)

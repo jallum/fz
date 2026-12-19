@@ -221,6 +221,14 @@ unknown, so arms that differ only in a value already consumed deliver the same
 scope. Doubling a chain of branches whose arms raise or call an unanalyzed
 function at most doubles every walker's count, summed over all rounds.
 
+`fz.compiler2.executable_facts.walk` also carries `entries_scanned`: how many
+entries were read to count, for each entry, the tails that deliver to it. A
+resume entry with one delivery is the continuation of one call, which is what
+lets a call fill a constructor's field. The count is taken once per body, when
+the walk's `NeedContext` is built, so `entries_scanned` is the body's entry
+count; a count that grows with the square is a question that went back to
+reading every entry per call.
+
 `fz.compiler2.semantic.walk` also carries the activation it walked (`function_id`,
 `root_id`, `arrow`) and the answer the run concluded with: `return_kind`
 (`value`, `unknown`, `awaited` or `never_returns`), `return_why` (the reason for
@@ -245,7 +253,15 @@ facts and runtime demand* in [fact engine](fact-engine.md)). It is zero wherever
 contains the one before it; `eval({:add, a, b}), do: eval(a) + eval(b)` over
 tagged tuples is a program where it is not. A walk reports
 `standing_demands_kept: 1` when joining the standing input vector of a recursive
-group changes the conclusion it would otherwise publish.
+group changes the conclusion it would otherwise publish. `demands_held` counts
+the demands held by the answers of the entries the walk visited: what each entry
+asks of values outside itself (its input, its captures and what it reads from
+enclosing entries). A value leaves the walk at the step or tail that defines
+it, so each call added to a body adds the same number; a count that grows with
+the square is a value carried past the entry that defines it. Those demands are
+held in a sparse map per entry (`LiveDemands`), not a table over the body's
+values, so the walk's memory follows the demands held, not the body's size
+times the entries walked.
 
 **Backend requests and pull sessions** —
 `fz.compiler2.backend_request.started` / `finished` bracket one request for a

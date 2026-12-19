@@ -1170,7 +1170,9 @@ where
     /// world has answered: no movement will ever satisfy it again, so no wake
     /// comes. Such a run read the fact instead of waiting on it. `Concluded`
     /// and `Settled` waits may be met locally and still parked, so only
-    /// `Current` waits are held to this.
+    /// `Current` waits are held to this. It scans every completion's waits,
+    /// so it runs in debug builds only; a release build meets the same fault
+    /// at the drain, where `assert_no_ready_job_is_asleep` names the job.
     fn assert_no_current_wait_already_met(
         &self,
         job: &P::Run,
@@ -2057,10 +2059,12 @@ where
     /// What a silent drain leaves must be at rest. A job that is blocked and
     /// not queued must have a wait still unmet: one with every wait met was
     /// never woken, and nothing will ever wake it. A dirty claim must also
-    /// have a queued or blocked publisher. Both checks run only in debug
-    /// builds.
+    /// have a queued or blocked publisher. The first check runs in every
+    /// build: it runs once per drain, and a job asleep with its waits met is
+    /// work the compile would otherwise leave undone without a word. The
+    /// second walks every fact, so it runs in debug builds only.
     pub fn assert_no_ready_job_is_asleep(&self, external: &impl ExternalDependencyStates<F>) {
-        debug_assert!(
+        assert!(
             self.deps
                 .blocked_jobs()
                 .filter(|job| !self.agenda.contains(job))

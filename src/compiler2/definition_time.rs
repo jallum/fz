@@ -11,10 +11,14 @@
 //! `quote` of the definition: the macro's value is the definition with each
 //! `unquote` replaced by its value.
 
-use crate::source::Span;
+use fz_runtime::any_value::Stored;
+
+use crate::source::{SourceMap, Span};
 
 use super::drive::JobEffects;
-use super::source::{QuotedSourceMetadata, QuotedSourceRoot};
+use super::jobs::{BlockNames, block_names};
+use super::quoted_function::decode_standalone_expr;
+use super::source::{QuotedSourceError, QuotedSourceMetadata, QuotedSourceRoot};
 
 /// A value the walk has, or the waits it needs before it can have it.
 pub(crate) enum Evaluated<T> {
@@ -46,34 +50,81 @@ pub(crate) enum Evaluation<'a> {
     /// The quoted code of the source itself, with each `unquote` in it
     /// replaced by its value.
     Quote,
+    /// `nil`, once the source has run: what the source evaluates to is not
+    /// wanted, so it need not be code or anything a quote can hold.
+    Run,
+    /// The source is run for the names it binds: the quoted list of the
+    /// values it leaves them with, in order.
+    Bind(&'a [String]),
+}
+
+/// A variable the module body has bound, with the quoted code that rebuilds
+/// its value.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct BodyBinding {
+    pub(crate) name: String,
+    pub(crate) value: QuotedSourceRoot,
+}
+
+/// The names `expr` reads and binds, as a statement of a module body.
+pub(crate) fn names_of(expr: &QuotedSourceRoot, sources: &SourceMap) -> Result<BlockNames, QuotedSourceError> {
+    let decoded = decode_standalone_expr(&expr.cursor(), None, sources)?;
+    Ok(block_names(&decoded.node))
 }
 
 /// `defmacro <name>(), do: <what the evaluation makes>`, published as
 /// private, and the call that runs it.
+#[derive(Clone)]
 pub(crate) struct Evaluator {
     pub(crate) definition: QuotedSourceRoot,
     pub(crate) invocation: QuotedSourceRoot,
 }
 
-pub(crate) fn evaluator(expr: &QuotedSourceRoot, evaluation: Evaluation, name: &str, span: Span) -> Evaluator {
+pub(crate) fn evaluator(
+    expr: &QuotedSourceRoot,
+    evaluation: Evaluation,
+    bindings: &[BodyBinding],
+    name: &str,
+    span: Span,
+) -> Evaluator {
     let builder = expr.builder();
     let meta = QuotedSourceMetadata {
         span: Some(span),
         ..QuotedSourceMetadata::default()
     };
-    let body = match evaluation {
-        Evaluation::Escape(module, function) => {
-            let dot = builder.ast_node(
-                builder.atom("."),
-                &meta,
-                builder.list(&[builder.atom(&format!("Elixir.{module}")), builder.atom(function)]),
-            );
-            builder.call_callee(dot, &meta, &[expr.root()])
-        }
+    let escape = |module: &str, function: &str, value: Stored| {
+        let dot = builder.ast_node(
+            builder.atom("."),
+            &meta,
+            builder.list(&[builder.atom(&format!("Elixir.{module}")), builder.atom(function)]),
+        );
+        builder.call_callee(dot, &meta, &[value])
+    };
+    let evaluated = match evaluation {
+        Evaluation::Escape(module, function) => escape(module, function, expr.root()),
         Evaluation::Quote => {
             let quoted = builder.list(&[builder.keyword("do", expr.root())]);
             builder.call("quote", &meta, &[quoted])
         }
+        Evaluation::Run => builder.call("__block__", &meta, &[expr.root(), builder.atom("nil")]),
+        Evaluation::Bind(names) => {
+            let values: Vec<_> = names.iter().map(|name| builder.user_variable(name, &meta)).collect();
+            let escaped = escape("Macro", "escape", builder.list(&values));
+            builder.call("__block__", &meta, &[expr.root(), escaped])
+        }
+    };
+    let mut statements: Vec<_> = bindings
+        .iter()
+        .map(|binding| {
+            let variable = builder.user_variable(&binding.name, &meta);
+            builder.call("=", &meta, &[variable, binding.value.root()])
+        })
+        .collect();
+    let body = if statements.is_empty() {
+        evaluated
+    } else {
+        statements.push(evaluated);
+        builder.call("__block__", &meta, &statements)
     };
     let head = builder.call(name, &meta, &[]);
     let do_kw = builder.list(&[builder.keyword("do", body)]);

@@ -688,11 +688,11 @@ fn walk_activation(
     // rather than refined against a walked observation that does not exist.
     let lowered_body = (!is_extern).then(|| world.lowered_body(function));
     if let Some(LoweredBody::Clauses { clauses, entries, .. }) = lowered_body.as_deref() {
-        for ((row_entry, row_clauses), inputs) in row_entries.iter().zip(&row_clause_inputs).zip(&input_rows) {
+        for ((row_entry, row_clauses), inputs) in row_entries.iter().zip(row_clause_inputs).zip(&input_rows) {
             let mut row_return = PathResult::NO_PATH;
             for (clause_id, paths) in row_clauses {
-                let clause = &clauses[*clause_id as usize];
-                let clause_return = analyze_paths(world, &mut walk, paths.clone(), |world, walk, clause_inputs| {
+                let clause = &clauses[clause_id as usize];
+                let clause_return = analyze_paths(world, &mut walk, paths, |world, walk, clause_inputs| {
                     // Input evidence that has not caught up to the clause's
                     // arity cannot bind its params. Like an absent capture,
                     // incomplete evidence yields no evidence — the analysis
@@ -738,7 +738,7 @@ fn walk_activation(
                     )
                 })?;
                 if clause_return.evidence().is_some_and(|ty| !world.types().is_empty(&ty)) {
-                    answering_clauses.push(*clause_id);
+                    answering_clauses.push(clause_id);
                 }
                 row_return = join_path_results(world, row_return, clause_return);
             }
@@ -1258,9 +1258,8 @@ fn apply_step(
     activation: &ActivationKey,
     walk: &mut SemanticWalk,
 ) -> Result<(), WalkStop> {
-    let mut used = Vec::new();
-    super::super::body::step_used_values(step, &mut used);
-    let step_saw_unknown = values.any_unknown(used);
+    let mut step_saw_unknown = false;
+    super::super::body::step_used_values(step, |value| step_saw_unknown |= values.is_unknown(value));
     apply_step_evidence(world, step, values, calls, activation)?;
     if step_saw_unknown {
         walk.mark_unknown();
@@ -1843,7 +1842,7 @@ fn narrow_forwarded_read(
 }
 
 fn field_past_every_arity(types: &Types, tuple: &Ty, index: i64, span: Span) -> Diagnostic {
-    let observed = types.display_for_diag(tuple);
+    let observed = types.display(tuple);
     Diagnostic::error(
         codes::SPEC_VIOLATION,
         format!("field {index} lies outside every tuple the argument can be, {observed}"),
@@ -2907,7 +2906,7 @@ fn every_module_callee_ready(
 
 /// The receiver of `m.f(a)` holds no atom, so it is never a module.
 fn emit_never_a_module(world: &World, module_ty: Ty, function: &str, arity: usize, span: Span) -> WalkStop {
-    let shown = world.types().display_for_diag(&module_ty);
+    let shown = world.types().display(&module_ty);
     let message = format!("call to `{function}/{arity}` on a value of type `{shown}`, which is never a module");
     WalkStop::failed(Diagnostic::error(codes::MODULE_VALUE_CALL, message, span).with_label("a module is an atom"))
 }
@@ -3968,7 +3967,7 @@ fn spec_violation(world: &mut World, function: FunctionId, input_types: &[Ty], s
     let function_ref = world.function_ref(function);
     let observed = input_types
         .iter()
-        .map(|ty| world.types().display_for_diag(ty))
+        .map(|ty| world.types().display(ty))
         .collect::<Vec<_>>()
         .join(", ");
     let domain = domain_rows.join(" | ");

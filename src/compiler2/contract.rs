@@ -339,10 +339,10 @@ impl ContractArrow {
         let tail = widened.get(fixed_len).copied();
         let mut parts: Vec<String> = widened[..fixed_len.min(widened.len())]
             .iter()
-            .map(|ty| types.display_for_diag(ty))
+            .map(|ty| types.display(ty))
             .collect();
         if let Some(tail) = tail {
-            parts.push(format!("...{}", types.display_for_diag(&tail)));
+            parts.push(format!("...{}", types.display(&tail)));
         }
         parts.join(", ")
     }
