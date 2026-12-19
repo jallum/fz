@@ -610,3 +610,54 @@ fn an_edit_that_joins_two_cycles_ends_on_a_fresh_compilers_answer() {
 const B_SENDS_WHOLE_AND_CALLS_C: &str = "def b(t, n) do\n  send(self(), t)\n  c(t, n)\nend\n";
 const C_CALLS_A: &str = "def c(t, n), do: a(t, n)\n";
 const C_STOPS: &str = "def c(t, _n), do: t\n";
+
+/// A seated key is its caller's discovery: the cycle's entry supplies its
+/// slots as input evidence, and a member's call claims it. When an edit stops
+/// the call, the claim goes, and the evidence must go with it. Evidence that
+/// outlives its claim makes the key look as if it named its own inputs, so
+/// its executables stand for a caller that no longer exists.
+#[test]
+fn a_seated_key_keeps_input_evidence_only_while_something_claims_it() {
+    let program = |c: &str| format!("{WHICH_B_RAN}{A_CALLS_B}{B_SENDS_WHOLE_AND_CALLS_C}{c}");
+    let sources = [
+        program(C_CALLS_A),
+        program(C_STOPS),
+        program(C_CALLS_A),
+        program(C_STOPS),
+        program(C_CALLS_A),
+    ];
+    let (mut kept, kept_root) = compiler_for_edits();
+    let seated: Rc<RefCell<Vec<super::ActivationKey>>> = Rc::default();
+    let seen = Rc::clone(&seated);
+    kept.telemetry().attach_raw_event2::<World, JobCompletion, _>(
+        &["fz", "compiler2", "work_graph", "applied"],
+        move |_, _, _, _, completion| {
+            let mut seen = seen.borrow_mut();
+            for key in &completion.activation_input_changed {
+                if key.seat.is_some() && !seen.contains(key) {
+                    seen.push(key.clone());
+                }
+            }
+        },
+    );
+    let mut evidence_checked = 0;
+    for (step, text) in sources.iter().enumerate() {
+        kept.submit_code(CodeSubmission {
+            name: Some("program.fz".into()),
+            text: text.clone(),
+        });
+        assert_eq!(kept.run_root_interp(kept_root), Ok(3), "retained build at step {step}");
+        let world = kept.world();
+        for key in seated.borrow().iter() {
+            if !world.has_fact(&FactKey::ActivationInputs(key.clone())) {
+                continue;
+            }
+            evidence_checked += 1;
+            assert!(
+                world.has_fact(&FactKey::Activation(key.clone())),
+                "step {step}: {key:?} keeps input evidence that nothing claims"
+            );
+        }
+    }
+    assert!(evidence_checked > 0, "the cycle seats a key with input evidence");
+}

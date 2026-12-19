@@ -894,7 +894,8 @@ the basis for the remaining type-system tickets.
   the key's own arrow, so `World::demand_fact_producer` routes a demand to it
   only while `ActivationInputs(a)` has no publisher and the key has no seat
   (`World::seed_activation_producer`). A key a caller discovered, and any
-  seated key, is the caller's to publish and to withdraw.
+  seated key, is the caller's to publish and to withdraw, and its input
+  evidence leaves with the caller's claim (`world::claims_a_rebase_drops`).
 - `AnalyzeActivation(a)` owns `ActivationAnalyzed(a)`, `ReturnType(a)`,
   `CallSiteTargets(...)`, and any callee demand facts it
   publishes; it publishes an edge for every callsite it reaches, so an omitted

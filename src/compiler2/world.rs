@@ -764,7 +764,8 @@ impl World {
         // unresolved or no longer reached cannot lower and re-raise the same
         // body input edge. It withdraws on knowledge: a resolved callsite that
         // now names another activation, an activation nothing calls any more,
-        // and a rebased conclusion, which replaces. Non-semantic publishers
+        // and a rebased conclusion that drops its claim on the activation
+        // (`claims_a_rebase_drops`). Non-semantic publishers
         // use normal replacement so source/root changes can withdraw
         // genuinely stale external contributions.
         let retired_demand_answered = if effects.retired
@@ -802,8 +803,16 @@ impl World {
         self.row_withdrawals
             .reinstate_added(&job, &effects.activation_input_contributions);
         let withdrawn = if waits.is_empty() {
-            self.row_withdrawals
-                .permitted(&job, effects.withdrawn_activations, &previous_activation_input_outputs)
+            let mut withdrawn =
+                self.row_withdrawals
+                    .permitted(&job, effects.withdrawn_activations, &previous_activation_input_outputs);
+            withdrawn.extend(claims_a_rebase_drops(
+                &previous_output_keys,
+                &effects.outputs,
+                &previous_activation_input_outputs,
+                rebased,
+            ));
+            withdrawn
         } else {
             HashSet::default()
         };
@@ -4145,6 +4154,37 @@ fn define_changed<K: Eq + std::hash::Hash, V: PartialEq>(map: &mut HashMap<K, V>
     }
     map.insert(key, value);
     true
+}
+
+/// The seated keys whose `Activation` claim a rebased conclusion drops while
+/// this publisher still feeds their inputs. A rebased conclusion re-derives
+/// every claim, so a claim it omits is refuted (`preserved_analysis_claims`),
+/// and the publisher's evidence for a seated key leaves with the claim:
+/// evidence with no claim behind it would keep the key standing for a caller
+/// that no longer calls it.
+///
+/// An unseated key keeps its evidence. While `ActivationInputs` has no
+/// publisher, `World::seed_activation_producer` offers an unseated key to
+/// `SeedActivation`, which would claim it again from the key's arrow and undo
+/// the caller's withdrawal. A seated key is never offered to the seed.
+fn claims_a_rebase_drops(
+    previous_output_keys: &OrderedSet<FactKey>,
+    outputs: &[FactKey],
+    fed: &HashSet<ActivationKey>,
+    rebased: bool,
+) -> Vec<ActivationKey> {
+    if !rebased {
+        return Vec::new();
+    }
+    previous_output_keys
+        .iter()
+        .filter_map(|fact| match fact {
+            FactKey::Activation(key) if key.seat.is_some() && fed.contains(key) && !outputs.contains(fact) => {
+                Some(key.clone())
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// The claims a NON-rebased `AnalyzeActivation` conclusion keeps standing
