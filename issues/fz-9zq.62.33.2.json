@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.33.2",
   "labels": [],
   "parent": "fz-9zq.62.33",
+  "comments": [
+    {
+      "text": "2026-12-19 experiment (Remediation), throwaway tree at 075e006dd, removed; patch fz-probes/77-21-frames/keep-cells.patch, prediction and result prediction-keep-cells.md, output keep-cells-climb.txt.\nARM: list_ty always conses the items onto the tail when there is a tail (ladder and cells_ty skipped for that case).\nRESULT: the frame-stack test did not end in 590 s (control 22 s, 448 G); 775 MB and climbing. A per-analysis print stopped at 150 s reached analysis 187: key/3's stack closes at analysis 31 into a positional recursive type, the shape the hand solution states (the control flattens it at 28); but the accumulator and value columns print at 15, 279, 644, 12,123, 153,534, 435,753 and up to 830,034 characters.\nWHAT IT SAYS for done-when (a): the flattening is doing two jobs. It loses positions (the precision fault), and it limits a climb the clash fold does not close for two unknowns recursive through each other (the hand solution's a and v). It cannot be removed on its own. My earlier reading that the flattening causes the growth is refuted and corrected in RESULTS.md.\nNOT RUN on this arm: lib suite, fixture matrix, 01951 / 01860 counts; an arm that does not finish a 23-line program would spend the matrix on drive-limit stops.\nNEXT (reading): why the clash fold does not close a and v the first time their growth wraps. This ticket should wait on that answer.",
+      "timestamp": "2026-12-19T08:18:12Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A list built from exact items over an exact tail keeps its positions",
   "type": "bug",
-  "updated_at": "2026-12-19T08:02:20Z"
+  "updated_at": "2026-12-19T08:18:12Z"
 }
