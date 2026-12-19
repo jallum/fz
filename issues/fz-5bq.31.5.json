@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-5bq.31.4"
+    "fz-5bq.31.4",
+    "fz-5bq.49"
   ],
   "blocks": [],
   "created": "2026-12-19T02:02:40Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "Fz.Compiler.define is a call a running module body makes, so for, if and Enum.each define functions, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-12-19T02:02:42Z"
+  "updated_at": "2026-12-19T04:03:35Z"
 }
