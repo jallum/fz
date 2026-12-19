@@ -1,6 +1,8 @@
 use std::rc::Rc;
 
-use fz_runtime::any_value::{AnyValueRef, Stored, ValueKind, map_count, map_keys_ptr};
+use fz_runtime::any_value::{
+    AnyValue, AnyValueRef, ListCons, Stored, ValueKind, map_count, map_keys_ptr, struct_is_shared,
+};
 use fz_runtime::heap::Schema;
 
 use super::source::{
@@ -931,4 +933,70 @@ fn the_same_number_on_two_heaps_is_two_keys() {
     let root_b = b.builder().root(b.builder().int(5));
     assert_ne!(root_a, root_b);
     assert!(root_a.semantically_eq(&root_b, Horizon::Full));
+}
+
+/// Whether the heap holds `value` as shared, by the mark it keeps on a list
+/// cell or a struct: a shared value may have a second holder and is never
+/// written in place.
+fn is_shared(value: Stored) -> bool {
+    let AnyValue::HeapRef(held) = value.value("a quoted value") else {
+        panic!("only a list or a struct carries the mark");
+    };
+    unsafe {
+        match held.tag() {
+            ValueKind::LIST => (*held.list_addr().expect("a list cell").cast::<ListCons>()).aliased(),
+            ValueKind::STRUCT => struct_is_shared(held.struct_addr().expect("a struct")),
+            other => panic!("a {other:?} carries no mark"),
+        }
+    }
+}
+
+/// A node holds its metadata list and its argument list, so building it
+/// publishes both: a run that reaches the node can never write them in place.
+#[test]
+fn a_call_node_built_through_the_builder_holds_its_lists_as_shared() {
+    let heap = Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    let call = builder.call("foo", &meta("a.fz", 1), &[builder.int(1)]);
+    let node = heap.cursor(call);
+    let metadata = node.tuple_item(1).expect("metadata").root();
+    let arguments = node.tuple_item(2).expect("arguments").root();
+    assert!(is_shared(metadata), "the metadata list of a built node is shared");
+    assert!(is_shared(arguments), "the argument list of a built node is shared");
+}
+
+/// What the compiler holds as a source is shared from the moment it holds it:
+/// a root, an interned list and a sugar-rewrite entry. Each is built unshared,
+/// so the mark is the hold's.
+#[test]
+fn a_root_is_shared_from_the_moment_the_compiler_holds_it() {
+    let heap = Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    let list = builder.list(&[builder.int(1), builder.int(2)]);
+    let tuple = builder.tuple(&[builder.int(1), builder.int(2)]);
+    assert!(!is_shared(list) && !is_shared(tuple), "a built value starts unshared");
+    builder.root(list);
+    builder.root(tuple);
+    assert!(is_shared(list), "a list root is held");
+    assert!(is_shared(tuple), "a tuple root is held");
+}
+
+#[test]
+fn an_interned_list_is_shared() {
+    let heap = Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    assert!(is_shared(builder.interned_list(&[builder.int(1), builder.int(2)])));
+}
+
+#[test]
+fn a_sugar_rewrite_the_root_remembers_is_shared() {
+    let heap = Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    let root = builder.root(builder.list(&[builder.int(1)]));
+    let source = builder.list(&[builder.int(2)]);
+    let rewritten = builder.list(&[builder.int(3)]);
+    assert!(!is_shared(rewritten));
+    root.memoize_source_sugar_rewrite(source, rewritten);
+    assert!(is_shared(rewritten), "the remembered rewrite is held");
+    assert_eq!(root.source_sugar_rewrite(source), Some(rewritten));
 }
