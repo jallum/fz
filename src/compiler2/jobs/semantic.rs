@@ -1842,7 +1842,7 @@ fn narrow_forwarded_read(
 }
 
 fn field_past_every_arity(types: &Types, tuple: &Ty, index: i64, span: Span) -> Diagnostic {
-    let observed = types.display_for_diag(tuple);
+    let observed = types.display(tuple);
     Diagnostic::error(
         codes::SPEC_VIOLATION,
         format!("field {index} lies outside every tuple the argument can be, {observed}"),
@@ -2906,7 +2906,7 @@ fn every_module_callee_ready(
 
 /// The receiver of `m.f(a)` holds no atom, so it is never a module.
 fn emit_never_a_module(world: &World, module_ty: Ty, function: &str, arity: usize, span: Span) -> WalkStop {
-    let shown = world.types().display_for_diag(&module_ty);
+    let shown = world.types().display(&module_ty);
     let message = format!("call to `{function}/{arity}` on a value of type `{shown}`, which is never a module");
     WalkStop::failed(Diagnostic::error(codes::MODULE_VALUE_CALL, message, span).with_label("a module is an atom"))
 }
@@ -3967,7 +3967,7 @@ fn spec_violation(world: &mut World, function: FunctionId, input_types: &[Ty], s
     let function_ref = world.function_ref(function);
     let observed = input_types
         .iter()
-        .map(|ty| world.types().display_for_diag(ty))
+        .map(|ty| world.types().display(ty))
         .collect::<Vec<_>>()
         .join(", ");
     let domain = domain_rows.join(" | ");

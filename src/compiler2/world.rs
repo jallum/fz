@@ -4509,7 +4509,7 @@ impl World {
     /// The count itself is kept on `Types` because that is the only handle the
     /// join has; see `Types::activation_input_collapses`.
     pub(crate) fn display_type(&self, ty: &Ty) -> String {
-        self.types.display_for_diag(ty)
+        self.types.display(ty)
     }
 
     pub(crate) fn take_activation_input_collapses(&mut self) -> u64 {
