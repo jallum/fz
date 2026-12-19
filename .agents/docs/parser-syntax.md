@@ -29,15 +29,16 @@ always the double colon, so `x :: integer` and `<<x::8>>` do not read as atoms.
 A colon with none of those after it is the bare `Colon` token (`+: 2` in an
 import filter).
 
-## A file's top level takes any expression
+## An item is any expression
 
-`parse_program` reads a file with `parse_file_item`; a `defmodule` body, a
-protocol body and every other item list read with `parse_item`. Both accept the
-same definition items (`def`-family macro calls, `defmodule`, `alias`,
-`import`, `require`, `@`-attributes, ...). Only the file's top level also
-accepts any other expression as an item, so `Distill.main(argv)`, `x = 1`, `42`
-and `if ... do ... end` parse there, and the same line inside a `defmodule`
-fails with `does not yet parse ... at item position`.
+`parse_item` reads every item list: a file's top level (`parse_program`), a
+`defmodule` body and a protocol body. An item is one of the definition forms
+(`@`-attributes, `alias`, `import`, `require`, `defmodule`, `defstruct`,
+`defprotocol`, `defimpl`, `extern`, `defmacro`) or else any expression, as in
+Elixir, so `Distill.main(argv)`, `x = 1`, `{a, b} = pair`, `42` and
+`if ... do ... end` parse at a file's top level and inside a `defmodule` alike.
+What a module body does with an item that is not a definition is the scope's
+decision, not the parser's.
 
 `alias`, `import`, `require` and `defmacro` are also expressions: `parse_prefix`
 sends the four keywords to `parse_scope_directive_expr`, which reads them with
@@ -50,9 +51,8 @@ entries of one list: `alias` takes `as:` and `warn:`, `import` takes `only:`,
 `except:` and `warn:`, `require` takes `as:`, `only:`, `except:` and `warn:`
 (`parse_directive_options`).
 
-A call at item position is local (`make(:x)`) or remote (`Helpers.define(...)`):
-`parse_item` sends an identifier or an uppercase alias to the same
-item-macro-call reader.
+A call at item position is local (`make(:x)`) or remote (`Helpers.define(...)`);
+it is read as the expression it is.
 
 The parser cannot tell a statement from a macro call (`def`, `test` and user
 macros all lex as plain identifiers), so it does not try: a call-shaped item is
