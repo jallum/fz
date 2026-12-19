@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T15:57:42Z",
+  "description": "Proposed by codex-return-fold; filed by the Coordinator 2026-12-19 after a board search (attribute AnalyzeActivation, attribution, wake cause: nothing equal; .77.20 closed on batching; .77.22 = silent-drain scan, owner Remediation; fz-4cv band profile (fz-probes/fz-4cv/RESULTS.md) gives AnalyzeActivation 115.6 G in 27,016 runs on #791's debug drive but not its internal split; #1544 is Optimize's). Owner: codex-return-fold. Measurement only: read-only paper; no source edit, pin or bench request. Paper to be kept in fz-probes/\u003cname\u003e/ (not /tmp).\nDone when: an instruction attribution for the unchanged #791 source (develop c1e7ecbf3) at the dev-profile cut at 17,718 jobs, plus 01951 and 01253 controls, separates (a) clause joins and their cache/normalization work, (b) return/clash folds, (c) reruns by wake cause; the observed prefix preserves ordered jobs and completed controls preserve exact types/output; names a measured removal or records no candidate. Predictions first. Reuse fz-probes/fz-4cv/band-instrument.patch. No removal is claimed by the paper; any removal found becomes its own ticket with a removal ledger.",
+  "id": "fz-9zq.62.77.23",
+  "labels": [],
+  "parent": "fz-9zq.62.77",
+  "priority": 2,
+  "status": "open",
+  "title": "Attribute AnalyzeActivation work after finished-type question reuse",
+  "type": "task",
+  "updated_at": "2026-12-19T15:57:42Z"
+}
