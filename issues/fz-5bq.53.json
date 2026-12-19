@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-5bq.50"
+  ],
   "created": "2026-12-19T15:12:11Z",
   "description": "Filed by the Coordinator from Elixir Parity's proposal (2026-12-19; owner Elixir Parity; parent fz-5bq; draft PR only). Context: fz-5bq.50's done-when says 'fixture 01792 shows no source mutation'; that is shown only by Elixir Parity's probe build (in-place rewrites 8 -\u003e 0; probe counts 84,163 flag writes on pre-existing source cells, 1,971,653 unmarked cells); nothing in the tree guards it (01792's expected output was the same before and after; 02393/02394 guard the behaviour). Why a direct test and not an event (Elixir Parity's argument): the fix guarantees a STATE (every list, struct and binary the source builder stores, and every root the compiler holds, carries the shared mark; the runtime never rewrites a marked cell); after the fix nothing writes the mark late, so there is nothing left to emit; an event at the in-place list reuse (runtime/src/heap/destination.rs) or the mark write (Heap::share) sits on every program's list building: cost for an observer, which the rules refuse. If an event is still wanted the cheapest honest form is a debug-assert in the in-place reuse (not designed; ask GC first). Duplicate search ('shared', 'aliased', 'source it was given', 'in place'): fz-5bq.50 and fz-5bq.49 only.\nDone when: tests in src/compiler2/source_test.rs, red first on a tree with the fix reverted (write_field's sharing store and QuotedSourceHeap::hold each switched off in turn, so each half is shown needed): (1) a call node built through the source builder has its argument list and metadata list marked shared; (2) a root taken by QuotedSourceRoot::new, an interned list and a sugar-rewrite entry are each marked shared; (3) after running a macro that rebuilds a matched list (the 02393 program) on the compiler's own source, the held node renders as written. The tests read the mark through the heap's existing query; if none is public, the minimal read accessor is added (GC reviews), not a test-side poke. 02393/02394 stay as the behaviour guards on three paths. Why 02393/02394 alone are not enough: they would not catch a new builder path that leaves a list unmarked unless a macro happened to rebuild that exact list.\nNote (Coordinator): fz-5bq.50's clause 'fixture 01792 shows no source mutation' is carried here; closing fz-5bq.50 past it is an omission of a done-when clause: the USER's word.",
   "id": "fz-5bq.53",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Source the compiler holds is marked shared as it is built, and a test reads the mark",
   "type": "task",
-  "updated_at": "2026-12-19T15:12:11Z"
+  "updated_at": "2026-12-19T15:12:13Z"
 }

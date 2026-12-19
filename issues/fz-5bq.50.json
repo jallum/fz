@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-5bq.53"
+  ],
   "blocks": [
     "fz-5bq.49",
     "fz-5bq.51"
@@ -14,5 +16,5 @@
   "status": "open",
   "title": "A macro cannot change the source it was given",
   "type": "bug",
-  "updated_at": "2026-12-19T05:53:38Z"
+  "updated_at": "2026-12-19T15:12:13Z"
 }
