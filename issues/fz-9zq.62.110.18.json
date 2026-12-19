@@ -4,14 +4,16 @@
   "blocks": [
     "fz-9zq.62.110.11"
   ],
+  "closed_at": "2026-12-19T03:19:33Z",
+  "close_reason": "closed with parent fz-9zq.62.110",
   "created": "2026-12-19T01:05:20Z",
   "description": "Found by fork C2 while proving .7.9 (fz-probes/62-103/o73/forkC2-report.md). In fixture 00770 an input of IO.inspect/1 was worked again although nothing it names had moved (a phantom restatement, since removed by 25684da85), and the second solve spelled the type differently from the solution that stood: 'μt. cons({:a | :b, int}, t) | cons({:a, int}, list({:b, int})) | non_empty_list({:b, int})' against 'cons({:a | :b, int}, empty_list() | cons({:a | :b, int}, μt. …) | list({:a | :b, int}; head {:a, int}) | list({:b, int}))'. The spelling reached the backend program (2 of 9,920 dump lines; 213 of 279,571 on 02060). By the fork's reading both denote every non-empty list of {:a | :b, int}; that was not checked with the kernel. Either the two are the same type and solving is not idempotent in spelling (the solver starts from its own solution and does not return it), or they are different types and one solve is wrong. Done when: a kernel test says whether the two types are equal; the cause is named (which step of Types::recursive or the cycle's seeding spells a settled solution anew); solving a cycle whose names have not moved returns the handle that stood; a test states that intent. The phantom restatement that exposed it is gone, so no fixture shows it today: reproduce with the parent of 25684da85 on 00770 (jobs 1707 against 1706).",
   "id": "fz-9zq.62.110.18",
   "labels": [],
   "parent": "fz-9zq.62.110",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "Working a cycle again with nothing moved leaves the solution spelled as it was",
   "type": "bug",
-  "updated_at": "2026-12-19T01:05:21Z"
+  "updated_at": "2026-12-19T03:19:33Z"
 }

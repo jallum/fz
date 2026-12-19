@@ -4,14 +4,16 @@
     "fz-9zq.62.110.7.7"
   ],
   "blocks": [],
+  "closed_at": "2026-12-19T03:19:33Z",
+  "close_reason": "closed with parent fz-9zq.62.110",
   "created": "2026-12-18T03:11:53Z",
   "description": "Removal, own commit, no observable change. Candidates, each kept only if a reader is shown: the names_something rule for Columns where every origin's row is published anyway, samples carried in Column terms, the sample comparisons in says_the_same, Stated::names_nothing per column if only names_something calls it, ActivationInputAlternatives constructors with one caller left; their tests and test-only helpers. Done when: dumps of the 16 programs and the suite's red list are identical before and after.",
   "id": "fz-9zq.62.110.7.3",
   "labels": [],
   "parent": "fz-9zq.62.110.7",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "Solver rules that per-origin rows left without a reader are removed",
   "type": "task",
-  "updated_at": "2026-12-18T18:19:57Z"
+  "updated_at": "2026-12-19T03:19:33Z"
 }

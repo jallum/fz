@@ -2,7 +2,8 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
-  "closed_at": "2026-12-18T21:03:09Z",
+  "closed_at": "2026-12-19T03:19:33Z",
+  "close_reason": "closed with parent fz-9zq.62.110",
   "created": "2026-12-18T21:02:38Z",
   "description": "names_what_the_cycle_supplies counted an argument as handed on when it was the answer of an activation of the caller's cycle. A function called with such answers from many callbacks of one loop (IO.inspect in fixture 01160) then took one seat in that loop's cycle and its input joined every answer; the joined return (8.5 kB) stalled the kernel's union. Fix: an Answer term names nothing the cycle supplies; the helper becomes names_a_supplied_input(stated, supplied) and cycle_entry goes. Red-first: IO.inspect/1 handed Enum.sum(row) inside Enum.each holds no seat. Also green after: fixture 01160 on all three paths, and two lib tests red since the arm (native_if_on_an_atom_equality_branches_on_one_icmp, lambdas_capturing_each_others_calls_settle_...). The .7.12 test moves to a program that reaches the nested-entry rule through a supplied input (the earlier one reached it through a handed-on answer). Gate: lib red list a subset of HEAD's; run-set.sh 0 differing.",
   "id": "fz-9zq.62.110.7.13",
@@ -27,8 +28,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "The answer of a call is not something the cycle supplies",
   "type": "bug",
-  "updated_at": "2026-12-18T23:45:10Z"
+  "updated_at": "2026-12-19T03:19:33Z"
 }

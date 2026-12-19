@@ -7,14 +7,16 @@
   "blocks": [
     "fz-9zq.62.110.11"
   ],
+  "closed_at": "2026-12-19T03:19:33Z",
+  "close_reason": "closed with parent fz-9zq.62.110",
   "created": "2026-12-17T23:25:52Z",
   "description": "The matrix's many_senders interp case fails on the arm (\"interp: the parent's park only\": 32 bytes become 0). The fall moves with FZ_SPIKE_BRANDS=3 alone. Identify the 32-byte object that is no longer allocated (which value, which site), and why the callable-keeping key removes it.\n\nDone when: the cause is named; if the fall is a correct improvement, the pin change goes to the user with the cause; if it is a lost behaviour, it is fixed.",
   "id": "fz-9zq.62.110.5",
   "labels": [],
   "parent": "fz-9zq.62.110",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "The arm's many_senders park pin is explained and settled",
   "type": "task",
-  "updated_at": "2026-12-18T19:24:23Z"
+  "updated_at": "2026-12-19T03:19:33Z"
 }

@@ -6,6 +6,8 @@
   "blocks": [
     "fz-9zq.62.110.11"
   ],
+  "closed_at": "2026-12-19T03:19:33Z",
+  "close_reason": "closed with parent fz-9zq.62.110",
   "created": "2026-12-17T23:25:51Z",
   "description": "The arm types a list literal exactly, cell by cell (the stated walk tests pin that precision). Types::is_subtype on such a type recurses once per cell: is_empty_walked -\u003e list_clause_empty -\u003e list_clause_pieces -\u003e is_empty_walked (7,177 frames at 2,560 cells, called from ActivationContribution::keyed). chain/w2560.fz overflows; w640 is 0.96 s against develop's 0.04 s.\n\nThe kernel's list emptiness (and every walk the subtype question reaches along a cons chain) runs along the chain in a loop, so depth does not grow with length.\n\nDone when: a kernel test with a 10,000-cell exact list asks subtype and emptiness without overflow; w2560 compiles in debug and release; chain timings recorded against develop.",
   "id": "fz-9zq.62.110.4",
@@ -18,8 +20,8 @@
     }
   ],
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "The kernel walks a list type without recursing once per cell",
   "type": "task",
-  "updated_at": "2026-12-18T02:53:03Z"
+  "updated_at": "2026-12-19T03:19:33Z"
 }

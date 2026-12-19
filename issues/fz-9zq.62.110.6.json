@@ -7,14 +7,16 @@
   "blocks": [
     "fz-9zq.62.110.11"
   ],
+  "closed_at": "2026-12-19T03:19:33Z",
+  "close_reason": "closed with parent fz-9zq.62.110",
   "created": "2026-12-17T23:25:53Z",
   "description": "01860 has not been measured on the arm since the cycle solver (B76/B77). Measure release interp/run/build against develop at the exact commit: jobs, functions, instructions, output.\n\nDone when: 01860's line is recorded beside the distiller, 02060 and 02071 in r3x/NOTES.md, and any red becomes its own ticket under this epic.",
   "id": "fz-9zq.62.110.6",
   "labels": [],
   "parent": "fz-9zq.62.110",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "The arm compiles 01860 and its figures are recorded",
   "type": "task",
-  "updated_at": "2026-12-18T19:24:24Z"
+  "updated_at": "2026-12-19T03:19:33Z"
 }

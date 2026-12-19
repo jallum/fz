@@ -14,6 +14,8 @@
     "fz-9zq.62.110.8.4",
     "fz-9zq.62.110.9"
   ],
+  "closed_at": "2026-12-19T03:19:33Z",
+  "close_reason": "closed with parent fz-9zq.62.110",
   "created": "2026-12-17T23:25:53Z",
   "description": "The blend's cause (NOTES D-AZ..D-BC): the equations solve one unknown per input column and the World publishes one joined row per key, so callers sharing a key (recursive keys erase callables) blend. Rule: a row stated from outside the callee's static cycle (StaticReach; constructions are edges) is an ORIGIN of the callee, identified by what it states (off-cycle names read the row the statement was walked under, so an origin is a value row, as develop's real rows are). A statement made inside the cycle joins the origin of the row it was walked under. Node::Input(key, origin, column); Within = (key, origin); the World publishes one row per origin, each walked on its own. Steps (one commit each): .7.1 origin plumbing with one origin per key (every observable identical); .7.2 origins from outside rows, publication per origin (behaviour); .7.3 removals made dead (names_something rule, carried samples, stated-row restate by sample). Done when: b4, x4, s5, b14/e, l, p5, 01140, 01160 match develop; the blend lib reds pass; lib reds and matrix otherwise no worse; release line for distiller and 02060 with walks counted.",
   "id": "fz-9zq.62.110.7",
@@ -26,8 +28,8 @@
     }
   ],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A cycle's inputs are solved per origin; a statement off the cycle reads the row it was walked under",
   "type": "task",
-  "updated_at": "2026-12-18T19:24:25Z"
+  "updated_at": "2026-12-19T03:19:33Z"
 }
