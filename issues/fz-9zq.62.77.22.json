@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T15:35:30Z",
+  "description": "Proposed by Remediation (band profile of the JSON port's debug drive, fz-probes/fz-4cv/RESULTS.md last section; instrument band-instrument.patch; filed by the Coordinator 2026-12-19 after a board search: dirty_claims, silent drain, assert_no_ready_job_is_asleep: nothing equal; fz-9zq.62.77.6 is the sibling for settle_quiescent_waits). Owner: Remediation; scheduler.rs is fz-engine's: fz-engine reviews. Draft PR on develop.\nWhy: the drive drains silently 3,705 times on the port (1,146 on the distiller, 432 on 01951). assert_no_ready_job_is_asleep's debug-only second half loops over FactTable::dirty_claims, which visits EVERY fact slot: ~4.7 M instructions a drain, 17.4 G on the port, with zero blocked jobs at every sample. Its doc comment says 'it runs once per drain': written for few drains. assert_demand_groups_share_a_submission (debug only) costs another 1.4 G. Debug builds only: the profile CI's tests run. Measured with an env switch that skips assert_drain_aftermath (debug, at last pending, executables identical): port 182.91 -\u003e 164.22 G (-10.2%); distiller 13.99 -\u003e 12.81 G (-8.4%); 01951 5.259 -\u003e 5.085 G (-3.3%); 01253 flat (28 drains). 01951 is one of develop's coverage reds at the limit.\nWhat: FactTable keeps the set of facts that have a dirty publisher (maintained where mark_dirty and the clean transition already run); dirty_claims reads that set. The assertion and its message are unchanged. Removal it enables: the every-slot scan in FactTable::dirty_claims. (If the set has only this reader, say so: reader count first; if the set cannot be kept without a second place that must stay in step, the assertion walk may instead be bounded by the facts changed since the last drain: say which and why.)\nDone when: an engine test shows the check's work is proportional to dirty claims (an engine event or existing scheduler telemetry, not a private counter); debug drive at last pending falls by the measured amounts on the port, distiller and 01951 (two runs each, exact base); fz-engine and workspace green; release instruction counts unchanged; removal ledger by name in the PR body.",
+  "id": "fz-9zq.62.77.22",
+  "labels": [],
+  "parent": "fz-9zq.62.77",
+  "priority": 2,
+  "status": "open",
+  "title": "The silent-drain check visits the dirty claims, not every fact",
+  "type": "task",
+  "updated_at": "2026-12-19T15:35:30Z"
+}
