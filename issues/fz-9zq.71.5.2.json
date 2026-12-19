@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.71.5.1"
+  ],
   "blocks": [],
   "created": "2026-12-19T09:17:22Z",
   "description": "Decomposition of fz-9zq.71.5 by the Coordinator (canon half; the parent's done-when (5), '02425 and list_leaf --log-telemetry finish inside the 15 s drive limit with the log size reported', lives here and on the display child together). Evidence (Bugs and Cleanup, release, 60 s kill, display half applied): 02425 log 1,160 MB, of which canon.type 1,159 MB (one line 1.09 GB, :s18), killed at 60 s; list_leaf 106 MB of which canon.type 105.7 MB: display alone cannot meet done-when (5). The 15 s drive limit never fired (it checks only between jobs). Red test (walker_cost_test.rs, canon): a 20-deep doubling tower renders canonically as 7,340,034 bytes; bound 64 B per handle (1,280); the red test stays OUT of the display PR and lives in this ticket's PR. The wrinkle: TyCanon sorts a union's clauses by their rendered TEXT (descr_body: parts.extend(sorted(clause_texts(...)))); that sort makes the form canonical across processes (interned clause order is mint order); with bindings the clause texts contain $n references whose numbers come from traversal order, which that same sort decides: circular. Candidates: (a) AHU-style canonical ranks per handle bottom-up (sort handles of one height by (own label, children's ranks)); exact, O(n log n); the ranks give clause order AND binding numbers; recursive members (cycles) need care; (b) a lazy comparison of two shared texts with per-handle lengths: exact, subtle. Readers counted: causal.rs (the cross-process comparand, 55 canon uses), jsonl CanonStream (canon.type lines), dump.rs (--dump backend via canon_backend_program, its only production caller), 25 test files; canon_runtime_demand_fact, canon_executable_key, canonical_wrapper_numbers have test callers only; canon text decides no compile output. Recommendation (owner): (a), replacing the text sort inside descr_body (removal ledger by name). It moves every canon string whose union clauses currently sort on a sub-term that becomes a reference: census every pin. Removals outweigh creations: count readers first, prove one function with a domain argument cannot serve. Owner: Bugs and Cleanup, after the display child. Design decision (a)/(b) comes back to the Coordinator with data before building.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "TyCanon renders each handle once, in an order read from structure",
   "type": "bug",
-  "updated_at": "2026-12-19T09:17:22Z"
+  "updated_at": "2026-12-19T09:17:23Z"
 }
