@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.39.6"
+  ],
   "blocks": [],
   "created": "2026-12-19T19:21:15Z",
   "description": "Split from fz-t93.65 by the Coordinator 2026-12-19 (fz-engine-2's measurement: has_no_input_types / World::needs_a_claim is the definition of 'this key needs a claim' while ActivationKey::type_inputs (identity.rs:232) lets a key describe itself). After fz-9zq.39.6 ('A seeded activation takes its inputs from evidence, never from its key arrow') every live key's inputs come from a claim, and the condition collapses into the Activation claim.\nDone when: needs_a_claim (and its readers: retire_unclaimed, the pop door, the fact-engine / semantic-fixpoint exception text in the docs) is deleted; every executable-scoped job's retirement reads the Activation claim alone; a test red first on a tree where it is still present is not required (this is a removal: the proof is the matrix, workspace and distiller counts identical); removals by name; docs updated.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "The needs-a-claim condition collapses into the Activation claim",
   "type": "task",
-  "updated_at": "2026-12-19T19:21:15Z"
+  "updated_at": "2026-12-19T19:21:16Z"
 }
