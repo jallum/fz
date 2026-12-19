@@ -5,7 +5,7 @@
   ],
   "blocks": [],
   "created": "2026-12-19T19:21:15Z",
-  "description": "Split from fz-t93.65 by the Coordinator 2026-12-19 (fz-engine-2's measurement: has_no_input_types / World::needs_a_claim is the definition of 'this key needs a claim' while ActivationKey::type_inputs (identity.rs:232) lets a key describe itself). After fz-9zq.39.6 ('A seeded activation takes its inputs from evidence, never from its key arrow') every live key's inputs come from a claim, and the condition collapses into the Activation claim.\nDone when: needs_a_claim (and its readers: retire_unclaimed, the pop door, the fact-engine / semantic-fixpoint exception text in the docs) is deleted; every executable-scoped job's retirement reads the Activation claim alone; a test red first on a tree where it is still present is not required (this is a removal: the proof is the matrix, workspace and distiller counts identical); removals by name; docs updated.",
+  "description": "Split from fz-t93.65 by the Coordinator 2026-12-19 (fz-engine-2's measurement: has_no_input_types / World::needs_a_claim is the definition of 'this key needs a claim' while ActivationKey::type_inputs (identity.rs:232) lets a key describe itself). After fz-9zq.39.6 ('A seeded activation takes its inputs from evidence, never from its key arrow') every live key's inputs come from a claim, and the condition collapses into the Activation claim.\nDone when: needs_a_claim (and its readers: retire_unclaimed, the pop door, the fact-engine / semantic-fixpoint exception text in the docs) is deleted; every executable-scoped job's retirement reads the Activation claim alone; a test red first on a tree where it is still present is not required (this is a removal: the proof is the matrix, workspace and distiller counts identical); removals by name; docs updated.\n\nLedger line (fz-engine-2, fz-t93.69 a709437e0): claims_a_rebase_drops (world.rs) withdraws the evidence of a dropped claim on SEATED keys only, because applied to every key it reds replacing_a_root_call_withdraws_its_fault_proof_and_restoring_it_proves_it_again (SeedActivation re-claims an unseated key once its ActivationInputs has no publisher; seed_activation_producer) and moves 00567 callee_replaced 4 -\u003e 5. When fz-9zq.39.6 removes SeedActivation, claims_a_rebase_drops loses its seated-only filter: part of this ticket's removals.",
   "id": "fz-t93.68",
   "labels": [],
   "parent": "fz-t93",
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "The needs-a-claim condition collapses into the Activation claim",
   "type": "task",
-  "updated_at": "2026-12-19T19:21:16Z"
+  "updated_at": "2026-12-19T19:51:32Z"
 }
