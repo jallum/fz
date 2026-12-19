@@ -563,9 +563,9 @@ pub(super) fn position_ty(
         // word the wrapper hands back. Deriving the delivered case from the
         // caller's OWN return instead compiled the two halves of one calling
         // convention against different lane counts.
-        TransportPosition::ExecutableReturn { .. } => world.activation_return(&executable.activation),
+        TransportPosition::ExecutableReturn { .. } => world.project_activation_return(&executable.activation),
         TransportPosition::ReturnPayload { .. } if position_aliases_caller_return(facts, position) => {
-            world.activation_return(&executable.activation)
+            world.project_activation_return(&executable.activation)
         }
         TransportPosition::ReturnPayload { callsite, .. } => {
             let (value, _) = callsite_result(facts.body(), *callsite)?;

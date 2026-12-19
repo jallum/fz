@@ -510,7 +510,7 @@ fn an_explicitly_proven_dead_tail_does_not_need_a_backend_target() {
     };
     let analysis = |proven: bool| ActivationAnalysis {
         trimmed: Default::default(),
-        input_rows: vec![Vec::new()],
+        input_rows: vec![Rc::from([])],
         entry_reachability: EntryReachability::new(vec![0]),
         answering_clauses: Vec::new(),
         reachable_entries: vec![entry],

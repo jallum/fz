@@ -222,7 +222,7 @@ the reported revision or the published fact/output, not on the mere existence
 of a repeated event. This matters most for joined facts like
 `FactValue::Inputs(Vec<Ty>)`, callsite summaries, and product artifacts.
 Revision **0** is a real, renderable value: it means a cumulative fact
-(`ReturnType`, `ActivationInputs`) is present at the bottom of its join, which a
+(`ReturnType`, `ReturnForInputs`, `ActivationInputs`) is present at the bottom of its join, which a
 `Current` reader cannot tell from absence, so `null -> 0` on the stream is a
 publisher appearing and not a change (`.agents/docs/fact-engine.md`, *Absence is
 bottom*). Reading a stream for content movement means comparing
@@ -631,6 +631,11 @@ fact use that woke the job in `woken_by`, rendered like the `cause` of a wake
 record in `work_graph.applied`; every other reason carries no `woken_by`. A job
 queued twice before it runs keeps the first request's cause. Both job-pop loops
 (the drive loop and the product drive) emit it.
+
+A `ReturnForInputs` dependency includes its activation identity and a `guard`
+array of type IDs, in callee parameter order. That key identifies a read of one
+row's return evidence. `ReturnType` identifies a read of the whole return.
+
 
 `World::pop_runnable` reports each park as one `[fz, compiler2, job, reparked]`
 event carrying the parked `job`, its queue `cause` (the same rendering) and

@@ -1160,6 +1160,95 @@ impl World {
         self.activations.get(key).and_then(|slot| slot.return_ty().cloned())
     }
 
+    pub(crate) fn project_activation_return(&mut self, key: &ActivationKey) -> Option<Ty> {
+        self.fact_revision(&FactKey::ReturnType(key.clone()))?;
+        self.activations.project_return(&mut self.types, key, true)
+    }
+
+    pub(crate) fn has_activation_return(&self, key: &ActivationKey) -> bool {
+        self.activations.get(key).is_some_and(|slot| slot.has_return_evidence())
+    }
+
+    pub(crate) fn call_return_projection(&mut self, key: &ActivationKey, inputs: &[Ty]) -> (FactKey, Option<Ty>) {
+        let whole_fact = FactKey::ReturnType(key.clone());
+        let Some(slot) = self.activations.get(key) else {
+            return (whole_fact, None);
+        };
+        if slot.guarded_returns().is_empty() {
+            return (whole_fact, None);
+        }
+        let mut inputs = inputs.to_vec();
+        self.types.address_inputs(&mut inputs);
+        let rows = slot.guarded_returns();
+        let covered = |guard: &[Ty]| {
+            inputs.len() == guard.len()
+                && inputs
+                    .iter()
+                    .zip(guard)
+                    .all(|(input, guard)| self.types.is_subtype(input, guard))
+        };
+        let selected = rows
+            .iter()
+            .find(|(guard, _)| **guard == inputs)
+            .or_else(|| rows.iter().find(|(guard, _)| covered(guard)));
+        if let Some((guard, Some(answer))) = selected
+            && !slot.covers_whole_return(&self.types, *answer)
+        {
+            let fact = FactKey::ReturnForInputs(key.clone(), std::rc::Rc::clone(guard));
+            if self.has_fact(&fact) {
+                return (fact, Some(*answer));
+            }
+        }
+        (whole_fact, None)
+    }
+
+    fn publish_return(
+        &mut self,
+        key: &ActivationKey,
+        evidence: super::semantic::ReturnEvidence,
+    ) -> Vec<(FactKey, bool)> {
+        let publisher = Job::AnalyzeActivation(key.clone());
+        let guards = match &evidence {
+            super::semantic::ReturnEvidence::Whole(_) => &[][..],
+            super::semantic::ReturnEvidence::Guarded(rows) => rows.as_slice(),
+        };
+        let mut forwarded = Vec::new();
+        for output in self.work_graph.output_keys(&publisher) {
+            let DependencyKey::Fact(fact @ FactKey::ReturnForInputs(_, inputs)) = output else {
+                continue;
+            };
+            if guards.iter().any(|(live, _)| live == inputs) || !self.work_graph.has_dependency_consumers(output) {
+                continue;
+            }
+            // A concluded reader cannot rerun against an absent claim. Route it
+            // through the whole return before dropping the old guard key.
+            let retired = self
+                .activations
+                .get(key)
+                .is_some_and(|slot| slot.guarded_returns().iter().any(|(guard, _)| guard == inputs));
+            forwarded.push((fact.clone(), retired));
+        }
+        let rebased = self.work_graph.rebased(&publisher);
+        let whole_changed = match evidence {
+            super::semantic::ReturnEvidence::Whole(whole) => self.define_activation_return(key, whole),
+            super::semantic::ReturnEvidence::Guarded(rows) => {
+                let changes = self
+                    .activations
+                    .define_guarded_returns(&mut self.types, key, rows, rebased);
+                self.report_clash_folds(ClashSite::Return, key.function);
+                forwarded.extend(
+                    changes
+                        .rows
+                        .into_iter()
+                        .map(|(inputs, moved)| (FactKey::ReturnForInputs(key.clone(), inputs), moved)),
+                );
+                changes.whole
+            }
+        };
+        forwarded.push((FactKey::ReturnType(key.clone()), whole_changed));
+        forwarded
+    }
+
     pub(crate) fn activation_return_evidence(&self, key: &ActivationKey) -> Option<Ty> {
         #[cfg(test)]
         self.telemetry_query_count.set(self.telemetry_query_count.get() + 1);
@@ -1274,6 +1363,12 @@ impl World {
             }
             if clear_returns && self.activations.reset_return(&key) {
                 reset.returns += 1;
+                reset.shifts.extend(
+                    self.work_graph
+                        .output_keys(&publisher)
+                        .filter(|output| matches!(output.fact(), Some(FactKey::ReturnForInputs(..))))
+                        .cloned(),
+                );
                 reset.shifts.push(DependencyKey::Fact(FactKey::ReturnType(key)));
             }
         }
@@ -3742,6 +3837,7 @@ impl World {
             | FactKey::ActivationInputs(_)
             | FactKey::ActivationAnalyzed(_)
             | FactKey::ReturnType(_)
+            | FactKey::ReturnForInputs(..)
             | FactKey::CallSiteTargets(_)
             | FactKey::CallSiteSummary(_)
             | FactKey::Executable(_)
@@ -5027,24 +5123,37 @@ impl<T: Telemetry> ExecutionContext<'_, T> {
         // pass (alpha_normalize_vars) re-numbered them into a frame that DIVERGED
         // from the key (fz-hwn.27.8); addressing at the binder is the canonical form.
         let changed = self.world.define_activation_analysis(key, analysis);
-        if changed {
-            self.emit_world_key(&["fz", "compiler2", "activation_analysis", "defined"], key);
+        let name = &["fz", "compiler2", "activation_analysis", "defined"];
+        if changed && self.telemetry.is_raw_event_enabled(name) {
+            self.world.activations.project_return(&mut self.world.types, key, false);
+            self.emit_world_key(name, key);
         }
         changed
     }
 
-    pub fn define_activation_return(&mut self, key: &ActivationKey, evidence: Option<Ty>) -> bool {
-        // Return evidence is produced in the activation's addressed frame (clause
-        // returns over addressed inputs), so it is already canonical — the old
-        // encounter-order pass diverged it from the key (fz-hwn.27.8).
-        // The publisher of a ReturnType claim is, by construction, the
-        // activation's own analysis job — its rebase state selects join
-        // (the within-epoch ascent) or replace (the narrowing path).
-        let changed = self.world.define_activation_return(key, evidence);
-        if changed {
-            self.emit_world_key(&["fz", "compiler2", "return_type", "defined"], key);
+    pub(crate) fn publish_activation_return(
+        &mut self,
+        key: &ActivationKey,
+        evidence: super::semantic::ReturnEvidence,
+    ) -> Vec<(FactKey, bool)> {
+        let facts = self.world.publish_return(key, evidence);
+        let name = &["fz", "compiler2", "return_type", "defined"];
+        if facts
+            .iter()
+            .any(|(key, changed)| matches!(key, FactKey::ReturnType(_)) && *changed)
+            && self.telemetry.is_raw_event_enabled(name)
+        {
+            self.world.activations.project_return(&mut self.world.types, key, false);
+            self.emit_world_key(name, key);
         }
-        changed
+        facts
+    }
+
+    #[cfg(test)]
+    pub fn define_activation_return(&mut self, key: &ActivationKey, evidence: Option<Ty>) -> bool {
+        self.publish_activation_return(key, super::semantic::ReturnEvidence::Whole(evidence))
+            .into_iter()
+            .any(|(fact, changed)| matches!(fact, FactKey::ReturnType(_)) && changed)
     }
 
     pub fn define_callsite_summary(

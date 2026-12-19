@@ -1111,7 +1111,7 @@ impl EntryReachability {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActivationAnalysis {
     /// Correlated rows already read by the activation analysis.
-    pub input_rows: Vec<Vec<Ty>>,
+    pub input_rows: Vec<Rc<[Ty]>>,
     pub entry_reachability: EntryReachability,
     /// The reachable clauses whose body can answer a value: a clause that
     /// only raises is absent.
@@ -1170,10 +1170,24 @@ impl TrimmedPlans {
     }
 }
 
+pub(crate) struct GuardedReturnChanges {
+    pub(crate) whole: bool,
+    pub(crate) rows: Vec<(Rc<[Ty]>, bool)>,
+}
+
+pub(crate) enum ReturnEvidence {
+    Whole(Option<Ty>),
+    Guarded(Vec<(Rc<[Ty]>, Option<Ty>)>),
+}
+
 #[derive(Debug, Clone)]
 pub struct ActivationSlot {
     first_submission: Option<SourceOwner>,
-    return_ty: Option<Ty>,
+    // Evidence published before the guarded partition, or from a retired row.
+    return_base: Option<Ty>,
+    whole_return: Option<Option<Ty>>,
+    whole_observed: bool,
+    guarded_returns: Vec<(Rc<[Ty]>, Option<Ty>)>,
     analysis: Option<ActivationAnalysis>,
 }
 
@@ -1731,9 +1745,20 @@ impl ActivationMap {
     }
 
     pub fn reset_return(&mut self, key: &ActivationKey) -> bool {
-        self.slots
-            .get_mut(key)
-            .is_some_and(|slot| slot.return_ty.take().is_some())
+        self.slots.get_mut(key).is_some_and(|slot| {
+            let had_return = slot.has_return_evidence();
+            slot.return_base = None;
+            slot.whole_return = None;
+            slot.whole_observed = false;
+            slot.guarded_returns.clear();
+            had_return
+        })
+    }
+
+    pub(crate) fn project_return(&mut self, types: &mut Types, key: &ActivationKey, observe: bool) -> Option<Ty> {
+        let slot = self.slots.get_mut(key)?;
+        slot.whole_observed |= observe;
+        slot.project_whole(types)
     }
 
     pub fn get(&self, key: &ActivationKey) -> Option<&ActivationSlot> {
@@ -1759,29 +1784,65 @@ impl ActivationMap {
         rebased: bool,
     ) -> bool {
         let slot = self.slot(key);
+        let prior = slot.project_whole(types);
+        slot.guarded_returns.clear();
+        let next = join_return(types, prior, evidence, rebased);
+        slot.return_base = next;
+        slot.whole_return = None;
+        prior != next
+    }
+
+    pub(crate) fn define_guarded_returns(
+        &mut self,
+        types: &mut Types,
+        key: &ActivationKey,
+        mut observed: Vec<(Rc<[Ty]>, Option<Ty>)>,
+        rebased: bool,
+    ) -> GuardedReturnChanges {
+        let slot = self.slot(key);
+        let had_evidence = slot.has_return_evidence();
+        let prior_whole = slot.whole_observed.then(|| slot.project_whole(types));
+        let standing = std::mem::take(&mut slot.guarded_returns);
+        let mut output = Vec::with_capacity(observed.len());
+        for (inputs, answer) in &mut observed {
+            let prior = standing
+                .iter()
+                .find(|(guard, _)| guard == inputs)
+                .and_then(|(_, answer)| *answer);
+            *answer = join_return(types, prior, *answer, rebased);
+            output.push((Rc::clone(inputs), *answer != prior));
+        }
+        if !rebased && standing == observed {
+            slot.guarded_returns = standing;
+            return GuardedReturnChanges {
+                whole: false,
+                rows: output,
+            };
+        }
         if rebased {
-            let changed = slot.return_ty != evidence;
-            slot.return_ty = evidence;
-            return changed;
+            slot.return_base = None;
+        } else {
+            for (guard, answer) in standing {
+                if !observed.iter().any(|(current, _)| *current == guard) {
+                    slot.return_base = join_return(types, slot.return_base, answer, false);
+                }
+            }
         }
-        let Some(next) = evidence else {
-            return false;
+        slot.guarded_returns = observed;
+        slot.whole_return = None;
+        let whole_changed = match prior_whole {
+            Some(prior) => {
+                let current = slot.project_whole(types);
+                let joined = join_return(types, prior, current, rebased);
+                slot.whole_return = Some(joined);
+                prior != joined
+            }
+            None => had_evidence != slot.has_return_evidence(),
         };
-        let joined = match slot.return_ty {
-            None => next,
-            Some(current) if current == next => return false,
-            Some(current) => types.union(current, next),
-        };
-        if Some(joined) == slot.return_ty {
-            return false;
+        GuardedReturnChanges {
+            whole: whole_changed,
+            rows: output,
         }
-        let joined = match slot.return_ty {
-            Some(previous) => types.clash_fold(previous, joined).unwrap_or(joined),
-            None => joined,
-        };
-        let changed = Some(joined) != slot.return_ty;
-        slot.return_ty = Some(joined);
-        changed
     }
 
     pub fn define_analysis(&mut self, key: &ActivationKey, analysis: ActivationAnalysis) -> bool {
@@ -2005,17 +2066,73 @@ where
     }
 }
 
+fn join_return(types: &mut Types, prior: Option<Ty>, evidence: Option<Ty>, rebased: bool) -> Option<Ty> {
+    if rebased {
+        return evidence;
+    }
+    match (prior, evidence) {
+        (None, evidence) => evidence,
+        (prior, None) => prior,
+        (Some(prior), Some(next)) if prior == next => Some(prior),
+        (Some(prior), Some(next)) => {
+            let joined = types.union(prior, next);
+            Some(if joined == prior {
+                prior
+            } else {
+                types.clash_fold(prior, joined).unwrap_or(joined)
+            })
+        }
+    }
+}
+
 impl ActivationSlot {
     fn new(first_submission: Option<SourceOwner>) -> Self {
         Self {
             first_submission,
-            return_ty: None,
+            return_base: None,
+            whole_return: None,
+            whole_observed: false,
+            guarded_returns: Vec::new(),
             analysis: None,
         }
     }
 
     pub fn return_ty(&self) -> Option<&Ty> {
-        self.return_ty.as_ref()
+        if self.guarded_returns.is_empty() {
+            self.return_base.as_ref()
+        } else {
+            self.whole_return.as_ref()?.as_ref()
+        }
+    }
+
+    pub(crate) fn has_return_evidence(&self) -> bool {
+        self.return_base.is_some() || self.guarded_returns.iter().any(|(_, answer)| answer.is_some())
+    }
+
+    fn project_whole(&mut self, types: &mut Types) -> Option<Ty> {
+        if self.guarded_returns.is_empty() {
+            return self.return_base;
+        }
+        *self.whole_return.get_or_insert_with(|| {
+            self.return_base
+                .into_iter()
+                .chain(self.guarded_returns.iter().filter_map(|(_, answer)| *answer))
+                .reduce(|left, right| if left == right { left } else { types.union(left, right) })
+        })
+    }
+
+    pub(crate) fn covers_whole_return(&self, types: &Types, answer: Ty) -> bool {
+        if let Some(whole) = self.whole_return {
+            return whole.is_some_and(|whole| types.is_equivalent(&whole, &answer));
+        }
+        self.return_base
+            .into_iter()
+            .chain(self.guarded_returns.iter().filter_map(|(_, answer)| *answer))
+            .all(|part| types.is_subtype(&part, &answer))
+    }
+
+    pub(crate) fn guarded_returns(&self) -> &[(Rc<[Ty]>, Option<Ty>)] {
+        &self.guarded_returns
     }
 
     pub fn analysis(&self) -> Option<&ActivationAnalysis> {

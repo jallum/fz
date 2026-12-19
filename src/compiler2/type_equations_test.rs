@@ -42,13 +42,14 @@
 //! per parameter does not, or carrying rows it could have joined. The table
 //! pins the count either way.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use crate::compiler2::types::{Ty, Types};
 use crate::compiler2::{
-    ActivationEquations, ActivationKey, CodeSubmission, Compiler2, ExecutableNeed, RootSubmission, World,
+    ActivationEquations, ActivationKey, CodeSubmission, Compiler2, DependencyKey, ExecutableNeed, FactKey, Job,
+    JobCompletion, RootSubmission, World,
 };
 use crate::telemetry::ConfiguredTelemetry;
 
@@ -90,7 +91,10 @@ struct Compiled {
 
 impl Compiled {
     fn of(name: &str, text: &str) -> Self {
-        let telemetry = ConfiguredTelemetry::new();
+        Self::with_telemetry(name, text, ConfiguredTelemetry::new())
+    }
+
+    fn with_telemetry(name: &str, text: &str, telemetry: ConfiguredTelemetry) -> Self {
         let analysed: Rc<RefCell<Vec<ActivationKey>>> = Rc::new(RefCell::new(Vec::new()));
         let history: Rc<RefCell<Vec<(ActivationKey, ActivationEquations)>>> = Rc::new(RefCell::new(Vec::new()));
         let (keys, rounds) = (Rc::clone(&analysed), Rc::clone(&history));
@@ -732,7 +736,55 @@ const FRAMES_ANALYSES: usize = 155;
 
 #[test]
 fn a_frame_stack_is_asked_no_more_than_its_equations_need() {
-    let compiled = Compiled::of("frames.fz", FRAMES);
+    let telemetry = ConfiguredTelemetry::new();
+    let changes = Rc::new(Cell::new(0));
+    let unchanged = Rc::new(Cell::new(0));
+    let (changed_wakes, unchanged_wakes) = (Rc::clone(&changes), Rc::clone(&unchanged));
+    let previous = RefCell::new(BTreeMap::new());
+    telemetry.attach_raw_event2::<World, JobCompletion, _>(
+        &["fz", "compiler2", "work_graph", "applied"],
+        move |_, _, _, world, completion| {
+            let Job::AnalyzeActivation(activation) = &completion.job else {
+                return;
+            };
+            if world.function_ref(activation.function).name() != "continue" {
+                return;
+            }
+            let current = world.activation_return_evidence(activation);
+            let prior = previous.borrow_mut().insert(activation.clone(), current).flatten();
+            let moved = match (prior, current) {
+                (Some(prior), Some(current)) => !world.types().is_equivalent(&prior, &current),
+                _ => prior != current,
+            };
+            let fact = DependencyKey::Fact(FactKey::ReturnType(activation.clone()));
+            let published = completion
+                .changed
+                .iter()
+                .any(|change| change.key == fact && change.content_changed());
+            if !published {
+                return;
+            }
+            for wake in &completion.wakes {
+                if wake.cause.fact() == &fact
+                    && let Job::AnalyzeActivation(reader) = &wake.job
+                    && world.function_ref(reader.function).name() == "object_push"
+                {
+                    let count = if moved { &changed_wakes } else { &unchanged_wakes };
+                    count.set(count.get() + 1);
+                }
+            }
+        },
+    );
+    let compiled = Compiled::with_telemetry("frames.fz", FRAMES, telemetry);
+    assert!(
+        changes.get() > 0,
+        "object_push/5 must wake when its whole return evidence changes"
+    );
+    assert_eq!(
+        unchanged.get(),
+        0,
+        "a row update must not wake object_push/5 through unchanged whole return evidence"
+    );
     assert_asked(&compiled, FRAMES_ASKED, FRAMES_FIRST_EXCESS, FRAMES_EXCESS);
     assert_eq!(
         compiled.history.len(),

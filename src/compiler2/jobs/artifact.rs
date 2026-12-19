@@ -79,7 +79,7 @@ pub(crate) fn produce_materialized_executable_product(
     let executable_facts = executable_facts.expect("executable-facts wait should have been satisfied");
     let analysis = executable_facts.analysis();
     let return_ty = world
-        .activation_return(&executable.activation)
+        .project_activation_return(&executable.activation)
         .unwrap_or_else(|| world.types_mut().none());
     let extern_wire = executable_facts.extern_wire().cloned();
     let pruned = executable_facts.pruned_body();

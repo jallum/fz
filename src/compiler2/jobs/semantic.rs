@@ -36,7 +36,7 @@ use super::super::namespace::NamespaceSymbol;
 use super::super::protocol::ProtocolCallbackImpl;
 use super::super::semantic::{
     ActivationAnalysis, ActivationInput, Alternative, CallSiteKey, CallSiteResolution, CallSiteSummary,
-    CallSiteTargets, CallTargetSummary, CallVerdicts, Refusal, Rejection, SelectedCallee, TrimmedPlans,
+    CallSiteTargets, CallTargetSummary, CallVerdicts, Refusal, Rejection, ReturnEvidence, SelectedCallee, TrimmedPlans,
     UndefinedFunction, Verdict,
 };
 use super::super::semantic::{callee_check, callee_takes_no_call_of_arity};
@@ -609,16 +609,26 @@ fn walk_activation(
         world.release_refusals(tel, &Job::AnalyzeActivation(activation.clone()));
         return Ok(JobEffects::wait_on_current(activation_inputs_fact));
     };
-    let input_rows: Vec<Vec<Ty>> = alternatives.rows().iter().map(|row| row.columns().to_vec()).collect();
+    let input_rows: Vec<Rc<[Ty]>> = alternatives.rows().iter().map(|row| row.columns().into()).collect();
     let row_entries: Vec<Rc<[MapReach]>> = alternatives.rows().iter().map(|row| row.entry().into()).collect();
+    let function = activation.function;
+    let is_extern = world.function_body_shape(function).is_extern();
+    let guarded = !is_extern
+        && activation.seat.is_some()
+        && input_rows.len() > 1
+        && input_rows.iter().enumerate().all(|(index, row)| {
+            input_rows[..index].iter().all(|other| {
+                row.iter()
+                    .zip(other.iter())
+                    .any(|(left, right)| world.types().is_disjoint(left, right))
+            })
+        });
 
     // `FunctionDefined`, `EntryDispatch(function)`, and `LoweredBody`
     // (non-extern only) are this job's start gate (`analyze_activation_gates`,
     // demanded by `Job::missing_gates`): the scheduler never starts this job
     // until all three exist, so none of them is waited for here.
-    let function = activation.function;
     let function_fact = FactKey::FunctionDefined(function);
-    let is_extern = world.function_body_shape(function).is_extern();
     let lowered_fact = FactKey::LoweredBody(function);
     let dispatch_fact = FactKey::EntryDispatch(function);
 
@@ -658,6 +668,7 @@ fn walk_activation(
 
     let mut analysis_calls = Vec::new();
     let mut answering_clauses = Vec::new();
+    let mut guarded_returns = Vec::new();
     let mut walks = EntryWalkTable::new();
     let mut value_types = ValueMap::new();
     // The activation's return evidence. A path with no value yet is
@@ -677,7 +688,8 @@ fn walk_activation(
     // rather than refined against a walked observation that does not exist.
     let lowered_body = (!is_extern).then(|| world.lowered_body(function));
     if let Some(LoweredBody::Clauses { clauses, entries, .. }) = lowered_body.as_deref() {
-        for (row_entry, row_clauses) in row_entries.iter().zip(&row_clause_inputs) {
+        for ((row_entry, row_clauses), inputs) in row_entries.iter().zip(&row_clause_inputs).zip(&input_rows) {
+            let mut row_return = PathResult::NO_PATH;
             for (clause_id, paths) in row_clauses {
                 let clause = &clauses[*clause_id as usize];
                 let clause_return = analyze_paths(world, &mut walk, paths.clone(), |world, walk, clause_inputs| {
@@ -728,7 +740,16 @@ fn walk_activation(
                 if clause_return.evidence().is_some_and(|ty| !world.types().is_empty(&ty)) {
                     answering_clauses.push(*clause_id);
                 }
-                return_evidence = join_path_results(world, return_evidence, clause_return);
+                row_return = join_path_results(world, row_return, clause_return);
+            }
+            if guarded {
+                guarded_returns.push((Rc::clone(inputs), row_return.evidence()));
+                // The walk event needs the kind, not the union of positive types.
+                if return_evidence.evidence().is_none() {
+                    return_evidence = join_path_results(world, return_evidence, row_return);
+                }
+            } else {
+                return_evidence = join_path_results(world, return_evidence, row_return);
             }
         }
         judge_map_bases(
@@ -740,8 +761,13 @@ fn walk_activation(
     }
     answering_clauses.sort_unstable();
     answering_clauses.dedup();
-    for columns in &input_rows {
+    for (index, columns) in input_rows.iter().enumerate() {
         if let Some(contract_return_ty) = activation_contract_return(world, function, columns, walk.uses) {
+            if guarded {
+                let answer = &mut guarded_returns[index].1;
+                *answer = answer.map(|ty| refine_observed_return(world, ty, Some(contract_return_ty)));
+                continue;
+            }
             return_evidence = if is_extern {
                 // An extern's declaration is its only witness: the contract
                 // applied to this row IS the return, not a refinement of a
@@ -852,20 +878,25 @@ fn walk_activation(
     // reader-visible content -- a silent missed movement. Retiring an
     // activation clears its slot, which keeps this true.
     debug_assert!(
-        world.has_fact(&FactKey::ReturnType(activation.clone()))
-            || world.activation_return_evidence(activation).is_none(),
+        world.has_fact(&FactKey::ReturnType(activation.clone())) || !world.has_activation_return(activation),
         "a ReturnType claim is absent while its store holds content -- revision-0 minting would lie"
     );
     let held = std::mem::take(&mut walk.claims).into_held(world.types(), &analysis_calls);
     world.replace_map_warnings(activation, warnings);
     world.hold_refusals(tel, Job::AnalyzeActivation(activation.clone()), held);
     if !walk.withholds_return() {
-        let return_changed = super::super::drive::ExecutionContext::new(world, tel)
-            .define_activation_return(activation, return_evidence.evidence());
-        let return_fact = FactKey::ReturnType(activation.clone());
-        outputs.push(return_fact.clone());
-        if return_changed {
-            changed.push(return_fact);
+        let evidence = if guarded {
+            ReturnEvidence::Guarded(guarded_returns)
+        } else {
+            ReturnEvidence::Whole(return_evidence.evidence())
+        };
+        for (fact, moved) in
+            super::super::drive::ExecutionContext::new(world, tel).publish_activation_return(activation, evidence)
+        {
+            if moved {
+                changed.push(fact.clone());
+            }
+            outputs.push(fact);
         }
     }
 
@@ -1000,7 +1031,7 @@ fn raises_of(
     function: FunctionId,
     trimmed: &TrimmedPlans,
     calls: &[CallEmission],
-    input_rows: &[Vec<Ty>],
+    input_rows: &[Rc<[Ty]>],
     calls_a_value_that_can_fail: bool,
 ) -> Vec<(RaiseKind, Raised)> {
     let failing_plans = trimmed
@@ -4066,18 +4097,15 @@ fn prepare_function_call(
     arg_types: &[Ty],
 ) -> (ActivationKey, CallReturn) {
     let activation = call_key(world, caller, function, arg_types);
-    let fact = FactKey::ReturnType(activation.clone());
-    let call_return = match uses.answer(world, fact) {
-        AnswerUse::Partner(_) => match world.activation_return(&activation) {
-            Some(ty) => CallReturn::Known(ty),
-            None => CallReturn::Unknown(UnknownWhy::PartnerRead),
-        },
-        AnswerUse::Concluded(_) => match world.activation_return(&activation) {
-            Some(ty) => CallReturn::Known(ty),
-            None => CallReturn::NeverReturns(NoReturnWhy::CalleeNeverReturns),
-        },
-        AnswerUse::Wait(_) => CallReturn::awaited(uses),
+    let (fact, projected) = world.call_return_projection(&activation, arg_types);
+    let absent = match uses.answer(world, fact) {
+        AnswerUse::Partner(_) => CallReturn::Unknown(UnknownWhy::PartnerRead),
+        AnswerUse::Concluded(_) => CallReturn::NeverReturns(NoReturnWhy::CalleeNeverReturns),
+        AnswerUse::Wait(_) => return (activation, CallReturn::awaited(uses)),
     };
+    let call_return = projected
+        .or_else(|| world.project_activation_return(&activation))
+        .map_or(absent, CallReturn::Known);
     (activation, call_return)
 }
 
