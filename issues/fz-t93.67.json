@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T19:04:56Z",
+  "description": "Found by codex-static-reach while staging fz-9zq.39.6 (exact develop 3d439104f + staged exact-construction row); filed by the Coordinator 2026-12-19 after a board search (quiescent, group veto, open group: nothing matching). Blocks fz-9zq.39.6.\nObserved: with construction evidence staged, the real distiller stalls (returns 1; baseline 0). Quiescence (scheduler::quiescent_cone) reaches a read-free independent Activation derivation whose owning DeriveRuntimeDemand run is inside an OPEN group; the per-run group veto rejects it through 15 semantic read edges from File.dtor (the old seed run sat outside that group). The group is a real Distill.table lambda / Enum.map_list / Distill.cell demand cycle.\nMinimal proof: skipping the group veto ONLY in quiescent_cone for P != P::of_run makes the actual distiller return 0 with byte-identical 5,766-byte stdout. That is NOT shippable as a broad exemption: other child derivations can depend on grouped answers.\nQuestion: a request-owned piece of construction evidence must be able to settle before the recursive return it sits beside is available (the cycle's group cannot conclude until it does). What is the group invariant that lets exactly those derivations proceed (a derivation that reads nothing from the group's own answers?) and what is the one place in the engine that decides it (not a per-site exemption)?\nDone when: a paper (fz-engine's) naming the invariant, its reader, and the removal of the per-run veto's blanket form if it goes; an engine unit test red first for the shape (a read-free independent derivation owned by a run in an open group); the distiller returns 0 with .39.6 staged; no job count or pin moves other than as named; removals by name.\nOwner: fz-engine (group/merge seam). Parent fz-t93.",
+  "id": "fz-t93.67",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 1,
+  "status": "open",
+  "title": "A read-free derivation owned by a run in an open group is not vetoed at quiescence",
+  "type": "bug",
+  "updated_at": "2026-12-19T19:04:56Z"
+}
