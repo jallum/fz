@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "codex-return-fold",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-19T07:19:48Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-9zq.62.77",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "The path-result fold chooses the path class before joining refused results",
   "type": "bug",
-  "updated_at": "2026-12-19T07:19:48Z"
+  "updated_at": "2026-12-19T07:21:09Z"
 }
