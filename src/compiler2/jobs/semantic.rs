@@ -1258,9 +1258,8 @@ fn apply_step(
     activation: &ActivationKey,
     walk: &mut SemanticWalk,
 ) -> Result<(), WalkStop> {
-    let mut used = Vec::new();
-    super::super::body::step_used_values(step, &mut used);
-    let step_saw_unknown = values.any_unknown(used);
+    let mut step_saw_unknown = false;
+    super::super::body::step_used_values(step, |value| step_saw_unknown |= values.is_unknown(value));
     apply_step_evidence(world, step, values, calls, activation)?;
     if step_saw_unknown {
         walk.mark_unknown();
