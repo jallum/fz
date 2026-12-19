@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T05:20:51Z",
+  "description": "ir_interp/backend.rs:2163, 3156, 4290 collect a Vec of materialized captures, then copy it with to_vec to call a helper that only reads the captures while writing final closure slots. A slice removes that temporary on every non-empty wrapper closure construction.\nDone when: the three sites pass a slice, output and dumps are identical, the gate is green. Owner: Bugs and Cleanup. Adjacent: fz-gfx.12 (old clone inside operand reads), a different site. Evidence: Codex waste audit of origin/develop 8f295d914, artifacts /tmp/fz-waste-evidence.Av1qcn (review-only, no commit/PR; counts are capacity growths and clones, not timings). Filed 2026-12-19 by the Coordinator at the user's word 'delegate the other cleanups'. A refactor: every observable (output, backend dumps, per-kind job census) stays identical; only allocation counts fall. Own commit, own draft PR; tell the Coordinator before pushing.",
+  "id": "fz-y11.50",
+  "labels": [],
+  "parent": "fz-y11",
+  "priority": 2,
+  "status": "open",
+  "title": "A wrapper closure's captures reach their helper as a slice, not a copy",
+  "type": "feature",
+  "updated_at": "2026-12-19T05:20:51Z"
+}
