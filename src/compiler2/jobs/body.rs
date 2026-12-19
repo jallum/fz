@@ -4264,7 +4264,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 step => {
                     let step = lower_straight_step(step);
                     let mut operands = Vec::new();
-                    step_used_values(&step, &mut operands);
+                    step_used_values(&step, |value| operands.push(value));
                     unplaced.place_read_by(&operands, &mut lowered);
                     lowered.push(step);
                 }
@@ -4908,7 +4908,7 @@ fn value_may_retain_source(
             ) => false,
             Some(step) => {
                 let mut operands = Vec::new();
-                step_used_values(step, &mut operands);
+                step_used_values(step, |value| operands.push(value));
                 if let LoweredStep::List {
                     retention: Some(retention),
                     ..
