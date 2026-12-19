@@ -543,7 +543,10 @@ per executable, where each entry lives (`EntryFns::for_executable` in
   function for its dispatch and clause bodies, otherwise the function of the
   entry that holds the transfer. Direct transfers never form a cycle; the one
   loop inside a function is a tail call to the function itself, which jumps to
-  its head block.
+  its head block. The same one read of the transfers records which entries
+  exactly one tail hands control to: such an entry's block is reached by one
+  `Goto` alone, so its parameters take what is known of the lanes that `Goto`
+  carries (`NativeFnCtx::inherit_sole_goto`).
 - A clause body is such an entry: the executable's function evaluates its
   dispatch, each outcome is a `Goto` carrying the function's input lanes and then
   the values its clause's arguments name, encoded in the layouts of the clause

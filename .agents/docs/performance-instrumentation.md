@@ -229,6 +229,15 @@ the walk's `NeedContext` is built, so `entries_scanned` is the body's entry
 count; a count that grows with the square is a question that went back to
 reading every entry per call.
 
+`fz.compiler2.native.tails_read` is emitted each time native lowering reads
+every tail of an executable's entries to learn which tails hand control to
+which entry, carrying `entries_read`: how many entries that read covered. The
+read happens once per executable lowered, when its `EntryFns` are built, and
+answers both which entries are blocks of their function and which are handed
+control by one tail alone; summed over a compile, the count grows with the
+entries lowered. A count that grows with the square is lowering that went back
+to reading every tail for each entry it lowers.
+
 `fz.compiler2.semantic.walk` also carries the activation it walked (`function_id`,
 `root_id`, `arrow`) and the answer the run concluded with: `return_kind`
 (`value`, `unknown`, `awaited` or `never_returns`), `return_why` (the reason for
