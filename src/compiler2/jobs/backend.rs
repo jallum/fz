@@ -287,15 +287,13 @@ pub(crate) fn produce_backend_executable_product(
     let return_endpoints = ReturnEndpoints::of_executables(abis.values());
     let construction_wrappers = package_backend_construction_wrappers(world, tel, root, &abis, &abi)
         .expect("local construction prerequisites must provide complete wrappers");
-    let constructions = construction_wrappers
-        .iter()
-        .filter_map(|wrapper| {
-            let TransportPosition::Value { value, .. } = &wrapper.identity else {
-                return None;
-            };
-            Some((*value, wrapper.identity.clone()))
-        })
-        .collect();
+    let mut constructions = ValueMap::for_values(abi.materialized.body.value_count());
+    constructions.extend(construction_wrappers.iter().filter_map(|wrapper| {
+        let TransportPosition::Value { value, .. } = &wrapper.identity else {
+            return None;
+        };
+        Some((*value, wrapper.identity.clone()))
+    }));
     let mut borrows = HashMap::default();
     let mut borrow_waits = Vec::new();
     let mut shared_callees = shared_argument_callees(&abi);

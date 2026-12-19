@@ -8,6 +8,7 @@ use crate::compiler2::{ValueMap, ValueSet};
 use crate::fast_hash::{HashMap, HashSet};
 use std::borrow::Cow;
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use crate::ast::{
@@ -3986,9 +3987,13 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 entry,
             });
         }
-        let mut body = LoweredBody::clauses(lowered, entries, std::mem::take(&mut self.generated_ids))
-            .with_entry_plan(entry_plan)
-            .with_value_count(self.next_value as usize);
+        let mut body = LoweredBody::clauses(
+            lowered,
+            entries,
+            std::mem::take(&mut self.generated_ids),
+            self.next_value as usize,
+        )
+        .with_entry_plan(entry_plan);
         drop_unread_outcome_arguments(&mut body);
         self.construct_entry_captures(&mut body);
         body
@@ -5225,7 +5230,7 @@ fn overlapping_peers<T>(
     value_of: impl Fn(&T) -> ValueId,
     mut overlaps: impl FnMut(ValueId, ValueId) -> bool,
 ) -> Vec<bool> {
-    let mut positions: ValueMap<Vec<usize>> = ValueMap::new();
+    let mut positions: BTreeMap<ValueId, Vec<usize>> = BTreeMap::new();
     for (position, item) in items.iter().enumerate() {
         positions.entry(value_of(item)).or_default().push(position);
     }

@@ -40,7 +40,7 @@ fn named_function_construction_uses_the_materialized_value_layout() {
         &abi.value_layouts,
         &abi.materialized.value_types,
         ReturnEndpoints::default(),
-        ValueMap::new(),
+        ValueMap::for_values(abi.materialized.body.value_count()),
         Default::default(),
     );
     let lowered = lowerer
@@ -309,7 +309,7 @@ fn lower_update_whose_value_is_absent(ok_absent: bool) -> BackendStep {
         &abi.value_layouts,
         &abi.materialized.value_types,
         ReturnEndpoints::default(),
-        ValueMap::new(),
+        ValueMap::for_values(abi.materialized.body.value_count()),
         Default::default(),
     );
     lowerer
@@ -422,7 +422,7 @@ fn an_entry_whose_return_flow_is_refused_reports_the_check_that_refused_it() {
         &abi.value_layouts,
         &abi.materialized.value_types,
         endpoints,
-        ValueMap::new(),
+        ValueMap::for_values(abi.materialized.body.value_count()),
         Default::default(),
     );
 

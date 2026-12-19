@@ -545,7 +545,7 @@ mod tests {
             );
         };
 
-        assert!(world.define_runtime_demand(executable.clone(), Rc::new(ExecutableRuntimeDemand::default())));
+        assert!(world.define_runtime_demand(executable.clone(), Rc::new(ExecutableRuntimeDemand::for_values(0))));
         assert!(world.conclude_runtime_demand_inputs(executable.clone(), Vec::new()));
         let first = publish(&mut world, vec![fact.clone(), inputs_fact.clone()]);
         assert!(first.wakes.iter().any(|wake| wake.job == full_reader));
@@ -555,7 +555,7 @@ mod tests {
         reread(&mut world);
         let return_only = Rc::new(ExecutableRuntimeDemand {
             return_demand: RuntimeDemand::whole(),
-            ..ExecutableRuntimeDemand::default()
+            ..ExecutableRuntimeDemand::for_values(0)
         });
         assert!(world.define_runtime_demand(executable.clone(), return_only));
         assert!(
@@ -570,7 +570,7 @@ mod tests {
         let input_change = Rc::new(ExecutableRuntimeDemand {
             return_demand: RuntimeDemand::whole(),
             input_demands: vec![RuntimeDemand::whole()],
-            ..ExecutableRuntimeDemand::default()
+            ..ExecutableRuntimeDemand::for_values(0)
         });
         assert!(world.define_runtime_demand(executable.clone(), input_change));
         assert!(world.conclude_runtime_demand_inputs(executable.clone(), vec![RuntimeDemand::whole()]));

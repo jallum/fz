@@ -46,13 +46,13 @@ pub(super) struct StorageRootIndex {
 impl StorageRootIndex {
     pub(super) fn new(body: &LoweredBody, origins: &Origins) -> Self {
         let LoweredBody::Clauses { entries, tables, .. } = body;
-        let mut sites: ValueMap<Vec<(u32, u32)>> = ValueMap::new();
+        let mut sites: ValueMap<Vec<(u32, u32)>> = ValueMap::for_values(body.value_count());
         for entry in 0..entries.len() as u32 {
             for (step, value) in tables.entry_use_sites(ControlEntryId::from_u32(entry)) {
                 sites.entry(*value).or_default().push((entry, *step));
             }
         }
-        let mut defined = ValueMap::new();
+        let mut defined = ValueMap::for_values(body.value_count());
         for value in sites.keys() {
             if let Some((entry, step)) = tables.entry_definition_site(value) {
                 defined.insert(value, (entry.as_u32(), step));
@@ -196,7 +196,7 @@ struct Footprints {
 impl Footprints {
     fn new(value_count: usize) -> Self {
         Self {
-            known: ValueMap::new(),
+            known: ValueMap::for_values(value_count),
             in_progress: ValueSet::for_values(value_count),
         }
     }

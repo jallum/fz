@@ -384,12 +384,12 @@ impl PartialEq for BodyTables {
 }
 
 impl BodyTables {
-    fn of(entries: &[LoweredEntry]) -> Self {
+    fn of(entries: &[LoweredEntry], value_count: usize) -> Self {
         let entry_uses = entries
             .iter()
             .map(|entry| StepUses::of(&entry.steps, Some(&entry.tail)))
             .collect::<Vec<_>>();
-        let mut definitions = ValueMap::new();
+        let mut definitions = ValueMap::for_values(value_count);
         for (entry, table) in entry_uses.iter().enumerate() {
             for (index, value) in &table.defined {
                 definitions.entry(*value).or_insert(StepSite {
@@ -502,7 +502,12 @@ impl LoweredBody {
         if tails.is_empty() {
             return;
         }
-        let Self::Clauses { entries, tables, .. } = self;
+        let Self::Clauses {
+            entries,
+            tables,
+            value_count,
+            ..
+        } = self;
         for &entry_id in tails {
             let entry = &mut entries[entry_id.as_u32() as usize];
             assert!(
@@ -517,19 +522,25 @@ impl LoweredBody {
             );
             entry.tail = LoweredTail::Unreachable;
         }
-        *tables = BodyTables::of(entries);
+        *tables = BodyTables::of(entries, *value_count);
     }
 
     /// The one way to build a clause body: the tables are recorded here, from
     /// the steps themselves, so they cannot disagree with what they index.
-    pub(crate) fn clauses(clauses: Vec<LoweredClause>, entries: Vec<LoweredEntry>, generated: Vec<FunctionId>) -> Self {
-        let tables = BodyTables::of(&entries);
+    /// `value_count` is how many values the body mints; its ids are below it.
+    pub(crate) fn clauses(
+        clauses: Vec<LoweredClause>,
+        entries: Vec<LoweredEntry>,
+        generated: Vec<FunctionId>,
+        value_count: usize,
+    ) -> Self {
+        let tables = BodyTables::of(&entries, value_count);
         Self::Clauses {
             clauses,
             entries,
             generated,
             tables,
-            value_count: 0,
+            value_count,
             entry_plan: None,
         }
     }
@@ -626,14 +637,8 @@ impl LoweredBody {
             value_count: count,
             ..
         } = &mut self;
-        *tables = BodyTables::of(entries);
+        *tables = BodyTables::of(entries, value_count);
         *count = value_count;
-        self
-    }
-
-    pub(crate) fn with_value_count(mut self, count: usize) -> Self {
-        let Self::Clauses { value_count, .. } = &mut self;
-        *value_count = count;
         self
     }
 
@@ -801,7 +806,7 @@ pub(crate) fn delivered_value_joins(
     for (_, entry) in consulted_entries(entries, reachable) {
         collect_tail_deliveries(&entry.tail, &delivered_values, &mut sources);
     }
-    let mut joins = ValueMap::with_capacity(body.value_count());
+    let mut joins = ValueMap::for_values(body.value_count());
     for (entry, mut sources) in sources {
         let value = delivered_values[&entry];
         sources.sort_by_key(delivered_value_source_sort_key);

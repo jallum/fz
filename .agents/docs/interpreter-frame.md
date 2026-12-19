@@ -9,8 +9,8 @@ after the call.
 ## Sizing
 
 Value ids are allocated by the lowerer's `fresh_value`, counting up from zero
-per function body. `Lowerer` records that count on the `LoweredBody`
-(`with_value_count`); `prune_lowered_body` carries it over when a body is
+per function body. `Lowerer` hands that count to `LoweredBody::clauses`, which
+records it on the body; `prune_lowered_body` carries it over when a body is
 trimmed for one executable, and `BackendExecutable::value_count` copies it. Ids
 are not dense: trimming removes the ids of unreachable clauses and entries, so
 a frame has gaps, but every id the body names is below the count.

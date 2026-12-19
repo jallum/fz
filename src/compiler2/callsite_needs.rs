@@ -11,8 +11,8 @@
 //! * a call that is the tail of an executable that was itself asked to write
 //!   into a field, which hands the callee the destination it was given.
 
-use crate::compiler2::ValueMap;
 use crate::fast_hash::HashMap;
+use std::collections::BTreeMap;
 
 use super::body::{
     CallSiteId, ControlDestination, ControlEntryId, ControlEntryOrigin, LoweredBody, LoweredClause, LoweredEntry,
@@ -396,8 +396,9 @@ struct Walk<'a, 'w> {
 /// An entry part-way through the needs walk.
 struct NeedVisit {
     entry: ControlEntryId,
-    /// What the entry's tail wants of the values it reads.
-    wanted: ValueMap<ExecutableNeed>,
+    /// What the entry's tail wants of the values it reads: only those values,
+    /// never a slot for every value of the body.
+    wanted: BTreeMap<ValueId, ExecutableNeed>,
     /// How many entries it has entered.
     entered: usize,
 }
@@ -431,7 +432,7 @@ impl EntryWalk for Walk<'_, '_> {
             Some(answer) => Entered::Answered(answer),
             None => Entered::Walking(NeedVisit {
                 entry,
-                wanted: ValueMap::new(),
+                wanted: BTreeMap::new(),
                 entered: 0,
             }),
         })

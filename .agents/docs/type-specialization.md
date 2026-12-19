@@ -108,7 +108,14 @@ and the caller re-runs once, when the wait resolves, not once per intermediate
 revision.
 
 A table over the values of one body is a `ValueMap<V>`: a vector indexed by
-`ValueId`, in `compiler2/value_map.rs`. A set of values is a `ValueSet`
+`ValueId`, in `compiler2/value_map.rs`. Like a `ValueSet`, it is made once at
+its body's size (`ValueMap::for_values(value_count)`) and never grows; an id
+past the count panics. It holds a slot for every value of the body, so it
+belongs to work done once per body. What lives per entry, per visit or per
+call (an entry's environment in native lowering, the needs walk's wanted
+values, the peers of one call's arguments) is a `BTreeMap<ValueId, _>` holding
+only what it binds: a table over the body there would cost the body once for
+each, quadratic over a long body. A set of values is a `ValueSet`
 (`compiler2/value_set.rs`): one bit per id, sized once from the body's
 `value_count` and never grown (marking an id past the count panics). The words
 are one `SmallVec<[u64; 2]>`, so a set over a body of up to 128 values lives in

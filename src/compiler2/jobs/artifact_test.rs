@@ -18,7 +18,7 @@ fn generic_extern_effects_do_not_depend_on_privileged_symbol_spellings() {
         raises: None,
         projects: None,
     };
-    let empty_body = LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new());
+    let empty_body = LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new(), 0);
     let expected_local = EffectSummary {
         observable: true,
         ..EffectSummary::default()
@@ -221,7 +221,11 @@ fn try_materialize_closure_edge(
         reachable_entries: Vec::new(),
         unreachable_call_tails: Vec::new(),
         callsites: Vec::new(),
-        value_types: call_returns.then_some((result_value, int)).into_iter().collect(),
+        value_types: {
+            let mut value_types = ValueMap::for_values(3);
+            value_types.extend(call_returns.then_some((result_value, int)));
+            value_types
+        },
     };
     let positions = if call_returns {
         let caller_symbol = ExecutableSymbol::new(&caller);
@@ -274,7 +278,7 @@ fn try_materialize_closure_edge(
         result_value,
         &ControlDestination::Return,
         &[],
-        &LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new()),
+        &LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new(), 0),
     );
     (world, edge)
 }
@@ -516,7 +520,7 @@ fn an_explicitly_proven_dead_tail_does_not_need_a_backend_target() {
         reachable_entries: vec![entry],
         unreachable_call_tails: proven.then_some(entry).into_iter().collect(),
         callsites: Vec::new(),
-        value_types: ValueMap::new(),
+        value_types: ValueMap::for_values(1),
     };
     let lower_edges = |world: &mut World, analysis: ActivationAnalysis| {
         let facts =

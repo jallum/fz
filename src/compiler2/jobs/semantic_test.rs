@@ -179,6 +179,7 @@ end
         clauses,
         entries,
         generated,
+        value_count,
         ..
     } = (*world.lowered_body(first)).clone();
 
@@ -190,7 +191,7 @@ end
             ..entry
         })
         .collect();
-    let replacement = LoweredBody::clauses(clauses, withdrawn, generated);
+    let replacement = LoweredBody::clauses(clauses, withdrawn, generated, value_count);
     assert!(world.define_lowered_body(first, replacement));
     world.complete_job(
         Job::LowerFunction(first),
@@ -1244,7 +1245,7 @@ impl SupersessionFixture {
                     .iter()
                     .map(|id| crate::compiler2::body::CallSiteId::from_u32(*id))
                     .collect(),
-                value_types: Default::default(),
+                value_types: crate::compiler2::ValueMap::for_values(0),
             },
         );
     }
@@ -1386,6 +1387,7 @@ def main(), do: top()
         clauses,
         entries,
         generated,
+        value_count,
         ..
     } = (*world.lowered_body(top)).clone();
     let silent = entries
@@ -1396,7 +1398,7 @@ def main(), do: top()
             ..entry
         })
         .collect();
-    assert!(world.define_lowered_body(top, LoweredBody::clauses(clauses, silent, generated)));
+    assert!(world.define_lowered_body(top, LoweredBody::clauses(clauses, silent, generated, value_count)));
     world.complete_job(
         Job::LowerFunction(top),
         JobEffects {

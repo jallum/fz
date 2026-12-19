@@ -813,6 +813,7 @@ fn a_call_sites_result_is_the_value_its_call_tail_binds() {
             }),
         ],
         Vec::new(),
+        21,
     );
 
     assert_eq!(callsite_result(&body, callsite(0)), Some((value(20), true)));

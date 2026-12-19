@@ -143,7 +143,7 @@ end
     } = &*body;
 
     let before = value_id_hashes::so_far();
-    let rebuilt = LoweredBody::clauses(clauses.clone(), entries.clone(), generated.clone());
+    let rebuilt = LoweredBody::clauses(clauses.clone(), entries.clone(), generated.clone(), body.value_count());
     let origins = collect_value_origins(&rebuilt, None);
     let hashed = value_id_hashes::so_far() - before;
 
@@ -210,6 +210,7 @@ fn a_calls_return_origin_is_derived_from_its_tail() {
             }),
         ],
         Vec::new(),
+        3,
     );
 
     assert_eq!(

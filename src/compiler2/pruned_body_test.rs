@@ -52,6 +52,7 @@ fn a_pruned_body_answers_only_for_the_call_sites_it_kept() {
             entry(call(1, 2)),
         ],
         Vec::new(),
+        3,
     );
 
     let pruned = prune_lowered_body(&body, &[0], &[root, kept]).body;
