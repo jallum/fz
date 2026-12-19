@@ -5,7 +5,7 @@
     "fz-5bq.31.2"
   ],
   "created": "2026-12-19T01:24:33Z",
-  "description": "Parser rule: a module body accepts any expression as an item, as Elixir does. Replaces the pinned test compiler2_frontdoor_refuses_an_expression_at_item_position_inside_a_module (decision 2 on the fz-5bq.31 page; pin removal named plainly in the PR). Child 1 of 3 under fz-5bq.31; fz-8bz.3 is the same work and stays the ticket the mix epic blocks on.\n\nDone when: the parser accepts an expression at item position inside a module; the replaced test is removed and its intent (what stays refused) restated by a test that matches Elixir; fixtures, red first, show the accepted shapes on interp, run and build. Owner: Elixir Parity. Draft PR only; the user marks ready. Evidence: /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq31/summary.txt. Filed by the Coordinator 2026-12-19 on Elixir Parity's relay of the user's 'proceed' (unverified by the Coordinator).",
+  "description": "\nParser rule: a module body accepts any expression as an item, as Elixir does. Replaces the pinned test compiler2_frontdoor_refuses_an_expression_at_item_position_inside_a_module (decision 2 on the fz-5bq.31 page; pin removal named plainly in the PR). Child 1 of 3 under fz-5bq.31; fz-8bz.3 is the same work and stays the ticket the mix epic blocks on.\n\nDone when: the parser accepts an expression at item position inside a module; the replaced test is removed and its intent (what stays refused) restated by a test that matches Elixir; fixtures, red first, show the accepted shapes on interp, run and build. Owner: Elixir Parity. Draft PR only; the user marks ready. Evidence: /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq31/summary.txt. Filed by the Coordinator 2026-12-19 on Elixir Parity's relay of the user's 'proceed' (unverified by the Coordinator).\n\nPR: #1591 (draft).",
   "id": "fz-5bq.31.1",
   "labels": [],
   "parent": "fz-5bq.31",
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "Any expression is a module-body item, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-12-19T01:24:36Z"
+  "updated_at": "2026-12-19T02:19:43Z"
 }
