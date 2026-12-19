@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-5bq.31.4"
+  ],
   "blocks": [],
   "created": "2026-12-19T02:02:40Z",
   "description": "def becomes an executed call back into the compiler (Fz.Compiler.define), as in Elixir, so for, if and Enum.each in a module body define functions by running. Replaces the dropped approach of for/if returning definitions. Absorbs Elixir Parity's proposal 2 (Enum.each defines functions), withdrawn as a separate proposal. Child 5 under fz-5bq.31; stacked on .4.\n\nDone when: a page/prototype goes to the user first, with fz-engine's review; then fixtures, red first, show for, if and Enum.each defining functions on interp, run and build. Owner: Elixir Parity. Draft PR only. Filed 2026-12-19 by the Coordinator on Elixir Parity's relay (unverified); the relay says the user asked why def is not an executed call back into the compiler as in ../elixir.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Fz.Compiler.define is a call a running module body makes, so for, if and Enum.each define functions, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-12-19T02:02:40Z"
+  "updated_at": "2026-12-19T02:02:42Z"
 }
