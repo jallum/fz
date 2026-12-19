@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-9zq.71.2"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.71.4"
+  ],
   "created": "2026-12-19T05:40:04Z",
   "description": "runtime_envelope (Predicate) via runtime_type_test_envelope is map_type with no memo, recursing through runtime_tuple_sig into every field. Path: executable_facts::callsite_dispatch_demands -\u003e callsite_dispatch::routable_alternatives. With a throwaway per-call memo on top of the two predecessors the repro compiles in 0.18 s instead of passing the 15 s limit, then raises FunctionClauseError in M.nxt/2 exactly as Elixir does (no nxt(:s20, _) clause), so the fixture uses a ten-character input and prints one field.\nDone when: red walker_cost test, green after; the fixture (number from fz-9zq block, ask the Coordinator; 02425 is next free) compiles and runs with the expected output on all three paths; gate green. Only all three tickets together compile the program, so the fixture lands here. Evidence: Bugs and Cleanup's sampling of the fz-9zq.71 repro on develop c9d920b92 (mail 1797658781). A tuple repeating one value, {x,...,x}, is one interned handle per level but spells a tree of the product of widths; three type-kernel walkers answer once per occurrence instead of once per handle, breaking the invariant stated in walker_cost_test.rs ('a walker over interned types costs the number of distinct handles'). Nothing in compiler2 rebuilds the type; the kernel unfolds shared handles. All three are on develop, each hides the next. Owner: Bugs and Cleanup. One red walker_cost test first, one commit, one draft PR (stacked on its predecessor); count moved goes in the ticket; output and dumps identical.",
   "id": "fz-9zq.71.3",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "The runtime predicate envelope maps each interned handle once",
   "type": "bug",
-  "updated_at": "2026-12-19T05:40:07Z"
+  "updated_at": "2026-12-19T06:29:49Z"
 }
