@@ -2,14 +2,15 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-19T16:33:16Z",
   "created": "2026-12-16T17:19:11Z",
   "description": "\n\nA kernel bug on develop: Types::list_terminator_type overflows the stack on t = binary | [] | ([int | t] minus [any | []]). Found by Remediation through the equations arm; the arm does not touch crates/fz-types/src/kernel/split.rs.\n\nFault: list_clause_ending -\u003e ending_of_tail (tail coordinate) -\u003e nested_clause_ending -\u003e list_clause_ending on the same clause, with no end: the tail coordinate of a clause that has an exact tail and a negative cell holds that clause again.\n\nObserved on develop b04b2085a: a 12-line kernel test (the_ending_of_a_cell_over_its_own_type_under_an_exclusion_is_found, expects `binary`) aborts with \"has overflowed its stack\" in a clean worktree (fz-endings, detached at b04b2085a).\n\nReach on develop's own code: World::normalize_contributions -\u003e clash_fold_join -\u003e clash_fold -\u003e fold_clash -\u003e solve_equations -\u003e fold_tail_read_by -\u003e split::list_endings (backtrace of 2,526 frames taken on the arm compiling 02060, where it dies with exit 134). Not observed on any develop fixture.\n\nFix, written and green on the arm's tree: the walk becomes a small struct that passes each clause once; a clause met again adds no ending (the result is a join over the clauses passed). fz-types: 710 passed. One file plus the test; no behaviour change expected elsewhere (the full gate on develop must show it).\n\nNeighbours, closed: fz-9zq.22, fz-9zq.63, fz-9zq.62.117.\n\nDone when: that test is red on develop first and green with the fix; the fz-types suite and the full workspace gate and fixture_matrix stay green with no pin moved. Owner: Remediation. One commit, a draft PR on develop; tell the Coordinator before the push.\n\n\nOwner (2026-12-18, Coordinator, at the user's direction): Bugs and Cleanup for the PR; the ticket's earlier owner session lost its context.\n\nPR: #1590 (draft).",
   "id": "fz-9zq.62.118",
   "labels": [],
   "parent": "fz-9zq.62",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "[BUG] The ending of a list cell over its own type under an exclusion is found",
   "type": "bug",
-  "updated_at": "2026-12-19T01:06:49Z"
+  "updated_at": "2026-12-19T16:33:16Z"
 }
