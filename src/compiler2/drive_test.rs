@@ -2263,6 +2263,7 @@ fn executable_construction_and_runtime_demand_share_one_world_type_projection() 
 #[test]
 fn executable_facts_are_one_world_owned_scheduler_fact_with_exact_semantic_reads() {
     let tel = ConfiguredTelemetry::new();
+    let revisions = super::drive_harness::RevisionCapture::install(&tel);
     let product_lifecycle = Rc::new(RefCell::new(Vec::<(&'static str, String)>::new()));
     let observed_products = Rc::clone(&product_lifecycle);
     tel.attach_raw_event3::<
@@ -2374,7 +2375,7 @@ fn executable_facts_are_one_world_owned_scheduler_fact_with_exact_semantic_reads
             expected_reads.insert(FactUse::settled(FactKey::LoweredBody(executable.activation.function)));
         }
 
-        assert_eq!(world.fact_revision(&fact), Some(1));
+        assert_eq!(revisions.contents(&fact), 1, "{executable:?} publishes its facts once");
         assert_eq!(world.job_reads(&job), expected_reads);
         assert_eq!(world.job_outputs(&job), vec![fact]);
     }
@@ -3153,6 +3154,8 @@ fn compiler2_protocol_domain_marker_stays_type_owned_while_dispatch_revises_when
     let protocol = world.reference_module(module_name("Proof"));
     let target = world.reference_module(module_name("List"));
     let impl_module = world.reference_protocol_impl_module(protocol, target);
+    let t0_revision = world.fact_revision(&FactKey::TypeDefined(t0.clone()));
+    let t1_revision = world.fact_revision(&FactKey::TypeDefined(t1.clone()));
     assert!(
         world.demand(Job::DefineModule(impl_module)),
         "defining the hoisted impl module `Proof.List` should be demandable",
@@ -3180,12 +3183,12 @@ fn compiler2_protocol_domain_marker_stays_type_owned_while_dispatch_revises_when
     );
     assert_eq!(
         world.fact_revision(&FactKey::TypeDefined(t0.clone())),
-        Some(1),
+        t0_revision,
         "t/0 should keep its original type fact revision after the impl lands",
     );
     assert_eq!(
         world.fact_revision(&FactKey::TypeDefined(t1.clone())),
-        Some(1),
+        t1_revision,
         "t/1 should keep its original type fact revision after the impl lands",
     );
     let stable_t0 = world

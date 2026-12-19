@@ -713,26 +713,26 @@ fn adding_and_removing_a_caller_edge_updates_the_existing_input_slot() {
     let slot = apply_slot(&mut compiler, &relations.borrow(), main);
     let key = FactKey::IncomingInputSlot(slot.clone());
     let reader = owner(&slot);
-    let revision = compiler.world().fact_revision(&key).unwrap();
+    assert!(compiler.world().fact_revision(&key).is_some());
+    let revisions = crate::compiler2::drive_harness::RevisionCapture::install(compiler.telemetry());
     let first = Rc::clone(compiler.world().incoming_input_sources(&slot).unwrap());
     assert_eq!(first.len(), 1);
     let main_function = compiler.root_function(main);
     assert_eq!(first[0].producer.activation.function, main_function);
-    for (source, result, count, expected_revision) in [
+    for (source, result, count) in [
         (
             "alias Helpers\ndef main() do\n  a = Helpers.make_adder(1)\n  b = Helpers.make_adder(1)\n  Helpers.apply(a) + Helpers.apply(b)\nend\n",
             84,
             2,
-            revision + 1,
         ),
         (
             "alias Helpers\ndef main(), do: Helpers.apply(Helpers.make_adder(1))\n",
             42,
             1,
-            revision + 2,
         ),
     ] {
         *relations.borrow_mut() = Relations::default();
+        revisions.clear();
         compiler.submit_code(CodeSubmission {
             name: Some("changed_callable_edges.fz".into()),
             text: source.into(),
@@ -749,7 +749,7 @@ fn adding_and_removing_a_caller_edge_updates_the_existing_input_slot() {
                 .iter()
                 .all(|source| source.producer.activation.function == main_function)
         );
-        assert_eq!(compiler.world().fact_revision(&key), Some(expected_revision));
+        assert_eq!(revisions.contents(&key), 1, "each edit moves the slot's sources once");
         relations.borrow().assert_reader_work(main, &reader, &slot, (1, 1));
         assert_eq!(
             relations

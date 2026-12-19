@@ -541,6 +541,7 @@ end
     );
     world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
     let starts = JobStarts::install(&tel);
+    let revisions = crate::compiler2::drive_harness::RevisionCapture::install(&tel);
     assert!(matches!(
         ExecutionContext::new(&mut world, &tel).drive(),
         DriveOutcome::Resolved
@@ -554,8 +555,8 @@ end
     );
     for activation in val_activations {
         assert_eq!(
-            world.fact_revision(&FactKey::ReturnType(activation)),
-            Some(3),
+            revisions.contents(&FactKey::ReturnType(activation)),
+            3,
             "val/1 publishes its return at its measured revisions -- the typed map union is \
              climbed to its fixed point -- never from a subset of its clauses while arr/2's \
              call back into it is still pending",

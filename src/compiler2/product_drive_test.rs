@@ -2954,13 +2954,6 @@ fn a_callsite_movement_rederives_each_exact_executable_reader_and_leaves_other_r
     );
 
     let exact_readers = [main.clone(), alternate];
-    let revisions = exact_readers
-        .iter()
-        .map(|executable| {
-            let fact = FactKey::ExecutableFacts(executable.clone());
-            (executable.clone(), world.fact_revision(&fact).expect("fact revision"))
-        })
-        .collect::<crate::fast_hash::HashMap<_, _>>();
     let unrelated_revisions = root_executables
         .iter()
         .filter(|executable| executable.activation != main.activation)
@@ -3012,8 +3005,9 @@ fn a_callsite_movement_rederives_each_exact_executable_reader_and_leaves_other_r
             _ => None,
         })
         .collect::<crate::fast_hash::HashSet<_>>();
-    assert_eq!(moved_readers, exact_readers.into_iter().collect());
+    assert_eq!(moved_readers, exact_readers.iter().cloned().collect());
 
+    let revisions = super::super::drive_harness::RevisionCapture::install(&tel);
     assert!(
         matches!(
             super::super::drive::ExecutionContext::new(&mut world, &tel).drive(),
@@ -3021,10 +3015,10 @@ fn a_callsite_movement_rederives_each_exact_executable_reader_and_leaves_other_r
         ),
         "the exact executable-fact readers should rederive"
     );
-    for (executable, revision) in revisions {
+    for executable in exact_readers {
         assert_eq!(
-            world.fact_revision(&FactKey::ExecutableFacts(executable)),
-            Some(revision + 1),
+            revisions.contents(&FactKey::ExecutableFacts(executable)),
+            1,
             "each need sharing the moved activation should publish changed facts"
         );
     }

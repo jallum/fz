@@ -114,7 +114,10 @@ fn the_dirty_claims_are_the_claims_a_publisher_is_deriving_again() {
 }
 
 // A job that stops publishing a key retracts it when it was the last publisher.
-// After retraction, the counter resets: the next publisher starts at 1 again.
+// A revision names one content of the fact: a reader that recorded the revision
+// it read decides whether that content is still current by comparing revisions.
+// So a fact published again after its retraction comes back at a revision it
+// never held, or its new content would pass for the old.
 #[test]
 fn compiler2_fact_table_retracts_facts_when_their_last_publisher_stops() {
     let mut facts = TestFacts::new();
@@ -132,11 +135,12 @@ fn compiler2_fact_table_retracts_facts_when_their_last_publisher_stops() {
     assert_eq!(facts.revision(&fact), None);
 
     let reasserted = facts.replace_outputs(&2_u32, &OrderedSet::default(), vec![fact], Vec::new(), false);
-    assert_eq!(
+    assert_ne!(
         reasserted.changed[0].new_revision,
         Some(1),
-        "re-publication after retraction starts a fresh counter at 1"
+        "a re-published fact's revision differs from every revision it held before"
     );
+    assert!(reasserted.changed[0].new_revision.is_some());
 }
 
 // Demand facts (Activation, Executable) carry changed=false because their
