@@ -4,11 +4,17 @@ fn id(n: u32) -> ValueId {
     ValueId::from_u32(n)
 }
 
-/// A map answers exactly what a hash map keyed by the same ids would: the
+fn table_of<V>(value_count: usize, entries: impl IntoIterator<Item = (ValueId, V)>) -> ValueMap<V> {
+    let mut table = ValueMap::for_values(value_count);
+    table.extend(entries);
+    table
+}
+
+/// A table answers exactly what a hash map keyed by the same ids would: the
 /// last insert wins, a missing id is absent, and `len` counts present keys.
 #[test]
 fn behaves_like_a_map_over_sparse_ids() {
-    let mut map = ValueMap::new();
+    let mut map = ValueMap::for_values(10);
     assert_eq!(map.insert(id(5), "five"), None);
     assert_eq!(map.insert(id(2), "two"), None);
     assert_eq!(map.insert(id(5), "FIVE"), Some("five"));
@@ -17,49 +23,72 @@ fn behaves_like_a_map_over_sparse_ids() {
     assert_eq!(map.get(&id(5)), Some(&"FIVE"));
     assert_eq!(map.get(&id(3)), None);
     assert_eq!(map.get(&id(900)), None);
-    assert_eq!(map.remove(&id(2)), Some("two"));
-    assert_eq!(map.remove(&id(2)), None);
-    assert_eq!(map.len(), 1);
+}
+
+/// A table spans the body it was made for and never grows: an id past the
+/// body's count is a value of some other body.
+#[test]
+#[should_panic(expected = "outside a table over 4 values")]
+fn a_value_beyond_the_body_is_refused() {
+    ValueMap::for_values(4).insert(id(4), ());
+}
+
+/// A value the body mints is held at the next id, and the table spans it.
+#[test]
+fn a_minted_value_extends_the_span() {
+    let mut map = table_of(2, [(id(1), 'a')]);
+    assert_eq!(map.push('b'), id(2));
+    assert_eq!(map.push('c'), id(3));
+    assert_eq!(map.values().copied().collect::<String>(), "abc");
+    map.insert(id(3), 'd');
+    assert_eq!(map.len(), 3);
 }
 
 /// Iteration is by id, not by insertion or hash seed, so two runs over the
 /// same facts see the same sequence.
 #[test]
 fn iterates_in_id_order() {
-    let map: ValueMap<char> = [(id(9), 'c'), (id(1), 'a'), (id(4), 'b')].into();
+    let map = table_of(10, [(id(9), 'c'), (id(1), 'a'), (id(4), 'b')]);
     assert_eq!(map.keys().collect::<Vec<_>>(), vec![id(1), id(4), id(9)]);
     assert_eq!(map.values().copied().collect::<String>(), "abc");
     assert_eq!(map.into_iter().map(|(_, v)| v).collect::<String>(), "abc");
 }
 
-/// Equality is about the entries, not about how far the backing vector grew:
-/// a map that once held a high id and lost it equals a fresh one.
+/// Equality is about the entries, not about the order they were written in.
 #[test]
-fn equality_ignores_spare_capacity() {
-    let mut grown = ValueMap::new();
-    grown.insert(id(1), 'a');
-    grown.insert(id(50), 'z');
-    grown.remove(&id(50));
-    let fresh: ValueMap<char> = [(id(1), 'a')].into();
-    assert_eq!(grown, fresh);
-    assert_ne!(grown, ValueMap::from([(id(1), 'b')]));
+fn equality_is_about_the_entries() {
+    let written = table_of(60, [(id(50), 'z'), (id(1), 'a')]);
+    assert_eq!(written, table_of(60, [(id(1), 'a'), (id(50), 'z')]));
+    assert_ne!(written, table_of(60, [(id(1), 'a'), (id(50), 'y')]));
+    assert_ne!(written, table_of(60, [(id(1), 'a')]));
+}
+
+/// Clearing empties every slot and the table still spans its body.
+#[test]
+fn clearing_keeps_the_span() {
+    let mut map = table_of(8, [(id(7), 'z')]);
+    map.clear();
+    assert!(map.is_empty());
+    map.insert(id(7), 'y');
+    assert_eq!(map.get(&id(7)), Some(&'y'));
+}
+
+/// A table made from another spans the same body.
+#[test]
+fn filter_map_spans_the_same_body() {
+    let map = table_of(8, (0..4).map(|n| (id(n), n)));
+    let mut odd = map.filter_map(|_, n| (n % 2 == 1).then_some(n * 10));
+    assert_eq!(odd.iter().collect::<Vec<_>>(), vec![(id(1), &10), (id(3), &30)]);
+    odd.insert(id(7), 70);
+    assert_eq!(odd.len(), 3);
 }
 
 /// The entry API fills a missing slot once and counts it once.
 #[test]
 fn entry_fills_only_a_missing_slot() {
-    let mut map = ValueMap::new();
+    let mut map = ValueMap::for_values(4);
     *map.entry(id(3)).or_insert(10) += 1;
     *map.entry(id(3)).or_insert(10) += 1;
     assert_eq!(map.get(&id(3)), Some(&12));
     assert_eq!(map.len(), 1);
-}
-
-/// Retaining drops the rejected entries and keeps `len` honest.
-#[test]
-fn retain_drops_rejected_entries() {
-    let mut map: ValueMap<u32> = (0..6).map(|n| (id(n), n)).collect();
-    map.retain(|_, n| *n % 2 == 0);
-    assert_eq!(map.keys().collect::<Vec<_>>(), vec![id(0), id(2), id(4)]);
-    assert_eq!(map.len(), 3);
 }

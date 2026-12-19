@@ -118,10 +118,7 @@ pub(crate) fn produce_materialized_executable_product(
     let retained_values = super::body::retained_value_ids(body);
     let value_types: ValueMap<Ty> = analysis
         .value_types
-        .iter()
-        .filter(|(value, _)| retained_values.contains(*value))
-        .map(|(value, ty)| (value, *ty))
-        .collect();
+        .filter_map(|value, ty| retained_values.contains(value).then_some(*ty));
     let effects = local_effects(body, extern_wire.as_ref(), &call_edges);
     let struct_modules = reachable_struct_modules(world.types(), executable, return_ty, &value_types, &call_edges);
     let materialized = Rc::new(MaterializedExecutable {
@@ -1552,28 +1549,25 @@ fn build_executable_abi_plan(
         .layout_at(return_position)
         .unwrap_or_else(|| panic!("transport plan should publish materialized return position {return_position:?}"));
     let return_contract = abi_layout_contract(world, return_layout);
-    let mut value_layouts: ValueMap<BackendValueLayout> = transport
-        .value_positions
-        .iter()
-        .filter_map(|position| {
-            let TransportPosition::Value { value, .. } = position else {
-                return None;
-            };
-            let layout = transport_plan
-                .layout_at(position)
-                .unwrap_or_else(|| panic!("transport plan should publish materialized value position {position:?}"));
-            let contract = abi_layout_contract(world, layout);
-            Some((
-                *value,
-                BackendValueLayout {
-                    structural: layout.structural,
-                    carrier: layout.carrier,
-                    tys: contract.iter().map(|(ty, _)| *ty).collect(),
-                    reprs: contract.iter().map(|(_, repr)| *repr).collect(),
-                },
-            ))
-        })
-        .collect();
+    let mut value_layouts = ValueMap::for_values(executable.body.value_count());
+    value_layouts.extend(transport.value_positions.iter().filter_map(|position| {
+        let TransportPosition::Value { value, .. } = position else {
+            return None;
+        };
+        let layout = transport_plan
+            .layout_at(position)
+            .unwrap_or_else(|| panic!("transport plan should publish materialized value position {position:?}"));
+        let contract = abi_layout_contract(world, layout);
+        Some((
+            *value,
+            BackendValueLayout {
+                structural: layout.structural,
+                carrier: layout.carrier,
+                tys: contract.iter().map(|(ty, _)| *ty).collect(),
+                reprs: contract.iter().map(|(_, repr)| *repr).collect(),
+            },
+        ))
+    }));
     let LoweredBody::Clauses { clauses, entries, .. } = &executable.body;
     for param in entries.iter().flat_map(|entry| {
         let handed_whole = entry.origin.is_handed_parameters();

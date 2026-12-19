@@ -77,9 +77,7 @@ fn prune_lowered_body(
         .collect::<Vec<_>>();
     reindex_entries(&mut clauses, &mut kept, &needed);
     PrunedLoweredBody {
-        body: LoweredBody::clauses(clauses, kept, generated.clone())
-            .with_entry_plan_of(entry_plan)
-            .with_value_count(value_count),
+        body: LoweredBody::clauses(clauses, kept, generated.clone(), value_count).with_entry_plan_of(entry_plan),
         original_entry_ids: kept_ids,
     }
 }

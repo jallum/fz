@@ -670,7 +670,6 @@ fn walk_activation(
     let mut answering_clauses = Vec::new();
     let mut guarded_returns = Vec::new();
     let mut walks = EntryWalkTable::new();
-    let mut value_types = ValueMap::new();
     // The activation's return evidence. A path with no value yet is
     // `Unknown`, `Awaited` or `NeverReturns`, never the type `none`, which
     // remains a provable fact (a body all of whose paths halt). The stored
@@ -687,6 +686,7 @@ fn walk_activation(
     // the declaration is its only witness, so that evidence is set directly
     // rather than refined against a walked observation that does not exist.
     let lowered_body = (!is_extern).then(|| world.lowered_body(function));
+    let mut value_types = ValueMap::for_values(lowered_body.as_ref().map_or(0, |body| body.value_count()));
     if let Some(LoweredBody::Clauses { clauses, entries, .. }) = lowered_body.as_deref() {
         for ((row_entry, row_clauses), inputs) in row_entries.iter().zip(row_clause_inputs).zip(&input_rows) {
             let mut row_return = PathResult::NO_PATH;

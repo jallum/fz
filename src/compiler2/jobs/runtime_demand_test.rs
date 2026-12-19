@@ -2,6 +2,9 @@ use crate::fast_hash::HashMap;
 
 use crate::compiler2::ValueMap;
 
+/// The bodies these tests build mint no more values than this.
+const FIXTURE_VALUES: usize = 3;
+
 use super::super::runtime_demand::{CallableFlowBuilder, LiveDemands, propagate_steps_reverse};
 use crate::compiler2::body::{LoweredBody, LoweredStep, ValueId};
 use crate::compiler2::executable_facts::ExecutableFacts;
@@ -112,19 +115,19 @@ fn propagate_tuple_step_demand(
             reachable_entries: Vec::new(),
             unreachable_call_tails: Vec::new(),
             callsites: Vec::new(),
-            value_types: ValueMap::new(),
+            value_types: ValueMap::for_values(FIXTURE_VALUES),
         },
-        body: LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new()),
+        body: LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new(), FIXTURE_VALUES),
         extern_wire: None,
         entry_dispatch: None,
         callsite_dispatch_demand: HashMap::default(),
         callsites: HashMap::default(),
         callsite_needs: HashMap::default(),
-        delivered_value_joins: ValueMap::new(),
+        delivered_value_joins: ValueMap::for_values(FIXTURE_VALUES),
         value_sources: ValueSources::empty(),
-        value_origins: ValueMap::new(),
-        callable_origins: ValueMap::new(),
-        folded_capture_types: ValueMap::new(),
+        value_origins: ValueMap::for_values(FIXTURE_VALUES),
+        callable_origins: ValueMap::for_values(FIXTURE_VALUES),
+        folded_capture_types: ValueMap::for_values(FIXTURE_VALUES),
         return_origins: Box::new([]),
         demand_types: RuntimeDemandTypeInputs::new(any),
         callable_activation_inputs: Vec::new(),
@@ -135,7 +138,7 @@ fn propagate_tuple_step_demand(
     let snapshot = RuntimeDemandFormulaSnapshot::new(member, RuntimeDemand::ignore(), HashMap::default());
 
     let mut live = LiveDemands::from([(value, demand)]);
-    let mut out = ExecutableRuntimeDemand::default();
+    let mut out = ExecutableRuntimeDemand::for_values(FIXTURE_VALUES);
     propagate_steps_reverse(
         types,
         steps,
@@ -143,7 +146,7 @@ fn propagate_tuple_step_demand(
         &facts,
         &snapshot,
         &mut out,
-        &mut CallableFlowBuilder::default(),
+        &mut CallableFlowBuilder::for_values(FIXTURE_VALUES),
     );
     out.value_demands
 }
@@ -235,7 +238,8 @@ fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads()
         ascription: None,
         ownership: crate::fz_ir::OwnershipMode::Share,
     });
-    let value_types = ValueMap::from([(first, int), (second, float)]);
+    let mut value_types = ValueMap::for_values(FIXTURE_VALUES);
+    value_types.extend([(first, int), (second, float)]);
     let projection = |ty, dispatch| {
         (
             ty,
@@ -269,17 +273,17 @@ fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads()
             callsites: Vec::new(),
             value_types,
         },
-        body: LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new()),
+        body: LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new(), FIXTURE_VALUES),
         extern_wire: None,
         entry_dispatch: None,
         callsite_dispatch_demand: dispatch_demand,
         callsites: summaries,
         callsite_needs: HashMap::default(),
-        delivered_value_joins: ValueMap::new(),
+        delivered_value_joins: ValueMap::for_values(FIXTURE_VALUES),
         value_sources: ValueSources::empty(),
-        value_origins: ValueMap::new(),
-        callable_origins: ValueMap::new(),
-        folded_capture_types: ValueMap::new(),
+        value_origins: ValueMap::for_values(FIXTURE_VALUES),
+        callable_origins: ValueMap::for_values(FIXTURE_VALUES),
+        folded_capture_types: ValueMap::for_values(FIXTURE_VALUES),
         return_origins: Box::new([]),
         demand_types: RuntimeDemandTypeInputs::new(any),
         callable_activation_inputs: Vec::new(),
@@ -296,7 +300,7 @@ fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads()
         CallInputMode::Direct,
         &facts,
         &snapshot,
-        &mut CallableFlowBuilder::default(),
+        &mut CallableFlowBuilder::for_values(FIXTURE_VALUES),
     );
 
     assert_eq!(
@@ -309,6 +313,7 @@ fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads()
 #[cfg(test)]
 mod tests {
     use super::super::*;
+    use super::FIXTURE_VALUES;
     use crate::compiler2::body::ControlEntryOrigin;
     use crate::compiler2::types::Types;
     use crate::compiler2::value_sources::ValueSources;
@@ -340,19 +345,19 @@ mod tests {
                 reachable_entries: Vec::new(),
                 unreachable_call_tails: Vec::new(),
                 callsites: Vec::new(),
-                value_types: ValueMap::new(),
+                value_types: ValueMap::for_values(FIXTURE_VALUES),
             },
-            body: LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new()).with_value_count(2),
+            body: LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new(), FIXTURE_VALUES),
             extern_wire: None,
             entry_dispatch: None,
             callsite_dispatch_demand: HashMap::default(),
             callsites: HashMap::default(),
             callsite_needs: HashMap::default(),
-            delivered_value_joins: ValueMap::new(),
+            delivered_value_joins: ValueMap::for_values(FIXTURE_VALUES),
             value_sources: ValueSources::empty(),
-            value_origins: ValueMap::new(),
-            callable_origins: ValueMap::new(),
-            folded_capture_types: ValueMap::new(),
+            value_origins: ValueMap::for_values(FIXTURE_VALUES),
+            callable_origins: ValueMap::for_values(FIXTURE_VALUES),
+            folded_capture_types: ValueMap::for_values(FIXTURE_VALUES),
             return_origins: Box::new([]),
             demand_types: RuntimeDemandTypeInputs::new(any),
             callable_activation_inputs: Vec::new(),
@@ -373,7 +378,7 @@ mod tests {
         };
         let derive = |inputs: &RuntimeDemandFormulaSnapshot| {
             let mut live = LiveDemands::new();
-            let mut out = ExecutableRuntimeDemand::default();
+            let mut out = ExecutableRuntimeDemand::for_values(FIXTURE_VALUES);
             propagate_lambda_capture_demands(
                 &types,
                 value,
@@ -384,7 +389,7 @@ mod tests {
                 inputs,
                 &mut live,
                 &mut out,
-                &mut CallableFlowBuilder::new(),
+                &mut CallableFlowBuilder::for_values(FIXTURE_VALUES),
             );
             out.value_demands
         };
@@ -454,6 +459,7 @@ mod tests {
                 }),
             ],
             Vec::new(),
+            FIXTURE_VALUES,
         );
 
         let value_origins = collect_value_origins(&body, None);

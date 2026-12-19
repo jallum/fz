@@ -169,13 +169,21 @@ impl Out {
 /// values are sparse and carry no meaning. Names are handed out at first
 /// appearance in the body walk, which is the one traversal order the artifact
 /// itself fixes.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Names {
     values: ValueMap<usize>,
     callsites: HashMap<CallSiteId, usize>,
 }
 
 impl Names {
+    /// No names yet, for a body that mints `value_count` values.
+    fn for_values(value_count: usize) -> Self {
+        Self {
+            values: ValueMap::for_values(value_count),
+            callsites: HashMap::default(),
+        }
+    }
+
     fn value(&mut self, value: ValueId) -> String {
         let next = self.values.len();
         format!("v{}", *self.values.entry(value).or_insert(next))
@@ -218,7 +226,7 @@ impl<'a> ProgramCanon<'a> {
             tyc,
             executables: HashMap::default(),
             wrappers: HashMap::default(),
-            names: Names::default(),
+            names: Names::for_values(0),
             shapes: HashMap::default(),
             callables: HashMap::default(),
             boundaries: HashMap::default(),
@@ -370,7 +378,7 @@ impl<'a> ProgramCanon<'a> {
     // ------------------------------------------------------------------
 
     fn executable(&mut self, out: &mut Out, index: usize, executable: &BackendExecutable) {
-        self.names = Names::default();
+        self.names = Names::for_values(executable.abi.materialized.body.value_count());
         // The body is rendered FIRST so value and callsite names are handed out
         // in body-walk order; the sections that only reference them follow.
         let body = self.body(executable.key.activation.function, &executable.body);

@@ -1016,7 +1016,7 @@ pub(crate) fn ground_dispatch_surfaces<'a>(
 
 /// The full runtime-demand projection for one analyzed executable.
 #[cfg_attr(test, derive(Clone))]
-#[derive(Debug, PartialEq, Eq, Default)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct ExecutableRuntimeDemand {
     pub callable_activation_inputs: Vec<CallableActivationInput>,
     pub return_demand: RuntimeDemand,
@@ -1057,6 +1057,19 @@ impl JoinContribution for TargetDemandContribution {
 pub(crate) type RuntimeDemandInputMap<P> = ContributionMap<ExecutableKey, P, TargetDemandContribution>;
 
 impl ExecutableRuntimeDemand {
+    /// No demand yet on anything of a body that mints `value_count` values.
+    pub(crate) fn for_values(value_count: usize) -> Self {
+        Self {
+            callable_activation_inputs: Vec::new(),
+            return_demand: RuntimeDemand::default(),
+            input_demands: Vec::new(),
+            value_demands: ValueMap::for_values(value_count),
+            entry_capture_demands: HashMap::default(),
+            call_arg_demands: HashMap::default(),
+            callable_flows: ValueMap::for_values(value_count),
+        }
+    }
+
     /// Ground every callable dispatch surface this demand carries to the concrete
     /// runtime shapes the program invokes. A boundary published from a surface is
     /// a runtime dispatch site, so a phantom polymorphic template that a grounded
