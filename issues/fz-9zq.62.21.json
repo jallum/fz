@@ -23,11 +23,15 @@
     {
       "text": "01951, shared Apple M5 Pro bench, release AOT build with telemetry off, identical fixture/output and archive bytes. 265bf188a stock vs #1603 at 3c726cd90: median wall 2.725 s to 0.280 s (9.73x), cycles 12.418G to 1.183G (10.50x), instructions 66.859G to 4.804G (13.92x). Lower in all eight alternating triples. Byte-identical stock copy stayed within 1.81% wall and 1.66% cycles in paired rounds. Raw data and host snapshots: /tmp/fz-return-fold.iTcTl1/bench-01951/raw. No in-use memory measurement.",
       "timestamp": "2026-12-19T06:50:43Z"
+    },
+    {
+      "text": "Verified PR #1603 GitHub CI run 50455281301 at exact head 3c726cd90457e1345870bd7a750a41f48019a2b5. Lint and test passed, including 01951 in the workspace suite. Badge and push-only coverage were skipped. PR remains a draft.",
+      "timestamp": "2026-12-19T06:58:09Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "A call to a shared recursive activation reads the return supported by its inputs",
   "type": "bug",
-  "updated_at": "2026-12-19T06:50:43Z"
+  "updated_at": "2026-12-19T06:58:09Z"
 }
