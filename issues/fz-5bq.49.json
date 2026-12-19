@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-5bq.50"
+  ],
   "blocks": [
     "fz-5bq.31.5"
   ],
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "A macro whose body parks leaves the compiler's source intact",
   "type": "bug",
-  "updated_at": "2026-12-19T04:03:55Z"
+  "updated_at": "2026-12-19T04:39:28Z"
 }
