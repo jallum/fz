@@ -22,3 +22,5 @@ true
 :b
 :later
 1
+{3, 2, 2}
+{:uno, :two, 2}

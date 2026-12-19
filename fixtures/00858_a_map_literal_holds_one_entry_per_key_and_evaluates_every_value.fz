@@ -1,7 +1,7 @@
 #---
-# purpose: "a map literal whose keys are literal atoms written out of order, with a key repeated, holds the last value written for each key, evaluates every value once in source order, and equals the same map built key by key"
+# purpose: "a map literal whose keys are literal atoms written out of order, with a key repeated, holds the last value written for each key, evaluates every value once in source order, and equals the same map built key by key; a literal made only of constants keeps the last value of a repeated key too"
 # oracle: self
-# oracle.stamp: 65fc0776e47e07b2
+# oracle.stamp: dfc5e9820291e1d5
 #---
 #
 # The order keys are written in is not part of a map, and a repeated key
@@ -31,6 +31,10 @@ defmodule Main do
     IO.inspect(k.a)
     IO.inspect(k.b)
     IO.inspect(map_size(keyed(:b)))
+    atoms = %{a: 1, b: 2, a: 3}
+    IO.inspect({atoms.a, atoms.b, map_size(atoms)})
+    mixed = %{1 => :one, [2] => :two, 1 => :uno}
+    IO.inspect({mixed[1], mixed[[2]], map_size(mixed)})
   end
 end
 
