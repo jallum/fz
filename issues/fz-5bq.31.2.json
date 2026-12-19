@@ -7,7 +7,7 @@
     "fz-5bq.31.3"
   ],
   "created": "2026-12-19T01:24:34Z",
-  "description": "evaluate_at_definition rebuilt its evaluator on each walk, for module-body expressions, attributes and defstruct alike; fixed there with no new cache (fz-engine's review finding). Child 2 under fz-5bq.31; stacked on .1. Local commit d88a62c5f.\n\nDone when: fixtures, red first, show an expression, an attribute and a defstruct each evaluated exactly once however often the walk repeats, on interp, run and build; a telemetry event or test observes the single evaluation. Owner: Elixir Parity. Draft PR only; the user marks ready. Evidence: /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq31/summary.txt. Retitled 2026-12-19 by the Coordinator on Elixir Parity's relay (unverified).",
+  "description": "\nevaluate_at_definition rebuilt its evaluator on each walk, for module-body expressions, attributes and defstruct alike; fixed there with no new cache (fz-engine's review finding). Child 2 under fz-5bq.31; stacked on .1. Local commit d88a62c5f.\n\nDone when: fixtures, red first, show an expression, an attribute and a defstruct each evaluated exactly once however often the walk repeats, on interp, run and build; a telemetry event or test observes the single evaluation. Owner: Elixir Parity. Draft PR only; the user marks ready. Evidence: /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq31/summary.txt. Retitled 2026-12-19 by the Coordinator on Elixir Parity's relay (unverified).\n\nPR: #1592 (draft).",
   "id": "fz-5bq.31.2",
   "labels": [],
   "parent": "fz-5bq.31",
@@ -15,5 +15,5 @@
   "status": "open",
   "title": "A definition-time expression runs once, however often its walk repeats",
   "type": "feature",
-  "updated_at": "2026-12-19T02:02:38Z"
+  "updated_at": "2026-12-19T02:19:44Z"
 }
