@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T14:53:33Z",
+  "description": "Filed by the Coordinator from Remediation's proposal C (2026-12-19; fz-probes/json-port-after-7718/prediction.md; owner Remediation; replays run by sonnet agents from a written brief, one commit each, clean trees; Remediation checks each result before relaying). The abandoned fz-9zq.62.77 stack holds about fifteen performance commits that never reached develop: fz-9zq.62.77.2, .3, .4, .5, .7, .8, .9, .10, .11, .12, .14, .15, .16, .17 and fz-sc8.313. Old figures do not predict: fz-9zq.62.77.18 was quoted at -8% on its old tree and was worth -45% on develop 3000a1efb; fz-9zq.62.77.15 was -21.6% alone and +2.4% on top of .77.18 (drop); fz-sc8.313's pass cost 1.3% on the old stack and 16.8% on develop (now MEASURED: removal -16.8% port instructions, 640 lines out, +0.43% binary: user's call).\nMethod, per commit: cherry-pick ALONE onto current develop in a throwaway tree; measure against its own parent (same tree, same -o, executables compared); gate; a DRAFT PR only if it earns one (a measured fall in instructions/cycles/footprint, or a proven removal); else the ticket closes as dropped WITH the figures. Refactor balance: a moving figure is labelled. Order: fz-9zq.62.77.14 first (code generation is 23% of the port's process; it compiles 1,916 distinct shapes instead of 7,725 bodies; fz-sc8.313's removal test waits on it). Done when: each listed ticket is closed (kept: with its merged PR; dropped: with the measured figure on its record) or explicitly named by the Coordinator as the user's decision; one result table on this ticket. Duplicate search: nothing equal ('replayed alone', 'shelved'). Not in scope: reopening the abandoned equations epic fz-9zq.62.110 (no equations commits).",
+  "id": "fz-4cv",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Each shelved .77 performance commit is replayed alone on develop and kept or dropped by measurement",
+  "type": "task",
+  "updated_at": "2026-12-19T14:53:33Z"
+}
