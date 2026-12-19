@@ -7,16 +7,52 @@ use std::ops::ControlFlow;
 
 use super::{Descr, Pieces, TupleSig, TyCtx, inhabited_pieces};
 use crate::finite_set::FiniteSet;
+use crate::kernel::Ty;
 use crate::kernel::attrs::{runtime_axes_are_value_sets, runtime_children_are_value_sets};
 use crate::kernel::{capacity::capacity, conj::Conj, sigs::field_representatives};
 
 type Edge = (usize, usize);
 
-fn meet<'a>(prior: &mut Option<Cow<'a, Descr>>, field: &'a Descr) {
-    match prior {
-        Some(domain) if domain.as_ref() != field => *domain = Cow::Owned(domain.intersect(field)),
-        Some(_) => {}
-        None => *prior = Some(Cow::Borrowed(field)),
+/// What the fields of one coordinate allow: the meet of their descriptors,
+/// and the interned handle while the meet is still exactly one interned
+/// field. A handle's emptiness was settled where it was interned, so asking
+/// it again reads the handle instead of walking the field.
+struct Bound<'a> {
+    descr: Cow<'a, Descr>,
+    handle: Option<Ty>,
+}
+
+impl<'a> Bound<'a> {
+    fn meet(prior: &mut Option<Bound<'a>>, field: &'a Descr, handle: Option<Ty>) {
+        match prior {
+            Some(bound) if bound.descr.as_ref() != field => {
+                *bound = Bound {
+                    descr: Cow::Owned(bound.descr.intersect(field)),
+                    handle: None,
+                };
+            }
+            Some(bound) => bound.handle = bound.handle.or(handle),
+            None => {
+                *prior = Some(Bound {
+                    descr: Cow::Borrowed(field),
+                    handle,
+                })
+            }
+        }
+    }
+
+    fn or_top(bound: Option<Bound<'a>>, top: &'a Descr) -> Bound<'a> {
+        bound.unwrap_or(Bound {
+            descr: Cow::Borrowed(top),
+            handle: None,
+        })
+    }
+
+    fn is_empty(&self, cx: TyCtx<'_>) -> bool {
+        match self.handle {
+            Some(handle) => cx.coordinate_empty(&handle),
+            None => self.descr.is_empty(cx),
+        }
     }
 }
 
@@ -44,32 +80,38 @@ pub(super) fn visit<V: Pieces<Descr>>(
     }
 
     let top = Descr::any();
-    let mut upper = vec![None; arity];
+    let mut bounds: Vec<Option<Bound>> = (0..arity).map(|_| None).collect();
     for sig in &clause.pos {
         for (i, field) in sig.elems.iter().enumerate() {
-            meet(&mut upper[i], cx.descr(field));
+            Bound::meet(&mut bounds[i], cx.descr(field), Some(*field));
         }
     }
-    let upper: Vec<_> = upper.iter().map(|d| d.as_deref().unwrap_or(&top)).collect();
-    if upper.iter().any(|d| d.is_empty(cx)) {
+    let bounds: Vec<_> = bounds.into_iter().map(|bound| Bound::or_top(bound, &top)).collect();
+    if bounds.iter().any(|bound| bound.is_empty(cx)) {
         return ControlFlow::Continue(());
     }
+    let upper: Vec<&Descr> = bounds.iter().map(|bound| bound.descr.as_ref()).collect();
 
     let reading = RuntimeReading { cx, top: &top };
     let runtime: Vec<_> = upper.iter().map(|d| reading.envelope(d)).collect();
-    let mut domains = vec![None; group_count];
+    let mut domain_bounds: Vec<Option<Bound>> = (0..group_count).map(|_| None).collect();
     let mut widened_groups = vec![false; group_count];
     for (i, (runtime, view)) in runtime.iter().enumerate() {
-        meet(&mut domains[groups[i]], runtime);
+        let handle = bounds[i].handle.filter(|_| *view == View::Exact);
+        Bound::meet(&mut domain_bounds[groups[i]], runtime, handle);
         widened_groups[groups[i]] |= *view != View::Exact;
     }
-    let domains: Vec<_> = domains.iter().map(|d| d.as_deref().unwrap_or(&top)).collect();
-    if domains.iter().any(|d| d.is_empty(cx)) {
+    let domain_bounds: Vec<_> = domain_bounds
+        .into_iter()
+        .map(|bound| Bound::or_top(bound, &top))
+        .collect();
+    if domain_bounds.iter().any(|bound| bound.is_empty(cx)) {
         return ControlFlow::Continue(());
     }
+    let domains: Vec<&Descr> = domain_bounds.iter().map(|bound| bound.descr.as_ref()).collect();
     let mut cuts = Vec::new();
     'negative: for neg in clause.neg.iter().filter(|sig| sig.elems.len() == arity) {
-        let mut fields = vec![None; group_count];
+        let mut fields: Vec<Option<Bound>> = (0..group_count).map(|_| None).collect();
         for (i, (&group, field)) in groups.iter().zip(&neg.elems).enumerate() {
             let field = cx.descr(field);
             if widened_groups[group] || reading.view(field) != View::Exact {
@@ -79,12 +121,12 @@ pub(super) fn visit<V: Pieces<Descr>>(
                     continue 'negative;
                 }
             } else {
-                meet(&mut fields[group], field);
+                Bound::meet(&mut fields[group], field, None);
             }
         }
         let fields: Vec<_> = fields
             .into_iter()
-            .map(|domain| domain.unwrap_or(Cow::Borrowed(&top)))
+            .map(|bound| Bound::or_top(bound, &top).descr)
             .collect();
         if fields
             .iter()

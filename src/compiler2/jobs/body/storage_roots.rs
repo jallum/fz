@@ -256,7 +256,7 @@ fn definition_reaches(
         footprint.open |= !origins.contains_key(&value);
         return;
     };
-    step_used_values(step, reaches);
+    step_used_values(step, |value| reaches.push(value));
     if let LoweredStep::List {
         retention: Some(retention),
         ..

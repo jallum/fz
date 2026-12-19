@@ -2052,7 +2052,6 @@ fn eval_steps<T: Telemetry + ?Sized>(
                 let ptr = unsafe { &mut *runtime.cur_proc() }.heap.alloc_struct(schema_id);
                 for (index, (_, item)) in fields.iter().enumerate() {
                     let item = env_get(transport, runtime.cur_proc(), env, *item)?;
-                    let item = publish_runtime_value(runtime.cur_proc(), item)?;
                     unsafe {
                         (&mut *runtime.cur_proc())
                             .heap
@@ -2178,7 +2177,7 @@ fn eval_steps<T: Telemetry + ?Sized>(
                         function.as_u32(),
                         function.denotation(),
                         callable_value_arity(program, *function, captures.len()),
-                        env_values(transport, runtime.cur_proc(), env, captures)?,
+                        &env_values(transport, runtime.cur_proc(), env, captures)?,
                     )?)
                 };
                 env.insert(*value, bound);
@@ -3153,7 +3152,7 @@ fn construction_callable_value(
     let value = if captures.is_empty() {
         AnyValue::FnRef(fn_id, arity, wrapper.denotation)
     } else {
-        make_closure_on_proc(proc, fn_id.0, wrapper.denotation, arity, captures.to_vec())?
+        make_closure_on_proc(proc, fn_id.0, wrapper.denotation, arity, captures)?
     };
     Ok(BackendBoundValue::Runtime(value))
 }
@@ -4098,15 +4097,22 @@ fn literal_term_value(runtime: &mut IrInterpRuntime, term: &LiteralTerm) -> Resu
         }
         LiteralTerm::Map(entries) => {
             let in_key_order = LiteralTerm::entries_in_key_order(entries);
-            let written = in_key_order.clone().unwrap_or_else(|| entries.iter().collect());
-            let mut dest = fz_map_dest_begin(proc, written.len() as u32);
-            for (key, value) in written {
+            let ordered = in_key_order.is_some();
+            let count = in_key_order.as_ref().map_or(entries.len(), Vec::len);
+            let mut dest = fz_map_dest_begin(proc, count as u32);
+            let mut put = |(key, value): &(LiteralTerm, LiteralTerm)| -> Result<(), String> {
                 let (key, value) = (literal_term_value(runtime, key)?, literal_term_value(runtime, value)?);
                 dest = interp_map_dest_put(proc, dest, key, value, CONTEXT)?;
+                Ok(())
+            };
+            match in_key_order {
+                Some(in_key_order) => in_key_order.into_iter().try_for_each(&mut put)?,
+                None => entries.iter().try_for_each(&mut put)?,
             }
-            let map = match in_key_order {
-                Some(_) => fz_map_dest_publish(proc, dest),
-                None => fz_map_dest_freeze(proc, dest),
+            let map = if ordered {
+                fz_map_dest_publish(proc, dest)
+            } else {
+                fz_map_dest_freeze(proc, dest)
             };
             interp_value_from_ref_word(map, CONTEXT)
         }
@@ -4264,7 +4270,7 @@ fn open_struct_step(
     for (index, field) in fields.enumerate() {
         match field {
             Some(field) => {
-                let item = publish_runtime_value(proc, env_get(transport, proc, env, field)?)?;
+                let item = env_get(transport, proc, env, field)?;
                 unsafe { (&mut *proc).heap.write_field(ptr, index, item.value(proc)?) };
             }
             None => open = Some(index),
@@ -4280,7 +4286,6 @@ fn make_tuple_on_proc(proc: *mut Process, items: Vec<AnyValue>) -> Result<AnyVal
     let process = unsafe { &mut *proc };
     let p = process.heap.alloc_zeroed_tuple(items.len());
     for (index, item) in items.iter().enumerate() {
-        let item = publish_runtime_value(proc, *item)?;
         unsafe { process.heap.write_field(p, index, item.value(proc)?) };
     }
     let tuple_ref = AnyValueRef::from_heap_object(ValueKind::STRUCT, p).expect("backend tuple ref");
@@ -4292,7 +4297,7 @@ fn make_closure_on_proc(
     code: u32,
     denotation: fz_runtime::any_value::ClosureDenotationId,
     arity: u16,
-    captures: Vec<AnyValue>,
+    captures: &[AnyValue],
 ) -> Result<AnyValue, String> {
     let heap = &mut unsafe { &mut *proc }.heap;
     let bits = heap.alloc_closure_slots(denotation, arity, captures.len(), 0);
@@ -4312,7 +4317,7 @@ fn make_closure(
     code: u32,
     denotation: fz_runtime::any_value::ClosureDenotationId,
     arity: u16,
-    captures: Vec<AnyValue>,
+    captures: &[AnyValue],
 ) -> Result<AnyValue, String> {
     make_closure_on_proc(runtime.cur_proc(), code, denotation, arity, captures)
 }

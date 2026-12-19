@@ -1,0 +1,27 @@
+#---
+# purpose: "a macro that matches a call's argument list, builds a list from the matched part, and then returns the argument, returns the argument as it was written"
+# oracle: self
+# oracle.stamp: 07d8e405bb937f34
+#---
+#
+# The matched list belongs to the program being compiled, which still holds
+# it, so building a new list from it must not write the original.
+defmodule Keep do
+  defmacro first_of_three(whole) do
+    _ = Enum.flat_map([whole], fn
+      {:{}, _, [a, _b, _c]} -> [a]
+      _other -> []
+    end)
+    whole
+  end
+end
+
+defmodule Main do
+  require Keep
+
+  def main() do
+    IO.inspect(Keep.first_of_three({1, 2, 3}))
+  end
+end
+
+Main.main()

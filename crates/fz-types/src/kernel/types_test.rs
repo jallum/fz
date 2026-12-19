@@ -3277,7 +3277,7 @@ fn tuple_emptiness_under_many_overlapping_negations_is_tractable() {
     );
     let steps = t.interning_work_stats().tuple_emptiness_steps - before;
     assert_eq!(
-        steps, 6,
+        steps, 5,
         "tuple emptiness under many negations must visit a bounded number of walk steps, not arity^negations"
     );
 }
@@ -5667,7 +5667,7 @@ fn literal_blindness_is_exactly_the_fixed_point_of_widening() {
             t.is_literal_blind(&ty),
             widened == ty,
             "blindness and the widening fixed point agree on {}",
-            t.display_for_diag(&ty)
+            t.display(&ty)
         );
     }
 }
@@ -5725,7 +5725,7 @@ fn re_keying_a_key_returns_the_key() {
                     once,
                     twice,
                     "{} keyed under {demand:?} (recursive: {recursive}) is not its own key",
-                    t.display_for_diag(&ty)
+                    t.display(&ty)
                 );
             }
         }
