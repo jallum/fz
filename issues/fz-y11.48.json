@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T05:20:49Z",
+  "description": "src/compiler2/jobs/semantic.rs:1174: apply_step builds a fresh Vec each step solely to ask whether any used value is unknown. The candidate patch (reuse-semantic-operands.patch, with instrumented-reuse-semantic-operands.patch for the count) keeps one scratch Vec per apply_steps. Measured: the distiller goes from 3,076 operand-bearing steps allocating from an empty Vec to 2,694 steps growing the reused Vec; JSON roundtrip 494 to 385; stdout and canonical backend dumps byte-identical; per-kind job census matched.\nDone when: the operand query reuses storage or walks the operands directly, the counts above drop, and the normal gate stays green. Owner: Bugs and Cleanup. Duplicate search: operand, semantic allocation, borrow, walk; fz-y11.8 (other named helpers) and fz-y11.31 (entry memo keys) are adjacent, not equal. Evidence: Codex waste audit of origin/develop 8f295d914, artifacts /tmp/fz-waste-evidence.Av1qcn (review-only, no commit/PR; counts are capacity growths and clones, not timings). Filed 2026-12-19 by the Coordinator at the user's word 'delegate the other cleanups'. A refactor: every observable (output, backend dumps, per-kind job census) stays identical; only allocation counts fall. Own commit, own draft PR; tell the Coordinator before pushing.",
+  "id": "fz-y11.48",
+  "labels": [],
+  "parent": "fz-y11",
+  "priority": 2,
+  "status": "open",
+  "title": "A semantic entry reuses its operand buffer across steps",
+  "type": "feature",
+  "updated_at": "2026-12-19T05:20:49Z"
+}
