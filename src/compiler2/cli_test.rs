@@ -186,3 +186,29 @@ mod requested_output_test {
         std::fs::remove_dir_all(dir).ok();
     }
 }
+
+#[cfg(test)]
+mod test_backend_flags_test {
+    use super::super::{TestBackend, parse_test_options};
+
+    fn backend_flag(args: &[&str]) -> Option<&'static str> {
+        let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+        parse_test_options(&args)
+            .map_err(|_| ())
+            .expect("options parse")
+            .backend
+            .flag()
+    }
+
+    #[test]
+    fn each_backend_flag_selects_its_backend_and_no_flag_is_the_jit() {
+        // `fz2 test` runs every discovered test on one backend: the JIT by
+        // default, the backend interpreter with `--interp`, a built binary with
+        // `--build`. The flag is what `run-test-root` receives for each test.
+        assert_eq!(backend_flag(&["t.fz"]), None);
+        assert_eq!(backend_flag(&["--interp", "t.fz"]), Some("--interp"));
+        assert_eq!(backend_flag(&["t.fz", "--build"]), Some("--build"));
+        assert!(matches!(TestBackend::from_flag("--build"), Some(TestBackend::Build)));
+        assert!(TestBackend::from_flag("--jit").is_none());
+    }
+}

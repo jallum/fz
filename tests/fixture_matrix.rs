@@ -367,10 +367,6 @@ fn static_tests() -> Vec<(&'static str, fn())> {
         ),
         ("fixture_hang_guard_policy", fixture_hang_guard_policy),
         (
-            "a_kind_test_fixture_declares_its_build_leg_deferred",
-            deferral_test::a_kind_test_fixture_declares_its_build_leg_deferred,
-        ),
-        (
             "a_deferred_trial_is_ignored_and_fails_when_forced_to_run",
             deferral_test::a_deferred_trial_is_ignored_and_fails_when_forced_to_run,
         ),
@@ -1100,18 +1096,12 @@ fn header_from_fixture_metadata(path: &Path, source: &str, metadata: &FixtureMet
             ));
         }
     }
-    let mut path_deferrals: Vec<(FixtureMatrixPath, String)> = metadata
+    let path_deferrals: Vec<(FixtureMatrixPath, String)> = metadata
         .matrix
         .path_deferrals
         .iter()
         .map(|deferral| (deferral.path, deferral.rationale.clone()))
         .collect();
-    if kind == Kind::Test && paths.contains(&FixtureMatrixPath::Build) {
-        path_deferrals.push((
-            FixtureMatrixPath::Build,
-            "kind: test fixtures don't yet run via build".into(),
-        ));
-    }
     let counting = metadata
         .matrix
         .count
@@ -2017,22 +2007,19 @@ fn kind_test_commands_signal_execution_ready_per_test() {
     )
     .expect("write kind:test readiness probe");
 
-    for interp in [false, true] {
+    for backend in [None, Some("--interp"), Some("--build")] {
         let mut command = Command::new(FZ2_BIN);
-        command.arg("test");
-        if interp {
-            command.arg("--interp");
-        }
-        command.arg(&fixture);
+        command.arg("test").args(backend).arg(&fixture);
         assert_execution_ready_count(&mut command, "fz2 test", 2);
     }
 
-    for interp in [false, true] {
+    for backend in [None, Some("--interp"), Some("--build")] {
         let mut command = Command::new(FZ2_BIN);
-        command.arg("run-test-root").arg(&fixture).args(["-", "passes"]);
-        if interp {
-            command.arg("--interp");
-        }
+        command
+            .arg("run-test-root")
+            .arg(&fixture)
+            .args(["-", "passes"])
+            .args(backend);
         assert_execution_ready_count(&mut command, "fz2 run-test-root", 1);
     }
 }
@@ -2085,10 +2072,12 @@ fn kind_test_timeouts_kill_the_outer_command_and_its_hung_root() {
     )
     .expect("write kind:test timeout probe");
 
-    for args in [&["test"][..], &["test", "--interp"][..]] {
+    let tmp = ScratchPath::new("fz_kind_test_hang_tmp", "");
+    fs::create_dir(&tmp).expect("create the probe's temp dir");
+    for args in [&["test"][..], &["test", "--interp"][..], &["test", "--build"][..]] {
         let label = format!("fz2 {}", args.join(" "));
         let error = fixture_command_output(
-            Command::new(FZ2_BIN).args(args).arg(&fixture),
+            Command::new(FZ2_BIN).env("TMPDIR", &*tmp).args(args).arg(&fixture),
             &label,
             ExecutionBoundary::Announced,
             Duration::from_secs(1),
@@ -2097,6 +2086,11 @@ fn kind_test_timeouts_kill_the_outer_command_and_its_hung_root() {
         assert!(
             error.starts_with(&format!("{label} exceeded 1s of CPU (wall ")),
             "a root that spins is charged its CPU: {error}"
+        );
+        let left: Vec<_> = fs::read_dir(&tmp).expect("read the probe's temp dir").collect();
+        assert!(
+            left.is_empty(),
+            "{label} killed mid-run leaves nothing behind: {left:?}"
         );
     }
 }
@@ -2135,15 +2129,17 @@ fn seed_fz2_build_outputs(out_path: &Path) {
 fn run_path(fixture: &FixtureCase, header: &Header, path: FixtureMatrixPath) -> RunOutcome {
     // `kind: test` fixtures always go through the `fz2 test` discovery/report
     // front door, on whichever backend the path names (JIT for `run`, the
-    // backend interpreter for `interp` via `--interp`) — there is no `kind:
-    // test` equivalent of a bare `fz2 interp`, since a test fixture has no
-    // `main/0` for that command to seed.
+    // backend interpreter for `interp` via `--interp`, an ahead-of-time binary
+    // per test for `build` via `--build`) — there is no `kind: test`
+    // equivalent of a bare `fz2 interp` or `fz2 build`, since a test fixture
+    // has no `main/0` for those commands to seed.
     let args: &[&str] = match (path, header.kind) {
         (FixtureMatrixPath::Run, Kind::Run) => &["run"],
         (FixtureMatrixPath::Run, Kind::Test) => &["test"],
         (FixtureMatrixPath::Interp, Kind::Test) => &["test", "--interp"],
         (FixtureMatrixPath::Interp, Kind::Run) => &["interp"],
-        (FixtureMatrixPath::Build, _) => return run_fz2_build_path(fixture, header),
+        (FixtureMatrixPath::Build, Kind::Test) => &["test", "--build"],
+        (FixtureMatrixPath::Build, Kind::Run) => return run_fz2_build_path(fixture, header),
     };
     let input = fixture.source_path();
     let out = match fixture_command_output(
@@ -2604,7 +2600,7 @@ fn build_then_run_logged_to(fixture: &FixtureCase, header: &Header, telemetry_pa
         DEFAULT_FIXTURE_CPU_LIMIT,
     )
     .and_then(|build| {
-        if !build.status.success() || header.kind != Kind::Run {
+        if !build.status.success() {
             return Ok(build);
         }
         fixture_command_output(
@@ -2624,7 +2620,7 @@ fn run_path_logged_to(
     path: FixtureMatrixPath,
     telemetry_path: &Path,
 ) -> Result<Output, String> {
-    if path == FixtureMatrixPath::Build {
+    if path == FixtureMatrixPath::Build && header.kind == Kind::Run {
         return build_then_run_logged_to(fixture, header, telemetry_path);
     }
     let input = fixture.source_path();
@@ -2649,7 +2645,10 @@ fn run_path_logged_to(
                 .arg(input)
                 .args(program_args(header));
         }
-        (FixtureMatrixPath::Build, _) => unreachable!("build returns above"),
+        (FixtureMatrixPath::Build, Kind::Test) => {
+            cmd.args(["test", "--build"]).args(count_args(header)).arg(input);
+        }
+        (FixtureMatrixPath::Build, Kind::Run) => unreachable!("a kind: run build returns above"),
     }
     fixture_command_output(
         &mut cmd,

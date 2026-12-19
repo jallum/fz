@@ -57,7 +57,8 @@ Eleven events matter:
 by `run_root_jit` just before the runtime spawns the entry and by
 `run_root_interp` just before `run_backend_main` enqueues it — so the event
 lands once per `fz2 run`, once per `fz2 interp`, and once per `run-test-root`
-child `fz2 test` starts, with parsing, the fixpoint drive, the backend product
+child `fz2 test` starts (`--build`: after the test's binary is linked, just before
+`build_and_run_test_root` runs it), with parsing, the fixpoint drive, the backend product
 and Cranelift all behind it. A built binary observes it from `fz_aot_run_main` before its run-queue loop.
 The event has no payload; its content is its position in the stream. The same
 call writes one byte to the descriptor named by
