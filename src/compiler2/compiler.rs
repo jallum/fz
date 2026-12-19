@@ -5,6 +5,7 @@ use fz_runtime::exec_ctx::Argv;
 use std::rc::Rc;
 use std::time::Duration;
 
+use super::ExecutableNeed;
 use super::NativeProgram;
 use super::artifact::BackendProgram;
 use super::code::SourceOwner;
@@ -13,7 +14,6 @@ use super::dump::DumpStage;
 use super::identity::{ActivationKey, ExecutableKey, FunctionId, RootId};
 use super::pull::{ProductKey, ProductSessions, PullWait};
 use super::world::World;
-use super::{ExecutableNeed, ModuleId, ModuleInterface};
 use super::{FactKey, Job};
 use fz_engine::DriveOutcome;
 use fz_engine::FactUse;
@@ -158,16 +158,6 @@ impl<T: RawSpanTelemetry> Compiler2<T> {
     pub fn submit_scoped_prelude(&mut self, submission: CodeSubmission) -> SourceOwner {
         let CodeSubmission { name, text } = submission;
         self.world.register_scoped_prelude(name, text)
-    }
-
-    /// Registers another module's interface without handing this compiler
-    /// that module's source: the front door for an embedder that owns a
-    /// module out-of-band (a host-provided module, or a sibling compilation
-    /// unit compiled elsewhere) and wants code submitted here to import
-    /// against it. The module settles on the published interface alone —
-    /// no body definition is required or implied.
-    pub fn submit_module_interface(&mut self, module_name: String, interface: ModuleInterface) -> ModuleId {
-        self.world.submit_module_interface(module_name, interface)
     }
 
     /// Submits one root request and seeds whatever source-surface work it needs.

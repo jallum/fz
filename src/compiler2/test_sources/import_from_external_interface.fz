@@ -1,8 +1,0 @@
-# An import resolves against a provider module's published interface even when
-# that provider has no submitted source body. Math is never defined here: the
-# test that submits this file hands the compiler Math's interface directly.
-#
-defmodule User do
-  import Math, only: [add: 2]
-  def run(x, y), do: add(x, y)
-end

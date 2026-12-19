@@ -675,25 +675,6 @@ impl World {
         self.transport.interners().boundary(id)
     }
 
-    /// Registers submitted source text under a fresh id and emits the
-    /// `code.submitted` observation. This does NOT enqueue any indexing or
-    /// scoping job: it only makes the code demandable, so a wait on
-    /// `CodeIndexed(source_owner)`/`CodeScoped(source_owner)` reaches the minting job
-    /// through the fact->producer pull (`demand_fact_producer`'s
-    /// `CodeIndexed -> IndexCode`, `CodeScoped -> ScopeCode` arms). The eager
-    /// enqueue that turns registration into a driven work-start is the caller's
-    /// choice — `submit_code` (the external front door) drives it as
-    /// `Ignition`; internal runtime-module minting (`ensure_runtime_module`)
-    /// leaves it to be pulled.
-    pub fn submit_module_interface(&mut self, module_name: String, interface: ModuleInterface) -> ModuleId {
-        let module = self.reference_module(ModuleName::parse_dotted(&module_name).expect("submitted module path"));
-        self.define_module_interface(module, interface);
-        // External front door: the same ignition shape as `submit_code`/`submit_root`.
-        self.work_graph
-            .enqueue(Job::DefineModuleInterface(module), WorkStartReason::Ignition);
-        module
-    }
-
     /// Leaves `job` waiting on `waits` without running it.
     pub(crate) fn park_without_running(&mut self, job: Job, waits: fz_engine::StandingWaits<DependencyKey, Job>) {
         self.work_graph.wait_without_running(job, waits);
