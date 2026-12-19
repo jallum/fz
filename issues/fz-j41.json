@@ -9,6 +9,6 @@
   "priority": 2,
   "status": "open",
   "title": "The compiler does not overflow its own stack on a body of 2,000 live values",
-  "type": "bug",
-  "updated_at": "2026-12-19T10:27:41Z"
+  "type": "The compiler does not overflow its own stack on a body of thousands of sequential calls",
+  "updated_at": "2026-12-19T10:27:42Z"
 }
