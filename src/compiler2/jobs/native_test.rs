@@ -1261,3 +1261,53 @@ fn ctx_with_two_types() -> (NativeFnCtx, Ty, Ty) {
     );
     (ctx, int, atom)
 }
+
+/// How many tails hand control to an entry is a fact of the executable,
+/// learned in one read of its tails. Native lowering reads it once per
+/// executable, so each further call in a body adds the same tails read
+/// wherever it comes; a count that grows with the square is lowering that went
+/// back to reading every tail for each entry it lowers.
+#[test]
+fn each_further_call_in_a_body_adds_the_same_tails_read_by_native_lowering() {
+    let read = [20, 40, 60].map(tails_read_lowering_a_chain_of);
+    assert_eq!(
+        read[2] - read[1],
+        read[1] - read[0],
+        "twenty more calls add the same tails read wherever they come in the body: {read:?}"
+    );
+}
+
+/// The tails native lowering reads, over the whole program, lowering a body
+/// of `calls` sequential calls each of whose results the next one reads.
+fn tails_read_lowering_a_chain_of(calls: usize) -> u64 {
+    use crate::compiler2::{CodeSubmission, Compiler2, RootSubmission};
+    use crate::telemetry::{Capture, ConfiguredTelemetry, Value};
+
+    let steps = (1..=calls).map(|i| format!("    x = x + {i}\n")).collect::<String>();
+    let source = format!("def f(x) do\n{steps}    x\nend\ndef main(), do: IO.inspect(f(0))\n");
+    let tel = ConfiguredTelemetry::new();
+    let reads = Capture::new();
+    reads.install(&tel, &["fz", "compiler2", "native", "tails_read"]);
+    let mut compiler = Compiler2::new(tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some("chain.fz".into()),
+        text: source,
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    compiler
+        .drive_root_to_dump_stage(root, crate::compiler2::dump::DumpStage::Native)
+        .expect("native product should settle");
+    reads
+        .events()
+        .iter()
+        .map(|event| match event.measurements.get("entries_read") {
+            Some(Value::U64(read)) => *read,
+            other => panic!("a read of the tails reports entries_read, found {other:?}"),
+        })
+        .sum()
+}

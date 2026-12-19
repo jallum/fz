@@ -84,6 +84,16 @@ pub(crate) fn produce_native_program(
     }
 }
 
+/// One read of every tail of an executable's entries, to learn which tails
+/// hand control to which entry.
+fn emit_tails_read(tel: &impl crate::telemetry::Telemetry, entries: &[BackendEntry]) {
+    tel.dispatch(
+        &["fz", "compiler2", "native", "tails_read"],
+        &crate::measurements! { entries_read: entries.len() as u64 },
+        &crate::metadata! {},
+    );
+}
+
 fn emit_list_retention(tel: &impl crate::telemetry::Telemetry, root: &RootId, program: &BackendProgram) {
     tel.raw_event2(&["fz", "compiler2", "native_program", "list_retention"], root, program);
 }
@@ -324,6 +334,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 match &executable.body {
                     BackendBody::Extern { signature } => self.lower_extern_executable(index, executable, signature),
                     BackendBody::Clauses { clauses, entries, .. } => {
+                        emit_tails_read(self.telemetry, entries);
                         let mut entry_fns =
                             EntryFns::for_executable(entries, clauses, |tail| self.continues_in_caller(tail));
                         match self.machine_fns[index] {
@@ -1508,7 +1519,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     self.lower_clause_body_here(ctx, executable, entries, entry_fns, clause, &entry_vars, &served)?
                 }
                 None => {
-                    if handed_control_once(entries, entry_id) {
+                    if entry_fns.handed_control_once(entry_id) {
                         ctx.inherit_sole_goto(block, &entry_vars);
                     }
                     self.lower_entry_here(
@@ -2864,6 +2875,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             ControlDestination::Return => std::mem::take(&mut ctx.returns),
         };
         let caller_scope = ctx.enter_scope(returns);
+        emit_tails_read(self.telemetry, callee_entries);
         let mut callee_fns = EntryFns::for_executable(callee_entries, clauses, |tail| self.continues_in_caller(tail));
         self.lower_clauses_here(ctx, callee_executable, clauses, callee_entries, &inputs)?;
         self.lower_entry_blocks(ctx, callee_executable, callee_entries, &mut callee_fns)?;
@@ -6842,6 +6854,9 @@ struct EntryFns {
     ids: HashMap<ControlEntryId, FnId>,
     pending: VecDeque<(ControlEntryId, FnId)>,
     blocks: HashSet<ControlEntryId>,
+    /// The entries exactly one tail hands control to, so that the one `Goto`
+    /// into such an entry's block is all the ways in there will ever be.
+    handed_once: HashSet<ControlEntryId>,
 }
 
 /// The machine function an entry belongs to.
@@ -6924,14 +6939,25 @@ impl EntryFns {
             .map(ControlEntryId::from_u32)
             .filter(|entry| homes.home(*entry) != Home::Entry(*entry))
             .collect();
+        let handed_once = homes
+            .incoming
+            .iter()
+            .filter(|(_, arrivals)| arrivals.len() == 1)
+            .map(|(entry, _)| *entry)
+            .collect();
         Self {
             blocks,
+            handed_once,
             ..Self::default()
         }
     }
 
     fn is_block(&self, entry: ControlEntryId) -> bool {
         self.blocks.contains(&entry)
+    }
+
+    fn handed_control_once(&self, entry: ControlEntryId) -> bool {
+        self.handed_once.contains(&entry)
     }
 
     fn reference(&mut self, module: &mut ModuleBuilder, entry: ControlEntryId) -> FnId {
@@ -7979,17 +8005,6 @@ fn collect_extern_marshals_in_tail(
         }
     }
     Ok(())
-}
-
-/// Whether exactly one tail of `entries` hands control to `entry`, so that
-/// the one `Goto` into its block is all the ways in there will ever be.
-fn handed_control_once(entries: &[BackendEntry], entry: ControlEntryId) -> bool {
-    entries
-        .iter()
-        .flat_map(|entry| entry.tail.transfers())
-        .filter(|(target, _)| *target == entry)
-        .count()
-        == 1
 }
 
 fn collect_extern_marshals_for_call_target(
