@@ -1177,7 +1177,8 @@ fn tuple_layout(world: &mut World, fields: &[TransportLayout]) -> TransportLayou
 /// types — may retain different parts of the same capture environment. Their
 /// compatible requirements combine slot by slot. Which activation a callsite reaches is decided
 /// there, from the argument types it holds (fz-kdt.132), so that choice never
-/// has to travel with the value.
+/// has to travel with the value. A capture one activation wants as a word
+/// and another as its parts travels as the word (`combine_capture_requirements`).
 ///
 /// `None` means no single layout covers the set — the position falls back to
 /// the generic joined layout, which boxes whenever anything needs the identity.
@@ -1257,11 +1258,25 @@ fn combine_callable_requirements(
     })
 }
 
+/// The one layout that serves two activations' requirements of a capture.
+///
+/// Requirements that differ part by part combine part by part. Where they do
+/// not, and exactly one of them is a single word, the word serves both: a call
+/// into the activation that wants the parts opens the word into them, while
+/// parts cannot be made into a word without the construction that builds it.
 fn combine_capture_requirements(
     world: &mut World,
     left: TransportLayout,
     right: TransportLayout,
 ) -> Option<TransportLayout> {
+    combine_capture_parts(world, left, right).or(match (left.carrier.is_value_ref(), right.carrier.is_value_ref()) {
+        (true, false) => Some(left),
+        (false, true) => Some(right),
+        (true, true) | (false, false) => None,
+    })
+}
+
+fn combine_capture_parts(world: &mut World, left: TransportLayout, right: TransportLayout) -> Option<TransportLayout> {
     if left == right {
         return Some(left);
     }
