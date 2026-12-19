@@ -1,7 +1,8 @@
 {
   "assignee": "codex-static-reach",
   "blocked_by": [
-    "fz-t93.65"
+    "fz-t93.65",
+    "fz-t93.67"
   ],
   "blocks": [],
   "created": "2026-12-19T16:39:11Z",
@@ -13,5 +14,5 @@
   "status": "in_progress",
   "title": "A seeded activation takes its inputs from evidence, never from its key arrow",
   "type": "bug",
-  "updated_at": "2026-12-19T18:43:09Z"
+  "updated_at": "2026-12-19T19:04:57Z"
 }
