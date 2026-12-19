@@ -688,11 +688,11 @@ fn walk_activation(
     // rather than refined against a walked observation that does not exist.
     let lowered_body = (!is_extern).then(|| world.lowered_body(function));
     if let Some(LoweredBody::Clauses { clauses, entries, .. }) = lowered_body.as_deref() {
-        for ((row_entry, row_clauses), inputs) in row_entries.iter().zip(&row_clause_inputs).zip(&input_rows) {
+        for ((row_entry, row_clauses), inputs) in row_entries.iter().zip(row_clause_inputs).zip(&input_rows) {
             let mut row_return = PathResult::NO_PATH;
             for (clause_id, paths) in row_clauses {
-                let clause = &clauses[*clause_id as usize];
-                let clause_return = analyze_paths(world, &mut walk, paths.clone(), |world, walk, clause_inputs| {
+                let clause = &clauses[clause_id as usize];
+                let clause_return = analyze_paths(world, &mut walk, paths, |world, walk, clause_inputs| {
                     // Input evidence that has not caught up to the clause's
                     // arity cannot bind its params. Like an absent capture,
                     // incomplete evidence yields no evidence — the analysis
@@ -738,7 +738,7 @@ fn walk_activation(
                     )
                 })?;
                 if clause_return.evidence().is_some_and(|ty| !world.types().is_empty(&ty)) {
-                    answering_clauses.push(*clause_id);
+                    answering_clauses.push(clause_id);
                 }
                 row_return = join_path_results(world, row_return, clause_return);
             }
