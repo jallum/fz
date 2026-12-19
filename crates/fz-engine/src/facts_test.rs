@@ -68,6 +68,51 @@ fn compiler2_fact_table_can_dirty_and_resettle_without_moving_the_revision() {
     assert!(resettled.changed[0].new_settled);
 }
 
+// The drain check asks for every claim whose publisher is deriving it again.
+// The answer follows each way a claim becomes dirty (a publisher marked dirty,
+// a job extended without concluding) and each way it stops being dirty (a
+// republication, a withdrawal that retracts the fact).
+#[cfg(debug_assertions)]
+#[test]
+fn the_dirty_claims_are_the_claims_a_publisher_is_deriving_again() {
+    let mut facts = TestFacts::new();
+    let dirty_claims = |facts: &TestFacts| {
+        let mut claims = facts
+            .dirty_claims()
+            .map(|(key, publisher)| (*key, *publisher))
+            .collect::<Vec<_>>();
+        claims.sort();
+        claims
+    };
+    facts.replace_outputs(&1_u32, &OrderedSet::default(), vec!["a", "b"], vec!["a", "b"], false);
+    facts.replace_outputs(&2_u32, &OrderedSet::default(), vec!["c"], vec!["c"], false);
+    assert_eq!(dirty_claims(&facts), [], "published claims are clean");
+
+    facts.mark_dirty(&1_u32, &OrderedSet::from_iter(["a", "b"]));
+    facts.extend_outputs(&2_u32, vec!["d"], vec!["d"], false);
+    assert_eq!(
+        dirty_claims(&facts),
+        [("a", 1), ("b", 1), ("d", 2)],
+        "a publisher marked dirty, and a job that has not concluded, are deriving their claims again"
+    );
+
+    facts.replace_outputs(&1_u32, &OrderedSet::from_iter(["a", "b"]), vec!["a"], Vec::new(), false);
+    assert_eq!(
+        dirty_claims(&facts),
+        [("d", 2)],
+        "republishing a cleans it, and withdrawing b retracts it"
+    );
+
+    facts.replace_outputs(
+        &2_u32,
+        &OrderedSet::from_iter(["c", "d"]),
+        vec!["c", "d"],
+        Vec::new(),
+        false,
+    );
+    assert_eq!(dirty_claims(&facts), [], "a concluded job's claims are clean");
+}
+
 // A job that stops publishing a key retracts it when it was the last publisher.
 // After retraction, the counter resets: the next publisher starts at 1 again.
 #[test]

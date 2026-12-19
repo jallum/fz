@@ -2062,7 +2062,8 @@ where
     /// have a queued or blocked publisher. The first check runs in every
     /// build: it runs once per drain, and a job asleep with its waits met is
     /// work the compile would otherwise leave undone without a word. The
-    /// second walks every fact, so it runs in debug builds only.
+    /// second reads the table's dirty claims, which only debug builds keep, so
+    /// it runs in debug builds only.
     pub fn assert_no_ready_job_is_asleep(&self, external: &impl ExternalDependencyStates<F>) {
         assert!(
             self.deps

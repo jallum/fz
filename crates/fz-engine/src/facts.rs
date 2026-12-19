@@ -316,13 +316,67 @@ impl<P> FactSlot<P> {
 #[derive(Debug)]
 pub struct FactTable<P, F> {
     slots: HashMap<F, FactSlot<P>>,
+    dirty_keys: DirtyKeys<F>,
 }
 
 impl<P, F> Default for FactTable<P, F> {
     fn default() -> Self {
         Self {
             slots: HashMap::default(),
+            dirty_keys: DirtyKeys::default(),
         }
+    }
+}
+
+/// The keys with a dirty publisher. Only the debug drain check reads them
+/// (`FactTable::dirty_claims`), so release builds keep none.
+#[derive(Debug)]
+struct DirtyKeys<F> {
+    #[cfg(debug_assertions)]
+    keys: HashSet<F>,
+    #[cfg(not(debug_assertions))]
+    keys: std::marker::PhantomData<F>,
+}
+
+impl<F> Default for DirtyKeys<F> {
+    fn default() -> Self {
+        Self {
+            keys: Default::default(),
+        }
+    }
+}
+
+impl<F: Clone + Eq + Hash> DirtyKeys<F> {
+    fn note(&mut self, key: &F, dirty: bool) {
+        #[cfg(debug_assertions)]
+        if dirty {
+            self.keys.insert(key.clone());
+        } else {
+            self.keys.remove(key);
+        }
+        #[cfg(not(debug_assertions))]
+        let _ = (key, dirty);
+    }
+}
+
+impl<P: Clone + Eq + Hash> FactSlot<P> {
+    /// Whether `publisher` is deriving this fact again. The one writer of
+    /// `dirty_publishers`, so `dirty_keys` hears of every change; true when
+    /// the publisher's state moved.
+    fn set_dirty<F: Clone + Eq + Hash>(
+        &mut self,
+        key: &F,
+        publisher: &P,
+        dirty: bool,
+        dirty_keys: &mut DirtyKeys<F>,
+    ) -> bool {
+        let moved = if dirty {
+            self.dirty_publishers.insert(publisher.clone())
+        } else {
+            self.dirty_publishers.remove(publisher)
+        };
+        dirty_keys.note(key, !self.dirty_publishers.is_empty());
+        moved
     }
 }
 
@@ -395,9 +449,12 @@ where
 
     #[cfg(debug_assertions)]
     pub(crate) fn dirty_claims(&self) -> impl Iterator<Item = (&F, &P)> {
-        self.slots
-            .iter()
-            .flat_map(|(key, slot)| slot.dirty_publishers.iter().map(move |publisher| (key, publisher)))
+        self.dirty_keys.keys.iter().flat_map(|key| {
+            self.slots[key]
+                .dirty_publishers
+                .iter()
+                .map(move |publisher| (key, publisher))
+        })
     }
 
     pub fn keys(&self) -> impl Iterator<Item = &F> {
@@ -490,7 +547,7 @@ where
                 let was_absent = slot.publishers.is_empty();
                 let changed_listed = changed_keys_set.remove(key);
                 slot.publishers.insert(publisher.clone());
-                slot.dirty_publishers.remove(publisher);
+                slot.set_dirty(key, publisher, false, &mut self.dirty_keys);
                 set_membership(&mut slot.unfinal_publishers, publisher, publisher_unfinal);
                 if was_absent {
                     slot.revision = appearance_revision(key, changed_listed);
@@ -499,7 +556,7 @@ where
                 }
             } else {
                 slot.publishers.remove(publisher);
-                slot.dirty_publishers.remove(publisher);
+                slot.set_dirty(key, publisher, false, &mut self.dirty_keys);
                 slot.unfinal_publishers.remove(publisher);
                 if changed_keys_set.remove(key) && !slot.publishers.is_empty() {
                     slot.revision += 1;
@@ -587,7 +644,7 @@ where
             let was_absent = slot.publishers.is_empty();
             let changed_listed = changed_keys_set.remove(key);
             slot.publishers.insert(publisher.clone());
-            slot.dirty_publishers.insert(publisher.clone());
+            slot.set_dirty(key, publisher, true, &mut self.dirty_keys);
             set_membership(&mut slot.unfinal_publishers, publisher, publisher_unfinal);
             if was_absent {
                 slot.revision = appearance_revision(key, changed_listed);
@@ -719,7 +776,7 @@ where
             let old_revision = slot.revision();
             let old_settled = slot.is_settled();
             let old_concluded = slot.is_locally_settled();
-            if !slot.dirty_publishers.insert(publisher.clone()) {
+            if !slot.set_dirty(key, publisher, true, &mut self.dirty_keys) {
                 continue;
             }
             let new_revision = slot.revision();
