@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-sc8.403"
+  ],
   "blocks": [],
   "created": "2026-12-19T05:52:41Z",
   "description": "Raised by Callables on fz-sc8.403 (#1586, ffb51a35d): the None answer of exact_direct_callable_layout (the generic-word fallback) may be dead now that combine_capture_requirements takes the word-against-parts case. Not yet established whether parts-against-different-parts still reaches it.\nMethod (delete and measure): remove the fallback in a probe build, run the full fixture matrix on all three paths and the lib suite; if nothing reaches it, the removal lands in its own commit and PR with its tests (removal ledger by name); if something does, record which fixture reaches it and close with the evidence.\nBlocked by fz-sc8.403 merging (the new arm must be on develop first). Owner: Callables (after #1586). Own commit, no machine-code change expected. Duplicate search: exact_direct_callable_layout, generic-word, callable layout: nothing equal (fz-lr6, fz-wto are closed and about identity and boxing).",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "The generic-word fallback of exact_direct_callable_layout is removed if no input reaches it",
   "type": "feature",
-  "updated_at": "2026-12-19T05:52:41Z"
+  "updated_at": "2026-12-19T05:52:42Z"
 }
