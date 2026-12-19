@@ -74,13 +74,13 @@ impl<'a> Renderer<'a> {
         self.header(d, out)?;
 
         // Location + snippet block for the primary span.
-        self.location_arrow(d.primary.span, gutter, out)?;
+        self.location_arrow(d.primary.span, out)?;
         self.snippet_block(&d.primary, gutter, /*primary=*/ true, out)?;
 
         // Secondary blocks — for v1, each gets its own block. Folding
         // adjacent secondaries into the primary block is a v2 polish.
         for sec in &d.secondaries {
-            self.location_arrow(sec.span, gutter, out)?;
+            self.location_arrow(sec.span, out)?;
             self.snippet_block(sec, gutter, /*primary=*/ false, out)?;
         }
 
@@ -136,7 +136,7 @@ impl<'a> Renderer<'a> {
         }
     }
 
-    fn location_arrow(&self, span: Span, _gutter: usize, out: &mut dyn Write) -> io::Result<()> {
+    fn location_arrow(&self, span: Span, out: &mut dyn Write) -> io::Result<()> {
         // rustc-style fixed 2-space prefix before the arrow, regardless
         // of gutter width. Keeps the visual alignment of `-->` stable
         // across diagnostics whose source spans nothing wider than 99

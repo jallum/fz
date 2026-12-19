@@ -356,7 +356,7 @@ pub(crate) fn produce_abi_executable_product(
         }
     };
     let transport = abi_executable_transport(layouts, symbol);
-    let plan = build_executable_abi_plan(world, executable, &materialized, &transport);
+    let plan = build_executable_abi_plan(world, &materialized, &transport);
     let abi = Rc::new(
         build_abi_executable(
             materialized,
@@ -1338,7 +1338,7 @@ fn resolve_extern_marshals(
         if index < fixed {
             let expected = signature.params[index];
             if let Some(ascription) = &arg.ascription {
-                let ascribed = parse_extern_ascription(world, tel, root_id, ascription)?;
+                let ascribed = parse_extern_ascription(tel, root_id, ascription)?;
                 if ascribed != expected {
                     return Err(incomplete_semantic_plan(
                         tel,
@@ -1357,7 +1357,7 @@ fn resolve_extern_marshals(
         }
 
         if let Some(ascription) = &arg.ascription {
-            let ascribed = parse_extern_ascription(world, tel, root_id, ascription)?;
+            let ascribed = parse_extern_ascription(tel, root_id, ascription)?;
             if ascribed == crate::fz_ir::ExternTy::F64 {
                 return Err(refuse_float_variadic_marshal(tel, span));
             }
@@ -1379,7 +1379,6 @@ fn resolve_extern_marshals(
 }
 
 fn parse_extern_ascription(
-    _world: &World,
     tel: &impl crate::telemetry::Telemetry,
     root_id: RootId,
     body: &crate::ast::TypeExprBody,
@@ -1449,13 +1448,13 @@ fn local_effects(
     let LoweredBody::Clauses { entries, .. } = body;
     let mut effects = EffectSummary::default();
     for entry in entries {
-        effects.union_with(step_effects(&entry.steps, call_edges));
+        effects.union_with(step_effects(&entry.steps));
         effects.union_with(tail_effects(&entry.tail, call_edges));
     }
     effects
 }
 
-fn step_effects(steps: &[LoweredStep], _call_edges: &HashMap<CallSiteId, MaterializedCallEdge>) -> EffectSummary {
+fn step_effects(steps: &[LoweredStep]) -> EffectSummary {
     let mut effects = EffectSummary::default();
     for step in steps {
         match step {
@@ -1514,7 +1513,6 @@ fn call_edge_calls_provider_boundary(edge: &MaterializedCallEdge) -> bool {
 
 fn build_executable_abi_plan(
     world: &mut World,
-    _key: &ExecutableKey,
     executable: &MaterializedExecutable,
     transport: &AbiExecutableTransport,
 ) -> ExecutableAbiPlan {

@@ -286,11 +286,10 @@ fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads()
         pruned: Default::default(),
     };
     let facts = facts.runtime_demand_facts(&projections);
-    let snapshot = RuntimeDemandFormulaSnapshot::new(executable.clone(), RuntimeDemand::ignore(), HashMap::default());
+    let snapshot = RuntimeDemandFormulaSnapshot::new(executable, RuntimeDemand::ignore(), HashMap::default());
 
     let demands = super::arg_demands_for_summary(
         &types,
-        &executable,
         callsite,
         &args,
         CallInputMode::Direct,
