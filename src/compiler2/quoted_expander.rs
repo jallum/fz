@@ -110,10 +110,8 @@ pub(crate) enum DirectedScope {
 pub(crate) enum ExpandedScopeFragment {
     Complete(ScopeSurface),
     /// The item's head is bound to no macro, so there is nothing to expand:
-    /// the scope decides whether the item is an expression or an error.
-    NotAMacro {
-        display_name: String,
-    },
+    /// the scope decides what running the item means.
+    NotAMacro,
     Blocked(Box<JobEffects>),
 }
 
@@ -699,7 +697,19 @@ pub(crate) trait QuotedExpansionCtx {
         arity: usize,
     ) -> Result<Option<NamespaceSymbol>, fz_engine::FatalError> {
         let imported = self.imported_module(&node.meta, arity)?;
-        Ok(call_node_symbol(self.world(), imported, scope, head, arity))
+        let symbol = call_node_symbol(self.world(), imported, scope, head, arity);
+        if let Some(NamespaceSymbol::Macro(function)) = symbol
+            && self.runs_in_the_body_of_the_module_that_defines(function, scope)
+        {
+            let span = node.span.unwrap_or(Span::DUMMY);
+            return Err(item_macro_of_the_module_being_defined(
+                self.telemetry(),
+                head,
+                arity,
+                span,
+            ));
+        }
+        Ok(symbol)
     }
 
     /// The module `meta` says a call of `arity` is imported from, as
@@ -718,6 +728,17 @@ pub(crate) trait QuotedExpansionCtx {
     }
 
     /// The macro an unqualified call names, when it names one.
+    /// Whether `function` is a macro of the module whose body is running the
+    /// code being expanded: a definition-time evaluator stands for code in the
+    /// module body, where the module is not compiled yet.
+    fn runs_in_the_body_of_the_module_that_defines(&mut self, function: FunctionId, scope: ScopeSnapshot) -> bool {
+        let world = self.world();
+        scope
+            .function_id()
+            .is_some_and(|running| is_evaluator_name(world.function_ref(running).name()))
+            && own_module_item_call(world, function, scope)
+    }
+
     fn resolve_local_macro_call(
         &mut self,
         node: &QuotedAstNode,
@@ -2379,9 +2400,7 @@ pub(crate) fn expand_item_macro_fragment<C: QuotedExpansionCtx>(
         .map(Some)?
     };
     let Some(result) = result else {
-        return Ok(ExpandedScopeFragment::NotAMacro {
-            display_name: invocation.display_name,
-        });
+        return Ok(ExpandedScopeFragment::NotAMacro);
     };
     let expanded = match result {
         ExpandedValue::Complete(root) => root,
@@ -2456,7 +2475,6 @@ fn block_statements(quoted: &QuotedSourceCursor, sources: &SourceMap) -> Result<
 struct ItemMacroInvocation {
     function: Option<FunctionId>,
     args: Vec<QuotedSourceCursor>,
-    display_name: String,
     node: Option<QuotedAstNode>,
 }
 
@@ -2500,7 +2518,6 @@ fn item_macro_invocation(
                 return Ok(ItemMacroInvocation {
                     function: None,
                     args: Vec::new(),
-                    display_name: head.to_string(),
                     node: Some(node),
                 });
             }
@@ -2515,7 +2532,6 @@ fn item_macro_invocation(
                 return Ok(ItemMacroInvocation {
                     function: None,
                     args: Vec::new(),
-                    display_name: head.to_string(),
                     node: Some(node),
                 });
             }
@@ -2528,16 +2544,12 @@ fn item_macro_invocation(
             return Ok(ItemMacroInvocation {
                 function: Some(function),
                 args,
-                display_name: head.to_string(),
                 node: None,
             });
         }
         return Ok(ItemMacroInvocation {
             function: None,
             args: Vec::new(),
-            display_name: item_macro_display_name(&node, &source_map.borrow()).map_err(|error| {
-                emit_internal_surface_error(tel, format!("item macro display name read failed: {error}"))
-            })?,
             node: Some(node),
         });
     }
@@ -2569,7 +2581,6 @@ fn item_macro_invocation(
             return Ok(ItemMacroInvocation {
                 function: None,
                 args: Vec::new(),
-                display_name,
                 node: Some(node),
             });
         }
@@ -2579,7 +2590,6 @@ fn item_macro_invocation(
         return Ok(ItemMacroInvocation {
             function: Some(function),
             args: vec![owner.cursor()],
-            display_name,
             node: None,
         });
     }
@@ -2844,22 +2854,6 @@ fn item_macro_of_the_module_being_defined(
     )
 }
 
-/// An item macro expanded into something that is not a definition, in a scope
-/// that has no program to run it.
-pub(crate) fn item_macro_expanded_to_a_non_definition(
-    tel: &impl crate::telemetry::Telemetry,
-    span: Span,
-) -> fz_engine::FatalError {
-    emit_job_diagnostic(
-        tel,
-        Diagnostic::error(
-            codes::MACRO_NOT_A_DEFMACRO,
-            "item macro expansion returned a non-definition call",
-            span,
-        ),
-    )
-}
-
 pub(crate) fn item_macro_not_defmacro(
     tel: &impl crate::telemetry::Telemetry,
     name: &str,
@@ -2867,26 +2861,6 @@ pub(crate) fn item_macro_not_defmacro(
 ) -> fz_engine::FatalError {
     let message = format!("item-level call `{name}(...)` is not a defmacro");
     emit_job_diagnostic(tel, Diagnostic::error(codes::MACRO_NOT_A_DEFMACRO, message, span))
-}
-
-fn item_macro_display_name(node: &QuotedAstNode, sources: &SourceMap) -> Result<String, QuotedSourceError> {
-    if node.head.root().value_kind() == ValueKind::ATOM {
-        return node.head.atom_name().map(|name| name.to_string());
-    }
-    let Some(head_node) = node.head.ast_node(sources)? else {
-        return Ok("item".to_string());
-    };
-    let Some((module, function)) = head_node.tail.list_pair()? else {
-        return Ok("item".to_string());
-    };
-    if head_node.head.root().value_kind() == ValueKind::ATOM
-        && head_node.head.atom_name()? == "."
-        && let Some(path) = alias_path(&module, sources)?
-        && function.root().value_kind() == ValueKind::ATOM
-    {
-        return Ok(format!("{}.{}", path.join("."), function.atom_name()?));
-    }
-    Ok("item".to_string())
 }
 
 pub(super) fn is_compiler_define_call(

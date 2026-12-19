@@ -129,6 +129,22 @@ reads it), where a program's own prints go. A run that must wait for another
 macro's expansion (`macro.run_discarded`) is discarded with what it printed and run again
 once the wait ends, so a side effect before a wait still happens once.
 
+A module-body item that is not a definition is such an expression too: a
+`ScopeForm::Statement` (a literal) or an item call that is bound to no macro
+(`IO.puts("hi")`, `{a, b} = pair`, `Enum.each(...)`) goes to
+`ScopeSession::apply_statement`, which runs it with `Evaluation::Run`: the
+evaluator's value is `nil`, so what the expression evaluates to need not be
+code. The evaluator runs with the module as walked so far and no body
+variables, so a variable a body expression binds does not reach the next one.
+Fixtures `02390` and `02391` hold the running.
+
+A macro of the module being defined is not callable from a definition-time
+expression (a body statement, an attribute value, an `unquote` fragment): the
+module is not compiled yet, as in Elixir. `local_call_symbol` refuses it with
+the item-position diagnostic (`macro/own-module-item-call`) when the function
+being expanded is an evaluator and the macro's module is the scope's module;
+the module's `def` bodies still call it.
+
 ## Unquote Fragments
 
 A `def`, `defp`, `defmacro` or `defmacrop` clause with an `unquote` outside any

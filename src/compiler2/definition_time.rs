@@ -46,6 +46,9 @@ pub(crate) enum Evaluation<'a> {
     /// The quoted code of the source itself, with each `unquote` in it
     /// replaced by its value.
     Quote,
+    /// `nil`, once the source has run: what the source evaluates to is not
+    /// wanted, so it need not be code or anything a quote can hold.
+    Run,
 }
 
 /// `defmacro <name>(), do: <what the evaluation makes>`, published as
@@ -75,6 +78,7 @@ pub(crate) fn evaluator(expr: &QuotedSourceRoot, evaluation: Evaluation, name: &
             let quoted = builder.list(&[builder.keyword("do", expr.root())]);
             builder.call("quote", &meta, &[quoted])
         }
+        Evaluation::Run => builder.call("__block__", &meta, &[expr.root(), builder.atom("nil")]),
     };
     let head = builder.call(name, &meta, &[]);
     let do_kw = builder.list(&[builder.keyword("do", body)]);

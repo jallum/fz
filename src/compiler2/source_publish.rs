@@ -28,8 +28,8 @@ use super::namespace::{Namespace, NamespaceSymbol};
 use super::protocol::ProtocolCallbackImpl;
 use super::quoted_expander::{
     DirectedScope, ExpandedScopeFragment, ExpandedValue, ExpansionContext, QuotedExpansionCtx, ScopeHandoff,
-    emit_internal_surface_error, emit_surface_read_error, expand_item_macro_fragment,
-    item_macro_expanded_to_a_non_definition, item_macro_not_defmacro, read_compiler_fragment_root, read_expanded_items,
+    emit_internal_surface_error, emit_surface_read_error, expand_item_macro_fragment, read_compiler_fragment_root,
+    read_expanded_items,
 };
 use super::quoted_surface::{
     AttributeForm, CompilerService, CompilerServiceForm, FragmentForm, FunctionForm, MacroCallForm, OverridableForm,
@@ -1147,21 +1147,15 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         let scope = ScopeSnapshot::module(self.current_module, self.namespace);
         let surface = match expand_item_macro_fragment(self, macro_call, scope)? {
             ExpandedScopeFragment::Complete(surface) => surface,
-            ExpandedScopeFragment::NotAMacro { display_name } => {
-                if !self.is_script_scope() {
-                    return Err(item_macro_not_defmacro(self.telemetry, &display_name, macro_call.span));
-                }
-                self.statements.push(StatementForm {
+            ExpandedScopeFragment::NotAMacro => {
+                let statement = StatementForm {
                     source: macro_call.source.clone(),
                     span: macro_call.span,
-                });
-                return Ok(None);
+                };
+                return self.apply_statement(&statement);
             }
             ExpandedScopeFragment::Blocked(effects) => return Ok(Some(*effects)),
         };
-        if !self.is_script_scope() && surface.forms.iter().any(is_expression_form) {
-            return Err(item_macro_expanded_to_a_non_definition(self.telemetry, macro_call.span));
-        }
         // The fragment a `def` expands to is the definition the walk counted
         // when it reserved the `def`.
         let source_map = self.world.source_map();
@@ -1233,12 +1227,17 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         ))
     }
 
+    /// A script's expression is part of its `main/0`; a module body's runs
+    /// now, once, and its value is dropped.
     fn apply_statement(&mut self, statement: &StatementForm) -> Result<Option<JobEffects>, FatalError> {
-        if !self.is_script_scope() {
-            return Err(item_macro_expanded_to_a_non_definition(self.telemetry, statement.span));
+        if self.is_script_scope() {
+            self.statements.push(statement.clone());
+            return Ok(None);
         }
-        self.statements.push(statement.clone());
-        Ok(None)
+        match self.evaluate_at_definition(&statement.source, Evaluation::Run, statement.span)? {
+            Evaluated::Value(_) => Ok(None),
+            Evaluated::Blocked(effects) => Ok(Some(*effects)),
+        }
     }
 
     fn apply_surface_fragment(
@@ -2172,10 +2171,6 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             interface: ModuleInterface::new(self.callables),
         }
     }
-}
-
-fn is_expression_form(form: &ScopeForm) -> bool {
-    matches!(form, ScopeForm::MacroCall(_) | ScopeForm::Statement(_))
 }
 
 pub(super) fn first_clause_span(source: &QuotedSourceRoot, sources: &SourceMap) -> Option<Span> {
