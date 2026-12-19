@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T15:12:10Z",
+  "description": "Filed by the Coordinator from Elixir Parity's proposal (2026-12-19; owner Elixir Parity; parent fz-5bq; draft PR only). Duplicate search (defstruct): fz-sc8.144 (closed; evaluation while defined, no repeated walk), fz-3sy.20 (closed; quoting), fz-sc8.309 (keys of a struct type): none equal. Existing: definition_time_test.rs a_computed_field_list_is_evaluated_once_however_many_literals_read_it (asserts evaluations == 1 for `defstruct count: Helper.n()` read by three literals) and a_field_list_written_as_literals_evaluates_nothing: no repeated walk there. This closes the second half of fz-5bq.31.2's done-when for defstruct ('however often the walk repeats').\nDone when: a test in definition_time_test.rs, red first with the remembered-evaluator lookup disabled (the same switch-off the .31.2 tests were proven with), compiles a module whose `defstruct` has a computed field and whose later item makes the body walk wait and run again (the shape of an_attribute_runs_once_though_a_later_one_makes_the_walk_wait), and asserts one evaluation and the right default; plus one fixture (number 02395, in the fz-5bq block) showing a computed defstruct default with a printing side effect prints once on interp, run and build, checked against Elixir 1.19.4. No production change expected; if the test is red with the lookup enabled, that is a bug and the ticket becomes P1.",
+  "id": "fz-5bq.52",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 2,
+  "status": "open",
+  "title": "A defstruct's computed fields run once though the module's walk runs again",
+  "type": "task",
+  "updated_at": "2026-12-19T15:12:10Z"
+}
