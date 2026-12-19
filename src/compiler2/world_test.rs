@@ -491,25 +491,6 @@ fn compiler2_world_module_interface_panics_for_unscoped_module() {
     let _ = world.module_interface(module);
 }
 
-#[test]
-fn compiler2_world_submitted_module_interface_is_available_without_module_definition() {
-    let tel = ConfiguredTelemetry::new();
-    let mut world = World::new();
-    let module = world.submit_module_interface("IfaceOnly".to_string(), ModuleInterface::default());
-
-    assert_eq!(world.module_interface(module), &ModuleInterface::default());
-    assert!(world.module_defined_revision(module).is_none());
-    assert!(world.module_interface_revision(module).is_none());
-    assert!(
-        matches!(
-            super::drive::ExecutionContext::new(&mut world, &tel).drive(),
-            DriveOutcome::Resolved
-        ),
-        "publishing an interface-only module should settle without body definition",
-    );
-    assert!(world.module_interface_revision(module).is_some());
-}
-
 /// A written module name has one meaning wherever it is written. As in
 /// Elixir, a first segment the scope binds is walked from what it binds, and
 /// a first segment nothing binds names the root module spelled that way —
@@ -2768,7 +2749,9 @@ fn deduped_job_facts_keep_later_new_facts_after_a_dropped_repeat() {
 fn noting_interface_expectations_extends_the_stored_interface_and_ignores_repeats() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
-    let module = world.submit_module_interface("Noted".to_string(), ModuleInterface::default());
+    let module = world.reference_module(crate::modules::identity::ModuleName::from_segments(vec![
+        "Noted".into(),
+    ]));
     let expectation = |name: &str, arity| super::module_interface::InterfaceExpectation {
         name: name.to_string(),
         arity,
