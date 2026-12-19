@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T09:17:21Z",
+  "description": "Decomposition of fz-9zq.71.5 by the Coordinator (parent done-when unchanged; the parent closes only when both children have landed). Display half (Bugs and Cleanup, worktree at 14fe09ccd, uncommitted; stacked on #1606): kernel/format.rs two-pass rendering: pass 1 counts how many places each compound non-recursive type occurs (a type met again is not re-walked); pass 2 binds a type occurring in several places exactly when binding makes the text SHORTER (exact byte cost from the grammar, bound_length). Grammar 'let $0 = T0; $1 = T1 in T'; bindings numbered in the order their bodies finish; recursion members never bound (keep μt); example: doubling tower depth 4 prints 'let $0 = {{int, int}, {int, int}} in {{$0, $0}, {$0, $0}}'. Tests: walker_cost display red -\u003e green (20-deep tower: 7,340,028 bytes before, \u003c= 1,280 after); format_test pins; injectivity test. Census under 'bind when shorter': fixture_matrix 5546/0 (no fixture diagnostic changes); workspace: one red besides the canon red: fixtures2/00548_contract_ast_eval (two '# assert.edge:' lines + .call_edges snapshot; developer-facing contract, not a diagnostic; eval/1[{:add, {:num, int}, {:mul, {:num, int}, {:num, int}}}] (53 B) -\u003e eval/1[let $0 = {:num, int} in {:add, $0, {:mul, $0, $0}}] (50 B)). That re-pin is named plainly in the PR body (a pin edit, before/after). Then, own commit: fold Types::display_for_diag into display (13 callers across 10 files). Removal ledger by name in the PR. Owner: Bugs and Cleanup.",
+  "id": "fz-9zq.71.5.1",
+  "labels": [],
+  "parent": "fz-9zq.71.5",
+  "priority": 2,
+  "status": "open",
+  "title": "Types::display writes each repeated compound type once",
+  "type": "bug",
+  "updated_at": "2026-12-19T09:17:21Z"
+}
