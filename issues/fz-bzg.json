@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T06:12:03Z",
+  "description": "Remove the empty repro directory and the retired target, measurement, and deprecated-docs trees. Preserve the two measurement citations in current guidance through links to the immutable records in Git history.",
+  "id": "fz-bzg",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Retire unused agent documentation directories",
+  "type": "task",
+  "updated_at": "2026-12-19T06:12:03Z"
+}
