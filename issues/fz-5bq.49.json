@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T04:03:10Z",
+  "description": "From: Elixir Parity (relayed by the Coordinator 2026-12-19). A plain defmacro whose body does receive ... after panics the compiler on develop 8f295d914 (world.rs:2527, 'invalid any value ref: ExpectedTag { expected: ValueKind(1), found: ValueKind(3) }') and on 2504f105c. Reading, NOT verified: a collection at the park moves the heap that the compiler's quoted-source words (QuotedSourceRoot.root: Stored, etc.) point into, so they dangle. Reproducer that runs on develop: /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq31/tools/macro_park_test.rs.\n\nGates fz-5bq.31.5: body code that defines continues running after it tells the compiler, so a collection can happen mid-run. Elixir Parity's prototype carries only a stopgap (macro runs never collect) that they do not consider the design.\n\nDone when: the reproducer is a test, red first on develop; the cause is named from telemetry or a sample (which words dangle, what moved); the compiler's quoted-source words survive a collection by construction, not by a stopgap; no macro-run exemption from collection remains. Owner: GC (asked by Elixir Parity; confirm). Duplicate search (bw list --all -g): 'moving GC', 'QuotedSourceHeap', 'macro run', 'parks', 'quoted source', 'macro whose body': fz-p8p.26, fz-nhb.32, fz-53f.16, fz-y11, fz-53f.9 (closed) are not this.",
+  "id": "fz-5bq.49",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 1,
+  "status": "open",
+  "title": "A macro whose body parks leaves the compiler's source intact",
+  "type": "bug",
+  "updated_at": "2026-12-19T04:03:10Z"
+}
