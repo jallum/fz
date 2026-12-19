@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T19:01:01Z",
+  "description": "Found by Elixir Parity (fz-5bq.54 revised paper; probes fz-parity-shelf/outcomes/5bq54/open/f1 and extra/v_module_body_use; develop 3d439104f); filed by the Coordinator 2026-12-19 after a board search (module body, unknown-function: nearest open: fz-8bz.3 'A module body runs any code', fz-5bq.31.1 'Any expression is a module-body item': neither names this call). P2 bug: Elixir runs, fz refuses.\nObserved: a bare call in a MODULE BODY (outside any function) that Elixir dispatches to an import fails in fz: resolve/unknown-function 'function M.g/1 is undefined' (f1: an imported g/1) and lower/unbound for node/0 (v_module_body_use). Elixir dispatches the bare name through the import (record/4 does not record it: Function == nil) and runs it.\nDone when: the programs are fixtures printing Elixir's output on interp, run and build (numbers from the Coordinator), red first; the module-body call resolves through the same lookup as a function body's (one lookup, no body-specific path); read fz-8bz.3 and fz-5bq.31.1 first: if this is carried by either's done-when, fold the fixtures into it and close this as a duplicate with the evidence; removals by name.",
+  "id": "fz-5bq.57",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 2,
+  "status": "open",
+  "title": "A bare call in a module body reaches the import Elixir dispatches it to",
+  "type": "bug",
+  "updated_at": "2026-12-19T19:01:01Z"
+}
