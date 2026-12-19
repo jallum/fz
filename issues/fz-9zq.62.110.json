@@ -12,9 +12,15 @@
   "id": "fz-9zq.62.110",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "ABANDONED 2026-12-18 on the user's word ('abandon ship here, clean up'). Not completed and not superseded by a better version of itself. Why: (1) the refusal this line of work hung under (fz-9zq.62: continue/7 did not converge in 16 rounds) was the count rule RETURN_ASCENT_BOUND, which the equations do not touch; it is removed by fz-9zq.62.119 (PR #1596). (2) Measured against its true control af2ef3005 the branch won no fixture and added 29 library reds, 01160 and the many_senders pin. (3) Its unknown is one type per argument column, so it blends a key's rows by construction (the user's judgment; the suite's analyze_activation_preserves_real_rows_without_publishing_their_cartesian_blend already forbade it). (4) With the count rule and the drive limit lifted, the base compiles 01860 correctly and the branch tip panics in the kernel. What survives as a goal, not as code: work in proportion to the source with exact rows; the remaining problem for 01860 is cost (64,943 jobs) and ACTIVATION_INPUT_ROW_BUDGET (fz-t93.10). Where things are: the two unpushed branches are kept as local tags archive/fz-9zq.62.110-equations-on-develop (25684da85) and archive/fz-9zq.62.110-first-arm (19715b9ba); nothing was ever pushed and no PR exists; worktrees and scratch binaries are removed. Evidence, reductions, fork reports and patches: fz-probes/62-103/ (theory/THEORY.md, o73/, named/, basics/, r3x/NOTES.md D-BI..D-BW).",
+      "timestamp": "2026-12-19T03:19:30Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A call cycle's inputs are the equations its calls state; lists are built cell by cell",
   "type": "task",
-  "updated_at": "2026-12-15T17:32:28Z"
+  "updated_at": "2026-12-19T03:19:30Z"
 }
