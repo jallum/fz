@@ -425,12 +425,11 @@ def tree(_), do: {:node, :leaf, {:node, tree(0), tree(0)}}",
     );
 }
 
-/// The cycle `a`, `b` is broken and closed again while the kept compiler
-/// still holds `b` as it was outside the cycle. `b`'s call mints a key for
-/// `a` that sits in a cycle entered at `b`, and then `a` withdraws that `b`:
-/// nothing claims the minted key, and its runtime demand has no input rows to
-/// compute from. That job retires, and the seed job, which can state no row
-/// for a key a cycle supplies, is never given such a key.
+/// `a` calls `b`, `b` calls `c`, and `c` calls `a`. In that cycle `c` holds a
+/// key seated in the cycle entered at `a`. When an edit makes `c` stop, `b`
+/// calls `c` under a key of its own and nothing claims the seated one: it has
+/// no input rows to compute from, so its runtime-demand job retires, and the
+/// seed job is never given such a key.
 #[test]
 fn a_cycle_key_nothing_claims_retires_its_runtime_demand_and_is_never_seeded() {
     let (mut compiler, root) = compiler_for_edits();
@@ -457,14 +456,8 @@ fn a_cycle_key_nothing_claims_retires_its_runtime_demand_and_is_never_seeded() {
             }
         },
     );
-    let program = |b: &str| format!("{WHICH_B_RAN}{A_CALLS_B}{b}");
-    let sources = [
-        program(B_SENDS_WHOLE_AND_CALLS_A),
-        program(B_SENDS_FIELD_AND_STOPS),
-        program(B_SENDS_WHOLE_AND_CALLS_A),
-        program(B_SENDS_WHOLE_AND_STOPS),
-        program(B_SENDS_FIELD_AND_CALLS_A),
-    ];
+    let program = |c: &str| format!("{WHICH_B_RAN}{A_CALLS_B}{B_SENDS_WHOLE_AND_CALLS_C}{c}");
+    let sources = [program(C_CALLS_A), program(C_STOPS), program(C_CALLS_A)];
     let results: Vec<_> = sources
         .into_iter()
         .map(|text| {
@@ -475,10 +468,52 @@ fn a_cycle_key_nothing_claims_retires_its_runtime_demand_and_is_never_seeded() {
             compiler.run_root_interp(root)
         })
         .collect();
-    assert_eq!(results, [Ok(3), Ok(7), Ok(3), Ok(3), Ok(7)]);
+    assert_eq!(results, [Ok(3), Ok(3), Ok(3)]);
     assert!(
         *retired_cycle_demands.borrow() >= 1,
         "the runtime demand of a cycle key nothing claims retires"
     );
     assert_eq!(*seated_seeds.borrow(), 0, "no seed job runs for a key a cycle supplies");
 }
+
+#[test]
+fn an_edit_that_breaks_a_three_function_cycle_twice_ends_on_a_fresh_compilers_answer() {
+    let program = |c: &str| format!("{WHICH_B_RAN}{A_CALLS_B}{B_SENDS_WHOLE_AND_CALLS_C}{c}");
+    let programs = [
+        program(C_CALLS_A),
+        program(C_STOPS),
+        program(C_CALLS_A),
+        program(C_STOPS),
+        program(C_CALLS_A),
+    ];
+    assert_edits_end_on_fresh(&["a", "b", "c"], &programs, &[3, 3, 3, 3, 3]);
+}
+
+/// `main` runs `a` then `c` on a three-field tuple and reports which body
+/// sent first: the whole tuple (3) or a field of it (7).
+const MAIN_A_THEN_C: &str = "def main() do\n  [p, q] = System.argv()\n  n = length([p, q])\n  {_, _, _} = a({p, q, p}, n)\n  {_, _, _} = c({p, q, p}, n)\n  receive do\n    {_, _, _} -> 3\n    _ -> 7\n  end\nend\n";
+const J_A_BASE_AND_B: &str = "def a(t, 0), do: t\ndef a(t, n), do: b(t, n - 1)\n";
+const C_BASE_AND_D: &str = "def c(t, 0), do: t\ndef c(t, n), do: d(t, n - 1)\n";
+const J_B_WHOLE_THEN_A: &str = "def b(t, n) do\n  send(self(), t)\n  a(t, n)\nend\n";
+const B_FIELD_THEN_C_AND_A: &str = "def b(t, n) do\n  {x, _, _} = t\n  send(self(), x)\n  c(t, n)\n  a(t, n)\nend\n";
+const B_WHOLE_THEN_C_AND_A: &str = "def b(t, n) do\n  send(self(), t)\n  c(t, n)\n  a(t, n)\nend\n";
+const D_WHOLE_THEN_C: &str = "def d(t, n) do\n  send(self(), t)\n  c(t, n)\nend\n";
+const D_FIELD_THEN_A_AND_C: &str = "def d(t, n) do\n  {x, _, _} = t\n  send(self(), x)\n  a(t, n)\n  c(t, n)\nend\n";
+const D_WHOLE_THEN_A_AND_C: &str = "def d(t, n) do\n  send(self(), t)\n  a(t, n)\n  c(t, n)\nend\n";
+
+#[test]
+fn an_edit_that_joins_two_cycles_ends_on_a_fresh_compilers_answer() {
+    let program = |b: &str, d: &str| format!("{MAIN_A_THEN_C}{J_A_BASE_AND_B}{b}{C_BASE_AND_D}{d}");
+    let apart = program(J_B_WHOLE_THEN_A, D_WHOLE_THEN_C);
+    let programs = [
+        apart.clone(),
+        program(B_WHOLE_THEN_C_AND_A, D_FIELD_THEN_A_AND_C),
+        apart,
+        program(B_FIELD_THEN_C_AND_A, D_WHOLE_THEN_A_AND_C),
+    ];
+    assert_edits_end_on_fresh(&["a", "b", "c", "d"], &programs, &[3, 3, 3, 7]);
+}
+
+const B_SENDS_WHOLE_AND_CALLS_C: &str = "def b(t, n) do\n  send(self(), t)\n  c(t, n)\nend\n";
+const C_CALLS_A: &str = "def c(t, n), do: a(t, n)\n";
+const C_STOPS: &str = "def c(t, _n), do: t\n";

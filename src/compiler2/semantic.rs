@@ -1255,6 +1255,9 @@ struct ContributionSlot<P, V> {
     /// deterministic by construction and a publisher is found by bisection.
     contributors: Vec<(P, V)>,
     joined: V,
+    /// How many contributors ask from outside the key's group, in a grouped
+    /// store; unused otherwise.
+    outside: usize,
 }
 
 /// A multi-publisher contribution store: each key's value is the join over
@@ -1267,12 +1270,48 @@ struct ContributionSlot<P, V> {
 /// `previous_output_keys`.
 pub struct ContributionMap<K, P, V> {
     slots: HashMap<K, ContributionSlot<P, V>>,
+    /// In a grouped store, whether a publisher contributes to a key from
+    /// inside the key's own group. Such contributions cannot make a group's
+    /// standing: only one from outside can. So a key's slot also moves when
+    /// its first outside contributor arrives or its last one leaves, and, while
+    /// it has none, when an inside contributor arrives or leaves.
+    from_inside: Option<fn(&K, &P) -> bool>,
+}
+
+impl<P, V> ContributionSlot<P, V> {
+    /// Counts `publisher` arriving (or leaving) and answers whether that moves
+    /// the slot in a grouped store: an outside contributor when it is the
+    /// first to arrive or the last to leave, an inside one while no outside
+    /// contributor stands (once one does, the key's standing does not rest on
+    /// its inside contributors).
+    fn membership_moves<K>(
+        &mut self,
+        from_inside: Option<fn(&K, &P) -> bool>,
+        key: &K,
+        publisher: &P,
+        arrives: bool,
+    ) -> bool {
+        let Some(from_inside) = from_inside else {
+            return false;
+        };
+        if from_inside(key, publisher) {
+            return self.outside == 0;
+        }
+        if arrives {
+            self.outside += 1;
+            self.outside == 1
+        } else {
+            self.outside -= 1;
+            self.outside == 0
+        }
+    }
 }
 
 impl<K, P, V> Default for ContributionMap<K, P, V> {
     fn default() -> Self {
         Self {
             slots: HashMap::default(),
+            from_inside: None,
         }
     }
 }
@@ -1848,6 +1887,20 @@ where
         Self::default()
     }
 
+    /// A store whose keys belong to groups, `from_inside` telling whether a
+    /// publisher contributes to a key from inside that key's group.
+    pub fn grouped(from_inside: fn(&K, &P) -> bool) -> Self {
+        Self {
+            slots: HashMap::default(),
+            from_inside: Some(from_inside),
+        }
+    }
+
+    /// Whether some contributor to `key` contributes from outside its group.
+    pub fn has_outside_contributor(&self, key: &K) -> bool {
+        self.slots.get(key).is_some_and(|slot| slot.outside > 0)
+    }
+
     /// The joined aggregate for a key, or `None` before any publisher
     /// contributes. Read a bottom-defaulting value with
     /// `get(key).cloned().unwrap_or_else(V::bottom)`.
@@ -2010,19 +2063,28 @@ where
             let empty = ContributionSlot {
                 contributors: Vec::new(),
                 joined: V::bottom(),
+                outside: 0,
             };
             self.slots.insert(key.clone(), empty);
         }
         let slot = self.slots.get_mut(key).expect("slot was just ensured");
         let had_contributors = !slot.contributors.is_empty();
         let position = find_contributor(ctx, &slot.contributors, publisher);
+        let membership_moved = match (&entry, position) {
+            (SlotEntry::Upsert(_), Err(_)) => slot.membership_moves(self.from_inside, key, publisher, true),
+            (SlotEntry::Withdraw, Ok(_)) => slot.membership_moves(self.from_inside, key, publisher, false),
+            _ => false,
+        };
         match entry {
             SlotEntry::Upsert(value) => {
                 let only_adds = V::EXACT && (join || position.is_err());
                 let moved = only_adds && (slot.joined.join_assign(&value, ctx) || !had_contributors);
                 let changed = upsert_contribution(ctx, &mut slot.contributors, position, publisher, value, join);
                 if only_adds || !changed {
-                    return Applied { moved, refolded: false };
+                    return Applied {
+                        moved: moved || membership_moved,
+                        refolded: false,
+                    };
                 }
             }
             SlotEntry::Withdraw => {
@@ -2039,7 +2101,7 @@ where
         // `Job` embeds an `ActivationKey` arrow, and two runs can number an
         // equal arrow differently.
         let joined = V::join_all(ctx, slot.contributors.iter().map(|(_, value)| value));
-        let moved = !(had_contributors && slot.joined.equivalent(&joined, ctx));
+        let moved = membership_moved || !(had_contributors && slot.joined.equivalent(&joined, ctx));
         if slot.contributors.is_empty() {
             self.slots.remove(key);
         } else if moved {
