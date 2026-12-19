@@ -500,6 +500,15 @@ old entry goes and the new one is put first).
 - A `Stored` that names a heap object is never treated as durable without its
   heap owner. A `Stored` that is a number, atom, boolean or nil names no object
   and is the same value on any heap.
+- Source the compiler holds is shared. `QuotedSourceRoot::new` (so `subroot`
+  too) and each value stored in the heap's interned-list and source-sugar
+  caches mark the root shared through `Heap::mark_published_ref_aliased`, and
+  every list, tuple or binary the builder stores into a quoted node is shared
+  by the field or cell write itself. A map carries no shared mark. A macro run
+  that reads any cell of source it was given therefore never rewrites it in
+  place: a list built from a matched list is a fresh list. A tuple updated with
+  `put_elem` is a fresh tuple whatever its mark, because `fz_tuple_put` always
+  copies.
 - Equality of roots is `{heap_id, word, kind}`. For a number that is value
   equality on one heap, which is correct wherever a root is a key: a bare number
   carries no span or metadata, so every answer computed from it (the sugar

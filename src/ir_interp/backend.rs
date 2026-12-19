@@ -2052,7 +2052,6 @@ fn eval_steps<T: Telemetry + ?Sized>(
                 let ptr = unsafe { &mut *runtime.cur_proc() }.heap.alloc_struct(schema_id);
                 for (index, (_, item)) in fields.iter().enumerate() {
                     let item = env_get(transport, runtime.cur_proc(), env, *item)?;
-                    let item = publish_runtime_value(runtime.cur_proc(), item)?;
                     unsafe {
                         (&mut *runtime.cur_proc())
                             .heap
@@ -4271,7 +4270,7 @@ fn open_struct_step(
     for (index, field) in fields.enumerate() {
         match field {
             Some(field) => {
-                let item = publish_runtime_value(proc, env_get(transport, proc, env, field)?)?;
+                let item = env_get(transport, proc, env, field)?;
                 unsafe { (&mut *proc).heap.write_field(ptr, index, item.value(proc)?) };
             }
             None => open = Some(index),
@@ -4287,7 +4286,6 @@ fn make_tuple_on_proc(proc: *mut Process, items: Vec<AnyValue>) -> Result<AnyVal
     let process = unsafe { &mut *proc };
     let p = process.heap.alloc_zeroed_tuple(items.len());
     for (index, item) in items.iter().enumerate() {
-        let item = publish_runtime_value(proc, *item)?;
         unsafe { process.heap.write_field(p, index, item.value(proc)?) };
     }
     let tuple_ref = AnyValueRef::from_heap_object(ValueKind::STRUCT, p).expect("backend tuple ref");
