@@ -814,11 +814,10 @@ tuple component is universally necessary.
 A measured flow-sensitive alternative added capture-layout relevance as a
 fourth component of the existing `InputDemand` fact. It safely recovered six
 executables, but added 3,173 work-graph applies across 478 backend-producing
-fixtures while removing only 89 product evaluations. The deterministic
-comparison and complete mover classification are recorded in
-[`fz-kdt.169-capture-key-proof`](../measurements/fz-kdt.169-capture-key-proof.md).
-The recurring read/join/transform cost is disproportionate, so that component
-was rejected and capture relevance remains implicit in the retained tuple.
+fixtures while removing only 89 product evaluations. The recurring
+read/join/transform cost is disproportionate, so that component was rejected
+and capture relevance remains implicit in the retained tuple.
+See the [capture-key comparison and classification](https://github.com/jallum/fz/blob/321411be7890554c9161e0559fba85d3e1fa707c/.agents/measurements/fz-kdt.169-capture-key-proof.md).
 
 List-family convergence is coarse at the key exactly where the slot is
 FREIGHT. On a slot both `InputDemand::forwarded_dispatch` and
