@@ -15,11 +15,15 @@
     {
       "text": "Current per-row store passes 10,488 workspace tests with 9 ignored on its integration base, but four external returning decoders regress, so publication remains held. Independent of the store, 01972 on #1407 first loses frame length during list construction. In the experimental finite/closed-prefix repair the next loss has an independently checked legal recursive parent and exact two-cell result; cells_ty admits [:array] before any receiver normalization. Proof: ../fz-probes/row-equation/call-answer-edits/single-atom-value/paired-cons/closed-constructor-proof.txt. The earlier suggested tuple-product counterexample was already in an incoming row; it is not evidence against the receiver fold.",
       "timestamp": "2026-12-05T02:02:00Z"
+    },
+    {
+      "text": "Draft PR #1603 (https://github.com/jallum/fz/pull/1603) at 3c726cd90457e1345870bd7a750a41f48019a2b5 on develop 265bf188a. The rebased local workspace suite, formatting, lint, doctests, dependency audit, targeted oracle, and dead-frame poisoning checks passed. The Coordinator acknowledged the draft. Local verification finished and the clean worktree was removed after checking the remote head. GitHub CI run 50455281301 is tracking the draft head.",
+      "timestamp": "2026-12-19T06:38:51Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "A call to a shared recursive activation reads the return supported by its inputs",
   "type": "bug",
-  "updated_at": "2026-12-19T06:29:09Z"
+  "updated_at": "2026-12-19T06:38:51Z"
 }
