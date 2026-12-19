@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T19:04:32Z",
+  "description": "Found by codex-static-reach (exact develop 3d439104f fz2 baseline; staged arm identical); filed by the Coordinator 2026-12-19 after a board search (readiness, unlink, SIGKILL, hardlink: nothing; fz-p8p.32 is a different harness problem). Introduced by fz-afu.17 (c1e7ecbf3, 'kind: test fixtures run through fz2 build'). Host: macOS (CI on Linux is green on develop 3d439104f, so this is a macOS-only red: the matrix there is red).\nObserved: src/compiler2/cli.rs:487 holds TempBinary, :491 spawns the child, :496 drops the last pathname (unlink) while the child runs, :497-498 wait. On this host the child is delivered SIGKILL immediately after it emits readiness: (1) tests/fixture_matrix.rs:2002 kind_test_commands_signal_execution_ready_per_test fails at :2037: 'fz2 test: pass was killed (signal: 9 (SIGKILL))'; (2) :2067 kind_test_timeouts_kill_the_outer_command_and_its_hung_root fails at :2085: the --build root that hangs is SIGKILLed immediately after readiness, before the expected timeout (same case behaves in interp and JIT); (3) five AOT kind:test fixtures 00525 00526 00527 01609 01610 show the same immediate SIGKILL (independent baseline checks running). Completed matrix there: 5558 pass, 7 red.\nEvidence it is the unlink: a cc diagnostic wrapper verified the signed images are valid; holding a COPY of a valid image does not save the original; holding an extra HARDLINK to the same image makes both exact matrix tests pass without a rebuild.\nDone when: the two library-matrix tests and the five fixtures pass on macOS and Linux; the file stays until the child no longer needs its image on EVERY path (normal exit; matrix timeout kill of this process: the comment at :493-495 says a kill cannot run a destructor, so the cleanup after a timeout is kept: say how: e.g. the child's own exec path vs a name the OS keeps, a process-group cleanup, or unlinking after wait plus a start-of-run sweep of stale fz2_test_\u003cpid\u003e_* files, whichever the facts support: investigate first, paper if the choice is not obvious); no temp file left behind after a timeout (test observes the directory); red first on macOS.\nOwner suggestion: Make Distiller Fast (fz-afu.17's author). Ask for a paper on the cleanup-after-timeout question before building.",
+  "id": "fz-afu.30",
+  "labels": [],
+  "parent": "fz-afu",
+  "priority": 1,
+  "status": "open",
+  "title": "A kind: test AOT fixture's image is not unlinked while it runs, and a timeout still cleans up",
+  "type": "bug",
+  "updated_at": "2026-12-19T19:04:32Z"
+}
