@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine-2",
   "blocked_by": [],
   "blocks": [
     "fz-9zq.39.6"
@@ -13,5 +13,5 @@
   "status": "in_progress",
   "title": "A read-free derivation owned by a run in an open group is not vetoed at quiescence",
   "type": "bug",
-  "updated_at": "2026-12-19T19:05:11Z"
+  "updated_at": "2026-12-19T19:05:12Z"
 }
