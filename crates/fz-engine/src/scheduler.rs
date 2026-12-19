@@ -2242,11 +2242,13 @@ where
         self.enqueue_step(job, cause, false, wakes);
     }
 
-    /// A join or merge moves a job into the group that owns a fact it is
-    /// parked on a `Concluded` wait for, and a member asks only that the fact
-    /// be locally settled. No fact changed, so no change will announce it:
-    /// each moved job whose `Concluded` waits all hold for it now, and whose
-    /// other waits are satisfied too, is woken here, naming a wait it stood on.
+    /// A join or merge can put a parked reader and the publisher of a fact it
+    /// waits `Concluded` on into one group, whichever of the two moved, and a
+    /// member asks only that the fact be locally settled. No fact changed, so
+    /// no change will announce it: each moved job, and each job parked on a
+    /// fact a moved job publishes, whose `Concluded` waits all hold for it
+    /// now and whose other waits are satisfied too, is woken here, naming a
+    /// wait it stood on.
     fn wake_moved_waiters<Ctx>(
         &mut self,
         pending_changes: &mut impl Extend<FactChange<F>>,
@@ -2258,7 +2260,7 @@ where
         P::Run: SemanticOrd<Ctx>,
         F: SemanticOrd<Ctx>,
     {
-        for job in self.groups.get_mut().take_moved() {
+        for job in self.jobs_a_move_may_have_answered(ctx) {
             let mut concluded = self
                 .deps
                 .waits_for(&job)
@@ -2272,6 +2274,28 @@ where
                 self.wake_if_satisfied(job, cause, pending_changes, wakes, external, ctx);
             }
         }
+    }
+
+    /// The jobs moved since the last call, each followed by the readers parked
+    /// on a fact it publishes: the two ends of every `Concluded` wait a move
+    /// can have brought into one group.
+    fn jobs_a_move_may_have_answered<Ctx>(&mut self, ctx: &Ctx) -> OrderedSet<P::Run>
+    where
+        P::Run: SemanticOrd<Ctx>,
+    {
+        let mut jobs = OrderedSet::default();
+        for moved in self.groups.get_mut().take_moved() {
+            let readers = self
+                .deps
+                .derivations_of(&moved)
+                .iter()
+                .flat_map(|publisher| self.deps.output_keys(publisher).iter())
+                .flat_map(|key| self.deps.waiters(&FactUse::Concluded(key.clone()), ctx))
+                .collect::<Vec<_>>();
+            jobs.insert(moved);
+            jobs.extend(readers);
+        }
+        jobs
     }
 
     /// A fact that stopped being concluded no longer satisfies the `Concluded`

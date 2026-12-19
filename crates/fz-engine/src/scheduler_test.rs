@@ -3425,6 +3425,73 @@ fn a_read_that_joins_a_parked_job_to_the_group_of_its_concluded_wait_wakes_it() 
     assert_eq!(popped_job(&mut scheduler), Some(9));
 }
 
+/// The mirror of the test above: here the publisher moves, not the reader.
+/// Job 9 is parked on a `Concluded` wait for "x", whose publisher 2 sits in
+/// open group A, while 9 sits in group B. A merge of A into B moves 2 and
+/// leaves 9 where it was, and "x" is concluded for 9 with no fact changed.
+/// The merge is the only event that can say so, so it wakes 9, naming "x".
+#[test]
+fn a_merge_that_brings_the_publisher_into_a_parked_readers_group_wakes_the_reader() {
+    let mut scheduler = TestScheduler::new();
+    block_on(&mut scheduler, 1, &[("b", Some(2)), ("n", Some(7))]);
+    scheduler.groups.get_mut().join([1, 2]);
+    complete(
+        &mut scheduler,
+        2,
+        HashSet::default(),
+        HashSet::default(),
+        vec!["x"],
+        vec!["x"],
+    );
+    scheduler.complete_ordered(
+        &9,
+        CompletionEffects::single(
+            9,
+            HashSet::default(),
+            [(FactUse::concluded("x"), Answerer::Job(2))].into_iter().collect(),
+            Vec::new(),
+            Vec::new(),
+        ),
+        &TestOrder,
+    );
+    scheduler.groups.get_mut().join([9, 10]);
+    let parked = complete(
+        &mut scheduler,
+        20,
+        HashSet::default(),
+        HashSet::default(),
+        vec!["z"],
+        vec!["z"],
+    );
+    assert!(
+        parked.wakes.iter().all(|wake| wake.job != 9),
+        "9 joining its own group changes nothing for it"
+    );
+    assert!(
+        !scheduler.is_concluded_for(&9, &"x"),
+        "2's open group withholds x from 9"
+    );
+
+    scheduler.groups.get_mut().join([10, 2]);
+    assert!(scheduler.is_concluded_for(&9, &"x"), "2 is now in 9's group");
+    let merged = complete(
+        &mut scheduler,
+        21,
+        HashSet::default(),
+        HashSet::default(),
+        vec!["w"],
+        vec!["w"],
+    );
+
+    let woken = merged.wakes.iter().filter(|wake| wake.job == 9).collect::<Vec<_>>();
+    assert_eq!(woken.len(), 1, "the merge met 9's wait on x, so it starts 9 once");
+    assert_eq!(
+        woken[0].cause,
+        FactUse::concluded("x"),
+        "the wake names the wait the merge met"
+    );
+}
+
 #[test]
 fn a_join_wakes_no_moved_job_whose_other_wait_is_still_unanswered() {
     let mut scheduler = TestScheduler::new();
