@@ -2,13 +2,14 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-19T06:12:33Z",
   "created": "2026-12-19T06:12:03Z",
   "description": "Remove the empty repro directory and the retired target, measurement, and deprecated-docs trees. Preserve the two measurement citations in current guidance through links to the immutable records in Git history.",
   "id": "fz-bzg",
   "labels": [],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Retire unused agent documentation directories",
   "type": "task",
-  "updated_at": "2026-12-19T06:12:07Z"
+  "updated_at": "2026-12-19T06:12:33Z"
 }
