@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-ib9"
+  ],
   "created": "2026-12-19T13:00:17Z",
   "description": "Filed by the Coordinator from Bugs and Cleanup's read-only facts (fz-j41 remainder 2; fz-probes/fz-egraph/: define-timing.patch, gen-chain.py, gen-split.py, sweep.sh, phases.py; release fz2 at 7539136bb). Owner: Bugs and Cleanup, after PR #1617 settles. The headline: Cranelift is NOT the biggest cost of a long function: NativeLowerer::lower (jobs/native.rs; BackendProgram -\u003e fz IR, before Cranelift) is quadratic in body length and at n=8,000 costs more than Cranelift. Phase ms (n=1,000/2,000/4,000/8,000): native lowering 23/92/310/1,208 (~4x per doubling); define_function (opt 'speed') 39/92/256/804 (~3x); jobs 79/123/227/465 (linear); wall 184/361/866/2,602; 8,000 split 8 ways: lowering 181, define 284, wall 1,015.\nQ1 (THIS TICKET): handed_control_once(entries, entry) (jobs/native.rs:7983) scans every entry's tail.transfers() for each entry lower_entry_blocks lowers: n entries x n tails (BackendTail::transfers = 1,143 samples under lower_entry_blocks at 16,000 steps). The same question, 'how many tails hand control here', is ALREADY answered in one pass by EntryHomes::new's `incoming` map (native.rs:6861): two implementations of one question. Change: handed_control_once reads the incoming map (or the count is a field of the one authority); the scan goes (a removal). Count readers of both first (one question, one implementation).\nRed first: a counter of tails scanned per lowered entry on a generated n-call chain, pinned linear (n and 2n give double). Done when: counter test green; native lowering of the chain linear in this path (n = 1000/2000/4000/8000 before/after; the PR states what remains, expected Q2); every observable identical (matrix, workspace, all fixtures' backend dumps and native outputs, stats); distiller instruction count stated; removals by name (handed_control_once and any reader left with no callers).\nQ2 is its own ticket (the per-entry value tables); Cranelift's egraph (speed 3x/doubling, none linear: 815 ms vs 171 ms at n=8,000; insts 248k at n=8,000) is a POLICY question (opt level for huge functions; or splitting) that is the USER'S; no ticket until they ask.",
   "id": "fz-pk2",
@@ -10,5 +12,5 @@
   "status": "open",
   "title": "Native lowering asks how many tails hand control to an entry once",
   "type": "bug",
-  "updated_at": "2026-12-19T13:00:17Z"
+  "updated_at": "2026-12-19T13:00:19Z"
 }
