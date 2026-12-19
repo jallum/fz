@@ -693,12 +693,13 @@ claims it, so it can never settle.
 ## What a path through the walk answers
 
 The entry walk (`EntryWalker` in `jobs/semantic_entry_walk.rs`) answers each
-path with a `PathResult` (`jobs/semantic.rs`), not an `Option<Ty>`. It runs as
-one loop over a stack of frames: entering an entry pushes the frame that
-records its answer in the walk table, a branching tail pushes a frame that
-enters its arms one at a time and joins their answers, and a call or value
-tail enters the entry it delivers to without a frame of its own. A body's
-length and its nesting cost heap, never the compiler's own stack.
+path with a `PathResult` (`jobs/semantic.rs`), not an `Option<Ty>`. It runs on
+`walk_entries` (`entry_walk.rs`): entering an entry applies its steps, and the
+visit then waits on what its tail enters -- the entry a value or call delivers
+to, an `if`'s arms, a decision's or a receive's arms one path at a time, a
+`try`'s body and handlers -- joining their answers, and records its own answer
+in the walk table. A body's length and its nesting cost heap, never the
+compiler's own stack.
 
 | Answer | Meaning |
 | --- | --- |

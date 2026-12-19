@@ -45,24 +45,21 @@ pub(crate) enum Resumed<V, Arg, A> {
 /// What `arg` answers under `walker`, walking everything it reaches.
 pub(crate) fn walk_entries<W: EntryWalk>(walker: &mut W, arg: W::Arg) -> Result<W::Answer, W::Stop> {
     let mut visits = Vec::new();
-    let mut answered = None;
-    let mut next = Some(arg);
+    let mut entered = walker.enter(arg)?;
     loop {
-        if let Some(arg) = next.take() {
-            match walker.enter(arg)? {
-                Entered::Answered(answer) => answered = Some(answer),
-                Entered::Walking(visit) => visits.push(visit),
-            }
-        }
-        let Some(visit) = visits.pop() else {
-            return Ok(answered.expect("an entry with no visit below it has answered"));
+        let (visit, answered) = match entered {
+            Entered::Walking(visit) => (visit, None),
+            Entered::Answered(answer) => match visits.pop() {
+                Some(visit) => (visit, Some(answer)),
+                None => return Ok(answer),
+            },
         };
-        match walker.resume(visit, answered.take())? {
+        entered = match walker.resume(visit, answered)? {
             Resumed::Enter(visit, arg) => {
                 visits.push(visit);
-                next = Some(arg);
+                walker.enter(arg)?
             }
-            Resumed::Answered(answer) => answered = Some(answer),
-        }
+            Resumed::Answered(answer) => Entered::Answered(answer),
+        };
     }
 }
