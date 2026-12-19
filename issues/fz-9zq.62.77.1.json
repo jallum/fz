@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.77.1",
   "labels": [],
   "parent": "fz-9zq.62.77",
+  "comments": [
+    {
+      "text": "Note for the user (B, not now): ComparisonCache (handle-keyed, public is_subtype/is_disjoint and four other kinds) and Questions::finished (descriptor-keyed, inner walks; 1.50 M of 2.22 M table questions on 01860 have a built operand) answer overlapping questions at two altitudes; either merge loses coverage and carries no performance claim. Evidence: fz-probes/77-1-question-table/paper.md section 2.",
+      "timestamp": "2026-12-19T19:46:49Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A subtype, disjoint or emptiness question between two settled handles is answered once, from a table that outlives the root question",
   "type": "task",
-  "updated_at": "2026-12-08T04:41:06Z"
+  "updated_at": "2026-12-19T19:46:49Z"
 }
