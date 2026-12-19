@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-5bq.56"
+  ],
   "created": "2026-12-19T16:40:23Z",
   "description": "Proposed by Elixir Parity (fz-5bq.53 probes; sources fz-probes/5bq53/node/); filed by the Coordinator 2026-12-19 after a board search (conflicts with local, imported Kernel, local function: nothing equal; fz-p8p.21 'a call through two conflicting imports is an error' is the nearest, not the same). Owner: Elixir Parity. P3: we accept a program Elixir refuses; nothing runs wrong. By the proof-and-admission rule this is Elixir's behaviour, parity work, not a proven fault.\nProgram (local_def_named_node.exs): defmodule M do def node(x), do: x + 1; def main(), do: IO.inspect(node(1)) end; M.main(). Elixir 1.19.4: compile error 'error: imported Kernel.node/1 conflicts with local function' at line 2 column 7 (the def), then '** (CompileError) ...: cannot compile module M (errors have been logged)'. fz (interp, a release fz2 whose commit is not verified as develop's tip): prints 2. The edge, measured: when the local function is only called QUALIFIED (M.node(1)) and never by its bare name, Elixir compiles and prints 2, and so do we. Elixir refuses only when a local function with the name and arity of an imported one is called by its bare name in that module.\nDone when: the program above is a fixture expecting the refusal (number 02396), red first, on interp, run and build; the qualified-only variant stays accepted and is a second fixture (02397); the diagnostic names the imported function and arity, at the def's line and column as Elixir does; guard matrix run (import resolution); removals by name if any special case of Kernel imports is found to be redundant.",
   "id": "fz-5bq.54",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A local function called by its bare name where an imported function has that name and arity is refused, as in Elixir",
   "type": "task",
-  "updated_at": "2026-12-19T16:40:23Z"
+  "updated_at": "2026-12-19T19:01:00Z"
 }
