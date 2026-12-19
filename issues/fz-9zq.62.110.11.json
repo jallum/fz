@@ -17,9 +17,15 @@
   "id": "fz-9zq.62.110.11",
   "labels": [],
   "parent": "fz-9zq.62.110",
+  "comments": [
+    {
+      "text": "2026-12-18, user's instruction (verbatim in memory feedback_no_red_stacking_name_every_break): no PRs with red CI stack up; breakage a new technique causes is analysed and named before moving on; removals are not delayed; a mechanism replacement is completed in one PR. So this ticket's plan (stacked draft PRs, removals as a late step) no longer stands: the branch goes up as one PR that replaces the mechanism, with the removals in it, green; nothing is pushed before that. The six local commits are not pushed.",
+      "timestamp": "2026-12-19T00:53:30Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "The arm lands as stacked draft PRs",
   "type": "task",
-  "updated_at": "2026-12-18T22:52:03Z"
+  "updated_at": "2026-12-19T00:53:30Z"
 }
