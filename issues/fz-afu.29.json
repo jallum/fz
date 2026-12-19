@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-afu.27"
+  ],
   "blocks": [],
   "created": "2026-12-19T06:57:55Z",
   "description": "Found by fz-engine on fz-afu.27: World::submit_code enqueues ScopeCode eagerly only when a root already exists; a file submitted before the root is scoped only if the root needs it. So a malformed file nothing needs is reported or not depending on submission order. Not yet investigated.\nDone when: the cause is stated (is the lazy scoping intended, and for which callers?) with a minimal reproduction by order; either the order dependence is removed (one rule for both orders, with a test of each) or the two behaviours are justified in a doc and pinned. Removal ledger by name if the fix folds the two paths. Owner: fz-engine, after fz-afu.27. Duplicate search: submit_code, ScopeCode: nothing equal (fz-afu.7 folds ExpandFunctionSource into DefineFunction; fz-sc8.41 is closed module-definition).",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A file submitted before the root is scoped only if the root needs it, so what compiles depends on submission order",
   "type": "bug",
-  "updated_at": "2026-12-19T06:57:55Z"
+  "updated_at": "2026-12-19T06:57:56Z"
 }
