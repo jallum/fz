@@ -2,14 +2,15 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-19T21:22:09Z",
   "created": "2026-12-19T18:27:52Z",
   "description": "Proposed by Remediation (fz-probes/77-2-summary-join/results.md); filed by the Coordinator 2026-12-19 after a board search (return join, rebased, replace_targets_join_returns, cumulative: see below). Follow-up to fz-9zq.62.77.2 (merged as #1630, 9955520b8: a call site's summary is data, not a scheduling fact). CLAIMED (relayed, not seen by the Coordinator): the user directed in Remediation's session that .77.2 also cut this fact-era machinery.\nWhat goes (named): replace_targets_join_returns (the cross-run return join of a call site's summary); the `rebased` parameter of CallSiteMap::define; the work_graph.rebased read in World::define_callsite_summary; the pin(s) of the join (fresh_root_rebase_... loses its 'cumulative again' half: Remediation checks whether anything of it still guards a live rule; each deleted test is named in the PR as a PIN REMOVAL: what it guarded, why it is no longer needed).\nWhat STAYS, measured: 'Unresolved is bottom' (define_unresolved): it has a real reader: superseded_activations compares the targets a site last named with this run's, so a site that went unresolved and resolves again withdraws what it stopped naming; dropping it changed 02060 (31 fewer analyses = withdrawals lost).\nDone when: with only the return join and the rebased plumbing cut, 02060 and 01787 keep identical ordered jobs (ids stripped) and identical executables on the corpus (type-dump oracle, matrix, full gate in both profiles; the 5-program executable comparison); removals by name with counts (lines/items); no pin/ceiling change; a bench (cycles lead) only if a count moves. A refactor must balance: a moved figure is a rewrite, labelled.\nOwner: Remediation. One commit, one PR, on current develop (after #1570's rebase).",
   "id": "fz-9zq.62.77.24",
   "labels": [],
   "parent": "fz-9zq.62.77",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "The cross-run return join of a call site's summary is gone",
   "type": "task",
-  "updated_at": "2026-12-19T18:27:52Z"
+  "updated_at": "2026-12-19T21:22:09Z"
 }
