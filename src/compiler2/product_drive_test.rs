@@ -2988,10 +2988,10 @@ fn a_callsite_movement_rederives_each_exact_executable_reader_and_leaves_other_r
         .clone();
     summary.return_ty = Some(world.types_mut().atom());
     assert!(world.define_callsite_summary(
-        callsite_key.clone(),
+        callsite_key,
         super::super::semantic::CallSiteResolution::Resolved(summary),
     ));
-    let callsite_fact = FactKey::CallSiteSummary(callsite_key);
+    let callsite_fact = FactKey::ActivationAnalyzed(main.activation.clone());
     let analyze = Job::AnalyzeActivation(main.activation.clone());
     let (outputs, reads) = world.standing_claims_and_reads(&analyze);
     let movement = world.complete_job(
@@ -4391,6 +4391,38 @@ fn a_kept_compiler_that_has_run_sees_an_edit_to_a_modules_function() {
         assert_eq!(fresh_answer, Ok(expected), "{edit}: fresh");
         assert_eq!(kept_answer, fresh_answer, "{edit}: kept answer");
         assert_eq!(kept_program, fresh_program, "{edit}: kept backend program");
+    }
+}
+
+/// A caller that ignores what it calls has nothing of its own to change when
+/// the callee's return does: its analysis reads the same. The call is still
+/// compiled to the callee's new return, so the kept compiler's program must
+/// be the one a fresh compiler writes.
+#[test]
+fn a_caller_that_ignores_a_callees_result_compiles_the_call_to_its_edited_return() {
+    let ignoring_caller = || CodeSubmission {
+        name: Some("caller.fz".into()),
+        text: "def main() do\n  Helpers.seven()\n  1\nend\n".into(),
+    };
+    for seven in [":seven", "{7, 7}", "7"] {
+        let mut kept = Compiler2::new(ConfiguredTelemetry::new());
+        let kept_root = main_root(&mut kept);
+        kept.submit_code(helpers_module("7", "x + x"));
+        kept.submit_code(ignoring_caller());
+        assert_eq!(kept.run_root_interp(kept_root), Ok(1));
+        let _ = kept.retained_backend_program(kept_root);
+        kept.submit_code(helpers_module(seven, "x + x"));
+
+        let mut fresh = Compiler2::new(ConfiguredTelemetry::new());
+        let fresh_root = main_root(&mut fresh);
+        fresh.submit_code(helpers_module(seven, "x + x"));
+        fresh.submit_code(ignoring_caller());
+
+        let (kept_answer, kept_program) = answer_and_program(&mut kept, kept_root);
+        let (fresh_answer, fresh_program) = answer_and_program(&mut fresh, fresh_root);
+        assert_eq!(fresh_answer, Ok(1), "seven() = {seven}: fresh");
+        assert_eq!(kept_answer, fresh_answer, "seven() = {seven}: kept answer");
+        assert_eq!(kept_program, fresh_program, "seven() = {seven}: kept backend program");
     }
 }
 

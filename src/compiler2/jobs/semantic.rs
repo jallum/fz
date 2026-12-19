@@ -794,17 +794,12 @@ fn walk_activation(
     let mut emitted_activation_inputs = HashMap::<(&ActivationKey, &[Ty]), usize>::default();
     let mut activation_input_contributions: Vec<(ActivationKey, ActivationInput)> = Vec::new();
     for call in &analysis_calls {
-        // EVERY reached callsite publishes its edge, resolved or not: the
-        // unresolved answer is a value, so the analysis's silence about a
-        // callsite means the walk no longer reaches it and nothing here needs
-        // preserving (fz-kdt.69.2).
-        let callsite_fact = FactKey::CallSiteSummary(call.key.clone());
-        let callsite_changed = super::super::drive::ExecutionContext::new(world, tel)
+        // EVERY reached callsite defines its summary, resolved or not: the
+        // unresolved answer is a value. The summary is world data, not a
+        // fact: its readers wait for this activation's `ActivationAnalyzed`
+        // to settle, and a summary still moving means it has not.
+        super::super::drive::ExecutionContext::new(world, tel)
             .define_callsite_summary(call.key.clone(), call.resolution.clone());
-        outputs.push(callsite_fact.clone());
-        if callsite_changed {
-            changed.push(callsite_fact);
-        }
         let targets_fact = FactKey::CallSiteTargets(call.key.clone());
         let targets_changed = world.define_callsite_targets(call.key.clone(), CallSiteTargets::of(&call.resolution));
         outputs.push(targets_fact.clone());

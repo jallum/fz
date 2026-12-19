@@ -405,7 +405,7 @@ they do not register scheduler waiters. Scheduler jobs are different:
 `World::complete_job` registers with the work graph. fz-kdt.45 added another
 scheduler formula, `DeriveExecutableFacts(E)`, for the direct
 `ExecutableFacts(E)` World fact. It stands directly on settled semantic facts;
-in this fixture, `ActivationAnalyzed` and `CallSiteSummary` finality flips wake
+in this fixture, `ActivationAnalyzed` finality flips wake
 that exact producer and exercise `Cause::Readiness`. This signal comes from
 direct `ExecutableFacts` scheduling and is independent of how root analysis is
 ignited. On
