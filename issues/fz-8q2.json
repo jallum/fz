@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T12:55:51Z",
+  "description": "Filed by the Coordinator from Bugs and Cleanup's read-only probe (fz-j41, 2026-12-19; patch fz-probes/fz-j41/retain-counters.patch; temporary counters at 7539136bb, release). Owner: Bugs and Cleanup, after PR #1617 (fz-j41) is settled. Duplicate search (retain_continuation_captures, Frame::clear, empty_like, interp frame): nothing open; related DONE: fz-e7w.1 (a frame is a table indexed by value id: the shape that makes this quadratic), fz-e7w.3, fz-e7w.5 (a try handler's frame built from the handler's captures).\nFact: ir_interp::backend::retain_continuation_captures (backend.rs:2836) runs once per continuation; each run calls Frame::clear (ir_interp/mod.rs), which writes EVERY slot of the frame, and a frame holds one slot per value id of the whole executable. Each continuation therefore costs the size of the whole function, not the size of what it keeps. Chain of n calls: n=1,000 1,009 retains / 1,999,175 slots cleared / 6 kept; 2,000 2,009 / 7,998,175 / 6; 4,000 4,009 / 31,996,175 / 6; 8,000 8,009 / 127,992,175 / 6 (4x slots per doubling: ~2n per clear, n clears; kept stays 6). n ifs: 1,000 2,009 / 13,995,175 / 1,006; 2,000 4,009 / 55,990,175 / 2,006; 4,000 8,009 / 223,980,175 / 4,006: also quadratic. Callers: backend.rs:1613 (frame continuing into its target entry), backend.rs:2559 (caller resuming after a call); handler_frame_from_captures has the same per-frame sizing through empty_like.\nCandidate shape (not a design): clear only the slots that hold values / track live slots: data model first: why does a continuation need a clear of slots it never wrote?\nRed first: a counter (slots written per retain) on a generated n-call chain, pinned linear. Done when: counter test green; interp chain\u003cn\u003e instructions linear in this path (n = 1000/2000/4000/8000 before/after); every observable identical (matrix, workspace, backend dumps, stats); distiller instruction count stated; removals by name. Refactor balance applies.",
+  "id": "fz-8q2",
+  "labels": [],
+  "priority": 3,
+  "status": "open",
+  "title": "A continuation keeps its captures without clearing the whole frame",
+  "type": "bug",
+  "updated_at": "2026-12-19T12:55:51Z"
+}
