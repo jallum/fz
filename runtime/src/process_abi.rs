@@ -39,6 +39,11 @@ pub const PROCESS_BINARIES_SHARED_OFFSET: i32 =
 pub const PROCESS_OLD_TARGETS_COPIED_OFFSET: i32 =
     (offset_of!(Process, heap) + offset_of!(crate::heap::Heap, old_targets_copied)) as i32;
 
+/// `Region::top`: the end of the newest live frame, which compiled code reads
+/// to push a frame and writes to push it or to release it.
+pub const PROCESS_REGION_TOP_OFFSET: i32 =
+    (offset_of!(Process, region) + offset_of!(crate::region::Region, top)) as i32;
+
 /// The handler stack's `top` and `end`, which a compiled `try` reads and
 /// writes to push and pop its handler record without a runtime call.
 pub const PROCESS_HANDLER_TOP_OFFSET: i32 = (offset_of!(Process, handlers) + HANDLER_STACK_TOP_OFFSET) as i32;

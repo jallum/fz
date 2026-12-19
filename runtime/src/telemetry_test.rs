@@ -233,7 +233,7 @@ fn an_exit_nests_the_process_as_an_opaque_value() {
     assert_eq!(
         line(RuntimeEvent::ProcessExited(&process)),
         format!(
-            r#"{{"name":["fz","runtime","process_exited"],"time_ns":12,"kind":"event","span_id":3,"parent_span_id":4,"measurements":{{}},"metadata":{{"pid":1,"process":{{"opaque_type":"fz_runtime::process::Process","bytes_used":{used},"binaries_shared":0,"raises_delivered":0,"reduction_yields":0,"parks":5,"dtors_dispatched":3,"old_targets_copied":0,"halt_value":-4,"exit":"throw"}}}}}}"#
+            r#"{{"name":["fz","runtime","process_exited"],"time_ns":12,"kind":"event","span_id":3,"parent_span_id":4,"measurements":{{}},"metadata":{{"pid":1,"process":{{"opaque_type":"fz_runtime::process::Process","bytes_used":{used},"binaries_shared":0,"raises_delivered":0,"reduction_yields":0,"parks":5,"dtors_dispatched":3,"old_targets_copied":0,"region_peak_chunks":0,"region_peak_bytes":0,"region_live_bytes":0,"halt_value":-4,"exit":"throw"}}}}}}"#
         )
     );
 }
@@ -257,7 +257,7 @@ fn an_exit_of_a_process_that_does_not_count_memory_reads_disabled() {
     assert_eq!(
         line(RuntimeEvent::ProcessExited(&process)),
         format!(
-            r#"{{"name":["fz","runtime","process_exited"],"time_ns":12,"kind":"event","span_id":3,"parent_span_id":4,"measurements":{{}},"metadata":{{"pid":1,"process":{{"opaque_type":"fz_runtime::process::Process","bytes_used":{used},"binaries_shared":"disabled","raises_delivered":0,"reduction_yields":0,"parks":5,"dtors_dispatched":3,"old_targets_copied":"disabled","halt_value":-4,"exit":"throw"}}}}}}"#
+            r#"{{"name":["fz","runtime","process_exited"],"time_ns":12,"kind":"event","span_id":3,"parent_span_id":4,"measurements":{{}},"metadata":{{"pid":1,"process":{{"opaque_type":"fz_runtime::process::Process","bytes_used":{used},"binaries_shared":"disabled","raises_delivered":0,"reduction_yields":0,"parks":5,"dtors_dispatched":3,"old_targets_copied":"disabled","region_peak_chunks":0,"region_peak_bytes":0,"region_live_bytes":0,"halt_value":-4,"exit":"throw"}}}}}}"#
         )
     );
 }
