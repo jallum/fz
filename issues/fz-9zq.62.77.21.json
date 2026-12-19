@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.77.21",
   "labels": [],
   "parent": "fz-9zq.62.77",
+  "comments": [
+    {
+      "text": "2026-12-19 step (a) done (Remediation). Full record: fz-probes/77-21-frames/RESULTS.md (source frames.fz beside it). Release, develop 075e006dd, clean worktree.\nCOST: fz2 build of the 23-line program = 264.5 G instructions, 14.3-14.8 s; the default binary passes or fails it on the 15 s clock depending on load (one of two runs: 'exceeded 15000 ms drive limit after 240 jobs with 5 pending').\nBY JOB KIND (one telemetry trace): AnalyzeActivation 132 jobs = 100.0% of job time (18,021.5 of 18,026.2 ms); the other 108 jobs under 5 ms together.\nBY FUNCTION: J.key/3 11,210 ms over 25 analyses, the last one alone 10,829 ms (60% of the compile in one job); object_push/5 2,538 ms (last 2,377); object_value/4 2,227 ms; continue/4 1,600 ms; value/3 373 ms; object_start/3 73 ms. Early analyses are under 1 ms; cost multiplies from round to round.\nBY CODE (sample, inclusive): 89.7% is World::complete_job -\u003e conclude_activation_input_contributions -\u003e normalize_contributions -\u003e Types::clash_fold_join (world.rs:1467, the clash fold over activation input columns); inside it kernel split/FirstPiece 93.8%, disjointness and emptiness walks over descriptors 82-84%, solve_equations 63.8%, intern/normal_form 56-59%, fuse_tuple_rects 52.0%. Stack tops are malloc/free and descriptor clone/hash/drop.\nWIDENING A/B on this program (fz-9zq.62.77.15's change, d8a0f5fe3): 264.5 G -\u003e 221.9 G (-16.1%), byte-identical executable. Helps; does not make the cost proportional.\nNOT KNOWN: the size of the types handed to the fold per round (no event carries it); how many emptiness questions repeat. No code changed; nothing built.",
+      "timestamp": "2026-12-19T07:53:41Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "The seven-function frame-stack program compiles in work proportional to its source",
   "type": "bug",
-  "updated_at": "2026-12-19T07:48:31Z"
+  "updated_at": "2026-12-19T07:53:41Z"
 }
