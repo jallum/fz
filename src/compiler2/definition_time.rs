@@ -50,6 +50,7 @@ pub(crate) enum Evaluation<'a> {
 
 /// `defmacro <name>(), do: <what the evaluation makes>`, published as
 /// private, and the call that runs it.
+#[derive(Clone)]
 pub(crate) struct Evaluator {
     pub(crate) definition: QuotedSourceRoot,
     pub(crate) invocation: QuotedSourceRoot,

@@ -17430,7 +17430,7 @@ fn compiler2_interp_reports_a_fail_with_no_last_resort_as_an_internal_error() {
 
     let dbg = DbgCapture::new();
     let tel = ConfiguredTelemetry::new();
-    let (types, transport) = compiler.world_mut().types_mut_and_transport();
+    let (types, transport, _) = compiler.world_mut().types_transport_and_output();
     let error = crate::ir_interp::run_backend_main(
         types,
         transport,
