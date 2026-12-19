@@ -2,7 +2,8 @@
   "assignee": "",
   "blocked_by": [
     "fz-t93.64",
-    "fz-t93.69"
+    "fz-t93.69",
+    "fz-t93.70"
   ],
   "blocks": [
     "fz-9zq.39.6"
@@ -16,5 +17,5 @@
   "status": "open",
   "title": "A job about an executable that needs a claim and has none concludes, so the stranded cone of a retracted root unwinds",
   "type": "task",
-  "updated_at": "2026-12-19T19:23:36Z"
+  "updated_at": "2026-12-19T20:13:06Z"
 }
