@@ -497,7 +497,11 @@ is depends on how the key was reached. A root entry is `SeedRoot`'s: it
 publishes `Activation`/`ActivationInputs` for its entry from the root's own
 input. A callee reached over a call edge is its CALLER's: `analyze_activation`
 publishes `Activation(callee)` and contributes the callee's input row, and
-withdraws both only on a rebased conclusion. `Job::SeedActivation` owns the
+withdraws both only on a rebased conclusion. For a seated callee, a rebased
+run that no longer claims it withdraws the row with the claim
+(`world::claims_a_rebase_drops`); an unseated callee keeps its row, because
+`seed_activation_producer` would hand a key with no row to `SeedActivation`.
+`Job::SeedActivation` owns the
 third case and only the third case -- an activation the runtime-demand
 frontier minted from a callable surface (`jobs::runtime_demand`), which no
 analysis ever walked and no caller ever claimed. It reconstructs the inputs
