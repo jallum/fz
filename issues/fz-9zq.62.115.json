@@ -10,9 +10,15 @@
   "id": "fz-9zq.62.115",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "2026-12-18: fz-9zq.62.110, which blocked this, was ABANDONED, not delivered (see its last comment). This ticket is unblocked only on paper. Note also the user's policy of the same day (no answer change at a limit) and their judgment that blending a key's rows into one is unsound; this ticket's premise (one joined row per key) should be re-read against both before anyone starts it.",
+      "timestamp": "2026-12-19T03:19:34Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "An activation reads one input row",
   "type": "task",
-  "updated_at": "2026-12-14T01:32:01Z"
+  "updated_at": "2026-12-19T03:19:34Z"
 }
