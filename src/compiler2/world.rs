@@ -767,12 +767,14 @@ impl World {
         // and a rebased conclusion, which replaces. Non-semantic publishers
         // use normal replacement so source/root changes can withdraw
         // genuinely stale external contributions.
-        if effects.retired
+        let retired_demand_answered = if effects.retired
             && let Job::DeriveRuntimeDemand(key) = &job
         {
-            self.runtime_demand_inputs.remove(key);
             self.runtime_demands.remove(key);
-        }
+            self.answer_that_nothing_is_asked(key)
+        } else {
+            None
+        };
         let rebased = self.work_graph.rebased(&job);
         // The work graph is the single source of truth for each publisher's
         // prior output frontier (it tracks every job's facts under the identical
@@ -867,6 +869,7 @@ impl World {
         };
         let mut outputs = effects.outputs;
         let mut changed = effects.changed;
+        changed.extend(retired_demand_answered);
         let contribution_derivations = if waits.is_empty() {
             let sends = split_runtime_demand_sends(
                 &job,
@@ -2477,6 +2480,13 @@ impl World {
         self.body_keying.get(function).copied()
     }
 
+    /// Whether a call into `function`'s cycle has a slot the cycle supplies,
+    /// by `function`'s keying answer.
+    pub(crate) fn supplies_slots_from_its_cycle(&self, function: FunctionId) -> bool {
+        self.body_keying(function)
+            .is_some_and(|keying| keying.cycle_supplied != 0)
+    }
+
     pub(crate) fn static_callees(&self, function: FunctionId) -> &[FunctionId] {
         self.static_callees
             .get(function)
@@ -3120,9 +3130,10 @@ impl World {
 
     /// The keying facts of a CALL to `function` with `inputs`: those of the
     /// key itself, and, when an argument carries a constructor (only such an
-    /// argument can be a rung of an ascent), the callee's cycle: its keying
-    /// answer and its static reach, which says whether the call is inside that
-    /// cycle.
+    /// argument can be a rung of an ascent), the callee's keying answer. Its
+    /// static reach, which says whether the call is inside the callee's cycle,
+    /// is read only when that answer names a slot the cycle supplies: no other
+    /// call's key depends on it.
     pub(crate) fn require_call_key_facts(
         &mut self,
         root: RootId,
@@ -3130,18 +3141,30 @@ impl World {
         inputs: &[Ty],
         uses: &mut UseCollector,
     ) -> bool {
-        let mut ready = self.require_activation_key_facts(root, function, inputs, uses);
-        if self.types.any_carries_constructors(inputs) {
-            for cycle in [FactKey::Recursive(function), FactKey::StaticReach(function)] {
-                if self.has_fact(&cycle) {
-                    uses.read(cycle);
-                } else {
-                    ready = false;
-                    uses.wait(cycle);
-                }
-            }
+        let ready = self.require_activation_key_facts(root, function, inputs, uses);
+        if !self.types.any_carries_constructors(inputs) {
+            return ready;
         }
-        ready
+        let keying = FactKey::Recursive(function);
+        let reach = FactKey::StaticReach(function);
+        if !self.has_fact(&keying) {
+            uses.wait(keying);
+            if !self.has_fact(&reach) {
+                uses.wait(reach);
+            }
+            return false;
+        }
+        uses.read(keying);
+        if !self.supplies_slots_from_its_cycle(function) {
+            return ready;
+        }
+        if self.has_fact(&reach) {
+            uses.read(reach);
+            ready
+        } else {
+            uses.wait(reach);
+            false
+        }
     }
 
     /// Reads or waits on every fact the key of `function` at `inputs` reads,
@@ -4637,6 +4660,15 @@ impl World {
 
     /// Records a concluded answer to how much of each input an executable
     /// needs, replacing the one standing; whether it changed.
+    /// Concludes that `key` asks nothing of any of its inputs: what a demand
+    /// nothing claims any more knows. `Some` with the fact when that answer
+    /// differs from the one standing.
+    fn answer_that_nothing_is_asked(&mut self, key: &ExecutableKey) -> Option<FactKey> {
+        let nothing = vec![RuntimeDemand::ignore(); key.input_len(&self.types)];
+        self.conclude_runtime_demand_inputs(key.clone(), nothing)
+            .then(|| FactKey::RuntimeDemandInputs(key.clone()))
+    }
+
     pub(crate) fn conclude_runtime_demand_inputs(&mut self, key: ExecutableKey, inputs: Vec<RuntimeDemand>) -> bool {
         let answer = StampedRuntimeDemandInputs {
             demands: inputs,

@@ -553,11 +553,14 @@ pub(super) fn retire_unclaimed(world: &World, job: &Job, activation: &Activation
     if world.has_fact(&activation_fact) {
         return None;
     }
-    if matches!(job, Job::DeriveRuntimeDemand(_)) {
-        // A retired demand has no answer for transport. Its activation read
-        // wakes it if a caller supplies this key again.
+    if let Job::DeriveRuntimeDemand(executable) = job {
+        // Nothing claims the activation, so the demand is known to ask nothing
+        // of its inputs, and a demand still waiting on it hears that. It has no
+        // demand for transport. Its activation read wakes it if a caller
+        // supplies this key again.
         return Some(JobEffects {
             reads: current_uses([activation_fact]),
+            outputs: vec![FactKey::RuntimeDemandInputs(executable.clone())],
             retired: true,
             ..JobEffects::default()
         });
@@ -4160,9 +4163,9 @@ fn cycle_supplied_slots(world: &World, caller: &ActivationKey, function: Functio
     if !world.types().any_carries_constructors(arg_types) {
         return Vec::new();
     }
-    let in_cycle = world.reach_returns_to(function, caller.function);
-    let mask = if in_cycle {
-        world.body_keying(function).map_or(0, |keying| keying.cycle_supplied)
+    let supplied = world.body_keying(function).map_or(0, |keying| keying.cycle_supplied);
+    let mask = if supplied != 0 && world.reach_returns_to(function, caller.function) {
+        supplied
     } else {
         0
     };
