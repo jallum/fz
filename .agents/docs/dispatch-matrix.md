@@ -1472,7 +1472,7 @@ reachability and clause binding consume the same proof. An outcome reached by
 several paths -- a clause `other` that follows `%{b: b}` misses it for non-maps
 and for maps without `:b` -- retains one input row per path; the semantic
 consumers (`case`, `receive`, function heads) group them with `outcome_paths`
-and judge a spec refusal over the whole group with `analyze_paths`.
+and judge a spec refusal over the whole group with `Paths`.
 
 ## Vocabulary Boundary
 
