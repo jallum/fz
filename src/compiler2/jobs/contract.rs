@@ -408,7 +408,7 @@ fn number_safe_wire(
             "{} is declared `{}`, which admits an integer, a float or a reference, but its wire class is \
              one reference word that cannot carry a number; declare it `stored_value`",
             place(),
-            types.display_for_diag(resolved),
+            types.display(resolved),
         ));
     }
     Ok(wire)

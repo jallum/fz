@@ -29042,7 +29042,7 @@ fn a_return_that_gains_one_atom_a_round_climbs_to_the_last_atom_of_the_chain() {
         .map(|ty| {
             world
                 .types()
-                .display_for_diag(&ty)
+                .display(&ty)
                 .split(" | ")
                 .map(str::to_string)
                 .collect::<BTreeSet<_>>()

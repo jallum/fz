@@ -5222,10 +5222,6 @@ impl Types {
     pub fn display(&self, a: &Ty) -> String {
         format::display_ty(self.ctx(), a)
     }
-
-    pub fn display_for_diag(&self, a: &Ty) -> String {
-        format::display_ty(self.ctx(), a)
-    }
 }
 
 impl SharedTypes for Types {
@@ -5522,10 +5518,6 @@ impl SharedClosureTypes for Types {
 impl SharedRenderTypes for Types {
     fn display(&self, a: &Self::Ty) -> String {
         Types::display(self, a)
-    }
-
-    fn display_for_diag(&self, a: &Self::Ty) -> String {
-        Types::display_for_diag(self, a)
     }
 }
 
