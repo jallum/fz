@@ -1387,12 +1387,12 @@ pub(crate) fn on_a_small_stack<R: Send + 'static>(work: impl FnOnce() -> R + Sen
         .expect("the work finishes on the small stack")
 }
 
-/// Drives `world` until `fact` settles, demanding nothing but it: its
+/// Drives `world` until `fact` is concluded, demanding nothing but it: its
 /// producer waits on the facts it is gated on, and each drive lands one more
 /// of them, as the macro door's loop does.
 pub(crate) fn settle_only(world: &mut World, tel: &ConfiguredTelemetry, fact: &FactKey) {
     let mut sessions = super::pull::ProductSessions::default();
-    while !world.fact_is_settled(fact) {
+    while !world.fact_is_concluded(fact) {
         let demanded = world.demand_fact_producer(fact, super::WorkStartReason::Ignition);
         let outcome = super::drive::ExecutionContext::drive_standalone(world, tel, &mut sessions, None);
         assert!(

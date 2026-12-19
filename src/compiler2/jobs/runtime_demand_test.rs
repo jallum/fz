@@ -812,3 +812,64 @@ mod held_demands {
             .sum()
     }
 }
+
+mod walk_depth {
+    use crate::compiler2::drive::FactKey;
+    use crate::compiler2::drive_harness::{entries_walked, on_a_small_stack, settle_only};
+    use crate::compiler2::{ExecutableNeed, World};
+    use crate::telemetry::{Capture, ConfiguredTelemetry};
+
+    /// Derives the runtime demand of `f`, whose body is `steps` then `x`, on a
+    /// small stack, demanding nothing but that one fact; `f` is the root, so
+    /// its executable is the root's. Answers the most entries one walk of it
+    /// visited.
+    fn deepest_demand_walk(steps: String) -> u64 {
+        on_a_small_stack(move || {
+            let tel = ConfiguredTelemetry::new();
+            let walks = Capture::new();
+            walks.install(&tel, &["fz", "compiler2", "runtime_demand", "walk"]);
+            let mut world = World::new();
+            world.submit_code(
+                Some("long_body.fz".to_string()),
+                format!("def f(x) do\n{steps}    x\nend\n"),
+            );
+            let root = world.submit_root(None, "f".to_string(), 1, ExecutableNeed::Value);
+            let fact = FactKey::RuntimeDemand(world.root_entry_executable(root));
+            settle_only(&mut world, &tel, &fact);
+            entries_walked(&walks)
+                .into_iter()
+                .max()
+                .expect("f's runtime demand is walked")
+        })
+    }
+
+    /// Each entry's demand is what the entry it delivers to demands, so the
+    /// walk reaches the end of a chain of ten thousand calls before it can
+    /// answer the first; it holds that chain on the heap. The walk table
+    /// counts the entries a call delivers to, each walked once; the clause's
+    /// own entry is walked for what it reads and is not recorded.
+    #[test]
+    fn a_chain_of_ten_thousand_calls_derives_its_demand_on_a_small_stack() {
+        let steps = (1..=10_000).map(|i| format!("    x = x + {i}\n")).collect::<String>();
+        assert_eq!(
+            deepest_demand_walk(steps),
+            9_999,
+            "every entry after the clause's, each walked once"
+        );
+    }
+
+    /// Both arms of each `if` deliver to the join that continues the body, so
+    /// the walk reaches the rest of the body through every earlier `if`; the
+    /// join, reached again with the demand it was walked with, answers from
+    /// the walk table.
+    #[test]
+    fn a_chain_of_two_thousand_ifs_derives_its_demand_on_a_small_stack() {
+        let steps = (1..=2_000)
+            .map(|i| format!("    x = if x > {i}, do: x + 1, else: x + 2\n"))
+            .collect::<String>();
+        assert!(
+            deepest_demand_walk(steps) >= 2_000 * 3,
+            "each if walks its own entry and both arms"
+        );
+    }
+}
