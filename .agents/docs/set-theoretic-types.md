@@ -631,7 +631,8 @@ makes the key a join homomorphism (fz-kdt.80). A debug-build assert in
 `TypeInterner::intern` (`debug_assert_dnf_axes_hygienic`) checks the
 empty-clause invariant on all five axes, that the four denotational axes have
 nothing left to absorb, and callable idempotence; it runs on an index miss, so
-it costs one sweep per distinct descriptor. The tuple-emptiness
+it costs one sweep per distinct descriptor. Its walks count into counters no
+test reads, so the work counters tests pin read the same in debug and release. The tuple-emptiness
 test (`emptiness::phi_tuple`) returns early on an empty coordinate, and the split it runs drops
 negations disjoint from the product (`Descr::is_disjoint` answers that
 without building the meet), so it explores only inhabited splits

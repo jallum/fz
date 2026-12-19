@@ -23,8 +23,10 @@ described in full in `.agents/docs/fact-engine.md`.
   that stands on a dead wait. `unheld_waits` answers which of a popped job's
   standing waits do not hold for it. `assert_no_ready_job_is_asleep`,
   `assert_no_blocked_job_stands_on_an_unstarted_producer` and
-  `assert_every_blocked_job_is_waited` are the debug checks of what a drain
-  leaves. A dirty claim always has a queued or blocked publisher.
+  `assert_every_blocked_job_is_waited` are the checks of what a drain leaves.
+  No blocked job is asleep with every wait met: checked in every build, once
+  per drain. A dirty claim always has a queued or blocked publisher, and the
+  other two hold: checked in debug builds.
   `DriveOutcome`, `FatalError`, `WorkStart` and `WorkStartTally` are the
   vocabulary a drive loop reports in. The engine originates one work-start
   reason itself, `WorkStart::ChangedRevisionWake` (a wake); every other

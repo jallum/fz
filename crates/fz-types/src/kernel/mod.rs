@@ -702,6 +702,14 @@ impl TypeInterner {
     }
 
     fn ctx(&self) -> TyCtx<'_> {
+        #[cfg(any(test, feature = "test-support"))]
+        return self.ctx_over(&self.work);
+        #[cfg(not(any(test, feature = "test-support")))]
+        return self.ctx_over();
+    }
+
+    /// A context whose walks count their work into `work`.
+    fn ctx_over<'s>(&'s self, #[cfg(any(test, feature = "test-support"))] work: &'s InterningWork) -> TyCtx<'s> {
         TyCtx {
             arena: &self.arena,
             exact_arrow_evidence: false,
@@ -710,15 +718,15 @@ impl TypeInterner {
             recursion: &self.recursion,
             element_differences: &self.element_differences,
             #[cfg(any(test, feature = "test-support"))]
-            tuple_emptiness_steps: &self.work.tuple_emptiness_steps,
+            tuple_emptiness_steps: &work.tuple_emptiness_steps,
             #[cfg(any(test, feature = "test-support"))]
-            tuple_projection_steps: &self.work.tuple_projection_steps,
+            tuple_projection_steps: &work.tuple_projection_steps,
             #[cfg(any(test, feature = "test-support"))]
-            map_emptiness_steps: &self.work.map_emptiness_steps,
+            map_emptiness_steps: &work.map_emptiness_steps,
             #[cfg(any(test, feature = "test-support"))]
-            map_projection_steps: &self.work.map_projection_steps,
+            map_projection_steps: &work.map_projection_steps,
             #[cfg(any(test, feature = "test-support"))]
-            descr_reads: &self.work.descr_reads,
+            descr_reads: &work.descr_reads,
         }
     }
 
@@ -730,9 +738,15 @@ impl TypeInterner {
     /// the index carries no provably-empty clause on any axis, nothing left to
     /// absorb on the four denotational axes, and no exact duplicate on the
     /// callable axis. This runs on an index MISS, so it costs one sweep per
-    /// distinct descriptor.
+    /// distinct descriptor. Its walks count into counters nobody reads, so
+    /// the work a test observes is the same in debug and release builds.
     #[cfg(debug_assertions)]
     fn debug_assert_dnf_axes_hygienic(&self, d: &Descr) {
+        #[cfg(any(test, feature = "test-support"))]
+        let unobserved = InterningWork::default();
+        #[cfg(any(test, feature = "test-support"))]
+        let cx = self.ctx_over(&unobserved);
+        #[cfg(not(any(test, feature = "test-support")))]
         let cx = self.ctx();
         debug_assert_no_empty_clauses(cx, &d.tuples, emptiness::tuple_clause_empty, "tuples");
         debug_assert_no_empty_clauses(cx, &d.lists, emptiness::list_clause_empty, "lists");
