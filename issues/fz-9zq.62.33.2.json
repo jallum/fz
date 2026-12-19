@@ -11,11 +11,15 @@
     {
       "text": "2026-12-19 experiment (Remediation), throwaway tree at 075e006dd, removed; patch fz-probes/77-21-frames/keep-cells.patch, prediction and result prediction-keep-cells.md, output keep-cells-climb.txt.\nARM: list_ty always conses the items onto the tail when there is a tail (ladder and cells_ty skipped for that case).\nRESULT: the frame-stack test did not end in 590 s (control 22 s, 448 G); 775 MB and climbing. A per-analysis print stopped at 150 s reached analysis 187: key/3's stack closes at analysis 31 into a positional recursive type, the shape the hand solution states (the control flattens it at 28); but the accumulator and value columns print at 15, 279, 644, 12,123, 153,534, 435,753 and up to 830,034 characters.\nWHAT IT SAYS for done-when (a): the flattening is doing two jobs. It loses positions (the precision fault), and it limits a climb the clash fold does not close for two unknowns recursive through each other (the hand solution's a and v). It cannot be removed on its own. My earlier reading that the flattening causes the growth is refuted and corrected in RESULTS.md.\nNOT RUN on this arm: lib suite, fixture matrix, 01951 / 01860 counts; an arm that does not finish a 23-line program would spend the matrix on drive-limit stops.\nNEXT (reading): why the clash fold does not close a and v the first time their growth wraps. This ticket should wait on that answer.",
       "timestamp": "2026-12-19T08:18:12Z"
+    },
+    {
+      "text": "2026-12-19 kernel-only experiment (Remediation), throwaway tree removed; fz-probes/77-21-frames/{prediction-kernel-fold.md, kernel-fold.patch, kernel-fold-output.txt}. The frame-stack program's two unknowns, a = [] | [{binary, v} | a] and v = int | [{binary, v} | a], iterated by hand in a kernel test the way an input column is joined (clash_fold_join, else union), from a = [], v = int: they do not close in 12 rounds. Printed lengths a: 27, 38, 109, 128, 527, 560, 1,988, 978, 5,872, 3,650, 14,569, 6,475; v: 26, 59, 108, 246, 461, 879, 1,311, 3,901, 4,501, 7,250, 9,971, 18,608. The fold fires in nearly every round and its result is not a fixpoint; after 12 rounds neither is comparable with its hand solution. The same loop with one unknown closes at round 2. The fold works one column at a time, so a's fold cannot name v and keeps v's value as a finite copy that the next round replaces with a larger one. This ticket (list_ty's ladder) is a compensation for that and waits on it.",
+      "timestamp": "2026-12-19T08:20:37Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A list built from exact items over an exact tail keeps its positions",
   "type": "bug",
-  "updated_at": "2026-12-19T08:18:12Z"
+  "updated_at": "2026-12-19T08:20:37Z"
 }
