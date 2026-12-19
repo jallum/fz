@@ -29,10 +29,33 @@ fn push_frame(region: &mut Region, words: usize) -> *mut u8 {
     at
 }
 
+/// The live frames, oldest first. This walks as a major collection does, so it
+/// marks every frame walked.
 fn frames(region: &Region) -> Vec<*mut u8> {
-    let mut seen = Vec::new();
-    unsafe { region.for_each_frame(|frame| seen.push(frame)) };
-    seen
+    let mut newest_chunk_first = Vec::new();
+    unsafe { region.walk_frames(Generation::Major, |frame| newest_chunk_first.push(frame)) };
+    let mut chunks: Vec<Vec<*mut u8>> = Vec::new();
+    for frame in newest_chunk_first {
+        let chunk = region.chunk_of(frame as u64);
+        match chunks.last_mut() {
+            Some(group) if region.chunk_of(group[0] as u64) == chunk => group.push(frame),
+            _ => chunks.push(vec![frame]),
+        }
+    }
+    chunks.into_iter().rev().flatten().collect()
+}
+
+/// Frames of two slot words: 32 bytes, so a chunk holds this many.
+const SMALL_FRAMES_PER_CHUNK: usize = (REGION_CHUNK_BYTES - HEADER_BYTES) / 32;
+
+/// A minor walk of `region`, counting the frames it hands over.
+fn minor_walk(region: &Region) -> FrameWalk {
+    unsafe { region.walk_frames(Generation::Minor, |_| ()) }
+}
+
+/// A major walk of `region`, counting the frames it hands over.
+fn major_walk(region: &Region) -> FrameWalk {
+    unsafe { region.walk_frames(Generation::Major, |_| ()) }
 }
 
 /// Intent: a process that never pends a call takes no memory for frames.
@@ -506,4 +529,190 @@ fn the_chunks_a_region_holds_are_in_use_bytes_and_its_peak() {
 #[test]
 fn a_chunk_header_is_forty_eight_bytes() {
     assert_eq!(HEADER_BYTES, 48);
+}
+
+/// Intent: a walk marks each frame it hands over, so the next minor walk hands
+/// over only the frames pushed since, however many frames lie beneath them.
+#[test]
+fn a_minor_walk_hands_over_only_the_frames_pushed_since_the_last_walk() {
+    let mut region = Region::new();
+    for _ in 0..1000 {
+        push_frame(&mut region, 2);
+    }
+    assert_eq!(minor_walk(&region).walked, 1000, "nothing is walked yet");
+
+    let fresh: Vec<_> = (0..5).map(|_| push_frame(&mut region, 2)).collect();
+    let mut handed = Vec::new();
+    let walk = unsafe { region.walk_frames(Generation::Minor, |frame| handed.push(frame)) };
+
+    assert_eq!(handed, fresh, "exactly the new frames, oldest first");
+    assert_eq!(walk.walked, 5);
+    assert_eq!(minor_walk(&region).walked, 0, "and they are walked now");
+}
+
+/// Intent: the walked frames are the region's oldest, so a minor walk reads
+/// the chunks from the newest and stops after the first one that held a walked
+/// frame: the frames it reads without walking are one chunk's, not the region's.
+#[test]
+fn a_minor_walk_stops_after_the_first_chunk_that_held_a_walked_frame() {
+    let mut region = Region::new();
+    for _ in 0..5 * SMALL_FRAMES_PER_CHUNK {
+        push_frame(&mut region, 2);
+    }
+    assert_eq!(region.chunk_count(), 5, "five chunks, each full");
+    assert_eq!(major_walk(&region).walked, 5 * SMALL_FRAMES_PER_CHUNK as u64);
+
+    push_frame(&mut region, 2);
+    assert_eq!(region.chunk_count(), 6, "the new frame starts a chunk");
+
+    assert_eq!(
+        minor_walk(&region),
+        FrameWalk {
+            walked: 1,
+            passed_over: SMALL_FRAMES_PER_CHUNK as u64
+        },
+        "the new chunk is walked, the chunk beneath it is read and passed over, and no chunk beyond is read"
+    );
+}
+
+/// Intent: a major collection moves every object it reaches, so it walks every
+/// frame whether or not an earlier walk marked it.
+#[test]
+fn a_major_walk_hands_over_every_frame_including_the_walked_ones() {
+    let mut region = Region::new();
+    let all: Vec<_> = (0..40).map(|_| push_frame(&mut region, 2)).collect();
+    assert_eq!(minor_walk(&region).walked, 40);
+
+    let mut handed = Vec::new();
+    let walk = unsafe { region.walk_frames(Generation::Major, |frame| handed.push(frame)) };
+
+    assert_eq!(
+        walk,
+        FrameWalk {
+            walked: 40,
+            passed_over: 0
+        }
+    );
+    handed.sort();
+    let mut expected = all;
+    expected.sort();
+    assert_eq!(handed, expected);
+}
+
+/// Intent: a frame pushed where a walked frame was is not walked, however the
+/// two differ in size: a push writes the whole header word.
+#[test]
+fn a_frame_pushed_where_a_walked_frame_was_is_unwalked() {
+    let mut region = Region::new();
+    let beneath = push_frame(&mut region, 2);
+    let walked = push_frame(&mut region, 2);
+    assert_eq!(minor_walk(&region).walked, 2);
+
+    region.release(walked);
+    let bigger = push_frame(&mut region, 4);
+    assert_eq!(bigger, walked, "the push reuses the address");
+    let mut handed = Vec::new();
+    unsafe { region.walk_frames(Generation::Minor, |frame| handed.push(frame)) };
+    assert_eq!(handed, vec![bigger]);
+
+    region.release(bigger);
+    let smaller = push_frame(&mut region, 0);
+    let after = push_frame(&mut region, 2);
+    let mut handed = Vec::new();
+    unsafe { region.walk_frames(Generation::Minor, |frame| handed.push(frame)) };
+    assert_eq!(
+        handed,
+        vec![smaller, after],
+        "a smaller frame and the one after it are both new"
+    );
+    assert!(region.contains(beneath as u64), "the frame beneath is still held");
+}
+
+/// Intent: the walked mark is invisible to every reader of a frame's layout:
+/// size, shape and halt kind read the same before and after a walk.
+#[test]
+fn a_walked_frame_reads_as_it_did_before() {
+    use crate::any_value::{closure_flags, closure_flags_halt_kind};
+    let mut region = Region::new();
+    let shape = ContinuationShape {
+        words: 5,
+        refs: 2,
+        pairs: 1,
+    };
+    let frame = region.push(shape.size());
+    let header = shape.header_word(3);
+    unsafe { (frame as *mut u64).write(header) };
+    let read = |frame: *mut u8| unsafe {
+        (
+            closure_size(frame),
+            ContinuationShape::of(frame),
+            closure_flags_halt_kind(closure_flags(frame)),
+            crate::any_value::closure_is_continuation(frame),
+        )
+    };
+    let before = read(frame);
+
+    assert_eq!(minor_walk(&region).walked, 1);
+
+    assert_eq!(read(frame), before);
+    let after = unsafe { (frame as *const u64).read() };
+    assert_eq!(after & !WALKED, header, "the mark is the only bit that changed");
+    assert_ne!(after & WALKED, 0);
+}
+
+/// Intent: a region whose frames all lie in the chunk a process's shell
+/// embeds is walked and marked like any other.
+#[test]
+fn frames_in_an_embedded_chunk_are_walked_once() {
+    let layout = std::alloc::Layout::from_size_align(REGION_CHUNK_BYTES, REGION_CHUNK_BYTES).unwrap();
+    let base = unsafe { std::alloc::alloc(layout) };
+    let mut region = unsafe { Region::on_embedded_chunk(base) };
+    for _ in 0..7 {
+        push_frame(&mut region, 2);
+    }
+    assert_eq!(region.chunk_count(), 1);
+
+    assert_eq!(
+        minor_walk(&region),
+        FrameWalk {
+            walked: 7,
+            passed_over: 0
+        }
+    );
+    assert_eq!(
+        minor_walk(&region),
+        FrameWalk {
+            walked: 0,
+            passed_over: 7
+        }
+    );
+
+    region.free_all();
+    unsafe { std::alloc::dealloc(base, layout) };
+}
+
+/// Intent: an oversize frame has a chunk of its own; walking before and after
+/// it, with small frames on either side, hands over each frame once.
+#[test]
+fn an_oversize_frame_is_walked_once_and_the_frames_around_it_when_they_are_new() {
+    let mut region = Region::new();
+    push_frame(&mut region, 2);
+    let big = push_frame(&mut region, 8191);
+    push_frame(&mut region, 2);
+    assert_eq!(minor_walk(&region).walked, 3);
+
+    let newer = push_frame(&mut region, 2);
+    let mut handed = Vec::new();
+    unsafe { region.walk_frames(Generation::Minor, |frame| handed.push(frame)) };
+    assert_eq!(handed, vec![newer]);
+
+    region.release(big);
+    let again = push_frame(&mut region, 8191);
+    let mut handed = Vec::new();
+    unsafe { region.walk_frames(Generation::Minor, |frame| handed.push(frame)) };
+    assert_eq!(
+        handed,
+        vec![again],
+        "the frame pushed over the walked oversize one is new"
+    );
 }

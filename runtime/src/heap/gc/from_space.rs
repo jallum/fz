@@ -43,6 +43,15 @@ impl FromSpace {
         }
     }
 
+    /// The generation this collection is.
+    pub(in super::super) fn generation(&self) -> Generation {
+        if self.minor {
+            Generation::Minor
+        } else {
+            Generation::Major
+        }
+    }
+
     /// Whether the collection moves the object at `p`, whose literal bit is
     /// `literal`: untagged and, for a minor collection, young. An edge of a
     /// data object is a literal or a heap pointer, so this asks nothing more;
