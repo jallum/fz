@@ -1,0 +1,4 @@
+# Keying a call into a cycle records the callee's static reach beside its recursion, and a
+# cycle's runtime demand walks its members' asks to find an owner outside the cycle.
+derivations +30
+reads handed +5919

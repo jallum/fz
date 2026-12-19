@@ -4060,7 +4060,7 @@ fn call_key(world: &mut World, caller: &ActivationKey, function: FunctionId, arg
     if supplied.is_empty() {
         return world.activation_key(caller.root, function, arg_types);
     }
-    let entry = caller.seat.map_or((caller.function, caller.arrow), |seat| seat.entry);
+    let entry = caller.cycle_entry();
     if function == entry.0 {
         let mut key_types = arg_types.to_vec();
         let own = world.types().arrow_params(&entry.1);

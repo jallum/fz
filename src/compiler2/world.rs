@@ -473,7 +473,7 @@ impl World {
             runtime_demand_type_projections: HashMap::default(),
             runtime_demands: HashMap::default(),
             runtime_demand_inputs: HashMap::default(),
-            runtime_demand_input_contributions: RuntimeDemandInputMap::new(),
+            runtime_demand_input_contributions: runtime_demand_asks(),
             incoming_input_contributions: ContributionMap::new(),
             roots: RootMap::new(),
             macro_roots: HashMap::default(),
@@ -1494,6 +1494,31 @@ impl World {
             }
         }
         Some(run)
+    }
+
+    /// Whether an ask reaches `executable` from outside its call cycle,
+    /// directly or through the asks of other members of the cycle. Members
+    /// that only ask each other own nothing: a cycle an edit left behind keeps
+    /// asking itself, and must not keep itself alive. Every member's asks it
+    /// looks at are read, so an owner arriving or leaving reruns the reader.
+    pub(crate) fn runtime_demand_owned(&self, executable: &ExecutableKey, uses: &mut UseCollector) -> bool {
+        let asks = &self.runtime_demand_input_contributions;
+        let mut seen = HashSet::default();
+        let mut pending = vec![executable];
+        while let Some(asked) = pending.pop() {
+            if !seen.insert(asked) {
+                continue;
+            }
+            uses.read(FactKey::RuntimeDemandInput(asked.clone()));
+            if asks.has_outside_contributor(asked) {
+                return true;
+            }
+            pending.extend(asks.contributors(asked).filter_map(|(asker, _)| match asker {
+                Job::DeriveRuntimeDemand(member) => Some(member),
+                _ => None,
+            }));
+        }
+        false
     }
 
     pub(crate) fn runtime_demand_input(&self, key: &ExecutableKey) -> Option<&TargetDemandContribution> {
@@ -2951,8 +2976,10 @@ impl World {
     }
 
     /// The keying facts of a CALL to `function` with `inputs`: those of the
-    /// key itself, and the callee's cycle when an argument carries a
-    /// constructor, since only such an argument can be a rung of an ascent.
+    /// key itself, and, when an argument carries a constructor (only such an
+    /// argument can be a rung of an ascent), the callee's cycle: its keying
+    /// answer and its static reach, which says whether the call is inside that
+    /// cycle.
     pub(crate) fn require_call_key_facts(
         &mut self,
         root: RootId,
@@ -2962,12 +2989,13 @@ impl World {
     ) -> bool {
         let mut ready = self.require_activation_key_facts(root, function, inputs, uses);
         if self.types.any_carries_constructors(inputs) {
-            let cycle = FactKey::Recursive(function);
-            if self.has_fact(&cycle) {
-                uses.read(cycle);
-            } else {
-                ready = false;
-                uses.wait(cycle);
+            for cycle in [FactKey::Recursive(function), FactKey::StaticReach(function)] {
+                if self.has_fact(&cycle) {
+                    uses.read(cycle);
+                } else {
+                    ready = false;
+                    uses.wait(cycle);
+                }
             }
         }
         ready
@@ -4000,6 +4028,17 @@ struct RuntimeDemandSends {
     /// acyclic program's demand settles as it is published instead of waiting
     /// for the drain to break a read cycle.
     apart: Vec<fz_engine::DerivationEffects<super::drive::Derivation, DependencyKey>>,
+}
+
+/// The asks made of each executable's runtime demand, grouped by call cycle:
+/// a cycle's demand is owned only by an ask from outside the cycle.
+pub(crate) fn runtime_demand_asks() -> RuntimeDemandInputMap<Job> {
+    RuntimeDemandInputMap::grouped(asks_from_inside)
+}
+
+/// Whether `asker` asks `asked` from inside `asked`'s call cycle.
+fn asks_from_inside(asked: &ExecutableKey, asker: &Job) -> bool {
+    matches!(asker, Job::DeriveRuntimeDemand(from) if from.activation.cycle_entry() == asked.activation.cycle_entry())
 }
 
 fn split_runtime_demand_sends(

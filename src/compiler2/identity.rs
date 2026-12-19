@@ -291,6 +291,15 @@ pub struct ExecutableKey {
     pub need: ExecutableNeed,
 }
 
+impl ActivationKey {
+    /// The activation that entered this activation's call cycle: its seat's
+    /// entry, or itself when it holds no seat. Activations with the same entry
+    /// are one cycle group.
+    pub fn cycle_entry(&self) -> (FunctionId, Ty) {
+        self.seat.map_or((self.function, self.arrow), |seat| seat.entry)
+    }
+}
+
 impl ExecutableKey {
     /// How many inputs this executable takes: its activation's, and the
     /// destination an `Into` need adds. Every reader of an executable's arity

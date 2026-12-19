@@ -593,6 +593,21 @@ gave (see `fact-engine.md`, "Executable facts and runtime demand").
 Peer-dependent capture/input contributions wait for an absent target. It never
 waits for a cyclic peer to settle.
 
+The job sends anything at all only while its demand is owned
+(`World::runtime_demand_owned`): an ask reaches it from outside its call cycle,
+directly or through the asks of other members of that cycle. Activations that
+share a `cycle_entry` (the seat's entry, or the activation itself when it holds
+no seat) are one cycle group, and an ask from a `DeriveRuntimeDemand` of the
+same group is an inside ask. Inside asks alone own nothing: an edit can leave
+behind a cycle whose members only ask each other, and such a ring would
+otherwise keep itself alive. The walk reads `RuntimeDemandInput` of every
+member it looks at. That store is grouped
+(`ContributionMap::grouped`, built by `world::runtime_demand_asks`), so a
+member's fact also moves when its first outside ask arrives or its last one
+leaves, and, while it has none, when an inside ask arrives or leaves: an
+owner can arrive asking for no more than the cycle already asks, and its
+readers still hear it.
+
 Each formula conclusion owns a complete forward contribution set. A wait-free
 conclusion atomically replaces that publisher's exact target contributions, so
 omission retracts only that publisher. A blocked run extends without recanting
