@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T10:48:42Z",
+  "description": "Found by Bugs and Cleanup (fz-j41, 2026-12-19). `fz2 build --dump native=` is not deterministic: the same base binary on fixtures/00009_no_runtime.fz, three runs, gives three different files (first difference at line 284 or 303, in the order of a printed map such as block_param_reprs). The backend dump is deterministic. That makes native dumps useless for A/B comparisons (every census that wants a native dump must normalize or avoid it). Owner: Bugs and Cleanup (after fz-j41 (i); not before). Duplicate search (native dump, block_param_reprs, nondetermin, dump native): nothing equal (fz-t93.29/.31 concern job order, not dump text).\nDone when: a red-first test builds the same program three times with --dump native= and compares the files byte for byte (equal); the printed maps are written in an order read from structure (sorted by key), not hash order; every other dump text unchanged; removals by name (any sort-at-the-reader helpers the dump users carry, if they exist: census first).",
+  "id": "fz-ny2",
+  "labels": [],
+  "priority": 3,
+  "status": "open",
+  "title": "The native dump prints the same build the same way every time",
+  "type": "bug",
+  "updated_at": "2026-12-19T10:48:42Z"
+}
