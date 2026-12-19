@@ -4,6 +4,7 @@
   "blocks": [
     "fz-9zq.62.110.17"
   ],
+  "closed_at": "2026-12-19T01:05:08Z",
   "created": "2026-12-18T18:19:47Z",
   "description": "Removal, own commit. 9c4877aca (.8.1) gave StatedInput::Answer the call's argument terms for the application reading, which is not built. After the seat removal nothing reads them (stated.rs:765 and :899, jobs/semantic.rs:585 and :4670 all ignore the field). Goes: the field, CallEmission::passed_to, the tests of .8.1 that pin the carried terms. Done when: dumps and the suite's red list are identical before and after.",
   "id": "fz-9zq.62.110.7.9",
@@ -20,8 +21,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "An answer term carries no argument terms",
   "type": "task",
-  "updated_at": "2026-12-19T00:23:23Z"
+  "updated_at": "2026-12-19T01:05:08Z"
 }
