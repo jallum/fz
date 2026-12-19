@@ -208,3 +208,15 @@ fn a_top_level_attribute_may_build_a_struct_of_a_module_defined_above_it() {
     let (value, _) = run_counting_evaluations("defmodule O do\n defstruct a: 1\nend\n@x %O{}\ndef main(), do: 1\n");
     assert_eq!(value, 1);
 }
+
+/// Until a module body runs its expressions, one that is not a definition is
+/// refused at the walk, not at the parser.
+#[test]
+fn a_module_body_expression_is_read_and_then_refused_as_no_macro() {
+    for body in ["42", "IO.puts(\"hi\")", "{a, b} = {1, 2}"] {
+        let (code, _) = refusal(&format!(
+            "defmodule M do\n {body}\n def f(), do: 1\nend\ndef main(), do: M.f()\n"
+        ));
+        assert_eq!(code, "macro/not-a-defmacro", "`{body}`");
+    }
+}
