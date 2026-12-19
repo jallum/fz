@@ -1,0 +1,44 @@
+#---
+# purpose: "a union of tagged tuples that holds itself is walked through one reference, in one function, through helpers, and when a result carries it"
+# args: 6
+# oracle: self
+# oracle.stamp: cb14214f95d79e71
+#---
+defmodule Tree do
+  def build(0), do: {:num, 1}
+  def build(n), do: {:add, build(n - 1), {:mul, {:num, n}, build(n - 1)}}
+
+  def eval({:num, n}), do: n
+  def eval({:add, a, b}), do: eval(a) + eval(b)
+  def eval({:mul, a, b}), do: eval(a) * eval(b)
+
+  def walk({:num, n}), do: n
+  def walk({:add, a, b}), do: add(a, b)
+  def walk({:mul, a, b}), do: mul(a, b)
+  def add(a, b), do: walk(a) + walk(b)
+  def mul(a, b), do: walk(a) * walk(b)
+
+  def deepest({:num, _}), do: {:ok, {:num, 0}, 0}
+  def deepest({_, a, b}) do
+    {:ok, left, l} = deepest(a)
+    {:ok, right, r} = deepest(b)
+    if l >= r, do: {:ok, left, l + 1}, else: {:ok, right, r + 1}
+  end
+
+  def found(tree) when elem(tree, 0) == :num, do: :error
+  def found(tree), do: {:ok, tree, 1}
+end
+
+defmodule Main do
+  def main() do
+    n = String.to_integer(hd(System.argv()))
+    tree = Tree.build(n)
+    IO.puts(Tree.eval(tree))
+    IO.puts(Tree.walk(tree))
+    {:ok, leaf, depth} = Tree.deepest(tree)
+    IO.inspect({leaf, depth})
+    IO.inspect(Enum.map([Tree.build(0), Tree.build(1)], &Tree.found/1))
+  end
+end
+
+Main.main()

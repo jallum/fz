@@ -510,39 +510,6 @@ mod binary_demand {
         all[0][index].clone()
     }
 
-    const EVALUATOR: &str = "def eval({:num, n}), do: n\n\
-         def eval({:add, a, b}), do: eval(a) + eval(b)\n\
-         def eval({:mul, a, b}), do: eval(a) * eval(b)\n\
-         def build(0), do: {:num, 1}\n\
-         def build(n), do: {:add, build(n - 1), {:mul, {:num, n}, build(n - 1)}}\n\
-         def main(), do: eval(build(3))\n";
-
-    /// An evaluator that calls itself on two fields of its argument has no
-    /// answer that reproduces itself. Asked for three fields, a call on a
-    /// field reads that field's three as well; asked that, the two calls
-    /// together read more lanes than a tuple travels in, so the answer falls
-    /// back to three fields. The run keeps everything an evaluation has asked
-    /// of the calls to itself, so it settles on the three fields and says how
-    /// many answers left something of that out.
-    #[test]
-    fn a_function_calling_itself_on_two_fields_of_its_argument_settles_on_what_it_has_asked() {
-        let tel = ConfiguredTelemetry::new();
-        let walks = Capture::new();
-        walks.install(&tel, &["fz", "compiler2", "runtime_demand", "walk"]);
-
-        let all = settled_input_demands_of(EVALUATOR, "eval", &tel);
-
-        let three_whole_fields = ShapeDemand::TupleFields(vec![RuntimeDemand::whole(); 3]);
-        assert!(
-            all.contains(&vec![three_whole_fields]),
-            "the executable of eval/1 that calls itself on both operands asks for three whole fields: {all:?}"
-        );
-        assert!(
-            own_input_demands_kept(&walks) > 0,
-            "an evaluation answered without something the run had asked of its own calls"
-        );
-    }
-
     /// Where every answer contains what was asked before it, keeping what was
     /// asked changes nothing: a loop that only climbs reports no answer kept.
     #[test]
