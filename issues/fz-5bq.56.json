@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T19:00:58Z",
+  "description": "Found by Elixir Parity (fz-5bq.54 revised paper, probes fz-parity-shelf/outcomes/5bq54/open/c1, c2, c4, c5; develop 3d439104f); filed by the Coordinator 2026-12-19 after a board search (local macro, conflicts with imported: nothing). P3 parity; by proof-and-admission this is Elixir's behaviour.\nObserved: a module defines a local MACRO and uses it bare while an import of the same name/arity is in scope (e.g. a local defmacro is_nil/1 with Kernel.is_nil/1 imported): Elixir 1.19.4 refuses AT THE USE: 'call to local macro is_nil/1 conflicts with imported Kernel.is_nil/1, please rename the local macro or remove the conflicting import'; fz expands the local macro silently. This is a DIFFERENT Elixir error from fz-5bq.54's (a local FUNCTION against an import is refused at the def).\nDone when: the Elixir program is a fixture expecting the refusal (number from the Coordinator), red first on interp, run and build; the diagnostic carries Elixir's words at the use's line/column; it asks the SAME resolution answer fz-5bq.54 builds (one resolution answer: local/import/both): so it follows .54 (blocked by fz-5bq.54); removals by name.",
+  "id": "fz-5bq.56",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 3,
+  "status": "open",
+  "title": "A local macro used by its bare name where an import has that name and arity is refused, as in Elixir",
+  "type": "task",
+  "updated_at": "2026-12-19T19:00:58Z"
+}
