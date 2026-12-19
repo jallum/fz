@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T05:20:50Z",
+  "description": "src/compiler2/jobs/semantic.rs:646-649 borrows row_clause_inputs, then deep-clones each Vec\u003cVec\u003cTy\u003e\u003e into analyze_paths; no later reader of row_clause_inputs. Consume the staged groups in the clause walk, preserving their order and per-path claims.\nDone when: the clone is gone, order and per-path claims are identical, the gate is green, and a count (clones per compile on the distiller) falls. Owner: Bugs and Cleanup. Adjacent: fz-gfx.28 (old clone of World-owned input alternatives), not equal. Evidence: Codex waste audit of origin/develop 8f295d914, artifacts /tmp/fz-waste-evidence.Av1qcn (review-only, no commit/PR; counts are capacity growths and clones, not timings). Filed 2026-12-19 by the Coordinator at the user's word 'delegate the other cleanups'. A refactor: every observable (output, backend dumps, per-kind job census) stays identical; only allocation counts fall. Own commit, own draft PR; tell the Coordinator before pushing.",
+  "id": "fz-y11.49",
+  "labels": [],
+  "parent": "fz-y11",
+  "priority": 2,
+  "status": "open",
+  "title": "The clause walk consumes its staged row inputs instead of cloning them",
+  "type": "feature",
+  "updated_at": "2026-12-19T05:20:50Z"
+}
