@@ -528,12 +528,10 @@ ascend, which is what makes the iteration converge on every schedule. Before the
 join stores, the clash rule folds a type that repeats itself at the slot where
 it grew (`Types::clash_fold`, [`type-specialization`](type-specialization.md#the-clash-rule));
 the same fold runs on each activation's evidence rows in
-`World::normalize_contributions`. Past a per-epoch
-bound of strict ascents (`RETURN_ASCENT_BOUND`, a total since the last
-rebase — not a consecutive-ascent delay, which spurious quiet wakes could
-starve) the compile stops with `type/return-did-not-converge`; corpus programs
-converge in a few rungs and never meet it, and the clash fold ends the ladders
-that nest a constructor in itself before it is reached. `CallSiteSummary` snapshots carry
+`World::normalize_contributions`. The clash fold ends the ladders that nest a
+constructor in itself. A ladder nothing folds is climbed rung by rung to its
+end: no count of ascents refuses a program (fixtures `02420`-`02422` climb 17,
+40 and 20 rungs, one atom or one tuple constructor a rung). `CallSiteSummary` snapshots carry
 `return_ty: Option<Ty>` — honest mid-ascent records whose `None` reads, behind
 the settled gate, as "provably never returns" (`settled_return`).
 

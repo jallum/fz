@@ -28956,16 +28956,15 @@ fn a_continuations_outer_continuation_is_stored_and_read_as_a_closure() {
     );
 }
 
-/// A return that climbs past `RETURN_ASCENT_BOUND` without repeating itself
-/// stops the compile and names the function, rather than settling on a type
-/// nothing earned. `next/1` returns `:a0`, then whatever atom follows its own
-/// previous answer, so its return gains one atom per round: it does terminate,
-/// at the program's last atom, but only after more rounds than the bound
-/// allows, and an atom never nests in itself for the clash fold to name.
+/// A return that gains one atom a round climbs for as many rounds as the
+/// program has atoms to give. `next/1` returns `:a0`, then whatever atom follows
+/// its own previous answer, so its return is whole only at the chain's last
+/// atom, and an atom never nests in itself for a clash fold to shorten the
+/// climb. The compile carries the climb to that atom, however long the chain.
 #[test]
-fn a_return_that_climbs_past_its_bound_stops_the_compile_and_names_the_function() {
-    let steps = super::semantic::RETURN_ASCENT_BOUND as usize + 4;
-    let arms = (0..steps)
+fn a_return_that_gains_one_atom_a_round_climbs_to_the_last_atom_of_the_chain() {
+    const CHAIN: usize = 24;
+    let arms = (0..CHAIN)
         .map(|index| format!("    :a{index} -> :a{}\n", index + 1))
         .collect::<String>();
     let source = format!(
@@ -28974,32 +28973,39 @@ fn a_return_that_climbs_past_its_bound_stops_the_compile_and_names_the_function(
          def main(), do: next(3)\n"
     );
     let tel = ConfiguredTelemetry::new();
-    let capture = Capture::new();
-    capture.install(&tel, &["fz", "diag"]);
-    let mut world = crate::compiler2::World::new();
-    let mut sessions = super::pull::ProductSessions::default();
-    world.submit_code(Some("atom_chain.fz".to_string()), source);
-    let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
-
-    let outcome = super::product_drive::drive_retained_product(
-        &mut world,
-        &tel,
-        &mut sessions,
-        super::drive::ProductAddress::of(ProductKey::RootBackendProduct(root), root),
+    let revised: Rc<RefCell<BTreeSet<ActivationKey>>> = Rc::new(RefCell::new(BTreeSet::new()));
+    let revised_sink = Rc::clone(&revised);
+    tel.attach_raw_event2::<crate::compiler2::World, ActivationKey, _>(
+        &["fz", "compiler2", "return_type", "defined"],
+        move |_, _, _, _, activation| {
+            revised_sink.borrow_mut().insert(activation.clone());
+        },
     );
 
-    assert!(outcome.is_err(), "a return that never converges has no backend product");
-    let reported = capture
-        .find(&["fz", "diag"])
-        .into_iter()
-        .filter_map(|event| event.diagnostic)
-        .filter(|diagnostic| diagnostic.code == codes::TYPE_RETURN_DID_NOT_CONVERGE)
-        .map(|diagnostic| diagnostic.message)
+    let (mut compiler, root) = submit_main_root(tel, "atom_chain.fz", &source);
+    compiler
+        .drive_root_to_dump_stage(root, super::dump::DumpStage::Backend)
+        .expect("a climb that ends reaches a backend program");
+
+    let world = compiler.world();
+    let whole_chain = (0..=CHAIN).map(|index| format!(":a{index}")).collect::<BTreeSet<_>>();
+    let returns_of_next = revised
+        .borrow()
+        .iter()
+        .filter(|activation| super::canon::function_label(world, activation.function) == "next/1")
+        .filter_map(|activation| world.activation_return_evidence(activation))
+        .map(|ty| {
+            world
+                .types()
+                .display_for_diag(&ty)
+                .split(" | ")
+                .map(str::to_string)
+                .collect::<BTreeSet<_>>()
+        })
         .collect::<Vec<_>>();
-    assert_eq!(reported.len(), 1, "the divergence is reported once: {reported:#?}");
     assert!(
-        reported[0].contains("`next/1`") && reported[0].contains(":a0"),
-        "the diagnostic names the function and the type it reached: {reported:#?}",
+        returns_of_next.contains(&whole_chain),
+        "`next/1` over any integer returns every atom of the chain: {returns_of_next:#?}"
     );
 }
 

@@ -483,11 +483,11 @@ Termination is a theorem, not a property of lucky inputs. Four facts carry it:
 numeric literal chains cannot exist (the lattice has no numeric singletons —
 see [`set-theoretic-types`](set-theoretic-types.md)); atom chains are bounded
 by the program's finite atom set; and structural deepening is cut where it
-repeats ([the clash rule](#the-clash-rule)), with a bound behind it for the
-ladders no ancestor can cover: one activation's return that climbs past
-`RETURN_ASCENT_BOUND` strict ascents within an epoch stops the compile with
-`type/return-did-not-converge`, naming the function and the type it reached,
-rather than settling on a type nothing earned. The fourth fact covers the callable slot, which the others
+repeats ([the clash rule](#the-clash-rule)). Nothing counts the ascents of a
+return: a ladder no ancestor covers is climbed rung by rung to its end
+(fixtures `02420`-`02422` are such ladders, of 17, 40 and 20 rungs), and the
+only stop behind the clash rule is the drive limit, which ends the compile
+without writing a type. The fourth fact covers the callable slot, which the others
 do not reach: no activation key holds a closure of a lambda inside the captures
 of a closure of the same lambda (`Types::fold_self_nested_closures`, applied
 first in `derive_activation_key_arrow` to every slot, `Whole` included). Where
@@ -702,9 +702,9 @@ contribution the joined column already covers grows nothing, and `clash_fold`
 returns at once. The RETURN site
 (`ActivationMap::define_return`) folds the joined return against the previous
 one. Each fold emits `fz.compiler2.type.clash_folded` (see
-[`telemetry`](telemetry.md)). `RETURN_ASCENT_BOUND` stays behind the rule for
-leaf-only ladders (a ladder that grows atom by atom), which no ancestor can
-cover; `Types::convergence_class_at` carries no depth cap of its own.
+[`telemetry`](telemetry.md)). A leaf-only ladder (one that grows atom by
+atom) has no ancestor to cover it and is climbed to the program's last atom;
+`Types::convergence_class_at` carries no depth cap of its own.
 
 ### The ascent ladder, and where it may not climb
 

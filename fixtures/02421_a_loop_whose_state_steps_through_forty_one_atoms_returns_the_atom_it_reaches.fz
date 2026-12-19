@@ -1,0 +1,54 @@
+#---
+# purpose: "a loop carries a state that moves one atom along a chain of forty-one at each byte of its input, and returns the last atom when the input outlasts the chain"
+# kind: run
+# oracle: self
+# oracle.stamp: fe1a3b3abaac7b4d
+#---
+defmodule Steps do
+  def continue(<<_, rest::bits>>, {x}), do: continue(rest, {next(x)})
+  def continue(<<>>, {x}), do: x
+
+  defp next(:a0), do: :a1
+  defp next(:a1), do: :a2
+  defp next(:a2), do: :a3
+  defp next(:a3), do: :a4
+  defp next(:a4), do: :a5
+  defp next(:a5), do: :a6
+  defp next(:a6), do: :a7
+  defp next(:a7), do: :a8
+  defp next(:a8), do: :a9
+  defp next(:a9), do: :a10
+  defp next(:a10), do: :a11
+  defp next(:a11), do: :a12
+  defp next(:a12), do: :a13
+  defp next(:a13), do: :a14
+  defp next(:a14), do: :a15
+  defp next(:a15), do: :a16
+  defp next(:a16), do: :a17
+  defp next(:a17), do: :a18
+  defp next(:a18), do: :a19
+  defp next(:a19), do: :a20
+  defp next(:a20), do: :a21
+  defp next(:a21), do: :a22
+  defp next(:a22), do: :a23
+  defp next(:a23), do: :a24
+  defp next(:a24), do: :a25
+  defp next(:a25), do: :a26
+  defp next(:a26), do: :a27
+  defp next(:a27), do: :a28
+  defp next(:a28), do: :a29
+  defp next(:a29), do: :a30
+  defp next(:a30), do: :a31
+  defp next(:a31), do: :a32
+  defp next(:a32), do: :a33
+  defp next(:a33), do: :a34
+  defp next(:a34), do: :a35
+  defp next(:a35), do: :a36
+  defp next(:a36), do: :a37
+  defp next(:a37), do: :a38
+  defp next(:a38), do: :a39
+  defp next(:a39), do: :a40
+  defp next(:a40), do: :a40
+end
+
+IO.inspect(Steps.continue("abcdefghijklmnopqrstuvwxyzabcdefghijklmnop", {:a0}))

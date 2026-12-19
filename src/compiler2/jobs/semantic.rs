@@ -827,8 +827,7 @@ fn walk_activation(
     world.hold_refusals(tel, Job::AnalyzeActivation(activation.clone()), held);
     if !walk.withholds_return() {
         let return_changed = super::super::drive::ExecutionContext::new(world, tel)
-            .define_activation_return(activation, return_evidence.evidence())
-            .map_err(|diverged| emit_return_did_not_converge(world, function, diverged))?;
+            .define_activation_return(activation, return_evidence.evidence());
         let return_fact = FactKey::ReturnType(activation.clone());
         outputs.push(return_fact.clone());
         if return_changed {
@@ -2846,32 +2845,6 @@ fn emit_never_a_module(world: &World, module_ty: Ty, function: &str, arity: usiz
     let shown = world.types().display_for_diag(&module_ty);
     let message = format!("call to `{function}/{arity}` on a value of type `{shown}`, which is never a module");
     WalkStop::failed(Diagnostic::error(codes::MODULE_VALUE_CALL, message, span).with_label("a module is an atom"))
-}
-
-/// A return that climbed `RETURN_ASCENT_BOUND` rounds without repeating
-/// itself. The compile stops here rather than settle on a type the program
-/// never earned.
-fn emit_return_did_not_converge(
-    world: &World,
-    function: FunctionId,
-    diverged: crate::compiler2::semantic::ReturnDiverged,
-) -> WalkStop {
-    let denotation = world.function_ref(function);
-    let name = match world.module_name(denotation.module) {
-        Some(module) => format!("{module}.{}/{}", denotation.display_name(), denotation.arity),
-        None => format!("{}/{}", denotation.display_name(), denotation.arity),
-    };
-    let reached = world.types().display_for_diag(&diverged.reached);
-    let message = format!(
-        "the return type of `{name}` did not converge: it grew for {} rounds without repeating itself, \
-         and had reached `{reached}`",
-        crate::compiler2::semantic::RETURN_ASCENT_BOUND,
-    );
-    WalkStop::failed(Diagnostic::error(
-        codes::TYPE_RETURN_DID_NOT_CONVERGE,
-        message,
-        Span::DUMMY,
-    ))
 }
 
 fn emit_atom_names_no_module(atom: &str, function: &str, arity: usize, span: Span) -> WalkStop {
