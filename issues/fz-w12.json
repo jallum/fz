@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-5zg"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-j41"
+  ],
   "created": "2026-12-19T11:13:10Z",
   "description": "Filed by the Coordinator from Bugs and Cleanup's measurement on fz-5zg (2026-12-19; owner Bugs and Cleanup; blocks fz-j41; after fz-5zg). Duplicate search (field_site, deliveries_to, field_filling_callees, callsite_needs): nothing equal (fz-9zq.62.76.9 and fz-9zq.62.80 concern other questions).\nFact: after fz-5zg the runtime-demand walk no longer appears in a sample at chain n=16,000; chain\u003cn\u003e memory is linear but INSTRUCTIONS are not (x2.56 on the last doubling). What remains: callsite_needs::NeedContext::field_site (439 of the samples), with jobs::body::construct_call_ownership far behind (48). By reading: for each DirectCall entry, field_filling_callees calls field_site, which calls deliveries_to(entries, target); that scans EVERY entry to count deliveries to one target, so n calls cost n entries each; it runs that scan before its cheap shape checks (one step, a Value tail returning it).\nChange: count deliveries per target once per body (or record them on LoweredBody, where entry origins are already known); field_site reads the count. (Data model up: the count is a fact of the body, not a rescan per caller.)\nRed first: a counter of entries scanned, pinned linear in calls (n and 2n give double), red on develop. Done when: the counter test is green; chain\u003cn\u003e instructions linear in the needs path (table n = 1000/2000/4000/8000 before/after; the PR states what remains if any); every observable identical (matrix, workspace, all fixtures' backend dumps byte-identical, 01951/01860/distiller stats identical; distiller compile instruction count stated); both profiles. Removal ledger by name: the per-call deliveries_to scan (and any reader left with no callers). construct_call_ownership stays unprobed unless the post-fix sample shows it.",
   "id": "fz-w12",
@@ -12,5 +14,5 @@
   "status": "open",
   "title": "A body's deliveries to each entry are counted once",
   "type": "bug",
-  "updated_at": "2026-12-19T11:13:11Z"
+  "updated_at": "2026-12-19T11:13:12Z"
 }

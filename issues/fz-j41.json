@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-5zg"
+    "fz-5zg",
+    "fz-w12"
   ],
   "blocks": [],
   "created": "2026-11-14T02:58:23Z",
@@ -12,5 +13,5 @@
   "status": "open",
   "title": "The compiler does not overflow its own stack on a body of 2,000 live values",
   "type": "The compiler does not overflow its own stack on a body of thousands of sequential calls",
-  "updated_at": "2026-12-19T10:48:41Z"
+  "updated_at": "2026-12-19T11:13:12Z"
 }
