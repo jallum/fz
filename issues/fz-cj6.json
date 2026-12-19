@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T05:08:51Z",
+  "description": "Move the singular agent directory into .agents alongside existing skills. Update instruction symlinks, documentation links, source references, and the fixture reservation check. Verify migration with the existing fixture reservation test and local link checks.",
+  "id": "fz-cj6",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Consolidate agent material under .agents",
+  "type": "task",
+  "updated_at": "2026-12-19T05:08:51Z"
+}
