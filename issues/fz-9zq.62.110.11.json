@@ -22,11 +22,15 @@
     {
       "text": "2026-12-18, user's instruction (verbatim in memory feedback_no_red_stacking_name_every_break): no PRs with red CI stack up; breakage a new technique causes is analysed and named before moving on; removals are not delayed; a mechanism replacement is completed in one PR. So this ticket's plan (stacked draft PRs, removals as a late step) no longer stands: the branch goes up as one PR that replaces the mechanism, with the removals in it, green; nothing is pushed before that. The six local commits are not pushed.",
       "timestamp": "2026-12-19T00:53:30Z"
+    },
+    {
+      "text": "2026-12-18: the branch's base has moved and the branch has NOT been rebased. It is b04b2085a + 21d0e73f7 (sc8.403) + 25ecd104d (sc8.405) + 4c8b96853 (sc8.406) + af2ef3005 (.62.118) + the epic's commits. Since then develop is 8f295d914 (sc8.405 and .62.117 merged) and #1586 (sc8.403) is caaeb7b0f on it, with no src/fixtures/tests difference from 21d0e73f7 (Callables, relayed); it may move once more if a ceiling file is added. When the branch next moves: 'git rebase --onto \u003c#1586 head\u003e 21d0e73f7', dropping 25ecd104d (it is 8f295d914 on develop); check whether #1589 (sc8.406) and #1590 (.62.118) have been rebased by their owners and take their heads rather than my copies; then re-measure the control (the commit below the first epic commit) before any comparison. Held because every measurement so far is against af2ef3005 and the continue-or-stop decision is with the user.",
+      "timestamp": "2026-12-19T01:18:38Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "The arm lands as stacked draft PRs",
   "type": "task",
-  "updated_at": "2026-12-19T01:05:21Z"
+  "updated_at": "2026-12-19T01:18:38Z"
 }
