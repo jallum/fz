@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T07:27:48Z",
+  "description": "Proposed by Codex return-fold (census of fz-9zq.62.77.19, 2026-12-19); filed by the Coordinator after a duplicate search (per-row, clause fold, string/9, intermediate, distinct supported, normalized version: nothing equal; fz-9zq.62.77.18 asks questions about finished types once; .77.15 is widening rescans). Owner: Codex return-fold, read-only census first.\nEvidence: on develop 075e006dd the surviving per-row clause fold called join_path_results 14,883 times in the archived 01860 prefix (14,148 jobs, timed out; total 37,971 join_path_results; tuple carving 73.7-75.6% of samples). OtpJSON.string/9: two slowest runs 555 ms at eight input rows, 321 ms at one, one row still reaching six clauses and 26 entries.\nMethod (measure first): starting from OtpJSON.string/9, count per join the distinct supported values, and the intermediate normalized versions nobody reads (a join whose result is only joined again). Controls: exact result identity (output, type dumps, job counts where nothing should move); report counts, not savings; no kernel or source edit until the census is read; any change that moves an answer goes to the user. Done when: the census states, by caller, how many intermediate joins have no reader on the 01860 prefix and the fz-9zq.71 program, and either a removal ticket (ledger by name) or a closing note with the figures.",
+  "id": "fz-9zq.62.77.20",
+  "labels": [],
+  "parent": "fz-9zq.62.77",
+  "priority": 2,
+  "status": "open",
+  "title": "Count the distinct values the per-row clause fold joins, and the intermediate normalized versions nothing reads",
+  "type": "bug",
+  "updated_at": "2026-12-19T07:27:48Z"
+}
