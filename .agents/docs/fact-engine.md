@@ -836,9 +836,12 @@ activation has no input types (no rows, and a key that leaves a slot to its
 cycle), because there is nothing to derive from until a caller claims it
 again. An unclaimed executable whose key states its inputs still runs. The
 completion goes through `World::complete_job` like any other, with
-`JobEffects::retired` set. A retired runtime-demand job withdraws both demand
-answers and keeps a read of its activation so a new caller can wake it.
-Readers can recompute against their current callees. A retired activation
+`JobEffects::retired` set. A retired runtime-demand job withdraws its demand
+for transport and concludes `RuntimeDemandInputs` as asking nothing of any
+input: nothing claims the activation, so that answer is known, and a demand
+still waiting on it (one an edit has not yet re-derived) hears it instead of
+waiting on a producer that never answers. It keeps a read of its activation so
+a new caller can wake it. Readers can recompute against their current callees. A retired activation
 analysis re-lists its standing claims and reads. A claim on a callee it no longer feeds leaves
 (`JobEffects::withdrawn_activations`), and the callee, unclaimed in turn, is
 retired when its wake arrives. A retirement is neither a derivation nor a read
