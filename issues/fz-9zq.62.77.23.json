@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "codex-return-fold",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-19T15:57:42Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-9zq.62.77",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Attribute AnalyzeActivation work after finished-type question reuse",
   "type": "task",
-  "updated_at": "2026-12-19T15:57:54Z"
+  "updated_at": "2026-12-19T16:02:43Z"
 }
