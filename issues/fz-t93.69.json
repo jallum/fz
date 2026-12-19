@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T19:23:34Z",
+  "description": "Found by fz-engine-2 (fz-t93.65 tree, needs_a_claim kept; .64 family); filed by the Coordinator 2026-12-19 after a board search (outlives its claim, ActivationInputs, withdrawn_activations: nothing matching; fz-t93.29.1 is arrival-order of input rows: different).\nObserved: tests a_demand_nothing_claims_any_more_answers_that_it_asks_nothing and an_edit_that_breaks_a_three_function_cycle_twice... At the drain, DeriveExecutableReach(Callee(f96@206 seat{entry f98@195, supplied 2}, need TupleFields(3))) parks (twice). There: Activation(f96@206 s98) is ABSENT (nothing claims the key) but ActivationInputs(f96@206 s98) is PRESENT (activation_inputs_joined is Some); its ONLY publisher is Derivation{job: AnalyzeActivation(f98@195, no seat), key: Job}, the cycle entry's own analysis. So the key looks self-describing (has input types) and keeps its executable jobs alive; its ExecutableFacts name a call to f97@206 s98 (need Value) which has no evidence and no claim; that executable's ExecutableFacts job retires absent and the reach sleeps on it forever.\nDocs say (fact-engine.md ~508, semantic-fixpoint.md ~890): 'a seated key is the caller's to publish and to withdraw'. Here the caller keeps the EVIDENCE after its claim is gone: an omitted Activation is withdrawn by a rebased conclusion, but its ActivationInputs contribution is not withdrawn with it. Path: semantic.rs withdrawn_activations / preserved_analysis_claims.\nDone when: after the edit, ActivationInputs(k) has no publisher whenever Activation(k) has none, for seated k (an engine/World test red first on the shape: observed by facts and fz.compiler2 events); the two fz-t93.65 reds go green on that tree; the matrix and distiller counts do not move (else oracle first); removals by name; docs updated (the 'seated key' rule states both).\nBlocks fz-t93.65. Owner: fz-engine-2 (it is in AnalyzeActivation's claim/withdrawal path and already traced).",
+  "id": "fz-t93.69",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 1,
+  "status": "open",
+  "title": "A caller's input evidence for a seated key is withdrawn with its claim on that key",
+  "type": "bug",
+  "updated_at": "2026-12-19T19:23:34Z"
+}
