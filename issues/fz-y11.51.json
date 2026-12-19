@@ -2,14 +2,15 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-19T15:16:11Z",
   "created": "2026-12-19T05:20:52Z",
   "description": "LiteralTerm::Map clones an ordered vector of entry references when it only needs to remember whether the entries are ordered (ir_interp/backend.rs:4101 and jobs/native.rs:4240); the fallback collects references it already has in a slice. Borrow the chosen entries. The interpreter also recomputes ordering each time the literal is evaluated; any hoist must preserve duplicate-key handling.\nDone when: both sites borrow, duplicate-key literals behave identically (a fixture or test pins it, red first if it was unpinned), output and dumps are identical, the gate is green. Owner: Bugs and Cleanup. Evidence: Codex waste audit of origin/develop 8f295d914, artifacts /tmp/fz-waste-evidence.Av1qcn (review-only, no commit/PR; counts are capacity growths and clones, not timings). Filed 2026-12-19 by the Coordinator at the user's word 'delegate the other cleanups'. A refactor: every observable (output, backend dumps, per-kind job census) stays identical; only allocation counts fall. Own commit, own draft PR; tell the Coordinator before pushing.",
   "id": "fz-y11.51",
   "labels": [],
   "parent": "fz-y11",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A map literal remembers whether its entries are ordered without cloning them",
   "type": "feature",
-  "updated_at": "2026-12-19T05:20:52Z"
+  "updated_at": "2026-12-19T15:16:11Z"
 }
