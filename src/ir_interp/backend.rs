@@ -4098,15 +4098,22 @@ fn literal_term_value(runtime: &mut IrInterpRuntime, term: &LiteralTerm) -> Resu
         }
         LiteralTerm::Map(entries) => {
             let in_key_order = LiteralTerm::entries_in_key_order(entries);
-            let written = in_key_order.clone().unwrap_or_else(|| entries.iter().collect());
-            let mut dest = fz_map_dest_begin(proc, written.len() as u32);
-            for (key, value) in written {
+            let ordered = in_key_order.is_some();
+            let count = in_key_order.as_ref().map_or(entries.len(), Vec::len);
+            let mut dest = fz_map_dest_begin(proc, count as u32);
+            let mut put = |(key, value): &(LiteralTerm, LiteralTerm)| -> Result<(), String> {
                 let (key, value) = (literal_term_value(runtime, key)?, literal_term_value(runtime, value)?);
                 dest = interp_map_dest_put(proc, dest, key, value, CONTEXT)?;
+                Ok(())
+            };
+            match in_key_order {
+                Some(in_key_order) => in_key_order.into_iter().try_for_each(&mut put)?,
+                None => entries.iter().try_for_each(&mut put)?,
             }
-            let map = match in_key_order {
-                Some(_) => fz_map_dest_publish(proc, dest),
-                None => fz_map_dest_freeze(proc, dest),
+            let map = if ordered {
+                fz_map_dest_publish(proc, dest)
+            } else {
+                fz_map_dest_freeze(proc, dest)
             };
             interp_value_from_ref_word(map, CONTEXT)
         }
