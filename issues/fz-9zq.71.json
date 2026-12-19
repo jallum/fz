@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T03:04:23Z",
+  "description": "From: the-equations-on-develop, found 2026-12-18 by an agent writing programs to break the ascent-rule removal (fz-9zq.62.119). Same on develop 8f295d914 with and without the rule.\n\nFault: fz-probes/62-103/basics/adversarial/a10_width.fz (25 lines): a 20-state machine where state k returns {x, x, ..., x} with k+1 copies of what it was given. fz2 run stops at the 15 s drive limit after 106 jobs with ONE job pending, so a single job runs past 15 s. The value's type has about 100 nodes when shared and about 6.5e8 as a tree (the product of the widths 1,3,5,...,19).\n\nReading, NOT verified: some operation walks the shared type as a tree. Which job and which operation are not known; a sample of the running job would name them. The program also prints a value of that tree size, so as written it is slow at run time in Elixir too; a fixture should read one field instead of printing the whole.\n\nDone when: the job and operation are named from telemetry or a sample; the program (with a small printed result) compiles in work that does not grow with the tree size, as a fixture.",
+  "id": "fz-9zq.71",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 2,
+  "status": "open",
+  "title": "A tuple that repeats one value in every field is typed in work proportional to its shared form",
+  "type": "bug",
+  "updated_at": "2026-12-19T03:04:23Z"
+}
