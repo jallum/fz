@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-19T02:42:17Z",
+  "description": "From: the-equations-on-develop, found 2026-12-18 while writing fixtures for fz-9zq.62.119. Present on develop 8f295d914 with and without the ascent-count rule, so it is not caused by that ticket.\n\nFault: a correct program is refused with error[spec/violation]: field 3 lies outside every tuple the argument can be, {:v, :p}. Reproduction (fz-probes/62-103/basics/elem/e3.fz, 11 lines): Machine.run/2 loops over a binary carrying {state, built}; step/2 wraps built in a tuple one field wider at each of three states; the caller destructures the result and calls elem(built, 3). Elixir prints {:s3, 4, :p}. The same program printing tuple_size(built) (e3_size.fz) or the whole value (e3_whole.fz) compiles and matches Elixir, and the one-state version with elem(built, 1) (e1.fz) compiles.\n\nReading, NOT verified: the type named in the message, {:v, :p}, is what built is after the first round of run/2's return; the caller's elem is judged a proven fault against that partial return and the error stands although later rounds widen the return to tuples that have field 3. If so, a diagnostic that depends on a return must wait for (or be retracted when) the return moves.\n\nDone when: e3.fz compiles and prints Elixir's answer on run, interp and build, as a fixture; the cause is named from telemetry (which round's return the caller read when it raised the error).",
+  "id": "fz-9zq.70",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "A field read is judged against a return that has finished climbing, not its first round",
+  "type": "bug",
+  "updated_at": "2026-12-19T02:42:17Z"
+}
