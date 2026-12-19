@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-pk2"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-8q2"
+  ],
   "created": "2026-12-19T13:00:18Z",
   "description": "Filed by the Coordinator from Bugs and Cleanup's read-only facts (fz-j41 remainder 2; fz-probes/fz-egraph/). Owner: Bugs and Cleanup; AFTER the sibling native-lowering ticket (handed_control_once) and TOGETHER with fz-8q2 in design: one root cause, three sightings.\nFact (Q2): per-entry value tables are sized by the EXECUTABLE's value ids. lower_entry_blocks lowers each entry with ValueEnv::default() (jobs/native.rs:1520); ValueMap (compiler2/value_map.rs) keeps a slot per value id up to the highest one inserted; ids number across the executable, so entry k fills a table of ~2k slots, then frees it; resume_with_returned clones the whole env per call return (native.rs:2997; Vec\u003cOption\u003cBoundValue\u003cVar\u003e\u003e\u003e::clone visible in the profile); free/malloc directly under lower_entry_blocks ~990 samples (of ~4,600 at 16,000 steps).\nSame shape as fz-5zg (runtime-demand live tables: fixed by a sparse map; fz-y11.9 'a value table is sized to its body' built the dense shape for speed on ordinary bodies), fz-8q2 (interp Frame sized per executable, cleared per continuation). ROOT: a value table dense over the whole executable's id space. Decide the data model ONCE (an entry's environment holds only what the entry binds or captures; ids local to the entry or a sparse map) and apply it to the readers: count the readers of ValueMap / ValueEnv first (one question, one implementation); do not build three sparse maps.\nRed first: a counter of slots touched per lowered entry on a generated n-call chain, pinned linear. Done when: counter green; native lowering and interp chain\u003cn\u003e instructions linear in these paths (before/after table n=1000..8000); every observable identical; distiller instruction count stated; removals by name (the dense table users that go). Refactor balance applies.",
   "id": "fz-ib9",
