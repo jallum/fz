@@ -57,8 +57,12 @@ impl CountingCompiler {
     }
 
     fn submit(&mut self, source: &str) {
+        self.submit_file("definition_time.fz", source);
+    }
+
+    fn submit_file(&mut self, name: &str, source: &str) {
         self.compiler.submit_code(CodeSubmission {
-            name: Some("definition_time.fz".into()),
+            name: Some(name.into()),
             text: source.into(),
         });
     }
@@ -440,4 +444,99 @@ fn a_macro_of_the_module_is_not_callable_from_its_body_code_but_from_its_functio
         "defmodule M do\n defmacro mm(), do: 1\n def get(), do: mm() + 1\nend\ndef main(), do: M.get()\n",
     );
     assert_eq!(value, 2);
+}
+
+/// A variable the body binds is a variable of the body code after it: of the
+/// next statement, of an attribute, of an `unquote` in a definition, and of a
+/// guard, as in Elixir. A rebinding replaces the earlier value.
+#[test]
+fn a_body_variable_reaches_later_statements_attributes_and_unquotes() {
+    let (value, _) = run_counting_evaluations(
+        "defmodule M do\n x = 3\n x = x + 1\n {y, z} = {x * 2, 10}\n @a y + z\n\
+         def f(n) when n > unquote(x), do: @a\n def f(_), do: 0\nend\n\
+         def main(), do: M.f(5) + M.f(1)\n",
+    );
+    assert_eq!(value, 18, "x is 4, @a is 8 + 10");
+}
+
+/// Elixir's body variables are not variables of a function: `x` in a `def`
+/// body is unbound there too.
+#[test]
+fn a_body_variable_is_not_a_variable_of_a_function_body() {
+    let (code, _) = refusal("defmodule M do\n x = 1\n def f(), do: x\nend\ndef main(), do: M.f()\n");
+    assert_eq!(code, "lower/unbound");
+}
+
+/// A body binding is carried by what the expression that made it computed, so
+/// an expression that ran is not run again to read its variable.
+#[test]
+fn a_body_variable_does_not_run_its_expression_again_for_each_reader() {
+    let (value, evaluations) = run_counting_evaluations(
+        "defmodule Helper do\n def twice(n), do: n * 2\nend\n\
+         defmodule M do\n x = Helper.twice(21)\n @a x\n @b x + 1\n def f(), do: @a + @b\nend\n\
+         def main(), do: M.f()\n",
+    );
+    assert_eq!(value, 85);
+    assert_eq!(evaluations, 3, "`x = ..`, `@a` and `@b` run once each");
+}
+
+/// A body whose walk waits on a later module runs the expression that bound a
+/// variable once, and the variable still reaches what follows it.
+#[test]
+fn a_body_variable_survives_a_walk_that_runs_again() {
+    let (value, evaluations) = run_counting_evaluations(
+        "defmodule M do\n x = 5\n @a x\n @b Later.twice(2)\n def f(), do: @a + @b\nend\n\
+         defmodule Later do\n def twice(n), do: n * 2\nend\n\
+         def main(), do: M.f()\n",
+    );
+    assert_eq!(value, 9);
+    assert_eq!(evaluations, 3, "`x = 5`, `@a` and `@b` run once each");
+}
+
+/// An item macro may expand to an expression that reads a body variable the
+/// call site wrote; the match fails the module unless the variable holds 4.
+#[test]
+fn a_body_variable_reaches_the_expression_an_item_macro_expands_to() {
+    let (value, evaluations) = run_counting_evaluations(
+        "defmodule Macros do\n defmacro assert_four(n), do: quote(do: 4 = unquote(n))\nend\n\
+         defmodule M do\n require Macros\n x = 4\n Macros.assert_four(x)\n def f(), do: 1\nend\n\
+         def main(), do: M.f()\n",
+    );
+    assert_eq!(value, 1);
+    assert_eq!(evaluations, 2, "`x = 4` and the expanded match");
+}
+
+/// A body variable's value is part of what the expressions that read it run
+/// on: when the module the variable's expression called is edited, the
+/// variable has a new value and the attribute computed from it follows.
+#[test]
+fn an_edited_callee_of_a_body_variable_changes_the_attribute_computed_from_it() {
+    let later = |value: i64| format!("defmodule Later do\n def f(), do: {value}\nend\n");
+    let mut counting = CountingCompiler::new();
+    counting.submit_file("later.fz", &later(1));
+    counting.submit_file(
+        "m.fz",
+        "defmodule M do\n x = Later.f()\n @y x + 1\n def get(), do: @y\nend\n\
+         def main(), do: M.get()\n",
+    );
+    let root = counting.main_root();
+    assert_eq!(counting.run_main(root), 2);
+    counting.submit_file("later.fz", &later(10));
+    assert_eq!(counting.run_main(root), 11, "`@y` is computed from the new `x`");
+}
+
+/// A body variable is carried as the code that rebuilds its value, so a value
+/// no code can rebuild (an anonymous function) cannot be carried: the module
+/// is refused with the words of `Macro.escape`, and a remote capture, which
+/// can be written as code, is carried.
+#[test]
+fn a_body_variable_holding_an_anonymous_function_cannot_be_carried() {
+    let (code, _) = refusal(
+        "defmodule M do\n f = fn x -> x + 1 end\n @x f.(1)\n def get(), do: @x\nend\ndef main(), do: M.get()\n",
+    );
+    assert_eq!(code, "lower/unsupported");
+    let (value, _) = run_counting_evaluations(
+        "defmodule M do\n f = &Integer.to_string/1\n @x f.(7)\n def get(), do: @x\nend\ndef main(), do: byte_size(M.get())\n",
+    );
+    assert_eq!(value, 1);
 }

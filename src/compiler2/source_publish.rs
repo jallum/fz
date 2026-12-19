@@ -3,7 +3,7 @@
 //! Source jobs schedule work. This module owns the source-form rules that turn
 //! quoted surface readers into namespace mutations and compiler2 fact outputs.
 
-use crate::fast_hash::HashMap;
+use crate::fast_hash::{HashMap, HashSet};
 use std::collections::hash_map::Entry;
 use std::rc::Rc;
 
@@ -17,7 +17,7 @@ use crate::source::{SourceMap, Span};
 use crate::telemetry::TelemetryExt as _;
 
 use super::code::SourceOwner;
-use super::definition_time::{self, Evaluated, Evaluation};
+use super::definition_time::{self, BodyBinding, Evaluated, Evaluation, names_of};
 use super::drive::{DerivationKey, FactKey, JobDerivation, JobEffects, current_uses, emit_job_diagnostic};
 use super::identity::{
     DeclaredCallableKind, FunctionBody, FunctionId, FunctionSource, ModuleId, NotedCallback, NotedTypeDecl,
@@ -225,6 +225,10 @@ struct ScopeSession<'world, 'tel, T: crate::telemetry::Telemetry> {
     struct_form_seen: bool,
     /// How many definition-time expressions this walk has evaluated.
     definition_time_evaluations: usize,
+    /// The variables the module body has bound so far, each with the code
+    /// that rebuilds its value. A definition-time expression runs with the
+    /// ones it reads bound.
+    body_bindings: Vec<BodyBinding>,
     /// The expressions a submitted file's top level holds, in walk order. They
     /// become the file's `main/0` once every definition is published.
     statements: Vec<StatementForm>,
@@ -634,6 +638,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             revision_floor: 0,
             struct_form_seen: false,
             definition_time_evaluations: 0,
+            body_bindings: Vec::new(),
             statements: Vec::new(),
             expansions_visited: 0,
             expansion_context: ExpansionContext::Expression,
@@ -1228,16 +1233,69 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     }
 
     /// A script's expression is part of its `main/0`; a module body's runs
-    /// now, once, and its value is dropped.
+    /// now, once, and its value is dropped. The variables it binds stay
+    /// bound for what the body runs after it.
     fn apply_statement(&mut self, statement: &StatementForm) -> Result<Option<JobEffects>, FatalError> {
         if self.is_script_scope() {
             self.statements.push(statement.clone());
             return Ok(None);
         }
-        match self.evaluate_at_definition(&statement.source, Evaluation::Run, statement.span)? {
-            Evaluated::Value(_) => Ok(None),
-            Evaluated::Blocked(effects) => Ok(Some(*effects)),
+        let source_map = self.world.source_map();
+        let names = names_of(&statement.source, &source_map.borrow())
+            .map_err(|error| emit_surface_read_error(self.telemetry, "module body statement read failed", &error))?;
+        let bound: Vec<String> = names
+            .bound
+            .iter()
+            .filter(|var| var.context.is_user())
+            .map(|var| var.name.clone())
+            .collect();
+        let bindings = self.bindings_among(&names.free);
+        let evaluation = if bound.is_empty() {
+            Evaluation::Run
+        } else {
+            Evaluation::Bind(&bound)
+        };
+        let evaluated = match self.evaluate_with(&statement.source, evaluation, &bindings, statement.span)? {
+            Evaluated::Value(value) => value,
+            Evaluated::Blocked(effects) => return Ok(Some(*effects)),
+        };
+        self.bind_body_variables(bound, &statement.source, &evaluated)?;
+        Ok(None)
+    }
+
+    /// The body variables `free` names, which an expression that reads them
+    /// runs with bound.
+    fn bindings_among(&self, free: &HashSet<Var>) -> Vec<BodyBinding> {
+        self.body_bindings
+            .iter()
+            .filter(|binding| free.contains(&Var::user(binding.name.as_str())))
+            .cloned()
+            .collect()
+    }
+
+    /// Binds each of `names` to its element of `values`, the quoted list a
+    /// `Bind` evaluation answers, replacing a binding of the same name.
+    fn bind_body_variables(
+        &mut self,
+        names: Vec<String>,
+        owner: &QuotedSourceRoot,
+        values: &QuotedSourceRoot,
+    ) -> Result<(), FatalError> {
+        if names.is_empty() {
+            return Ok(());
         }
+        let values = values
+            .cursor()
+            .list_items()
+            .map_err(|error| emit_surface_read_error(self.telemetry, "module body binding read failed", &error))?;
+        for (name, value) in names.into_iter().zip(values) {
+            self.body_bindings.retain(|binding| binding.name != name);
+            self.body_bindings.push(BodyBinding {
+                name,
+                value: owner.subroot(value.root()),
+            });
+        }
+        Ok(())
     }
 
     fn apply_surface_fragment(
@@ -1463,13 +1521,36 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         evaluation: Evaluation,
         span: Span,
     ) -> Result<Evaluated<QuotedSourceRoot>, FatalError> {
+        let bindings = self.bindings_read_by(expr)?;
+        self.evaluate_with(expr, evaluation, &bindings, span)
+    }
+
+    /// The body variables `expr` reads: none to look for until the body has
+    /// bound one.
+    fn bindings_read_by(&self, expr: &QuotedSourceRoot) -> Result<Vec<BodyBinding>, FatalError> {
+        if self.body_bindings.is_empty() {
+            return Ok(Vec::new());
+        }
+        let source_map = self.world.source_map();
+        let names = names_of(expr, &source_map.borrow())
+            .map_err(|error| emit_surface_read_error(self.telemetry, "module body variable read failed", &error))?;
+        Ok(self.bindings_among(&names.free))
+    }
+
+    fn evaluate_with(
+        &mut self,
+        expr: &QuotedSourceRoot,
+        evaluation: Evaluation,
+        bindings: &[BodyBinding],
+        span: Span,
+    ) -> Result<Evaluated<QuotedSourceRoot>, FatalError> {
         let name = definition_time::evaluator_name(self.definition_time_evaluations);
         self.definition_time_evaluations += 1;
         let function_id =
             self.world
                 .reference_declared_callable(self.current_module, name.clone(), 0, declared_callable_kind(true));
-        let evaluator = self.world.definition_time_evaluator(function_id, expr, || {
-            definition_time::evaluator(expr, evaluation, &name, span)
+        let evaluator = self.world.definition_time_evaluator(function_id, expr, bindings, || {
+            definition_time::evaluator(expr, evaluation, bindings, &name, span)
         });
         let function = FunctionForm {
             source: evaluator.definition,

@@ -126,6 +126,13 @@ struct MemoizedMacroExpansion {
     output: MacroExpansion,
 }
 
+/// An evaluator a walk built, with what it was built for.
+struct RememberedEvaluator {
+    expr: QuotedSourceRoot,
+    bindings: Vec<definition_time::BodyBinding>,
+    evaluator: definition_time::Evaluator,
+}
+
 /// What the World remembers of one macro function: its runs by invocation, and
 /// when the macro is a module body's evaluator, the evaluator a walk built for
 /// it with the expression it was built for. All of it ends together, when the
@@ -133,7 +140,7 @@ struct MemoizedMacroExpansion {
 #[derive(Default)]
 struct MacroMemo {
     expansions: HashMap<MacroInvocationKey, MemoizedMacroExpansion>,
-    evaluator: Option<(QuotedSourceRoot, definition_time::Evaluator)>,
+    evaluator: Option<RememberedEvaluator>,
 }
 
 impl WarningDiagnosticKey {
@@ -1608,8 +1615,11 @@ impl World {
     }
 
     /// The evaluator of `expr` as an earlier walk built it, when `function`
-    /// was last evaluated for the same `expr` (its source node), else the one
-    /// `build` makes, which is remembered in its place. The macro memo keys on
+    /// was last evaluated for the same `expr` (its source node) with the same
+    /// `bindings`, else the one `build` makes, which is remembered in its
+    /// place. The evaluator carries its bindings' values in its source, so a
+    /// binding that took a new value (its own expression ran again) makes a
+    /// different evaluator. The macro memo keys on
     /// the invocation node, so a walk that runs again reaches the memoized run
     /// only by handing it the same node; the evaluator lives and dies with that
     /// memo (`retire_macro_memos_for_root`). An evaluator is named by its
@@ -1619,15 +1629,21 @@ impl World {
         &mut self,
         function: FunctionId,
         expr: &QuotedSourceRoot,
+        bindings: &[definition_time::BodyBinding],
         build: impl FnOnce() -> definition_time::Evaluator,
     ) -> definition_time::Evaluator {
-        if let Some((remembered, evaluator)) = self.macro_memos.get(&function).and_then(|memo| memo.evaluator.as_ref())
-            && remembered == expr
+        if let Some(remembered) = self.macro_memos.get(&function).and_then(|memo| memo.evaluator.as_ref())
+            && remembered.expr == *expr
+            && remembered.bindings == bindings
         {
-            return evaluator.clone();
+            return remembered.evaluator.clone();
         }
         let evaluator = build();
-        self.macro_memos.entry(function).or_default().evaluator = Some((expr.clone(), evaluator.clone()));
+        self.macro_memos.entry(function).or_default().evaluator = Some(RememberedEvaluator {
+            expr: expr.clone(),
+            bindings: bindings.to_vec(),
+            evaluator: evaluator.clone(),
+        });
         evaluator
     }
 

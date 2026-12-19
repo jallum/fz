@@ -1,0 +1,20 @@
+#---
+# purpose: "A variable a module body binds is a variable of the body code after it, of an attribute value and of an unquote in a definition, and a rebinding replaces it, as in Elixir"
+# kind: run
+# oracle: self
+# oracle.stamp: 8468b6fec3ea811e
+#---
+defmodule Config do
+  base = 10
+  base = base * 2
+  {low, high} = {base - 5, base + 5}
+  IO.puts("range #{low}..#{high}")
+  @low low
+  @high high
+  def range(), do: {@low, @high}
+  def above(n) when n > unquote(low), do: :above
+  def above(_), do: :not_above
+end
+
+IO.inspect(Config.range())
+IO.inspect({Config.above(16), Config.above(3)})
