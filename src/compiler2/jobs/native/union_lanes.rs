@@ -38,14 +38,22 @@ impl<T: crate::telemetry::Telemetry> NativeLowerer<'_, '_, T> {
             } if self.world.union_variants(*held).is_some() => {
                 self.encode_held_union_lanes(ctx, executable, *held, held_lanes, shape, lanes)
             }
-            NativeBoundValue::Runtime(var) if self.is_boxed_union(ctx, executable, value_id, *var) => {
-                self.encode_boxed_union_lanes(ctx, executable, *var, shape, lanes)
-            }
-            _ => {
-                let fields = self.member_fields(ctx, executable, value_id, value)?;
+            NativeBoundValue::Transport {
+                shape: held,
+                lanes: held_lanes,
+            } if self.world.shape(*held).lane_fields().is_some() => {
+                let fields = self.transport_field_views(*held, held_lanes)?;
                 let layouts = self.union_lane_layouts(shape);
                 self.push_member_lanes(ctx, executable, &fields, &layouts, lanes)
             }
+            NativeBoundValue::Runtime(var) => match self.known_member_fields(ctx, executable, value_id, *var) {
+                Some(fields) => {
+                    let layouts = self.union_lane_layouts(shape);
+                    self.push_member_lanes(ctx, executable, &fields, &layouts, lanes)
+                }
+                None => self.encode_boxed_union_lanes(ctx, executable, *var, shape, lanes),
+            },
+            NativeBoundValue::Absent | NativeBoundValue::Transport { .. } => Err(FatalError),
         }
     }
 
@@ -371,17 +379,30 @@ impl<T: crate::telemetry::Telemetry> NativeLowerer<'_, '_, T> {
         }
     }
 
-    /// Whether a value held whole is one of several union members, which
-    /// only asking it at run time tells apart.
-    fn is_boxed_union(
+    /// The fields of the one member a value held whole is, when its type
+    /// alone says which: the fields read off a tuple of one arity, or the atom
+    /// itself for a value that can only be an atom. `None` for every other
+    /// whole value, which only asking it at run time tells apart.
+    fn known_member_fields(
         &mut self,
-        ctx: &NativeFnCtx,
+        ctx: &mut NativeFnCtx,
         executable: &BackendExecutable,
         value_id: Option<ValueId>,
         var: Var,
-    ) -> bool {
-        self.held_type(ctx, executable, value_id, var)
-            .is_some_and(|ty| self.world.types_mut().lane_union(&ty).is_some())
+    ) -> Option<Vec<NativeBoundValue>> {
+        let ty = self.held_type(ctx, executable, value_id, var)?;
+        if let Some(arity) = self.world.types().exact_tuple_arity(&ty) {
+            return Some(
+                (0..arity)
+                    .map(|index| NativeBoundValue::Runtime(ctx.emit_let(Prim::TupleField(var, index as u32)).0))
+                    .collect(),
+            );
+        }
+        let atoms = self.world.types_mut().atom();
+        self.world
+            .types()
+            .is_subtype(&ty, &atoms)
+            .then(|| vec![NativeBoundValue::Runtime(var)])
     }
 
     fn held_type(
@@ -394,44 +415,6 @@ impl<T: crate::telemetry::Telemetry> NativeLowerer<'_, '_, T> {
         value_id
             .and_then(|value_id| executable.abi.materialized.value_types.get(&value_id).copied())
             .or_else(|| ctx.value_types.get(&var).copied())
-    }
-
-    /// The fields of the one member a value is, in the order the union lays
-    /// them: the lanes of a tuple held as lanes, the fields read off a tuple
-    /// held whole, or the atom itself for a bare atom.
-    fn member_fields(
-        &mut self,
-        ctx: &mut NativeFnCtx,
-        executable: &BackendExecutable,
-        value_id: Option<ValueId>,
-        value: &NativeBoundValue,
-    ) -> Result<Vec<NativeBoundValue>, FatalError> {
-        match value {
-            NativeBoundValue::Transport { shape, lanes } if self.world.shape(*shape).lane_fields().is_some() => {
-                self.transport_field_views(*shape, lanes)
-            }
-            NativeBoundValue::Runtime(var) => {
-                let ty = self.held_type(ctx, executable, value_id, *var);
-                if let Some(arity) = ty.and_then(|ty| self.world.types().exact_tuple_arity(&ty)) {
-                    return Ok((0..arity)
-                        .map(|index| NativeBoundValue::Runtime(ctx.emit_let(Prim::TupleField(*var, index as u32)).0))
-                        .collect());
-                }
-                if ty.is_some_and(|ty| !self.world.types().atom_literals(&ty).is_empty()) {
-                    return Ok(vec![value.clone()]);
-                }
-                Err(incomplete_native_program(
-                    self.telemetry,
-                    self.root_id,
-                    format!(
-                        "native cannot tell which union member {var:?} of type {} is in {:?}",
-                        ty.map_or_else(|| "unknown".to_string(), |ty| self.world.types().display(&ty)),
-                        ctx.origin
-                    ),
-                ))
-            }
-            NativeBoundValue::Absent | NativeBoundValue::Transport { .. } => Err(FatalError),
-        }
     }
 
     /// The member `variant` built from the fields of a union held as lanes.

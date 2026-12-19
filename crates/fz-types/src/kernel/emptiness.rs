@@ -15,6 +15,13 @@ pub(crate) fn tuple_clause_empty(cx: TyCtx<'_>, c: &Conj<TupleSig>) -> bool {
     let Some(first) = c.pos.first() else {
         return false;
     };
+    if let Some((a, b)) = two_plain_tuples(c) {
+        return a
+            .elems
+            .iter()
+            .zip(&b.elems)
+            .any(|(x, y)| cx.descr(x).is_disjoint(cx, cx.descr(y)));
+    }
     clause_pieces(cx, c, first.elems.len(), &mut FirstPiece).is_continue()
 }
 
@@ -403,11 +410,45 @@ fn cut_head(cx: TyCtx<'_>, fragment: &Fragment<'_>, cut: ConsSig, cut_elem: &Des
 /// Whether a list clause denotes nothing: it holds no `[]` and no non-empty
 /// list. This is [`list_denotation`] being absent, decided without building
 /// the denotation's subtractions.
+/// A clause that is the meet of two tuples of one arity and nothing else: no
+/// negation of that arity and no equality between coordinates. Such a meet is
+/// empty exactly when the two disagree on some coordinate, which each
+/// coordinate's own disjointness decides without the meet being built.
+fn two_plain_tuples(c: &Conj<TupleSig>) -> Option<(&TupleSig, &TupleSig)> {
+    let [a, b] = c.pos.as_slice() else {
+        return None;
+    };
+    let arity = a.elems.len();
+    let plain = b.elems.len() == arity
+        && a.equal.is_empty()
+        && b.equal.is_empty()
+        && !c.neg.iter().any(|n| n.elems.len() == arity);
+    plain.then_some((a, b))
+}
+
+/// A clause that is the meet of two non-empty lists, each a first cell on a
+/// known tail, and nothing else. `[h1 | t1] ∧ [h2 | t2]` is `[h1 ∧ h2 | t1 ∧ t2]`,
+/// so it is empty exactly when the heads or the tails are disjoint.
+fn two_exact_cells(c: &Conj<ListSig>) -> Option<(ConsSig, ConsSig)> {
+    let [a, b] = c.pos.as_slice() else {
+        return None;
+    };
+    if !c.neg.is_empty() || a.empty || b.empty {
+        return None;
+    }
+    let (a, b) = (a.cons?, b.cons?);
+    (a.tail.is_some() && b.tail.is_some()).then_some((a, b))
+}
+
 pub(crate) fn list_clause_empty(cx: TyCtx<'_>, c: &Conj<ListSig>) -> bool {
     if clause_holds_empty(c) {
         return false;
     }
     if c.has_exact_tail() {
+        if let Some((a, b)) = two_exact_cells(c) {
+            return cx.descr(&a.head).is_disjoint(cx, cx.descr(&b.head))
+                || super::split::cell_tails(cx, a).is_disjoint(cx, &super::split::cell_tails(cx, b));
+        }
         return super::split::list_clause_pieces(cx, c, &mut FirstPiece).is_continue();
     }
     let Some(fragment) = positive_fragment(cx, c) else {

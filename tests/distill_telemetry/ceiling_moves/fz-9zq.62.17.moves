@@ -1,0 +1,5 @@
+# Keeping tuple and list bindings paired analyses each real pair as its own row.
+# The distiller produces the same output in 18,765 derivations, up from 18,479,
+# and 121,755 reads handed, up from 119,043. Accepted by the user 2026-12-13.
+derivations +74
+reads handed +1044

@@ -75,8 +75,11 @@ It also keeps the whole suffix when adding one cell to a choice whose positive
 clauses each describe a finite nonempty spine. Signed exclusions can remove
 some of those lists while preserving the finite bound. For example, prefixing
 a binary key to either of two positional object frames keeps the saved
-accumulator in both. Larger prefixes over choices still use the list summary
-at a cycle seat. Outside a cycle seat, a constructed suffix can also describe
+accumulator in both. When adding two cells to a signed tail whose positive
+clauses still bound its length, the constructor uses those positions directly.
+For example, excluding object frames from a finite suffix still lets an object
+marker and its saved accumulator occupy two distinct cells in front of that
+suffix. Outside a cycle seat, a constructed suffix can also describe
 a repeating frame. If prepending the
 new cells produces a type already covered by that suffix, the cells retain
 their exact tail. For example, pushing another array frame onto a stack of
@@ -86,7 +89,11 @@ suffix still uses the element summary unless a callee inspects it.
 When a pattern tests a constructed tail, analysis can apply the test to
 the original list: lists satisfying a tail constraint `T` are cells with
 any head and a tail of type `T`. Intersecting or subtracting that shape
-keeps each key paired with its value through a forwarding call. Unbounded
+keeps each key paired with its value through a forwarding call. If a
+positionally known tail retains a signed exclusion, closing a recursive
+back edge reads the enclosing equation through that tail's head and emptiness
+constraints. For example, a tail that excludes an array marker does not regain
+that marker from an unrelated array frame in the enclosing equation. Unbounded
 list summaries still use the existing projection rules.
 
 There is no separate inference IR and no per-cell solver lattice. `AnalyzeActivation`
@@ -330,7 +337,11 @@ whole of the rule (`call_key`, `jobs/semantic.rs`):
 - A call none of whose arguments carries a constructor (`Types::any_carries_constructors`)
   is keyed from its arguments and asks nothing more: only a value built from
   constructors can be a rung of an ascent.
-- Otherwise the call keys the slots the callee's cycle supplies from the cycle's
+- A slot carrying no tuple, list, resource, or map remains an argument of the key
+  when the callee's local dispatch asks about it. For example, one recursive
+  call can dispatch on a binary and another on a list while both receive the
+  same tuple in a second argument. The binary caller keeps its own return.
+- The call keys the remaining slots the callee's cycle supplies from the cycle's
   ENTRY, when the caller runs inside the callee's cycle (the callee reaches the
   caller back). The entry is the activation that entered the cycle, carried on
   every other member's key as the `entry` of its `ActivationKey::seat`. A call back to the entry's
@@ -342,14 +353,35 @@ whole of the rule (`call_key`, `jobs/semantic.rs`):
   input evidence as the ascent state, and the clash fold ends the ascent.
 - Every other slot keys from its argument.
 
+The receive-side clash fold also reads the cycle's lowered input flow. A
+cycle that passes only fixed literals, input values, or their projections
+keeps the call's type as input evidence. A finite cursor is also bounded
+when its lowering starts at the tuple's last field with an empty list,
+prepends one indexed field per decrement, and only returns the
+accumulator. Give a tuple with n fields weight n + 1 plus the sum of the
+field weights, each cons weight one plus head and tail, and the empty list
+weight zero. The cursor then produces a smaller value even when it reads
+every field. The proof follows only resolved direct cycle edges and does
+not claim unknown or dynamic inputs. Unavailable proof facts leave the
+usual fold available and reawaken the reader when published.
+
+A call back to the entry function can instead select a disjoint domain at a
+nonsupplied slot of its key. The selected activation carries the original
+cycle seat, just as a call to a different member does. A scanner entered in
+`:enter_a` can call itself later in `:halt` without sharing that result with
+a caller that started in `:halt` or with the cycle started in `:enter_b`.
+A widening such as `binary` to `bitstring` still uses the ordinary re-entry
+key because both domains admit binaries.
+
 The seat (entry and supplied slots) is part of the identity of a non-entry member (`SemanticOrd` of
 `ActivationKey` and `ExecutableSymbol`, `ActivationSymbol`, the transport
 resolution filter, and the public trace's activation identity). It keeps two
 entries into one cycle apart without any table shared between jobs, so the
 result does not depend on job order: `Enum.reduce` with three seeds of three
-shapes keys `List.reduce_step/3` three times, one per entry. A cycle entered
-once compiles one activation per member: the entry's calls back into itself
-share its key, and each other member carries the entry.
+shapes keys `List.reduce_step/3` three times, one per entry. When the
+nonsupplied slots stay fixed, a cycle compiles one activation per member
+for each entry. Calls back into the entry share its key, and each other
+activation carries the entry.
 
 `World::require_call_key_facts` asks `Recursive(callee)` beside the keying facts
 for exactly the calls whose arguments carry a constructor, so a callee whose

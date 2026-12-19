@@ -52,11 +52,6 @@ pub const TAG_KIND_INT: u64 = 0xD;
 pub const TAG_KIND_FLOAT: u64 = 0xE;
 /// Side-band immediate tag for raw atom-id slots.
 pub const TAG_KIND_ATOM: u64 = 0xF;
-// TAG_SPECIAL (0b011) is not a user value. nil/true/false are regular atoms
-// with reserved compile-time IDs; see
-// NIL_ATOM_ID etc. below. Matchers use one reserved bit pattern internally as
-// a non-value sentinel.
-pub const MATCHER_MAP_MISS_BITS: u64 = 0b011;
 
 /// Reserved atom IDs. `AtomTable::new()` pre-interns
 /// "nil"/"true"/"false" in this order at module construction time,
@@ -1317,11 +1312,6 @@ impl ListLink {
     pub fn with_terminator_of(self, other: Self) -> Self {
         Self(self.0 | (other.0 & LIST_LINK_TERMINATOR_MASK))
     }
-
-    pub fn with_head_kind(self, head_kind: ValueKind) -> Self {
-        let metadata = self.0 & !LIST_LINK_KIND_MASK;
-        Self(metadata | ((head_kind.tag() as u64) << LIST_LINK_KIND_SHIFT))
-    }
 }
 
 impl ListCons {
@@ -1813,11 +1803,6 @@ pub fn bitstring_object_image(bytes: &[u8], bit_len: u64) -> Vec<u8> {
     image.extend_from_slice(bytes);
     image.resize(bitstring_size_for_bit_len(bit_len), 0);
     image
-}
-
-#[inline]
-pub fn bitstring_addr_from_tagged(bits: u64) -> Option<*mut u8> {
-    addr_of_kind(bits, ValueKind::BITSTRING)
 }
 
 /// How far a bit length sits above the low bits of an inline bitstring's

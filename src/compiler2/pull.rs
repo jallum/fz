@@ -1360,15 +1360,24 @@ impl ProductMemo {
                         .entry(reader.clone())
                         .or_insert_with(|| self.external_state(&reader));
                 }
-                let pending_stale = self.pending_dependencies.get(&reader).is_some_and(|pending| {
+                let pending_change = self.pending_dependencies.get(&reader).and_then(|pending| {
                     pending
                         .dependencies
                         .facts
                         .iter()
-                        .any(|(fact, recorded)| fact.fact() == fact_key && final_state.projected(fact) != *recorded)
+                        .filter(|(fact, _)| fact.fact() == fact_key)
+                        .filter_map(|(fact, recorded)| {
+                            let next = final_state.projected(fact);
+                            (next != *recorded).then_some(if recorded.revision.is_none() && next.revision.is_some() {
+                                ReaderMutation::Wake
+                            } else {
+                                ReaderMutation::Invalidate
+                            })
+                        })
+                        .min_by_key(|mutation| mutation.rank())
                 });
-                if pending_stale {
-                    mutations.push((ReaderMutation::Invalidate, reader));
+                if let Some(mutation) = pending_change {
+                    mutations.push((mutation, reader));
                     continue;
                 }
                 let stale = self.produced.get(&reader).is_some_and(|entry| {

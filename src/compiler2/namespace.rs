@@ -10,10 +10,6 @@ impl BindingId {
     pub fn is_end(self) -> bool {
         self == Self::END
     }
-
-    pub fn as_u32(self) -> u32 {
-        self.0
-    }
 }
 
 pub type Namespace = BindingId;

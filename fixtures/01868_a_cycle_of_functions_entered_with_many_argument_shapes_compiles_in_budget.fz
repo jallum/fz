@@ -1,9 +1,9 @@
 #---
 # purpose: "A cycle of 33 functions entered from 33 call sites with 8 argument shapes compiles within the request budget and prints what Elixir prints"
 # root: main/0
-# assert.metric.pull.product.requested: 10989
+# assert.metric.pull.product.requested: 7822
 # oracle: self
-# oracle.stamp: a05b34814a0444a1
+# oracle.stamp: d84803d56258220f
 #---
 defmodule StepCycle do
   def step0(<<>>, sum, stack), do: {sum, stack}

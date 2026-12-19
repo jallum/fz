@@ -483,3 +483,45 @@ fn an_interned_positional_tail_does_not_reopen_each_suffix_to_prove_it_inhabited
     assert_eq!(after.tuple_emptiness_steps - before.tuple_emptiness_steps, 1);
     assert_eq!(after.tuple_projection_steps, before.tuple_projection_steps);
 }
+
+/// Two stack frames `{:array, A}` and `{:array, B}` are disjoint when no list
+/// in `A` is a list in `B`. Each list here is a first cell on a known tail, and
+/// no two cells merge, so the answer is a question about every pair of cells:
+/// do they share a head and a tail? Asked pair by pair, each pair is read once.
+/// Built as a product first, every pair is met into a clause, the clauses are
+/// compared with each other to drop duplicates, and only then judged.
+#[test]
+fn two_frames_are_judged_disjoint_pair_by_pair_without_building_their_meet() {
+    let (m, n) = (16, 16);
+    let mut t = Types::new();
+    let empty = t.empty_list();
+    let array = t.atom_lit("array");
+    let cells = |t: &mut Types, side: &str, count: usize| {
+        let mut union = t.none();
+        for i in 0..count {
+            let head = t.atom_lit(&format!("h{i}"));
+            let inner = t.atom_lit(&format!("{side}{i}"));
+            let tail = t.cons_cell(inner, empty);
+            let cell = t.cons_cell(head, tail);
+            union = t.union(union, cell);
+        }
+        union
+    };
+    let a = cells(&mut t, "a", m);
+    let b = cells(&mut t, "b", n);
+    let frame_a = t.tuple(&[array, a]);
+    let frame_b = t.tuple(&[array, b]);
+
+    let before = t.descr_reads();
+    assert!(
+        t.is_disjoint(&frame_a, &frame_b),
+        "no cell of A shares both head and tail with a cell of B"
+    );
+    let reads = t.descr_reads() - before;
+
+    let pairs = m * n;
+    assert!(
+        reads <= 2 * pairs + 2 * (m + n) + 6,
+        "two reads per pair of cells and one per cell, saw {reads} for {pairs} pairs"
+    );
+}

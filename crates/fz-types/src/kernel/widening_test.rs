@@ -153,3 +153,18 @@ fn admitting_the_empty_list_keeps_the_order_of_a_nonempty_frame() {
     let expected = t.tuple(&[widened, marker]);
     assert!(t.is_equivalent(&nested_widened, &expected));
 }
+
+#[test]
+fn forgetting_list_heads_preserves_a_head_in_a_subtracted_tuple() {
+    let mut t = Types::new();
+    let (int, binary, atom, tag) = (t.int(), t.str_t(), t.atom(), t.atom_lit("tag"));
+    let elem = t.union(int, binary);
+    let flexible = t.list(elem);
+    let headed = t.cons(int, flexible);
+    let positive = t.tuple(&[atom, flexible]);
+    let negative = t.tuple(&[tag, headed]);
+    let input = t.difference(positive, negative);
+    let widened = t.forget_list_heads(&input);
+    assert_eq!(widened, input);
+    assert!(t.is_disjoint(&widened, &negative));
+}

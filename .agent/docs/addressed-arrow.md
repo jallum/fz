@@ -12,7 +12,7 @@ The pieces, and what each owns:
 
 - `crates/fz-types/src/kernel/addressed.rs` — the address vocabulary (`AddrStep`), the var-id
   partition (`ADDRESS_TAG`), and the addressing builders (`address_arrow`,
-  `address_inputs`, `own_surface`). This is the construction machinery.
+  `address_inputs`). This is the construction machinery.
 - `identity.rs` — `ActivationKey { root, function, arrow: Ty, seat }`. Dispatch
   identity is the arrow's param side; `seat` is the key's place in a call cycle
   another activation entered, and its `entry` names that activation.
@@ -130,7 +130,15 @@ one shared pass — distinct positions stay distinct, repeats share — and the
 arrow is canonical the instant it is built. `CallableSurface::new` and the
 contribution/callsite normalizers (`normalize_contributions`,
 `define_callsite_summary`) call the *same* `address_inputs`, so every
-compiler2-side surface lands in one canonical frame.
+compiler2-side surface lands in one canonical frame. The answer depends on the
+vector alone and `Types` keeps it per vector, so a vector those callers have
+addressed before costs a table read. A vector not seen before is read first:
+the walk asks whether any variable would move and builds nothing, taking a
+recursive type met again below itself as unchanged. If none would, the vector
+is addressed and is returned as it is. Only a vector with a variable to move is
+rebuilt. That matters for a recursive type that holds a variable: rebuilding
+it solves the recursion again, even when the result is the type it started
+from.
 
 The activation key's result side is the addressed result var `r0`
 (`types.result_alpha()`) — an unknown to resolve, never a `none()` fallback: a
@@ -402,13 +410,7 @@ unioning the per-clause results.
 
 A closure activation's surface is `(cap0..capK, param0..) -> r0` — the captures
 are leading addressed slots and the source-contract params are the suffix. The
-suffix carries `a{K}..` addresses in the full arrow frame. `own_surface`
-re-addresses that suffix standalone, rebasing it to the canonical `a0`-based
-surface frame, so two closures that share a body but differ in captures yield
-one own-surface comparable to a standalone `CallableSurface`.
-`own_surface_past_captures` accepts captures already expressed in the
-activation's addressed frame, decides capture identity by exact prefix equality,
-and re-addresses the suffix only when that prefix matches. Addressing raw capture
+suffix carries `a{K}..` addresses in the full arrow frame. Addressing raw capture
 types standalone is not interchangeable with that frame after activation keying
 has erased transported closure identity.
 
@@ -422,10 +424,7 @@ tuple one of whose fields is a bare variable. It is narrower than `has_vars` —
 callable `(a)->a` or a `list(a)` is a representable value (a pointer, a list), so
 inner variables do not make the *value* a template. It is the cheap, sound,
 syntactic approximation of meaningful-variable groundness.
-`key_is_value_template` lifts it over a whole input vector;
-`ground_surface_for_template` uses it to redirect a boxed callable's resolution
-from a dead generic activation to a real ground sibling, comparing siblings by
-their `own_surface` (by address, not raw position).
+`key_is_value_template` lifts it over a whole input vector.
 
 The predicate reads the SLOT, not the activation. A value-template activation is
 a legitimate semantic fact — the analysis of a generic body — and pruning it

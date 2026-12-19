@@ -132,6 +132,13 @@ Tuple-field demand may stop at its highest observed index. Transport applies
 that prefix to the exact tuple type and emits `Nothing` for omitted trailing
 positions, so a partial four-tuple remains a four-field structural layout
 instead of being mistaken for a different tuple shape and boxed.
+A tuple built from other values takes which items it carries from its own
+demand and how each carried item travels from the item's layout: an item whose
+field the demand ignores is `Nothing` in the tuple's layout, even when the item
+has a lane of its own for another reader, such as a call that took it as an
+argument. Runtime demand keeps an item live for the construction by the same
+per-item demand (`RuntimeDemand::of_tuple_items`), so a continuation that
+builds the tuple captures exactly the items the construction reads.
 `TransportInterface(E)`, `TransportBody(E)`, `CallableConstruction(...)`,
 and `MaterializedExecutable(E)` read `Settled(ExecutableFacts(E))` directly.
 World fact values are not copied into `ProductMemo` and therefore have no
@@ -1122,7 +1129,12 @@ A union travels in lanes only where its demand reads it field by field
 (`lane_union_field_tys`): a union asked for whole is one reference, and so is
 the union at a boundary, which crosses as the one value it is. A held union
 that escapes into a list, a map or a message is built where it escapes, from
-the member its tag names (`materialize_union_lanes`). A consumer's clause
+the member its tag names (`materialize_union_lanes`). The other way, a value
+held whole that is handed to a union's lanes (`encode_union_lanes`) is one
+member where its own type says which, a tuple of one arity or nothing but
+atoms; any other whole value is asked at run time, member by member, whatever
+its type, so a callable wrapper's argument typed `any` is asked too. That type
+is the one the caller holds the value at. A consumer's clause
 dispatch on such a value compares lane 0 against the clause's atom, so
 `{:ok, v, r}` has `v` and `r` in registers already. The entry dispatch demand
 is read against the settled input types (`RuntimeDemandFormulaInput::joined_inputs`),

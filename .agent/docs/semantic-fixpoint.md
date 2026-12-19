@@ -44,7 +44,10 @@ from one call analysis and may only be read together. A row also carries `entry`
 column's value admitted where the caller passed it, before any narrowing (see
 [exceptions](exceptions.md) for how a map update or a field read reads it). Rows that merge by
 equivalence, dominance, list fusion or the budget collapse join their
-entries, and the entry is never part of a row's identity. Rows join by set
+entries. The column antichain remains the row-insertion identity (so equal
+columns absorb a caller's new entry evidence), but aggregate equivalence also
+compares each row's entry: replacing or withdrawing a publisher must wake
+readers when only `MapReach` changed. Rows join by set
 insertion — never by column-wise union, which would invent Cartesian input
 combinations (fz-9i4.7.10.2). Row compression at the insertion point
 (`ActivationInputAlternatives::insert_row`) uses separate judgements:
@@ -135,6 +138,10 @@ and judged over all of them: a call whose callee's `@spec` refuses it is a
 every path at once. A surviving path drops the refused alternatives' claims. A
 definitely non-map base also records a claim after joining the scopes
 that reached the read. Each activation replaces its claims when it reruns.
+Map-base diagnostics read whether the site and the incoming type admit maps
+or other values. The kernel reads these facts from the inhabited outer axes
+of the interned type. A type containing variables or denoting every value
+is dynamic.
 
 A shared activation key can forget the first element of a summarized list.
 The input delivered to its body still retains the positions of explicitly
@@ -142,12 +149,16 @@ constructed cells. Wrapping a frame in a tuple or a map preserves that
 evidence. Other summarized lists in the same tuple or map still follow the
 key's head policy.
 
-When a dispatch outcome binds two varying projections from one finite
-constructed list, its input rows preserve the list alternatives. For example,
-in `[_, saved | parent] = frame`, the type of each `saved` is read from the
-same alternative as its `parent`. The decision uses the original
-`PatternDispatchPlan` and the semantic walk analyzes each paired row. A
-common explicit prefix is followed as far as the list bindings inspect it.
+When two bindings vary across constructor alternatives of a common input, the
+semantic walk analyzes their original pairs. In `[_, saved | parent] = frame`,
+each `saved` is read from the same finite list alternative as `parent`. Given
+`{:array, []} | {:object, entries}`, binding `{tag, acc}` supplies the two
+original pairs to the body. The same projection logic follows tuple fields
+and list cells through mixed paths, constraining the original input to each
+alternative. A single varying field and bindings of independent inputs leave
+the input rows unchanged. This happens after the `PatternDispatchPlan` has
+already chosen the reachable outcomes. The projection follows a shared explicit
+list prefix as far as the bindings inspect it.
 
 A call has one verdict per way of reaching it. The continuation after an
 inline branch is analysed once per scope the branch delivers, so one callsite
@@ -335,13 +346,14 @@ A call's key is its arguments' types run through the callee's demand
 ([`type-specialization`](type-specialization.md)), with one exception: a call
 inside the callee's call cycle, with an argument that carries a constructor,
 keys each slot the cycle supplies from the cycle's entry (`call_key`). A call
-back to the entering activation's function keeps that activation's own column;
-a call to another member keys the slot as `any` and carries the entering
-activation as `ActivationKey::entry`. The states a recursion passes through do
-not mint activations, and two entries into one cycle keep their chains apart
-with no table shared between jobs. The arguments' real types are untouched --
-they are what the `ActivationContribution` carries, and so what the callee's
-input evidence joins. `World::require_call_key_facts` asks the callee's
+back to the entering activation's function uses its supplied columns to key
+the call. When a nonsupplied column of that key is disjoint from the entry's
+column, the key leaves supplied columns open and carries the original entry
+in the cycle seat. A call to another member also uses a seat. Entries keep
+their chains apart when a fixed input moves them to a disjoint control state.
+Overlapping domains still use the ordinary re-entry key. In both cases, the
+`ActivationContribution` carries the actual arguments as the callee's input
+evidence. `World::require_call_key_facts` asks the callee's
 `Recursive` fact beside the keying facts for exactly those calls.
 
 Every callsite the walk REACHES publishes its edge, resolved or not
@@ -384,8 +396,8 @@ kind; only `Activation` still rides preservation (fz-kdt.69.2).
 
 `World::callsite_summary`/`callsite_targets` answer the one question lowering
 and demand ask — did this callsite NAME targets? — so they read `None` for an
-absent edge and for an unresolved one alike; `World::callsite_resolution`/
-`callsite_target_resolution` hand back the published answer itself.
+absent edge and for an unresolved one alike; `World::callsite_resolution`
+hands back the published answer itself.
 Naming no targets is not the same claim as never running. For a closure call
 the two are told apart by the callee's transport CARRIER, not by its target
 evidence: `closure_call_form` reads any callee whose layout carries a
@@ -491,12 +503,15 @@ handle equality, so representative-only changes do not dirty the scheduler.
 A recursive caller can feed an input row straight back into the activation that
 supplied it. After an edit, that copy can keep a removed callback in the joined
 rows. Each activation records the external submission in which it first accumulated evidence.
-When an input to a retained activation is replaced or withdrawn, the compiler
-checks whether the remaining
-callers outside the cycle still supply the old evidence. When they do not,
-it clears the cycle's feedback contributions and return evidence. Other
-callers' rows stand. The work graph publishes the affected cumulative facts
-at new revisions and their existing readers derive the new result. A rebased
+When a caller explicitly withdraws its input, or a retained activation's input is
+replaced on rebase, the compiler checks whether the remaining callers outside
+the cycle still supply the old evidence. An explicit withdrawal can happen
+during the first submission. If the surviving callers lack the old evidence,
+the compiler clears the cycle's feedback inputs and keeps its live seed rows.
+A restart from a retained activation also clears old return evidence in the
+affected recurrence. During the first submission, published returns remain
+available while the cycle derives new answers. The work graph publishes the affected cumulative facts at new
+revisions and existing readers derive the new result. A rebased
 callsite replaces its resolved input and return snapshot so materialization
 uses the same return as the semantic walk. This decision comes from the work
 graph's `AnalyzeActivation` rebase bit itself: a fresh root may rebase before a

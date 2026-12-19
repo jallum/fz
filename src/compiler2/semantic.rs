@@ -804,6 +804,20 @@ impl RuntimeDemand {
         !self.callable.is_empty()
     }
 
+    /// What a tuple built to meet this demand asks of each of its `arity`
+    /// items, or `None` when it asks nothing of the tuple at all. A callable
+    /// demand asks for the tuple as a value, to call it rather than to read
+    /// fields out of it, so every item is needed whole. An item whose field is
+    /// ignored is not read after the tuple is built: it is neither kept live
+    /// for the construction nor given a lane in the tuple's layout.
+    pub fn of_tuple_items(&self, arity: usize) -> Option<Vec<RuntimeDemand>> {
+        if self.is_callable() {
+            Some(vec![RuntimeDemand::whole(); arity])
+        } else {
+            self.shape.field_prefix(arity)
+        }
+    }
+
     pub fn join(&self, other: &Self) -> Self {
         let mut joined = self.clone();
         joined.join_assign(other);
@@ -1360,6 +1374,8 @@ impl ActivationInputRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActivationInput {
     pub columns: Vec<Ty>,
+    /// The submitting call is internal to a proved bounded input cycle.
+    pub bounded: bool,
     pub passed: Vec<MapReach>,
     /// Positions whose source operand is a literal at every contributing site.
     pub(super) literals: smallvec::SmallVec<[usize; 2]>,
@@ -1367,7 +1383,7 @@ pub struct ActivationInput {
 
 impl ActivationInput {
     /// Capture entry evidence before canonicalization changes the column types.
-    pub(super) fn record_entry_reach(&mut self, types: &mut Types) {
+    pub(super) fn record_entry_reach(&mut self, types: &Types) {
         self.passed.resize(self.columns.len(), MapReach::NONE);
         for (entry, column) in self.passed.iter_mut().zip(&self.columns) {
             *entry = entry.join(MapReach::of(types, column));
@@ -1381,6 +1397,7 @@ impl From<Vec<Ty>> for ActivationInput {
             columns,
             passed: Vec::new(),
             literals: smallvec::SmallVec::new(),
+            bounded: false,
         }
     }
 }
@@ -1676,7 +1693,9 @@ impl JoinContribution for ActivationInputAlternatives {
     fn equivalent(&self, other: &Self, types: &Types) -> bool {
         self.members.len() == other.members.len()
             && self.members.iter().zip(&other.members).all(|(left, right)| {
-                types.row_dominates(&left.columns, &right.columns) && types.row_dominates(&right.columns, &left.columns)
+                left.entry == right.entry
+                    && types.row_dominates(&left.columns, &right.columns)
+                    && types.row_dominates(&right.columns, &left.columns)
             })
     }
 }
@@ -1745,13 +1764,6 @@ impl ActivationMap {
         self.slots.get(key)
     }
 
-    /// Every activation key the map holds. The grounding seam reads this to find
-    /// a value-template activation's representable ground sibling across the
-    /// whole root, not just within one callable flow (fz-hwn.23).
-    pub fn keys(&self) -> impl Iterator<Item = &ActivationKey> {
-        self.slots.keys()
-    }
-
     /// Install one round's return evidence — the single join point of the
     /// fixpoint. `None` is the ascent's bottom: no evidence adds nothing and
     /// never erases standing evidence. `Some` evidence JOINS by union (which
@@ -1790,11 +1802,6 @@ impl ActivationMap {
             Some(current) => types.union(current, next),
         };
         if Some(joined) == slot.return_ty {
-            return Ok(unchanged);
-        }
-        if let Some(current) = slot.return_ty
-            && types.row_column_dominates(&joined, &current)
-        {
             return Ok(unchanged);
         }
         slot.ascents += 1;

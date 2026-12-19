@@ -38,6 +38,100 @@ fn chain(t: &mut Types) -> Ty {
     })[0]
 }
 
+/// Two equations written the same are one type. Each heads a cell of the
+/// other's, and the two cells go on differently, so once the equations are
+/// one type it heads two of its own cells:
+/// `T = int | [T | [binary]] | [T | [atom]]`. That is the type the one
+/// equation writes, though the two writings need not share an id.
+#[test]
+fn equations_written_the_same_that_head_each_others_cells_have_a_solution() {
+    let mut t = Types::new();
+    let solved = t.recursive(2, |t, unknowns| {
+        let (int, binary, atom, empty) = (t.int(), t.str_t(), t.atom(), t.empty_list());
+        let binaries = t.cons_cell(binary, empty);
+        let atoms = t.cons_cell(atom, empty);
+        let first = t.cons_cell(unknowns[0], binaries);
+        let second = t.cons_cell(unknowns[1], atoms);
+        let cells = t.union(first, second);
+        let body = t.union(int, cells);
+        vec![body, body]
+    });
+    assert_eq!(solved[0], solved[1], "two equations written the same have one solution");
+    let nested = {
+        let (int, binary, atom, empty) = (t.int(), t.str_t(), t.atom(), t.empty_list());
+        let binaries = t.cons_cell(binary, empty);
+        let atoms = t.cons_cell(atom, empty);
+        let inner = t.cons_cell(int, binaries);
+        t.cons_cell(inner, atoms)
+    };
+    assert!(
+        t.is_subtype(&nested, &solved[0]),
+        "`{}` does not hold `{}`",
+        t.display(&solved[0]),
+        t.display(&nested)
+    );
+    let written_once = t.recursive(1, |t, me| {
+        let (int, binary, atom, empty) = (t.int(), t.str_t(), t.atom(), t.empty_list());
+        let binaries = t.cons_cell(binary, empty);
+        let atoms = t.cons_cell(atom, empty);
+        let first = t.cons_cell(me[0], binaries);
+        let second = t.cons_cell(me[0], atoms);
+        let cells = t.union(first, second);
+        vec![t.union(int, cells)]
+    })[0];
+    assert!(
+        t.is_equivalent(&written_once, &solved[0]),
+        "`{}` written as two equations is not `{}` written as one",
+        t.display(&solved[0]),
+        t.display(&written_once)
+    );
+}
+
+/// Three equations that hold one another as the heads of cells, two of them
+/// written the same and the third lacking one member, are one system with a
+/// solution: nested character data whose pieces are lists of the same data.
+#[test]
+fn equations_that_hold_one_another_as_heads_have_a_solution() {
+    let mut t = Types::new();
+    let solved = t.recursive(3, |t, unknowns| {
+        let (int, binary, empty) = (t.int(), t.str_t(), t.empty_list());
+        let no = t.atom_lit("no");
+        let binary_or_no = t.union(binary, no);
+        let pair = t.cons_cell(binary, binary_or_no);
+        let rest = t.union(binary_or_no, pair);
+        let ints = t.cons_cell(int, empty);
+        let three = {
+            let two = t.cons_cell(int, ints);
+            t.cons_cell(int, two)
+        };
+        let after_three = {
+            let inner = t.cons_cell(three, binary);
+            let middle = t.cons_cell(binary, inner);
+            t.cons_cell(three, middle)
+        };
+        let up_to_four = {
+            let one_or_none = t.union(empty, ints);
+            let two = t.cons_cell(int, one_or_none);
+            let two_or_none = t.union(empty, two);
+            let three = t.cons_cell(int, two_or_none);
+            t.cons_cell(int, three)
+        };
+        let after_four = t.cons_cell(up_to_four, binary);
+        let other_rest = t.union(after_four, after_three);
+        let first = t.cons_cell(unknowns[0], rest);
+        let second = t.cons_cell(unknowns[1], rest);
+        let third = t.cons_cell(unknowns[2], other_rest);
+        let shared = {
+            let two = t.union(first, second);
+            t.union(two, third)
+        };
+        let with_ints = t.union(shared, ints);
+        vec![with_ints, shared, with_ints]
+    });
+    assert_eq!(solved[0], solved[2], "two equations written the same have one solution");
+    assert!(t.is_subtype(&solved[1], &solved[0]));
+}
+
 #[test]
 fn a_recursive_type_names_itself_where_it_repeats() {
     let mut t = Types::new();
@@ -261,6 +355,19 @@ fn readings_that_change_nothing_return_the_recursive_type() {
     assert_eq!(t.structural_surface(tree), tree);
     assert_eq!(t.erase_closure_identity(&tree), tree);
     assert_eq!(t.fold_self_nested_closures(&tree), tree);
+}
+
+#[test]
+fn closure_folding_leaves_closure_free_recursion_unopened() {
+    let mut types = Types::new();
+    let tree = tree(&mut types);
+    let before = types.descr_reads();
+    assert_eq!(types.fold_self_nested_closures(&tree), tree);
+    assert_eq!(
+        types.descr_reads(),
+        before,
+        "a recursive type without closures needs no equation walk"
+    );
 }
 
 #[test]
@@ -1303,4 +1410,147 @@ fn recursive_members_keep_the_label_tied_to_a_distinct_recursive_coordinate() {
     assert!(t.is_subtype(&admitted, &solved[1]));
     assert!(t.is_disjoint(&admitted, &solved[0]));
     assert!(t.is_disjoint(&crossed, &solved[1]));
+}
+
+#[test]
+fn forgetting_already_summarized_heads_does_not_reopen_recursive_values() {
+    let mut t = Types::new();
+    let nested = t.recursive(1, |t, me| {
+        let (int, tag) = (t.int(), t.atom_lit("tag"));
+        let list = t.list(me[0]);
+        let tagged = t.tuple(&[tag, me[0]]);
+        let branches = t.union(list, tagged);
+        vec![t.union(int, branches)]
+    })[0];
+    let before = t.interner.recursion.refinements;
+    assert_eq!(t.forget_list_heads(&nested), nested);
+    assert_eq!(
+        t.interner.recursion.refinements, before,
+        "lists whose heads already range over their elements need no new recursive partition"
+    );
+}
+
+#[test]
+fn forgetting_recursive_list_heads_still_widens_positive_head_constraints() {
+    let mut t = Types::new();
+    let int = t.int();
+    let tag = t.atom_lit("tag");
+    let recursive = t.recursive(1, |t, me| {
+        let tail = t.list(me[0]);
+        let headed = t.cons(tag, tail);
+        let leaf = t.union(int, tag);
+        vec![t.union(leaf, headed)]
+    })[0];
+    let widened = t.forget_list_heads(&recursive);
+    let nil = t.empty_list();
+    let other_head = t.cons_cell(int, nil);
+    assert!(t.is_subtype(&recursive, &widened));
+    assert!(t.is_disjoint(&other_head, &recursive));
+    assert!(t.is_subtype(&other_head, &widened));
+}
+
+#[test]
+fn recursive_members_share_an_id_when_an_unfolded_empty_list_moves_into_their_clause() {
+    let mut t = Types::new();
+    let solved = t.recursive(4, |t, vars| {
+        let [left, right, nonempty, pair] = <[Ty; 4]>::try_from(vars).unwrap();
+        let nullable = t.list(pair);
+        let empty = t.empty_list();
+        let separately_nullable = t.union(nonempty, empty);
+        let nonempty_pairs = t.non_empty_list(pair);
+        let both = t.tuple(&[left, right]);
+        vec![nullable, separately_nullable, nonempty_pairs, both]
+    });
+    assert_eq!(
+        solved[0], solved[1],
+        "both sides admit empty and the same nonempty lists"
+    );
+    assert_ne!(solved[0], solved[2], "the nonempty equation retains its exclusion");
+    let empty = t.empty_list();
+    assert!(t.is_subtype(&empty, &solved[0]));
+    assert!(t.is_disjoint(&empty, &solved[2]));
+    assert!(t.is_subtype(&solved[2], &solved[0]));
+    let pair = t.tuple(&[empty, empty]);
+    let one_pair = t.cons_cell(pair, empty);
+    assert!(
+        t.is_subtype(&one_pair, &solved[2]),
+        "the nonempty member still contains lists"
+    );
+}
+
+/// `T = [] | [int | T]` is every list of ints, which the kernel spells
+/// without a binder: the equation commits as `list(int)` itself.
+#[test]
+fn the_list_equation_is_the_list_type() {
+    let mut t = Types::new();
+    let int = t.int();
+    let solved = t.recursive(1, |t, me| {
+        let empty = t.empty_list();
+        let cell = t.cons_cell(int, me[0]);
+        vec![t.union(empty, cell)]
+    })[0];
+    let list = t.list(int);
+    assert!(
+        t.is_equivalent(&solved, &list),
+        "the equation denotes the lists of ints"
+    );
+    assert_eq!(solved, list, "one meaning has one id");
+}
+
+/// A list written as its first cell over nothing or over more of itself:
+/// `Y = [int] | [int | Y]` is every non-empty list of ints, and
+/// `X = [] | [int] | [int | Y]` is every list of ints.
+#[test]
+fn a_list_written_cell_by_cell_is_the_list_type() {
+    let mut t = Types::new();
+    let int = t.int();
+    let solved = t.recursive(2, |t, me| {
+        let empty = t.empty_list();
+        let one = t.cons_cell(int, empty);
+        let more = t.cons_cell(int, me[1]);
+        let non_empty = t.union(one, more);
+        vec![t.union(empty, non_empty), non_empty]
+    });
+    assert_eq!(solved[1], t.non_empty_list(int), "one or more ints");
+    assert_eq!(solved[0], t.list(int), "any number of ints");
+}
+
+/// A value that is an int or the one-element list of itself, beside the
+/// list of such values: reading the one-element list while the two are
+/// being committed builds nothing that names either of them.
+#[test]
+fn a_singleton_of_a_member_beside_the_list_of_that_member_commits() {
+    let mut t = Types::new();
+    let int = t.int();
+    let solved = t.recursive(2, |t, me| {
+        let empty = t.empty_list();
+        let singleton = t.cons_cell(me[1], empty);
+        let wrapped = t.tuple(&[me[0]]);
+        let value = t.union(int, singleton);
+        vec![t.list(me[1]), t.union(value, wrapped)]
+    });
+    assert_eq!(solved[0], t.list(solved[1]), "the list of the values");
+}
+
+/// A value that heads two cells with different closed tails is the value
+/// that heads one cell over either tail: the two spellings commit as one
+/// type.
+#[test]
+fn cells_headed_by_a_member_merge_their_closed_tails() {
+    let mut t = Types::new();
+    let int = t.int();
+    let two_cells = t.recursive(1, |t, me| {
+        let empty = t.empty_list();
+        let ints = t.list(int);
+        let alone = t.cons_cell(me[0], empty);
+        let before_ints = t.cons_cell(me[0], ints);
+        let cells = t.union(alone, before_ints);
+        vec![t.union(int, cells)]
+    })[0];
+    let one_cell = t.recursive(1, |t, me| {
+        let ints = t.list(int);
+        let cell = t.cons_cell(me[0], ints);
+        vec![t.union(int, cell)]
+    })[0];
+    assert_eq!(two_cells, one_cell, "one meaning has one id");
 }

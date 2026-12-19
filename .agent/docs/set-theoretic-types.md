@@ -277,12 +277,22 @@ improper when `t` may be a non-list. A list whose first cell is the whole of `el
 (`head == elem`, the same `Ty`) is the homogeneous list and has the id and
 canonical form it has without a head; `[1, :a]` is the only shape that keeps its
 head apart. Clauses that differ only in
-`head` merge into one clause over the union of the heads. `Types::forget_list_heads`
+`head` merge into one clause over the union of the heads. Positional cells with the
+same `head` merge into one cell over the union of their tails
+(`merge_cells_that_differ_only_in_tail`), so `[int] | [int, int]` is
+`[int | ([] | [int])]`. A positional cell whose tail is exactly what its summary
+allows after the first cell, `cons(E, L) ∪ L` for its own `elem` and `last`, is that
+summary and stores no tail (`read_cell_over_its_own_list`): `[int | list(int)]` is
+`non_empty_list(int)`, and with `[]` it is `list(int)`. `Types::forget_list_heads`
 widens every positive signature's `head` to its `elem`, at any depth through positive
 children, and leaves each subtracted signature as written: a widened subtrahend would
 remove first cells the type holds. An arrow's arguments and result keep their
-heads too: a function over more lists is a smaller set of functions. For one summary signature over
-`E` ending in `L`, the first cell pairs a head in `head` with a tail in
+heads too: a function over more lists is a smaller set of functions.
+The type attributes record whether a positive list signature has a distinct head or
+explicit tail and inherit this fact through value children. A settled value without
+that detail already has its widened form and keeps its id, including a recursive
+value that would otherwise reopen and settle its equations. For one summary signature
+over `E` ending in `L`, the first cell pairs a head in `head` with a tail in
 `cons(E, L) ∪ L`. A non-empty list is that pair, so it is the tuple split above at
 arity two: each subtracted signature is a rectangle (its head set, its tail set),
 and the surviving heads and tails are coordinates 0 and 1 of the pieces.
@@ -591,6 +601,15 @@ the target fixtures the overwhelming majority of intern calls are answered by
 the index, which is also what keeps the absorption's containment questions to a
 small constant per compile.
 
+A descriptor that is not its own normal form misses the index every time it is
+written. Where it reaches a recursive type, normalizing it is a recursive
+operation, so `Types::intern_reaching_recursion` keeps the type each such
+spelling came to (`recursive_normal_forms`) and a spelling met again costs a
+table read. A spelling is a key only where its normal form depends on it
+alone: no construction in flight (the answer could be that construction's
+binder), no cluster committing (its descriptors are not final), and no child a
+node of an equation still being solved (the solver reuses node ids).
+
 What clause order canNOT reconcile is a different CARVING of one type:
 `{[int], :false} | {[int], :true}` and `{[int], :false | :true}` are one
 denotation in two decompositions, and no clause-by-clause rule sees it because
@@ -616,7 +635,13 @@ it costs one sweep per distinct descriptor. The tuple-emptiness
 test (`emptiness::phi_tuple`) returns early on an empty coordinate, and the split it runs drops
 negations disjoint from the product (`Descr::is_disjoint` answers that
 without building the meet), so it explores only inhabited splits
-instead of fanning out `arity^|negs|` branches.
+instead of fanning out `arity^|negs|` branches. `is_disjoint` meets the two
+sides' clauses one pair at a time (`dnf::every_meet`) and stops at the first
+pair that is inhabited; the clause product is never kept or deduplicated. A
+pair that is exactly two plain tuples of one arity is empty when some
+coordinate pair is disjoint, and a pair that is exactly two first cells on
+known tails is empty when the heads or the tails are disjoint, so neither is
+split.
 
 ## One implementation, shared trait
 
@@ -932,7 +957,11 @@ present: on a `%{binary => integer}`, `m[:zzz]` is `nil`, a binary key reads
 that type. A map that writes only named fields (`%{a: integer}`, `%{a: 1}`) or
 nothing (`%{}`) writes no kind, so every domain stays `any` and it holds other
 keys too; so does a struct record, `map_top` and a pattern, so `%{a: x}` still
-matches a map that holds more. The printer names the kinds a type that writes
+matches a map that holds more. Entries are read in order, as a literal writes them:
+a required entry writes its key and replaces what the key held, and an optional
+entry may or may not write it, so the key then holds either value and is still
+required if it was. So `%{a: n, a: 1}` holds `a` as `1`, and a map built from
+pairs that may be `{:k, 1}` or `{:k, "x"}` holds `:k` as an integer or a binary. The printer names the kinds a type that writes
 a kind holds and leaves out the rest. Elixir's checker closes literals, leaves
 patterns open and does not read specs; fz closes what writes a key kind and
 leaves the rest open.
@@ -1138,7 +1167,9 @@ has to stop where it started.
   reaches recursion through `Types::map_type`, keyed by `recursive::Mapper`:
   the same in-flight protocol as constructions, so the image of a recursive
   type is a recursive type. `Types::memoized` is the memo these readings share,
-  and it does not remember an unfinished image.
+  and it does not remember an unfinished image. Nested-closure folding returns
+  a type unchanged before opening any equations when its settled attributes
+  show that no closure literal occurs.
 - **Paths.** A walker whose answer depends on the path it is at
   (`convergence_class`, `convergence_class_at`, `convergence_collapse_ty`)
   stops at a member (`Types::is_recursive_member`): the member stands whole

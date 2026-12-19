@@ -88,10 +88,6 @@ impl LaneId {
 pub struct CallableId(u32);
 
 impl CallableId {
-    pub fn as_u32(self) -> u32 {
-        self.0
-    }
-
     #[cfg(test)]
     pub(crate) fn for_test(raw: u32) -> Self {
         Self(raw)
@@ -195,22 +191,6 @@ impl ShapeDescr {
     /// their complete physical representation has zero lanes.
     pub fn is_semantically_absent(&self) -> bool {
         matches!(self, Self::Nothing)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TransportValue<Lane> {
-    Absent,
-    Runtime(Lane),
-    Transport { shape: ShapeId, lanes: Vec<Lane> },
-}
-
-impl<Lane: Copy> TransportValue<Lane> {
-    pub fn runtime_lane(&self) -> Option<Lane> {
-        match self {
-            Self::Runtime(lane) => Some(*lane),
-            Self::Absent | Self::Transport { .. } => None,
-        }
     }
 }
 
@@ -752,22 +732,6 @@ impl TransportInterners {
     pub fn boundary_count(&self) -> usize {
         self.boundaries.len()
     }
-
-    pub fn shapes(&self) -> impl Iterator<Item = (ShapeId, &ShapeDescr)> + '_ {
-        self.shapes.iter()
-    }
-
-    pub fn lanes(&self) -> impl Iterator<Item = (LaneId, &LaneDescr)> + '_ {
-        self.lanes.iter()
-    }
-
-    pub fn callables(&self) -> impl Iterator<Item = (CallableId, &CallableDescr)> + '_ {
-        self.callables.iter()
-    }
-
-    pub fn boundaries(&self) -> impl Iterator<Item = (BoundaryId, &BoundaryDescr)> + '_ {
-        self.boundaries.iter()
-    }
 }
 
 #[derive(Debug)]
@@ -812,12 +776,5 @@ where
 
     fn len(&self) -> usize {
         self.arena.len()
-    }
-
-    fn iter(&self) -> impl Iterator<Item = (I, &D)> + '_ {
-        self.arena
-            .iter()
-            .enumerate()
-            .map(|(index, descr)| (I::from_u32(index as u32), descr))
     }
 }

@@ -271,6 +271,11 @@ pub struct Types {
     self_nested_closure_folds: HashMap<(Ty, Vec<ClosureTarget>), Ty>,
     /// Memoized `activation_key_arrow`: the dispatch key each query derives.
     activation_key_arrows: HashMap<(Ty, bool, bool), Vec<KeyedDemand>>,
+    /// The type each spelling that reaches a recursive type normalized to.
+    /// See `intern_reaching_recursion`.
+    recursive_normal_forms: HashMap<Descr, Ty>,
+    /// Memoized `address_inputs`: each input vector addressed among itself.
+    addressed_inputs: HashMap<Box<[Ty]>, Box<[Ty]>>,
     /// Interned structural addresses (`a0`, `a1_0`, `r0`, ...). Keyed by the
     /// address path so the same address always yields the same `TypeVarId`,
     /// making the addressed arrow canonical by construction. See `addressed`.
@@ -898,6 +903,8 @@ impl Types {
             lane_unions: HashMap::default(),
             self_nested_closure_folds: HashMap::default(),
             activation_key_arrows: HashMap::default(),
+            recursive_normal_forms: HashMap::default(),
+            addressed_inputs: HashMap::default(),
             address_vars: HashMap::default(),
             address_paths: Vec::new(),
             address_tys: Vec::new(),
@@ -1050,11 +1057,41 @@ impl Types {
             return ty;
         }
         if self.ctx().reaches_recursion(&d) {
-            let open = recursive::Open::Intern(Box::new(d.clone()));
-            let (ty, _) = self.recursive_operation(open, |types| types.normalize_and_insert(d));
-            return ty;
+            return self.intern_reaching_recursion(d);
         }
         self.normalize_and_insert(d)
+    }
+
+    /// Normalizing a descriptor that reaches a recursive type is a recursive
+    /// operation, so the type each such spelling came to is kept and a
+    /// spelling met again is not normalized again. A spelling that is its own
+    /// normal form needs no entry: the index finds it.
+    ///
+    /// A spelling is a key only where its normal form depends on it alone.
+    /// Inside a construction in flight the answer can be that construction's
+    /// binder. The solver gives a node's id to another node once it is done
+    /// with it, and a committing cluster's descriptors are not final.
+    fn intern_reaching_recursion(&mut self, d: Descr) -> Ty {
+        let keyed = self.normal_form_depends_on_spelling_alone(&d);
+        if keyed && let Some(&ty) = self.recursive_normal_forms.get(&d) {
+            return ty;
+        }
+        let spelling = keyed.then(|| d.clone());
+        let open = recursive::Open::Intern(Box::new(d.clone()));
+        let (ty, _) = self.recursive_operation(open, |types| types.normalize_and_insert(d));
+        if let Some(spelling) = spelling
+            && *self.descr(&ty) != spelling
+        {
+            self.recursive_normal_forms.insert(spelling, ty);
+        }
+        ty
+    }
+
+    fn normal_form_depends_on_spelling_alone(&self, d: &Descr) -> bool {
+        let cx = self.ctx();
+        !cx.recursion.construction_in_flight()
+            && cx.recursion.committing.is_empty()
+            && d.children().all(|(child, _)| !cx.attrs(&child).unsettled())
     }
 
     fn normalize_and_insert(&mut self, d: Descr) -> Ty {
@@ -1134,6 +1171,54 @@ impl Types {
         d.lists = clauses.into_iter().map(|c| self.list_normal_form(c)).collect();
         axis::merge_empty_list_clause(&mut d.lists);
         self.merge_clauses_that_differ_only_in_head(&mut d.lists);
+        self.merge_cells_that_differ_only_in_tail(&mut d.lists);
+    }
+
+    /// Union the tails of cells that have the same first cell: one cell over
+    /// either tail holds exactly the lists the two held.
+    ///
+    /// The merged cell says its cells anew, as its head joined with whatever
+    /// the joined tail holds. Cells whose head or tails are of a member still
+    /// being committed are left as written: that join would be a new type
+    /// naming the member.
+    fn merge_cells_that_differ_only_in_tail(&mut self, clauses: &mut Vec<Conj<ListSig>>) {
+        let mut at = 0;
+        while at < clauses.len() {
+            let Some((sig, cell, tail)) = Self::plain_cell(&clauses[at]).filter(|(_, cell, _)| {
+                // The head is asked about alone: both cells have the same one.
+                !self.coordinate_names_committing(cell.head, cell.head)
+            }) else {
+                at += 1;
+                continue;
+            };
+            let twin = (at + 1..clauses.len()).find_map(|next| {
+                let (other, other_cell, other_tail) = Self::plain_cell(&clauses[next])?;
+                (other_cell.head == cell.head && !self.coordinate_names_committing(tail, other_tail)).then_some((
+                    next,
+                    other.empty,
+                    other_tail,
+                ))
+            });
+            let Some((next, other_empty, other_tail)) = twin else {
+                at += 1;
+                continue;
+            };
+            let either = self.union(tail, other_tail);
+            let merged = ListSig {
+                empty: sig.empty || other_empty,
+                cons: Some(self.cell_sig(cell.head, either)),
+            };
+            clauses.remove(next);
+            clauses[at] = self.list_normal_form(Conj::pos_of(merged));
+        }
+    }
+
+    /// The one positive cell a clause is, with its tail, when it is no more
+    /// than that.
+    fn plain_cell(clause: &Conj<ListSig>) -> Option<(ListSig, ConsSig, Ty)> {
+        let sig = axis::plain_cons(clause)?;
+        let cell = sig.cons?;
+        Some((sig, cell, cell.tail?))
     }
 
     /// Union the heads of cells that allow exactly the same tails. For summary
@@ -1189,6 +1274,7 @@ impl Types {
     /// empty-clause drop below removes it, and rewriting what is about to go
     /// is work for nobody.
     fn list_normal_form(&mut self, mut c: Conj<ListSig>) -> Conj<ListSig> {
+        self.read_cell_over_its_own_list(&mut c);
         if c.has_exact_tail() {
             if !c.pos.is_empty() && c.neg.iter().any(ListSig::is_exact_empty) {
                 for sig in &mut c.pos {
@@ -1233,6 +1319,32 @@ impl Types {
                 axis::list_clause_of(denotation, &mut |d| self.intern(d))
             }
             _ => c,
+        }
+    }
+
+    /// A cell says its first cell and its tail. A list without a tail says
+    /// its first cell, its cells and its terminator, and those decide what
+    /// may follow the first cell. A cell whose tail is exactly that is the
+    /// list, and is spelled as it.
+    ///
+    /// Cells of a member still being committed are left as written: what
+    /// may follow them would be a new type naming that member.
+    fn read_cell_over_its_own_list(&mut self, clause: &mut Conj<ListSig>) {
+        let ([sig], []) = (clause.pos.as_mut_slice(), clause.neg.as_slice()) else {
+            return;
+        };
+        let Some(cell) = sig.cons else {
+            return;
+        };
+        let Some(tail) = cell.tail else {
+            return;
+        };
+        if self.coordinate_names_committing(cell.elem, cell.last) {
+            return;
+        }
+        let list = ConsSig { tail: None, ..cell };
+        if self.cons_tail(list) == tail {
+            sig.cons = Some(list);
         }
     }
 
@@ -2181,8 +2293,14 @@ impl Types {
     /// The map type its entries write, as `%{required(k) => v, optional(k) => v}`
     /// does. A literal key names a field, required unless the entry says
     /// otherwise. A domain entry sets the value type of every key of that kind
-    /// the fields do not name, and several entries for one domain join: a
-    /// domain is never required, so the empty map belongs to it.
+    /// the fields do not name. A domain is never required, so the empty map
+    /// belongs to it.
+    ///
+    /// Entries are read in order, as a literal writes them. A required entry
+    /// writes its key, so it replaces what the key held. An optional entry may
+    /// or may not write its key, so the key then holds either value, and is
+    /// still required if it was. Several entries for one domain join the same
+    /// way.
     ///
     /// A map that writes at least one kind of key holds only keys of the kinds
     /// it writes: every other domain is `none`, so a key of another kind is
@@ -2195,9 +2313,15 @@ impl Types {
         for entry in entries {
             match &entry.key {
                 MapTypeKey::Literal(key) => {
-                    let field = MapField {
-                        ty: entry.value,
-                        optional: entry.optional,
+                    let field = match sig.fields.get(key) {
+                        Some(earlier) if entry.optional => MapField {
+                            ty: self.union(earlier.ty, entry.value),
+                            optional: earlier.optional,
+                        },
+                        _ => MapField {
+                            ty: entry.value,
+                            optional: entry.optional,
+                        },
                     };
                     sig.fields.insert(key.clone(), field);
                 }
@@ -2305,6 +2429,22 @@ impl Types {
     /// one.
     pub fn is_bitstring(&self, ty: &Ty) -> bool {
         !self.is_empty(ty) && self.is_subtype(ty, &self.core.bitstring)
+    }
+
+    /// Whether a type admits maps, admits nonmaps, and is dynamic, respectively.
+    /// A type mentioning variables is treated as dynamic.
+    pub fn map_reach(&self, ty: &Ty) -> (bool, bool, bool) {
+        if self.is_empty(ty) {
+            return (false, false, false);
+        }
+        if self.has_vars(ty) {
+            return (true, true, true);
+        }
+        // The interner and recursive solver drop uninhabited clauses.
+        let descr = self.descr(ty);
+        let maps = !descr.maps.is_empty();
+        let others = !descr.admits_only_maps();
+        (maps, others, descr.is_full(self.ctx()))
     }
 
     pub fn map_top(&self) -> Ty {
@@ -2536,6 +2676,12 @@ impl Types {
             Some(d) => self.intern(d),
             None => self.any(),
         }
+    }
+
+    /// A proper list with a signed exclusion along an explicitly bounded positional spine.
+    pub fn has_signed_bounded_spine(&self, ty: Ty) -> bool {
+        let attrs = self.ctx().attrs(&ty);
+        attrs.has_bounded_spine() && !attrs.has_finite_spine()
     }
 
     /// A constructed proper list, including a finite choice of constructed suffixes.
@@ -3988,7 +4134,12 @@ impl Types {
 
     fn runtime_type_predicate_reading(&self, a: &Ty, reading: Reading, entered: &mut Vec<Ty>) -> RuntimeTypePredicate {
         let descr = self.descr(a);
-        let widen_non_structs = runtime_type_predicate_widens_non_structs(descr);
+        // A complement of a concrete shape can retain both untouched
+        // universes from `any`. These axes do not admit values of a shape
+        // that the concrete axes excluded.
+        let ambient = descr.opaques.is_any() && descr.vars.is_any() && !descr.looks_full();
+        let widen_opaques = runtime_type_predicate_widens_non_structs(descr);
+        let widen_non_structs = !ambient && widen_opaques;
         let (plain_maps, tagged_structs) = runtime_type_predicate_map_modules(self.ctx(), descr);
         let named_structs = runtime_type_predicate_named_structs(descr, tagged_structs);
         RuntimeTypePredicate {
@@ -4055,7 +4206,7 @@ impl Types {
                 self.runtime_type_predicate_callables(descr, entered)
             },
             resources: widen_non_structs || !descr.resources.is_empty(),
-            opaques: if widen_non_structs {
+            opaques: if widen_opaques {
                 FiniteSet::any()
             } else {
                 descr
@@ -4690,14 +4841,6 @@ impl Types {
         let mut walk = SubstWalk::new(target, sigma);
         walk.collect(self, *pattern, *witness, side);
     }
-
-    pub fn grounded_callable_args(&mut self, template_args: &[Ty], surface_inputs: &[Ty]) -> Vec<Ty> {
-        let mut sigma = Sigma::default();
-        for (pattern, witness) in template_args.iter().zip(surface_inputs.iter()) {
-            self.collect_instantiation_subst(pattern, witness, &mut sigma);
-        }
-        template_args.iter().map(|arg| self.instantiate(arg, &sigma)).collect()
-    }
 }
 
 impl Types {
@@ -4914,6 +5057,9 @@ impl Types {
     }
 
     fn fold_self_nested_closures_under(&mut self, a: &Ty, enclosing: &[ClosureTarget]) -> Ty {
+        if !self.ctx().attrs(a).mentions_closure_literal() {
+            return *a;
+        }
         let key = (*a, enclosing.to_vec());
         if let Some(&cached) = self.self_nested_closure_folds.get(&key) {
             return cached;
@@ -4957,7 +5103,12 @@ impl Types {
     /// whole reads every cell, so it has no use for the first cell's type
     /// apart from the others. Memoized.
     pub fn forget_list_heads(&mut self, a: &Ty) -> Ty {
-        if self.ctx().attrs(a).path_free() {
+        let attrs = self.ctx().attrs(a);
+        if attrs.path_free()
+            || (!attrs.has_forgettable_list_head()
+                && !attrs.unsettled()
+                && self.interner.recursion.committing.is_empty())
+        {
             return *a;
         }
         self.memoized(

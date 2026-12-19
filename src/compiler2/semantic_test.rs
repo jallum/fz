@@ -322,7 +322,7 @@ mod tests {
 
     use super::super::*;
     use crate::compiler2::drive::JobEffects;
-    use crate::compiler2::map_base::MapReach;
+    use crate::compiler2::map_base::{BaseVerdict, MapReach, base_verdict};
     use crate::compiler2::{ExecutableNeed, FactKey, Job, RootId, World};
     use crate::telemetry::ConfiguredTelemetry;
     use crate::types::{ClosureTarget, Sigma};
@@ -1067,8 +1067,8 @@ mod tests {
         let int = world.types_mut().int();
         let atom = world.types_mut().atom();
         let any = world.types_mut().any();
-        let integer_entry = vec![MapReach::of(world.types_mut(), &int)];
-        let dynamic_entry = vec![MapReach::of(world.types_mut(), &any)];
+        let integer_entry = vec![MapReach::of(world.types(), &int)];
+        let dynamic_entry = vec![MapReach::of(world.types(), &any)];
         let row_of = |column, entry: &Vec<MapReach>| ActivationInputRow::new(vec![column], entry.clone());
 
         let mut rows = ActivationInputAlternatives::from_row(row_of(int, &integer_entry));
@@ -1084,15 +1084,55 @@ mod tests {
         let union = world.types_mut().union(int, atom);
         let wide_row = ActivationInputAlternatives::from_row(ActivationInputRow::new(
             vec![union],
-            vec![MapReach::of(world.types_mut(), &union)],
+            vec![MapReach::of(world.types(), &union)],
         ));
         dominated.join_assign(&wide_row, world.types_mut());
         assert_eq!(dominated.rows().len(), 1, "the wider row covers the narrower one");
         let entered = dominated.rows()[0].entry()[0];
         assert!(
-            !entered.grows_by(MapReach::of(world.types_mut(), &int)),
+            !entered.grows_by(MapReach::of(world.types(), &int)),
             "the row that covered it kept what the dominated row's caller passed"
         );
+    }
+
+    #[test]
+    fn activation_input_equivalence_observes_changed_map_reach() {
+        let mut world = World::new();
+        let int = world.types_mut().int();
+        let any = world.types_mut().any();
+        let at_site = MapReach::of(world.types_mut(), &int);
+        let entered_int = MapReach::of(world.types_mut(), &int);
+        let entered_any = MapReach::of(world.types_mut(), &any);
+        assert_eq!(base_verdict(at_site, entered_int), BaseVerdict::Error);
+        assert_eq!(base_verdict(at_site, entered_any), BaseVerdict::Silent);
+
+        let error = ActivationInputAlternatives::from_row(ActivationInputRow::new(vec![int], vec![entered_int]));
+        let silent = ActivationInputAlternatives::from_row(ActivationInputRow::new(vec![int], vec![entered_any]));
+        assert!(
+            !error.equivalent(&silent, world.types()),
+            "a changed entry reach must move the aggregate even when its narrowed column stays equal"
+        );
+
+        let key = test_key(&mut world, &ConfiguredTelemetry::new());
+        let publisher = Job::AnalyzeActivation(key.clone());
+        let mut map = ActivationInputMap::new();
+        let first = ActivationInputAlternatives::from_row(ActivationInputRow::new(vec![int], vec![entered_int]));
+        map.conclude(
+            world.types_mut(),
+            publisher.clone(),
+            HashSet::default(),
+            HashMap::from_iter([(key.clone(), first)]),
+            true,
+        );
+        let second = ActivationInputAlternatives::from_row(ActivationInputRow::new(vec![int], vec![entered_any]));
+        let replaced = map.conclude(
+            world.types_mut(),
+            publisher,
+            HashSet::from_iter([key.clone()]),
+            HashMap::from_iter([(key.clone(), second)]),
+            true,
+        );
+        assert_eq!(replaced.changed_keys, HashSet::from_iter([key]));
     }
 
     /// A `[]`-seeded accumulator and the accumulator built from it are one
@@ -1827,40 +1867,6 @@ mod tests {
                 .changed
         );
         assert_eq!(activations.get(&key).and_then(|slot| slot.return_ty()), Some(&both));
-    }
-
-    #[test]
-    fn activation_return_quiets_equivalent_list_handles() {
-        let tel = ConfiguredTelemetry::new();
-        let mut world = World::new();
-        let mut activations = ActivationMap::new();
-        let key = test_key(&mut world, &tel);
-        let atom = world.types_mut().atom();
-        let any = world.types_mut().any();
-        let element = world.types_mut().tuple(&[atom, any]);
-        let list = world.types_mut().list(element);
-        let constructed = world.types_mut().cons_cell(element, list);
-        let summary = world.types_mut().non_empty_list(element);
-
-        assert_ne!(constructed, summary, "the regression needs distinct handles");
-        assert!(world.types().is_subtype(&constructed, &summary));
-        assert!(world.types().is_subtype(&summary, &constructed));
-        let joined = world.types_mut().union(summary, constructed);
-        assert_ne!(joined, summary, "the rare list join must expose the alternate handle");
-        assert!(world.types().row_column_dominates(&joined, &summary));
-        assert!(
-            activations
-                .define_return(world.types_mut(), &key, Some(summary), false)
-                .expect("first return")
-                .changed
-        );
-        assert!(
-            !activations
-                .define_return(world.types_mut(), &key, Some(constructed), false)
-                .expect("equivalent return")
-                .changed,
-            "equivalent handles must not consume a return ascent"
-        );
     }
 
     #[test]

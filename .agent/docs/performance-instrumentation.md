@@ -70,7 +70,8 @@ folded instead of climbing. An activation that climbs past
 `RETURN_ASCENT_BOUND` ascents stops the compile with
 `type/return-did-not-converge`. The claims that drive the ascent ride alongside:
 `activation_analysis.defined` is the round that produced the evidence, carrying
-its reachable clauses, entries, callsites and value count, and
+its reachable clauses, entries, callsites and value count, and the type
+equations that round stood on (`equations`, described in `telemetry.md`), and
 `callsite.defined` is the edge that carries a callee's return back to its caller
 and wakes the next round, carrying the callsite inside its activation and its
 resolution (`unresolved` renders as itself; each resolved target carries

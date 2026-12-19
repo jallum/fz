@@ -2334,7 +2334,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                             ) {
                                 self.encode_runtime_value_for_layout(
                                     ctx,
-                                    callee_executable,
+                                    executable,
                                     Some(arg.value),
                                     local,
                                     &target_input.layout,
@@ -2343,7 +2343,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                             } else {
                                 self.encode_runtime_value(
                                     ctx,
-                                    callee_executable,
+                                    executable,
                                     Some(arg.value),
                                     local,
                                     target_input.layout.structural,

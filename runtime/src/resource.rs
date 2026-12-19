@@ -66,7 +66,7 @@ use crate::sync::{AtomicUsize, Ordering, fence};
 use std::mem::{align_of, forget, size_of};
 #[cfg(test)]
 use std::ptr::null_mut;
-use std::ptr::{NonNull, addr_of, read, write};
+use std::ptr::{NonNull, read, write};
 use std::sync::atomic::AtomicU64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -255,16 +255,6 @@ impl ResourceHandle {
         Self(NonNull::new(p).expect("retain_from_raw: null ptr"))
     }
 
-    /// Wrap `p` without retaining. Caller transfers their existing
-    /// refcount edge to the handle.
-    ///
-    /// # Safety
-    /// `p` must point at a live Resource; caller must own exactly one
-    /// refcount edge that they relinquish to the handle.
-    pub unsafe fn from_raw_already_retained(p: *mut Resource) -> Self {
-        Self(NonNull::new(p).expect("from_raw_already_retained: null ptr"))
-    }
-
     pub fn as_raw(&self) -> *mut Resource {
         self.0.as_ptr()
     }
@@ -341,12 +331,6 @@ impl ResourceStub {
         unsafe { (*self.shared_raw()).payload }
     }
 
-    /// Whether a deterministic-cleanup owner has claimed the shared resource,
-    /// so that no destructor runs at final release.
-    pub fn is_claimed(&self) -> bool {
-        unsafe { (*self.shared_raw()).is_claimed() }
-    }
-
     /// Claims the shared resource. A successful caller owns deterministic
     /// cleanup; its fallback destructor will not run at final release.
     pub fn claim(&self) -> bool {
@@ -355,10 +339,6 @@ impl ResourceStub {
 
     pub fn id(&self) -> ResourceId {
         unsafe { (*self.shared_raw()).id }
-    }
-
-    pub fn payload_slot(&self) -> *const u64 {
-        unsafe { addr_of!((*self.shared_raw()).payload) }
     }
 
     pub fn payload_value(&self) -> AnyValue {

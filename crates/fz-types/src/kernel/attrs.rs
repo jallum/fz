@@ -48,15 +48,27 @@ const HAS_TUPLE_EQUALITY: u16 = 256;
 const HAS_RUNTIME_METADATA: u16 = 512;
 /// Every list branch ends at an explicit empty tail.
 const FINITE_SPINE: u16 = 1024;
+/// The positive clauses bound the lengths even when a signed clause excludes values.
+const BOUNDED_SPINE: u16 = 8192;
 /// The finite spine has only one length and one sequence of cells.
 const SINGLE_SPINE: u16 = 2048;
 /// A callable clause has a signature here or in a child position.
 const HAS_ARROW_SIGNATURE: u16 = 4096;
+/// A value position holds a positional tail or a head distinct from its cells.
+const HAS_FORGETTABLE_LIST_HEAD: u16 = 1 << 14;
 
 impl TyAttrs {
+    pub(super) fn has_forgettable_list_head(self) -> bool {
+        self.0 & HAS_FORGETTABLE_LIST_HEAD != 0
+    }
+
     pub(super) fn has_arrow_signature(self) -> bool {
         self.0 & HAS_ARROW_SIGNATURE != 0
     }
+    pub(super) fn has_bounded_spine(self) -> bool {
+        self.0 & BOUNDED_SPINE != 0
+    }
+
     pub(super) fn has_finite_spine(self) -> bool {
         self.0 & FINITE_SPINE != 0
     }
@@ -141,6 +153,12 @@ pub(super) fn attrs_from(d: &Descr, child_attrs: impl Fn(Ty) -> TyAttrs) -> TyAt
     if d.lists.iter().any(|clause| clause.has_exact_tail()) {
         bits |= HAS_EXACT_TAIL;
     }
+    if d.lists.iter().flat_map(|clause| &clause.pos).any(|sig| {
+        sig.cons
+            .is_some_and(|cons| cons.tail.is_some() || cons.head != cons.elem)
+    }) {
+        bits |= HAS_FORGETTABLE_LIST_HEAD;
+    }
     if d.tuples.iter().any(super::tuple_clause_has_equality) {
         bits |= HAS_TUPLE_EQUALITY;
     }
@@ -171,6 +189,9 @@ pub(super) fn attrs_from(d: &Descr, child_attrs: impl Fn(Ty) -> TyAttrs) -> TyAt
         if compare_runtime {
             bits |= child & HAS_RUNTIME_METADATA;
         }
+        if role == ChildRole::Value {
+            bits |= child & HAS_FORGETTABLE_LIST_HEAD;
+        }
         if role != ChildRole::LiteralSurface {
             bits |= child & HAS_OPEN_VARS;
         }
@@ -193,19 +214,22 @@ fn spine_bits(d: &Descr, child_attrs: impl Fn(Ty) -> TyAttrs) -> u16 {
         return 0;
     }
     let mut bits = if d.lists.len() == 1 {
-        SINGLE_SPINE | FINITE_SPINE
+        SINGLE_SPINE | FINITE_SPINE | BOUNDED_SPINE
     } else {
-        FINITE_SPINE
+        FINITE_SPINE | BOUNDED_SPINE
     };
     for clause in &d.lists {
-        let ([sig], []) = (clause.pos.as_slice(), clause.neg.as_slice()) else {
+        let [sig] = clause.pos.as_slice() else {
             return 0;
         };
+        if !clause.neg.is_empty() {
+            bits &= BOUNDED_SPINE;
+        }
         if let Some(cons) = sig.cons {
             let Some(tail) = cons.tail else { return 0 };
             bits &= child_attrs(tail).0;
             if sig.empty {
-                bits &= FINITE_SPINE;
+                bits &= FINITE_SPINE | BOUNDED_SPINE;
             }
         } else if !sig.empty {
             return 0;

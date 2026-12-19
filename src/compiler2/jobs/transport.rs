@@ -1087,9 +1087,19 @@ pub(super) fn evaluate_transport_recipe(
             }
         }
         TransportRecipe::Tuple(fields) => {
+            // The demand says which items the tuple carries, and each carried
+            // item's own layout says how. An item the demand ignores has no
+            // lane here even when another reader gives the item itself one,
+            // so the construction reads exactly the items runtime demand
+            // keeps live for it.
+            let asked = demand.of_tuple_items(fields.len());
             let mut found = Vec::with_capacity(fields.len());
             let mut waiting = false;
-            for field in fields {
+            for (index, field) in fields.iter().enumerate() {
+                if asked.as_ref().is_some_and(|asked| asked[index].is_ignore()) {
+                    found.push(TransportLayout::structural(world.intern_shape(ShapeDescr::Nothing)));
+                    continue;
+                }
                 match evaluate_transport_recipe(world, layouts, field, ty, demand, position) {
                     RecipeLayout::Exact(layout) => found.push(layout),
                     RecipeLayout::Waiting => waiting = true,

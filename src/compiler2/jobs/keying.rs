@@ -1,5 +1,7 @@
 //! Jobs that derive the stable facts used for activation keying.
 
+mod bounded;
+
 use crate::compiler2::{ValueMap, ValueSet};
 use crate::fast_hash::HashSet;
 use std::collections::{BTreeMap, BTreeSet};
@@ -233,6 +235,7 @@ pub(super) fn derive_recursive(world: &mut World, function: FunctionId) -> Resul
                 recursive: false,
                 consumes_callable_identity: false,
                 cycle_supplied: 0,
+                cycle_inputs_bounded: false,
             },
             Vec::new(),
         ));
@@ -287,12 +290,14 @@ pub(super) fn derive_recursive(world: &mut World, function: FunctionId) -> Resul
             .filter(|member| **member != function)
             .map(|member| FactKey::LoweredBody(*member)),
     );
+    reads.push(reach);
+    let cycle_inputs_bounded = bounded::cycle_inputs_bounded(world, &members, &mut reads);
     let keying = BodyKeying {
         recursive,
         consumes_callable_identity: body_consumes_callable_identity(world, function),
         cycle_supplied: cycle_supplied_mask(world, function, &members),
+        cycle_inputs_bounded,
     };
-    reads.push(reach);
     Ok(publish_recursive(world, function, keying, reads))
 }
 

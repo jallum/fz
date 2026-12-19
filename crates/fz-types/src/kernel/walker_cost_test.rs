@@ -229,3 +229,98 @@ fn joining_equivalent_recursive_tuples_preserves_the_callable_cases() {
         assert_eq!(t.union(a, b), split);
     }
 }
+
+/// Addressing reads its input vector and nothing else, so the answer for a
+/// vector is found once. A recursive type that holds a variable is the dear
+/// case: remapping it rebuilds the recursion, even to arrive back at the type
+/// it started from.
+#[test]
+fn addressing_an_input_vector_again_rebuilds_no_type() {
+    let mut t = Types::new();
+    let element = t.type_var(TypeVarId(70));
+    let nest = t.recursive(1, |t, me| {
+        let deeper = t.non_empty_list(me[0]);
+        vec![t.union(element, deeper)]
+    })[0];
+    let flag = t.bool();
+
+    let mut first = [flag, nest];
+    t.address_inputs(&mut first);
+    let before = t.interning_work_stats();
+    let mut again = [flag, nest];
+    t.address_inputs(&mut again);
+    let after = t.interning_work_stats();
+
+    assert_eq!(again, first);
+    assert_eq!(
+        (
+            after.normalizations - before.normalizations,
+            after.inserted - before.inserted
+        ),
+        (0, 0),
+        "the second addressing of one vector is answered from the first"
+    );
+}
+
+/// A descriptor's normal form depends on the descriptor alone, so one
+/// written the same way twice is normalized once. Where it reaches a
+/// recursive type, normalizing is a recursive operation, and arriving again
+/// at a type that already exists is the dear way to learn nothing.
+#[test]
+fn a_spelling_that_reaches_recursion_is_normalized_once() {
+    let mut t = Types::new();
+    let (left, right) = (t.atom_lit("left"), t.atom_lit("right"));
+    let tree = t.recursive(1, |t, me| {
+        let child = t.non_empty_list(me[0]);
+        vec![t.union(left, child)]
+    })[0];
+    let (a, b) = (t.tuple(&[left, tree]), t.tuple(&[right, tree]));
+    let spelling = t.descr(&a).union(t.ctx(), t.descr(&b));
+
+    let first = t.intern(spelling.clone());
+    assert_ne!(*t.descr(&first), spelling, "the spelling is not its own normal form");
+    let before = t.interning_work_stats();
+    let again = t.intern(spelling);
+    let after = t.interning_work_stats();
+
+    assert_eq!(again, first);
+    assert_eq!(
+        (
+            after.normalizations - before.normalizations,
+            after.inserted - before.inserted
+        ),
+        (0, 0),
+        "the second interning of one spelling is answered from the first"
+    );
+}
+
+/// A vector whose variables already sit at their addresses is addressed.
+/// Reading it says so, and nothing is rebuilt to find out, even where it
+/// holds a recursive type and has not been asked about before.
+#[test]
+fn an_addressed_vector_is_recognised_without_rebuilding_a_type() {
+    let mut t = Types::new();
+    let element = t.type_var(TypeVarId(70));
+    let nest = t.recursive(1, |t, me| {
+        let deeper = t.non_empty_list(me[0]);
+        vec![t.union(element, deeper)]
+    })[0];
+    let mut addressed = [t.bool(), nest];
+    t.address_inputs(&mut addressed);
+    assert_ne!(addressed[1], nest, "the variable moved to its address");
+
+    let before = t.interning_work_stats();
+    let mut again = addressed;
+    t.address_inputs(&mut again);
+    let after = t.interning_work_stats();
+
+    assert_eq!(again, addressed);
+    assert_eq!(
+        (
+            after.normalizations - before.normalizations,
+            after.inserted - before.inserted
+        ),
+        (0, 0),
+        "an addressed vector is read, not rebuilt"
+    );
+}

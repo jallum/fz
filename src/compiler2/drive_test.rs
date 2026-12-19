@@ -9543,6 +9543,72 @@ fn compiler2_interp_the_tail_of_an_unread_list_is_bound_unread() {
     assert_eq!(printed, "2");
 }
 
+/// A reducer whose accumulator is `:first` or a tagged tuple, handed to
+/// `Enumerable.reduce/3` over a map: the map's reduce calls it through a value
+/// it knows only as a function, so each call hands the accumulator whole.
+const UNION_ACCUMULATOR_THROUGH_A_FUNCTION_VALUE_SOURCE: &str = "defmodule M do\n\
+     \x20 def start(0), do: :first\n\
+     \x20 def start(n), do: {:acc, {n, :seed}}\n\
+     end\n\
+     def main() do\n\
+     \x20 dbg(Enumerable.reduce(%{2 => :two, 1 => :one}, {:cont, M.start(String.length(\"ab\") - 2)}, fn {k, _v}, s ->\n\
+     \x20   case s do\n\
+     \x20     :first -> {:cont, {:acc, {k, :new}}}\n\
+     \x20     {:acc, {ak, av}} -> {:cont, {:acc, {ak + k, av}}}\n\
+     \x20   end\n\
+     \x20 end))\n\
+     end\n";
+
+/// Natively, a whole value handed to a parameter laid out as a union's lanes
+/// is asked at run time which member it is, and the reducer sees `:first`
+/// first and the tagged tuple after.
+#[test]
+fn compiler2_native_a_whole_value_is_asked_which_union_member_it_is() {
+    let printed = dbg_of_run(UNION_ACCUMULATOR_THROUGH_A_FUNCTION_VALUE_SOURCE, |compiler, root| {
+        compiler.run_root_jit(root).expect("the program runs natively");
+    });
+    assert_eq!(printed, "{:done, {:acc, {3, :new}}}");
+}
+
+/// The interpreter holds every value whole and gives the same answer.
+#[test]
+fn compiler2_interp_a_union_accumulator_reaches_its_reducer_through_a_function_value() {
+    let printed = dbg_of_run(UNION_ACCUMULATOR_THROUGH_A_FUNCTION_VALUE_SOURCE, |compiler, root| {
+        compiler.run_root_interp(root).expect("the program runs interpreted");
+    });
+    assert_eq!(printed, "{:done, {:acc, {3, :new}}}");
+}
+
+/// The same reducer, keeping the accumulator's fields as they are and
+/// pairing the key with the second: once the accumulator is a tagged tuple,
+/// the reducer is called directly with it held whole.
+const UNION_ACCUMULATOR_HANDED_WHOLE_TO_A_KNOWN_CLOSURE_SOURCE: &str = "defmodule M do\n\
+     \x20 def start(0), do: :first\n\
+     \x20 def start(n), do: {:acc, {n, :seed}}\n\
+     end\n\
+     def main() do\n\
+     \x20 dbg(Enumerable.reduce(%{2 => :two, 1 => :one}, {:cont, M.start(String.length(\"ab\") - 2)}, fn {k, _v}, s ->\n\
+     \x20   case s do\n\
+     \x20     :first -> {:cont, {:acc, {k, :new}}}\n\
+     \x20     {:acc, {ak, av}} -> {:cont, {:acc, {ak, {k, av}}}}\n\
+     \x20   end\n\
+     \x20 end))\n\
+     end\n";
+
+/// Natively, a direct call of a known closure reads each argument's type
+/// where the caller holds it: the accumulator is asked which member it is,
+/// and the reducer reads the fields of the tuple it was handed.
+#[test]
+fn compiler2_native_a_closure_call_reads_its_arguments_types_from_the_caller() {
+    let printed = dbg_of_run(
+        UNION_ACCUMULATOR_HANDED_WHOLE_TO_A_KNOWN_CLOSURE_SOURCE,
+        |compiler, root| {
+            compiler.run_root_jit(root).expect("the program runs natively");
+        },
+    );
+    assert_eq!(printed, "{:done, {:acc, {1, {2, :new}}}}");
+}
+
 /// Read at `any`, the same two results stay a word and a kind, and nothing
 /// selects between them.
 #[test]
@@ -13824,6 +13890,38 @@ fn compiler2_variable_callee_is_absence_not_an_earned_any() {
     assert_eq!(dbg.lines(), expected.as_slice());
 }
 
+/// A function declared to answer a tuple or `false`, called with an integer:
+/// the path that would hand the integer back is one no run takes, and the
+/// answer is the atom alone.
+const RESULT_SPEC_EXCLUDES_AN_UNTAKEN_PATHS_KIND_SOURCE: &str = "defmodule M do\n\
+     \x20 @spec pick(any, any) :: tuple | false\n\
+     \x20 def pick(k, h) do\n\
+     \x20   if is_tuple(h) and elem(h, 0) == k, do: h, else: false\n\
+     \x20 end\n\
+     end\n\
+     def main() do\n\
+     \x20 dbg(M.pick(:a, 1))\n\
+     end\n";
+
+/// Natively, the untaken path is written down as code no run reaches: the
+/// program compiles and prints `false`.
+#[test]
+fn compiler2_native_a_path_returning_a_kind_the_result_excludes_is_unreached() {
+    let printed = dbg_of_run(RESULT_SPEC_EXCLUDES_AN_UNTAKEN_PATHS_KIND_SOURCE, |compiler, root| {
+        compiler.run_root_jit(root).expect("the program runs natively");
+    });
+    assert_eq!(printed, "false");
+}
+
+/// The interpreter never takes the path and gives the same answer.
+#[test]
+fn compiler2_interp_a_path_returning_a_kind_the_result_excludes_is_untaken() {
+    let printed = dbg_of_run(RESULT_SPEC_EXCLUDES_AN_UNTAKEN_PATHS_KIND_SOURCE, |compiler, root| {
+        compiler.run_root_interp(root).expect("the program runs interpreted");
+    });
+    assert_eq!(printed, "false");
+}
+
 /// A call through a parameter the `@spec` declares as an arrow names no closure
 /// target, but the arrow's declared return is ground: that return is the call's
 /// answer. Without it the callsite has no result type and the lowering stops at
@@ -13863,6 +13961,45 @@ fn compiler2_a_call_through_a_declared_arrow_answers_with_the_arrows_return() {
         .run_root_interp(root_id)
         .expect("a call through a declared arrow should run in the interpreter");
     assert_eq!(dbg.lines(), ["true"]);
+}
+
+#[test]
+fn a_declared_callback_arrow_routes_a_nonempty_list_to_the_populated_clause() {
+    let _lock = tests_support_lock().lock().unwrap();
+    tests_support_dtor_reset();
+    let tel = ConfiguredTelemetry::new();
+    let dbg = DbgCapture::new();
+    let mut compiler = Compiler2::new(tel);
+    compiler.set_output(dbg.sink());
+    compiler.submit_code(CodeSubmission {
+        name: Some("recursive_callback.fz".into()),
+        text: r#"
+defmodule Encoder do
+  @spec encode(dynamic(), (dynamic(), dynamic() -> binary())) :: binary()
+  def encode(value, callback), do: callback.(value, callback)
+  def encode_value(value, callback) when is_list(value), do: encode_list(value, callback)
+  def encode_value(_, _), do: "scalar"
+  def encode_list([], _), do: "[]"
+  def encode_list([head | _], callback), do: callback.(head, callback)
+  def custom(value) do
+    encode(value, fn
+      [{_, _} | _], _ -> "pair"
+      other, callback -> encode_value(other, callback)
+    end)
+  end
+end
+IO.inspect(Encoder.custom([[a: 1]]))
+"#
+        .into(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    compiler.run_root_interp(root).unwrap();
+    assert_eq!(dbg.lines(), [r#""pair""#]);
 }
 
 #[test]
@@ -24574,6 +24711,30 @@ def main(), do: parse(<<0>>, [])
 }
 
 #[test]
+fn prepending_to_a_signed_frame_keeps_its_saved_cell_outside_the_parent() {
+    let source = r#"
+def step(<<0, rest::binary>>, _), do: push(rest, seed(rest))
+def step(<<>>, stack), do: read_saved(stack)
+def tag(<<1, _::bits>>), do: :object
+def tag(_), do: :array
+def seed(rest), do: [tag(rest), :root | []]
+def push(_, [:object | _]), do: :excluded
+def push(rest, stack), do: step(rest, [:object, :ok | stack])
+def read_saved([_, :array | _]), do: :marker_at_saved_cell
+def read_saved([_, :object | _]), do: :marker_at_saved_cell
+def read_saved([_, saved | _]), do: saved
+def read_saved(_), do: :empty
+def main(), do: step(<<0>>, [])
+"#;
+    let (_, answer) = semantic_reachability_for_source("saved_cell.fz", source, "read_saved", 1);
+    assert_eq!(answer, ":empty | :ok");
+
+    let genuine = source.replace("[:object, :ok | stack]", "[:object, :array | stack]");
+    let (_, answer) = semantic_reachability_for_source("saved_marker.fz", &genuine, "read_saved", 1);
+    assert_eq!(answer, ":empty | :marker_at_saved_cell");
+}
+
+#[test]
 fn wrapping_a_binary_key_keeps_it_distinct_from_the_saved_accumulator() {
     let source = r#"
 def start(saved, tail), do: push("key", [:object, saved | tail])
@@ -24921,6 +25082,61 @@ def main(), do: classify(choose())
         vec![0, 1],
         "correlated list alternatives must preserve the tuple product observed at their head",
     );
+}
+
+#[test]
+fn compiler2_tuple_frame_bindings_keep_the_tag_with_its_accumulator() {
+    let source = r#"
+def seed(<<97, _::binary>>), do: {:array, []}
+def seed(_), do: {:object, [{:key, 1}]}
+def step({tag, acc}), do: push(tag, acc)
+def push(:array, []), do: :array_empty
+def push(:object, [_ | _]), do: :object_entries
+def push(:object, []), do: :object_empty
+def push(:array, [_ | _]), do: :array_entries
+def main(), do: step(seed("input"))
+"#;
+    let (_, answer) = semantic_reachability_for_source("tuple_frame.fz", source, "step", 1);
+    assert_eq!(answer, ":array_empty | :object_entries");
+
+    let genuine = source.replace(
+        "def seed(_)",
+        "def seed(<<98, _::binary>>), do: {:object, []}\ndef seed(_)",
+    );
+    let (_, answer) = semantic_reachability_for_source("tuple_frame_genuine.fz", &genuine, "step", 1);
+    assert_eq!(answer, ":array_empty | :object_empty | :object_entries");
+
+    let nested = source
+        .replace("def step({tag, acc})", "def step({:frame, {tag, acc}})")
+        .replace(
+            "def main(), do: step(seed(\"input\"))",
+            "def main(), do: step({:frame, seed(\"input\")})",
+        );
+    let (_, answer) = semantic_reachability_for_source("tuple_frame_wrapped.fz", &nested, "step", 1);
+    assert_eq!(answer, ":array_empty | :object_entries");
+
+    for tail in ["[]", ":tail"] {
+        let mixed = nested
+            .replace(
+                "def seed(<<97, _::binary>>), do: {:array, []}",
+                &format!("def seed(<<97, _::binary>>), do: [{{:array, []}} | {tail}]"),
+            )
+            .replace(
+                "def seed(_), do: {:object, [{:key, 1}]}",
+                &format!("def seed(_), do: [{{:object, [{{:key, 1}}]}} | {tail}]"),
+            )
+            .replace("def step({:frame, {tag, acc}})", "def step({:frame, [{tag, acc} | _]})");
+        let (_, answer) = semantic_reachability_for_source("tuple_frame_list_wrapped.fz", &mixed, "step", 1);
+        assert_eq!(answer, ":array_empty | :object_entries", "the common tail is {tail}");
+    }
+
+    let list = nested
+        .replace("{:array, []}", "[:array, [] | []]")
+        .replace("{:object, [{:key, 1}]}", "[:object, [{:key, 1}] | []]")
+        .replace("def step({:frame, {tag, acc}}), do: push(tag, acc)", "def step(input) do\n  case {:frame, seed(input)} do\n    {:frame, [tag, acc | _]} -> push(tag, acc)\n  end\nend")
+        .replace("def main(), do: step({:frame, seed(\"input\")})", "def main(), do: step(\"input\")");
+    let (_, answer) = semantic_reachability_for_source("list_frame_tuple_wrapped.fz", &list, "step", 1);
+    assert_eq!(answer, ":array_empty | :object_entries");
 }
 
 #[test]
@@ -26331,6 +26547,26 @@ fn compiler2_a_self_call_keeps_its_callers_key_at_a_slot_the_recursion_supplies(
     );
 }
 
+#[test]
+fn a_disjoint_mode_on_cycle_reentry_keeps_the_originating_entry() {
+    let source = r#"
+defmodule Frames do
+  def scan(:enter_a, next, s), do: push_a(next, s)
+  def scan(:enter_b, next, s), do: push_b(next, s)
+  def scan(:pop, next, [_, _ | s]), do: scan(next, next, s)
+  def scan(:halt, _next, []), do: :empty
+  def scan(:halt, _next, [:a, :m | _]), do: :first
+  def scan(:halt, _next, [:b, :n | _]), do: :second
+  def push_a(next, s), do: scan(next, next, [:a, :m | s])
+  def push_b(next, s), do: scan(next, next, [:b, :n | s])
+end
+def observe(), do: {Frames.scan(:halt, :halt, []), Frames.scan(:enter_a, :halt, []), Frames.scan(:enter_b, :halt, [])}
+def main(), do: observe()
+"#;
+    let (_, answer) = semantic_reachability_for_source("retained_entry_seat.fz", source, "observe", 0);
+    assert_eq!(answer, "{:empty, :first, :second}");
+}
+
 /// Keeping the caller's key at a supplied slot must not blend two callers.
 /// Each outside caller seeds `acc` with a list of its own element type, so
 /// each reaches its own activation and its own return: the self calls inside
@@ -27039,11 +27275,10 @@ fn only_erlang_error_normalises_and_a_rescue_converts_nothing() {
 
 /// The built-in exceptions are library modules, defined when something names
 /// them. An uncaught exception is asked for its message through its module, so
-/// a program defines the exceptions it can raise: here the `KeyError` it
-/// writes and the four the library code it reaches can raise (the update
-/// that raises it can raise `BadMapError` too), and none of the other
-/// seventeen. `Exception.message` is called on the `KeyError` alone, so
-/// no module without `message/1` is a target of its call.
+/// a program defines the exceptions it can raise. The known keyword pairs
+/// update declared fields of the `KeyError` struct, so that update cannot
+/// raise `BadMapError`. `Exception.message` is called on the `KeyError`
+/// alone, so no module without `message/1` is a target of its call.
 #[test]
 fn a_program_defines_only_the_exception_modules_it_can_raise() {
     let settled = Drive::fixture(1152).settle();
@@ -27052,11 +27287,17 @@ fn a_program_defines_only_the_exception_modules_it_can_raise() {
         [
             "ArgumentError",
             "ArithmeticError",
-            "BadMapError",
             "KeyError",
             "Protocol.UndefinedError"
         ]
     );
+
+    let nonmap = Drive::source(
+        "nonmap_update_failure.fz",
+        "def main(), do: Map.update_failure(:not_a_map, [:key])\n",
+    )
+    .settle();
+    assert!(defined_exceptions(&nonmap).contains(&"BadMapError".to_string()));
 }
 
 /// A map update's failure arm calls `Map.update_failure/2`. When the types
@@ -29346,4 +29587,131 @@ fn a_fault_handler_of_the_test_process_does_not_run_in_the_probes_child() {
     let _segv = FaultActionForScope::install(libc::SIGSEGV, speaking_fault_handler);
     let _bus = FaultActionForScope::install(libc::SIGBUS, speaking_fault_handler);
     assert!(writing_through_faults(READ_ONLY.as_ptr() as u64));
+}
+
+#[test]
+fn recursive_input_folds_leave_a_finite_cursor_but_keep_constructor_growth() {
+    let tel = ConfiguredTelemetry::new();
+    let functions = FunctionCapture::new();
+    functions.install(&tel);
+    let mut compiler = Compiler2::new(tel);
+    let source = r#"
+defmodule Cursor do
+  def view(tuple) when is_tuple(tuple), do: descend(tuple, tuple_size(tuple) - 1, [])
+  defp descend(_tuple, -1, acc), do: acc
+  defp descend(tuple, i, acc), do: descend(tuple, i - 1, [elem(tuple, i) | acc])
+end
+
+defmodule Check do
+  def seek(value) when is_tuple(value), do: scan(Cursor.view(value))
+  def seek(value) when is_list(value), do: scan(value)
+  def seek(:hit), do: true
+  def seek(_), do: false
+  defp scan([head | tail]), do: seek(head) or scan(tail)
+  defp scan([]), do: false
+  defp scan(other), do: seek(other)
+end
+
+def grow(0, acc), do: acc
+def grow(n, acc), do: relay(n - 1, [:grow | acc])
+def relay(n, acc), do: grow(n, acc)
+def main(), do: if Check.seek({[:cold], {:x, :hit}}), do: length(grow(4, [])), else: 0
+"#;
+    let submit = |compiler: &mut Compiler2<_>, text: &str| {
+        compiler.submit_code(CodeSubmission {
+            name: Some("bounded_input_cycle.fz".into()),
+            text: text.into(),
+        });
+    };
+    submit(&mut compiler, source);
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    assert_eq!(compiler.run_root_interp(root), Ok(4));
+    let seek = function_id(&functions, "seek", 1);
+    let grow = function_id(&functions, "grow", 2);
+    let bounded = |compiler: &Compiler2<_>, function| {
+        compiler
+            .world()
+            .body_keying(function)
+            .expect("recursive keying")
+            .cycle_inputs_bounded
+    };
+    assert!(bounded(&compiler, seek));
+    assert!(!bounded(&compiler, grow));
+
+    let duplicate_field = source.replace("[elem(tuple, i) | acc]", "[elem(tuple, i), elem(tuple, i) | acc]");
+    submit(&mut compiler, &duplicate_field);
+    assert_eq!(compiler.run_root_interp(root), Ok(4));
+    assert!(
+        !bounded(&compiler, seek),
+        "the helper now creates more than one cell per tuple field"
+    );
+
+    submit(&mut compiler, source);
+    assert_eq!(compiler.run_root_interp(root), Ok(4));
+    assert!(bounded(&compiler, seek), "source replacement restores the cursor proof");
+
+    let library_cursor = source.replace("Cursor.view(value)", "Tuple.to_list(value)");
+    submit(&mut compiler, &library_cursor);
+    assert_eq!(compiler.run_root_interp(root), Ok(4));
+    assert!(
+        bounded(&compiler, seek),
+        "the same proof recognizes the runtime tuple cursor"
+    );
+}
+
+#[test]
+fn cycle_dispatch_keeps_a_scalar_argument_separate_from_a_constructed_argument() {
+    let mut settled = Drive::source(
+        "cycle_dispatch.fz",
+        r#"
+def drive(:entry, frame), do: {escaped("key", frame), deliver([1], frame)}
+def drive(_, _), do: :stop
+def escaped(value, frame), do: deliver(value, frame)
+def deliver(value, {acc, rest}) when is_binary(value), do: {value, acc, rest}
+def deliver([value], {acc, rest} = frame) do
+  drive(:stop, frame)
+  {value, acc, rest}
+end
+def main(), do: drive(:entry, {:ok, ""})
+"#,
+    )
+    .settle();
+    let deliver = settled.function("deliver", 2);
+    let received = |caller| {
+        settled
+            .callsites()
+            .all()
+            .into_iter()
+            .rev()
+            .find(|call| {
+                call.key.activation.function == caller
+                    && call
+                        .summary
+                        .targets
+                        .iter()
+                        .any(|target| target.callee == SelectedCallee::Function(deliver))
+            })
+            .expect("the caller reached deliver")
+            .summary
+            .return_ty
+            .expect("deliver returned")
+    };
+    let from_string = received(settled.function("escaped", 2));
+    let from_list = received(settled.function("drive", 2));
+    let types = settled.compiler_mut().types_mut_for_test();
+    let (bin, int, ok) = (types.str_t(), types.int(), types.atom_lit("ok"));
+    for (actual, value) in [(from_string, bin), (from_list, int)] {
+        let expected = types.tuple(&[value, ok, bin]);
+        assert!(
+            types.is_equivalent(&actual, &expected),
+            "expected {}, inferred {}",
+            types.display(&expected),
+            types.display(&actual)
+        );
+    }
 }

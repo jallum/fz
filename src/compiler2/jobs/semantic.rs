@@ -111,20 +111,20 @@ impl SemanticValues {
 
     /// Binds an input of the row: typed as `ty`, which a clause head may have
     /// narrowed from what the caller `entered` it as.
-    fn bind_input(&mut self, types: &mut Types, value: ValueId, ty: Ty, entered: MapReach) {
+    fn bind_input(&mut self, types: &Types, value: ValueId, ty: Ty, entered: MapReach) {
         self.types.insert(value, ty);
         self.keep_entry(types, value, entered);
     }
 
     /// Narrows a value to `ty` where a decision proved it: the type it was
     /// bound with stays what it entered as.
-    fn narrow(&mut self, types: &mut Types, value: ValueId, ty: Ty) {
+    fn narrow(&mut self, types: &Types, value: ValueId, ty: Ty) {
         let entered = self.entered(types, value);
         self.types.insert(value, ty);
         self.keep_entry(types, value, entered);
     }
 
-    fn keep_entry(&mut self, types: &mut Types, value: ValueId, entered: MapReach) {
+    fn keep_entry(&mut self, types: &Types, value: ValueId, entered: MapReach) {
         let now = self.types.get(&value).map(|ty| MapReach::of(types, ty));
         if now == Some(entered) {
             self.entered.remove(&value);
@@ -135,7 +135,7 @@ impl SemanticValues {
 
     /// What `value` admitted where it entered: its binding for a narrowed
     /// value, its own type for any other.
-    fn entered(&self, types: &mut Types, value: ValueId) -> MapReach {
+    fn entered(&self, types: &Types, value: ValueId) -> MapReach {
         match self.entered.get(&value) {
             Some(entered) => *entered,
             None => self
@@ -665,7 +665,7 @@ fn walk_activation(
                         .zip(clause_inputs.iter().cloned())
                         .zip(row_entry.iter().copied())
                     {
-                        values.bind_input(world.types_mut(), value, ty, entered);
+                        values.bind_input(world.types(), value, ty, entered);
                     }
                     for argument in &clause.arguments {
                         let ty = super::super::dispatch_reachability::project_subject(
@@ -768,6 +768,20 @@ fn walk_activation(
                     )
                 })
                 .unwrap_or_default();
+            let callee = callee_activation.key.function;
+            let direct = matches!(
+                lowered_body.as_deref().and_then(|body| body.callsite_tail(call.key.callsite)),
+                Some(LoweredTail::DirectCall { callee: target, .. }) if target.function() == Some(callee)
+            );
+            let bounded = direct
+                && world
+                    .body_keying(callee)
+                    .is_some_and(|keying| keying.cycle_inputs_bounded);
+            if bounded {
+                walk.uses.read(FactKey::Recursive(callee));
+                walk.uses.read(FactKey::StaticReach(callee));
+            }
+            let bounded = bounded && world.reach_returns_to(callee, function);
             match emitted_activation_inputs.entry((&callee_activation.key, callee_activation.inputs.as_slice())) {
                 Entry::Vacant(slot) => {
                     slot.insert(activation_input_contributions.len());
@@ -777,12 +791,14 @@ fn walk_activation(
                             columns: callee_activation.inputs.clone(),
                             passed: callee_activation.passed.clone(),
                             literals,
+                            bounded,
                         },
                     ));
                 }
                 Entry::Occupied(slot) => {
                     let (_, standing) = &mut activation_input_contributions[*slot.get()];
                     standing.literals.retain(|i| literals.contains(i));
+                    standing.bounded &= bounded;
                     join_passed(&mut standing.passed, &callee_activation.passed);
                 }
             }
@@ -1972,7 +1988,7 @@ fn analyze_tail(
             if let Some(mut emission) = emission {
                 let passed = args
                     .iter()
-                    .map(|arg| values.entered(world.types_mut(), arg.value))
+                    .map(|arg| values.entered(world.types(), arg.value))
                     .collect::<Vec<_>>();
                 emission.passed_as(&passed);
                 calls.push(emission);
@@ -2032,7 +2048,7 @@ fn analyze_tail(
                 }
                 let passed = args
                     .iter()
-                    .map(|arg| values.entered(world.types_mut(), arg.value))
+                    .map(|arg| values.entered(world.types(), arg.value))
                     .collect::<Vec<_>>();
                 emission.passed_as(&passed);
                 calls.push(emission);
@@ -2107,8 +2123,8 @@ fn analyze_tail(
             let pins = pinned_tys(values, &bindings.pinned);
             let reachability = calculate_dispatch_reachability(world.types_mut(), &dispatch.plan, &input_tys, &pins);
             if let Some(site) = &dispatch.map_base {
-                let at_site = MapReach::of(world.types_mut(), &input_tys[0]);
-                let entered = values.entered(world.types_mut(), inputs[0]);
+                let at_site = MapReach::of(world.types(), &input_tys[0]);
+                let entered = values.entered(world.types(), inputs[0]);
                 walks.observe_map_base(
                     world,
                     BaseObservation {
@@ -2152,7 +2168,7 @@ fn analyze_tail(
                         .collect::<Vec<_>>();
                     let mut refined_values = values.clone();
                     for (input, ty) in inputs.iter().copied().zip(refined_inputs) {
-                        refined_values.narrow(world.types_mut(), input, ty);
+                        refined_values.narrow(world.types(), input, ty);
                     }
                     analyze_branch(
                         world,
@@ -4061,34 +4077,45 @@ fn prepare_function_call(
 /// The activation a call is keyed as: its arguments' key, except at the slots
 /// the callee's call cycle supplies.
 ///
-/// A call back to the activation that entered the cycle keeps that
-/// activation's own columns at those slots, so the states the cycle passes
-/// through join the entry's evidence instead of minting activations. A call to
-/// another member of the cycle holds no type at those slots: its seat names
-/// them and the entry, so two entries into one function keep apart chains of
-/// their own. The arguments themselves still flow into the callee's input
-/// evidence unchanged.
+/// A call back to the entry function uses its supplied columns to key the
+/// call. If a fixed column selects a disjoint domain, the call keeps the
+/// entry in a seat and leaves supplied slots open, just as for another
+/// function in the cycle. The actual arguments still flow into the callee's
+/// input evidence unchanged.
 fn call_key(world: &mut World, caller: &ActivationKey, function: FunctionId, arg_types: &[Ty]) -> ActivationKey {
     let supplied = cycle_supplied_slots(world, caller, function, arg_types);
-    let mut key_types = arg_types.to_vec();
     if supplied.is_empty() {
-        return world.activation_key(caller.root, function, &key_types);
+        return world.activation_key(caller.root, function, arg_types);
     }
     let entry = caller.seat.map_or((caller.function, caller.arrow), |seat| seat.entry);
     if function == entry.0 {
-        let own = world.types().arrow_params(&entry.1).to_vec();
-        for slot in supplied {
+        let mut key_types = arg_types.to_vec();
+        let own = world.types().arrow_params(&entry.1);
+        for &slot in &supplied {
             if let (Some(key_type), Some(own_type)) = (key_types.get_mut(slot), own.get(slot)) {
                 *key_type = *own_type;
             }
         }
-        return world.activation_key(caller.root, function, &key_types);
+        let key = world.activation_key(caller.root, function, &key_types);
+        let types = world.types();
+        let separates_entry = key.arrow != entry.1
+            && types
+                .arrow_params(&key.arrow)
+                .iter()
+                .zip(types.arrow_params(&entry.1))
+                .enumerate()
+                .any(|(slot, (new, original))| {
+                    !supplied.contains(&slot) && new != original && types.is_disjoint(new, original)
+                });
+        if !separates_entry {
+            return key;
+        }
     }
     let seat = CycleSeat {
         entry,
         supplied: SuppliedSlots::from_slots(supplied.iter().copied()),
     };
-    world.seated_activation_key(caller.root, function, &key_types, seat)
+    world.seated_activation_key(caller.root, function, arg_types, seat)
 }
 
 /// The slots of a call from `caller` to `function` that the callee's call
@@ -4105,8 +4132,18 @@ fn cycle_supplied_slots(world: &World, caller: &ActivationKey, function: Functio
     } else {
         0
     };
+    let demand = world.input_demand(function);
     (0..arg_types.len().min(u64::BITS as usize))
         .filter(|slot| mask & (1 << slot) != 0)
+        .filter(|&slot| {
+            let inspected = demand
+                .and_then(|d| d.local_dispatch.get(slot))
+                .is_some_and(|d| d.asks_anything());
+            !inspected
+                || world
+                    .types()
+                    .any_carries_constructors(std::slice::from_ref(&arg_types[slot]))
+        })
         .collect()
 }
 
@@ -4481,13 +4518,17 @@ fn list_ty(
     if tail.is_some() && (items.len() > 1 || tail_ty != world.types_mut().empty_list()) {
         let finite_spine = world.types().has_finite_spine(tail_ty)
             && (caller.seat.is_none() || world.types().has_single_spine(tail_ty));
-        let bounded_prepend = !finite_spine && items.len() == 1 && world.types().has_bounded_nonempty_spine(tail_ty);
-        if finite_spine || bounded_prepend || (caller.seat.is_none() && world.types().has_constructed_prefix(&tail_ty))
-        {
+        let preserve_prefix = finite_spine
+            || match items {
+                [_] => world.types().has_bounded_nonempty_spine(tail_ty),
+                [_, _] => world.types().has_signed_bounded_spine(tail_ty),
+                _ => false,
+            };
+        if preserve_prefix || (caller.seat.is_none() && world.types().has_constructed_prefix(&tail_ty)) {
             let prefixed = items.iter().rev().try_fold(tail_ty, |tail, &item| {
                 Some(world.types_mut().cons_cell(value_ty(values, item)?, tail))
             })?;
-            if finite_spine || bounded_prepend || world.types().row_column_dominates(&prefixed, &tail_ty) {
+            if preserve_prefix || world.types().row_column_dominates(&prefixed, &tail_ty) {
                 return Some(prefixed);
             }
         }
