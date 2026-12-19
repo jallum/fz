@@ -1,0 +1,3 @@
+# A call reads its callee's static reach only when the callee's keying names a slot its
+# cycle supplies; the other reads were waking jobs that hid a retired demand's missing answer.
+reads handed -4441
