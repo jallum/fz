@@ -42,23 +42,34 @@ projection of its own.
 
 ## Calls and retention
 
-A non-tail call parks the caller's frame in a `BackendContinuation` behind the
-callee. `retain_continuation_captures` first reduces the frame to what the
-target entry reads: it takes the entry's `captures` and `physical_captures` out
-of the frame, clears every other slot, and puts the captures back. A capture
-the frame does not hold is an error naming the value.
+A frame lists the slots written since it was last emptied, beside the slots
+themselves. A slot is unwritten (`None`), written and holding a value, or
+written and since taken; a written slot stays listed until the frame is
+emptied, so no id is listed twice. Emptying the frame (`Frame::clear`) and
+walking what it holds (`Frame::for_each_value_mut`) visit only the listed
+slots: they cost what the frame holds since it was last emptied, never the
+size of the executable.
 
-A `try` parks a handler frame the same way, but its body keeps running in the
-current frame, so `handler_frame_from_captures` builds the handler frame as a
-new, empty frame of the same size and clones into it only the handler entry's
-captures. `Frame` is not `Clone`; no path copies a whole frame. A raise pops continuations down to the handler frame
-and enters the handler entry in that frame with the raise's kind, value and
-exception name as its parameters.
+A non-tail call parks the caller's frame in a `BackendContinuation` behind the
+callee, as `Parked::Resume`. `retain_continuation_captures` first reduces the
+frame to what the target entry reads: it takes the entry's `captures` and
+`physical_captures` out of the frame, empties it, and puts the captures back. A
+capture the frame does not hold is an error naming the value.
+
+A `try` parks its handler as `Parked::Handler`, holding a copy of each of the
+handler entry's captures (`handler_captures`) and nothing else: its body keeps
+running in the current frame, and most bodies complete without raising, so the
+handler's own frame is built (`HandlerCaptures::into_frame`) only when a raise
+reaches it. The program's bottom handler is the same with no captures. A value
+reaching a handler is an error, and a try body that completes pops its
+handler. `Frame` is not `Clone`; no path copies a whole frame. A raise pops
+continuations down to the handler and enters the handler entry in its frame
+with the raise's kind, value and exception name as its parameters.
 
 The trim is load-bearing for collection. `BackendParkRecord`, as a `Roots`, forwards
-every value in a parked process's frame and in each of its continuation frames,
-so a dead slot left in a frame keeps its heap value alive across a park. The
-trimmed frame roots exactly the target entries' captures.
+every value in a parked process's frame, in each continuation's frame and in
+each handler's captures, so a dead value left in a frame would stay alive
+across a park. The trimmed frame roots exactly the target entries' captures.
 
 ## Lanes
 

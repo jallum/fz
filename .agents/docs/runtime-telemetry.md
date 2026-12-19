@@ -373,7 +373,7 @@ raw event:    fz.runtime.interp_ran
 signature:    (&InterpRan)
 ```
 
-`InterpRan` is `{ entries, calls, frames }`:
+`InterpRan` is `{ entries, calls, frames, slots_emptied }`:
 
 - `entries` — control entries run by `step_eval_entry`: a clause entry, a
   call-return resume, a branch, a receive outcome.
@@ -382,15 +382,22 @@ signature:    (&InterpRan)
 - `frames` — `Frame`s built, one per clause-backed executable started (see
   [interpreter frame](interpreter-frame.md)); `calls` minus `frames` is the
   extern calls.
+- `slots_emptied` — frame slots walked to empty a frame: by a continuation's
+  frame emptying what it does not keep, and by a `try` handler's frame when a
+  raise reaches it and it is built. It is the slots written, not the
+  executable's size, so a body of n calls or n `try`s empties linearly in n.
 
 The counts are per run: one `IrInterpRuntime` serves every process of the run,
 so they sum over all of them. A macro expansion runs in its own runtime and
-reports nothing. `JsonlBackend` renders the three numbers as metadata; the
+reports nothing. `JsonlBackend` renders the four numbers as metadata; the
 payload is typed, so `--emit=stats` shows only that the event fired once.
-`Enum.to_list(1..n)` then `Enum.count` runs 18 entries, 11 calls and 11 frames
-per element; `building_and_counting_a_list_runs_eighteen_entries_per_element`
+`Enum.to_list(1..n)` then `Enum.count` runs 5 entries, 3 calls and 3 frames
+per element; `building_and_counting_a_list_runs_five_entries_per_element`
 (`ir_interp/backend_test.rs`) reads the event through `attach_raw_event1` and
 pins the three as the difference between two list sizes.
+`each_further_call_in_a_body_empties_the_same_slots` and
+`each_further_try_in_a_body_empties_the_same_slots` pin `slots_emptied` the
+same way, over chains of 100, 200 and 300 calls and `try`s.
 
 ## `fz.runtime.send.probe`
 

@@ -920,15 +920,14 @@ fn continue_backend_value(
             &value,
         )?));
     };
-    if frame.handler {
+    let Parked::Resume(mut env) = frame.parked else {
         return Err(format!(
             "a value reached the try handler frame of executable {:?} entry {}; the body pops it first",
             frame.executable.key,
             frame.entry.as_u32()
         ));
-    }
+    };
     let executable = frame.executable.as_ref();
-    let mut env = frame.env;
     enter_entry(
         runtime,
         transport,
@@ -1610,8 +1609,13 @@ fn step_eval_entry<T: Telemetry + ?Sized>(
                     continuations.push(BackendContinuation {
                         executable: executable.clone(),
                         entry: *target,
-                        env: retain_continuation_captures(transport, entries, *target, env)?,
-                        handler: false,
+                        parked: Parked::Resume(retain_continuation_captures(
+                            transport,
+                            entries,
+                            *target,
+                            env,
+                            &mut runtime.counts,
+                        )?),
                     });
                     continuations
                 }
@@ -1787,8 +1791,13 @@ fn step_eval_entry<T: Telemetry + ?Sized>(
             continuations.push(BackendContinuation {
                 executable: executable.clone(),
                 entry: *handler,
-                env: handler_frame_from_captures(transport, entries, *handler, &env)?,
-                handler: true,
+                parked: Parked::Handler(handler_captures(
+                    transport,
+                    entries,
+                    *handler,
+                    executable.value_count,
+                    &env,
+                )?),
             });
             unsafe { &mut *runtime.cur_proc() }.push_interpreter_handler();
             enter_entry(runtime, transport, program, executable, &mut env, *body, None, &[])?;
@@ -1922,7 +1931,10 @@ fn eval_steps<T: Telemetry + ?Sized>(
                 let frame = continuations
                     .pop()
                     .expect("a try body completes under the handler frame it pushed");
-                assert!(frame.handler, "the frame a try body pops is its handler frame");
+                assert!(
+                    matches!(frame.parked, Parked::Handler(_)),
+                    "the frame a try body pops is its handler frame"
+                );
             }
             ProgramStep::Const { value, literal } => {
                 let layout = executable.abi.value_layouts.get(value).map(|layout| TransportLayout {
@@ -2555,8 +2567,13 @@ fn eval_direct_call(
             continuations.push(BackendContinuation {
                 executable: caller.clone(),
                 entry: target,
-                env: retain_continuation_captures(transport, entries_for_executable(caller)?, target, env)?,
-                handler: false,
+                parked: Parked::Resume(retain_continuation_captures(
+                    transport,
+                    entries_for_executable(caller)?,
+                    target,
+                    env,
+                    &mut runtime.counts,
+                )?),
             });
             continuations
         }
@@ -2721,19 +2738,20 @@ fn exception_fields<'a>(program: &'a BackendProgram, module: &ModuleName) -> Res
 /// calls the raise unwound, and the handler entry runs with the raise's kind,
 /// value, reason and exception name as its params. With no handler the process has
 /// failed and nothing after it runs.
-/// The frame that runs the program's bottom handler for a process with none
-/// of its own.
-fn bottom_handler_frame(runtime: &IrInterpRuntime) -> Result<BackendContinuation, String> {
+/// The handler of the program's bottom handler for a process with none of
+/// its own: it captures nothing.
+fn bottom_handler(
+    runtime: &IrInterpRuntime,
+) -> Result<(Rc<BackendExecutable>, crate::compiler2::ControlEntryId, HandlerCaptures), String> {
     let (executable, entry) = runtime
         .fallback
         .as_ref()
         .ok_or("a raise delivered to the interpreter has its handler frame")?;
-    Ok(BackendContinuation {
-        executable: executable.clone(),
-        entry: *entry,
-        env: Frame::sized(executable.value_count),
-        handler: true,
-    })
+    let captures = HandlerCaptures {
+        slots: executable.value_count,
+        captures: smallvec::SmallVec::new(),
+    };
+    Ok((executable.clone(), *entry, captures))
 }
 
 fn after_panic(
@@ -2745,17 +2763,21 @@ fn after_panic(
     let Some(raised) = unsafe { &mut *runtime.cur_proc() }.raised.take() else {
         return Ok(BackendEvalTransition::Failed);
     };
-    let frame = loop {
+    let (handler_executable, handler_entry, captures) = loop {
         match continuations.pop() {
-            Some(frame) if frame.handler => break frame,
+            Some(BackendContinuation {
+                executable,
+                entry,
+                parked: Parked::Handler(captures),
+            }) => break (executable, entry, captures),
             Some(_) => {}
-            None => break bottom_handler_frame(runtime)?,
+            None => break bottom_handler(runtime)?,
         }
     };
     if runtime
         .fallback
         .as_ref()
-        .is_some_and(|(executable, entry)| Rc::ptr_eq(executable, &frame.executable) && *entry == frame.entry)
+        .is_some_and(|(executable, entry)| Rc::ptr_eq(executable, &handler_executable) && *entry == handler_entry)
     {
         // SAFETY: the current process is the one the raise came from.
         let process = unsafe { &mut *runtime.cur_proc() };
@@ -2763,33 +2785,34 @@ fn after_panic(
             fz_runtime::failure::pend_error(process, raised.reason);
         }
     }
-    let executable = frame.executable.as_ref();
+    let executable = handler_executable.as_ref();
     let BackendBody::Clauses { entries, .. } = &executable.body else {
         return Err(format!(
             "backend handler executable {:?} is not clause-backed",
-            frame.executable.key
+            handler_executable.key
         ));
     };
-    let entry = &entries[frame.entry.as_u32() as usize];
+    let entry = &entries[handler_entry.as_u32() as usize];
     let values = [raised.kind, raised.value, raised.reason, raised.name]
         .into_iter()
         .map(|raised| interp_value_from_stored(raised, "a raise delivered to a handler"))
         .collect::<Result<Vec<_>, _>>()?;
     let params = whole_params(entry.params.iter().copied().zip(values).collect());
-    let mut env = frame.env;
+    runtime.counts.slots_emptied += captures.slots as u64;
+    let mut env = captures.into_frame();
     enter_entry(
         runtime,
         transport,
         program,
-        &frame.executable,
+        &handler_executable,
         &mut env,
-        frame.entry,
+        handler_entry,
         None,
         &params,
     )?;
     Ok(BackendEvalTransition::Next(BackendEvalState::Entry {
-        executable: frame.executable.clone(),
-        entry: frame.entry,
+        executable: handler_executable.clone(),
+        entry: handler_entry,
         env,
         continuations,
     }))
@@ -2837,34 +2860,35 @@ fn retain_continuation_captures(
     entries: &[BackendEntry],
     target: crate::compiler2::ControlEntryId,
     mut env: Frame,
+    counts: &mut InterpRan,
 ) -> Result<Frame, String> {
     let mut kept: smallvec::SmallVec<[(ValueId, BackendBoundValue); 8]> = smallvec::SmallVec::new();
     for id in continuation_capture_ids(transport, entries, target)? {
         let value = env.take(id).ok_or_else(|| unavailable_capture(id))?;
         kept.push((id, value));
     }
-    env.clear();
+    counts.slots_emptied += env.clear() as u64;
     for (id, value) in kept {
         env.insert(id, value);
     }
     Ok(env)
 }
 
-/// The frame a `try` handler resumes in. The body keeps running in `body`, so
-/// the handler's frame is a new one that holds a copy of each capture and
-/// nothing else.
-fn handler_frame_from_captures(
+/// What a `try` handler keeps: the body keeps running in `body`, so the
+/// handler holds a copy of each of its captures and nothing else.
+fn handler_captures(
     transport: &TransportStore,
     entries: &[BackendEntry],
     handler: crate::compiler2::ControlEntryId,
+    slots: usize,
     body: &Frame,
-) -> Result<Frame, String> {
-    let mut frame = body.empty_like();
+) -> Result<HandlerCaptures, String> {
+    let mut captures = smallvec::SmallVec::new();
     for id in continuation_capture_ids(transport, entries, handler)? {
         let value = body.get(id).ok_or_else(|| unavailable_capture(id))?;
-        frame.insert(id, value.clone());
+        captures.push((id, value.clone()));
     }
-    Ok(frame)
+    Ok(HandlerCaptures { slots, captures })
 }
 
 fn publish_backend_capture(proc: *mut Process, value: &BackendBoundValue) -> Result<BackendBoundValue, String> {

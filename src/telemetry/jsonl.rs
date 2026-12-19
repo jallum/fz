@@ -864,7 +864,7 @@ impl JsonlBackend {
                     name,
                     span_id,
                     parent_span_id,
-                    crate::metadata! { entries: ran.entries, calls: ran.calls, frames: ran.frames },
+                    crate::metadata! { entries: ran.entries, calls: ran.calls, frames: ran.frames, slots_emptied: ran.slots_emptied },
                 );
             },
         );

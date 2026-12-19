@@ -912,8 +912,7 @@ fn continuations_and_local_resumes_execute_the_retained_body_without_inventory_l
     let continuation = BackendContinuation {
         executable: retained,
         entry: first,
-        env: Frame::sized(crate::compiler2::BackendExecutable::TEST_VALUE_COUNT),
-        handler: false,
+        parked: Parked::Resume(Frame::sized(crate::compiler2::BackendExecutable::TEST_VALUE_COUNT)),
     };
     program.remove_executable(&key, world.types());
     assert!(
@@ -1462,8 +1461,10 @@ fn a_value_cannot_be_delivered_to_a_handler_frame() {
         vec![BackendContinuation {
             executable,
             entry: handler,
-            env: Frame::sized(crate::compiler2::BackendExecutable::TEST_VALUE_COUNT),
-            handler: true,
+            parked: Parked::Handler(HandlerCaptures {
+                slots: crate::compiler2::BackendExecutable::TEST_VALUE_COUNT,
+                captures: smallvec::SmallVec::new(),
+            }),
         }],
     ) else {
         panic!("a handler frame takes a raise, never a value");
@@ -1520,16 +1521,20 @@ impl CaptureEntry {
             std::slice::from_ref(&self.entry),
             ControlEntryId::from_u32(0),
             frame,
+            &mut InterpRan::default(),
         )
     }
 
+    /// The frame the handler runs in when a raise reaches it.
     fn handler_frame(&self, body: &Frame) -> Result<Frame, String> {
-        handler_frame_from_captures(
+        let captures = handler_captures(
             &self.transport,
             std::slice::from_ref(&self.entry),
             ControlEntryId::from_u32(0),
+            BackendExecutable::TEST_VALUE_COUNT,
             body,
-        )
+        )?;
+        Ok(captures.into_frame())
     }
 }
 
@@ -1622,7 +1627,9 @@ fn a_continuation_whose_capture_is_unbound_is_refused() {
     assert_eq!(error, "backend continuation capture value 2 is unavailable");
 }
 
-fn interp_counts_for_list_of(n: u32) -> InterpRan {
+/// The counts the interpreter reports for running `main` of `text`, which
+/// answers `answer`.
+fn interp_counts_for(text: String, answer: i64) -> InterpRan {
     use crate::compiler2::{CodeSubmission, Compiler2, ExecutableNeed, RootSubmission};
 
     let tel = ConfiguredTelemetry::new();
@@ -1632,7 +1639,7 @@ fn interp_counts_for_list_of(n: u32) -> InterpRan {
     let mut compiler = Compiler2::new(tel);
     compiler.submit_code(CodeSubmission {
         name: Some("interp_counts.fz".into()),
-        text: format!("def main() do\n  list = Enum.to_list(1..{n})\n  Enum.count(list)\nend\n"),
+        text,
     });
     let root = compiler.submit_root(RootSubmission {
         module_name: None,
@@ -1640,10 +1647,70 @@ fn interp_counts_for_list_of(n: u32) -> InterpRan {
         arity: 0,
         need: ExecutableNeed::Value,
     });
-    assert_eq!(compiler.run_root_interp(root), Ok(i64::from(n)));
+    assert_eq!(compiler.run_root_interp(root), Ok(answer));
     let reported = reported.borrow();
     assert_eq!(reported.len(), 1, "a run reports its counts once, when it ends");
     reported[0]
+}
+
+fn interp_counts_for_list_of(n: u32) -> InterpRan {
+    interp_counts_for(
+        format!("def main() do\n  list = Enum.to_list(1..{n})\n  Enum.count(list)\nend\n"),
+        i64::from(n),
+    )
+}
+
+/// `main` takes `n` steps in a row, each the `step` of the last one's
+/// result, and answers the last.
+fn interp_counts_for_steps_of(n: u32, step: impl Fn(&str) -> String) -> InterpRan {
+    let mut text = String::from("defp step(x), do: x + 1\n\ndef main() do\n  a0 = 0\n");
+    for i in 1..=n {
+        text.push_str(&format!("  a{i} = {}\n", step(&format!("a{}", i - 1))));
+    }
+    text.push_str(&format!("  a{n}\nend\n"));
+    interp_counts_for(text, i64::from(n))
+}
+
+/// `main` makes `n` calls in a row, each taking the last one's result.
+fn interp_counts_for_chain_of(n: u32) -> InterpRan {
+    interp_counts_for_steps_of(n, |last| format!("step({last})"))
+}
+
+/// `main` runs `n` trys in a row, each calling `step` on the last one's
+/// result.
+fn interp_counts_for_try_chain_of(n: u32) -> InterpRan {
+    interp_counts_for_steps_of(n, |last| {
+        format!("try do\n    step({last})\n  rescue\n    ArgumentError -> 0\n  end")
+    })
+}
+
+/// A call parks its caller's frame holding only what the caller reads after
+/// it. Emptying the rest costs what the frame holds, not the size of the
+/// function: each further call in a body empties the same number of slots,
+/// however long the body already is.
+#[test]
+fn each_further_call_in_a_body_empties_the_same_slots() {
+    let emptied = [100, 200, 300].map(|n| interp_counts_for_chain_of(n).slots_emptied);
+
+    assert_eq!(
+        emptied[2] - emptied[1],
+        emptied[1] - emptied[0],
+        "slots emptied by the second hundred calls and by the third: {emptied:?}"
+    );
+}
+
+/// A `try` parks a handler frame holding only the handler's captures. Making
+/// it costs what it holds, not the size of the function: each further try in
+/// a body empties the same number of slots, however long the body already is.
+#[test]
+fn each_further_try_in_a_body_empties_the_same_slots() {
+    let emptied = [100, 200, 300].map(|n| interp_counts_for_try_chain_of(n).slots_emptied);
+
+    assert_eq!(
+        emptied[2] - emptied[1],
+        emptied[1] - emptied[0],
+        "slots emptied by the second hundred trys and by the third: {emptied:?}"
+    );
 }
 
 /// Building and counting a list costs the same fixed work per element, so the

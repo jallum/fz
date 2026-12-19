@@ -35,10 +35,34 @@ use value::*;
 struct BackendContinuation {
     executable: Rc<crate::compiler2::BackendExecutable>,
     entry: crate::compiler2::ControlEntryId,
-    env: Frame,
-    /// A `try` handler frame: reached by a raise, never by a value. The
-    /// body pops it when it completes.
-    handler: bool,
+    parked: Parked,
+}
+
+/// What a continuation keeps until it resumes.
+enum Parked {
+    /// The frame a returned value resumes, holding what its entry reads.
+    Resume(Frame),
+    /// A `try` handler: reached by a raise, never by a value; the body pops
+    /// it when it completes.
+    Handler(HandlerCaptures),
+}
+
+/// A `try` handler's captures. Most bodies complete without raising, so the
+/// handler's frame, one slot per value of its executable, is built only when
+/// a raise reaches it.
+struct HandlerCaptures {
+    slots: usize,
+    captures: smallvec::SmallVec<[(crate::compiler2::ValueId, BackendBoundValue); 4]>,
+}
+
+impl HandlerCaptures {
+    fn into_frame(self) -> Frame {
+        let mut frame = Frame::sized(self.slots);
+        for (id, value) in self.captures {
+            frame.insert(id, value);
+        }
+        frame
+    }
 }
 
 type BackendBoundValue = BoundValue<AnyValue>;
@@ -49,24 +73,30 @@ pub(crate) type Lanes = smallvec::SmallVec<[AnyValue; 4]>;
 /// The values a running executable holds, one slot per value id. The slot
 /// count is the lowering's value count for the executable, so every id its
 /// body names is in range; an insert outside the frame panics.
+///
+/// The frame also lists the slots written since it was last emptied, so
+/// emptying it and walking what it holds cost what it holds, not the size of
+/// the function. A slot is `None` until written; a written slot stays listed
+/// (`Some`) until the frame is emptied, even when its value is taken, so no id
+/// is listed twice.
 pub(crate) struct Frame {
-    slots: Vec<Option<BackendBoundValue>>,
+    slots: Vec<Option<Option<BackendBoundValue>>>,
+    /// Reserved at the slot count, so recording a write never regrows it.
+    written: Vec<crate::compiler2::ValueId>,
 }
 
 impl Frame {
     pub(crate) fn sized(count: usize) -> Self {
         let mut slots = Vec::with_capacity(count);
         slots.resize_with(count, || None);
-        Self { slots }
-    }
-
-    /// A frame of the same size with every slot empty.
-    pub(crate) fn empty_like(&self) -> Self {
-        Self::sized(self.slots.len())
+        Self {
+            slots,
+            written: Vec::with_capacity(count),
+        }
     }
 
     pub(crate) fn get(&self, id: crate::compiler2::ValueId) -> Option<&BackendBoundValue> {
-        self.slots.get(id.as_u32() as usize).and_then(Option::as_ref)
+        self.slots.get(id.as_u32() as usize)?.as_ref()?.as_ref()
     }
 
     pub(crate) fn insert(&mut self, id: crate::compiler2::ValueId, value: BackendBoundValue) {
@@ -75,20 +105,33 @@ impl Frame {
             .slots
             .get_mut(id.as_u32() as usize)
             .unwrap_or_else(|| panic!("value {id:?} is outside a frame of {slots} slots"));
-        *slot = Some(value);
+        if slot.is_none() {
+            self.written.push(id);
+        }
+        *slot = Some(Some(value));
     }
 
     /// Removes the value held for `id`, leaving the slot empty.
     pub(crate) fn take(&mut self, id: crate::compiler2::ValueId) -> Option<BackendBoundValue> {
-        self.slots.get_mut(id.as_u32() as usize).and_then(Option::take)
+        self.slots.get_mut(id.as_u32() as usize)?.as_mut()?.take()
     }
 
-    pub(crate) fn clear(&mut self) {
-        self.slots.iter_mut().for_each(|slot| *slot = None);
+    /// Empties every written slot; answers how many slots it walked.
+    pub(crate) fn clear(&mut self) -> usize {
+        let walked = self.written.len();
+        for id in self.written.drain(..) {
+            self.slots[id.as_u32() as usize] = None;
+        }
+        walked
     }
 
-    pub(crate) fn values_mut(&mut self) -> impl Iterator<Item = &mut BackendBoundValue> {
-        self.slots.iter_mut().flatten()
+    /// Visits every value the frame holds.
+    pub(crate) fn for_each_value_mut(&mut self, mut visit: impl FnMut(&mut BackendBoundValue)) {
+        for id in &self.written {
+            if let Some(Some(value)) = &mut self.slots[id.as_u32() as usize] {
+                visit(value);
+            }
+        }
     }
 }
 
@@ -128,14 +171,16 @@ impl Roots for BackendParkRecord {
                 unsafe { forwarder.forward_slot(destination, fz_runtime::any_value::ValueKind::DESTINATION) };
             }
         };
-        let continuation_envs = self.continuations.iter_mut().map(|frame| &mut frame.env);
-        for env in std::iter::once(&mut self.env).chain(continuation_envs) {
-            for value in env.values_mut() {
-                match value {
-                    BoundValue::Absent => {}
-                    BoundValue::Runtime(word) => forward(word),
-                    BoundValue::Transport { lanes, .. } => lanes.iter_mut().for_each(&mut forward),
-                }
+        let mut visit = |value: &mut BackendBoundValue| match value {
+            BoundValue::Absent => {}
+            BoundValue::Runtime(word) => forward(word),
+            BoundValue::Transport { lanes, .. } => lanes.iter_mut().for_each(&mut forward),
+        };
+        self.env.for_each_value_mut(&mut visit);
+        for continuation in &mut self.continuations {
+            match &mut continuation.parked {
+                Parked::Resume(frame) => frame.for_each_value_mut(&mut visit),
+                Parked::Handler(handler) => handler.captures.iter_mut().for_each(|(_, value)| visit(value)),
             }
         }
     }
@@ -154,6 +199,9 @@ pub(crate) struct InterpRan {
     pub(crate) calls: u64,
     /// Frames built, one per clause-backed executable started.
     pub(crate) frames: u64,
+    /// Frame slots a continuation's frame walked to empty what it does not
+    /// keep, and a handler's frame was made with when a raise reached it.
+    pub(crate) slots_emptied: u64,
 }
 
 /// The reuse sites the interpreter counts at, in the order of the site
