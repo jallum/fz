@@ -337,7 +337,8 @@ old entry goes and the new one is put first).
   the metadata is ordinary data a macro may write or strip: `imports:` naming a
   module or function that does not exist is a call to it, refused as such.
   Compiler-owned Kernel forms are named from `kernel_imports.rs`, Kernel's
-  name/arity table.
+  name/arity table, except an arity the scope's `import Kernel, except:` left
+  out (`World::callable_origins`).
 
 ## Scope Authority
 

@@ -521,7 +521,7 @@ declared later in the same scope:
    import of `M` (`NamespaceStore::imports`), binds nothing. It pushes one
    `ImportExcepted { module, name, arity }` entry per listed name
    (`ScopeDirective::except_from_standing_import`), and the live filter
-   (`NamespaceStore::named_origins`) drops a binding imported from `M` at
+   (`NamespaceStore::live`) drops a binding imported from `M` at
    that name and arity once it has passed such an entry. So the names leave
    what is imported, and a name the earlier import did not bring in stays out:
    after `import L, only: [a: 1, b: 1]`, `import L, except: [b: 1]` leaves
@@ -611,6 +611,86 @@ derivation of its own (`LocalCallable::superseded`).
 `defoverridable` is `ScopeForm::Overridable`, read by `build_form`. It takes
 `name: arity` pairs. Fixtures `00872` and `01303` are the oracle fixtures;
 `00873` through `00875` are the refusals.
+
+### A bare name with two meanings
+
+Elixir refuses a module that defines `f/n`, has an import of `f/n` from another
+module in scope, and uses `f` bare inside a function
+(`elixir_import:record/4` and `ensure_no_local_conflict/3`). fz refuses the
+same module with `resolve/import-conflict`, "imported Kernel.node/1 conflicts
+with local function", at the definition's name
+(`World::definition_name_span`). The first failure ends the compile, so a
+definition is reported once however many bare uses it has.
+
+Resolving a bare name answers both meanings in one walk of the scope.
+`World::lookup_bare_callable` returns a `BareCallable`: `reached`, the binding
+resolution picks (the newest of exactly the asked arity); `imported_from`, the
+module an `import` took it from; and `rival`, the other meaning the scope holds
+for the same name and arity, `Rival::ImportFrom(module)` when a module's own
+function is reached and `Rival::LocalDefinition(function)` when an import is.
+`World::lookup_callable_namespace` is `reached` alone. `Kernel`'s own forms
+have no function for a binding to name, so a reached local whose name and
+arity `kernel_imports.rs` lists is set against `Kernel` when the scope's import
+of `Kernel` brings the form in. The same walk answers that:
+`NamespaceStore::bindings_of` shows a reader every live binding of a name and
+returns an `ImportOf` for one importing module, which says whether the scope
+imports the module and which arities of the name its live exceptions leave
+out. `NamespaceStore::live` is the one filter for entries a later import of
+the same module replaced or left out; `named_origins`, `bindings_of`,
+`lookup_best_matching` and `imports` all read through it.
+
+Which binding is newer depends on the order the source is written in. The walk
+reserves every `def` a fragment writes before it applies the fragment's
+directives, so an `import` is newer than a definition written below it, and
+reaching a written `def` binds it again in front. Both bindings are in the
+scope a function captures in every such order, so the refusal does not depend
+on it. An `import` written below the function that uses the name is not in the
+scope that function captured, and the use is accepted, as in Elixir.
+
+`World::import_conflict` decides, from a `BareCallable` and the `BareUser`
+(the using function and its module), whether the use is one Elixir refuses,
+and `World::bare_use_refusal` builds the diagnostic. Three sites ask, each
+where a bare name is first read for a function:
+
+- `Lowerer::resolve_runtime_function`, for a bare call or `&name/arity` in a
+  body;
+- `resolve_guard_callee` (`jobs/dispatch.rs`), for a guard's callee;
+- `QuotedExpander::local_call_symbol`, when the name reaches an imported
+  macro: the call is expanded away, so lowering never reads it.
+
+The exemptions are Elixir's. Code a module body runs (a definition-time
+evaluator) is no function. Code outside any module has no module to refuse. A
+module's import of its own function is the function, which is how `Kernel`
+reaches its own names. A definition owned by another module than the user's is
+not the user's module's to answer for. A local macro against an import is a
+different Elixir error and is not refused here.
+
+A definition that a macro call produces after the walk reached the using
+function is in no scope that function captured: the scope reaches the import
+and holds no rival. `import_conflict` then asks the module itself
+(`FunctionMap::named` and the kind the definition declared) whether it defines
+the name and arity. A function's body is expanded and lowered only after its
+module is defined, since code that runs during the definition and calls into
+the module is refused as a definition cycle, so every definition is declared
+by then.
+
+The same function reached only as `M.f(...)`, a local of another arity than
+the import, and a local whose import `import M, except: [f: n]` left out are
+accepted, as in Elixir. Fixtures `02396` and `00064` (refused) and `02397`
+(accepted) hold this. Three exemptions have a fixture that is refused without
+them: `02442` (a nested module reaching its parent's import), `02443`
+(`Kernel` calling its own functions) and `02444` (a module body statement).
+`02440` records that bare names used outside any module are accepted; a
+definition outside a module is not Elixir, so no Elixir program is refused
+without that exemption.
+
+`World::callable_origins` is the walk behind `World::imports_named`, which
+`quote` reads to record `imports:`. It answers, for each arity of a name in a
+scope, every binding newest first as a `CallableOrigin`: `Local(function)` or
+`Imported(module)`, with `Kernel` named for each table arity its import brings
+in. An `import M, except: [f: n]` records `Entry::ImportExcepted` for each name
+it leaves out, which the `ImportOf` of the same walk carries until an import
+that replaces the module's bindings ends them.
 
 Clauses of one function join across items when an item macro or an unquote
 fragment adds them. Each clause carries its `ClauseOrigin`, `Written` or

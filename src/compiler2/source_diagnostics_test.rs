@@ -46,3 +46,15 @@ fn not_a_protocol_diagnostic_matches_elixirs_wording() {
     assert_eq!(diagnostic.message, "Foo is not a protocol");
     assert_eq!(diagnostic.primary.span, span(5, 25));
 }
+
+#[test]
+fn import_conflict_diagnostic_names_the_import_in_elixirs_words() {
+    let diagnostic = import_conflict_diagnostic(span(6, 10), "Kernel", "node", 1);
+
+    assert_eq!(diagnostic.code, codes::RESOLVE_IMPORT_CONFLICT);
+    assert_eq!(
+        diagnostic.message,
+        "imported Kernel.node/1 conflicts with local function"
+    );
+    assert_eq!(diagnostic.primary.span, span(6, 10));
+}

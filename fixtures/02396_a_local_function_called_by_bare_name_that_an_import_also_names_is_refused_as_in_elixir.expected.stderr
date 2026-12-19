@@ -1,0 +1,6 @@
+error[resolve/import-conflict]: imported Kernel.node/1 conflicts with local function
+  --> fixtures/02396_a_local_function_called_by_bare_name_that_an_import_also_names_is_refused_as_in_elixir.fz:2:7
+   |
+2 |   def node(x), do: x + 1
+   |       ^^^^
+   |

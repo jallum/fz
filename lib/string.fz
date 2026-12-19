@@ -61,6 +61,8 @@ defmodule String do
   `replace_invalid/2` replaces every invalid byte.
   """
 
+  import Kernel, except: [length: 1]
+
   # A string is a binary; `String.t()` names it in a `@spec`.
   @type t :: binary
 

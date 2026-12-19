@@ -1,6 +1,6 @@
 use super::quoted_surface::{
-    ProtocolForm, ScopeForm, read_compiler_fragment_surface, read_module_body_surface, read_protocol_body_surface,
-    read_protocol_impl_body_surface, read_scope_surface,
+    ProtocolForm, ScopeForm, definition_name_span, read_compiler_fragment_surface, read_module_body_surface,
+    read_protocol_body_surface, read_protocol_impl_body_surface, read_scope_surface,
 };
 use super::{CodeMap, parse_quoted_program};
 use crate::ast::Attribute;
@@ -856,5 +856,39 @@ fn an_alias_whose_first_segment_is_code_is_not_a_written_literal() {
         struct_fields,
         vec![false],
         "a default that starts an alias with code is computed"
+    );
+}
+
+#[test]
+fn a_definitions_name_span_covers_the_name_and_not_its_parameters_or_guard() {
+    let tel = ConfiguredTelemetry::new();
+    let source = concat!(
+        "@doc \"next\"\n",
+        "def node(x) when x > 0, do: x + 1\n",
+        "def left ++ right, do: {left, right}\n",
+    );
+    let mut code = CodeMap::new();
+    let owner = code.define(Some("name_span.fz".to_string()), source.to_string());
+    let root = parse_code(&code, owner, &tel);
+    let source_map = code.source_map();
+    let sources = source_map.borrow();
+    let surface = read_compiler_fragment_surface(&root, &sources).expect("compiler fragment");
+    let written = |index: usize| {
+        let ScopeForm::Function(function) = &surface.forms[index] else {
+            panic!("form {index} is a function");
+        };
+        let span = definition_name_span(&function.source, &sources).expect("name span");
+        &source[span.start as usize..span.end as usize]
+    };
+
+    assert_eq!(
+        written(0),
+        "node",
+        "the name alone, past the attribute and inside the guard"
+    );
+    assert_eq!(
+        written(1),
+        "left ++ right",
+        "an operator's head is not written name first"
     );
 }

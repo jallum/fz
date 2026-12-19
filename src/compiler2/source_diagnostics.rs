@@ -112,6 +112,16 @@ pub(crate) fn not_a_protocol_diagnostic(span: Span, module: &str) -> Diagnostic 
     )
 }
 
+/// A module's own function used by a bare name an import also brings in.
+/// Elixir refuses the module in these words, at the definition's name.
+pub(crate) fn import_conflict_diagnostic(name_span: Span, importer: &str, name: &str, arity: usize) -> Diagnostic {
+    Diagnostic::error(
+        codes::RESOLVE_IMPORT_CONFLICT,
+        format!("imported {importer}.{name}/{arity} conflicts with local function"),
+        name_span,
+    )
+}
+
 #[cfg(test)]
 #[path = "source_diagnostics_test.rs"]
 mod source_diagnostics_test;

@@ -44,7 +44,7 @@ use super::super::quoted_expander::emit_surface_read_error;
 use super::super::quoted_function::derive_function_surface;
 use super::super::source_publish::{TypeReferences, collect_type_references};
 use super::super::types::Ty;
-use super::super::world::World;
+use super::super::world::{BareUser, World};
 use super::dispatch::{collect_guard_calls_in_guards, resolve_guard_callee, resolve_guard_callee_checked};
 
 /// Records what a guard that calls `callee` waits on and reads. A callee whose
@@ -137,6 +137,10 @@ fn publish(
         .expect("a type predicate is read from a noted source")
         .clone();
     let namespace = source.namespace;
+    let user = BareUser {
+        module: source.owner_module,
+        function,
+    };
     let requester = InterfaceRequester {
         owner: source.owner,
         module: source.owner_module,
@@ -169,7 +173,7 @@ fn publish(
         )
     })?;
     for call in &guard_calls {
-        let callee = resolve_guard_callee(world, tel, namespace, call)?;
+        let callee = resolve_guard_callee(world, tel, namespace, user, call)?;
         if callee != function {
             require(world, tel, callee, stack, &mut needs.reads, &mut needs.waits)?;
         }

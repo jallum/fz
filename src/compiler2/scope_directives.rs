@@ -304,6 +304,7 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
             (None, Some(except)) => {
                 for (name, arity) in except {
                     self.exported(import, &callables, name, *arity)?;
+                    self.namespace = self.world.bind_import_exception(self.namespace, module, name, *arity);
                 }
                 for callable in callables.iter().filter(|callable| {
                     !except

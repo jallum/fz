@@ -1,14 +1,19 @@
 use crate::dispatch_matrix::demand::DispatchDemand;
 
-use super::identity::Raised;
+use super::definition_time;
+use super::identity::{DeclaredCallableKind, Raised};
 use super::keying::{BodyKeying, InputDemand};
+use super::namespace::Rival;
 use super::types::ClosureTarget;
+use super::world::{BareUser, ImportConflict};
 use super::{
     FactKey, FunctionBody, FunctionSource, Job, ModuleId, ModuleInterface, Namespace, NamespaceSymbol, RootId,
     TypeName, Types, World, parse_quoted_program,
 };
 use crate::ast::Attribute;
 use crate::compiler2::drive::{DependencyKey, JobEffects};
+use crate::compiler2::identity::FunctionId;
+use crate::modules::identity::ModuleName;
 use crate::telemetry::sink::NullTelemetry;
 use crate::telemetry::{Capture, ConfiguredTelemetry};
 use fz_engine::DriveOutcome;
@@ -3156,5 +3161,460 @@ fn alternate_pushes_in_one_recursive_step_close_over_the_same_tail() {
     assert!(
         world.types_mut().is_equivalent(&inferred, &language),
         "both pushes use the same stack, so either frame may follow the other at every depth"
+    );
+}
+
+/// A scope as a module body sees it: `Kernel`'s `max/2` imported, as the
+/// prelude imports it, and nothing else bound.
+fn scope_importing_kernel_max(world: &mut World) -> (ModuleId, Namespace) {
+    let kernel = world.reference_module(ModuleName::from_segments(vec!["Kernel".to_string()]));
+    let max = world.reference_function(kernel, "max", 2);
+    let scope = world.bind_import(Namespace::END, kernel, "max", 2, NamespaceSymbol::Function(max));
+    (kernel, scope)
+}
+
+fn module_named(world: &mut World, name: &str) -> ModuleId {
+    world.reference_module(ModuleName::from_segments(vec![name.to_string()]))
+}
+
+/// `module`'s own definition of `name/arity`, bound in front of `scope` as a
+/// module's definitions are.
+fn define_local(
+    world: &mut World,
+    scope: Namespace,
+    module: ModuleId,
+    name: &str,
+    arity: usize,
+) -> (FunctionId, Namespace) {
+    let local = world.reference_function(module, name, arity);
+    let scope = world.bind_namespace(scope, name, NamespaceSymbol::Function(local));
+    (local, scope)
+}
+
+#[test]
+fn imports_named_lists_bound_imports_and_the_kernel_forms_no_binding_names() {
+    let mut world = World::new();
+    let (kernel, scope) = scope_importing_kernel_max(&mut world);
+
+    assert_eq!(
+        world.imports_named(scope, "max"),
+        vec![(2, kernel)],
+        "an import binding names its module"
+    );
+    assert_eq!(
+        world.imports_named(scope, "node"),
+        vec![(0, kernel), (1, kernel)],
+        "Kernel has no function for node, so its table names the arities while Kernel is imported"
+    );
+    assert_eq!(
+        world.imports_named(Namespace::END, "node"),
+        vec![],
+        "a scope that imports nothing from Kernel imports none of its forms"
+    );
+}
+
+#[test]
+fn imports_named_leaves_out_an_arity_a_local_definition_hides() {
+    let mut world = World::new();
+    let (kernel, scope) = scope_importing_kernel_max(&mut world);
+    let module = module_named(&mut world, "M");
+    let (_, scope) = define_local(&mut world, scope, module, "max", 2);
+    let (_, scope) = define_local(&mut world, scope, module, "node", 1);
+
+    assert_eq!(world.imports_named(scope, "max"), vec![]);
+    assert_eq!(
+        world.imports_named(scope, "node"),
+        vec![(0, kernel)],
+        "the local node/1 hides only its own arity"
+    );
+}
+
+/// What Elixir sets against each other when a function of `module` uses
+/// `name/arity` bare in `scope`.
+fn conflict_of_a_bare_use(
+    world: &mut World,
+    scope: Namespace,
+    module: ModuleId,
+    name: &str,
+    arity: usize,
+) -> Option<ImportConflict> {
+    let user = BareUser {
+        module,
+        function: world.reference_function(module, "user", 0),
+    };
+    let callable = world.lookup_bare_callable(scope, name, arity)?;
+    world.import_conflict(user, name, arity, &callable)
+}
+
+/// A scope importing `L.twice/1`, and `L`.
+fn scope_importing_twice(world: &mut World) -> (ModuleId, Namespace) {
+    let library = module_named(world, "L");
+    let imported = world.reference_function(library, "twice", 1);
+    let scope = world.bind_import(Namespace::END, library, "twice", 1, NamespaceSymbol::Function(imported));
+    (library, scope)
+}
+
+#[test]
+fn a_bare_name_reaches_the_newest_binding_and_names_the_other_as_its_rival() {
+    let mut world = World::new();
+    let (library, imported) = scope_importing_twice(&mut world);
+    let module = module_named(&mut world, "M");
+    let (local, local_in_front) = define_local(&mut world, imported, module, "twice", 1);
+
+    let reaching_local = world.lookup_bare_callable(local_in_front, "twice", 1).unwrap();
+    assert_eq!(reaching_local.reached, NamespaceSymbol::Function(local));
+    assert_eq!(reaching_local.imported_from, None);
+    assert_eq!(reaching_local.rival, Some(Rival::ImportFrom(library)));
+
+    let (local, behind) = define_local(&mut world, Namespace::END, module, "twice", 1);
+    let twice = world.reference_function(library, "twice", 1);
+    let import_in_front = world.bind_import(behind, library, "twice", 1, NamespaceSymbol::Function(twice));
+    let reaching_import = world.lookup_bare_callable(import_in_front, "twice", 1).unwrap();
+    assert_eq!(reaching_import.reached, NamespaceSymbol::Function(twice));
+    assert_eq!(reaching_import.imported_from, Some(library));
+    assert_eq!(reaching_import.rival, Some(Rival::LocalDefinition(local)));
+
+    let alone = world.lookup_bare_callable(imported, "twice", 1).unwrap();
+    assert_eq!(alone.rival, None, "an import nothing else names has no rival");
+}
+
+#[test]
+fn a_bare_use_of_a_local_function_conflicts_with_the_import_bound_behind_it() {
+    let mut world = World::new();
+    let (kernel, scope) = scope_importing_kernel_max(&mut world);
+    let module = module_named(&mut world, "M");
+    let (local, scope) = define_local(&mut world, scope, module, "max", 2);
+
+    assert_eq!(
+        conflict_of_a_bare_use(&mut world, scope, module, "max", 2),
+        Some(ImportConflict {
+            local,
+            importer: kernel
+        })
+    );
+}
+
+#[test]
+fn a_bare_use_conflicts_whichever_of_the_definition_and_the_import_is_newer() {
+    let mut world = World::new();
+    let module = module_named(&mut world, "M");
+    let (local, scope) = define_local(&mut world, Namespace::END, module, "twice", 1);
+    let library = module_named(&mut world, "L");
+    let imported = world.reference_function(library, "twice", 1);
+    let scope = world.bind_import(scope, library, "twice", 1, NamespaceSymbol::Function(imported));
+
+    assert_eq!(
+        conflict_of_a_bare_use(&mut world, scope, module, "twice", 1),
+        Some(ImportConflict {
+            local,
+            importer: library
+        }),
+        "the import is in scope at the use, so Elixir dispatches through it and refuses the definition"
+    );
+}
+
+#[test]
+fn a_bare_use_of_a_local_function_conflicts_with_a_kernel_form_only_the_table_names() {
+    let mut world = World::new();
+    let (kernel, scope) = scope_importing_kernel_max(&mut world);
+    let module = module_named(&mut world, "M");
+    let (local, scope) = define_local(&mut world, scope, module, "node", 1);
+
+    assert_eq!(
+        conflict_of_a_bare_use(&mut world, scope, module, "node", 1),
+        Some(ImportConflict {
+            local,
+            importer: kernel
+        })
+    );
+}
+
+#[test]
+fn a_bare_use_conflicts_with_a_definition_a_macro_produced_after_the_user_captured_its_scope() {
+    let mut world = World::new();
+    let (library, scope) = scope_importing_twice(&mut world);
+    let module = module_named(&mut world, "M");
+    assert_eq!(
+        conflict_of_a_bare_use(&mut world, scope, module, "twice", 1),
+        None,
+        "a module that defines no twice/1 just calls the import"
+    );
+
+    let late = world.reference_declared_callable(module, "twice", 1, DeclaredCallableKind::Function);
+    assert_eq!(
+        conflict_of_a_bare_use(&mut world, scope, module, "twice", 1),
+        Some(ImportConflict {
+            local: late,
+            importer: library
+        }),
+        "the scope holds no binding of the definition, so the module answers for it"
+    );
+}
+
+#[test]
+fn a_module_that_declares_a_macro_of_the_name_is_not_asked_for_a_late_definition() {
+    let mut world = World::new();
+    let (_, scope) = scope_importing_twice(&mut world);
+    let module = module_named(&mut world, "M");
+    world.reference_declared_callable(module, "twice", 1, DeclaredCallableKind::Macro);
+
+    assert_eq!(
+        conflict_of_a_bare_use(&mut world, scope, module, "twice", 1),
+        None,
+        "a local macro against an import is another refusal of Elixir's, made at the use"
+    );
+}
+
+#[test]
+fn a_bare_use_of_another_arity_than_the_import_conflicts_with_nothing() {
+    let mut world = World::new();
+    let kernel = module_named(&mut world, "Kernel");
+    let length = world.reference_function(kernel, "length", 1);
+    let scope = world.bind_import(Namespace::END, kernel, "length", 1, NamespaceSymbol::Function(length));
+    let module = module_named(&mut world, "M");
+    let (_, scope) = define_local(&mut world, scope, module, "length", 2);
+
+    assert_eq!(conflict_of_a_bare_use(&mut world, scope, module, "length", 2), None);
+}
+
+#[test]
+fn a_bare_use_conflicts_with_no_import_that_excepts_the_name() {
+    let mut world = World::new();
+    let (kernel, prelude) = scope_importing_kernel_max(&mut world);
+    let min = world.reference_function(kernel, "min", 2);
+    let scope = world.replace_imports_of(prelude, kernel);
+    let scope = world.bind_import_exception(scope, kernel, "max", 2);
+    let scope = world.bind_import_exception(scope, kernel, "node", 1);
+    let scope = world.bind_import(scope, kernel, "min", 2, NamespaceSymbol::Function(min));
+    let module = module_named(&mut world, "M");
+    let (_, scope) = define_local(&mut world, scope, module, "max", 2);
+    let (_, scope) = define_local(&mut world, scope, module, "node", 1);
+
+    assert_eq!(
+        conflict_of_a_bare_use(&mut world, scope, module, "max", 2),
+        None,
+        "the import that replaced the prelude's left max/2 out"
+    );
+    assert_eq!(
+        conflict_of_a_bare_use(&mut world, scope, module, "node", 1),
+        None,
+        "an excepted form is not one the table brings in"
+    );
+}
+
+#[test]
+fn imports_named_leaves_out_a_kernel_form_the_import_excepts() {
+    let mut world = World::new();
+    let (kernel, prelude) = scope_importing_kernel_max(&mut world);
+    let min = world.reference_function(kernel, "min", 2);
+    let scope = world.replace_imports_of(prelude, kernel);
+    let scope = world.bind_import_exception(scope, kernel, "node", 1);
+    let scope = world.bind_import(scope, kernel, "min", 2, NamespaceSymbol::Function(min));
+
+    assert_eq!(
+        world.imports_named(scope, "node"),
+        vec![(0, kernel)],
+        "`import Kernel, except: [node: 1]` imports node/0 only, as Elixir's quote records it"
+    );
+}
+
+#[test]
+fn an_import_that_replaces_an_excepting_one_brings_the_excepted_form_back() {
+    let mut world = World::new();
+    let (kernel, prelude) = scope_importing_kernel_max(&mut world);
+    let min = world.reference_function(kernel, "min", 2);
+    let scope = world.replace_imports_of(prelude, kernel);
+    let scope = world.bind_import_exception(scope, kernel, "node", 1);
+    let scope = world.bind_import(scope, kernel, "min", 2, NamespaceSymbol::Function(min));
+    assert_eq!(world.imports_named(scope, "node"), vec![(0, kernel)]);
+
+    let scope = world.replace_imports_of(scope, kernel);
+    let scope = world.bind_import(scope, kernel, "min", 2, NamespaceSymbol::Function(min));
+    assert_eq!(world.imports_named(scope, "node"), vec![(0, kernel), (1, kernel)]);
+}
+
+#[test]
+fn code_outside_any_module_conflicts_with_no_import() {
+    let mut world = World::new();
+    let (_, scope) = scope_importing_kernel_max(&mut world);
+    let (_, scope) = define_local(&mut world, scope, ModuleId::GLOBAL, "max", 2);
+
+    assert_eq!(
+        conflict_of_a_bare_use(&mut world, scope, ModuleId::GLOBAL, "max", 2),
+        None,
+        "Elixir keeps its record on a module, and there is none"
+    );
+}
+
+#[test]
+fn a_modules_import_of_its_own_function_conflicts_with_nothing() {
+    let mut world = World::new();
+    let (kernel, scope) = scope_importing_kernel_max(&mut world);
+    let (_, scope) = define_local(&mut world, scope, kernel, "node", 1);
+
+    assert_eq!(
+        conflict_of_a_bare_use(&mut world, scope, kernel, "node", 1),
+        None,
+        "Kernel defining a name its own table lists"
+    );
+    assert_eq!(
+        conflict_of_a_bare_use(&mut world, scope, kernel, "max", 2),
+        None,
+        "Kernel reaching its own max/2 through the prelude's import"
+    );
+}
+
+#[test]
+fn a_definition_of_another_module_than_the_users_conflicts_with_nothing() {
+    let mut world = World::new();
+    let (_, scope) = scope_importing_twice(&mut world);
+    let module = module_named(&mut world, "M");
+    let (_, scope) = define_local(&mut world, scope, module, "twice", 1);
+    let nested = module_named(&mut world, "N");
+
+    assert_eq!(
+        conflict_of_a_bare_use(&mut world, scope, nested, "twice", 1),
+        None,
+        "Elixir reads only the definitions of the module it closes"
+    );
+}
+
+#[test]
+fn code_a_module_body_runs_conflicts_with_nothing() {
+    let mut world = World::new();
+    let (_, scope) = scope_importing_twice(&mut world);
+    let module = module_named(&mut world, "M");
+    let (_, scope) = define_local(&mut world, scope, module, "twice", 1);
+    let evaluator = world.reference_function(module, definition_time::evaluator_name(0), 0);
+    let user = BareUser {
+        module,
+        function: evaluator,
+    };
+    let callable = world.lookup_bare_callable(scope, "twice", 1).unwrap();
+
+    assert_eq!(
+        world.import_conflict(user, "twice", 1, &callable),
+        None,
+        "a module body is no function, and Elixir records no use outside one"
+    );
+}
+
+#[test]
+fn a_bare_use_of_a_local_macro_is_not_this_conflict() {
+    let mut world = World::new();
+    let (_, scope) = scope_importing_twice(&mut world);
+    let module = module_named(&mut world, "M");
+    let local = world.reference_function(module, "twice", 1);
+    let scope = world.bind_namespace(scope, "twice", NamespaceSymbol::Macro(local));
+
+    assert_eq!(conflict_of_a_bare_use(&mut world, scope, module, "twice", 1), None);
+}
+
+/// What compiling `source` and running its `main/0` through the interpreter
+/// comes to: its value, or the code and message of the diagnostic that
+/// refuses it.
+fn value_or_refusal(source: &str) -> Result<i64, (String, String)> {
+    use crate::compiler2::{CodeSubmission, Compiler2, ExecutableNeed, RootSubmission};
+    let tel = ConfiguredTelemetry::new();
+    let diagnostics = Capture::new();
+    diagnostics.install(&tel, &["fz", "diag"]);
+    let mut compiler = Compiler2::new(tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some("bare_name.fz".into()),
+        text: source.into(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".into(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    compiler.run_root_interp(root).map_err(|_| {
+        let event = diagnostics
+            .last(&["fz", "diag", "error"])
+            .expect("the refusal is a diagnostic");
+        (
+            super::drive_harness::metadata_str(&event, "code").to_string(),
+            super::drive_harness::metadata_str(&event, "message").to_string(),
+        )
+    })
+}
+
+const LIBRARY_WITH_G: &str = "defmodule L do\n def g(x), do: x * 1000\nend\n";
+const GENERATES_G: &str =
+    "defmodule Gen do\n defmacro gen_g() do\n  quote do\n   def g(x), do: x + 1\n  end\n end\nend\n";
+
+fn import_conflict_refusal(importer_and_name: &str) -> Result<i64, (String, String)> {
+    Err((
+        "resolve/import-conflict".to_string(),
+        format!("imported {importer_and_name} conflicts with local function"),
+    ))
+}
+
+#[test]
+fn a_function_that_uses_a_bare_name_its_module_defines_below_an_import_is_refused_in_every_order() {
+    let import = " import L\n";
+    let definition = " def g(x), do: x + 1\n";
+    let user = " def f(), do: g(1)\n";
+    for body in [
+        [import, definition, user],
+        [import, user, definition],
+        [definition, import, user],
+    ] {
+        let source = format!(
+            "{LIBRARY_WITH_G}defmodule M do\n{}end\ndef main(), do: M.f()\n",
+            body.concat()
+        );
+        assert_eq!(value_or_refusal(&source), import_conflict_refusal("L.g/1"), "{source}");
+    }
+}
+
+#[test]
+fn an_import_written_below_the_function_that_uses_the_name_leaves_the_use_alone() {
+    let source = format!(
+        "{LIBRARY_WITH_G}defmodule M do\n def f(), do: g(1)\n import L\n def g(x), do: x + 1\nend\ndef main(), do: M.f()\n"
+    );
+    assert_eq!(
+        value_or_refusal(&source),
+        Ok(2),
+        "the import is not in scope at the use, so the use is the module's own g/1"
+    );
+}
+
+#[test]
+fn a_definition_a_macro_produces_after_the_function_that_uses_its_name_is_refused() {
+    let source = format!(
+        "{LIBRARY_WITH_G}{GENERATES_G}defmodule M do\n import L\n require Gen\n def f(), do: g(1)\n Gen.gen_g()\nend\ndef main(), do: M.f()\n"
+    );
+    assert_eq!(value_or_refusal(&source), import_conflict_refusal("L.g/1"));
+}
+
+#[test]
+fn a_guard_that_uses_a_bare_name_its_module_defines_and_an_import_names_is_refused() {
+    let clause_guard = "defmodule M do\n def node(x), do: x + 1\n def f(x) when node(x) == 2, do: 1\n def f(_), do: 0\nend\ndef main(), do: M.f(1)\n";
+    assert_eq!(value_or_refusal(clause_guard), import_conflict_refusal("Kernel.node/1"));
+
+    let case_guard = "defmodule M do\n def node(x), do: x + 1\n def f(x) do\n  case x do\n   y when node(y) == 2 -> 1\n   _ -> 0\n  end\n end\nend\ndef main(), do: M.f(1)\n";
+    assert_eq!(value_or_refusal(case_guard), import_conflict_refusal("Kernel.node/1"));
+}
+
+#[test]
+fn a_bare_name_that_reaches_an_imported_macro_is_refused_when_the_module_defines_a_function_of_it() {
+    let source = "defmodule L do\n defmacro twice(x), do: quote(do: unquote(x) * 2)\nend\n\
+                  defmodule M do\n import L\n def f(), do: twice(1)\n def twice(x), do: x + 100\nend\n\
+                  def main(), do: M.f()\n";
+    assert_eq!(value_or_refusal(source), import_conflict_refusal("L.twice/1"));
+}
+
+#[test]
+fn a_bare_name_a_module_body_statement_uses_is_not_an_import_conflict() {
+    let source = format!(
+        "{LIBRARY_WITH_G}defmodule M do\n import L\n def g(x), do: x + 1\n IO.inspect(g(1))\n def f(), do: M.g(1)\nend\ndef main(), do: M.f()\n"
+    );
+    let outcome = value_or_refusal(&source);
+    assert_ne!(
+        outcome,
+        import_conflict_refusal("L.g/1"),
+        "a module body is no function: Elixir records no use there"
     );
 }

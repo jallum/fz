@@ -1,0 +1,11 @@
+#---
+# purpose: "a module that defines node/1 and calls it by its bare name is refused as Elixir refuses it, at the definition's name: Kernel imports node/1 into every module, so the bare name has two meanings"
+# kind: run
+# expect: diagnostic
+#---
+defmodule M do
+  def node(x), do: x + 1
+  def main(), do: IO.inspect(node(1))
+end
+
+M.main()

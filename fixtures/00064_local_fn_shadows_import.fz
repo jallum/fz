@@ -1,5 +1,7 @@
 #---
-# purpose: a local function definition shadows an imported name of the same arity.
+# purpose: a module that defines add/2, imports another module's add/2 and calls add by its bare name is refused as Elixir refuses it, at the definition's name.
+# expect: diagnostic
+# diagnostic.code: resolve/import-conflict
 #---
 defmodule Math do
   def add(x, y), do: x + y

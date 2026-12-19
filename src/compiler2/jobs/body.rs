@@ -40,10 +40,10 @@ use super::super::code::SourceOwner;
 use super::super::drive::{FactKey, JobEffects, current_uses, emit_job_diagnostic};
 use super::super::identity::{FunctionId, FunctionSource, ModuleId};
 use super::super::module_interface::{InterfaceCallableKind, InterfaceRequester};
-use super::super::namespace::{Namespace, NamespaceSymbol};
+use super::super::namespace::{BareCallable, Namespace, NamespaceSymbol};
 use super::super::quoted_expander::{emit_surface_read_error, is_compiler_define_call};
 use super::super::source::{QuotedAstNode, QuotedSourceCursor, QuotedSourceError};
-use super::super::world::World;
+use super::super::world::{BareUser, World};
 use super::dispatch::{
     collect_guard_calls_in_expr, hoist_zero_argument_guard_calls, resolve_guard_callee, resolve_guard_callee_checked,
 };
@@ -485,6 +485,10 @@ pub(super) fn lower_function(
         "an extern has no LoweredBody; nothing should ever demand one for {function:?}"
     );
 
+    let user = BareUser {
+        module: source.owner_module,
+        function,
+    };
     let mut reads = vec![FactKey::FunctionDefined(function)];
     let mut waits = HashSet::default();
     for clause in &surface.clauses {
@@ -493,7 +497,7 @@ pub(super) fn lower_function(
                 world,
                 tel,
                 source.namespace,
-                source.owner_module,
+                user,
                 source.owner,
                 param,
                 &mut reads,
@@ -505,7 +509,7 @@ pub(super) fn lower_function(
                 world,
                 tel,
                 source.namespace,
-                source.owner_module,
+                user,
                 source.owner,
                 guard,
                 &mut reads,
@@ -516,7 +520,7 @@ pub(super) fn lower_function(
             world,
             tel,
             source.namespace,
-            source.owner_module,
+            user,
             source.owner,
             &clause.body,
             &mut reads,
@@ -585,7 +589,7 @@ fn collect_local_dispatch_requirements(
     world: &mut World,
     tel: &impl crate::telemetry::Telemetry,
     namespace: Namespace,
-    owner_module: ModuleId,
+    user: BareUser,
     owner: SourceOwner,
     expr: &Spanned<Expr>,
     reads: &mut Vec<FactKey>,
@@ -594,120 +598,48 @@ fn collect_local_dispatch_requirements(
     match &expr.node {
         Expr::Case(subject, clauses) => {
             if let Some(subject) = subject {
-                collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, subject, reads, waits)?;
+                collect_local_dispatch_requirements(world, tel, namespace, user, owner, subject, reads, waits)?;
             }
             for clause in clauses {
-                collect_local_pattern_requirements(
-                    world,
-                    tel,
-                    namespace,
-                    owner_module,
-                    owner,
-                    &clause.pattern,
-                    reads,
-                    waits,
-                )?;
+                collect_local_pattern_requirements(world, tel, namespace, user, owner, &clause.pattern, reads, waits)?;
                 if let Some(guard) = &clause.guard {
-                    collect_local_guard_requirements(world, tel, namespace, guard, reads, waits)?;
+                    collect_local_guard_requirements(world, tel, namespace, user, guard, reads, waits)?;
                 }
-                collect_local_dispatch_requirements(
-                    world,
-                    tel,
-                    namespace,
-                    owner_module,
-                    owner,
-                    &clause.body,
-                    reads,
-                    waits,
-                )?;
+                collect_local_dispatch_requirements(world, tel, namespace, user, owner, &clause.body, reads, waits)?;
             }
         }
         Expr::With(bindings, body, else_clauses) => {
             for binding in bindings {
                 match binding {
                     WithBinding::Match(pattern, expr) => {
-                        collect_local_pattern_requirements(
-                            world,
-                            tel,
-                            namespace,
-                            owner_module,
-                            owner,
-                            pattern,
-                            reads,
-                            waits,
-                        )?;
-                        collect_local_dispatch_requirements(
-                            world,
-                            tel,
-                            namespace,
-                            owner_module,
-                            owner,
-                            expr,
-                            reads,
-                            waits,
-                        )?;
+                        collect_local_pattern_requirements(world, tel, namespace, user, owner, pattern, reads, waits)?;
+                        collect_local_dispatch_requirements(world, tel, namespace, user, owner, expr, reads, waits)?;
                     }
                     WithBinding::Bare(expr) => {
-                        collect_local_dispatch_requirements(
-                            world,
-                            tel,
-                            namespace,
-                            owner_module,
-                            owner,
-                            expr,
-                            reads,
-                            waits,
-                        )?;
+                        collect_local_dispatch_requirements(world, tel, namespace, user, owner, expr, reads, waits)?;
                     }
                 }
             }
-            collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, body, reads, waits)?;
+            collect_local_dispatch_requirements(world, tel, namespace, user, owner, body, reads, waits)?;
             for clause in else_clauses {
-                collect_local_pattern_requirements(
-                    world,
-                    tel,
-                    namespace,
-                    owner_module,
-                    owner,
-                    &clause.pattern,
-                    reads,
-                    waits,
-                )?;
+                collect_local_pattern_requirements(world, tel, namespace, user, owner, &clause.pattern, reads, waits)?;
                 if let Some(guard) = &clause.guard {
-                    collect_local_guard_requirements(world, tel, namespace, guard, reads, waits)?;
+                    collect_local_guard_requirements(world, tel, namespace, user, guard, reads, waits)?;
                 }
-                collect_local_dispatch_requirements(
-                    world,
-                    tel,
-                    namespace,
-                    owner_module,
-                    owner,
-                    &clause.body,
-                    reads,
-                    waits,
-                )?;
+                collect_local_dispatch_requirements(world, tel, namespace, user, owner, &clause.body, reads, waits)?;
             }
         }
         Expr::If(cond, then_expr, else_expr) => {
-            collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, cond, reads, waits)?;
-            collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, then_expr, reads, waits)?;
+            collect_local_dispatch_requirements(world, tel, namespace, user, owner, cond, reads, waits)?;
+            collect_local_dispatch_requirements(world, tel, namespace, user, owner, then_expr, reads, waits)?;
             if let Some(else_expr) = else_expr {
-                collect_local_dispatch_requirements(
-                    world,
-                    tel,
-                    namespace,
-                    owner_module,
-                    owner,
-                    else_expr,
-                    reads,
-                    waits,
-                )?;
+                collect_local_dispatch_requirements(world, tel, namespace, user, owner, else_expr, reads, waits)?;
             }
         }
         Expr::Cond(arms) => {
             for (cond, body) in arms {
-                collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, cond, reads, waits)?;
-                collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, body, reads, waits)?;
+                collect_local_dispatch_requirements(world, tel, namespace, user, owner, cond, reads, waits)?;
+                collect_local_dispatch_requirements(world, tel, namespace, user, owner, body, reads, waits)?;
             }
         }
         Expr::Try {
@@ -718,33 +650,15 @@ fn collect_local_dispatch_requirements(
             after,
             form: _,
         } => {
-            collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, body, reads, waits)?;
+            collect_local_dispatch_requirements(world, tel, namespace, user, owner, body, reads, waits)?;
             for clause in catch {
                 for pattern in [&clause.kind, &clause.value] {
-                    collect_local_pattern_requirements(
-                        world,
-                        tel,
-                        namespace,
-                        owner_module,
-                        owner,
-                        pattern,
-                        reads,
-                        waits,
-                    )?;
+                    collect_local_pattern_requirements(world, tel, namespace, user, owner, pattern, reads, waits)?;
                 }
                 if let Some(guard) = &clause.guard {
-                    collect_local_guard_requirements(world, tel, namespace, guard, reads, waits)?;
+                    collect_local_guard_requirements(world, tel, namespace, user, guard, reads, waits)?;
                 }
-                collect_local_dispatch_requirements(
-                    world,
-                    tel,
-                    namespace,
-                    owner_module,
-                    owner,
-                    &clause.body,
-                    reads,
-                    waits,
-                )?;
+                collect_local_dispatch_requirements(world, tel, namespace, user, owner, &clause.body, reads, waits)?;
             }
             for clause in rescue {
                 for exception in &clause.exceptions {
@@ -752,7 +666,7 @@ fn collect_local_dispatch_requirements(
                     record_struct_reference(
                         world,
                         tel,
-                        owner_module,
+                        user.module,
                         owner,
                         module,
                         std::iter::empty(),
@@ -761,101 +675,38 @@ fn collect_local_dispatch_requirements(
                         waits,
                     )?;
                 }
-                collect_local_dispatch_requirements(
-                    world,
-                    tel,
-                    namespace,
-                    owner_module,
-                    owner,
-                    &clause.body,
-                    reads,
-                    waits,
-                )?;
+                collect_local_dispatch_requirements(world, tel, namespace, user, owner, &clause.body, reads, waits)?;
             }
             for clause in else_clauses {
-                collect_local_pattern_requirements(
-                    world,
-                    tel,
-                    namespace,
-                    owner_module,
-                    owner,
-                    &clause.pattern,
-                    reads,
-                    waits,
-                )?;
+                collect_local_pattern_requirements(world, tel, namespace, user, owner, &clause.pattern, reads, waits)?;
                 if let Some(guard) = &clause.guard {
-                    collect_local_guard_requirements(world, tel, namespace, guard, reads, waits)?;
+                    collect_local_guard_requirements(world, tel, namespace, user, guard, reads, waits)?;
                 }
-                collect_local_dispatch_requirements(
-                    world,
-                    tel,
-                    namespace,
-                    owner_module,
-                    owner,
-                    &clause.body,
-                    reads,
-                    waits,
-                )?;
+                collect_local_dispatch_requirements(world, tel, namespace, user, owner, &clause.body, reads, waits)?;
             }
             if let Some(after) = after {
-                collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, after, reads, waits)?;
+                collect_local_dispatch_requirements(world, tel, namespace, user, owner, after, reads, waits)?;
             }
         }
         Expr::Receive { clauses, after } => {
             for clause in clauses {
-                collect_local_pattern_requirements(
-                    world,
-                    tel,
-                    namespace,
-                    owner_module,
-                    owner,
-                    &clause.pattern,
-                    reads,
-                    waits,
-                )?;
+                collect_local_pattern_requirements(world, tel, namespace, user, owner, &clause.pattern, reads, waits)?;
                 if let Some(guard) = &clause.guard {
-                    collect_local_guard_requirements(world, tel, namespace, guard, reads, waits)?;
+                    collect_local_guard_requirements(world, tel, namespace, user, guard, reads, waits)?;
                 }
-                collect_local_dispatch_requirements(
-                    world,
-                    tel,
-                    namespace,
-                    owner_module,
-                    owner,
-                    &clause.body,
-                    reads,
-                    waits,
-                )?;
+                collect_local_dispatch_requirements(world, tel, namespace, user, owner, &clause.body, reads, waits)?;
             }
             if let Some(after) = after {
-                collect_local_dispatch_requirements(
-                    world,
-                    tel,
-                    namespace,
-                    owner_module,
-                    owner,
-                    &after.timeout,
-                    reads,
-                    waits,
-                )?;
-                collect_local_dispatch_requirements(
-                    world,
-                    tel,
-                    namespace,
-                    owner_module,
-                    owner,
-                    &after.body,
-                    reads,
-                    waits,
-                )?;
+                collect_local_dispatch_requirements(world, tel, namespace, user, owner, &after.timeout, reads, waits)?;
+                collect_local_dispatch_requirements(world, tel, namespace, user, owner, &after.body, reads, waits)?;
             }
         }
         Expr::Match(pattern, rhs) => {
-            collect_local_pattern_requirements(world, tel, namespace, owner_module, owner, pattern, reads, waits)?;
-            collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, rhs, reads, waits)?;
+            collect_local_pattern_requirements(world, tel, namespace, user, owner, pattern, reads, waits)?;
+            collect_local_dispatch_requirements(world, tel, namespace, user, owner, rhs, reads, waits)?;
         }
         Expr::Ascribe(rhs, _) | Expr::UnOp(_, rhs) | Expr::Capture(rhs) | Expr::Unquote(rhs) => {
-            collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, rhs, reads, waits)?;
+            collect_local_dispatch_requirements(world, tel, namespace, user, owner, rhs, reads, waits)?;
         }
         Expr::Quote(_, splices) => {
             // The quote's own text is data, not code, until whatever it
@@ -863,58 +714,40 @@ fn collect_local_dispatch_requirements(
             // its already-decoded `unquote` splices run here, so only they
             // can need a fact.
             for expr in splices {
-                collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, expr, reads, waits)?;
+                collect_local_dispatch_requirements(world, tel, namespace, user, owner, expr, reads, waits)?;
             }
         }
         Expr::Field(base, _) => {
-            collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, base, reads, waits)?;
+            collect_local_dispatch_requirements(world, tel, namespace, user, owner, base, reads, waits)?;
         }
         Expr::BinOp(_, left, right) | Expr::Index(left, right) => {
-            collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, left, reads, waits)?;
-            collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, right, reads, waits)?;
+            collect_local_dispatch_requirements(world, tel, namespace, user, owner, left, reads, waits)?;
+            collect_local_dispatch_requirements(world, tel, namespace, user, owner, right, reads, waits)?;
         }
         Expr::Call(target, args) | Expr::ClosureCall(target, args) => {
-            collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, target, reads, waits)?;
+            collect_local_dispatch_requirements(world, tel, namespace, user, owner, target, reads, waits)?;
             for arg in args {
-                collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, arg, reads, waits)?;
+                collect_local_dispatch_requirements(world, tel, namespace, user, owner, arg, reads, waits)?;
             }
         }
         Expr::List(items, tail) => {
             for item in items {
-                collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, item, reads, waits)?;
+                collect_local_dispatch_requirements(world, tel, namespace, user, owner, item, reads, waits)?;
             }
             if let Some(tail) = tail {
-                collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, tail, reads, waits)?;
+                collect_local_dispatch_requirements(world, tel, namespace, user, owner, tail, reads, waits)?;
             }
         }
         Expr::Tuple(items) => {
             for item in items {
-                collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, item, reads, waits)?;
+                collect_local_dispatch_requirements(world, tel, namespace, user, owner, item, reads, waits)?;
             }
         }
         Expr::Bitstring(fields) => {
             for field in fields {
-                collect_local_dispatch_requirements(
-                    world,
-                    tel,
-                    namespace,
-                    owner_module,
-                    owner,
-                    &field.value,
-                    reads,
-                    waits,
-                )?;
+                collect_local_dispatch_requirements(world, tel, namespace, user, owner, &field.value, reads, waits)?;
                 if let Some(BitSize::Expr(size)) = &field.spec.size {
-                    collect_local_dispatch_requirements(
-                        world,
-                        tel,
-                        namespace,
-                        owner_module,
-                        owner,
-                        size,
-                        reads,
-                        waits,
-                    )?;
+                    collect_local_dispatch_requirements(world, tel, namespace, user, owner, size, reads, waits)?;
                 }
             }
             let segment_values: Vec<Var> = (0..fields.len()).map(segment_value).collect();
@@ -924,16 +757,16 @@ fn collect_local_dispatch_requirements(
                 sizes: &segment_sizes,
             };
             if let Some(check) = construction_contract::construction_check(fields, names, expr.span) {
-                collect_local_guard_requirements(world, tel, namespace, &check.test, reads, waits)?;
+                collect_local_guard_requirements(world, tel, namespace, user, &check.test, reads, waits)?;
             }
         }
         Expr::Map(entries) | Expr::MapUpdate(_, entries) => {
             if let Expr::MapUpdate(base, _) = &expr.node {
-                collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, base, reads, waits)?;
+                collect_local_dispatch_requirements(world, tel, namespace, user, owner, base, reads, waits)?;
             }
             for (key, value) in entries {
-                collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, key, reads, waits)?;
-                collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, value, reads, waits)?;
+                collect_local_dispatch_requirements(world, tel, namespace, user, owner, key, reads, waits)?;
+                collect_local_dispatch_requirements(world, tel, namespace, user, owner, value, reads, waits)?;
             }
         }
         Expr::Struct { module, fields } => {
@@ -941,7 +774,7 @@ fn collect_local_dispatch_requirements(
             record_struct_reference(
                 world,
                 tel,
-                owner_module,
+                user.module,
                 owner,
                 module,
                 fields.iter().map(|(name, _)| name.as_str()),
@@ -950,12 +783,12 @@ fn collect_local_dispatch_requirements(
                 waits,
             )?;
             for (_, value) in fields {
-                collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, value, reads, waits)?;
+                collect_local_dispatch_requirements(world, tel, namespace, user, owner, value, reads, waits)?;
             }
         }
         Expr::Block(exprs) => {
             for expr in exprs {
-                collect_local_dispatch_requirements(world, tel, namespace, owner_module, owner, expr, reads, waits)?;
+                collect_local_dispatch_requirements(world, tel, namespace, user, owner, expr, reads, waits)?;
             }
         }
         Expr::Lambda { .. } => {}
@@ -985,7 +818,7 @@ pub(super) fn collect_local_pattern_requirements(
     world: &mut World,
     tel: &impl crate::telemetry::Telemetry,
     namespace: Namespace,
-    owner_module: ModuleId,
+    user: BareUser,
     owner: SourceOwner,
     pattern: &Spanned<Pattern>,
     reads: &mut Vec<FactKey>,
@@ -997,7 +830,7 @@ pub(super) fn collect_local_pattern_requirements(
             record_struct_reference(
                 world,
                 tel,
-                owner_module,
+                user.module,
                 owner,
                 module,
                 fields.iter().map(|(name, _)| name.as_str()),
@@ -1006,55 +839,37 @@ pub(super) fn collect_local_pattern_requirements(
                 waits,
             )?;
             for (_, field_pattern) in fields {
-                collect_local_pattern_requirements(
-                    world,
-                    tel,
-                    namespace,
-                    owner_module,
-                    owner,
-                    field_pattern,
-                    reads,
-                    waits,
-                )?;
+                collect_local_pattern_requirements(world, tel, namespace, user, owner, field_pattern, reads, waits)?;
             }
         }
         Pattern::Tuple(items) => {
             for item in items {
-                collect_local_pattern_requirements(world, tel, namespace, owner_module, owner, item, reads, waits)?;
+                collect_local_pattern_requirements(world, tel, namespace, user, owner, item, reads, waits)?;
             }
         }
         Pattern::List(items, tail) => {
             for item in items {
-                collect_local_pattern_requirements(world, tel, namespace, owner_module, owner, item, reads, waits)?;
+                collect_local_pattern_requirements(world, tel, namespace, user, owner, item, reads, waits)?;
             }
             if let Some(tail) = tail {
-                collect_local_pattern_requirements(world, tel, namespace, owner_module, owner, tail, reads, waits)?;
+                collect_local_pattern_requirements(world, tel, namespace, user, owner, tail, reads, waits)?;
             }
         }
         Pattern::Map(entries) => {
             for (_, value) in entries {
-                collect_local_pattern_requirements(world, tel, namespace, owner_module, owner, value, reads, waits)?;
+                collect_local_pattern_requirements(world, tel, namespace, user, owner, value, reads, waits)?;
             }
         }
         Pattern::Both(left, right) => {
-            collect_local_pattern_requirements(world, tel, namespace, owner_module, owner, left, reads, waits)?;
-            collect_local_pattern_requirements(world, tel, namespace, owner_module, owner, right, reads, waits)?;
+            collect_local_pattern_requirements(world, tel, namespace, user, owner, left, reads, waits)?;
+            collect_local_pattern_requirements(world, tel, namespace, user, owner, right, reads, waits)?;
         }
         Pattern::Bitstring(fields) => {
             for field in fields {
                 if let Some(PatternBitSize::Expr(size)) = &field.spec.size {
-                    collect_local_guard_requirements(world, tel, namespace, size, reads, waits)?;
+                    collect_local_guard_requirements(world, tel, namespace, user, size, reads, waits)?;
                 }
-                collect_local_pattern_requirements(
-                    world,
-                    tel,
-                    namespace,
-                    owner_module,
-                    owner,
-                    &field.value,
-                    reads,
-                    waits,
-                )?;
+                collect_local_pattern_requirements(world, tel, namespace, user, owner, &field.value, reads, waits)?;
             }
         }
         Pattern::Wildcard
@@ -1122,6 +937,7 @@ fn collect_local_guard_requirements(
     world: &mut World,
     tel: &impl crate::telemetry::Telemetry,
     namespace: Namespace,
+    user: BareUser,
     guard: &Spanned<Expr>,
     reads: &mut Vec<FactKey>,
     waits: &mut HashSet<FactKey>,
@@ -1138,7 +954,7 @@ fn collect_local_guard_requirements(
         )
     })?;
     for call in calls {
-        let callee = resolve_guard_callee(world, tel, namespace, &call)?;
+        let callee = resolve_guard_callee(world, tel, namespace, user, &call)?;
         super::type_predicate::require_guard_callee(world, tel, callee, reads, waits)?;
     }
     Ok(())
@@ -2287,8 +2103,13 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         span: Span,
         context: &str,
     ) -> Result<FunctionId, FatalError> {
-        match self.world.lookup_callable_namespace(self.namespace, name, arity) {
-            Some(NamespaceSymbol::Function(function)) | Some(NamespaceSymbol::Callable(function)) => Ok(function),
+        let callable = self.world.lookup_bare_callable(self.namespace, name, arity);
+        match callable.as_ref().map(|callable| &callable.reached) {
+            Some(NamespaceSymbol::Function(function)) | Some(NamespaceSymbol::Callable(function)) => {
+                let function = *function;
+                self.refuse_import_conflict(name, arity, callable.as_ref(), span)?;
+                Ok(function)
+            }
             Some(NamespaceSymbol::Macro(_)) => Err(emit_job_diagnostic(
                 self.telemetry,
                 Diagnostic::error(
@@ -2304,6 +2125,25 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 self.reject_too_few_variadic_args(name, arity, span)?;
                 Err(self.unbound_runtime_function(name, arity, span, context))
             }
+        }
+    }
+
+    /// Refuses the bare name `name/arity` when the module being lowered
+    /// defines it and an import names it too.
+    fn refuse_import_conflict(
+        &self,
+        name: &str,
+        arity: usize,
+        callable: Option<&BareCallable>,
+        used_at: Span,
+    ) -> Result<(), FatalError> {
+        let user = BareUser {
+            module: self.source.owner_module,
+            function: self.owner,
+        };
+        match callable.and_then(|callable| self.world.bare_use_refusal(user, name, arity, callable, used_at)) {
+            Some(refusal) => Err(emit_job_diagnostic(self.telemetry, refusal)),
+            None => Ok(()),
         }
     }
 
