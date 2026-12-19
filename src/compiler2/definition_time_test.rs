@@ -130,6 +130,29 @@ fn a_computed_field_list_is_evaluated_once_however_many_literals_read_it() {
     );
 }
 
+/// The walk of a module body runs again from its start when an item waits on
+/// another module, and the `defstruct` above that item is reached again: its
+/// computed field list is the one evaluation it was, and its default is the
+/// value that evaluation gave.
+#[test]
+fn a_computed_field_list_is_evaluated_once_though_a_later_item_makes_the_walk_wait() {
+    let (value, evaluations) = run_counting_evaluations(
+        "defmodule Helper do\n def twice(n), do: n * 2\nend\n\
+         defmodule Tally do\n defstruct count: Helper.twice(2)\n @later Later.twice(2)\n\
+          def later(), do: @later\nend\n\
+         defmodule Later do\n def twice(n), do: n * 2\nend\n\
+         def main(), do: %Tally{}.count + Tally.later()\n",
+    );
+    assert_eq!(
+        value, 8,
+        "the default is `Helper.twice(2)` and the attribute is `Later.twice(2)`"
+    );
+    assert_eq!(
+        evaluations, 2,
+        "one run for the field list and one for `@later`, though the walk ran again to wait for `Later`"
+    );
+}
+
 #[test]
 fn a_field_list_written_as_literals_evaluates_nothing() {
     let (value, evaluations) = run_counting_evaluations(
