@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.62.110.7.9"
+  ],
   "blocks": [
     "fz-9zq.62.110.11"
   ],
@@ -19,5 +21,5 @@
   "status": "open",
   "title": "The arm compiles a thousand sequential calls (01253) inside the drive limit",
   "type": "bug",
-  "updated_at": "2026-12-19T00:21:55Z"
+  "updated_at": "2026-12-19T00:22:03Z"
 }
