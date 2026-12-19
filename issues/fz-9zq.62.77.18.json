@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.77.18",
   "labels": [],
   "parent": "fz-9zq.62.77",
+  "comments": [
+    {
+      "text": "2026-12-19 figure (Remediation), from the frame-stack program (frames.fz, 23 lines; fz-9zq.62.77.21), debug test build at develop 075e006dd, throwaway counters in Questions::ask (fz-probes/77-21-frames/probe.patch): over one compile 20,004,601 asks; 5,963,158 decisions begun; 435,544 root questions; 164,476 distinct questions begun (by the table's own hash) = 36 decisions per distinct question. Times one question was decided: once 34,132; 2-9 98,012; 10-99 23,853; 100-999 7,602; 1,000+ 877; the most 28,653. The table is emptied each time a root question closes (Questions::close: keys.clear(), entries.clear()), so an answer lasts one root proof. One clash-fold call alone (world.rs:1467) spent 5.43 M asks under 69,030 root questions in 5.32 s. Caution: these counts are on types that are themselves wrong and oversized (see .77.21: a list flattened at analysis 28 makes the iterates up to 176,071 printed characters); with the types right the count may be far smaller.",
+      "timestamp": "2026-12-19T08:01:09Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A question about finished types is decided once",
   "type": "task",
-  "updated_at": "2026-12-10T05:01:54Z"
+  "updated_at": "2026-12-19T08:01:09Z"
 }
