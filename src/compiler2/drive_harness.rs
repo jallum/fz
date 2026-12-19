@@ -515,6 +515,42 @@ pub(crate) struct NativeProgramCapture {
     defs: NativeProgramDefs,
 }
 
+/// The revisions each fact took over the completions applied since `install`
+/// (or the last `clear`), in order: one per content it published. A revision
+/// names one content, so their count is how many contents the fact had. The
+/// numbers come from the one counter the whole fact table shares and say
+/// nothing more about a single fact.
+pub(crate) struct RevisionCapture {
+    revisions: Rc<RefCell<HashMap<FactKey, Vec<u64>>>>,
+}
+
+impl RevisionCapture {
+    pub(crate) fn install(telemetry: &ConfiguredTelemetry) -> Self {
+        let revisions = Rc::new(RefCell::new(HashMap::<FactKey, Vec<u64>>::default()));
+        let recorded = Rc::clone(&revisions);
+        telemetry.attach_raw_event2::<crate::compiler2::World, crate::compiler2::JobCompletion, _>(
+            &["fz", "compiler2", "work_graph", "applied"],
+            move |_, _, _, _, completion| {
+                for change in completion.changed.iter().filter(|change| change.content_changed()) {
+                    if let (Some(fact), Some(revision)) = (change.key.fact(), change.new_revision) {
+                        recorded.borrow_mut().entry(fact.clone()).or_default().push(revision);
+                    }
+                }
+            },
+        );
+        Self { revisions }
+    }
+
+    /// How many contents `fact` published.
+    pub(crate) fn contents(&self, fact: &FactKey) -> usize {
+        self.revisions.borrow().get(fact).map_or(0, Vec::len)
+    }
+
+    pub(crate) fn clear(&self) {
+        self.revisions.borrow_mut().clear();
+    }
+}
+
 pub(crate) struct ListRetentionTelemetryCapture {
     counts: ListRetentionCounts,
 }

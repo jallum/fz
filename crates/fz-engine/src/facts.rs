@@ -226,14 +226,16 @@ pub trait Publisher: Clone + Eq + Hash + Debug {
     fn of_run(run: &Self::Run) -> Self;
 }
 
-/// One fact: the set of PUBLISHERS that currently claim it, plus a monotonic
-/// counter. Each publisher is the job owning the claim and its reads. State
-/// facts (ModuleDefined, FunctionDefined, …) have one authority publisher;
-/// demand facts (Activation, Executable) are held by every demander and stay
-/// present until the last one drops. The counter is set by
-/// `appearance_revision` when the fact gains its first publisher — 1 for a
-/// replacing fact, 0 for a cumulative one claimed with no content — and
-/// increments each time any publisher signals `changed = true`. Retraction (no
+/// One fact: the set of PUBLISHERS that currently claim it, plus its revision.
+/// Each publisher is the job owning the claim and its reads. State facts
+/// (ModuleDefined, FunctionDefined, …) have one authority publisher; demand
+/// facts (Activation, Executable) are held by every demander and stay present
+/// until the last one drops. The revision is set by `appearance_revision` when
+/// the fact gains its first publisher — a fresh one for a replacing fact, 0 for
+/// a cumulative one claimed with no content — and takes a fresh one each time
+/// any publisher signals `changed = true`. Fresh revisions come from the
+/// table's one counter (`Revisions`), so a revision names one content of the
+/// fact for the life of the table, across retractions too. Retraction (no
 /// publishers remain) is represented as `revision() = None`.
 ///
 /// Three separate questions (fz-kdt.44):
@@ -318,6 +320,7 @@ impl<P> FactSlot<P> {
 pub struct FactTable<P, F> {
     slots: HashMap<F, FactSlot<P>>,
     dirty_keys: DirtyKeys<F>,
+    revisions: Revisions,
 }
 
 impl<P, F> Default for FactTable<P, F> {
@@ -325,6 +328,7 @@ impl<P, F> Default for FactTable<P, F> {
         Self {
             slots: HashMap::default(),
             dirty_keys: DirtyKeys::default(),
+            revisions: Revisions::default(),
         }
     }
 }
@@ -378,6 +382,23 @@ impl<P: Clone + Eq + Hash> FactSlot<P> {
         };
         dirty_keys.note(key, !self.dirty_publishers.is_empty());
         moved
+    }
+}
+
+/// The table's one source of revisions. Each content any fact takes gets a
+/// revision no fact has held before, so a reader that recorded a revision
+/// never mistakes later content for what it read, even when the fact was
+/// retracted in between and its slot forgotten. Revision 0 is never minted:
+/// it is reserved for a cumulative fact present at bottom.
+#[derive(Debug, Default)]
+struct Revisions {
+    last: u64,
+}
+
+impl Revisions {
+    fn mint(&mut self) -> u64 {
+        self.last += 1;
+        self.last
     }
 }
 
@@ -551,16 +572,16 @@ where
                 slot.set_dirty(key, publisher, false, &mut self.dirty_keys);
                 set_membership(&mut slot.unfinal_publishers, publisher, publisher_unfinal);
                 if was_absent {
-                    slot.revision = appearance_revision(key, changed_listed);
+                    slot.revision = appearance_revision(key, changed_listed, &mut self.revisions);
                 } else if changed_listed {
-                    slot.revision += 1;
+                    slot.revision = self.revisions.mint();
                 }
             } else {
                 slot.publishers.remove(publisher);
                 slot.set_dirty(key, publisher, false, &mut self.dirty_keys);
                 slot.unfinal_publishers.remove(publisher);
                 if changed_keys_set.remove(key) && !slot.publishers.is_empty() {
-                    slot.revision += 1;
+                    slot.revision = self.revisions.mint();
                 }
             }
 
@@ -648,9 +669,9 @@ where
             slot.set_dirty(key, publisher, true, &mut self.dirty_keys);
             set_membership(&mut slot.unfinal_publishers, publisher, publisher_unfinal);
             if was_absent {
-                slot.revision = appearance_revision(key, changed_listed);
+                slot.revision = appearance_revision(key, changed_listed, &mut self.revisions);
             } else if changed_listed {
-                slot.revision += 1;
+                slot.revision = self.revisions.mint();
             }
 
             let new_revision = slot.revision();
@@ -693,7 +714,7 @@ where
             .get_mut(key)
             .unwrap_or_else(|| panic!("reset evidence must have a standing claim: {key:?}"));
         let old = slot.revision();
-        slot.revision += 1;
+        slot.revision = self.revisions.mint();
         let movement = Some(ContentMovement::Shift);
         FactChange {
             old_revision: old,
@@ -837,13 +858,17 @@ fn content_movement<F: ClaimShape>(
 /// revision 0 -- present, at bottom, no movement to wake anyone with.
 ///
 /// For a REPLACING fact there is no bottom to be at: whatever it says on
-/// arrival is content its readers can see, so first appearance is revision 1
-/// and moves.
+/// arrival is content its readers can see, so first appearance takes a fresh
+/// revision and moves.
 /// PRECONDITION (asserted at the publisher): a cumulative fact's store must
 /// be empty whenever its fact is absent -- revision 0 means "present at
 /// bottom", and a store remnant surviving a retraction would make that a lie.
-fn appearance_revision<F: ClaimShape>(key: &F, changed_listed: bool) -> u64 {
-    u64::from(changed_listed || !key.is_cumulative())
+fn appearance_revision<F: ClaimShape>(key: &F, changed_listed: bool, revisions: &mut Revisions) -> u64 {
+    if changed_listed || !key.is_cumulative() {
+        revisions.mint()
+    } else {
+        0
+    }
 }
 
 fn set_membership<P: Clone + Eq + Hash>(set: &mut HashSet<P>, publisher: &P, member: bool) {

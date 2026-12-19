@@ -2096,6 +2096,7 @@ fn chain_a_b_c() -> TestScheduler {
 fn compiler2_scheduler_dirtying_a_chain_head_unsettles_the_whole_chain_without_evaluating_it() {
     let mut scheduler = chain_a_b_c();
     assert!(scheduler.facts().is_settled(&"c"));
+    let c_revision = scheduler.facts().revision(&"c");
 
     let step = complete(
         &mut scheduler,
@@ -2126,7 +2127,7 @@ fn compiler2_scheduler_dirtying_a_chain_head_unsettles_the_whole_chain_without_e
     );
     assert_eq!(
         scheduler.facts().revision(&"c"),
-        Some(1),
+        c_revision,
         "unfinality must not invent a content revision",
     );
 
@@ -2854,6 +2855,7 @@ fn compiler2_scheduler_adding_a_read_updates_finality_incrementally() {
     );
     while popped_job(&mut scheduler).is_some() {}
     assert!(scheduler.facts().is_settled(&"late"));
+    let late_revision = scheduler.facts().revision(&"late");
 
     // Dirty the chain head; "late" reads nothing, so it stays final.
     complete(
@@ -2878,7 +2880,7 @@ fn compiler2_scheduler_adding_a_read_updates_finality_incrementally() {
     );
     assert_eq!(
         scheduler.facts().revision(&"late"),
-        Some(1),
+        late_revision,
         "adding a read must not disturb the standing value",
     );
     assert!(

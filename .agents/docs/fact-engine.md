@@ -278,7 +278,7 @@ revision **0**: present, at bottom, no content movement
 change in either direction (`FactChange::content_changed`). `Current` readers
 stay asleep; a `Current` wait becomes satisfiable, and a job parked on a
 `Settled` wait proceeds on the readiness edge. The first claim that carries
-real evidence is an ordinary ascent, 0 -> 1. A run that instead reaches an unresolved call site or
+real evidence is an ordinary ascent, from 0 to a fresh revision. A run that instead reaches an unresolved call site or
 an awaited callee (`reached_unknown`) claims nothing at all: an unknown
 absorbs the return, so neither a bottom claim nor a content one is made, and
 the previous claim, if any, simply stands (`jobs/semantic.rs::analyze_activation`).
@@ -286,7 +286,7 @@ the previous claim, if any, simply stands (`jobs/semantic.rs::analyze_activation
 A REPLACING fact has no bottom to be at, so this never applies to one: whatever
 it says on arrival is content a reader can see and act on — `CallSiteTargets`'
 `Unresolved` IS a reader-visible answer, not the absence
-of one — and it appears at revision 1 and wakes. The existence facts
+of one — and it appears at a fresh revision and wakes. The existence facts
 (`Activation`, `Executable`) are the same: their readers are gated on presence.
 
 ### Ascent and ground shift
@@ -322,6 +322,19 @@ The revision is a change token, not a content hash: stores report `changed`
 only on real content movement (equal joins and equal withdrawals are quiet),
 and `ContentMovement` determines whether subscribers ascend or rebase. The
 revision pair records that content moved; it cannot say in which direction.
+
+A revision names one content for the life of the table. Every fresh revision
+comes from the table's one counter (`facts::Revisions`), so no fact ever takes
+a revision any fact held before, even after a retraction has forgotten its
+slot. A reader that recorded the revision it read can therefore decide whether
+that content is still current by comparing revisions: the product memo does
+exactly that (`pull::reconcile_fact_movements` marks a reader dirty when a
+recorded fact moves and refreshes it when the fact returns to the recorded
+state). Were a re-published fact to restart its count, its new content would
+match the old revision and a stale product would be refreshed as current.
+Only the bottom revision 0 repeats, and it carries no content. The numbers
+mean nothing beyond identity: a test asks how many contents a fact took
+(`drive_harness::RevisionCapture`), or compares with a revision it recorded.
 
 `ContributionMap` spends work in proportion to what changed.
 `JoinContribution::join_assign` answers whether the value it joined into
