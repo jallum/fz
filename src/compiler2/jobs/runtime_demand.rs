@@ -228,11 +228,9 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
     #[cfg(test)]
     let identity_inventory = world.types().identity_inventory();
 
-    let input_fact = FactKey::RuntimeDemandInput(executable.clone());
-    uses.read(input_fact);
     let self_fact = FactKey::RuntimeDemand(executable.clone());
     let self_inputs_fact = FactKey::RuntimeDemandInputs(executable.clone());
-    let has_owner = world.runtime_demand_input(executable).is_some();
+    let has_owner = world.runtime_demand_owned(executable, &mut uses);
     let mut answers = CalleeAnswers::default();
     let peer_keys = direct_local_targets(&facts);
     let mut ordered_peers = peer_keys.into_iter().collect::<Vec<_>>();
