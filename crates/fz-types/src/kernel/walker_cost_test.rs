@@ -361,3 +361,42 @@ fn admitting_the_empty_list_through_a_tower_without_lists_reads_no_descriptor() 
     assert_eq!(widened, tower);
     assert_eq!(reads, 0, "{reads} descriptor reads for a tower with no list");
 }
+
+/// `{t, t}` whose two fields must hold the same value, nested `depth` deep.
+fn equal_field_tower(t: &mut Types, leaf: Ty, depth: usize) -> Ty {
+    (0..depth).fold(leaf, |inner, _| t.tuple_with_equal_fields(&[inner, inner], &[(0, 1)]))
+}
+
+/// Whether a tuple whose fields must agree holds a value is asked of its
+/// fields, and each field is an interned handle whose emptiness is settled
+/// where it was interned. Joining two such towers and comparing them read
+/// each level a bounded number of times, not once per path down the tree.
+/// Asking each field anew triples the reads per level, so the depth here is
+/// kept to what a failing run can finish. A join normalizes each level it
+/// builds, fusing rectangles and asking emptiness, so it is allowed four
+/// single walks' worth of reads per level.
+#[test]
+fn towers_whose_fields_must_agree_are_joined_and_compared_once_per_handle() {
+    const DEPTH: usize = 10;
+    const LINEAR_IN_DEPTH: usize = 8 * DEPTH;
+    const JOIN_LINEAR_IN_DEPTH: usize = 4 * LINEAR_IN_DEPTH;
+    let mut t = Types::new();
+    let a = t.atom_lit("a");
+    let b = t.atom_lit("b");
+    let left = equal_field_tower(&mut t, a, DEPTH);
+    let right = equal_field_tower(&mut t, b, DEPTH);
+
+    let (joined, union_reads) = reads_during(&mut t, |t| t.union(left, right));
+    let (inside, subtype_reads) = reads_during(&mut t, |t| t.is_subtype(&left, &right));
+
+    assert!(t.is_subtype(&left, &joined) && t.is_subtype(&right, &joined));
+    assert!(!inside);
+    assert!(
+        union_reads <= JOIN_LINEAR_IN_DEPTH,
+        "{union_reads} descriptor reads joining towers of {DEPTH}"
+    );
+    assert!(
+        subtype_reads <= LINEAR_IN_DEPTH,
+        "{subtype_reads} descriptor reads comparing towers of {DEPTH}"
+    );
+}
