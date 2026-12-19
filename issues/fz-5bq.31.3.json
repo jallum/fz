@@ -7,7 +7,7 @@
     "fz-5bq.31.4"
   ],
   "created": "2026-12-19T01:24:35Z",
-  "description": "A module-body expression is evaluated once, when the module is defined, as in Elixir. Child 3 under fz-5bq.31; stacked on .2. Local commit 29c6092c7.\n\nDone when: fixtures, red first, show once-at-definition evaluation and its output order on interp, run and build. Owner: Elixir Parity. Draft PR only. Retitled 2026-12-19 by the Coordinator on Elixir Parity's relay (unverified); this was child 2 in the first plan.",
+  "description": "\nA module-body expression is evaluated once, when the module is defined, as in Elixir. Child 3 under fz-5bq.31; stacked on .2. Local commit 29c6092c7.\n\nDone when: fixtures, red first, show once-at-definition evaluation and its output order on interp, run and build. Owner: Elixir Parity. Draft PR only. Retitled 2026-12-19 by the Coordinator on Elixir Parity's relay (unverified); this was child 2 in the first plan.\n\nPR: #1593 (draft).",
   "id": "fz-5bq.31.3",
   "labels": [],
   "parent": "fz-5bq.31",
@@ -15,5 +15,5 @@
   "status": "open",
   "title": "A module-body expression runs once at definition time, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-12-19T02:02:41Z"
+  "updated_at": "2026-12-19T02:19:45Z"
 }
