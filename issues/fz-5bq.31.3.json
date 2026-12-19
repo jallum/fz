@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-5bq.31.2"
+  ],
   "blocks": [],
   "created": "2026-12-19T01:24:35Z",
   "description": "Body variables are visible to later body code, module attributes and unquote; a for or if in a module body can define functions, as in Elixir. Child 3 of 3 under fz-5bq.31; stacked on child 2. When it merges, fz-8bz.3 and fz-5bq.31 close together after a green develop CI run and a read of each done-when.\n\nDone when: fixtures, red first, show each shape on interp, run and build. Owner: Elixir Parity. Draft PR only. Evidence: /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq31/summary.txt. Filed by the Coordinator 2026-12-19 on Elixir Parity's relay of the user's 'proceed' (unverified).",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A body variable reaches later body code, attributes and unquote, and a for or if in the body defines functions, as in Elixir",
   "type": "feature",
-  "updated_at": "2026-12-19T01:24:35Z"
+  "updated_at": "2026-12-19T01:24:37Z"
 }
