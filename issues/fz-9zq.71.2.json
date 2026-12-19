@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-9zq.71.1"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.71.3"
+  ],
   "created": "2026-12-19T05:40:03Z",
   "description": "split::equality::visit asks Descr::is_empty of field 0, of field 1 and of their merged group: three walks of the same interned coordinate per level, about 3^depth. Path: AnalyzeActivation walk -\u003e merge_value_types -\u003e Types::union -\u003e intern -\u003e normal_form -\u003e fuse_tuple_rects -\u003e phi_tuple -\u003e tuple_clause_empty. Equal-field tower depth 6/8/10 costs union 5,926/52,618/472,558, is_subtype 752/6,592/59,088, widening 2,179/19,673/177,135 reads. Experiment: answer emptiness through the existing TyCtx::coordinate_empty when the coordinate is an interned handle: union 142/178/214, subtype 29/37/45, widening 67/89/111; fz-types tests pass. The experiment code will be rewritten properly, not kept.\nDone when: red walker_cost test, green after, gate green, counts recorded. Adjacent: fz-naf.3.2 (settled coordinate inhabitation through widening), not equal. Evidence: Bugs and Cleanup's sampling of the fz-9zq.71 repro on develop c9d920b92 (mail 1797658781). A tuple repeating one value, {x,...,x}, is one interned handle per level but spells a tree of the product of widths; three type-kernel walkers answer once per occurrence instead of once per handle, breaking the invariant stated in walker_cost_test.rs ('a walker over interned types costs the number of distinct handles'). Nothing in compiler2 rebuilds the type; the kernel unfolds shared handles. All three are on develop, each hides the next. Owner: Bugs and Cleanup. One red walker_cost test first, one commit, one draft PR (stacked on its predecessor); count moved goes in the ticket; output and dumps identical.",
   "id": "fz-9zq.71.2",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "The equality split reads emptiness from interned handles",
   "type": "bug",
-  "updated_at": "2026-12-19T05:40:05Z"
+  "updated_at": "2026-12-19T05:40:07Z"
 }
