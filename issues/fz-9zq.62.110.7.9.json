@@ -11,9 +11,15 @@
   "id": "fz-9zq.62.110.7.9",
   "labels": [],
   "parent": "fz-9zq.62.110.7",
+  "comments": [
+    {
+      "text": "2026-12-18: dependency on .7.2 removed: at 9557d0adc nothing reads the field already (fork C's census: every match is Answer(key, _, _) or Answer(_, _, ty); only the derived PartialEq/Eq/Hash/Clone read it), and the field is what makes 01253 hit the drive limit (.17). This removal now blocks .17. Fork C2 proves it on a clean tree: release 27-set and m/ cases, 01253 job count against develop's 514, backend dumps byte-identical on 01143, 02071, 00567, 01032, debug lib red list by name against the tip's 35, full fixture matrix.",
+      "timestamp": "2026-12-19T00:22:04Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "An answer term carries no argument terms",
   "type": "task",
-  "updated_at": "2026-12-19T00:22:03Z"
+  "updated_at": "2026-12-19T00:22:04Z"
 }
