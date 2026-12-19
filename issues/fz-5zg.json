@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-8q2"
+  ],
   "blocks": [
     "fz-j41",
     "fz-w12"
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "A runtime-demand walk holds only the demands an entry has outside itself",
   "type": "bug",
-  "updated_at": "2026-12-19T11:13:12Z"
+  "updated_at": "2026-12-19T16:32:41Z"
 }
