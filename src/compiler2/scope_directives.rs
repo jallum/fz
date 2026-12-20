@@ -196,11 +196,18 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
     }
 
     /// `import M` brings in what `M` exports, `only:` and `except:` choosing,
-    /// and replaces what an earlier import of `M` brought in. A module whose
-    /// interface is not published yet can still be imported by an `only:` list
-    /// of names, which bind as references to be resolved when it is.
+    /// and replaces what an earlier import of `M` brought in. `except:` alone,
+    /// where the scope already imports `M`, instead takes its names away from
+    /// what is imported. A module whose interface is not published yet can
+    /// still be imported by an `only:` list of names, which bind as references
+    /// to be resolved when it is.
     fn apply_import(&mut self, import: &ImportForm) -> Result<Option<JobEffects>, FatalError> {
         let module = self.start(import)?;
+        if let (None, Some(except)) = (&import.only, &import.except)
+            && self.world.imports(self.namespace, module)
+        {
+            return self.except_from_standing_import(import, module, except);
+        }
         self.namespace = self.world.replace_imports_of(self.namespace, module);
         if self.world.module_interface_revision(module).is_some() {
             self.reads.push(FactKey::ModuleInterface(module));
@@ -230,11 +237,49 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
         Ok(None)
     }
 
+    /// Leaves the names of `except` out of the import of `module` the scope
+    /// holds. Nothing is bound again, so what the earlier import did not bring
+    /// in stays out.
+    fn except_from_standing_import(
+        &mut self,
+        import: &ImportForm,
+        module: ModuleId,
+        except: &[(String, usize)],
+    ) -> Result<Option<JobEffects>, FatalError> {
+        if let Some(wait) = self.refuse_unexported_exceptions(import, module, except)? {
+            return Ok(Some(wait));
+        }
+        for (name, arity) in except {
+            self.namespace = self.world.bind_import_exception(self.namespace, module, name, *arity);
+        }
+        Ok(None)
+    }
+
+    /// Refuses an `except:` name `module` does not export, waiting for the
+    /// module's interface when it is not published yet.
+    fn refuse_unexported_exceptions(
+        &mut self,
+        import: &ImportForm,
+        module: ModuleId,
+        except: &[(String, usize)],
+    ) -> Result<Option<JobEffects>, FatalError> {
+        if self.world.module_interface_revision(module).is_none() {
+            return Ok(Some(self.wait_for_module_interface(module)));
+        }
+        self.reads.push(FactKey::ModuleInterface(module));
+        let callables = self.world.module_interface(module).callables();
+        for (name, arity) in except {
+            self.exported(import, callables, name, *arity)?;
+        }
+        Ok(None)
+    }
+
     fn bind_imported(&mut self, module: ModuleId, callable: &ModuleInterfaceCallable) {
         self.namespace = self.world.bind_import(
             self.namespace,
             module,
             callable.reference.name(),
+            callable.reference.arity,
             callable.namespace_symbol(),
         );
     }

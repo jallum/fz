@@ -338,7 +338,10 @@ of the enclosing block and no further:</p>
 
 <p>An <code>import</code> inside an <code>if</code> branch, a <code>case</code>
 clause or an <code>fn</code> ends with it. A second <code>import Math</code> in
-the same scope replaces the names the first one brought in, as in Elixir. The
+the same scope replaces the names the first one brought in, as in Elixir. An
+<code>import Math, except: [mul: 2]</code> written where <code>Math</code> is
+already imported takes <code>mul/2</code> away from what is imported and
+brings nothing else in. The
 options <code>only: :macros</code>, <code>warn: false</code>,
 <code>alias Foo.{Bar, Baz}</code> and <code>require M, as: N</code> are read.
 A function's guard is part of its head, so an import in the body does not

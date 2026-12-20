@@ -2659,16 +2659,34 @@ impl World {
             .expect("module interface should only be read when it exists")
     }
 
-    /// Binds `symbol` as the callable `name` that an `import` of `module`
-    /// brings into `scope`.
+    /// Binds `symbol` as the callable `name/arity` that an `import` of
+    /// `module` brings into `scope`.
     pub(crate) fn bind_import(
         &mut self,
         scope: Namespace,
         module: ModuleId,
         name: &str,
+        arity: usize,
         symbol: NamespaceSymbol,
     ) -> Namespace {
-        self.namespaces.bind_import(scope, name, symbol, module)
+        self.namespaces.bind_import(scope, name, symbol, module, arity)
+    }
+
+    /// `scope` with `name/arity` left out of what its import of `module`
+    /// brings in.
+    pub(crate) fn bind_import_exception(
+        &mut self,
+        scope: Namespace,
+        module: ModuleId,
+        name: &str,
+        arity: usize,
+    ) -> Namespace {
+        self.namespaces.bind_import_exception(scope, module, name, arity)
+    }
+
+    /// Whether `scope` holds a live import of `module`.
+    pub(crate) fn imports(&self, scope: Namespace, module: ModuleId) -> bool {
+        self.namespaces.imports(scope, module)
     }
 
     /// `scope` with the bindings an earlier import of `module` made retired.
