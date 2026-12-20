@@ -39,6 +39,8 @@ use fz_engine::{FactChange, FactMovement, FactState, FactUse};
 static NEXT_PULL_SESSION_ID: AtomicU64 = AtomicU64::new(1);
 const SESSION_STARTED_EVENT: &[&str] = &["fz", "compiler2", "pull", "session", "started"];
 const SESSION_FINISHED_EVENT: &[&str] = &["fz", "compiler2", "pull", "session", "finished"];
+pub(crate) const PRODUCT_DISPLACED_EVENT: &[&str] = &["fz", "compiler2", "pull", "product", "displaced"];
+pub(crate) const PRODUCT_CACHE_HIT_EVENT: &[&str] = &["fz", "compiler2", "pull", "product", "cache_hit"];
 const PRODUCT_REQUESTED_EVENT: &[&str] = &["fz", "compiler2", "pull", "product", "requested"];
 const PRODUCT_EVALUATED_EVENT: &[&str] = &["fz", "compiler2", "pull", "product", "evaluated"];
 const RECURSIVE_GROUP_PUBLISHED_EVENT: &[&str] = &["fz", "compiler2", "pull", "recursive_group", "published"];
@@ -279,6 +281,11 @@ impl PullOutcome {
 
 #[derive(Debug, Default)]
 pub struct ProductMemo {
+    /// The identity of the session this memo belongs to, minted the first
+    /// time the session is driven with its lifecycle telemetry on. A product
+    /// the memo moves names it, so a move between two drives of the session
+    /// is still the session's.
+    session: Option<PullSessionId>,
     produced: HashMap<ProductKey, ProductEntry>,
     displaced: HashMap<ProductKey, ProductEntry>,
     pending_dependencies: HashMap<ProductKey, PendingProduct>,
@@ -483,6 +490,8 @@ impl ProductMutationWave {
 /// at every emit site -- never stored in the memo itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProductSettlement {
+    /// The session whose memo settled the product.
+    pub session: Option<PullSessionId>,
     pub generation: u64,
     pub changed: bool,
     pub group: Option<u64>,
@@ -1059,6 +1068,7 @@ impl ProductMemo {
                 &key,
                 &value,
                 &ProductSettlement {
+                    session: self.session,
                     generation,
                     changed,
                     group,
@@ -1121,7 +1131,7 @@ impl ProductMemo {
                 self.remove_reader_dependencies(key, Some(&entry.dependencies));
                 self.displaced.insert(key.clone(), entry);
                 mutations.extend(self.reader_mutations(key, ReaderMutation::Dirty));
-                tel.raw_event1(&["fz", "compiler2", "pull", "product", "displaced"], key);
+                tel.raw_event2(PRODUCT_DISPLACED_EVENT, key, &self.session);
             }
             if let Some(entry) = self.displaced.get_mut(key) {
                 entry.dependencies = Rc::default();
@@ -1186,7 +1196,7 @@ impl ProductMemo {
             produced = true;
             self.remove_reader_dependencies(key, Some(&entry.dependencies));
             self.displaced.insert(key.clone(), entry);
-            tel.raw_event1(&["fz", "compiler2", "pull", "product", "displaced"], key);
+            tel.raw_event2(PRODUCT_DISPLACED_EVENT, key, &self.session);
         }
         (pending, produced)
     }
@@ -1568,7 +1578,6 @@ impl ProductMemo {
 
 #[derive(Debug)]
 pub struct PullSession {
-    id: Option<PullSessionId>,
     request_ids: ProductRequestIds,
     scope: ProductScope,
     memo: ProductMemo,
@@ -1586,7 +1595,6 @@ pub struct PullSession {
 impl PullSession {
     pub fn new(scope: ProductScope) -> Self {
         Self {
-            id: None,
             request_ids: ProductRequestIds::new(),
             scope,
             memo: ProductMemo::default(),
@@ -1611,7 +1619,7 @@ impl PullSession {
     }
 
     pub fn id(&self) -> Option<PullSessionId> {
-        self.id
+        self.memo.session
     }
 
     pub fn memo(&self) -> &ProductMemo {
@@ -2451,13 +2459,13 @@ impl<'a, T: Telemetry> ProductDriver<'a, T> {
         let mut session = shared.borrow_mut();
         let emit_session_lifecycle =
             tel.is_raw_event_enabled(SESSION_STARTED_EVENT) || tel.is_raw_event_enabled(SESSION_FINISHED_EVENT);
-        if session.id.is_none() && emit_session_lifecycle {
-            session.id = Some(allocate_session_id());
+        if session.memo.session.is_none() && emit_session_lifecycle {
+            session.memo.session = Some(allocate_session_id());
         }
         if emit_session_lifecycle {
             tel.raw_event1(
                 SESSION_STARTED_EVENT,
-                &session.id.expect("enabled session telemetry requires an identity"),
+                &session.id().expect("enabled session telemetry requires an identity"),
             );
         }
         drop(session);
@@ -2619,7 +2627,7 @@ impl<'a, T: Telemetry> ProductDriver<'a, T> {
             }
         }
         if let Some(value) = self.session().memo.get(key) {
-            self.emit("cache_hit", key);
+            tel.raw_event2(PRODUCT_CACHE_HIT_EVENT, key, &self.session().id());
             return PullOutcome::Produced(value.clone());
         }
         assert!(
@@ -2678,10 +2686,6 @@ impl<'a, T: Telemetry> ProductDriver<'a, T> {
                 PullOutcome::Failed
             }
         }
-    }
-
-    fn emit(&self, event: &'static str, key: &ProductKey) {
-        self.tel.raw_event1(&["fz", "compiler2", "pull", "product", event], key);
     }
 
     fn emit_finished_once(&self) {

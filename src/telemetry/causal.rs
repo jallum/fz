@@ -926,6 +926,13 @@ struct ProductMovement {
     kind: ProductEvaluationTriggerKind,
 }
 
+/// The session a moved product's event names.
+fn moved_session(event: &PublicEvent) -> u64 {
+    event.metadata["session_id"]
+        .as_u64()
+        .expect("a moved product names the session whose memo moved it")
+}
+
 struct SessionReplay {
     id: u64,
     movements: HashMap<RawProductKey, Vec<ProductMovement>>,
@@ -961,7 +968,12 @@ struct Replay {
     named_facts: HashMap<String, HashSet<RawIdentity>>,
     history: HashMap<RawIdentity, FormulaHistory>,
     formula_work: HashMap<RawIdentity, FormulaWork>,
-    sessions: Vec<SessionReplay>,
+    /// Every pull session the stream has named, kept for the whole stream: a
+    /// retained session's memo lives across its drives, and its products move
+    /// between them.
+    sessions: HashMap<u64, SessionReplay>,
+    /// The sessions being driven, innermost last.
+    drives: Vec<u64>,
     product_requests: HashSet<(u64, u64)>,
     request_open: bool,
     has_completed_request: bool,
@@ -982,7 +994,8 @@ impl Replay {
             named_facts: HashMap::default(),
             history: HashMap::default(),
             formula_work: HashMap::default(),
-            sessions: Vec::new(),
+            sessions: HashMap::default(),
+            drives: Vec::new(),
             product_requests: HashSet::default(),
             request_open: false,
             has_completed_request: false,
@@ -1035,11 +1048,11 @@ impl Replay {
             self.has_completed_request = true;
         } else if event.named(SESSION_STARTED) {
             let session = event.metadata["session_id"].as_u64().expect("session start identity");
-            assert!(
-                !self.sessions.iter().any(|active| active.id == session),
-                "session {session} started twice"
-            );
-            self.sessions.push(SessionReplay::new(session));
+            assert!(!self.drives.contains(&session), "session {session} started twice");
+            self.drives.push(session);
+            self.sessions
+                .entry(session)
+                .or_insert_with(|| SessionReplay::new(session));
         } else if event.named(APPLIED) {
             self.apply(position, event);
         } else if event.named(QUIESCED) || event.named(DEPENDENCIES_MOVED) {
@@ -1064,13 +1077,13 @@ impl Replay {
         } else if event.named(SESSION_FINISHED) {
             self.finish_session(event);
             let session = event.metadata["session_id"].as_u64().expect("session finish identity");
-            let active = self.sessions.pop().expect("session finished without a start");
-            assert_eq!(active.id, session, "session lifecycles must be nested");
+            let active = self.drives.pop().expect("session finished without a start");
+            assert_eq!(active, session, "session lifecycles must be nested");
         }
     }
 
     fn assert_complete(&self) {
-        assert!(self.sessions.is_empty(), "unfinished product sessions in causal stream");
+        assert!(self.drives.is_empty(), "unfinished product sessions in causal stream");
         assert!(!self.request_open, "backend request started without finishing");
     }
 
@@ -1388,11 +1401,7 @@ impl Replay {
         }
         self.report.product_publications.push(ProductPublicationRecord {
             position,
-            session: self
-                .sessions
-                .last()
-                .map(|session| session.id)
-                .expect("product publication outside a session"),
+            session: self.driven("product publication outside a session").id,
             publisher,
             peer: RawProductKey::new(peer),
             kind,
@@ -1417,7 +1426,7 @@ impl Replay {
         let Some(product) = event.metadata.get("product") else {
             return;
         };
-        let session = self.sessions.last_mut().expect("product request outside a session");
+        let session = self.driven_mut("product request outside a session");
         let session_id = session.id;
         let key = RawProductKey::new(product);
         let request = event.metadata["request_id"].as_u64().expect("product request identity");
@@ -1450,7 +1459,7 @@ impl Replay {
         };
         let key = RawProductKey::new(product);
         if let Some(group) = event.metadata["settlement"]["group"].as_u64() {
-            let session = self.sessions.last().expect("group settlement outside a session").id;
+            let session = moved_session(event);
             self.report
                 .recursive_groups
                 .entry((session, group))
@@ -1510,11 +1519,7 @@ impl Replay {
         totals.group_members += work.group_members;
         self.report.recursive_searches.push(RecursiveSearchRecord {
             position,
-            session: self
-                .sessions
-                .last()
-                .map(|session| session.id)
-                .expect("recursive search outside a session"),
+            session: self.driven("recursive search outside a session").id,
             request: None,
             product: RawProductKey::new(product),
             dependency: RawProductKey::new(dependency),
@@ -1523,13 +1528,25 @@ impl Replay {
         });
     }
 
+    /// The session being driven now.
+    fn driven(&self, outside: &str) -> &SessionReplay {
+        let session = self.drives.last().unwrap_or_else(|| panic!("{outside}"));
+        &self.sessions[session]
+    }
+
+    fn driven_mut(&mut self, outside: &str) -> &mut SessionReplay {
+        let session = *self.drives.last().unwrap_or_else(|| panic!("{outside}"));
+        self.sessions.get_mut(&session).expect("a driven session is known")
+    }
+
     fn record_product_movement(&mut self, position: usize, event: &PublicEvent, kind: ProductEvaluationTriggerKind) {
         let Some(product) = event.metadata.get("product") else {
             return;
         };
+        let session = moved_session(event);
         self.sessions
-            .last_mut()
-            .expect("product movement outside a session")
+            .get_mut(&session)
+            .unwrap_or_else(|| panic!("product movement of session {session}, which the stream never started"))
             .movements
             .entry(RawProductKey::new(product))
             .or_default()
@@ -1540,7 +1557,7 @@ impl Replay {
         let Some(product) = event.metadata.get("product") else {
             return;
         };
-        let session = self.sessions.last().expect("product evaluation outside a session");
+        let session = self.driven("product evaluation outside a session");
         let product = RawProductKey::new(product);
         let request = event.metadata["request_id"]
             .as_u64()
@@ -1621,9 +1638,7 @@ impl Replay {
             .flatten()
             .filter_map(WaitIdentity::from_json)
             .collect::<Vec<_>>();
-        self.sessions
-            .last_mut()
-            .expect("product evaluation outside a session")
+        self.driven_mut("product evaluation outside a session")
             .evaluations
             .insert(product.clone(), (position, waits));
         for search in self.report.recursive_searches.iter_mut().filter(|search| {

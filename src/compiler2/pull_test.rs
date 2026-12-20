@@ -611,9 +611,9 @@ impl ProductTelemetryCapture {
             cache_hits: Rc::new(Cell::new(0)),
         };
         let cache_hits = Rc::clone(&capture.cache_hits);
-        telemetry.attach_raw_event1::<ProductKey, _>(
+        telemetry.attach_raw_event2::<ProductKey, Option<crate::compiler2::pull::PullSessionId>, _>(
             &["fz", "compiler2", "pull", "product", "cache_hit"],
-            move |_, _, _, _| cache_hits.set(cache_hits.get() + 1),
+            move |_, _, _, _, _| cache_hits.set(cache_hits.get() + 1),
         );
         let produced = Rc::clone(&capture.produced);
         telemetry.attach_raw_event3::<ProductKey, ProductValue, ProductSettlement, _>(
@@ -721,9 +721,9 @@ fn changed_group_drains_produced_and_pending_reader_diamond_in_semantic_order() 
 
         let displaced = Rc::new(RefCell::new(Vec::new()));
         let sink = Rc::clone(&displaced);
-        tel.attach_raw_event1::<ProductKey, _>(
+        tel.attach_raw_event2::<ProductKey, Option<crate::compiler2::pull::PullSessionId>, _>(
             &["fz", "compiler2", "pull", "product", "displaced"],
-            move |_, _, _, key| sink.borrow_mut().push(key.clone()),
+            move |_, _, _, key, _| sink.borrow_mut().push(key.clone()),
         );
         let replacement = ProductValue::ExecutableEffects(EffectSummary::default().into());
         let entries = sources

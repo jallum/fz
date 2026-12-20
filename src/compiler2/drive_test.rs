@@ -2281,9 +2281,9 @@ fn executable_facts_are_one_world_owned_scheduler_fact_with_exact_semantic_reads
     );
     for leaf in ["displaced", "cache_hit"] {
         let observed_products = Rc::clone(&product_lifecycle);
-        tel.attach_raw_event1::<crate::compiler2::pull::ProductKey, _>(
+        tel.attach_raw_event2::<crate::compiler2::pull::ProductKey, Option<crate::compiler2::pull::PullSessionId>, _>(
             &["fz", "compiler2", "pull", "product", leaf],
-            move |_, _, _, key| observed_products.borrow_mut().push((leaf, key.kind().to_string())),
+            move |_, _, _, key, _| observed_products.borrow_mut().push((leaf, key.kind().to_string())),
         );
     }
     let demanded_executables = Rc::new(RefCell::new(HashSet::<ExecutableKey>::default()));
