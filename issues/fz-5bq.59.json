@@ -1,6 +1,8 @@
 {
   "assignee": "elixir-parity",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-5bq.54"
+  ],
   "blocks": [],
   "created": "2026-12-20T23:02:39Z",
   "description": "Proposed by Elixir Parity (fz-5bq.54 review); filed by the Coordinator 2026-12-20 after a board search (unquote, kernel_module: nothing equal). Owner: elixir-parity. Stacks after fz-5bq.54 (World::kernel_module arrives with it).\nFact: jobs/body.rs:1295 builds Kernel's ModuleName once per unquote lowered (it references Kernel.fz_shallow_valid_ast / Kernel.fz_unquote_raise) and asks World for the id. Not on the bare-call path (counts: no walk cost), so this is a clean-up, not a cost fix. jobs/body/construction_contract.rs:71 builds the name only to write a `Kernel.f(...)` AST atom and never asks World for an id: it stays.\nChange: body.rs:1295 takes World::kernel_module(). Removal: that per-unquote ModuleName build.\nDone when: the per-unquote build is gone, no observable output moves (counts and outputs identical on the quote/unquote fixtures), one commit.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Lowering an unquote asks World for Kernel's module once",
   "type": "chore",
-  "updated_at": "2026-12-20T23:02:40Z"
+  "updated_at": "2026-12-20T23:02:42Z"
 }
