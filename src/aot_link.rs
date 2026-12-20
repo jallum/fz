@@ -138,6 +138,13 @@ pub(crate) fn link_aot_artifact<T: RawSpanTelemetry>(
     cc.arg("-o").arg(output_path).arg(&obj_temp).arg(&runtime_archive.path);
     if cfg!(target_os = "macos") {
         cc.arg("-Wl,-undefined,dynamic_lookup");
+        // ld64's debug map names every archive member that carries debug info
+        // by the archive's absolute path, and the image's UUID hashes it, so
+        // where the archive lives would reach the program's bytes. `-S` leaves
+        // the debug map out; the symbol table stays. A debugger or backtrace in
+        // a built program names runtime and std frames but has no file:line
+        // for them.
+        cc.arg("-Wl,-S");
     } else {
         // fz-5xp.59 — a `float` extern names libm (`sqrt`, `pow`, `jn`), which
         // on macOS is part of libSystem and needs no flag. Elsewhere it is a
