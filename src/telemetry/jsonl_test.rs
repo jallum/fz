@@ -367,6 +367,7 @@ fn pull_product_settled_renders_the_value_authority() {
     let product = crate::compiler2::pull::ProductKey::RootBackendProduct(crate::compiler2::RootId::for_test(9));
     let value = crate::compiler2::pull::ProductValue::Unit;
     let settlement = crate::compiler2::pull::ProductSettlement {
+        session: None,
         generation: 1,
         changed: true,
         group: None,

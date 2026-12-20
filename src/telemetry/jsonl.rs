@@ -98,6 +98,28 @@ impl NamedIds {
     }
 }
 
+/// A product the memo moved, with the session whose memo moved it. A retained
+/// session's memo moves products between its drives too, so the session is
+/// named here rather than read from the open session bracket.
+fn product_movement_metadata<'a>(
+    product: &'a crate::compiler2::pull::ProductKey,
+    session: Option<crate::compiler2::pull::PullSessionId>,
+    settled: Option<(
+        &'a crate::compiler2::pull::ProductValue,
+        &'a crate::compiler2::pull::ProductSettlement,
+    )>,
+) -> Metadata<'a> {
+    let mut pairs = vec![("product", crate::telemetry::opaque(product))];
+    if let Some((value, settlement)) = settled {
+        pairs.push(("value", crate::telemetry::opaque(value)));
+        pairs.push(("settlement", crate::telemetry::opaque(settlement)));
+    }
+    if let Some(session) = session {
+        pairs.push(("session_id", crate::telemetry::Value::from(session.get())));
+    }
+    Metadata::from_pairs(pairs)
+}
+
 fn note_named_type(ty: crate::compiler2::Ty) {
     NAMED_IDS.with(|named| {
         let mut named = named.borrow_mut();
@@ -486,6 +508,24 @@ impl JsonlBackend {
             &["fz", "compiler2", "pull", "product"],
             "product",
         );
+        for name in [
+            crate::compiler2::pull::PRODUCT_DISPLACED_EVENT,
+            crate::compiler2::pull::PRODUCT_CACHE_HIT_EVENT,
+        ] {
+            let moved_product_backend = Rc::clone(&backend);
+            telemetry.attach_raw_event2::<
+                crate::compiler2::pull::ProductKey,
+                Option<crate::compiler2::pull::PullSessionId>,
+                _,
+            >(name, move |name, span_id, parent_span_id, product, session| {
+                moved_product_backend.handle_raw_event(
+                    name,
+                    span_id,
+                    parent_span_id,
+                    product_movement_metadata(product, *session, None),
+                );
+            });
+        }
         let requested_product_backend = Rc::clone(&backend);
         telemetry.attach_raw_event2::<crate::compiler2::pull::ProductKey, crate::compiler2::pull::ProductRequestId, _>(
             &["fz", "compiler2", "pull", "product", "requested"],
@@ -535,11 +575,7 @@ impl JsonlBackend {
                     name,
                     span_id,
                     parent_span_id,
-                    crate::metadata! {
-                        product: crate::telemetry::opaque(product),
-                        value: crate::telemetry::opaque(value),
-                        settlement: crate::telemetry::opaque(settlement),
-                    },
+                    product_movement_metadata(product, settlement.session, Some((value, settlement))),
                 );
             },
         );

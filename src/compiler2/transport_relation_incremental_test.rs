@@ -260,9 +260,9 @@ fn observe(telemetry: &ConfiguredTelemetry) -> Rc<RefCell<Relations>> {
         },
     );
     let observed = Rc::clone(&relations);
-    telemetry.attach_raw_event1::<ProductKey, _>(
+    telemetry.attach_raw_event2::<ProductKey, Option<crate::compiler2::pull::PullSessionId>, _>(
         &["fz", "compiler2", "pull", "product", "cache_hit"],
-        move |_, _, _, key| {
+        move |_, _, _, key, _| {
             observed
                 .borrow_mut()
                 .pending
@@ -284,9 +284,9 @@ fn observe(telemetry: &ConfiguredTelemetry) -> Rc<RefCell<Relations>> {
         },
     );
     let observed = Rc::clone(&relations);
-    telemetry.attach_raw_event1::<ProductKey, _>(
+    telemetry.attach_raw_event2::<ProductKey, Option<crate::compiler2::pull::PullSessionId>, _>(
         &["fz", "compiler2", "pull", "product", "displaced"],
-        move |_, _, _, key| {
+        move |_, _, _, key, _| {
             observed
                 .borrow_mut()
                 .pending

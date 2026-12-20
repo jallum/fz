@@ -476,7 +476,12 @@ its settled bit, so an evaluation whose inputs did not move but which was woken
 in that window by a wake whose cause use is `concluded` is `Concluded`: the
 answer it waited for became usable. A completion that applies several
 derivations can list one fact more than once in `changed`; the replay takes the
-first record's before-state and the last record's after-state. Raw ids are the
+first record's before-state and the last record's after-state. The replay keeps
+each pull session for the whole stream: `started`/`finished` bracket one drive,
+and a product's movement is filed under the session its event names, so a
+displacement between two drives of a retained session causes that session's
+next evaluation of the product, whose prior evaluation is the earlier drive's.
+Raw ids are the
 within-run join key; the canon
 tables are applied at report time, which is what makes `canonical_multiset()`
 comparable across processes. Never infer identity or causality from counts: both
@@ -574,7 +579,15 @@ safe caller owns `&mut ProductDriver`, and a producer receives only its
 instead of fabricating a wait. `cache_hit` identifies a request that did not run a producer.
 `displaced` carries the raw `ProductKey` of a settled product the memo just
 displaced (rejected group member, or a reader invalidated by a changed
-dependency, stale fact, or explicit reproduction). Waiting evaluations retain
+dependency, stale fact, or explicit reproduction). `displaced`, `cache_hit` and
+`settled` each carry `session_id`, the session whose memo moved the product.
+A retained session's memo outlives each drive of it:
+`ProductSessions::publish` delivers fact movements to an observed session that
+is not being driven and reconciles them at once, so a product can be displaced
+between the session's `started` and its next `started`. The id is the one the
+session's lifecycle events carry, minted the first time the session is driven
+with lifecycle telemetry on; a stream without lifecycle events has no ids, and
+its product events carry none. Waiting evaluations retain
 their exact typed waits; no generic `produced`, `waited`, or `finished` alias
 exists.
 

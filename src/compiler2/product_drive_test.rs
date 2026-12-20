@@ -265,9 +265,9 @@ fn native_root_product_is_lowered_once_and_reused_by_exact_identity() {
     );
     let cache_hits = std::rc::Rc::new(std::cell::RefCell::new(Vec::<ProductKey>::new()));
     let observed_cache_hits = std::rc::Rc::clone(&cache_hits);
-    tel.attach_raw_event1::<ProductKey, _>(
+    tel.attach_raw_event2::<ProductKey, Option<crate::compiler2::pull::PullSessionId>, _>(
         &["fz", "compiler2", "pull", "product", "cache_hit"],
-        move |_, _, _, key| observed_cache_hits.borrow_mut().push(key.clone()),
+        move |_, _, _, key, _| observed_cache_hits.borrow_mut().push(key.clone()),
     );
     let lowerings = std::rc::Rc::new(std::cell::Cell::new(0));
     let observed_lowerings = std::rc::Rc::clone(&lowerings);
@@ -1223,9 +1223,9 @@ fn an_unresolved_unrelated_root_does_not_poison_a_retained_root_hit() {
     );
     let displacements = std::rc::Rc::new(std::cell::Cell::new(0));
     let displaced = std::rc::Rc::clone(&displacements);
-    tel.attach_raw_event1::<ProductKey, _>(
+    tel.attach_raw_event2::<ProductKey, Option<crate::compiler2::pull::PullSessionId>, _>(
         &["fz", "compiler2", "pull", "product", "displaced"],
-        move |_, _, _, _| displaced.set(displaced.get() + 1),
+        move |_, _, _, _, _| displaced.set(displaced.get() + 1),
     );
     let mut compiler = Compiler2::new(tel);
     compiler.set_output(Box::new(fz_runtime::output::NullOutput));

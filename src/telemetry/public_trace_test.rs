@@ -28,10 +28,35 @@ fn causal_event(name: &[&str], metadata: serde_json::Value) -> PublicEvent {
 struct ReplayEvents(Vec<PublicEvent>);
 
 impl ReplayEvents {
-    fn push(&mut self, suffix: &[&str], metadata: serde_json::Value) {
+    /// Pushes one event. A product movement made during a drive names the
+    /// driven session, as the memo that moved it does; a test that moves a
+    /// product between drives names the session itself.
+    fn push(&mut self, suffix: &[&str], mut metadata: serde_json::Value) {
+        if matches!(suffix, ["pull", "product", "settled" | "cache_hit" | "displaced"])
+            && metadata.get("session_id").is_none()
+            && let Some(session) = self.driven_session()
+        {
+            metadata["session_id"] = session.into();
+        }
         let mut name = vec!["fz", "compiler2"];
         name.extend_from_slice(suffix);
         self.0.push(causal_event(&name, metadata));
+    }
+
+    /// The innermost session started and not yet finished.
+    fn driven_session(&self) -> Option<u64> {
+        let mut drives = Vec::new();
+        for event in &self.0 {
+            let id = event.metadata.get("session_id").and_then(serde_json::Value::as_u64);
+            match event.name.last().map(String::as_str) {
+                Some("started") if event.name.contains(&"session".to_string()) => drives.extend(id),
+                Some("finished") if event.name.contains(&"session".to_string()) => {
+                    drives.pop();
+                }
+                _ => {}
+            }
+        }
+        drives.last().copied()
     }
 
     fn session(&mut self, event: &str, id: u64) {
@@ -322,6 +347,39 @@ fn retained_session_classifies_hits_and_equal_reproduction_from_event_order() {
     assert_eq!(evaluation.session, 1);
     assert_eq!(evaluation.prior_evaluation, Some(3));
     assert_eq!(evaluation.cause, ProductEvaluationCause::ProductMovement);
+}
+
+/// A retained session keeps its memo between drives, and a fact that moves in
+/// between can displace one of its products. The next drive's evaluation of
+/// that product is caused by the displacement, and its prior evaluation is
+/// the one from the earlier drive.
+#[test]
+fn a_displacement_between_drives_causes_the_next_drives_evaluation() {
+    let product = serde_json::json!({"kind": "root_backend_product", "root_id": 1});
+    let mut events = ReplayEvents::default();
+    events.session("started", 1);
+    events.request(&product);
+    events.evaluate(&product, &[]);
+    let first_evaluation = events.0.len() - 1;
+    events.settle(&product, 1, true);
+    events.session("finished", 1);
+    events.push(
+        &["pull", "product", "displaced"],
+        serde_json::json!({"product": product, "session_id": 1}),
+    );
+    events.session("started", 1);
+    events.request(&product);
+    events.evaluate(&product, &[]);
+    events.session("finished", 1);
+
+    let report = CausalReport::derive(&events.0);
+    let evaluation = report
+        .product_evaluations
+        .last()
+        .expect("the second drive's evaluation");
+    assert_eq!(evaluation.session, 1);
+    assert_eq!(evaluation.prior_evaluation, Some(first_evaluation));
+    assert_eq!(evaluation.cause, ProductEvaluationCause::Displacement);
 }
 
 #[test]
@@ -2175,4 +2233,34 @@ fn with_changed_facts_in_reverse(mut event: PublicEvent) -> PublicEvent {
         std::cmp::Reverse(first_seen.iter().position(|seen| *seen == fact))
     });
     event
+}
+
+/// A retained product session outlives each drive of it: between drives, a
+/// fact it reads can move and displace one of its products. The replay files
+/// that movement under the session the event names, open or not, so a compile
+/// whose retained sessions move between drives replays to the end.
+#[test]
+fn a_product_moved_between_drives_of_its_session_replays() {
+    let trace = PublicTrace::compile_requests(
+        include_str!(
+            "../../fixtures/02047_a_record_default_that_is_a_constant_evaluates_to_its_value_including_a_remote_capture_as_in_elixir.fz"
+        ),
+        &[],
+    );
+    let mut open = 0usize;
+    let moved_between_drives = trace.events().iter().any(|event| {
+        let name = event.name.iter().map(String::as_str).collect::<Vec<_>>();
+        match name.as_slice() {
+            ["fz", "compiler2", "pull", "session", "started"] => open += 1,
+            ["fz", "compiler2", "pull", "session", "finished"] => open -= 1,
+            ["fz", "compiler2", "pull", "product", "displaced"] => return open == 0,
+            _ => {}
+        }
+        false
+    });
+    assert!(
+        moved_between_drives,
+        "02047 must displace a product between drives of its session, or this test reaches nothing"
+    );
+    CausalReport::derive(trace.events());
 }
