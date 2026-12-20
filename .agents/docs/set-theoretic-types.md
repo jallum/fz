@@ -236,7 +236,10 @@ coordinate replaced by what the sibling union adds to it, lies inside the axis
 union. A kept step leaves both unions the sets they were, and a strip of a grown
 rectangle holds the strip it held before, so a refused step stays refused. One
 widening is therefore one pass that asks every step once
-(`widen_to_axis_union`). When fusion joins two interned coordinates, it retains their handles while
+(`widen_to_axis_union`). Fusion runs first, until no pair merges. Only a fusion
+hands widening a new problem, so after a widening that grew something fusion is
+tried again, and widening runs again only if that fusion merged a pair
+(`fuse_tuple_rects`). When fusion joins two interned coordinates, it retains their handles while
 the other rectangles are examined. If that coordinate survives the carving,
 the ordinary typed union supplies its handle. For example, after joining
 `A` and `B`, joining `{tag,A}` and `{tag,B}` can reuse that child result.

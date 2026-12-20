@@ -864,34 +864,34 @@ pub(super) fn tuple_rectangle(elems: Vec<Ty>) -> Conj<TupleSig> {
 ///   does not depend on the order the steps are taken in.
 ///
 /// Fusion runs to fixpoint first because it strictly reduces the rectangle
-/// count; widening then runs against a settled sibling set. The pair repeats
-/// only while something changed, so the walk is bounded by the rectangle count
-/// it started with.
+/// count. Widening then runs once over that sibling set, and one pass is its
+/// fixpoint. Only a fusion hands widening a new problem, so widening runs
+/// again only when its own growth enabled one.
 pub(super) fn fuse_tuple_rects(cx: TyCtx<'_>, mut rects: Vec<Rect>) -> Vec<Rect> {
     if rects.len() < 2 {
         return rects;
     }
-    loop {
-        let fused = fuse_one_coordinate_unions(
-            &mut rects,
-            |left, right| left.same_as(right, cx),
-            |left, right| {
-                let descr = Box::new(left.descr(cx).union(cx, right.descr(cx)));
-                Some(match (left, right) {
-                    (Coord::Interned(left), Coord::Interned(right)) => Coord::TupleUnion {
-                        descr,
-                        left: *left,
-                        right: *right,
-                    },
-                    _ => Coord::Built(descr),
-                })
-            },
-        );
-        let widened = widen_to_axis_union(cx, &mut rects);
-        if !fused && !widened {
-            return rects;
-        }
-    }
+    fuse_tuple_coordinates(cx, &mut rects);
+    while widen_to_axis_union(cx, &mut rects) && fuse_tuple_coordinates(cx, &mut rects) {}
+    rects
+}
+
+fn fuse_tuple_coordinates(cx: TyCtx<'_>, rects: &mut Vec<Rect>) -> bool {
+    fuse_one_coordinate_unions(
+        rects,
+        |left, right| left.same_as(right, cx),
+        |left, right| {
+            let descr = Box::new(left.descr(cx).union(cx, right.descr(cx)));
+            Some(match (left, right) {
+                (Coord::Interned(left), Coord::Interned(right)) => Coord::TupleUnion {
+                    descr,
+                    left: *left,
+                    right: *right,
+                },
+                _ => Coord::Built(descr),
+            })
+        },
+    )
 }
 
 /// `{A,C} ∨ {B,C} = {A∨B, C}`, to fixpoint. Reports whether anything merged.
