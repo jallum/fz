@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "elixir-parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-20T22:51:57Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "An except: import of a module the scope already imports adds only its exceptions",
   "type": "task",
-  "updated_at": "2026-12-20T22:51:57Z"
+  "updated_at": "2026-12-20T22:51:58Z"
 }
