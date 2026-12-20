@@ -1,6 +1,8 @@
 {
   "assignee": "fz-engine-2",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-t93.72"
+  ],
   "blocks": [],
   "created": "2026-12-20T22:11:31Z",
   "description": "Proposed by fz-engine-2 (fz-t93.72 paper, fz-probes/t93_72/paper.md); filed by the Coordinator 2026-12-20 after a board search (recursive cycle member: nothing equal; nearest fz-t93.72, open, which names the other 15).\nFinding: of the 25 Unexplained product re-evaluations on 02047's CLI interp stream after fz-t93.71, 15 are retained-product re-drives (fz-t93.72). The other 10 are same-drive recursive-cycle members and predate fz-t93.71: a cycle member's re-evaluation inside one drive has no named movement in the replay window.\nQuestion first: which side is missing it, the stream or the replay? Paper before any fix.\nDone when: every re-evaluation of a recursive cycle member within a drive names its cause on 02047 and the controls (or each remaining Unexplained is named by reason in a paper), through production telemetry events, nothing computed for telemetry; no pin changes without the user.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A recursive cycle member's re-evaluation within a drive names its cause",
   "type": "task",
-  "updated_at": "2026-12-20T22:11:32Z"
+  "updated_at": "2026-12-20T22:11:34Z"
 }

@@ -1,7 +1,9 @@
 {
   "assignee": "fz-engine-2",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-t93.73"
+  ],
   "created": "2026-12-20T22:03:10Z",
   "description": "Proposed by fz-engine-2 (found while landing fz-t93.71; PR from c2ebbb327); filed by the Coordinator 2026-12-20 after a board search (Unexplained, names its cause, retained product: nothing equal; nearest fz-9zq.49 closed, job starts and reparks name their cause).\nFinding: on 02047's CLI interp stream (same 20,918 product evaluations), once re-driven sessions' first evaluations have their prior (fz-t93.71), 15 of them come out Unexplained: a prior exists, but no named movement lies in the window (Unexplained 10 -\u003e 25). Candidates: a movement the stream does not name (invalidate_products' in-progress or pending paths emit nothing), or validation events, which the replay does not index.\nQuestion first: which side is missing it, the stream (an unnamed movement) or the replay (an unindexed event)? Paper before fix.\nDone when: every re-evaluation of a retained product across drives names its cause on 02047 and the controls (Unexplained falls to the count a paper justifies, each remaining one named by reason), through production telemetry events, with no counter computed only for telemetry; no pin changes without the user.",
   "id": "fz-t93.72",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Every re-evaluation of a retained product across drives names its cause",
   "type": "task",
-  "updated_at": "2026-12-20T22:03:13Z"
+  "updated_at": "2026-12-20T22:11:34Z"
 }
