@@ -455,11 +455,13 @@ impl Region {
         let Some(mut at) = self.top_chunk() else {
             return (None, None);
         };
+        // Whatever comes next, `at` stops being where `top` is or holds nothing
+        // live, so its recorded end is where its live frames end now.
+        at.set_used_end(self.live_end(at));
         if self.top == at.frames_start() {
             // Nothing of this chunk is live: a frame too large for its window starts it over.
             (Some(at), at.older())
         } else {
-            at.set_used_end(self.live_end(at));
             (at.newer(), Some(at))
         }
     }

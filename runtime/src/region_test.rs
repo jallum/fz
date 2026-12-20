@@ -513,3 +513,33 @@ fn the_chunks_a_region_holds_are_in_use_bytes_and_its_peak() {
 fn a_chunk_header_is_forty_eight_bytes() {
     assert_eq!(HEADER_BYTES, 48);
 }
+
+/// Intent: a frame too large for the embedded first chunk, pushed once every
+/// frame has been released back to that chunk's start, is the only live frame.
+/// The frames the chunk held before its frames first moved on to a second
+/// chunk are dead and are neither walked nor counted.
+#[test]
+fn a_large_frame_pushed_onto_an_emptied_embedded_chunk_is_the_only_live_frame() {
+    let layout = std::alloc::Layout::from_size_align(REGION_CHUNK_BYTES, REGION_CHUNK_BYTES).unwrap();
+    let base = unsafe { std::alloc::alloc(layout) };
+    let mut region = unsafe { Region::on_embedded_chunk(base) };
+    let first = push_frame(&mut region, 2);
+    while region.chunk_count() < 2 {
+        push_frame(&mut region, 2);
+    }
+    region.release(first);
+    assert_eq!(region.live_bytes(), 0, "every frame is released");
+
+    let large = push_frame(&mut region, 100);
+    let size = unsafe { closure_size(large) };
+    assert!(
+        size > REGION_CHUNK_BYTES - HEADER_BYTES,
+        "the frame does not fit the embedded chunk"
+    );
+
+    assert_eq!(frames(&region), vec![large], "only the large frame is walked");
+    assert_eq!(region.live_bytes(), size, "only the large frame's bytes are live");
+
+    region.free_all();
+    unsafe { std::alloc::dealloc(base, layout) };
+}
