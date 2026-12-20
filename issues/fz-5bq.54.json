@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-5bq.58"
+  ],
   "blocks": [
     "fz-5bq.56"
   ],
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "A local function called by its bare name where an imported function has that name and arity is refused, as in Elixir",
   "type": "task",
-  "updated_at": "2026-12-19T19:01:00Z"
+  "updated_at": "2026-12-20T22:51:59Z"
 }

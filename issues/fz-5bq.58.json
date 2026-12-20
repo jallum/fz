@@ -1,7 +1,9 @@
 {
   "assignee": "elixir-parity",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-5bq.54"
+  ],
   "created": "2026-12-20T22:51:57Z",
   "description": "Proposed by Elixir Parity (fz-5bq.54 cost analysis, bench 5bq54: bare_calls +2.50% cycles / +2.30% instructions, others +0.38..+0.86% cycles; counts only in fz-parity-shelf/outcomes/5bq54/walks/counts.txt); filed by the Coordinator 2026-12-20 after a board search (ImportsReplaced, import_excepts, except: re-bind: nothing equal). Owner: elixir-parity. Stacks BELOW fz-5bq.54 (fz-5bq.54 is rebased on it).\nFact (counts, debug profile): an `import M, except: [...]` of a module the scope ALREADY imports is applied as ImportsReplaced plus a full re-bind of every name of M, so every scope inside the importing module carries M's bindings twice and EVERY name walk there is longer (average bare-lookup chain on 01160: 235.6 -\u003e 265.6 entries). It accounts for +121,942 .. +288,375 chain entries on four programs: the largest part of fz-5bq.54's measured rise (the two lines fz-5bq.54 adds, `import Kernel, except: [...]` in lib/enum.fz and lib/string.fz, trigger it). With the refusal disabled and those two lines removed, bare-lookup and other-walk entries equal base exactly.\nChange: `except:` on a module the scope already imports pushes only the ImportExcepted entries on top of the standing import; the walk skips an imported binding a newer exception names. Removes ImportsReplaced plus the full re-bind for that case.\nRules: paper first (the exact semantics of repeated imports against Elixir's import rules, with the cases `import M` then `import M, except:`; `import M, except:` then `import M, only:`; two excepts; a scope inside); red-first tests; the removal ledger by name (scope_directives' replace path, named_origins' filter, their tests) counting lines removed against added; counts before/after on the five 5bq54 programs; cost claims only from a bench slot; no pin or ceiling changes without the user. Unknown to be answered in the paper: whether this also removes Enum's wait on Kernel's interface (the extra parked DefineModule run).\nDone when: every `import M, except:` after an earlier import of M behaves as Elixir (fixture rows, red first), the full re-bind path is gone, bare-lookup chain entries on the five programs equal base's plus the number of excepted names, and the removals are listed; fz-5bq.54 is rebased on it.",
   "id": "fz-5bq.58",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "An except: import of a module the scope already imports adds only its exceptions",
   "type": "task",
-  "updated_at": "2026-12-20T22:51:58Z"
+  "updated_at": "2026-12-20T22:51:59Z"
 }
