@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "codex-static-reach",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-20T21:57:51Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "One parameterized job serves an executable's input layouts and return layout",
   "type": "task",
-  "updated_at": "2026-12-20T21:57:51Z"
+  "updated_at": "2026-12-20T21:57:52Z"
 }
