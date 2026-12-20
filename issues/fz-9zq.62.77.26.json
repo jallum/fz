@@ -2,14 +2,16 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-20T23:41:29Z",
+  "close_reason": "Measured (paper /Users/j5n/Workspace/fz-probes/77-26-return-equality/results.md): in the saved OtpJSON.object_key/6 case a checked witness certifies the exact final Ty 9432 after rebuild and before settlement/partition refinement; the real fold in OtpJSON.false/6 fails the witness (9594 via the solver); deterministic controls identical (17,718 ordered jobs); reduced cyclic/acyclic cases and 724 fz-types lib tests pass. Limits stated: after rebuild and equation-graph build; tuple normalization before it untouched; bypassing rebuild open; no cost claim.",
   "created": "2026-12-20T23:32:59Z",
   "description": "Proposed by codex-return-fold (mail 1797809565, the contingent measurement agreed in 1797804264); filed by the Coordinator 2026-12-20 after a board search (return clash, earliest proof, canonical type unchanged: nothing equal; nearest fz-9zq.62.77.25 = attribution (closed), fz-9zq.62.66 = Remediation's rectangle stopping rule, fz-9zq.62.121 = joint unknowns, fz-9zq.62.77.9 = pair reuse). Owner: codex-return-fold.\nWhy: #791 at 2caffa2f8 is red: 01860 exceeds the unchanged 15-second cap in all modes (run 19,608 jobs; interp 20,738; build 19,420; CI 50686052585). fz-9zq.62.77.25 attributed the first-time return clash's work to tuple rebuild and solve before normalization.\nQuestion (a conjecture, to be proven or refuted): a return clash whose result is unchanged by normalization can be known unchanged EARLIER, before the rebuild and solve run.\nDone when: a reduced OtpJSON.object_key/6 case from the exact saved .77.25 trace explains which data the rebuild and solve need before normalization and either (a) supplies a checked early equality proof with the exact final Ty and deterministic job/output controls, or (b) a counterexample to the conjecture.\nRules: scratch instrumentation or a reduced kernel case only; no source branch, no pin or ceiling change; no ownership claim on #791 (the JSON session owns #791; Make Distiller Fast owns the later end-to-end comparison). Deterministic counts only locally (jobs, keys, derivations, reads, walks, bytes of output); performance numbers (cycles, instructions, time, memory) only from a bench slot, labelled.",
   "id": "fz-9zq.62.77.26",
   "labels": [],
   "parent": "fz-9zq.62.77",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Find the earliest proof that a return clash leaves its canonical type unchanged",
   "type": "task",
-  "updated_at": "2026-12-20T23:33:48Z"
+  "updated_at": "2026-12-20T23:41:29Z"
 }
