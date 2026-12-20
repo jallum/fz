@@ -794,7 +794,7 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
             CodegenValue::RawF64(_) => b.ins().iconst(types::I8, ValueKind::FLOAT.tag() as i64),
             CodegenValue::RawAtom(_) => b.ins().iconst(types::I8, ValueKind::ATOM.tag() as i64),
             CodegenValue::Condition(_) => b.ins().iconst(types::I8, ValueKind::ATOM.tag() as i64),
-            CodegenValue::Known { payload, kind } => known_kind_ref_tag(b, payload, kind),
+            CodegenValue::Known { kind, .. } => known_kind_ref_tag(b, kind),
             CodegenValue::Stored { kind, .. } => b.ins().ireduce(types::I8, kind),
             CodegenValue::AnyRef(_) => unreachable!("handled above"),
         }

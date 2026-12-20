@@ -77,14 +77,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalk for EntryWalker<'a, '_, T> {
         let mark = self.walk.claims.selected.len();
         let entry = &self.entries[entry_id.as_u32() as usize];
         let mut local = scope.clone();
-        apply_steps(
-            self.world,
-            &entry.steps,
-            &mut local,
-            self.calls,
-            self.activation,
-            self.walk,
-        )?;
+        apply_steps(self.world, &entry.steps, &mut local, self.activation, self.walk)?;
         merge_value_types(self.world, self.value_types, &local);
         Ok(Entered::Walking(EntryVisit {
             entry: entry_id,
