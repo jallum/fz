@@ -1,5 +1,5 @@
 {
-  "assignee": "codex-return-fold",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-20T21:31:29Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-9zq.62.77",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Account for tuple normalization within first-time return clashes on 01860",
   "type": "task",
-  "updated_at": "2026-12-20T21:31:30Z"
+  "updated_at": "2026-12-20T21:31:52Z"
 }
