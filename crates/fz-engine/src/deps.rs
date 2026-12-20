@@ -303,8 +303,10 @@ where
         self.derivations.get(job).unwrap_or(&self.no_derivations)
     }
 
-    /// Records the publishers `job` owns after a run. Emission order is the
-    /// wake order downstream, so the set keeps it.
+    /// Records the publishers `job` owns after a run, in emission order. That
+    /// is the order the publishers' changes arrive in, and arrival breaks the
+    /// tie between two changes to one fact in the change queue
+    /// (`FactChangeQueue`), so the set keeps it.
     pub fn replace_derivations(&mut self, job: P::Run, next: OrderedSet<P>) {
         if next.is_empty() {
             self.derivations.remove(&job);

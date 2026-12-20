@@ -2116,3 +2116,63 @@ fn every_repark_names_its_queue_cause_and_its_park_cause() {
         );
     }
 }
+
+/// A completion lists the facts it changed in the order its job emitted them,
+/// and a job that publishes several facts from one hash set emits them in an
+/// order that moves from one process to the next. Nothing reads that order
+/// across facts: the canonical work comparand two runs are compared by is the
+/// same whichever order the facts arrive in. Each fact keeps its own records in
+/// order, since a completion moves a fact from its first record's before-state
+/// to its last record's after-state.
+#[test]
+fn the_canonical_work_comparand_is_blind_to_the_order_of_a_completions_changed_facts() {
+    let trace = PublicTrace::compile_requests(include_str!("../../fixtures/00420_enum_take_drop_split.fz"), &[]);
+    let reordered = trace
+        .events()
+        .iter()
+        .cloned()
+        .map(with_changed_facts_in_reverse)
+        .collect::<Vec<_>>();
+    assert_ne!(
+        reordered.iter().map(|event| &event.metadata).collect::<Vec<_>>(),
+        trace.events().iter().map(|event| &event.metadata).collect::<Vec<_>>(),
+        "the fixture must have a completion that changes several facts, or the test reaches nothing"
+    );
+    assert_eq!(
+        CausalReport::derive(&reordered).canonical_multiset(),
+        CausalReport::derive(trace.events()).canonical_multiset(),
+    );
+}
+
+/// `event` with each completion's changed facts in the reverse of the order
+/// they first appear, every fact's own records still in their order.
+fn with_changed_facts_in_reverse(mut event: PublicEvent) -> PublicEvent {
+    let Some(serde_json::Value::Array(changed)) = event
+        .metadata
+        .get_mut("completion")
+        .and_then(|completion| completion.get_mut("changed"))
+    else {
+        return event;
+    };
+    let identity = |change: &serde_json::Value| {
+        let mut fact = change.clone();
+        if let Some(fields) = fact.as_object_mut() {
+            for state in ["old_revision", "new_revision", "old_settled", "new_settled"] {
+                fields.remove(state);
+            }
+        }
+        fact
+    };
+    let mut first_seen = Vec::new();
+    for change in changed.iter() {
+        let fact = identity(change);
+        if !first_seen.contains(&fact) {
+            first_seen.push(fact);
+        }
+    }
+    changed.sort_by_key(|change| {
+        let fact = identity(change);
+        std::cmp::Reverse(first_seen.iter().position(|seen| *seen == fact))
+    });
+    event
+}
