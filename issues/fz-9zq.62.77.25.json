@@ -2,14 +2,15 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-20T21:42:18Z",
   "created": "2026-12-20T21:31:29Z",
   "description": "Proposed by codex-return-fold (user's go-ahead on the 01860 first-time return clash experiment is CLAIMED, relayed); filed by the Coordinator 2026-12-20 after a board search (first-time return clash, tuple normalization, rectangle: no ticket equal). .77.23 closed on the aggregate; fz-9zq.62.66 / #1466 owns rechecking unchanged rectangles (the measurement separates that overlap); fz-9zq.62.121 is the separate ReturnType wake question. Owner: codex-return-fold. Measurement only: read-only; no kernel or source change, no pin, no push, no shared bench, nothing of Optimize's .398 work. Disposable worktree under fz-probes/01860-first-clash/tree with temporary attribution; patch and results outside the checkout, paper in fz-probes/. Predictions first.\nDone when: on current develop (base 58deb52a0) with unchanged #791's fixture, the paper identifies the clash producers and readers by activation and wake, how often each rebuild or solve enters tuple normalization, rectangle counts and repeated work inside a single clash, reconciled with ordered jobs and the 01951/01253 controls; names the first avoidable operation or records no candidate. Any removal found becomes its own ticket with a removal ledger.",
   "id": "fz-9zq.62.77.25",
   "labels": [],
   "parent": "fz-9zq.62.77",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Account for tuple normalization within first-time return clashes on 01860",
   "type": "task",
-  "updated_at": "2026-12-20T21:31:52Z"
+  "updated_at": "2026-12-20T21:42:18Z"
 }
