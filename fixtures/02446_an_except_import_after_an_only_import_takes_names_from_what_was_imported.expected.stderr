@@ -1,0 +1,6 @@
+error[lower/unbound]: compiler2 lowering found unresolved direct runtime callee `c/1`
+  --> fixtures/02446_an_except_import_after_an_only_import_takes_names_from_what_was_imported.fz:16:34
+   |
+16 |   def run, do: IO.inspect({a(1), c(1)})
+   |                                  ^^^^
+   |

@@ -1,0 +1,19 @@
+#---
+# purpose: "import L, except: [b: 1] written after import L, only: [a: 1, b: 1] takes b away from what is imported and brings nothing else in, so c/1 is undefined as it is in Elixir"
+# kind: run
+# expect: diagnostic
+# diagnostic.code: lower/unbound
+#---
+defmodule L do
+  def a(x), do: {:a, x}
+  def b(x), do: {:b, x}
+  def c(x), do: {:c, x}
+end
+
+defmodule M do
+  import L, only: [a: 1, b: 1]
+  import L, except: [b: 1]
+  def run, do: IO.inspect({a(1), c(1)})
+end
+
+M.run()

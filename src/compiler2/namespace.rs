@@ -35,20 +35,36 @@ pub enum NamespaceSymbol {
     Splice(QuotedSourceRoot),
 }
 
+/// The import a binding came from: the module, and the arity the module
+/// exports the name at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct Import {
+    module: ModuleId,
+    arity: usize,
+}
+
 /// What one link of a scope's binding chain says.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Entry {
     /// A name bound to a symbol; every name lookup reads these. `imported_from`
-    /// names the module an `import` took the binding from.
+    /// names the import that brought the binding in.
     Named {
         name: String,
         symbol: NamespaceSymbol,
-        imported_from: Option<ModuleId>,
+        imported_from: Option<Import>,
     },
     /// Every binding an earlier `import` of this module made is gone from
     /// here back: importing a module again replaces what the first import
     /// brought in.
     ImportsReplaced(ModuleId),
+    /// An `import` of `module` left `name/arity` out: its `except:` names it.
+    /// A binding an earlier import of `module` made for that name and arity
+    /// is gone from here on.
+    ImportExcepted {
+        module: ModuleId,
+        name: String,
+        arity: usize,
+    },
     /// A macro `require` made callable by its qualified name. It binds no
     /// name, so no lookup by name can meet it.
     RequiredMacro(FunctionId),
@@ -117,20 +133,22 @@ impl NamespaceStore {
         })
     }
 
-    /// Binds `name` to a callable `import` took from `module`.
+    /// Binds `name` to a callable `import` took from `module`, which exports
+    /// it at `arity`.
     pub fn bind_import(
         &mut self,
         head: Namespace,
         name: impl Into<String>,
         symbol: NamespaceSymbol,
         module: ModuleId,
+        arity: usize,
     ) -> Namespace {
         self.push(
             head,
             Entry::Named {
                 name: name.into(),
                 symbol,
-                imported_from: Some(module),
+                imported_from: Some(Import { module, arity }),
             },
         )
     }
@@ -140,12 +158,36 @@ impl NamespaceStore {
     pub fn replace_imports_of(&mut self, head: Namespace, module: ModuleId) -> Namespace {
         let imported = self
             .entries(head)
-            .any(|entry| matches!(entry, Entry::Named { imported_from: Some(from), .. } if *from == module));
+            .any(|entry| matches!(entry, Entry::Named { imported_from: Some(from), .. } if from.module == module));
         if imported {
             self.push(head, Entry::ImportsReplaced(module))
         } else {
             head
         }
+    }
+
+    /// Records that the import of `module` being bound leaves `name/arity` out.
+    pub fn bind_import_exception(
+        &mut self,
+        head: Namespace,
+        module: ModuleId,
+        name: impl Into<String>,
+        arity: usize,
+    ) -> Namespace {
+        self.push(
+            head,
+            Entry::ImportExcepted {
+                module,
+                name: name.into(),
+                arity,
+            },
+        )
+    }
+
+    /// Whether the chain from `head` holds a live binding an import of
+    /// `module` made.
+    pub fn imports(&self, head: Namespace, module: ModuleId) -> bool {
+        self.named_origins(head).any(|(_, _, from)| from == Some(module))
     }
 
     /// Records that `macro_function` may be called by its qualified name from
@@ -183,12 +225,15 @@ impl NamespaceStore {
     pub fn required_modules(&self, head: Namespace) -> impl Iterator<Item = ModuleId> {
         self.entries(head).filter_map(|entry| match entry {
             Entry::RequiredModule(module) => Some(*module),
-            Entry::Named { .. } | Entry::RequiredMacro(_) | Entry::ImportsReplaced(_) => None,
+            Entry::Named { .. }
+            | Entry::RequiredMacro(_)
+            | Entry::ImportsReplaced(_)
+            | Entry::ImportExcepted { .. } => None,
         })
     }
 
     /// The chain's live named bindings from `head`, newest first: the ones a
-    /// later import of the same module has not replaced.
+    /// later import of the same module has neither replaced nor left out.
     pub fn named(&self, head: Namespace) -> impl Iterator<Item = (&str, &NamespaceSymbol)> {
         self.named_origins(head).map(|(name, symbol, _)| (name, symbol))
     }
@@ -196,15 +241,27 @@ impl NamespaceStore {
     /// `named`, with the module an `import` took each binding from.
     pub fn named_origins(&self, head: Namespace) -> impl Iterator<Item = (&str, &NamespaceSymbol, Option<ModuleId>)> {
         let mut replaced: Vec<ModuleId> = Vec::new();
+        let mut excepted: Vec<(ModuleId, &str, usize)> = Vec::new();
         self.entries(head).filter_map(move |entry| match entry {
             Entry::Named {
                 name,
                 symbol,
                 imported_from,
             } => match imported_from {
-                Some(module) if replaced.contains(module) => None,
-                _ => Some((name.as_str(), symbol, *imported_from)),
+                Some(import)
+                    if replaced.contains(&import.module)
+                        || excepted.contains(&(import.module, name.as_str(), import.arity)) =>
+                {
+                    None
+                }
+                _ => Some((name.as_str(), symbol, imported_from.map(|import| import.module))),
             },
+            Entry::ImportExcepted { module, name, arity } => {
+                if !replaced.contains(module) {
+                    excepted.push((*module, name, *arity));
+                }
+                None
+            }
             Entry::ImportsReplaced(module) => {
                 replaced.push(*module);
                 None

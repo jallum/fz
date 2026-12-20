@@ -513,6 +513,24 @@ declared later in the same scope:
    Set-valued `import M` / `import M, except: ...` and the corresponding
    `require` forms wait on `FactKey::ModuleInterface(module)`, because they
    need the provider's full exported callable set before they can bind names.
+   An import of a module the scope already imports replaces what the earlier
+   one brought in (`NamespaceStore::replace_imports_of` pushes an
+   `ImportsReplaced` entry, then the selected callables bind again), with one
+   exception, which is Elixir's rule (`elixir_import.erl`, `import_selected`):
+   `import M, except: [...]` with no `only:`, where the scope holds a live
+   import of `M` (`NamespaceStore::imports`), binds nothing. It pushes one
+   `ImportExcepted { module, name, arity }` entry per listed name
+   (`ScopeDirective::except_from_standing_import`), and the live filter
+   (`NamespaceStore::named_origins`) drops a binding imported from `M` at
+   that name and arity once it has passed such an entry. So the names leave
+   what is imported, and a name the earlier import did not bring in stays out:
+   after `import L, only: [a: 1, b: 1]`, `import L, except: [b: 1]` leaves
+   `a/1` alone. Exceptions add up, and an `ImportsReplaced` for the module
+   ends them. Each import binding records the arity its module exports it at,
+   which is what the filter compares. Every `except:` name must be an export
+   of the module (`resolve/unknown-import`); for the standing-import form
+   that check is `refuse_unexported_exceptions`, the form's only read of the
+   module's interface.
    `require` also publishes the required module path into the lexical
    namespace so qualified remote macro calls can resolve the module name. For
    a dotted path such as `Foo.Bar`, the full path is made visible through

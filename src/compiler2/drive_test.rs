@@ -18153,6 +18153,61 @@ fn a_call_to_a_function_a_dotted_module_lacks_names_the_function() {
     );
 }
 
+const THREE_EXPORTS: &str =
+    "defmodule L do\n  def a(x), do: {:a, x}\n  def b(x), do: {:b, x}\n  def c(x), do: {:c, x}\nend\n";
+
+/// `except:` where the module is already imported takes names away from what
+/// is imported; it does not go back to the module's exports for the rest.
+#[test]
+fn an_except_import_of_a_module_already_imported_brings_nothing_new_in() {
+    let reports = diagnostics_of_a_failed_compile(&format!(
+        "{THREE_EXPORTS}defmodule M do\n  import L, only: [a: 1, b: 1]\n  import L, except: [b: 1]\n  \
+         def run(), do: {{a(1), c(1)}}\nend\ndef main() do\n  dbg(M.run())\nend\n"
+    ));
+    assert_eq!(
+        reports
+            .iter()
+            .map(|(code, _, text)| (*code, text.as_str()))
+            .collect::<Vec<_>>(),
+        vec![(codes::LOWER_UNBOUND.0, "c(1)")],
+        "c/1 was never imported, so the call has nothing to reach: {reports:?}",
+    );
+}
+
+/// A second `except:` leaves its names out as well as the first one's.
+#[test]
+fn a_second_except_import_keeps_out_what_the_first_left_out() {
+    let reports = diagnostics_of_a_failed_compile(&format!(
+        "{THREE_EXPORTS}defmodule M do\n  import L, except: [a: 1]\n  import L, except: [b: 1]\n  \
+         def run(), do: {{c(1), a(1)}}\nend\ndef main() do\n  dbg(M.run())\nend\n"
+    ));
+    assert_eq!(
+        reports
+            .iter()
+            .map(|(code, _, text)| (*code, text.as_str()))
+            .collect::<Vec<_>>(),
+        vec![(codes::LOWER_UNBOUND.0, "a(1)")],
+        "a/1 stays out after the second import: {reports:?}",
+    );
+}
+
+/// An `except:` name must be an export of the module, where the module is
+/// already imported as where it is not.
+#[test]
+fn an_except_import_of_a_module_already_imported_refuses_a_name_the_module_does_not_export() {
+    let reports = diagnostics_of_a_failed_compile(&format!(
+        "{THREE_EXPORTS}defmodule M do\n  import L\n  import L, except: [nope: 3]\n  \
+         def run(), do: a(1)\nend\ndef main() do\n  dbg(M.run())\nend\n"
+    ));
+    assert_eq!(
+        reports
+            .iter()
+            .map(|(code, message, _)| (*code, message.as_str()))
+            .collect::<Vec<_>>(),
+        vec![(codes::RESOLVE_UNKNOWN_IMPORT.0, "module `L` does not export `nope/3`")],
+    );
+}
+
 fn rescuing(head: &str) -> String {
     format!(
         "defmodule Plain do\n  def x(), do: 1\nend\ndefmodule Point do\n  defstruct [:x]\nend\n\
