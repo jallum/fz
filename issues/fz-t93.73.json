@@ -5,13 +5,13 @@
   ],
   "blocks": [],
   "created": "2026-12-20T22:11:31Z",
-  "description": "Proposed by fz-engine-2 (fz-t93.72 paper, fz-probes/t93_72/paper.md); filed by the Coordinator 2026-12-20 after a board search (recursive cycle member: nothing equal; nearest fz-t93.72, open, which names the other 15).\nFinding: of the 25 Unexplained product re-evaluations on 02047's CLI interp stream after fz-t93.71, 15 are retained-product re-drives (fz-t93.72). The other 10 are same-drive recursive-cycle members and predate fz-t93.71: a cycle member's re-evaluation inside one drive has no named movement in the replay window.\nQuestion first: which side is missing it, the stream or the replay? Paper before any fix.\nDone when: every re-evaluation of a recursive cycle member within a drive names its cause on 02047 and the controls (or each remaining Unexplained is named by reason in a paper), through production telemetry events, nothing computed for telemetry; no pin changes without the user.",
+  "description": "Proposed by fz-engine-2 (fz-t93.72 update 2026-12-20); re-scoped by the Coordinator from \"A recursive cycle member's re-evaluation within a drive names its cause\": with fz-t93.72's classifier rule (a product's own Displacement is the cause only when no wait moved) 9 of the 10 cycle members turn out to be pending resets and are named; ONE Unexplained remains on 02047 and it is not a telemetry gap but possibly repeated work.\nSignal (counts, 02047 CLI interp stream, after .72): backend_executable (root 16, fn 657, session 18): its wait (abi_executable fn 657) is still pending and did NOT move, so nothing displaced it; root_backend_product re-runs and asks for it again, and ProductDriver::pull re-runs a still-pending product: it serves only a produced key from the memo, and a pending one is begun afresh.\nQuestion first: is the rerun needed, or can the producer resume on its recorded wait? Paper before any fix. Any removal this allows (a rerun path, a reset) goes in the ledger; no pin or count change without the user.\nDone when: either (a) a re-request of a pending product whose waits have not moved resumes on the recorded wait (red-first test over 02047's chain; ordered jobs and output identical except the named moves), or (b) a paper shows the rerun is required and says why, and the remaining Unexplained is named by reason in the replay; counts only, no performance claim without a bench slot.\nBlocked by fz-t93.72.",
   "id": "fz-t93.73",
   "labels": [],
   "parent": "fz-t93",
   "priority": 3,
   "status": "open",
-  "title": "A recursive cycle member's re-evaluation within a drive names its cause",
+  "title": "A re-request of a pending product whose waits have not moved re-runs its producer",
   "type": "task",
-  "updated_at": "2026-12-20T22:11:34Z"
+  "updated_at": "2026-12-20T22:38:34Z"
 }
