@@ -350,8 +350,13 @@ folds nothing dispatches nothing.
 shared `AppliedStep` body once and both the standalone `AppliedStep` opaque
 arm and the `JobCompletion` arm call it, so the two can never drift apart:
 `"changed"` is every `FactChange` as a full identity object (`kind` + ids,
-`old_revision`/`new_revision`, `old_settled`/`new_settled`), in the typed
-completion order; `"wakes"` is every `Wake` this completion
+`old_revision`/`new_revision`, `old_settled`/`new_settled`), in the order the
+completion's derivations emitted them. That order is not stable across facts:
+a job that publishes facts from a hash set (for one, a runtime demand's
+`RuntimeDemandInput` sends) emits them in an order that moves from one process
+to the next. One fact's own records keep their order, and nothing reads the
+order across facts: the scheduler dispatches by typed key, and two runs compare
+by `canonical_multiset()`; `"wakes"` is every `Wake` this completion
 caused, in wake order, each `{"cause": <FactUse identity>, "job": <Job
 identity>, "admission": "started"|"already_pending", "shift": bool}` —
 a job found already pending by two distinct causes in the same `Scheduler::

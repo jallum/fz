@@ -195,8 +195,9 @@ pub struct FactMovement<F> {
 pub struct FactReplace<F> {
     pub changed: Vec<FactChange<F>>,
     /// The keys this job now publishes, in the order the job emitted them.
-    /// That order is load-bearing: it becomes the wake order downstream
-    /// (fz-f98.19).
+    /// Each key appears once, and the scheduler dispatches the changes they
+    /// cause smallest typed key first (`FactChangeQueue`), so this order is
+    /// not the wake order: it is the order of the reported `changed` list.
     pub output_keys: OrderedSet<F>,
 }
 
@@ -524,8 +525,8 @@ where
             );
         }
         // Emission order first, then whatever this job used to own and no longer
-        // does. Both halves are ordered, so `changed` is too, and `changed`
-        // becomes the wake order.
+        // does: the order `changed` is reported in. The scheduler dispatches
+        // the changes by typed key, so this is not the wake order.
         let withdrawn = previous_output_keys.iter().filter(|key| !output_keys.contains(*key));
         let touched = output_keys
             .iter()
