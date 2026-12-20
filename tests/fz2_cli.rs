@@ -1576,9 +1576,55 @@ fn twenty_builds_of_quicksort_leave_small_logs_of_the_same_size() {
     );
 }
 
+/// A built program is a function of its source and of the runtime archive's bytes,
+/// not of where that archive lives: two byte-identical copies of the archive in
+/// different directories link the same executable.
+#[test]
+fn byte_identical_runtime_archives_in_different_directories_build_byte_identical_programs() {
+    let source_path = ScratchPath::new("fz2_archive_path", ".fz");
+    let out_bin = ScratchPath::new("fz2_archive_path", ".bin");
+    write(&source_path, "def main(), do: 7\n").expect("write the program");
+    let archive = read(env!("FZ_AOT_EMBEDDED_RUNTIME_STATICLIB")).expect("read the runtime archive");
+    let directories = [
+        ScratchPath::new("fz2_archive_here", ""),
+        ScratchPath::new("fz2_archive_somewhere_else", ""),
+    ];
+    let builds: Vec<Vec<u8>> = directories
+        .iter()
+        .map(|directory| {
+            std::fs::create_dir(directory).expect("make the archive's directory");
+            let copy = directory.join("libfz_runtime.a");
+            write(&copy, &archive).expect("copy the runtime archive");
+            let build = Command::new(FZ2_BIN)
+                .env("FZ_AOT_RUNTIME_STATICLIB", &copy)
+                .args([
+                    OsStr::new("build"),
+                    source_path.as_os_str(),
+                    OsStr::new("-o"),
+                    out_bin.as_os_str(),
+                ])
+                .output()
+                .expect("invoke fz2 binary");
+            assert!(
+                build.status.success(),
+                "build linking {} should succeed; stderr={:?}",
+                copy.display(),
+                String::from_utf8_lossy(&build.stderr)
+            );
+            read(&out_bin).expect("read the built binary")
+        })
+        .collect();
+    assert!(
+        builds[0] == builds[1],
+        "the archive's directory must not reach the built program; sizes {:?}",
+        builds.iter().map(Vec::len).collect::<Vec<_>>()
+    );
+}
+
 /// Building the same program again yields the same bytes: no emitted symbol, shim order
 /// or data object depends on the per-process hash seed. Every build writes the same
-/// output path, because the linker derives the image's UUID from it.
+/// output file name, because the linker derives the image's UUID and its signature's
+/// identifier from it.
 #[test]
 fn three_builds_of_a_program_with_several_back_edge_loops_are_byte_identical() {
     let source_path = ScratchPath::new("fz2_identical_build", ".fz");

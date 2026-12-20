@@ -1547,7 +1547,18 @@ the tree rewrites the archive at that path, so a copy of `fz2` taken from a tree
 links the tree's current archive; the layout check refuses it when the layout
 has moved since the copy was built.
 
-Building the same program twice to the same output path gives the same bytes.
+Building the same program twice to the same output file name gives the same
+bytes. On macOS the linker folds that file name into the image's UUID and uses
+it as the ad-hoc signature's identifier, so two names give two executables; the
+output's directory does not reach the bytes. Nor does the runtime archive's
+location: ld64's debug map would name each archive member that carries debug
+info (the runtime's own objects, and the std objects Rust ships with line
+tables) by the archive's absolute path, so the link passes `-Wl,-S` to leave
+the debug map out. The symbol table stays, so a debugger or backtrace in a
+built program names runtime and std frames, without file:line for them.
+`byte_identical_runtime_archives_in_different_directories_build_byte_identical_programs`
+in `tests/fz2_cli.rs` holds this.
+
 Every table whose iteration order reaches a declared symbol, a defined body or a
 data object is ordered by the program: a `Vec`, a `BTreeMap`/`BTreeSet`, or an
 `IndexMap`/`IndexSet` filled in program order (the back-edge continuation keys
