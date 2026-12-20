@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "codex-return-fold",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-20T23:32:59Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Find the earliest proof that a return clash leaves its canonical type unchanged",
   "type": "task",
-  "updated_at": "2026-12-20T23:32:59Z"
+  "updated_at": "2026-12-20T23:33:00Z"
 }
