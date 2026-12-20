@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-20T16:46:31Z",
+  "description": "Repro: PublicTrace::compile_requests(02047's source, \u0026[]) then CausalReport::derive panics at causal.rs:1532 \"product movement outside a session\". The same derive on 00420 is fine (found while landing fz-t93.66).\n\nQuestion first: which side is wrong — does the public stream break the session bracketing the replay assumes, or is the replay's assumption too narrow? Paper the answer before the fix.\n\nDone when: CausalReport::derive over 02047's public trace completes without panicking, a test reaches it directly through the production path (compile_requests), and the paper names which side was wrong.",
+  "id": "fz-t93.71",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 3,
+  "status": "open",
+  "title": "The causal report replays 02047's public trace without panicking",
+  "type": "bug",
+  "updated_at": "2026-12-20T16:46:31Z"
+}
