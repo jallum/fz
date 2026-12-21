@@ -1423,8 +1423,9 @@ fn guarded_fixture_command(
         cmd.env(FZ_EXEC_READY_FD_ENV, write_fd.as_raw_fd().to_string());
         configure_ready_writer(cmd, write_fd.as_raw_fd(), ready_writer_action);
     }
+    // The harness that may kill the child owns the directory its temp files land in, and removes it once the child is reaped.
     let working_dir = fixture_working_dir()?;
-    cmd.current_dir(&working_dir);
+    cmd.current_dir(&working_dir).env("TMPDIR", &*working_dir);
     let capture = CommandCapture::new()?;
     let (stdout, stderr) = capture.stdio()?;
     cmd.process_group(0);
@@ -2076,12 +2077,10 @@ fn kind_test_timeouts_kill_the_outer_command_and_its_hung_root() {
     )
     .expect("write kind:test timeout probe");
 
-    let tmp = ScratchPath::new("fz_kind_test_hang_tmp", "");
-    fs::create_dir(&tmp).expect("create the probe's temp dir");
     for args in [&["test"][..], &["test", "--interp"][..], &["test", "--build"][..]] {
         let label = format!("fz2 {}", args.join(" "));
         let error = fixture_command_output(
-            Command::new(FZ2_BIN).env("TMPDIR", &*tmp).args(args).arg(&fixture),
+            Command::new(FZ2_BIN).args(args).arg(&fixture),
             &label,
             ExecutionBoundary::Announced,
             Duration::from_secs(1),
@@ -2090,6 +2089,15 @@ fn kind_test_timeouts_kill_the_outer_command_and_its_hung_root() {
         assert!(
             error.starts_with(&format!("{label} exceeded 1s of CPU (wall ")),
             "a root that spins is charged its CPU: {error}"
+        );
+        let left: Vec<_> = fs::read_dir(std::env::temp_dir())
+            .expect("read the temp dir")
+            .map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with("fz2_test_") && name.ends_with("_hangs"))
+            .collect();
+        assert!(
+            left.is_empty(),
+            "{label} killed mid-run leaves nothing behind: {left:?}"
         );
     }
 }
