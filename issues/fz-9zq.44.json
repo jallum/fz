@@ -11,9 +11,15 @@
   "id": "fz-9zq.44",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "Remediation, 2026-12-20: a second, smaller repro on plain develop 9fdbf4219 (debug): fz-probes/01357-hang/faults/tree_transform_any_input.fz, 13 lines, a five-clause bare/1 over a received message; 'exceeded 15000 ms drive limit after 374 jobs with 1 pending'; Elixir prints {:foo, [], [1, {2, 3}]}. Each analysis of bare/1 takes about twice the last (1.8 s, 3.4 s, 6.8 s, 14 s in fixture 01952 under the .122 fork). Now blocks fz-9zq.62.122.",
+      "timestamp": "2026-12-21T01:34:34Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "A recursive escape over tuples and lists of an opaque value does not finish compiling",
   "type": "bug",
-  "updated_at": "2026-12-21T01:34:08Z"
+  "updated_at": "2026-12-21T01:34:34Z"
 }
