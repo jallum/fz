@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T04:47:34Z",
+  "description": "From: bugs-and-cleanup (2026-12-20), proposal 1797828402. Facts on develop d528e919a, clean detached worktree, no patches, only CARGO_PROFILE_DEV_OPT_LEVEL=1; one run each of interp and run, load ~20-27 (times local, loaded host, indicative only); counts deterministic and identical on interp and run. Telemetry in scratch (run.jsonl, interp.jsonl), probe fz-probes/t0y_jobs.py.\n\nFixture 01253: 1,023 lines, 3 small functions plus main/0 with 1,000 `aN = f(N)` lines. 546 jobs over 33 functions (most stdlib). Job count is proportionate; no job kind out of line by count.\n\nWhere the time goes (job span sums, run): 1,429 ms total; AnalyzeActivation 808 ms (57%), DeriveRuntimeDemand 532 ms (37%), everything else \u003c 6%. Nearly all of it is ONE body, Main.main/0 (fn 99), run again and again:\n- AnalyzeActivation(main) runs 5 times (jobs #89, #94, #179, #185, #269; 120-216 ms each), woken by: ModuleDefined(45); LoweredBody(Main.f/1) current; ReturnType(Main.f/1) concluded; LoweredBody(IO.inspect/1) current; ReturnType(IO.inspect/1) concluded.\n- DeriveRuntimeDemand(main, value) runs 4 times (#407, #455, #461, #473; 45-223 ms), woken by: ExecutableFacts(main) settled; RuntimeDemandInputs concluded of IO.inspect/1, Kernel.+/2, Main.f/1.\nSo the work is 9 whole-body passes over the 1,000-call body: each callee fact that settles re-analyses all of main. On CI the drive stopped \"after 513 jobs, 1 pending\": job 513 is a 0 ms DeriveTransportBody past main's last demand run (#473): the limit is spent cumulatively by the 9 passes, not by one stuck job.\n\nRelation to fz-jxo (parent: the per-run cost of one long body, superlinear in its length; 01253 is its fixture witness): fz-jxo fixes the cost of ONE pass. This ticket asks a different question: why the pass count.\n\nQuestion: are the reruns required (a provisional answer the body needs to start) or invented (the body starts before facts it will read have concluded; why does main's activation analysis read a callee's LoweredBody at all; likewise demand before its callees' demand inputs conclude)?\nDone when: main/0 of 01253 is analysed and its demand derived a number of times named and justified by the facts it reads (a telemetry test pins the run counts per job kind on main), and 01253 interp/run pass with margin on develop CI. No fix proposed yet; paper first if taken. Board search: fz-jxo (open), fz-sc8.388 (distiller's), closed fz-sc8.192.25 and fz-9zq.62.110.17: nothing equal.",
+  "id": "fz-jxo.2",
+  "labels": [],
+  "parent": "fz-jxo",
+  "priority": 2,
+  "status": "open",
+  "title": "01253's main is analysed five times and its runtime demand derived four times: each callee fact that concludes reruns the whole body",
+  "type": "bug",
+  "updated_at": "2026-12-21T04:47:34Z"
+}
