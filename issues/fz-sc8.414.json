@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T04:08:24Z",
+  "description": "From: Callables (fz-sc8.407 result, 2026-12-20; evidence fz-probes/s407/findings.md, arms.tsv raw record, probe.diff recorder; probe on develop 51b720cbe, full fixture matrix 5,609 passed + the 01253 drive-limit miss at load ~97 which passed alone 3 of 3; lib suites pass).\n\nTwo branches of the exact-callable-layout fallback were never reached by anything: a target that names no exact layout (DirectCallableDescr::Unavailable, from target_capture_positions when an activation has fewer inputs than its surface), and capture carriers that differ with neither absent. They guard states nothing produces.\n\nDone when: target_capture_positions and the carrier match state those two invariants where they hold (by construction, in the types, or as an assertion that fails loudly), and DirectCallableDescr::Unavailable and the dead branches are removed with their tests. Full fixture matrix on all three paths and lib suites unchanged; removal ledger by symbol in the commit; no machine-code change expected. Delete-and-measure: the probe shows that removal changes nothing reachable.\n\nDuplicate search: target_capture_positions, DirectCallableDescr::Unavailable: nothing equal on the board; related closed fz-sc8.407 (closed with evidence: the OTHER branches of the fallback are reached 12/347/1 times, so they stay).",
+  "id": "fz-sc8.414",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 3,
+  "status": "open",
+  "title": "target_capture_positions and the carrier match state their invariants; DirectCallableDescr::Unavailable goes",
+  "type": "task",
+  "updated_at": "2026-12-21T04:08:24Z"
+}
