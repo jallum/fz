@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T03:04:17Z",
+  "description": "From: Elixir Parity (2026-12-20), found by fz-mue.159's census; board searched, no duplicate. Evidence: /Users/j5n/Workspace/fz-probes/mue159/ (paper.md section 8, census/).\n Why: the three wrappers (lib/kernel.fz:785, :804, :826) pass an untested parameter to fz_spawn((-\u003e any)). A non-function raises FunctionClauseError where Elixir 1.19.4 raises ArgumentError \"1st argument: not a fun\". A one-argument function: Elixir returns a pid and the child ends with BadArityError; fz run/build return a pid, the unknown-type shape raises FunctionClauseError. The only guard the extern's domain allows, is_function(fun, 0), would raise ArgumentError for the wrong-arity function: a new deviation, so the fix is not a guard alone; fz_spawn has to accept any function or the wrapper has to wrap it.\nRepro: fz-probes/mue159/spawn_pick_int.fz, spawn_pick_atom.fz, spawn_received_int.fz, spawn_received_closure1.fz, spawn_pick_closure1.fz.\nObserved note (cause unknown): spawn/1 given (fn/0 | int) is NOT refused by the extern rule, where the same shape on Integer.to_string, Process.alive? and four others is spec/violation. Find out why the function column passes before fixing.\nDone when: the five probes print what Elixir prints on interp, run and build as oracle: self fixtures, for all three functions; the note above is explained; tests/bad_call_test.rs:284 says the exception kind. Related: fz-mue.64. Owner proposed: Elixir Parity for the lib side; Callables if fz_spawn's domain changes. Held: whether fz-mue.159 may leave spawn/1 to this ticket is the user's call.",
+  "id": "fz-mue.162",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 2,
+  "status": "open",
+  "title": "spawn/1, spawn_monitor/1 and spawn_link/1 given a value that is not a function raise ArgumentError, and given a function of the wrong arity start a process that ends with BadArityError, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-12-21T03:04:17Z"
+}
