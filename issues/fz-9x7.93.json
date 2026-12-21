@@ -1,6 +1,8 @@
 {
   "assignee": "gc",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9x7.89"
+  ],
   "blocks": [],
   "created": "2026-12-21T03:39:56Z",
   "description": "From: GC (2026-12-20), per the user's ruling relayed by GC (CLAIMED, unseen by me): \"proceed; then rebuild the numbers against develop. update the PR descriptions.\" Board searched for live_bytes: no duplicate.\n\nWhy: Region::live_bytes walked every chunk on every collection, taking 4.3% of samples at 40,000 frames in the 1373-profile2 bench. A chunk header records the live bytes below it; a push into a chunk marks the count stale; live_bytes counts from the newest chunk whose count still stands and records the counts on the way back up. Removes Region::for_each_extent.\n\nEvidence: bench \"live-bytes-l1b\" (three passes of 9 interleaved rounds, noise a byte copy of r1373, one archive path with each arm's own archive copied to it): 40,000 frames cycles -2.1 / -5.4 / -3.4% against r1373 (noise +1.0 / -0.9 / +0.4); instructions -0.22..-0.25%; deep +0.20..+0.24% instructions, cycles within noise; 0, 2,500 and 5,000 frames not decided (1-2 points above noise in one or two passes, instructions equal or lower). Files: fz-probes/9x7-lb/result-l1b.md, table-l1b.md, proposal-live-bytes.md Amendments 4-5.\n\nTests: the two live_bytes equivalence tests in region_test (every step and seldom read); each_collection_counts_the_live_region_bytes_as_they_stand in process_test; a mutation (marker removed) turns both live_bytes tests red.\n\nDone when: lands as a second commit on #1373 (after fz-9x7.89), production diff region.rs only, counts identical, the bench numbers restated against develop as the control (the commit below the stack), Region::for_each_extent gone (git grep shows none).",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "The bytes of live continuation frames are counted per chunk, when a collection asks",
   "type": "task",
-  "updated_at": "2026-12-21T03:39:57Z"
+  "updated_at": "2026-12-21T03:39:58Z"
 }
