@@ -88,7 +88,7 @@ use libtest_mimic::{Arguments, Failed, FormatSetting, Trial};
 use std::collections::BTreeSet;
 use std::env::var;
 use std::fs::{self, File};
-use std::io::{Error, Read, Seek, SeekFrom, Write};
+use std::io::{BufRead, BufReader, Error, Read, Seek, SeekFrom, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
 use std::path::{Path, PathBuf};
@@ -431,6 +431,10 @@ fn static_tests() -> Vec<(&'static str, fn())> {
         (
             "kind_test_timeouts_kill_the_outer_command_and_its_hung_root",
             kind_test_timeouts_kill_the_outer_command_and_its_hung_root,
+        ),
+        (
+            "a_built_test_root_keeps_its_image_pathname_while_it_runs",
+            a_built_test_root_keeps_its_image_pathname_while_it_runs,
         ),
         (
             "a_timed_out_build_probe_is_reaped_and_leaves_no_output",
@@ -2087,12 +2091,55 @@ fn kind_test_timeouts_kill_the_outer_command_and_its_hung_root() {
             error.starts_with(&format!("{label} exceeded 1s of CPU (wall ")),
             "a root that spins is charged its CPU: {error}"
         );
-        let left: Vec<_> = fs::read_dir(&tmp).expect("read the probe's temp dir").collect();
-        assert!(
-            left.is_empty(),
-            "{label} killed mid-run leaves nothing behind: {left:?}"
-        );
     }
+}
+
+/// Kills the process group it leads and reaps its leader, so a probe that fails mid-run leaves no spinning root.
+struct RunningGroup(Child);
+
+impl Drop for RunningGroup {
+    fn drop(&mut self) {
+        let _ = kill_process_group(self.0.id() as libc::pid_t);
+        let _ = self.0.kill();
+        wait_child(&mut self.0, "a running test root");
+    }
+}
+
+/// macOS evaluates a running image's code signature by its pathname, so a root whose pathname is
+/// gone is killed under load. The pathname must exist for as long as the root runs.
+fn a_built_test_root_keeps_its_image_pathname_while_it_runs() {
+    let fixture = ScratchPath::new("fz_image_pathname", ".fz");
+    fs::write(
+        &fixture,
+        "#---\n# purpose: image pathname probe\n# kind: test\n#---\ntest(:runs, do: run())\ndef run() do\n  IO.puts(\"root running\")\n  spin()\nend\ndef spin(), do: spin()\n",
+    )
+    .expect("write the image pathname probe");
+    let tmp = ScratchPath::new("fz_image_pathname_tmp", "");
+    fs::create_dir(&tmp).expect("create the probe's temp dir");
+    let mut group = RunningGroup(
+        Command::new(FZ2_BIN)
+            .env("TMPDIR", &*tmp)
+            .args(["test", "--build"])
+            .arg(&fixture)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .expect("spawn fz2 test --build"),
+    );
+    let mut lines = BufReader::new(group.0.stdout.take().expect("piped stdout")).lines();
+    assert!(
+        lines.any(|line| line.is_ok_and(|line| line == "root running")),
+        "the root announces that it runs"
+    );
+    let images: Vec<String> = fs::read_dir(&tmp)
+        .expect("read the probe's temp dir")
+        .map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        images.len() == 1 && images[0].starts_with("fz2_test_") && images[0].ends_with("_runs"),
+        "the running root's image keeps its pathname, found {images:?}"
+    );
 }
 
 fn a_timed_out_build_probe_is_reaped_and_leaves_no_output() {

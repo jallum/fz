@@ -491,9 +491,8 @@ fn build_and_run_test_root(
     let mut child = Command::new(&binary.0)
         .spawn()
         .map_err(|error| CliError::failure(format!("fz2 test: run {}: {error}", binary.0.display())))?;
-    // The running image no longer needs its file, and a kill of this process
-    // (the matrix's timeout) cannot run a destructor, so the file goes now.
-    drop(binary);
+    // The system checks a running image's signature by its pathname, so the
+    // file stays until the root has exited.
     let status = child
         .wait()
         .map_err(|error| CliError::failure(format!("fz2 test: wait for {name}: {error}")))?;
