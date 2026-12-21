@@ -9,9 +9,15 @@
   "id": "fz-9zq.62.103",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Remediation, 2026-12-20 (playbook section 7): UNPROVEN, each measured as a switch off on one patched tree (78491b161 + fz-probes/62-100/dig_prototypes.diff, which carries other probes and switches): finding (c) 'head-merge and tuple-rect fusion are links in one cycle; either switch alone ends the descent' (DIG_NO_HEADMERGE, DIG_NO_FUSE), and every result reported under DIG_LAZY, DIG_DISJ, DIG_LIST, DIG_KEEP, DIG_GROUP, DIG_GROUP_DESCR. They are hypotheses. When this ticket resumes, each claim gets a fork on a clean tree with its own control at the same commit before it carries a decision. fz-9zq.62.66 (#1642) does not rest on them: it was checked by its own tests and benched commit against parent.",
+      "timestamp": "2026-12-21T04:47:04Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "The kernel's recursive solve finishes on the stack solver's list-by-type system",
   "type": "bug",
-  "updated_at": "2026-12-11T15:33:37Z"
+  "updated_at": "2026-12-21T04:47:04Z"
 }
