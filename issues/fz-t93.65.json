@@ -8,14 +8,16 @@
   "blocks": [
     "fz-9zq.39.6"
   ],
+  "closed_at": "2026-12-21T02:41:18Z",
+  "close_reason": "Merged as #1637 (5c2d4165b), in 58deb52a0; develop CI run 50678890515 green. Done-when read clause by clause (fz-engine-2, verified by me for ancestry): one decider World::needs_a_claim read by retire_unclaimed and the pop door; no_job_about_an_executable_nothing_claims_runs_its_body observes retired_executable_jobs (red on a709437e0, green); three tests green with no pin edited; counts 14,846/18,796/123,247 unchanged; docs updated.",
   "created": "2026-12-19T15:51:43Z",
   "description": "RE-SCOPED 2026-12-19 (Coordinator, on fz-engine-2's measurement). The ticket's premise was wrong: has_no_input_types (activation_input_types(..).is_none()) is not an exception, it is the DEFINITION of 'this key needs a claim': ActivationKey::type_inputs (identity.rs:232) makes a key SELF-DESCRIBING (no seat, or a seat with no supplied slots: the arrow gives its inputs), so nothing has to claim it. On base 3f7b7508d the cycle seat's jobs (97@206) run with no Activation fact and a LIVE artifact consumes them; retiring them on 'no Activation fact' panics artifact.rs:680 (condition (3) fired loudly as designed). With that condition KEPT (every executable-scoped job; AnalyzeActivation as today) and everything else kept (known absence, ground-first retirement at pop, the absences store, group-close release), the three original reds go green with NO pin edited: redefining_main (stranded transport cone), product_drive 'return to bottom', target_fixture 00567 count (so the 00567 move came from over-retiring; no ruling needed).\nNew scope: a job about an executable that NEEDS A CLAIM and has none concludes, answering absent, and the stranded cone unwinds. The condition is named for the concept (one decider, World::needs_a_claim, read by retire_unclaimed and the pop door). Done when: stranded transport jobs of a retracted root are zero after redefinition (observed by scheduler telemetry); the three tests green (product_drive restated 'withdrawn' only if the experiment shows it must); the two remaining reds (a_demand_nothing_claims_any_more..., an_edit_that_breaks_a_three_function_cycle_twice...) explained: 96@206's JOINED inputs outlive its withdrawn claim (a stale cycle-key region left by the edit: the .64 family): verify Activation(96@206 s98) absent while ActivationInputs present; if confirmed, a World defect: joined evidence outliving its claim: filed separately and blocking this; distiller counts and matrix unchanged or lower at exact commits; docs updated.\nThe has_no_input_types DELETION is a separate ticket blocked by fz-9zq.39.6 (which removes self-description: after it every live key's inputs come from a claim and the condition collapses into the Activation claim).",
   "id": "fz-t93.65",
   "labels": [],
   "parent": "fz-t93",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A job about an executable that needs a claim and has none concludes, so the stranded cone of a retracted root unwinds",
   "type": "task",
-  "updated_at": "2026-12-21T02:37:49Z"
+  "updated_at": "2026-12-21T02:41:18Z"
 }
