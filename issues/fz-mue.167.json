@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T03:48:16Z",
+  "description": "From: Elixir Parity (2026-12-20), found by fz-mue.159's count trace (paper section 11). Board searched, nothing equal (nearest fz-sc8.289, fz-mue.103, fz-t93.27, all closed).\nWhy: Exception.__format_fa__/2 and Exception.format_mfa/3 call Atom.to_string/1 at row (any), and Exception.named/4 calls Kernel.to_string/1 at (any), which dispatches to every String.Chars impl. Any program that can raise FunctionClauseError therefore compiles Atom, Float, String.Chars.Atom/Integer/Float and ArithmeticError's path for the printer alone (seven modules, about 550 of 1,077 jobs on received.fz at ffed05952). Before fz-mue.159 the Atom.to_string call was that ticket's own fault inside the printer (an unguarded extern at any); after it, it raises ArgumentError's clause into every such program (01160, bare_calls and the distiller reach Atom.to_string/1 at (any) only this way; their built programs changed for that reason).\nRepro: outcomes/mue159/trace/ (chain table in the builder's report; I can attach it).\nDone when: the printer's arguments are typed where they are produced (module atom, function atom, integer arity) so no (any) row reaches Atom.to_string/1 or String.Chars from it; job counts on a program that can raise FunctionClauseError stated before/after (prediction first); the printed text unchanged on the exception fixtures. Removal ledger to fill in the paper: which String.Chars dispatches and which modules leave such programs. Owner: Elixir Parity.",
+  "id": "fz-mue.167",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "The exception printer formats a function's name and arity without passing a value of unknown type to Atom.to_string/1",
+  "type": "task",
+  "updated_at": "2026-12-21T03:48:16Z"
+}
