@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.62.122"
+  ],
   "created": "2026-12-21T17:39:03Z",
   "description": "From: Remediation (2026-12-21). Filed under the user's instruction to create prerequisite tickets for the bugs behind fz-9zq.62.122. Board searched first (clash fold, binder, absorb, type variable, wrong answer): none covers this.\n\nFAULT: a silent wrong answer, on run, interp and build, tested on develop d528e919a + fz-mue.159's c8a256988 (library only).\n\n  def copy({left, right}), do: {copy(left), copy(right)}\n  def copy(other), do: other\n  def look({{a, _}, _}), do: {:nested, a}\n  def look({a, _}), do: {:flat, a}\n\nWith v = {{1, 2}, 3} received from a message, look(copy(v)) is {:nested, 1} in Elixir and {:flat, {1, 2}} in fz.\n\nSHOWN: Types::clash_fold returns a type that does not hold what it was given. Kernel test, red on the unmodified kernel: with leaf = any minus {any, any} and step(r) = leaf | {r, r}, folding step(leaf) with step(step(leaf)) gives back {leaf, leaf} for the pair. So copy/1's return says a pair's fields are never pairs.\n\nINFERRED, not yet isolated: the leaf (a difference from any) admits every type variable. The fold writes its back edge as a type variable, so {X, X} reads as inside {leaf, leaf} and is dropped before the equation is solved. A binder stands for its equation's solution, not for an ordinary variable, so only a type that admits everything may absorb it. That the wrong clause choice follows from this return type is likewise inferred.\n\nIt also hides the climb in fz-9zq.62.122 (fz-probes/01357-hang/faults/tree_transform_any_input.fz): there the fold runs every round and the pair comes back smaller than it went in.\n\nProbes: fz-probes/01357-hang/faults/pair_of_pairs_lost.fz (program), lossy-fold-red-test.patch (kernel test).\nDone when: the program prints Elixir's output on run, interp and build as a fixture, and the kernel test holds.",
   "id": "fz-9zq.62.123",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A recursive return beside a leaf that admits everything but pairs keeps the pairs it was given",
   "type": "bug",
-  "updated_at": "2026-12-21T17:39:03Z"
+  "updated_at": "2026-12-21T17:39:04Z"
 }
