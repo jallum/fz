@@ -24,11 +24,15 @@
     {
       "text": "Remediation, 2026-12-20, correction. fz-9zq.44 is NOT the cause of fixture 01952's red under the fork; the dependency is removed. fz-engine ran both probes on fz-9zq.39.6's tree (e4d5b02be7f4; record fz-probes/zq39/typed/396r2-probes.md): the .44 probe compiles and prints Elixir's output there, while fz-probes/01357-hang/faults/tree_transform_any_input.fz still hits the drive limit with one pending job: AnalyzeActivation of Main.bare/1 at ONE key, its return growing about 411 chars a round through the {form, [], Enum.map(args, \u0026bare/1)} arm; the return-site clash fold (kind cycle, paths 0 and 1) fires and does not stop it. That is this ticket's own subject, reached through a closure handed to Enum.map, on plain develop and with no declared type to lean on. So the declared-parameter method closes the argument climb (fixture 02426) and leaves this return climb open; .122 is not done until this program compiles too.",
       "timestamp": "2026-12-21T03:06:40Z"
+    },
+    {
+      "text": "Remediation, 2026-12-21: the return climb behind fixture 01952 is two faults. (1) fz-9zq.62.123, the lost back edge. (2) The fold pools a tuple slot across alternatives, so a neighbour whose slot is any hides the slot that grows. With both fixed, tree_transform_any_input.fz compiles and prints Elixir's output; (1) alone does not close it. (2) stays in this ticket. The search tree (02426) still needs the declared-inputs change. Arms and results: fz-probes/01357-hang/paths/redo.md.",
+      "timestamp": "2026-12-21T17:45:51Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A tree that grows at either child folds to one recursive type, not one spelling per path",
   "type": "bug",
-  "updated_at": "2026-12-21T17:39:24Z"
+  "updated_at": "2026-12-21T17:45:51Z"
 }
