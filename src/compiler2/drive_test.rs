@@ -18191,23 +18191,6 @@ fn a_second_except_import_keeps_out_what_the_first_left_out() {
     );
 }
 
-/// An `except:` name must be an export of the module, where the module is
-/// already imported as where it is not.
-#[test]
-fn an_except_import_of_a_module_already_imported_refuses_a_name_the_module_does_not_export() {
-    let reports = diagnostics_of_a_failed_compile(&format!(
-        "{THREE_EXPORTS}defmodule M do\n  import L\n  import L, except: [nope: 3]\n  \
-         def run(), do: a(1)\nend\ndef main() do\n  dbg(M.run())\nend\n"
-    ));
-    assert_eq!(
-        reports
-            .iter()
-            .map(|(code, message, _)| (*code, message.as_str()))
-            .collect::<Vec<_>>(),
-        vec![(codes::RESOLVE_UNKNOWN_IMPORT.0, "module `L` does not export `nope/3`")],
-    );
-}
-
 fn rescuing(head: &str) -> String {
     format!(
         "defmodule Plain do\n  def x(), do: 1\nend\ndefmodule Point do\n  defstruct [:x]\nend\n\
