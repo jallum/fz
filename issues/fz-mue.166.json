@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-21T03:48:14Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A rescue variable that names no exception has the type of what its try body can raise, not of everything the program can raise",
   "type": "bug",
-  "updated_at": "2026-12-21T03:48:14Z"
+  "updated_at": "2026-12-21T03:48:15Z"
 }
