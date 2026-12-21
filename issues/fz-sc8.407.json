@@ -4,14 +4,16 @@
     "fz-sc8.403"
   ],
   "blocks": [],
+  "closed_at": "2026-12-21T04:08:31Z",
+  "close_reason": "Done-when read: delete-and-measure probe (recorder at each branch, develop 51b720cbe, full matrix 5,609 passed, 01253 drive-limit miss at load ~97 passed alone 3/3, lib suites pass) shows the fallback IS reached: different callables at one position 12 times (02400, 02402, three paths), capture requirements differ 347 times (29 fixtures + lib unit tests), structures differ once (lib unit test); recorded in fz-probes/s407/findings.md. Nothing removed, as the ticket directs. Two never-reached branches carried to fz-sc8.414.",
   "created": "2026-12-19T05:52:41Z",
   "description": "Raised by Callables on fz-sc8.403 (#1586, ffb51a35d): the None answer of exact_direct_callable_layout (the generic-word fallback) may be dead now that combine_capture_requirements takes the word-against-parts case. Not yet established whether parts-against-different-parts still reaches it.\nMethod (delete and measure): remove the fallback in a probe build, run the full fixture matrix on all three paths and the lib suite; if nothing reaches it, the removal lands in its own commit and PR with its tests (removal ledger by name); if something does, record which fixture reaches it and close with the evidence.\nBlocked by fz-sc8.403 merging (the new arm must be on develop first). Owner: Callables (after #1586). Own commit, no machine-code change expected. Duplicate search: exact_direct_callable_layout, generic-word, callable layout: nothing equal (fz-lr6, fz-wto are closed and about identity and boxing).",
   "id": "fz-sc8.407",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "The generic-word fallback of exact_direct_callable_layout is removed if no input reaches it",
   "type": "feature",
-  "updated_at": "2026-12-19T05:52:42Z"
+  "updated_at": "2026-12-21T04:08:31Z"
 }
