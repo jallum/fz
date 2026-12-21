@@ -1,6 +1,8 @@
 {
   "assignee": "bugs-and-cleanup",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-sc8.408"
+  ],
   "blocks": [],
   "created": "2026-12-21T01:21:32Z",
   "description": "Proposed by Bugs and Cleanup (mail 1797816077) while on fz-sc8.406 (#1589); filed by the Coordinator 2026-12-20 after a board search (layout, DeriveTransport: nothing equal; adjacent: fz-sc8.408 folds the job KINDS into one parameterized job and does not change what a job evaluates; fz-s1a closed, a position's layout is found without scanning every position). Owner: bugs-and-cleanup.\nFact: LayoutFact::computes (jobs/transport_layouts.rs) is true for a job's own positions plus every Body position. So DeriveTransportReturn(E) evaluates the body positions behind E's return inline, and DeriveTransportBody(E) evaluates them again. Develop's DeriveTransportInterface did the same; #1589 inherits it and does not add it.\nWhy: one question (the layout at a body position) answered by two jobs. The answers cannot disagree today only because both run the same evaluator on the same settled facts. (One question, one implementation.)\nUnknown, to be answered first by a count: how many positions are evaluated twice (positions evaluated per job kind, deterministic), on the distiller and a few fixtures. Then a design.\nDone when: the count is in a paper with a prediction first; the body positions behind a return are evaluated once, by one job, with the removal named by symbol, and every observable (executables, bytes, outputs) identical; pinned counts that fall are named plainly.\nNot in fz-sc8.406 / #1589. Sequence after fz-sc8.406 and fz-sc8.408 (the fold changes which job kinds exist).",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A transport body position's layout is evaluated by one job",
   "type": "task",
-  "updated_at": "2026-12-21T01:21:34Z"
+  "updated_at": "2026-12-21T01:21:35Z"
 }
