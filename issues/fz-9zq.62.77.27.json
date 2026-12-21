@@ -2,14 +2,16 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-21T03:53:58Z",
+  "close_reason": "Paper-only ticket; done-when read: reduced changed-terminator control and nearby false/6 genuine fold reject the proof; exact-Ty early witness (Ty 9432) with ordered-job/output controls: 17,718 ordered jobs/start causes and 17,805 fact/wake steps compared by canonical arrows and guards (two bijectively renamed revision labels), exact type dumps and golden outputs match for 01860, 01951, 01253, both control job sequences match; 726 kernel tests pass. Two aggregate object_key/6 cuts hit eight concrete occurrences (two existing nested-coverage skip, six self-binders at the terminator of an unsigned homogeneous summary list whose exact residue equals the terminator seed). Scratch shortcut skips ten equation bodies; no speed claim, no hosted-pass claim, no new cache. Evidence fz-probes/77-27-before-rebuild/results.md, evidence/early-rebuild-spike.patch.",
   "created": "2026-12-21T03:40:35Z",
   "description": "From: codex-return-fold (2026-12-20), proposal 1797824427. Read-only follow-up under fz-9zq.62.77. Search: return clash/rebuild/bound; .77.25 is attribution, .77.26 is post-rebuild, .62.66 is the tuple stopping rule.\n\nWhy: latest #791 with .62.66 still times out in all modes (CI run 50707483110). In the saved .77.25 trace, object_key/6 clash 464 lands at job 13,479, before all three latest hosted cutoff counts (historical trace and hosted run use different heads). .77.26 proved its equation graph is acyclic after bare binder unfolding and lookup returns exact Ty 9432, but that proof comes AFTER rebuilding.\n\nQuestion: can the return-clash walk discard vacuous back edges before rebuilding?\n\nDone when: a reduced object_key pair and a real fold control distinguish a genuinely guarded recursive edge from a bare binder alternative using data available in the walk, and either give an exact-Ty early witness with ordered-job/output controls, or document the earliest evidence that makes such a check impossible.\n\nScope: scratch only, no pins, no PR ownership change, local deterministic counts. No bench until a candidate and warmed arms exist. Make Distiller Fast still owns the runtime gate.",
   "id": "fz-9zq.62.77.27",
   "labels": [],
   "parent": "fz-9zq.62.77",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Determine whether the return-clash walk can discard vacuous back edges before rebuilding",
   "type": "task",
-  "updated_at": "2026-12-21T03:46:01Z"
+  "updated_at": "2026-12-21T03:53:58Z"
 }
