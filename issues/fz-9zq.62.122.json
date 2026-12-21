@@ -12,9 +12,15 @@
   "id": "fz-9zq.62.122",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "Remediation, 2026-12-20. Method under test (user-directed): a call to a function with a declared parameter that names no type variable, is not any, and holds the argument, keys and feeds the callee at the declared parameter; the caller's routing surface stays exact. Fork on develop 9fdbf4219: fz-probes/01357-hang/paths/E3-ground-declared-callee-inputs-fork.patch. The tree program (fixture 02426 in worktree fz-122) compiles and prints Elixir's output. Fixture matrix: 24 red against develop's 7 (fz-afu.30); the 17 new are six fixtures. Causes: 02117, 02295 = fz-mue.159; 01952 = fz-9zq.44 (13-line repro on plain develop: faults/tree_transform_any_input.fz); 02389 = fz-sc8.411; 01907 = fz-sc8.412; 01151 = two type/maybe-not-a-map warnings move because the inferred types changed (not a bug; the fixture's diagnostics would be re-read). Blocked on those four. Not yet done on the fork: removal ledger, kernel and lib suites, full gate, bench. Earlier forks and their faults: fz-probes/01357-hang/paths/redo.md and faults/README.md.",
+      "timestamp": "2026-12-21T01:34:32Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A tree that grows at either child folds to one recursive type, not one spelling per path",
   "type": "bug",
-  "updated_at": "2026-12-21T01:34:08Z"
+  "updated_at": "2026-12-21T01:34:32Z"
 }
