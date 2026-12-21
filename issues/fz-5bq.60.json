@@ -1,7 +1,9 @@
 {
   "assignee": "elixir-parity",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-5bq.62"
+  ],
   "created": "2026-12-21T03:05:17Z",
   "description": "From: Coordinator (2026-12-20), because fz-5bq.58 and fz-5bq.54 merged before the 00068 removal could ride either PR (Elixir Parity: \"it needs its own ticket and PR on develop\").\n\nFault: `import M, except: [name: arity]` where M does not export that name is refused at compile time (refuse_unexported_exceptions, and an `exported` check in both except arms). Elixir (elixir_import.erl:96-131) does not check: `except:` alone SUBTRACTS from the standing set and does not require the excepted names to exist; this is deliberate there. Fixture 00068 asserts the refusal.\n\nRule in force (the user, CLAIMED via Elixir Parity, unseen by me): \"00068 (should probably be a warning, not an error.)\" then \"no warning, then.\" So: pure parity. The name is accepted silently, expects 3 (the fixture's call count), and no diagnostic of any kind is raised. The proof-or-Elixir rule: we cannot prove a fault, so we deliver Elixir's result.\n\nWork: delete refuse_unexported_exceptions, its call and its test, and the `exported` check in both except arms; fixture 00068 keeps its number and is renamed to say what it now pins (quote the user's words in its README line, plain facts). Red first: fixture 02448 fails on develop. Count prediction (filed before the edit): Enum DefineModule 3 -\u003e 2; ExpandFunctionSource 204; nothing else moves; any move is a named cause. Removal ledger by symbol: what goes, nothing added beyond the fixture.\n\nOpen (NOT ruled): change 4, the e3 quote metadata. Do not include it; ask the user separately.\n\nDone when: 02448 red first then green on interp, run and build; 00068 renamed and green; the removed symbols are gone (grep shows none); counts as predicted; docs that describe the refusal are corrected (present tense); matrix and workspace green.",
   "id": "fz-5bq.60",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "An except: import of a name the module does not export is accepted silently, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-21T03:05:19Z"
+  "updated_at": "2026-12-21T18:04:07Z"
 }

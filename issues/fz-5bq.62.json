@@ -1,6 +1,8 @@
 {
   "assignee": "elixir-parity",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-5bq.60"
+  ],
   "blocks": [],
   "created": "2026-12-21T18:03:59Z",
   "description": "From: Elixir Parity (propose 1797876226, 2026-12-21); board searched (\"unsupported option\", \"require M\", \"require\" + except/only): nothing open.\n\nFAULT: fz accepts `require Record, except: [defrecord: 2]` and `require Record, only: [defrecord: 2]` and runs the program (prints 1); Elixir 1.19.4 refuses both at compile time: \"unsupported option :except given to require\" / \":only\". fz also refuses `require Integer, except: [nope: 1]` with resolve/unknown-import \"does not export macro\", a different refusal than Elixir's. Probes: fz-probes/5bq60/{d,e,f,g,h}_require_*.{fz,exs}.\n\nWORK: refuse :only/:except on require with Elixir's message (where the require form's options are read), then delete what serves only require's only:/except: (ScopeDirective::selected_macros' Listed/Kind/except arms, referenced_macros' require use, not_an_exported_macro if it has no other reader). Fixtures red first. Not before fz-5bq.60. A program Elixir accepts is unaffected.\n\nDone when: the five probes print Elixir's compile error (message and where) on interp, run and build as fixtures, and the arms that served only require's only:/except: are gone (removal in its own commit).",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A require with only: or except: is refused, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-21T18:04:05Z"
+  "updated_at": "2026-12-21T18:04:07Z"
 }
