@@ -1577,15 +1577,19 @@ the tree rewrites the archive at that path, so a copy of `fz2` taken from a tree
 links the tree's current archive; the layout check refuses it when the layout
 has moved since the copy was built.
 
-Building the same program twice to the same output file name gives the same
-bytes. On macOS the linker folds that file name into the image's UUID and uses
-it as the ad-hoc signature's identifier, so two names give two executables; the
-output's directory does not reach the bytes. Nor does the runtime archive's
-location: ld64's debug map would name each archive member that carries debug
-info (the runtime's own objects, and the std objects Rust ships with line
-tables) by the archive's absolute path, so the link passes `-Wl,-S` to leave
-the debug map out. The symbol table stays, so a debugger or backtrace in a
-built program names runtime and std frames, without file:line for them.
+Building the same program twice gives the same bytes, whatever the output is
+called and wherever it is written. On macOS the linker would fold the output's
+file name into the image's UUID and use it as the ad-hoc signature's
+identifier, so the link passes `-Wl,-final_output,fz-program`, which gives the
+linker that fixed name for both, whatever `-o` says. Every built program's
+signature identifier is therefore `fz-program`.
+`a_program_built_under_two_file_names_is_the_same_bytes` in `tests/fz2_cli.rs`
+holds this. Nor does the runtime archive's location reach the bytes: ld64's
+debug map would name each archive member that carries debug info (the
+runtime's own objects, and the std objects Rust ships with line tables) by the
+archive's absolute path, so the link passes `-Wl,-S` to leave the debug map
+out. The symbol table stays, so a debugger or backtrace in a built program
+names runtime and std frames, without file:line for them.
 `byte_identical_runtime_archives_in_different_directories_build_byte_identical_programs`
 in `tests/fz2_cli.rs` holds this.
 
