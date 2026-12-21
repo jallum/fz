@@ -2,14 +2,16 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-21T04:08:46Z",
+  "close_reason": "Census done-when read: production clash walk shadow probe over 01860 prefix and full controls, 1,846 fixture cases, distiller; concrete occurrences, eligible plans and bodies reported; jobs/outputs/types preserved (17,718 prefix jobs/wakes agree incl. guards, two bijective revision relabels; 01860/01951/01253 exact types and golden outputs agree; distiller passes ten checks both arms). Kill criterion met: .77.27's exact-Ty shortcut rejected as general (OtpJSON.string_utf8/10 job 14,276: old 7064/joined 8896, witness accepted, original solver returned 8483; rebuild absorbs a signed array-frame list alternative and changes the canonical handle); 01860 full: 893 rebuilt plans/4,636 bodies, 31 exact-matched predicted plans (273 bodies), one false positive, 97 mixed plans; fixtures: 21 exact matches/38 bodies, no false positive outside 01860; distiller zero return rebuild plans. No production shortcut proposed. Paper fz-probes/77-28-eligibility/results.md.",
   "created": "2026-12-21T03:54:25Z",
   "description": "From: codex-return-fold (2026-12-20), proposal 1797825254. Search: .77.25 attributes work, .77.26 proves equality after rebuild, .77.27 proves one before rebuild (CLOSED: eight occurrences on the unchanged 01860 prefix, six of them self-binders at the terminator of an unsigned homogeneous summary list whose exact residue equals the terminator seed), .62.66 removes a distinct tuple pass; no census of this eligibility exists.\n\nDone when: the existing production clash walk serves a shadow probe on the 1,831-fixture census, the distiller, and the unchanged 01860 prefix and full diagnostic controls, reporting actual concrete occurrences, fully eligible plans, unique activation/pair counts, and potential rebuild bodies and solver entries removed. The exact jobs, outputs and final types are preserved on matched controls.\n\nScope: read-only on a disposable checkout, deterministic counts only, no push or bench.\n\nPrediction before census (filed before it starts): OtpJSON's repeated summary-list terminators yield more fully eligible plans than the one in .77.27, but present case/control evidence predicts many other folds fail because they reopen a family or guard a real edge. The decision is at the WHOLE plan: one eligible cut alongside a required fold does not establish a skipped rebuild.\n\nKill criterion: if eligibility is confined to the known case, or the work occurs mostly in mixed plans and saves no meaningful number of rebuild bodies, stop and do not propose a production shortcut.\n\nIf the candidate generalizes (removal ledger): remove the corresponding unchanged rebuild and equation solve path for proven plans and share concrete slot selection with the existing planner/rebuild, with no parallel traversal retained on the common path.",
   "id": "fz-9zq.62.77.28",
   "labels": [],
   "parent": "fz-9zq.62.77",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Count redundant summary-list self-cuts before return rebuild across fixtures and the distiller",
   "type": "task",
-  "updated_at": "2026-12-21T03:56:56Z"
+  "updated_at": "2026-12-21T04:08:46Z"
 }
