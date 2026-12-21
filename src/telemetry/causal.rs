@@ -178,6 +178,7 @@ const QUIESCED: &[&str] = &["fz", "compiler2", "work_graph", "quiesced"];
 const PRODUCT_SETTLED: &[&str] = &["fz", "compiler2", "pull", "product", "settled"];
 const PRODUCT_CACHE_HIT: &[&str] = &["fz", "compiler2", "pull", "product", "cache_hit"];
 const PRODUCT_DISPLACED: &[&str] = &["fz", "compiler2", "pull", "product", "displaced"];
+const PRODUCT_RETRACTED: &[&str] = &["fz", "compiler2", "pull", "product", "retracted"];
 const PRODUCT_REQUESTED: &[&str] = &["fz", "compiler2", "pull", "product", "requested"];
 const PRODUCT_EVALUATED: &[&str] = &["fz", "compiler2", "pull", "product", "evaluated"];
 const PRODUCT_COPUBLISHED: &[&str] = &["fz", "compiler2", "pull", "product", "copublished"];
@@ -281,6 +282,7 @@ pub struct ProductWork {
     pub cache_hits: u64,
     pub retained_cache_hits: u64,
     pub displacements: u64,
+    pub retractions: u64,
     pub first_productions: u64,
     pub reproductions: u64,
     pub equal_reproductions: u64,
@@ -338,6 +340,7 @@ pub enum ProductEvaluationCause {
     FactMovement,
     ProductMovement,
     Displacement,
+    Retraction,
     Mixed,
     Unexplained,
 }
@@ -349,6 +352,7 @@ impl ProductEvaluationCause {
             Self::FactMovement => "fact_movement",
             Self::ProductMovement => "product_movement",
             Self::Displacement => "displacement",
+            Self::Retraction => "retraction",
             Self::Mixed => "mixed",
             Self::Unexplained => "unexplained",
         }
@@ -367,7 +371,9 @@ pub enum ProductEvaluationTriggerKind {
     ProductSettlement,
     ProductCacheHit,
     ProductDisplacement,
+    ProductRetraction,
     Displacement,
+    Retraction,
 }
 
 impl ProductEvaluationTriggerKind {
@@ -377,7 +383,9 @@ impl ProductEvaluationTriggerKind {
             Self::ProductSettlement => "product_settlement",
             Self::ProductCacheHit => "product_cache_hit",
             Self::ProductDisplacement => "dependency_displacement",
+            Self::ProductRetraction => "dependency_retraction",
             Self::Displacement => "self_displacement",
+            Self::Retraction => "self_retraction",
         }
     }
 }
@@ -596,6 +604,7 @@ impl CausalReport {
             put("cache_hits", work.cache_hits);
             put("retained_cache_hits", work.retained_cache_hits);
             put("displacements", work.displacements);
+            put("retractions", work.retractions);
             put("first_productions", work.first_productions);
             put("reproductions", work.reproductions);
             put("equal_reproductions", work.equal_reproductions);
@@ -753,6 +762,7 @@ impl CausalReport {
             totals.cache_hits += work.cache_hits;
             totals.retained_cache_hits += work.retained_cache_hits;
             totals.displacements += work.displacements;
+            totals.retractions += work.retractions;
             totals.first_productions += work.first_productions;
             totals.reproductions += work.reproductions;
             totals.equal_reproductions += work.equal_reproductions;
@@ -862,26 +872,21 @@ fn evaluation_cause(initial: bool, triggers: &[ProductEvaluationTrigger]) -> Pro
     if initial {
         return ProductEvaluationCause::Initial;
     }
-    let fact = triggers
-        .iter()
-        .any(|trigger| trigger.kind == ProductEvaluationTriggerKind::Fact);
-    let product = triggers.iter().any(|trigger| {
-        matches!(
-            trigger.kind,
-            ProductEvaluationTriggerKind::ProductSettlement
-                | ProductEvaluationTriggerKind::ProductCacheHit
-                | ProductEvaluationTriggerKind::ProductDisplacement
-        )
-    });
-    let displacement = triggers
-        .iter()
-        .any(|trigger| trigger.kind == ProductEvaluationTriggerKind::Displacement);
-    match (fact, product, displacement) {
-        (false, false, false) => ProductEvaluationCause::Unexplained,
-        (true, false, false) => ProductEvaluationCause::FactMovement,
-        (false, true, false) => ProductEvaluationCause::ProductMovement,
-        (false, false, true) => ProductEvaluationCause::Displacement,
-        _ => ProductEvaluationCause::Mixed,
+    let moved = |kinds: &[ProductEvaluationTriggerKind]| triggers.iter().any(|trigger| kinds.contains(&trigger.kind));
+    let fact = moved(&[ProductEvaluationTriggerKind::Fact]);
+    let product = moved(&[
+        ProductEvaluationTriggerKind::ProductSettlement,
+        ProductEvaluationTriggerKind::ProductCacheHit,
+        ProductEvaluationTriggerKind::ProductDisplacement,
+        ProductEvaluationTriggerKind::ProductRetraction,
+    ]);
+    match (fact, product) {
+        (true, true) => ProductEvaluationCause::Mixed,
+        (true, false) => ProductEvaluationCause::FactMovement,
+        (false, true) => ProductEvaluationCause::ProductMovement,
+        (false, false) if moved(&[ProductEvaluationTriggerKind::Displacement]) => ProductEvaluationCause::Displacement,
+        (false, false) if moved(&[ProductEvaluationTriggerKind::Retraction]) => ProductEvaluationCause::Retraction,
+        (false, false) => ProductEvaluationCause::Unexplained,
     }
 }
 
@@ -1064,6 +1069,9 @@ impl Replay {
         } else if event.named(PRODUCT_DISPLACED) {
             self.product(event).displacements += 1;
             self.record_product_movement(position, event, ProductEvaluationTriggerKind::ProductDisplacement);
+        } else if event.named(PRODUCT_RETRACTED) {
+            self.product(event).retractions += 1;
+            self.record_product_movement(position, event, ProductEvaluationTriggerKind::ProductRetraction);
         } else if event.named(PRODUCT_REQUESTED) {
             self.request_product(position, event);
         } else if event.named(PRODUCT_EVALUATED) {
@@ -1615,16 +1623,17 @@ impl Replay {
                 .get(&product)
                 .into_iter()
                 .flatten()
-                .filter(|movement| {
-                    movement.kind == ProductEvaluationTriggerKind::ProductDisplacement
-                        && movement.position >= *previous
-                        && movement.position < started
-                })
+                .filter(|movement| movement.position >= *previous && movement.position < position)
             {
+                let kind = match movement.kind {
+                    ProductEvaluationTriggerKind::ProductDisplacement => ProductEvaluationTriggerKind::Displacement,
+                    ProductEvaluationTriggerKind::ProductRetraction => ProductEvaluationTriggerKind::Retraction,
+                    _ => continue,
+                };
                 triggers.push(ProductEvaluationTrigger {
                     position: movement.position,
                     dependency: ProductEvaluationWait::Product(product.clone()),
-                    kind: ProductEvaluationTriggerKind::Displacement,
+                    kind,
                 });
             }
         }

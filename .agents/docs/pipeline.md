@@ -142,7 +142,7 @@ builds the tuple captures exactly the items the construction reads.
 `TransportInterface(E)`, `TransportBody(E)`, `CallableConstruction(...)`,
 and `MaterializedExecutable(E)` read `Settled(ExecutableFacts(E))` directly.
 World fact values are not copied into `ProductMemo` and therefore have no
-product settlement, displacement, cache-hit, or re-entry lifecycle.
+product settlement, displacement, retraction, cache-hit, or re-entry lifecycle.
 
 Retained product validation follows each formula's product observations in
 read order. A selector is refreshed before a later child that the selector may

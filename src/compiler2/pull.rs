@@ -40,6 +40,7 @@ static NEXT_PULL_SESSION_ID: AtomicU64 = AtomicU64::new(1);
 const SESSION_STARTED_EVENT: &[&str] = &["fz", "compiler2", "pull", "session", "started"];
 const SESSION_FINISHED_EVENT: &[&str] = &["fz", "compiler2", "pull", "session", "finished"];
 pub(crate) const PRODUCT_DISPLACED_EVENT: &[&str] = &["fz", "compiler2", "pull", "product", "displaced"];
+pub(crate) const PRODUCT_RETRACTED_EVENT: &[&str] = &["fz", "compiler2", "pull", "product", "retracted"];
 pub(crate) const PRODUCT_CACHE_HIT_EVENT: &[&str] = &["fz", "compiler2", "pull", "product", "cache_hit"];
 const PRODUCT_REQUESTED_EVENT: &[&str] = &["fz", "compiler2", "pull", "product", "requested"];
 const PRODUCT_EVALUATED_EVENT: &[&str] = &["fz", "compiler2", "pull", "product", "evaluated"];
@@ -1191,6 +1192,9 @@ impl ProductMemo {
             self.invalidated_in_progress.insert(key.clone());
         }
         let pending = self.take_pending_dependencies(key).is_some();
+        if pending {
+            tel.raw_event2(PRODUCT_RETRACTED_EVENT, key, &self.session);
+        }
         let mut produced = false;
         if let Some(entry) = self.produced.remove(key) {
             produced = true;
