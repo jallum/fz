@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T03:04:27Z",
+  "description": "From: Elixir Parity (2026-12-20), found by fz-mue.159's census; board searched, no duplicate. Evidence: /Users/j5n/Workspace/fz-probes/mue159/ (paper.md section 8, census/).\n Why: three-path disagreement with an internal error. fz-probes/mue159/spawn_pick_closure1.fz (spawn of hd(pick(n)) where pick returns [fn -\u003e .. end] or [fn x -\u003e .. end]): run and build print true, true (as Elixir); interp prints true then \"fz2 interp: backend callable construction ... expected 1 call arg(s), got 0\", exit 1. Develop ffed05952, debug fz2.\nDone when: the probe prints the same on all three paths, as an oracle: self fixture; the internal error is gone or is a diagnostic. Owner proposed: Callables.",
+  "id": "fz-sc8.413",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "fz2 interp builds a callable for a value that is a zero-argument or a one-argument closure, as run and build do",
+  "type": "bug",
+  "updated_at": "2026-12-21T03:04:27Z"
+}
