@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "gc",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-21T03:39:56Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "The bytes of live continuation frames are counted per chunk, when a collection asks",
   "type": "task",
-  "updated_at": "2026-12-21T03:39:56Z"
+  "updated_at": "2026-12-21T03:39:57Z"
 }
