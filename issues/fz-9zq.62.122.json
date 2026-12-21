@@ -28,11 +28,15 @@
     {
       "text": "Remediation, 2026-12-21: the return climb behind fixture 01952 is two faults. (1) fz-9zq.62.123, the lost back edge. (2) The fold pools a tuple slot across alternatives, so a neighbour whose slot is any hides the slot that grows. With both fixed, tree_transform_any_input.fz compiles and prints Elixir's output; (1) alone does not close it. (2) stays in this ticket. The search tree (02426) still needs the declared-inputs change. Arms and results: fz-probes/01357-hang/paths/redo.md.",
       "timestamp": "2026-12-21T17:45:51Z"
+    },
+    {
+      "text": "Remediation, 2026-12-21, correction: fixture 01151's red under the declared-inputs fork is a cost of the method, not a harmless moved warning as I recorded on 2026-12-20. Keyword.fetch!/2 is @spec fetch!(keyword(), atom) :: any. The caller passes [a: 1]. The control analyses the exact list, so the caller's result is int | %KeyError{...} | ..., and e.__struct__ is correctly warned about. The fork analyses the callee at keyword(), whose values are any, so the result is any and the warning is lost. In an 11-line program with this call, returns that are exactly any go from 10 of 96 to 18 of 91. The rule already declines a parameter declared any, but not one whose declared type holds any inside. Program output is the same on both. Base 5228766b6; control fz-122d, fork fz-122. Open question for the user before this lands.",
+      "timestamp": "2026-12-21T17:47:52Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A tree that grows at either child folds to one recursive type, not one spelling per path",
   "type": "bug",
-  "updated_at": "2026-12-21T17:45:51Z"
+  "updated_at": "2026-12-21T17:47:52Z"
 }
