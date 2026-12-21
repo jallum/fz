@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "elixir-parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-21T03:04:25Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "File functions test their path, mode and content before libc sees them, and fail as Elixir's do",
   "type": "bug",
-  "updated_at": "2026-12-21T03:04:25Z"
+  "updated_at": "2026-12-21T03:04:26Z"
 }
