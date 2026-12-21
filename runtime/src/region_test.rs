@@ -752,3 +752,74 @@ fn a_large_frame_pushed_onto_an_emptied_embedded_chunk_is_the_only_live_frame() 
     region.free_all();
     unsafe { std::alloc::dealloc(base, layout) };
 }
+
+/// A small deterministic generator, so a sequence of region steps is the same on every run.
+struct Steps(u64);
+
+impl Steps {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((self.0 >> 33) % n as u64) as usize
+    }
+}
+
+/// Intent: whatever pushes, releases, raises and trims a region has been
+/// through, `live_bytes` is the sum of its live frames' sizes and a walk hands
+/// over exactly those frames. The steps cross chunks in both directions,
+/// empty the region back to its embedded chunk's start, and push frames
+/// too large for a chunk.
+#[test]
+fn live_bytes_is_the_sum_of_the_live_frames_through_every_step() {
+    check_live_bytes_through_steps(1);
+}
+
+/// Intent: a count of the bytes below a chunk, made by one read of
+/// `live_bytes`, still holds at a much later read, however many chunks the
+/// steps between the two entered, left and came back into.
+#[test]
+fn live_bytes_read_seldom_is_the_sum_of_the_live_frames() {
+    check_live_bytes_through_steps(400);
+}
+
+/// Run seeded region steps, comparing the region with a model of its live
+/// frames at about one step in `read_one_in`.
+fn check_live_bytes_through_steps(read_one_in: usize) {
+    let layout = std::alloc::Layout::from_size_align(REGION_CHUNK_BYTES, REGION_CHUNK_BYTES).unwrap();
+    let base = unsafe { std::alloc::alloc(layout) };
+    let mut region = unsafe { Region::on_embedded_chunk(base) };
+    let mut live: Vec<*mut u8> = Vec::new();
+    let mut steps = Steps(0x9e37_79b9_7f4a_7c15);
+    for _ in 0..20_000 {
+        match steps.below(20) {
+            0..=10 => live.push(push_frame(&mut region, 2)),
+            11 => live.push(push_frame(&mut region, 100)),
+            12 if !live.is_empty() => {
+                region.release(live[0]);
+                live.clear();
+            }
+            13..=16 if !live.is_empty() => {
+                let keep = steps.below(live.len());
+                region.release(live[keep]);
+                live.truncate(keep);
+            }
+            17 if !live.is_empty() => {
+                let through = steps.below(live.len());
+                unsafe { region.retain_through(live[through]) };
+                live.truncate(through + 1);
+            }
+            18 => region.trim(),
+            _ => {}
+        }
+        if read_one_in > 1 && steps.below(read_one_in) != 0 {
+            continue;
+        }
+        let model: usize = live.iter().map(|&frame| unsafe { closure_size(frame) }).sum();
+        assert_eq!(region.live_bytes(), model, "live bytes are the live frames' bytes");
+        assert_eq!(frames(&region), live, "the walk hands over the live frames");
+    }
+    region.free_all();
+    unsafe { std::alloc::dealloc(base, layout) };
+}

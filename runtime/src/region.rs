@@ -219,12 +219,21 @@ struct Header {
     /// Where the frames of this chunk end once a push has moved on from it, as
     /// a byte offset from the chunk's start. Meaningless for the chunk `top` is in.
     used_end: u32,
+    /// The bytes of the live frames in every older chunk, in 16-byte units, or
+    /// [`BELOW_UNCOUNTED`] when `top` has come into this chunk since they were
+    /// last counted. Older chunks change only while `top` is in one of them, and
+    /// `top` comes back up into this chunk only by a push, which clears the
+    /// count: so a count holds while it stands.
+    below: u32,
     /// The region's ledger; only the newest chunk's is read.
     ledger: Ledger,
     /// Whether the chunk is memory of the process shell's own allocation, which
     /// the region never gives back.
     embedded: bool,
 }
+
+/// A chunk's `below` before [`Region::live_bytes`] counts it.
+const BELOW_UNCOUNTED: u32 = u32::MAX;
 
 const HEADER_BYTES: usize = std::mem::size_of::<Header>();
 const _: () = assert!(HEADER_BYTES.is_multiple_of(16), "frames start 16-byte aligned");
@@ -247,6 +256,7 @@ impl Chunk {
                 newer: std::ptr::null_mut(),
                 windows: (len >> REGION_CHUNK_SHIFT) as u32,
                 used_end: HEADER_BYTES as u32,
+                below: BELOW_UNCOUNTED,
                 ledger: Ledger::default(),
                 embedded: false,
             })
@@ -270,6 +280,7 @@ impl Chunk {
                 newer: std::ptr::null_mut(),
                 windows: 1,
                 used_end: HEADER_BYTES as u32,
+                below: BELOW_UNCOUNTED,
                 ledger: Ledger::default().grown(1),
                 embedded: true,
             })
@@ -314,6 +325,11 @@ impl Chunk {
     /// Where the frames of this chunk end, once a push has moved on from it.
     fn used_end(&self) -> u64 {
         self.0 as u64 + u64::from(self.header().used_end)
+    }
+
+    /// The bytes of the frames this chunk held when a push moved on from it.
+    fn used_bytes(&self) -> u64 {
+        self.used_end() - self.frames_start()
     }
 
     fn set_used_end(&mut self, end: u64) {
@@ -469,9 +485,32 @@ impl Region {
 
     /// The bytes of the frames that are live now.
     pub fn live_bytes(&self) -> usize {
-        let mut bytes = 0;
-        self.for_each_extent(|base, end| bytes += (end - base) as usize);
-        bytes
+        self.top_chunk().map_or(0, |chunk| {
+            (Self::count_below(chunk) * 16 + self.live_end(chunk) - chunk.frames_start()) as usize
+        })
+    }
+
+    /// The live bytes of the chunks older than `top_chunk`, in 16-byte units.
+    /// The count starts from the newest older chunk whose count stands (the
+    /// oldest chunk has nothing below it) and is recorded in each chunk on the
+    /// way back up, so the next count starts no lower than `top_chunk`'s.
+    fn count_below(top_chunk: Chunk) -> u64 {
+        let mut chunk = top_chunk;
+        while chunk.header().below == BELOW_UNCOUNTED {
+            match chunk.older() {
+                Some(older) => chunk = older,
+                None => chunk.header_mut().below = 0,
+            }
+        }
+        while chunk != top_chunk {
+            let below = u64::from(chunk.header().below) + chunk.used_bytes() / 16;
+            chunk = chunk.newer().expect("the chunks run on to the one `top` is in");
+            chunk.header_mut().below = u32::try_from(below)
+                .ok()
+                .filter(|&below| below != BELOW_UNCOUNTED)
+                .expect("a region's frames are fewer than 64 GiB");
+        }
+        u64::from(top_chunk.header().below)
     }
 
     /// The chunk that holds `address`, searching from the one `top` is in.
@@ -522,7 +561,7 @@ impl Region {
     pub fn push_slow(&mut self, size: usize) -> *mut u8 {
         let len = chunk_bytes_for(size);
         let (existing, behind) = self.chunk_for_next_frame();
-        let chunk = match existing {
+        let mut chunk = match existing {
             Some(chunk) if chunk.len() >= len => chunk,
             Some(chunk) if chunk.is_embedded() => {
                 Self::drop_after(chunk);
@@ -531,6 +570,7 @@ impl Region {
             Some(chunk) => Self::replace(chunk, len),
             None => Self::append(behind, len),
         };
+        chunk.header_mut().below = BELOW_UNCOUNTED;
         self.top = chunk.top_after_first_frame(size);
         chunk.frames_start() as *mut u8
     }
@@ -652,13 +692,6 @@ impl Region {
             older = chunk.older();
         }
         false
-    }
-
-    /// The extent of each chunk with live frames, `[start, end)`, oldest chunk first.
-    fn for_each_extent(&self, each: impl FnMut(u64, u64)) {
-        if let Some(first) = self.top_chunk().map(Chunk::oldest) {
-            self.for_each_extent_from(first, each);
-        }
     }
 
     /// The extents of the chunks from `first` to the one `top` is in.

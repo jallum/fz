@@ -5,7 +5,7 @@ use crate::any_value::{
 };
 use crate::handler_stack::Innermost;
 use crate::handler_stack::handler_stack_test::push_template;
-use crate::heap::{GcStats, Heap, Roots, SchemaRegistry};
+use crate::heap::{GcStats, Generation, Heap, Roots, SchemaRegistry};
 use crate::park::park_test::{frame_of, leaked_site, pinned_offset};
 use crate::park::{ParkRecord, ReceiveClause};
 use std::cell::RefCell;
@@ -1056,4 +1056,62 @@ fn an_oversize_frame_and_the_frames_around_it_keep_what_they_hold_across_minor_c
     for i in 0..62 {
         assert_eq!(held(big, 1 + i), 1000 + i as i64, "slot {i} of the oversize frame");
     }
+}
+
+/// Intent: each collection counts the region's live frames at their bytes as
+/// they stand when it runs, however deep the frames go and however many were
+/// released since the last collection. Frames allocate nothing on the heap
+/// and every frame holds the same list, so between two collections the heap
+/// keeps the same bytes and `live_bytes` moves exactly as the frames' bytes do.
+#[test]
+fn each_collection_counts_the_live_region_bytes_as_they_stand() {
+    let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
+    let mut process = Process::new(schemas);
+    let list = int_list(&mut process.heap, 1);
+    let mut frames: Vec<*mut u8> = Vec::new();
+    let frame_bytes = |frames: &[*mut u8]| -> u64 {
+        frames
+            .iter()
+            .map(|&frame| unsafe { crate::any_value::closure_size(frame) } as u64)
+            .sum()
+    };
+    let push = |process: &mut Process, frames: &mut Vec<*mut u8>, count: usize| {
+        for _ in 0..count {
+            let outer = frames.last().map_or_else(empty_list_ref, |&frame| frame_ref(frame));
+            frames.push(region_frame(process, outer, list));
+        }
+    };
+    push(&mut process, &mut frames, 40_000);
+    let first = *process.collect(&mut [] as &mut [AnyValueRef; 0]).stats();
+    let mut last = (first.live_bytes, frame_bytes(&frames));
+    let mut generations = vec![first.generation];
+
+    let steps = [
+        (Some(30_000), 0),
+        (Some(25_000), 5_000),
+        (Some(1), 0),
+        (None, 20_000),
+        (Some(12), 3),
+    ];
+    for (release_to, push_after) in steps {
+        if let Some(release_to) = release_to {
+            process.region.release(frames[release_to]);
+            frames.truncate(release_to);
+        }
+        push(&mut process, &mut frames, push_after);
+        let stats = *process.collect(&mut [] as &mut [AnyValueRef; 0]).stats();
+        let now = (stats.live_bytes, frame_bytes(&frames));
+        assert_eq!(
+            stats.live_bytes as i64 - last.0 as i64,
+            now.1 as i64 - last.1 as i64,
+            "a {:?} collection's live bytes moved as the frames' bytes did",
+            stats.generation
+        );
+        last = now;
+        generations.push(stats.generation);
+    }
+    assert!(
+        generations.contains(&Generation::Minor) && generations.contains(&Generation::Major),
+        "the steps reach both kinds of collection: {generations:?}"
+    );
 }

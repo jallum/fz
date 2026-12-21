@@ -527,7 +527,9 @@ major collection's from-space is every block (`Heap::next_generation`):
 - `live_bytes`: bytes the heap holds once the pass finished: what earlier
   collections kept (old bytes a minor pass left) plus what this
   pass copied, so after a major pass it equals `copied_bytes`; dead old data a
-  minor pass cannot see is included until a major pass reclaims it;
+  minor pass cannot see is included until a major pass reclaims it. The bytes of
+  the process's live continuation frames, as they stand when the pass runs
+  (`Region::live_bytes`), are added to it;
 - `young_bytes`: bytes the heap allocated or received since its previous collection, by
   fill (`Heap::young_bytes`): what `Heap::should_gc` compared with the budget
   when the collection became due. A process runs its whole quantum before the
