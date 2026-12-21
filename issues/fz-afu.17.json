@@ -3,6 +3,7 @@
   "blocked_by": [
     "fz-afu.15",
     "fz-afu.16",
+    "fz-afu.30",
     "fz-afu.4"
   ],
   "blocks": [],
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "kind: test fixtures run through fz2 build",
   "type": "task",
-  "updated_at": "2026-12-19T06:29:32Z"
+  "updated_at": "2026-12-21T00:57:28Z"
 }
