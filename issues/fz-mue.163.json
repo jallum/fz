@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T03:04:19Z",
+  "description": "From: Elixir Parity (2026-12-20), found by fz-mue.159's census; board searched, no duplicate. Evidence: /Users/j5n/Workspace/fz-probes/mue159/ (paper.md section 8, census/).\n Why: same fault as fz-mue.159: an untested parameter reaches fz_process_link(pid), fz_process_unlink(pid), fz_process_exit(pid, _), fz_process_demonitor(ref)/fz_process_flush_down(ref) (lib/process.fz:57, :71, :118, :137, :169). A value partly in the domain is refused at compile time (spec/violation, confirmed for link/1, unlink/1, exit/2, demonitor/1; demonitor/2 guards only is_list(options), not probed).\nRepro: fz-probes/mue159/census/ (pick shape per function).\nDone when: each is probed against Elixir for every out-of-domain kind (Elixir accepts ports and registered names in some; fz has neither: state each difference), guarded with raises: ArgumentError where Elixir raises it, pinned by oracle: self fixtures; WORDINGS gains a row only if a new predicate needs one (is_reference). Owner: Elixir Parity.",
+  "id": "fz-mue.163",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 2,
+  "status": "open",
+  "title": "Process.link/1, unlink/1, exit/2 and demonitor/1,/2 test their pid or reference before the extern sees it, and raise ArgumentError as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-12-21T03:04:19Z"
+}
