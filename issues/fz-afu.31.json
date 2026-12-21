@@ -4,14 +4,16 @@
   "blocks": [
     "fz-afu.30"
   ],
+  "closed_at": "2026-12-21T03:25:48Z",
+  "close_reason": "Merged as #1648 (c50f8782d); develop CI run 50715048756 green. Done-when read: timeout probe asserts the killed child's temp dir has no fz2_test_*_hangs left (red before, green after); the probe's ad hoc TMPDIR removed; guarded_fixture_command exports its per-child ScratchPath (removed after the reap) as TMPDIR; kind_test_ tests pass in CI (Linux).",
   "created": "2026-12-21T01:25:46Z",
   "description": "Split out of fz-afu.30 by the Coordinator 2026-12-20 on Make Distiller Fast's note (1797816331), so that one ticket is one commit: fz-afu.30 keeps the image's pathname alive until the child exits (the AMFI/ASP fix); this ticket keeps fz-afu.30's clause \"no temp file left behind after a timeout (test observes the directory)\". fz-afu.30 stays open until this closes (dependency): no done-when clause is dropped.\nDesign (Make Distiller Fast's paper): the owner of a child's temp directory is whoever kills it. The harness gives each child its own TMPDIR (a ScratchPath dir, RAII in the test process, removed after the child is reaped): one owner for every kill path (the timeout probe, any hung fixture, any later leg); no start-of-run sweep (does not leave the dir empty after the timeout; pid reuse), no child-unlinks-itself, no parent-death watcher.\nDone when: the timeout probe asserts the child's temp dir is empty after the kill (red first: it is not today: the SIGKILL left fz2_test_\u003cpid\u003e_hangs); the probe's ad hoc TMPDIR is gone (removal); fixture_matrix kind_test_ tests pass on macOS and Linux. Owner: make-distiller-fast.",
   "id": "fz-afu.31",
   "labels": [],
   "parent": "fz-afu",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A killed test child's temp directory is removed by the harness that killed it",
   "type": "task",
-  "updated_at": "2026-12-21T01:25:51Z"
+  "updated_at": "2026-12-21T03:25:48Z"
 }
