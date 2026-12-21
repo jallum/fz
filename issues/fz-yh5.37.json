@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T03:51:22Z",
+  "description": "From: JSON (2026-12-20), bench json-distill-otp, per the user's question (CLAIMED, relayed): \"when the distiller is built with this new JSON lib replacing the old, how does it bench relative to the latest numbers from the make-distiller-fast report?\" Filed by the Coordinator after a board search (select_val, \"or of\", guard, jump table: none; nearest fz-yh5.19, below).\n\nMeasured (bench, release fz2, medians of 9 rounds): the distiller with the OTP json.erl port (#791's OtpJSON, 01860 lines 14-1771) runs 30.084 G cycles / 207.988 G instructions / 6.54 s against stock's 3.743 G / 23.004 G / 0.82 s: +704% cycles, +804% instructions. Compile +95.9% cycles. Raw: fz-otp-json/probes/distill-otp/ (run.log, FINDINGS.md).\n\nCause (JSON's local sample, attribution only): ~88% of run samples are the port's string scan in compiled code (string_ascii e821 ~42%, string e813 ~27%, string_ascii e819 ~17%, string e811 ~4%); GC ~6%. json.erl's is_ascii_plain(byte) is 94 '===' tests joined by 'or'. fz lowers it as a linear compare chain: string_ascii is 10,707 instructions with 2,251 cmp and 764 conditional branches (8 bytes per step); string is 4,052 with 561 cmp. BEAM lowers the same guard to ONE select_val (erlc -S, OTP 28). lib/json.fz avoids it by testing ranges.\n\nWhy distinct from fz-yh5.19: .19 splits a guard `or` into one matrix row per disjunct (MAX_ALTERNATIVES = 1 today, so the or is ONE row whose disjunction is a residue guard; that residue is what compiles to the chain). This ticket is about how the residue guard compiles, not about the row split. They may share a fix (a split would give each disjunct its own row); the paper decides.\n\nQuestion: how should a guard that is an `or` of `===` tests on one integer compile? Paper first: where the residue guard is lowered; what shape reaches the code generator (a range/table/bitset test bounded independent of disjunct count, or a switch); what BEAM does (select_val) and what is natural for the native backend (a range check, a 256-bit set lookup for byte guards, a jump table); and whether fz-yh5.19's split is a prerequisite or an alternative.\n\nDone when: a fixture carrying json.erl's 94-way guard whose compiled test is bounded independent of the disjunct count (an instruction/branch count, not timing: ceiling stated in the test); the three paths agree on the guard's answers over all 256 byte values; the OtpJSON distiller re-benched against stock after the fix on a bench slot (cycles and instructions, with the fz-otp-json FINDINGS numbers as the before); removals by name if the chain lowering has special cases that go. Every instruction justified: a test per disjunct is an instruction the operation does not need.",
+  "id": "fz-yh5.37",
+  "labels": [],
+  "parent": "fz-yh5",
+  "priority": 2,
+  "status": "open",
+  "title": "A guard that is an 'or' of '===' tests on one integer compiles to a test bounded independent of the disjunct count, as BEAM's select_val does",
+  "type": "bug",
+  "updated_at": "2026-12-21T03:51:22Z"
+}
