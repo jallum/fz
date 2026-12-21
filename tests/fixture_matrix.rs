@@ -26,7 +26,6 @@
 //!     kind: run            # or `test`; defaults to run if `def main` is present
 //!     expect: success      # or `abort` (run-time) / `diagnostic` (compile-time)
 //!     diagnostic.code: spec/violation  # for telemetry-backed diagnostic fixtures
-//!     defer.build: rationale  # optional per-path deferral
 //!     oracle: self         # the fixture is valid Elixir: its stdout owns expected.txt
 //!                          # (or `oracle: <file>.exs`, a hand-written Elixir twin)
 //!     oracle.stamp: 0123456789abcdef  # written by ORACLE=regen; see below
@@ -103,8 +102,6 @@ use support::ScratchPath;
 mod child_limit;
 #[path = "fixture_matrix/child_limit_test.rs"]
 mod child_limit_test;
-#[path = "fixture_matrix/deferral_test.rs"]
-mod deferral_test;
 #[path = "fixture_matrix/oracle_guard.rs"]
 mod oracle_guard;
 #[path = "fixture_matrix/oracle_guard_test.rs"]
@@ -172,10 +169,6 @@ fn main() {
         };
         for path in &header.paths {
             let trial_name = format!("matrix::{}::{}", name, path.id());
-            if let Some(reason) = header.defer_for_path(*path) {
-                trials.push(deferred_trial(trial_name, reason.to_string()));
-                continue;
-            }
             let fixture = fixture.clone();
             let header = header.clone();
             let path = *path;
@@ -189,16 +182,6 @@ fn main() {
     }
 
     libtest_mimic::run(&args, trials).exit();
-}
-
-/// A trial for a check that is declared but does not run: ignored, with its
-/// reason as the trial's kind so the ignored list names it. Forced to run, it
-/// fails rather than pass without checking anything.
-fn deferred_trial(name: String, reason: String) -> Trial {
-    let failure = format!("deferred: {reason}");
-    Trial::test(name, move || Err(Failed::from(failure)))
-        .with_kind(reason)
-        .with_ignored_flag(true)
 }
 
 /// List of (trial-name, fn-pointer) for every static invariant test in
@@ -366,10 +349,6 @@ fn static_tests() -> Vec<(&'static str, fn())> {
             a_receive_timer_is_armed_then_fired_or_cancelled_and_fires_in_deadline_order_on_every_path,
         ),
         ("fixture_hang_guard_policy", fixture_hang_guard_policy),
-        (
-            "a_deferred_trial_is_ignored_and_fails_when_forced_to_run",
-            deferral_test::a_deferred_trial_is_ignored_and_fails_when_forced_to_run,
-        ),
         (
             "a_child_kept_off_the_cpu_is_not_charged_for_waiting",
             child_limit_test::a_child_kept_off_the_cpu_is_not_charged_for_waiting,
@@ -844,7 +823,6 @@ struct Header {
     kind: Kind,
     expect: Expect,
     diagnostic_code: Option<String>,
-    path_deferrals: Vec<(FixtureMatrixPath, String)>,
     /// Relative path (within the fixture dir) to an Elixir twin whose stdout
     /// owns `expected.txt`. See `oracle_goldens_match_elixir`.
     oracle: Option<String>,
@@ -865,12 +843,6 @@ impl Header {
             .iter()
             .find_map(|(timeout_path, timeout)| (*timeout_path == path).then_some(*timeout))
             .unwrap_or(DEFAULT_FIXTURE_CPU_LIMIT)
-    }
-
-    fn defer_for_path(&self, path: FixtureMatrixPath) -> Option<&str> {
-        self.path_deferrals
-            .iter()
-            .find_map(|(deferred_path, rationale)| (*deferred_path == path).then_some(rationale.as_str()))
     }
 
     /// `expect: diagnostic` declares a source the compiler must refuse, so no
@@ -1091,21 +1063,6 @@ fn header_from_fixture_metadata(path: &Path, source: &str, metadata: &FixtureMet
         Some(Fixture2Expect::Abort) => Expect::Abort,
         Some(Fixture2Expect::Diagnostic) => Expect::Diagnostic,
     };
-    for deferral in &metadata.matrix.path_deferrals {
-        if !paths.contains(&deferral.path) {
-            return Err(format!(
-                "{}: `defer.{}` names an undeclared path",
-                path.display(),
-                deferral.path
-            ));
-        }
-    }
-    let path_deferrals: Vec<(FixtureMatrixPath, String)> = metadata
-        .matrix
-        .path_deferrals
-        .iter()
-        .map(|deferral| (deferral.path, deferral.rationale.clone()))
-        .collect();
     let counting = metadata
         .matrix
         .count
@@ -1125,7 +1082,6 @@ fn header_from_fixture_metadata(path: &Path, source: &str, metadata: &FixtureMet
         kind,
         expect,
         diagnostic_code: metadata.matrix.diagnostic_code.clone(),
-        path_deferrals,
         oracle: metadata.matrix.oracle.clone(),
         oracle_stamp: metadata.matrix.oracle_stamp.clone(),
         args: metadata.matrix.args.clone(),
