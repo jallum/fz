@@ -497,7 +497,9 @@ raw structured `ProductKey`, so arena-distinct keys cannot overwrite each
 other. `canonical_multiset()` is a separate projection which folds equivalent
 raw rows only for cross-process comparison. Product rows count settlements,
 the changed/unchanged split, cache hits, displacements (settled values thrown
-away: rework) and retractions (pending formulas dropped). Session tallies are
+away: rework), retractions (pending formulas dropped) and repeated evaluations
+(runs of a still-pending product that returned the waits its prior run
+recorded: work that told the driver nothing new). Session tallies are
 summed from balanced finished lifecycles.
 
 `CausalReport::derive_requests(events)` returns that vocabulary once per
@@ -506,7 +508,8 @@ evaluations, first productions, retained cache hits, changed/equal
 reproductions, recursive peer publications, and first-generation products
 recomputed after an earlier request. Every evaluation also retains one exact
 causal record: session, request id, raw product, prior waits, prior evaluation
-position, matching trigger positions and kinds, and cause class. The enclosing
+position, matching trigger positions and kinds, cause class, and whether the
+run repeated its prior waits. The enclosing
 report supplies backend-request identity. Triggers are
 fact movement, product settlement or cache-hit readiness, dependency or self
 displacement, and dependency or self retraction; records, not aggregate counters, are authoritative. The
@@ -576,11 +579,12 @@ pins those hits by product identity. A reduce over a list does not reach this
 cycle: `Enum.reduce/3` folds a list with `:lists.foldl/3`, which recurses on
 itself.
 
-The additional 3/5/13 unexplained product evaluations are recursive effect
+The additional 3/5/13 unexplained product evaluations were recursive effect
 members retried from an `ExecutableEffects(callee)` wait without an intervening
-product movement. `fz-tfn.47` owns finding and correcting that generic
-product-wait retry cause; it must not become an effect-specific path or a
-causality exception.
+product movement. The replay now names such a run: a re-run of a still-pending
+product to the waits it recorded is counted in `repeated_evaluations`, and its
+cause is `Reentry` when nothing moved. On today's `interp` streams of the three
+fixtures, none occurs.
 
 The retained unchanged request does zero scheduler-formula evaluations, zero
 product evaluations, zero settlements, and zero cross-request recomputations.

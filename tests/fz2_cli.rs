@@ -2544,13 +2544,15 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             products.cache_hits,
             products.displacements,
             products.retractions,
+            products.repeated_evaluations,
         ),
         // Every settled product here is a fresh, changed generation. The
         // generic result/status boundary and each node's reach (one product per
         // function or executable a reach question touches) are among them.
         // No settled product is displaced; each retraction is a pending
         // formula the memo dropped when something it waited on or read moved.
-        (160, 160, 160, 0, 0, 0, 140),
+        // No pending product is run again to the waits it already recorded.
+        (160, 160, 160, 0, 0, 0, 140, 0),
         "{fixture}: reactive product settlement work includes ordinary helper products"
     );
     assert!(
