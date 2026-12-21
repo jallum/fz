@@ -1,0 +1,43 @@
+#---
+# purpose: "Process.monitor/1 answers a reference for a pid and raises ArgumentError for an integer or a reference that may arrive in a pid's place, and for an integer of unknown type"
+# oracle: self
+# oracle.stamp: e16ea6de61b9d0e4
+#---
+defmodule Main do
+  def pick(1), do: [self()]
+  def pick(_), do: [1]
+
+  def choose(1), do: [self()]
+  def choose(_), do: [make_ref()]
+
+  def got() do
+    receive do
+      value -> value
+    end
+  end
+
+  def received(value) do
+    send(self(), value)
+    got()
+  end
+
+  def attempt(call) do
+    try do
+      IO.inspect(call.())
+    rescue
+      error ->
+        IO.inspect(error.__struct__)
+    end
+  end
+
+  def main() do
+    attempt(fn -> is_reference(Process.monitor(hd(pick(1)))) end)
+    attempt(fn -> is_reference(Process.monitor(hd(pick(2)))) end)
+    attempt(fn -> is_reference(Process.monitor(hd(choose(1)))) end)
+    attempt(fn -> is_reference(Process.monitor(hd(choose(2)))) end)
+    attempt(fn -> is_reference(Process.monitor(received(self()))) end)
+    attempt(fn -> is_reference(Process.monitor(received(1))) end)
+  end
+end
+
+Main.main()

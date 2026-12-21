@@ -2,8 +2,8 @@
 # purpose: "Integer.to_string over a received float raises an error rescue catches, instead of a host panic, on every path"
 #---
 #
-# `Integer.to_string/1` passes its argument straight to a typed extern, so the
-# argument's type is any when the extern is called.
+# `Integer.to_string/1` tests its argument and raises ArgumentError for a value
+# that is no integer, as Elixir does.
 def main() do
   send(self(), 1.5)
   receive do

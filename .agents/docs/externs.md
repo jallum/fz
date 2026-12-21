@@ -1105,6 +1105,12 @@ function head does: `String.length/1` and the grapheme functions test
 `is_binary`, and `String.to_atom/1` and `String.to_float/1` raise
 `ArgumentError` naming the first argument, as the BEAM does
 (`01824_a_binary_function_given_a_non_binary_raises_what_elixir_raises.fz`).
+`Integer.to_string/1`, `Atom.to_string/1`, `Float.to_string/1`,
+`Process.alive?/1` and `Process.monitor/1` test their argument in the head and
+have a second clause that raises `ArgumentError` in place with reason `:badarg`
+(`__raise__/2`), so a value that only may be of the extern's type compiles and
+raises at run time as in Elixir (fixtures `02345`-`02349`); `Utf8.valid?/1`
+tests `is_bitstring` and has no second clause (`02350`).
 
 ### The runtime trusts the declared types
 

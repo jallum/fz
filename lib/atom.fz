@@ -20,7 +20,9 @@ defmodule Atom do
 
   """
   @spec to_string(atom) :: binary
-  def to_string(a), do: fz_atom_to_binary(a)
+  def to_string(a) when is_atom(a), do: fz_atom_to_binary(a)
+  def to_string(_),
+    do: __raise__(%ArgumentError{message: "errors were found at the given arguments:\n\n  * 1st argument: not an atom\n"}, :badarg)
 
   extern "fz" defp fz_atom_to_binary(atom) :: binary
 end
