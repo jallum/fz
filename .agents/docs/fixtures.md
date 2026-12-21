@@ -227,7 +227,9 @@ level or nested inside a `defmodule`, and runs each as its own root in its own
 subprocess, because a check that raises aborts its process on the JIT backend.
 `--interp` runs each discovered test through the backend interpreter instead of
 the JIT, and `--build` compiles each discovered test root ahead of time into a
-temporary binary, runs it and exits with its status; the parent prints the same
+temporary binary, runs it and exits with its status (the binary keeps its pathname
+until it has exited, because macOS checks a running image's signature by
+pathname); the parent prints the same
 report on every backend. A test nested in a `defmodule` is qualified by its enclosing module's
 dotted alias in both its display name and its root (e.g. `MathTest.test_helper`);
 a top-level test is unqualified.
