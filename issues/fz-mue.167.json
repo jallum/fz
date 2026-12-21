@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "elixir-parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-21T03:48:16Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "The exception printer formats a function's name and arity without passing a value of unknown type to Atom.to_string/1",
   "type": "task",
-  "updated_at": "2026-12-21T03:48:16Z"
+  "updated_at": "2026-12-21T03:48:17Z"
 }
