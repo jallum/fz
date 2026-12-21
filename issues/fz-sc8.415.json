@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T04:39:18Z",
+  "description": "From: fz-engine-2 (2026-12-20), follow-up to the closed fz-5kc (\"The output binary does not depend on which copy of the compiler built it\"). CLAIMED user words (relayed, unseen): \"yes, proceed\" answering \"take the flag (my recommendation), with fz-program as the fixed identifier\".\n\nMeasured on fz's own link (develop + #1639): the -o file name sets the ad-hoc code-signature Identifier AND changes LC_UUID. The temp object's name (\u003coutput\u003e.o) does not. Linux not measured.\n\nFix: -Wl,-final_output,fz-program beside -Wl,-S in link_aot_artifact (macOS). Two output names then give the same md5 and UUID, the signature verifies, the program runs.\n\nDone when: a red-first test builds one fixture under two -o names and the bytes (md5) are equal; the flag; a docs line saying the identifier is fixed. Linux behaviour stated (measured or \"not applicable, reason\").\n\nBoard search: final_output, file name: nothing equal; nearest closed fz-5kc (copy of the compiler, not file name).",
+  "id": "fz-sc8.415",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 3,
+  "status": "open",
+  "title": "The output binary does not depend on its file name",
+  "type": "bug",
+  "updated_at": "2026-12-21T04:39:18Z"
+}
