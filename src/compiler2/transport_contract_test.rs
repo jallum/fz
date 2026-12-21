@@ -441,7 +441,7 @@ fn compiler2_a_composed_return_stands_on_the_return_of_each_callee_it_names() {
     tel.attach_raw_event2::<World, super::world::JobCompletion, _>(
         &["fz", "compiler2", "work_graph", "applied"],
         move |_, _, _, world, completion| {
-            if let super::Job::DeriveTransportReturn(executable) = &completion.job {
+            if let super::Job::DeriveTransportLayout(executable, super::TransportLayoutPart::Return) = &completion.job {
                 let owner = FactKey::TransportReturn(executable.clone());
                 for fact in world.job_reads(&completion.job) {
                     observed_reads.borrow_mut().push((owner.clone(), fact.fact().clone()));

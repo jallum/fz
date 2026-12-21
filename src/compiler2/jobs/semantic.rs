@@ -566,11 +566,7 @@ pub(super) fn retire_unclaimed(world: &World, job: &Job, activation: &Activation
                 ..JobEffects::default()
             });
         }
-        Job::DeriveExecutableReach(_)
-        | Job::DeriveExecutableFacts(_)
-        | Job::DeriveTransportInputs(_)
-        | Job::DeriveTransportReturn(_)
-        | Job::DeriveTransportBody(_) => {
+        Job::DeriveExecutableReach(_) | Job::DeriveExecutableFacts(_) | Job::DeriveTransportLayout(..) => {
             // Nothing claims the executable, so it has no facts and nothing is
             // laid out for it: the job publishes nothing, and its readers hear
             // that what it answers does not exist.

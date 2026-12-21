@@ -7,7 +7,7 @@ use std::rc::Rc;
 use crate::compiler2::identity::ExecutableNeed;
 use crate::compiler2::jobs::transport::return_edge_is_cut;
 use crate::compiler2::world::{JobCompletion, World};
-use crate::compiler2::{CodeSubmission, Compiler2, FactKey, Job, RootSubmission};
+use crate::compiler2::{CodeSubmission, Compiler2, FactKey, Job, RootSubmission, TransportLayoutPart};
 use crate::fast_hash::HashSet;
 use crate::telemetry::ConfiguredTelemetry;
 
@@ -87,7 +87,7 @@ fn a_foreign_return_is_one_read_of_the_fact_that_publishes_it() {
 
     let main_return = last_runs(
         &runs,
-        |job| matches!(job, Job::DeriveTransportReturn(executable) if executable.activation.function == main),
+        |job| matches!(job, Job::DeriveTransportLayout(executable, TransportLayoutPart::Return) if executable.activation.function == main),
     );
     assert_eq!(main_return.len(), 1, "main has one return job");
     let foreign_returns = main_return[0]
@@ -178,10 +178,10 @@ fn the_return_edge_of_a_recursion_is_cut_on_the_side_typed_origin_names() {
 
     let returns = last_runs(
         &runs,
-        |job| matches!(job, Job::DeriveTransportReturn(executable) if executable.activation.function != main),
+        |job| matches!(job, Job::DeriveTransportLayout(executable, TransportLayoutPart::Return) if executable.activation.function != main),
     );
     let function_of = |run: &Run| match &run.job {
-        Job::DeriveTransportReturn(executable) => executable.activation.function,
+        Job::DeriveTransportLayout(executable, TransportLayoutPart::Return) => executable.activation.function,
         other => unreachable!("selected only return jobs: {other:?}"),
     };
     let world = observed.compiler.world_mut();
@@ -214,9 +214,7 @@ fn the_return_edge_of_a_recursion_is_cut_on_the_side_typed_origin_names() {
 /// The executable a transport job derives a fact of.
 fn transport_job_owner(job: &Job) -> Option<&crate::compiler2::ExecutableKey> {
     match job {
-        Job::DeriveTransportInputs(executable)
-        | Job::DeriveTransportReturn(executable)
-        | Job::DeriveTransportBody(executable) => Some(executable),
+        Job::DeriveTransportLayout(executable, _) => Some(executable),
         _ => None,
     }
 }
@@ -233,7 +231,10 @@ fn interface_fact_owner(fact: &FactKey) -> Option<&crate::compiler2::ExecutableK
 /// read, by function.
 fn interface_edges(runs: &[Run]) -> Vec<(crate::compiler2::FunctionId, crate::compiler2::FunctionId)> {
     last_runs(runs, |job| {
-        matches!(job, Job::DeriveTransportInputs(_) | Job::DeriveTransportReturn(_))
+        matches!(
+            job,
+            Job::DeriveTransportLayout(_, TransportLayoutPart::Inputs | TransportLayoutPart::Return)
+        )
     })
     .iter()
     .flat_map(|run| {
@@ -294,7 +295,9 @@ fn a_recursion_that_returns_through_a_closure_it_hands_on_settles() {
         .compiler
         .world_mut()
         .reference_function(ModuleId::GLOBAL, "each", 2);
-    let input_runs = last_runs(&observed.runs(), |job| matches!(job, Job::DeriveTransportInputs(_)));
+    let input_runs = last_runs(&observed.runs(), |job| {
+        matches!(job, Job::DeriveTransportLayout(_, TransportLayoutPart::Inputs))
+    });
     let reads_foreign_captures = |run: &Run| {
         run.reads
             .iter()
@@ -335,12 +338,18 @@ fn an_executable_without_inputs_runs_no_inputs_job() {
     .map(|run| run.job)
     .collect();
     assert!(
-        main_jobs.iter().any(|job| matches!(job, Job::DeriveTransportReturn(_)))
-            && main_jobs.iter().any(|job| matches!(job, Job::DeriveTransportBody(_))),
+        main_jobs
+            .iter()
+            .any(|job| matches!(job, Job::DeriveTransportLayout(_, TransportLayoutPart::Return)))
+            && main_jobs
+                .iter()
+                .any(|job| matches!(job, Job::DeriveTransportLayout(_, TransportLayoutPart::Body))),
         "main lays out its return and its body: {main_jobs:?}"
     );
     assert!(
-        !main_jobs.iter().any(|job| matches!(job, Job::DeriveTransportInputs(_))),
+        !main_jobs
+            .iter()
+            .any(|job| matches!(job, Job::DeriveTransportLayout(_, TransportLayoutPart::Inputs))),
         "main has no inputs, so no job lays them out: {main_jobs:?}"
     );
 }
@@ -433,8 +442,10 @@ fn interface_skeletons(observed: &mut Observed, named: &[(&str, usize)]) -> Vec<
         .collect();
     let world = observed.compiler.world();
     let mut lines = Vec::new();
-    for run in last_runs(&observed.runs(), |job| matches!(job, Job::DeriveTransportReturn(_))) {
-        let Job::DeriveTransportReturn(executable) = &run.job else {
+    for run in last_runs(&observed.runs(), |job| {
+        matches!(job, Job::DeriveTransportLayout(_, TransportLayoutPart::Return))
+    }) {
+        let Job::DeriveTransportLayout(executable, TransportLayoutPart::Return) = &run.job else {
             continue;
         };
         let Some((_, name, arity)) = functions
@@ -553,7 +564,7 @@ fn only_the_body_whose_direct_edge_can_be_cut_subscribes_to_reach() {
         let runs = observed.runs();
         let bodies = last_runs(
             &runs,
-            |job| matches!(job, Job::DeriveTransportBody(key) if key.activation.function == owner),
+            |job| matches!(job, Job::DeriveTransportLayout(key, TransportLayoutPart::Body) if key.activation.function == owner),
         );
         assert!(!bodies.is_empty(), "the caller's body was evaluated");
         for run in bodies {

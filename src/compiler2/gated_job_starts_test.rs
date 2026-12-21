@@ -59,36 +59,7 @@ use super::world::{JobCompletion, World};
 use super::{CodeSubmission, ExecutableNeed, FactKey, Job, RootSubmission};
 use crate::telemetry::ConfiguredTelemetry;
 
-fn job_kind(job: &Job) -> &'static str {
-    match job {
-        Job::IndexCode(_) => "IndexCode",
-        Job::ScopeCode(_) => "ScopeCode",
-        Job::CheckDeclarations(_) => "CheckDeclarations",
-        Job::DefineModule(_) => "DefineModule",
-        Job::DefineModuleInterface(_) => "DefineModuleInterface",
-        Job::ExpandFunctionSource(_) => "ExpandFunctionSource",
-        Job::DefineFunction(_) => "DefineFunction",
-        Job::DeriveTypeDef(_) => "DeriveTypeDef",
-        Job::DeriveFunctionContract(_) => "DeriveFunctionContract",
-        Job::LowerFunction(_) => "LowerFunction",
-        Job::ReifyGuardDispatch(_) => "ReifyGuardDispatch",
-        Job::PlanEntryDispatch(_) => "PlanEntryDispatch",
-        Job::DeriveStaticCallees(_) => "DeriveStaticCallees",
-        Job::DeriveRecursive(_) => "DeriveRecursive",
-        Job::DeriveStaticReach(_) => "DeriveStaticReach",
-        Job::DeriveExecutableReach(..) => "DeriveExecutableReach",
-        Job::DeriveInputDemand(_) => "DeriveInputDemand",
-        Job::SeedRoot(_) => "SeedRoot",
-        Job::SeedActivation(_) => "SeedActivation",
-        Job::AnalyzeActivation(_) => "AnalyzeActivation",
-        Job::DeriveExecutableFacts(_) => "DeriveExecutableFacts",
-        Job::DeriveCallableConstructionTarget(_) => "DeriveCallableConstructionTarget",
-        Job::DeriveRuntimeDemand(_) => "DeriveRuntimeDemand",
-        Job::DeriveTransportInputs(_) => "DeriveTransportInputs",
-        Job::DeriveTransportReturn(_) => "DeriveTransportReturn",
-        Job::DeriveTransportBody(_) => "DeriveTransportBody",
-    }
-}
+use crate::telemetry::jsonl::job_kind;
 
 /// The 13 job kinds given a static gate (`.agents/docs/fact-engine.md`,
 /// "A job's gates"). A blocked-only run of any other kind means a job started
@@ -250,10 +221,7 @@ end
     tel.attach_raw_event2::<World, JobCompletion, _>(
         &["fz", "compiler2", "work_graph", "applied"],
         move |_, _, _, _world, completion| {
-            let transport = matches!(
-                completion.job,
-                Job::DeriveTransportInputs(_) | Job::DeriveTransportReturn(_) | Job::DeriveTransportBody(_)
-            );
+            let transport = matches!(completion.job, Job::DeriveTransportLayout(..));
             if transport && completion.step.changed.is_empty() && !completion.step.blocked.is_empty() {
                 observed.borrow_mut().push(format!("{:?}", completion.job));
             }

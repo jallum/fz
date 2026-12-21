@@ -11,7 +11,7 @@ use crate::compiler2::semantic::{CallSiteSummary, CallTargetSummary, SelectedCal
 use crate::compiler2::transport::{
     CallableDescr, LaneDescr, ShapeDescr, TransportCarrier, TransportClass, TransportPosition,
 };
-use crate::compiler2::{ActivationKey, FunctionId, Ty, World};
+use crate::compiler2::{ActivationKey, FunctionId, TransportLayoutPart, Ty, World};
 use crate::fz_ir::CalleeCheck;
 
 /// A target that takes `captures` values beyond the arity its source was
@@ -713,7 +713,7 @@ fn a_recipe_with_three_unready_children_starts_once_all_three_have_settled() {
     let runs = runs.borrow();
     let main_return_runs: Vec<_> = runs
         .iter()
-        .filter(|(job, _, _)| matches!(job, Job::DeriveTransportReturn(executable) if executable.activation.function == main))
+        .filter(|(job, _, _)| matches!(job, Job::DeriveTransportLayout(executable, TransportLayoutPart::Return) if executable.activation.function == main))
         .collect();
     assert_eq!(
         main_return_runs.len(),
