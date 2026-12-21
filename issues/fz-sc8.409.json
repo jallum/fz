@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T01:20:30Z",
+  "description": "Found by Callables while on fz-sc8.404 (mail 1797816008); filed by the Coordinator 2026-12-20 after a board search (narrow, private predicate, is_float_format: nothing equal; related closed: fz-xxd.5 contract application answers no row that only overlaps). Owner: unassigned (proposal for fz-engine / Callables to take; the Coordinator assigns on the user's word).\nFact: lib/erlang.fz guards a call with a private predicate `is_float_format(options)` that checks is_integer(n); the call that follows the guard does not see n narrowed, so n reaches an extern as `int | float`. Elixir runs the same program with no argument and prints 0.5; fz refuses it at compile time (spec/violation, the extern admission rule: a ground column must fit its parameter whole), and with fz-sc8.404 a held refusal of the same shape inside a closure is reported too. If guards through such predicates narrowed, both programs would compile and match Elixir.\nQuestion to settle first (paper, predictions first): what does a guard through a private predicate carry to the code after it, and does the analysis already have the equation (a predicate whose body is a type test) so that narrowing is one rule, not a special case for predicates.\nDone when: a guard through a private predicate narrows what the predicate tested for the code the guard dominates, with a red-first fixture (the a.fz/c.fz shape from fz-probes/62-103/refuse and fz-probes/s404) matching Elixir on interp, run and build; removal ledger by symbol.",
+  "id": "fz-sc8.409",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 3,
+  "status": "open",
+  "title": "A guard through a private predicate narrows what the predicate tested",
+  "type": "task",
+  "updated_at": "2026-12-21T01:20:30Z"
+}
