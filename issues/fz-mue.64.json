@@ -15,11 +15,15 @@
     {
       "text": "More evidence (Elixir Parity, 2026-11-25): calling a closure with the wrong number of arguments crashes at run time with exit 138, where Elixir raises BadArityError. Example: a closure literal of the wrong arity passed to a spec'd 3-arity callback. Repro: fz-otp-json/probes/mue73/p1.fz. The runtime raise site in this ticket's scope must cover this case.",
       "timestamp": "2026-11-25T12:22:04Z"
+    },
+    {
+      "text": "From Callables (2026-12-20, found during fz-sc8.413): same gap seen on develop 43016a2d2. Probe /Users/j5n/Workspace/fz-probes/s413/p4.fz calls a one-argument closure with no arguments inside try/rescue and prints e.__struct__: interp and run print ErlangError, Elixir 1.19 prints BadArityError. The raise site is runtime/src/failure.rs raise_bad_call (reason {:badarity, {fun, args}} wrapped in ErlangError). No crash today; only the exception kind differs.",
+      "timestamp": "2026-12-21T03:21:00Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "BadFunctionError, BadArityError and SystemLimitError exist, and the runtime raises them as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-28T15:34:50Z"
+  "updated_at": "2026-12-21T03:21:00Z"
 }
