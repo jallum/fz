@@ -510,6 +510,7 @@ impl JsonlBackend {
         );
         for name in [
             crate::compiler2::pull::PRODUCT_DISPLACED_EVENT,
+            crate::compiler2::pull::PRODUCT_RETRACTED_EVENT,
             crate::compiler2::pull::PRODUCT_CACHE_HIT_EVENT,
         ] {
             let moved_product_backend = Rc::clone(&backend);
@@ -1373,6 +1374,7 @@ fn is_public_compiler2_trace_event(ev: &Event<'_, '_, '_>) -> bool {
             | ["fz", "compiler2", "pull", "product", "settled"]
             | ["fz", "compiler2", "pull", "product", "cache_hit"]
             | ["fz", "compiler2", "pull", "product", "displaced"]
+            | ["fz", "compiler2", "pull", "product", "retracted"]
             | ["fz", "compiler2", "pull", "product", "requested"]
             | ["fz", "compiler2", "pull", "product", "evaluated"]
             | ["fz", "compiler2", "pull", "product", "validation"]

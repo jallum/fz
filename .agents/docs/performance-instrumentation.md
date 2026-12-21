@@ -98,7 +98,7 @@ impossible; cache requests have no evaluation. The evaluation
 also carries its structured outcome plus exact product/fact waits. An ordinary
 producer settles only its requested key. Successful recursive settlement emits `pull.recursive_group.published`
 for every actual member, again with publisher and peer. Cache hits,
-displacements, settlements, requests, evaluations, and
+displacements, retractions, settlements, requests, evaluations, and
 recursive-group membership are distinct observations over the same structured
 `ProductKey` identity. The driver caches whether any typed causal subscriber is
 present; without one these new hot-path events do no registry traversal or
@@ -492,7 +492,8 @@ outputs; wakes emitted; completions that ended blocked. Product rows retain the
 raw structured `ProductKey`, so arena-distinct keys cannot overwrite each
 other. `canonical_multiset()` is a separate projection which folds equivalent
 raw rows only for cross-process comparison. Product rows count settlements,
-the changed/unchanged split, cache hits, and displacements. Session tallies are
+the changed/unchanged split, cache hits, displacements (settled values thrown
+away: rework) and retractions (pending formulas dropped). Session tallies are
 summed from balanced finished lifecycles.
 
 `CausalReport::derive_requests(events)` returns that vocabulary once per
@@ -504,7 +505,7 @@ causal record: session, request id, raw product, prior waits, prior evaluation
 position, matching trigger positions and kinds, and cause class. The enclosing
 report supplies backend-request identity. Triggers are
 fact movement, product settlement or cache-hit readiness, dependency or self
-displacement; records, not aggregate counters, are authoritative. The
+displacement, and dependency or self retraction; records, not aggregate counters, are authoritative. The
 `requested` and `evaluated` events for a producer run share an exact
 session-local request id. Exclusive driver ownership prevents overlapping
 requests, while cache-only requests have no evaluation. Recursive searches

@@ -1399,8 +1399,8 @@ means the stack asked for a key, `evaluated` means its producer body ran and
 names the exact waits it returned, `settled` means a memo value was published,
 `recursive_group.published` identifies every actual member of a successfully
 settled recursive group. A repeated evaluation retains its prior exact waits
-and the positions of the fact movement, settlement/cache hit, displacement, or
-other exact event that triggered it. Each product pull has a checked, nonzero
+and the positions of the fact movement, settlement/cache hit, displacement,
+retraction, or other exact event that triggered it. Each product pull has a checked, nonzero
 id allocated monotonically by its retained session, and the producer-running pull carries that same id on
 `evaluated`. Exclusive driver ownership and the producer's context-only API
 make overlapping pulls impossible; cache requests do not invent evaluations.
@@ -1556,7 +1556,7 @@ The heap retains the original seed vector. Borrowed reader edges get an owned
 heap key only after admission succeeds, while owned pending-reader escalation
 moves its key. A completed mutation retains no scheduling permission beyond
 that wave. A product commit with a changed value seeds `Wake` on its readers:
-a displaced pending reader loses its formula and the wave goes no further,
+a pending reader loses its formula (`retracted`) and the wave goes no further,
 because the pending readers above it recorded that reader as absent and its
 own commit wakes them; this keeps the pending cycle evidence of a recursive
 group intact while its members settle one by one. Fact movements and explicit

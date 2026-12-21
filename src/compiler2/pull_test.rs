@@ -725,6 +725,12 @@ fn changed_group_drains_produced_and_pending_reader_diamond_in_semantic_order() 
             &["fz", "compiler2", "pull", "product", "displaced"],
             move |_, _, _, key, _| sink.borrow_mut().push(key.clone()),
         );
+        let retracted = Rc::new(RefCell::new(Vec::new()));
+        let sink = Rc::clone(&retracted);
+        tel.attach_raw_event2::<ProductKey, Option<crate::compiler2::pull::PullSessionId>, _>(
+            PRODUCT_RETRACTED_EVENT,
+            move |_, _, _, key, _| sink.borrow_mut().push(key.clone()),
+        );
         let replacement = ProductValue::ExecutableEffects(EffectSummary::default().into());
         let entries = sources
             .iter()
@@ -734,6 +740,11 @@ fn changed_group_drains_produced_and_pending_reader_diamond_in_semantic_order() 
         assert!(finish_test_group(&mut memo, &tel, left, entries, &types));
 
         assert_eq!(*displaced.borrow(), expected_displaced);
+        assert_eq!(
+            *retracted.borrow(),
+            std::slice::from_ref(pending),
+            "the pending reader's formula is dropped, not a settled value"
+        );
         assert!(memo.get(join).is_some());
         assert!(memo.dirty_descendants.contains(join));
         assert!(!memo.pending_dependencies.contains_key(pending));
@@ -1231,7 +1242,15 @@ fn product_driver_correlates_waiting_producer_runs_and_cache_hits() {
         &moved_evaluation.prior_waits[1],
         ProductEvaluationWait::Product(product) if product.raw == dependency_product
     ));
-    assert_eq!(moved_evaluation.triggers.len(), 1);
+    assert_eq!(
+        moved_evaluation.triggers.len(),
+        2,
+        "the moved dependency, and the memo retracting the waiting producer because of it"
+    );
+    assert_eq!(
+        moved_evaluation.triggers[1].kind,
+        ProductEvaluationTriggerKind::Retraction
+    );
     let trigger = &moved_evaluation.triggers[0];
     assert_eq!(trigger.position, moved_position);
     assert_eq!(trigger.kind, ProductEvaluationTriggerKind::ProductSettlement);
@@ -3876,4 +3895,63 @@ fn callable_owner_group_is_atomic_replacement_safe_and_frontier_relative() {
         (memo.generation(&unrelated), memo.generation(&unrelated_parent)),
         unrelated_generations
     );
+}
+
+/// A pending product whose read fact moves is dropped and will run again. No
+/// settled value is thrown away, so it is not displaced; the memo says it
+/// retracted the formula, naming the product and its session.
+#[test]
+fn a_pending_product_dropped_by_a_moved_read_is_retracted() {
+    let types = fake_types();
+    let tel = ConfiguredTelemetry::new();
+    let moved = Rc::new(RefCell::new(Vec::new()));
+    for event in [PRODUCT_DISPLACED_EVENT, PRODUCT_RETRACTED_EVENT] {
+        let sink = Rc::clone(&moved);
+        tel.attach_raw_event2::<ProductKey, Option<PullSessionId>, _>(event, move |_, _, _, key, session| {
+            sink.borrow_mut().push((event, key.clone(), *session))
+        });
+    }
+    let executable = fake_executable_with_function(RootId::for_test(41), 410);
+    let fact = FactKey::TransportBody(executable.clone());
+    let reader = ProductKey::MaterializedExecutable(executable);
+    let session = PullSessionId(NonZeroU64::new(7).unwrap());
+    let mut memo = ProductMemo {
+        session: Some(session),
+        ..ProductMemo::default()
+    };
+    assert!(memo.begin(reader.clone()));
+    memo.unblock(
+        ProductRequestId(NonZeroU64::MIN),
+        &reader,
+        ProductDependencies {
+            rooted_read: None,
+            products: IndexMap::default(),
+            facts: HashMap::from_iter([(
+                FactUse::settled(fact.clone()),
+                FactState {
+                    revision: Some(1),
+                    settled: true,
+                },
+            )]),
+        },
+        HashSet::default(),
+    );
+
+    memo.reconcile_fact_movements(
+        &tel,
+        &HashMap::from_iter([(
+            fact,
+            FactState {
+                revision: Some(2),
+                settled: true,
+            },
+        )]),
+        &types,
+    );
+
+    assert!(
+        !memo.pending_dependencies.contains_key(&reader),
+        "the moved read drops the pending product"
+    );
+    assert_eq!(*moved.borrow(), [(PRODUCT_RETRACTED_EVENT, reader, Some(session))]);
 }
