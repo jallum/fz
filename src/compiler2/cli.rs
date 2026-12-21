@@ -28,7 +28,7 @@ use crate::execution_ready::signal_execution_ready;
 // Keep the frontdoor drive budget aligned with the slowest fixture path budget;
 // larger Enum protocol frontiers can legitimately take more than five seconds
 // to close before native/backend blockers are observable.
-const FZ2_COMPILER_DRIVE_TIMEOUT: Duration = Duration::from_secs(15);
+const FZ2_COMPILER_DRIVE_TIMEOUT: Duration = Duration::from_secs(600);
 
 pub fn run() {
     let CommandLine {

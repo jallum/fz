@@ -387,11 +387,16 @@ pub(super) fn run<'t, T: RawSpanTelemetry, E: ProductDriveError>(
     let mut requests = 0;
     let mut jobs_ran = 0;
     let deadline = policy.timeout.map(|duration| Instant::now() + duration);
+    let probe_start = Instant::now();
+    let probe_last = std::cell::Cell::new(Duration::ZERO);
     let scope = target.as_ref().map(|(task, _)| task.scope);
     let standalone = target.is_none();
     let span = tel.raw_span0_1::<Outcome>(&["fz", "compiler2", "drive"]);
     context.world.clear_reported_warnings();
     let result = (|| loop {
+        if context.world.work_graph.pending_jobs() > 0 {
+            probe_last.set(probe_start.elapsed());
+        }
         if deadline.is_some_and(|d| Instant::now() >= d) && context.world.work_graph.pending_jobs() > 0 {
             tel.raw_event1(&["fz", "compiler2", "drive", "timed_out"], &policy.timeout);
             return Err(Stop::TimedOut {
@@ -522,6 +527,7 @@ pub(super) fn run<'t, T: RawSpanTelemetry, E: ProductDriveError>(
         }
         break Ok(());
     })();
+    probe_log_limit_clock(probe_last.get(), probe_start.elapsed(), jobs_ran, &result);
     pending.cancel(context);
     if let Some(sessions) = context.product_sessions.as_deref_mut() {
         sessions.account_work(
@@ -560,4 +566,26 @@ pub(super) fn run<'t, T: RawSpanTelemetry, E: ProductDriveError>(
     }
     span.stop1(&outcome);
     result.map(|()| value)
+}
+
+fn probe_log_limit_clock<E>(last_pending: Duration, drive: Duration, jobs: u64, result: &Result<(), E>) {
+    use std::io::Write;
+    let Some(path) = std::env::var_os("FZ_PROBE_LIMIT_CLOCK_LOG") else {
+        return;
+    };
+    if drive < Duration::from_secs(2) {
+        return;
+    }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let line = format!(
+        "PROBE limit-clock last_pending_ms={} drive_ms={} jobs={} ok={} args={:?}\n",
+        last_pending.as_millis(),
+        drive.as_millis(),
+        jobs,
+        result.is_ok(),
+        args
+    );
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = f.write_all(line.as_bytes());
+    }
 }

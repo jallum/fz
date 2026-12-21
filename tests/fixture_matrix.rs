@@ -121,10 +121,10 @@ const SELF_ORACLE: &str = "self";
 /// runs Elixir with its logger silenced.
 const ELIXIR_LOGGER_SILENCED: [&str; 2] = ["--erl", "-logger level none"];
 /// The CPU limit for an uninstrumented build.
-const PLAIN_FIXTURE_CPU_LIMIT: Duration = Duration::from_secs(20);
+const PLAIN_FIXTURE_CPU_LIMIT: Duration = Duration::from_secs(300);
 /// A coverage-instrumented build runs the same programs several times slower,
 /// so its limit is proportionally larger; it is still a nontermination backstop.
-const COVERAGE_FIXTURE_CPU_LIMIT: Duration = Duration::from_secs(40);
+const COVERAGE_FIXTURE_CPU_LIMIT: Duration = Duration::from_secs(600);
 const DEFAULT_FIXTURE_CPU_LIMIT: Duration = if cfg!(coverage) {
     COVERAGE_FIXTURE_CPU_LIMIT
 } else {

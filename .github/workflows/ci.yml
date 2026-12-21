@@ -52,6 +52,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/fz-test-tmp"
           echo "TMPDIR=$RUNNER_TEMP/fz-test-tmp" >> "$GITHUB_ENV"
+          echo "FZ_PROBE_LIMIT_CLOCK_LOG=$RUNNER_TEMP/limit-clock.log" >> "$GITHUB_ENV"
       - name: Test workspace
         if: github.event_name == 'pull_request'
         # No `--all-features`: the `poison_dead_frames` feature swaps the
@@ -63,6 +64,13 @@ jobs:
           set -o pipefail
           cargo test --workspace -q 2>&1 | tee "$RUNNER_TEMP/test.log"
           .github/scripts/quiet-output < "$RUNNER_TEMP/test.log"
+      - name: PROBE limit clock log
+        if: always()
+        run: |
+          echo "nproc=$(nproc)"; grep -m1 'model name' /proc/cpuinfo || true
+          grep 01860 "$RUNNER_TEMP/limit-clock.log" || echo "no 01860 lines"
+          echo "--- slowest 20 drives"
+          sort -t= -k3 -n -r "$RUNNER_TEMP/limit-clock.log" | head -20 || true
       - name: Tests leave no temp files behind
         if: github.event_name == 'pull_request'
         run: .github/scripts/no-temp-leftovers "$TMPDIR"
