@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "codex-return-fold",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-21T03:54:25Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Count redundant summary-list self-cuts before return rebuild across fixtures and the distiller",
   "type": "task",
-  "updated_at": "2026-12-21T03:54:25Z"
+  "updated_at": "2026-12-21T03:54:27Z"
 }
