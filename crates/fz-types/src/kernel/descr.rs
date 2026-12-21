@@ -456,32 +456,19 @@ impl Descr {
             return None;
         }
         if self.tuples.len() > 1 {
-            return Some(
-                self.tuples
-                    .iter()
-                    .cloned()
-                    .map(|clause| {
-                        let mut alternative = Descr::unbranded();
-                        alternative.tuples.push(clause);
-                        alternative
-                    })
-                    .collect(),
-            );
+            return Some(one_per_clause(&self.tuples, |alternative| &mut alternative.tuples));
         }
         if self.lists.len() > 1 {
-            return Some(
-                self.lists
-                    .iter()
-                    .cloned()
-                    .map(|clause| {
-                        let mut alternative = Descr::unbranded();
-                        alternative.lists.push(clause);
-                        alternative
-                    })
-                    .collect(),
-            );
+            return Some(one_per_clause(&self.lists, |alternative| &mut alternative.lists));
         }
         None
+    }
+
+    /// A union of functions as one descriptor per function, or `None` for a
+    /// type that is not purely callable or holds a single function.
+    pub(super) fn callable_alternatives(&self) -> Option<Vec<Descr>> {
+        (self.is_pure_callable() && self.funcs.len() > 1)
+            .then(|| one_per_clause(&self.funcs, |alternative| &mut alternative.funcs))
     }
 
     pub(super) fn pure_tuple(&self) -> Option<&TupleSig> {
@@ -950,6 +937,19 @@ fn clauses_disjoint<T: Clone + PartialEq>(
     clause_empty: impl Fn(TyCtx<'_>, &Conj<T>) -> bool,
 ) -> bool {
     every_meet(ours, theirs, |met| clause_empty(cx, met))
+}
+
+/// Each clause of one axis as a descriptor that holds that clause alone.
+fn one_per_clause<T: Clone>(clauses: &[Conj<T>], axis: impl Fn(&mut Descr) -> &mut Vec<Conj<T>>) -> Vec<Descr> {
+    clauses
+        .iter()
+        .cloned()
+        .map(|clause| {
+            let mut alternative = Descr::unbranded();
+            axis(&mut alternative).push(clause);
+            alternative
+        })
+        .collect()
 }
 
 fn single_positive<T>(clauses: &[Conj<T>]) -> Option<&T> {
