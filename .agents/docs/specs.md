@@ -226,7 +226,9 @@ Compiler2 owns the active contract path:
     an arrow's parameter as `none`, which erases what the parameter constrained:
     with `t := int`, `(int) -> binary` against `(t) -> nil` is refused. A column
     whose parameter still carries variables passes. `any` is narrowed for an
-    extern too.
+    extern too. A refused row that overlaps the domain is reported wherever the
+    call is reached; a disjoint one only where every path faults
+    ([semantic-fixpoint.md](semantic-fixpoint.md)).
   - A call with an uninhabited column cannot be made; it is never refused and
     answers nothing.
   - Result: the union, over the clauses that matched, of each clause's result

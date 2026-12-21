@@ -86,7 +86,7 @@ impl World {
                 if let Some((job, rejections)) = rejection {
                     site.remaining -= 1;
                     site.diagnostics
-                        .extend(rejections.iter().map(|rejection| (*job, &rejection.diagnostic)));
+                        .extend(rejections.iter().map(|rejection| (*job, &rejection.refused.diagnostic)));
                 } else if let Some(child) = &target.activation {
                     site.children.push(child);
                     callers.entry(child).or_default().push(index);
@@ -126,7 +126,13 @@ impl World {
                     }),
             );
         }
-        collect_diagnostics(pending, &direct, &sites, &reasons)
+        let mut proven = collect_diagnostics(pending, &direct, &sites, &reasons);
+        proven.extend(calls.values().flat_map(|(job, verdicts)| {
+            verdicts
+                .partial_refusals()
+                .map(move |refused| (*job, &refused.diagnostic))
+        }));
+        proven
     }
 }
 

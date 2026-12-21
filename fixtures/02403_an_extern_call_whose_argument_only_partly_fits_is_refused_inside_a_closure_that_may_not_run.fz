@@ -1,0 +1,21 @@
+#---
+# purpose: "an extern call whose argument only partly fits its declared type is refused at compile time, even inside a closure that is one of two a call may reach"
+# expect: diagnostic
+# diagnostic.code: spec/violation
+#---
+defmodule Main do
+  def pick([]), do: 1
+  def pick(_), do: 2.0
+
+  def choose([]), do: fn n -> :erlang.float_to_binary(0.5, decimals: n) end
+  def choose(_), do: fn n -> n end
+
+  def main() do
+    f = choose(System.argv())
+    IO.inspect(:before)
+    IO.inspect(f.(pick(System.argv())))
+    IO.inspect(:after)
+  end
+end
+
+Main.main()

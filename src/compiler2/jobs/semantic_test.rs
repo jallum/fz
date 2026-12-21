@@ -1109,7 +1109,10 @@ fn reaching(target: &ActivationKey, verdict: Verdict) -> Alternative {
 fn rejected_at(claim: usize) -> Verdict {
     Verdict::Rejected(vec![Rejection {
         claim,
-        diagnostic: violation(),
+        refused: Refused {
+            diagnostic: violation(),
+            partial: false,
+        },
     }])
 }
 
