@@ -70,7 +70,18 @@ pub(crate) enum Verdict {
 #[derive(Debug, Clone)]
 pub(crate) struct Rejection {
     pub(crate) claim: usize,
+    pub(crate) refused: Refused,
+}
+
+/// A contract's refusal of one call.
+#[derive(Debug, Clone)]
+pub(crate) struct Refused {
     pub(crate) diagnostic: crate::diag::Diagnostic,
+    /// Some values of the row are ones the callee takes, and the callee has
+    /// no body to sort them at run time. Such a call cannot be compiled, so
+    /// its refusal stands wherever the call is reached, not only where every
+    /// path into it faults.
+    pub(crate) partial: bool,
 }
 
 impl Verdict {
@@ -106,6 +117,19 @@ impl Verdict {
 }
 
 impl CallVerdicts {
+    /// The refusals of calls that cannot be compiled, over every alternative.
+    pub(crate) fn partial_refusals(&self) -> impl Iterator<Item = &Refused> {
+        self.alternatives
+            .iter()
+            .filter_map(|alternative| match &alternative.verdict {
+                Verdict::Rejected(rejections) => Some(rejections),
+                Verdict::Admitted => None,
+            })
+            .flatten()
+            .map(|rejection| &rejection.refused)
+            .filter(|refused| refused.partial)
+    }
+
     /// The rejections of the alternative `function` at `activation`, if that
     /// alternative is rejected.
     pub(crate) fn rejection(&self, function: FunctionId, activation: Option<&ActivationKey>) -> Option<&[Rejection]> {

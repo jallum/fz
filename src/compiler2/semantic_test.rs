@@ -1,7 +1,7 @@
 use super::super::World;
 use super::super::identity::{ActivationKey, RootId};
 use super::super::semantic::{
-    CallSiteSummary, CallTargetSummary, CallableDemand, Rejection, RuntimeDemand, SelectedCallee, ShapeDemand,
+    CallSiteSummary, CallTargetSummary, CallableDemand, Refused, Rejection, RuntimeDemand, SelectedCallee, ShapeDemand,
     TUPLE_LANE_BUDGET, Verdict, callee_takes_no_call_of_arity,
 };
 use crate::diag::{Diagnostic, codes};
@@ -10,7 +10,10 @@ use crate::dispatch_matrix::ProjectedProperty;
 fn rejected_by(claim: usize) -> Verdict {
     Verdict::Rejected(vec![Rejection {
         claim,
-        diagnostic: Diagnostic::error(codes::SPEC_VIOLATION, "spec".to_string(), crate::source::Span::DUMMY),
+        refused: Refused {
+            diagnostic: Diagnostic::error(codes::SPEC_VIOLATION, "spec".to_string(), crate::source::Span::DUMMY),
+            partial: false,
+        },
     }])
 }
 

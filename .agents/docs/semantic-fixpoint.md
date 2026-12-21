@@ -199,7 +199,16 @@ caller's argument is strictly wider than the target's input (the entry walk's
 across observations of one target), and `proven_refusals` skips such a target,
 so a call is doomed only by targets that take exactly what was sent. A protocol
 dispatch on an `any` receiver therefore reaches its impls by narrowing, and an
-impl that faults on its own kind does not doom the call. Call target selection alone
+impl that faults on its own kind does not doom the call.
+
+One refusal is reported without that proof. An extern refuses a row that
+overlaps its domain without fitting whole, and such a call has no run-time form:
+the extern has no clause tests to sort the row's values. Its `Refused.partial` is
+set (`AppliedFunctionContract::overlapped` on an extern), and `proven_refusals`
+reports every held partial refusal, whether or not every path into the call
+faults. A closure that is one of two a call may reach is refused for it (fixture
+`02403`). A row disjoint from the extern's domain is not partial: it raises at
+run time and is reported only when proven. Call target selection alone
 cannot distinguish an unconditional invocation from one in an optional branch
 (fz-5bq.12.1). Within one row's walk,
 every control-flow entry is visited once per distinct delivered scope: an

@@ -1152,6 +1152,39 @@ fn variadic_open_contract_accepts_a_row_widened_from_its_tail_domain() {
     );
 }
 
+/// An extern refuses a row that does not fit whole, and the application says
+/// which kind of refusal it is: a row some of whose values the extern takes
+/// overlaps the domain, a row none of whose values it takes does not. The
+/// caller reads this to tell a call that cannot be compiled from one that
+/// always faults.
+#[test]
+fn an_extern_refusal_says_whether_the_row_overlaps_its_domain() {
+    let (mut compiler, contract) = drive_extern_contract(
+        "extern \"C\" defp libc::close(fd :: c_int) :: c_int\n\
+         def main() do\n  libc::close(3)\nend\n",
+        "libc::close",
+        1,
+    );
+    let types = compiler.world_mut().types_mut();
+    let int = types.int();
+    let float = types.float();
+    let int_or_float = types.union(int, float);
+
+    let fits = contract.apply(types, &[int]);
+    assert!(fits.enforceable_satisfied && fits.overlapped, "an integer fits whole");
+
+    let partly = contract.apply(types, &[int_or_float]);
+    assert!(
+        !partly.enforceable_satisfied,
+        "int | float does not fit an integer parameter whole"
+    );
+    assert!(partly.overlapped, "its integers are values the extern takes");
+
+    let never = contract.apply(types, &[float]);
+    assert!(!never.enforceable_satisfied, "a float never fits");
+    assert!(!never.overlapped, "no float is a value the extern takes");
+}
+
 #[test]
 fn variadic_open_contract_rejects_a_row_shorter_than_its_fixed_prefix() {
     let (mut compiler, contract) = drive_extern_contract(
