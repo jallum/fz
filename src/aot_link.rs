@@ -145,6 +145,11 @@ pub(crate) fn link_aot_artifact<T: RawSpanTelemetry>(
         // a built program names runtime and std frames but has no file:line
         // for them.
         cc.arg("-Wl,-S");
+        // ld64 folds the output's file name into the image's UUID and signs the
+        // image ad hoc with that name as its identifier, so two names would give
+        // two programs. `-final_output` names the image for both, whatever `-o`
+        // says: every built program's signature identifier is `fz-program`.
+        cc.arg("-Wl,-final_output,fz-program");
     } else {
         // fz-5xp.59 — a `float` extern names libm (`sqrt`, `pow`, `jn`), which
         // on macOS is part of libSystem and needs no flag. Elsewhere it is a

@@ -45,10 +45,10 @@ the memory figure; `guides/memory.html` defines them.
 FZ_LOG_TELEMETRY=/some/dir/survive.jsonl /usr/bin/time -l /some/dir/survive.bin
 ```
 
-To compare two builds, build each workload with each build's `fz2` to the same `-o` file name and
-copy it away: the linker derives the image's UUID and code signature identifier from that file
-name, so different names give different executables. The directory, and where the runtime
-archive lives, do not reach the executable. Alternate the builds run by run and compare medians.
+To compare two builds, build each workload with each build's `fz2`. The output's file name, its
+directory and where the runtime archive lives do not reach the executable, so two builds of the
+same program with the same compiler and archive are byte-identical. Alternate the builds run by
+run and compare medians.
 
 Each build must link its own runtime archive. When `FZ_AOT_RUNTIME_STATICLIB` names the archive,
 take its path from the `fz_runtime` artifact that `cargo build --release -p fz-runtime
