@@ -1,6 +1,7 @@
 {
   "assignee": "",
   "blocked_by": [
+    "fz-9zq.44",
     "fz-mue.159",
     "fz-sc8.411",
     "fz-sc8.412"
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "A tree that grows at either child folds to one recursive type, not one spelling per path",
   "type": "bug",
-  "updated_at": "2026-12-21T01:34:06Z"
+  "updated_at": "2026-12-21T01:34:08Z"
 }
