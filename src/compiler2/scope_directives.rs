@@ -206,7 +206,8 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
         if let (None, Some(except)) = (&import.only, &import.except)
             && self.world.imports(self.namespace, module)
         {
-            return self.except_from_standing_import(import, module, except);
+            self.except_from_standing_import(module, except);
+            return Ok(None);
         }
         self.namespace = self.world.replace_imports_of(self.namespace, module);
         if self.world.module_interface_revision(module).is_some() {
@@ -239,39 +240,11 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
 
     /// Leaves the names of `except` out of the import of `module` the scope
     /// holds. Nothing is bound again, so what the earlier import did not bring
-    /// in stays out.
-    fn except_from_standing_import(
-        &mut self,
-        import: &ImportForm,
-        module: ModuleId,
-        except: &[(String, usize)],
-    ) -> Result<Option<JobEffects>, FatalError> {
-        if let Some(wait) = self.refuse_unexported_exceptions(import, module, except)? {
-            return Ok(Some(wait));
-        }
+    /// in stays out, and a name the module does not export leaves nothing out.
+    fn except_from_standing_import(&mut self, module: ModuleId, except: &[(String, usize)]) {
         for (name, arity) in except {
             self.namespace = self.world.bind_import_exception(self.namespace, module, name, *arity);
         }
-        Ok(None)
-    }
-
-    /// Refuses an `except:` name `module` does not export, waiting for the
-    /// module's interface when it is not published yet.
-    fn refuse_unexported_exceptions(
-        &mut self,
-        import: &ImportForm,
-        module: ModuleId,
-        except: &[(String, usize)],
-    ) -> Result<Option<JobEffects>, FatalError> {
-        if self.world.module_interface_revision(module).is_none() {
-            return Ok(Some(self.wait_for_module_interface(module)));
-        }
-        self.reads.push(FactKey::ModuleInterface(module));
-        let callables = self.world.module_interface(module).callables();
-        for (name, arity) in except {
-            self.exported(import, callables, name, *arity)?;
-        }
-        Ok(None)
     }
 
     fn bind_imported(&mut self, module: ModuleId, callable: &ModuleInterfaceCallable) {
@@ -303,7 +276,6 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
             }
             (None, Some(except)) => {
                 for (name, arity) in except {
-                    self.exported(import, &callables, name, *arity)?;
                     self.namespace = self.world.bind_import_exception(self.namespace, module, name, *arity);
                 }
                 for callable in callables.iter().filter(|callable| {
@@ -323,7 +295,7 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
         Ok(())
     }
 
-    /// The callable of `callables` that a name and arity in an import list
+    /// The callable of `callables` that a name and arity in an `only:` list
     /// stands for, or the refusal that it exports none.
     fn exported<'c>(
         &self,

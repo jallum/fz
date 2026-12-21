@@ -527,10 +527,9 @@ declared later in the same scope:
    after `import L, only: [a: 1, b: 1]`, `import L, except: [b: 1]` leaves
    `a/1` alone. Exceptions add up, and an `ImportsReplaced` for the module
    ends them. Each import binding records the arity its module exports it at,
-   which is what the filter compares. Every `except:` name must be an export
-   of the module (`resolve/unknown-import`); for the standing-import form
-   that check is `refuse_unexported_exceptions`, the form's only read of the
-   module's interface.
+   which is what the filter compares. An `except:` name the module does not
+   export is accepted and leaves nothing out, as in Elixir
+   (`elixir_import.erl`), and the standing-import form reads no interface.
    `require` also publishes the required module path into the lexical
    namespace so qualified remote macro calls can resolve the module name. For
    a dotted path such as `Foo.Bar`, the full path is made visible through
