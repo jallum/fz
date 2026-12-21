@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T04:48:48Z",
+  "description": "From: codex-return-fold (closed fz-9zq.62.77.29; paper /Users/j5n/Workspace/fz-probes/77-29-rebuild-families/results.md, evidence/full-attribution.txt), read and shaped by fz-engine; filed by the Coordinator after a board search (nearest: fz-9zq.62.48 empty-list alternatives before partitioning, in progress; fz-9zq.62.77.16 closed; neither covers head-after-tail or tuple re-normalization). Owner: the type kernel's (epic fz-naf.10); no live session named yet.\n\nFact (01860 return 8896 vs 8483, develop 51b720cbe): the hash-cons lookup is structurally correct, but two mutually subtype-equivalent return IDs render differently even in external canon. Nested tuple 8895, forced through tuple normalization alone, gives the existing 8482 although both have 14 clauses (it was originally inserted while projecting/joining whole returns, with no committing members). Nested list 8479 vs 7976 survives normal form in two spellings; the list pass merges heads before tails, so a tail merge can leave a head merge exposed. On the captured signed positional clause, factoring the exact universal :array-head exclusion gives an equivalent :object cell; re-running only the existing head merge after the normal pass produces exactly the 7976 descriptor (4 -\u003e 3 -\u003e 2 clauses). Returning 8896 in place of 8483 once, preserving solver effects, matches all 17,718 ordered jobs, 17,805 wake/fact steps, goldens and the final type dump.\n\nWhy it is a correctness fault, not a cost lead: normal form is the one authority for \"same type, one id\" (fz-9zq.45 relies on idempotence to skip re-running it); a non-idempotent pass means one type has two spellings.\n\nDone when: a kernel red-first test on the two captured shapes (the 14-clause payload tuple; the signed :array|:object positional list clause), each with normal_form(normal_form(x)) == normal_form(x) and the mutual-subtype pairs interning to one id; the existing equivalence sweep extended past the small fixture arenas to these shapes. Removal ledger: census first (in the paper) any code that re-normalises or compares denotations to paper over two spellings of one type, and delete it once the property holds; the clash-site \"joined vs solver\" divergence at the 01860 return has no second spelling left to reconcile. NOT a licence for a general semantic-equality merge at intern time (closures' arrow surfaces are read by call specialization). Paper first.",
+  "id": "fz-naf.10.11",
+  "labels": [],
+  "parent": "fz-naf.10",
+  "priority": 2,
+  "status": "open",
+  "title": "Normal form is idempotent: a second pass over a normalized tuple or list changes nothing",
+  "type": "bug",
+  "updated_at": "2026-12-21T04:48:48Z"
+}
