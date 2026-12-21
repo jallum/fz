@@ -9,9 +9,15 @@
   "id": "fz-mue.159",
   "labels": [],
   "parent": "fz-mue",
+  "comments": [
+    {
+      "text": "Remediation, 2026-12-20: still refused on plain develop 9fdbf4219: fz-probes/01357-hang/faults/int_or_binary_to_string.fz (Integer.to_string of a value that is 7 or \"x\"; Elixir prints 7). Now blocks fz-9zq.62.122: analysing calls at declared parameter types makes fixtures 02117 and 02295 reach it.",
+      "timestamp": "2026-12-21T01:34:35Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Integer, Atom and Float.to_string take a value that may be outside their domain and raise ArgumentError at run time, as Elixir does",
   "type": "bug",
-  "updated_at": "2026-12-21T01:34:06Z"
+  "updated_at": "2026-12-21T01:34:35Z"
 }
