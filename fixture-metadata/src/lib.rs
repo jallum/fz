@@ -40,7 +40,6 @@ pub struct FixtureMatrixMetadata {
     pub kind: Option<FixtureKind>,
     pub expect: Option<FixtureExpect>,
     pub diagnostic_code: Option<String>,
-    pub path_deferrals: Vec<PathDeferral>,
     pub oracle: Option<String>,
     /// The `oracle.stamp` the header records: 16 lowercase hex digits, the
     /// value [`oracle_stamp`] computed when the oracle pair was last verified
@@ -121,12 +120,6 @@ impl fmt::Display for FixtureMatrixPath {
 pub struct PathTimeout {
     pub path: FixtureMatrixPath,
     pub seconds: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PathDeferral {
-    pub path: FixtureMatrixPath,
-    pub rationale: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -282,12 +275,6 @@ pub fn parse_fixture_metadata(source: &str) -> Result<Option<FixtureMetadata>, F
                 name: key["assert.metric.".len()..].to_string(),
                 expected: parse_u64(value, line_no, key)?,
             }),
-            _ if key.starts_with("defer.") => {
-                metadata
-                    .matrix
-                    .path_deferrals
-                    .push(parse_path_deferral(unquote(value), line_no, key)?)
-            }
             _ if key.starts_with("timeout.") => metadata.matrix.path_timeouts.push(parse_timeout(value, line_no, key)?),
             _ => {
                 return Err(FixtureMetadataError::new(
@@ -514,22 +501,6 @@ fn parse_timeout(value: &str, line_no: usize, key: &str) -> Result<PathTimeout, 
     Ok(PathTimeout {
         path: FixtureMatrixPath::from_frontmatter_id(path, line_no, key)?,
         seconds: parse_u64(value, line_no, key)?,
-    })
-}
-
-fn parse_path_deferral(value: &str, line_no: usize, key: &str) -> Result<PathDeferral, FixtureMetadataError> {
-    let path = key.strip_prefix("defer.").ok_or_else(|| {
-        FixtureMetadataError::new(line_no, format!("defer key must look like `defer.<path>`, got `{key}`"))
-    })?;
-    if path.is_empty() {
-        return Err(FixtureMetadataError::new(
-            line_no,
-            "defer key must name a path after `defer.`",
-        ));
-    }
-    Ok(PathDeferral {
-        path: FixtureMatrixPath::from_frontmatter_id(path, line_no, key)?,
-        rationale: value.to_string(),
     })
 }
 

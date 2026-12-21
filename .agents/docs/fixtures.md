@@ -83,8 +83,6 @@ Behavioural keys, read by the matrix:
   contract (see [Pass/fail rules](#passfail-rules)).
 - `diagnostic.code:` — for `expect: diagnostic`, the telemetry code to assert
   (e.g. `spec/violation`).
-- `defer.<path>:` — per-path deferral, where `<path>` is `run`, `interp`, or
-  `build`.
 - `oracle:` — `self` when the fixture's source is an Elixir program (Elixir
   runs the fixture file itself and its output owns `expected.txt`), otherwise
   the relative path to a sibling Elixir twin.
@@ -269,11 +267,6 @@ For `build`, compile and run are distinct steps. `expect: success` and `abort`
 require the build to succeed first, then judge the binary's exit. `expect:
 diagnostic` expects the build itself to fail, so the build outcome is what
 `check()` judges.
-
-A deferral, `defer.<path>:`, is
-an ignored trial whose kind is the reason (`--list --ignored` names each).
-Forced to run with `--include-ignored` it fails, so no trial passes without
-checking.
 
 ### CPU limits
 
