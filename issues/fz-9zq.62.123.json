@@ -17,11 +17,15 @@
     {
       "text": "Remediation, 2026-12-21: with the kernel's variable set holding a binder only where it names it (full any excepted), the wrong-answer program prints Elixir's output on run, interp and build, so the lost pair is what misled look/1. That change alone, no other. Kernel lib tests 726 pass; f_hops 1..8 (fz-9zq.72) exit exactly as on the control. Fixture matrix running. Patch: fz-probes/01357-hang/paths/G1-binder-is-not-a-variable.patch.",
       "timestamp": "2026-12-21T17:45:50Z"
+    },
+    {
+      "text": "Remediation, 2026-12-21: HELD. Relayed by JSON as the user's direction: one shared design with fz-9zq.72, brought to the user, before either is built. Everything so far is experiment only (uncommitted; patches in fz-probes/01357-hang/paths/).",
+      "timestamp": "2026-12-21T17:47:11Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A recursive return beside a leaf that admits everything but pairs keeps the pairs it was given",
   "type": "bug",
-  "updated_at": "2026-12-21T17:47:10Z"
+  "updated_at": "2026-12-21T17:47:11Z"
 }
