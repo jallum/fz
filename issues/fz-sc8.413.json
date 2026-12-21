@@ -9,7 +9,7 @@
   "parent": "fz-sc8",
   "priority": 2,
   "status": "open",
-  "title": "fz2 interp builds a callable for a value that is a zero-argument or a one-argument closure, as run and build do",
+  "title": "A call whose argument is a union of closures of different arities keeps the members the callee's parameter cannot take, instead of running them as the wrong arity",
   "type": "bug",
-  "updated_at": "2026-12-21T03:04:29Z"
+  "updated_at": "2026-12-21T03:09:45Z"
 }
