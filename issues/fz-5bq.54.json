@@ -12,9 +12,15 @@
   "id": "fz-5bq.54",
   "labels": [],
   "parent": "fz-5bq",
+  "comments": [
+    {
+      "text": "Elixir Parity, 2026-12-20, reading of the done-when clause 'removals by name if any special case of Kernel imports is found to be redundant': none was found and none was removed. The change (merged as 43016a2d2) added a Kernel-form path (kernel_form_importer, the Kernel branch of import_naming_too, World::kernel_module) and deleted no special case of Kernel imports by name. Guard matrix: tests/guard_matrix_test.rs (28 groups + 1 = 29 tests, each program on interp, run and build) passed in CI run 50696261097 at the PR head (29 passed, 81.96s); fixture_matrix 5,601 passed in the same run; fixture 02396 is a run-kind diagnostic fixture, which the matrix checks on all three paths. Cost is open: bench 5bq54c, bare_calls +1.96% cycles / +2.79% instructions against 58deb52a0, ordinary programs +0.39..+1.23% instructions; predictions H1 and H2b falsified (fz-parity-shelf/bin/5bq54c/raw, fz-probes/5bq54/science/HYPOTHESES.md).",
+      "timestamp": "2026-12-21T03:06:57Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "A local function called by its bare name where an imported function has that name and arity is refused, as in Elixir",
   "type": "task",
-  "updated_at": "2026-12-20T23:02:42Z"
+  "updated_at": "2026-12-21T03:06:57Z"
 }
