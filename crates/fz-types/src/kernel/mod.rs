@@ -3851,6 +3851,18 @@ impl Types {
             .collect()
     }
 
+    /// The functions a union of functions holds, one type each. Any other
+    /// type, and a single function, is its own only member.
+    pub fn callable_alternatives(&mut self, ty: Ty) -> Vec<Ty> {
+        let Some(alternatives) = self.descr(&ty).callable_alternatives() else {
+            return vec![ty];
+        };
+        alternatives
+            .into_iter()
+            .map(|alternative| self.intern(alternative))
+            .collect()
+    }
+
     pub fn is_empty(&self, a: &Ty) -> bool {
         *a == self.core.none
     }
