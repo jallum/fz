@@ -2,6 +2,8 @@
   "assignee": "remediation",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-21T01:46:50Z",
+  "close_reason": "Merged as #1642 (5344897a4); develop CI run 50694328583 green. Done-when read: unchanged problem proved once, widening that enables a fusion still reaches its canonical result, gates pass (full debug gate, fz-types 724, red test 36 -\u003e 18 steps). Bench b6266 (compile, 135 runs, byte-identical executables): JSON port cycles -1.28% / instructions -2.14%, 01951 -1.17% / -1.12%, others within noise, no rise.",
   "created": "2026-12-06T04:28:11Z",
   "description": "A four-row union that fuses to three spends 36 tuple emptiness steps instead of 18 for the same surviving rectangles. At cumulative f1ec5b546 the stopping rule removes 98,262 of 424,783 steps inside path-result joins. Done when the unchanged problem is proved once, widening that enables a subsequent fusion still reaches its canonical result, and the kernel and workspace gates pass. Engine owns this independent PR. Coordinator proposal 1796530764-Codex-Engine-propose.",
   "id": "fz-9zq.62.66",
@@ -14,8 +16,8 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Stop rechecking settled tuple rectangles when their inputs are unchanged",
   "type": "task",
-  "updated_at": "2026-12-20T21:44:19Z"
+  "updated_at": "2026-12-21T01:46:50Z"
 }
