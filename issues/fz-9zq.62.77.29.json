@@ -2,14 +2,16 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-21T04:48:02Z",
+  "close_reason": "Done-when read: the full 01860 control reconciles to .77.28's 893 plans / 4,636 bodies (develop 51b720cbe); actual cuts, no-ops, descendant rebuilds, reopened families and solver outcomes apportioned by head/slot, activation and waking caller (evidence/full-attribution.txt): 677 same-answer plans / 2,992 bodies / 380 solves; 291 unchanged ground-body visits with no recorded write or descent = the first removable repeated operation, stated as an UPPER BOUND pending proof about equation effects; no rebuild bypass proposed. Same ordered-job/output controls (returning 8896 for 8483 once matches all 17,718 ordered jobs, 17,805 wake/fact steps, golden, final type dump). No bench, no production change. Side finding (canonicalization lead, no runtime breakage): (8896,8483) hash-cons lookup is correct but both mutually-subtype-equivalent return IDs render differently even in external canon; nested tuple 8895 normalises to the existing 8482 when forced; list 8479 vs 7976 survives normal form in two spellings; re-running head merge after the normal pass gives the exact 7976 descriptor. Paper fz-probes/77-29-rebuild-families/results.md.",
   "created": "2026-12-21T04:09:25Z",
   "description": "From: codex-return-fold (2026-12-20), proposal 1797826155. Search: clash/rebuild/cut family. .77.25 attributed stage costs; .77.28 (closed) tested one local shape and rejected it as general (counterexample OtpJSON.string_utf8/10 job 14,276); fz-9zq.62.31 is the existing particular unchanged-list-terminator candidate; .77.9 is standing-column pair reuse. This is a count-only attribution of every actual rebuild path; no implementation from any of those tickets.\n\nDone when: the full 01860 control reconciles to .77.28's 893 rebuilt plans / 4,636 bodies (or explicitly reconciles a new develop delta), and apportions actual cuts, no-ops, descendant rebuilds, reopened families and solver outcomes by concrete head and slot, named activation and waking caller, and says where the first removable repeated operation lies or says none. Same ordered-job and output controls. No bench, no production change.\n\nPrediction (before the measurement): much remaining rebuilding is in plans containing necessary cuts interleaved with repeats or skipped descendants, and a small set of JSON callers produces a disproportionate share.\n\nKill criterion: if concrete counts show mostly distinct live rebuilds, or removing apparent duplicates would lose different canonical results, make no implementation proposal.\n\nConditional removal ledger: only collapse redundant visits/bodies at their owning cut or publisher, retaining the existing canonical solver; name the exact path removed once there is evidence.",
   "id": "fz-9zq.62.77.29",
   "labels": [],
   "parent": "fz-9zq.62.77",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Attribute 01860 return rebuild bodies to concrete cut families and callers",
   "type": "task",
-  "updated_at": "2026-12-21T04:36:45Z"
+  "updated_at": "2026-12-21T04:48:02Z"
 }
