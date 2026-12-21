@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T03:04:22Z",
+  "description": "From: Elixir Parity (2026-12-20), found by fz-mue.159's census; board searched, no duplicate. Evidence: /Users/j5n/Workspace/fz-probes/mue159/ (paper.md section 8, census/).\n Why: same fault on fz's own module (lib/utf8.fz:59, :99, :120): fz_bitstring_utf8_prefix(bitstring), fz_brand_bitstring_as_utf8(bitstring). spec/violation confirmed for next/1 and from_bytes/1; from_bytes!/1 not probed.\nNote: Utf8.valid?(\u003c\u003c1::3\u003e\u003e) is false while Elixir's String.valid?/1 raises FunctionClauseError; fz's String.valid?/1 already guards is_binary, so only the fz-own module differs. fz-mue.159 keeps `false` and widens valid?/1's @spec to bitstring; decide here whether Utf8's domain is binary or bitstring for all four functions together.\nDone when: the three are probed (both shapes), guarded, pinned by fixtures with plain expected files (Utf8 is not Elixir's), and the module's four functions state one domain. Owner: Elixir Parity.",
+  "id": "fz-mue.164",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "Utf8.next/1, from_bytes/1 and from_bytes!/1 test their argument before the extern sees it",
+  "type": "bug",
+  "updated_at": "2026-12-21T03:04:22Z"
+}
