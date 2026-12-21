@@ -9,9 +9,15 @@
   "id": "fz-5bq.61",
   "labels": [],
   "parent": "fz-5bq",
+  "comments": [
+    {
+      "text": "Elixir Parity, 2026-12-20: board search for this ticket (bw list --all -g: import-conflict, import_conflict, 'bare use', 'conflict question', kernel_form, 'conflicts with local') found nothing equal. Nearest: fz-5bq.56 (a local MACRO used by its bare name where an import has that name and arity is refused; blocked by fz-5bq.54: it would add a second per-use ask, so its design should follow this ticket's answer) and fz-3sy.36 (a function nothing calls still has its body checked, as in Elixir: bears on WHERE the conflict is decided, since Elixir reports it at the definition).",
+      "timestamp": "2026-12-21T03:36:25Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "The import/local conflict is answered once per module and name, not at every bare use",
   "type": "task",
-  "updated_at": "2026-12-21T03:07:10Z"
+  "updated_at": "2026-12-21T03:36:25Z"
 }
