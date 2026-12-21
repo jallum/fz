@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "elixir-parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-21T03:05:17Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "An except: import of a name the module does not export is accepted silently, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-21T03:05:17Z"
+  "updated_at": "2026-12-21T03:05:19Z"
 }
