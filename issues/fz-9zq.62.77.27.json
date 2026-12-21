@@ -1,5 +1,5 @@
 {
-  "assignee": "codex-return-fold",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-21T03:40:35Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-9zq.62.77",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Determine whether the return-clash walk can discard vacuous back edges before rebuilding",
   "type": "task",
-  "updated_at": "2026-12-21T03:40:36Z"
+  "updated_at": "2026-12-21T03:46:01Z"
 }
