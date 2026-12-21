@@ -1056,18 +1056,20 @@ under `GateExpansion` rather than the calling demand's own reason. Both call
 sites consult the one `missing_gates` answer; neither keeps its own notion of
 readiness.
 
-Nineteen job kinds declare gates — `SeedRoot`, `DefineFunction`,
+Nineteen trace kinds declare gates — `SeedRoot`, `DefineFunction`,
 `ExpandFunctionSource`, `ScopeCode`, `DefineModule`, `CheckDeclarations`,
 `DeriveInputDemand`, `DeriveRecursive`, `DeriveStaticReach`,
 `DeriveExecutableReach`,
 `DeriveRuntimeDemand`, `LowerFunction`, `DeriveFunctionContract`,
 `DeriveStaticCallees`, `AnalyzeActivation`, `DeriveExecutableFacts`,
 `DeriveTransportInputs`, `DeriveTransportReturn`, and `DeriveTransportBody` —
-each in the `jobs/*.rs` module that owns the kind's body, named
-`<job>_gates` beside it (`DeriveFunctionContract`'s one gate, its function's
-definition, is written in the match itself). Every other
-kind has no arm in `missing_gates`'s match and starts the moment anything
-demands its output, exactly as before gates existed.
+each in the `jobs/*.rs` module that owns its body. The three transport trace
+kinds use `DeriveTransportLayout(executable, part)` in the scheduler, with
+`Inputs`, `Return` and `Body` as distinct keys. They share `layout_gates`,
+which names the dependencies for the requested part. Other gate functions
+are named `<job>_gates` (`DeriveFunctionContract`'s gate is its function
+definition, written in the match itself). An ungated job can start as soon
+as something demands its output.
 
 `DefineModule`'s gate is the scope an indexed module is defined in: its
 file's `CodeScoped` for a top-level module, its parent's `ModuleDefined` for a

@@ -355,7 +355,8 @@ same typed executable identity. The count is not part of that identity.
 
 **Transport-layout facts** — `work_graph.applied` names each
 `DeriveTransportInputs(E)`, `DeriveTransportReturn(E)` and
-`DeriveTransportBody(E)` completion with its exact reads; each completion is
+`DeriveTransportBody(E)` completion with its exact reads. These trace names
+identify the three parts of `DeriveTransportLayout(E, part)`. Each completion is
 one derivation. An executable with no inputs has no inputs completion, so the
 inputs column counts fewer executables than the return column. Every other layout read is a read of the fact that publishes
 another executable's inputs or return. Measured by kind over a

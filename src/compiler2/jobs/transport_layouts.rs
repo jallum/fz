@@ -26,7 +26,7 @@ use crate::fast_hash::{HashMap, HashSet};
 
 use super::super::artifact::TransportLayouts;
 use super::super::body::CallSiteId;
-use super::super::drive::{FactKey, Job, JobEffects, UseCollector};
+use super::super::drive::{FactKey, Job, JobEffects, TransportLayoutPart, UseCollector};
 use super::super::executable_facts::ExecutableFacts;
 use super::super::identity::{ExecutableKey, ExecutableNeed, FunctionId, RootId};
 use super::super::pull::TransportLayout;
@@ -44,15 +44,7 @@ use super::transport::{
 };
 use fz_engine::{FactUse, FatalError, SemanticOrd};
 
-/// The transport fact a job derives.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum LayoutFact {
-    Inputs,
-    Return,
-    Body,
-}
-
-impl LayoutFact {
+impl TransportLayoutPart {
     /// The fact that publishes the layout at `position`.
     fn publishing(position: &TransportPosition) -> Self {
         match position {
@@ -67,14 +59,6 @@ impl LayoutFact {
             Self::Inputs => FactKey::TransportInputs(executable.clone()),
             Self::Return => FactKey::TransportReturn(executable.clone()),
             Self::Body => FactKey::TransportBody(executable.clone()),
-        }
-    }
-
-    fn job(self, executable: &ExecutableKey) -> Job {
-        match self {
-            Self::Inputs => Job::DeriveTransportInputs(executable.clone()),
-            Self::Return => Job::DeriveTransportReturn(executable.clone()),
-            Self::Body => Job::DeriveTransportBody(executable.clone()),
         }
     }
 
@@ -103,21 +87,6 @@ impl LayoutFact {
     }
 }
 
-/// The facts an inputs job cannot start without.
-pub(super) fn derive_transport_inputs_gates(world: &World, executable: &ExecutableKey) -> Vec<FactKey> {
-    layout_gates(world, executable, LayoutFact::Inputs)
-}
-
-/// The facts a return job cannot start without.
-pub(super) fn derive_transport_return_gates(world: &World, executable: &ExecutableKey) -> Vec<FactKey> {
-    layout_gates(world, executable, LayoutFact::Return)
-}
-
-/// The facts a body job cannot start without.
-pub(super) fn derive_transport_body_gates(world: &World, executable: &ExecutableKey) -> Vec<FactKey> {
-    layout_gates(world, executable, LayoutFact::Body)
-}
-
 /// The executable's own facts and the demand on its inputs and return, then,
 /// once those have settled, every published layout its positions will read:
 /// the reaches its cuts ask, and the inputs and returns -- its own or a
@@ -133,7 +102,7 @@ pub(super) fn derive_transport_body_gates(world: &World, executable: &Executable
 /// the facts they cleared, and run a third time to conclude; started
 /// behind its gates it runs once. A foreign read the walk cannot foresee --
 /// through a closure call -- is still a wait the run records.
-fn layout_gates(world: &World, executable: &ExecutableKey, which: LayoutFact) -> Vec<FactKey> {
+pub(super) fn layout_gates(world: &World, executable: &ExecutableKey, which: TransportLayoutPart) -> Vec<FactKey> {
     let mut prefix = vec![
         FactKey::ExecutableFacts(executable.clone()),
         FactKey::RuntimeDemand(executable.clone()),
@@ -150,14 +119,14 @@ fn layout_gates(world: &World, executable: &ExecutableKey, which: LayoutFact) ->
 struct NamingWalk<'w> {
     world: &'w World,
     inputs: &'w LayoutInputs,
-    which: LayoutFact,
+    which: TransportLayoutPart,
     frontier: Vec<TransportPosition>,
     seen: HashSet<TransportPosition>,
     gates: Vec<FactKey>,
 }
 
 impl<'w> NamingWalk<'w> {
-    fn new(world: &'w World, inputs: &'w LayoutInputs, which: LayoutFact) -> Self {
+    fn new(world: &'w World, inputs: &'w LayoutInputs, which: TransportLayoutPart) -> Self {
         Self {
             world,
             inputs,
@@ -229,8 +198,8 @@ impl<'w> NamingWalk<'w> {
             self.frontier.push(child);
             return;
         }
-        let publisher = LayoutFact::publishing(&child);
-        if publisher != LayoutFact::Body {
+        let publisher = TransportLayoutPart::publishing(&child);
+        if publisher != TransportLayoutPart::Body {
             let owner = executable_key_for_transport_position(inputs.root(), &child);
             self.name(publisher.key(&owner));
         }
@@ -291,19 +260,11 @@ fn recipe_positions(recipe: &TransportRecipe, out: &mut Vec<TransportPosition>) 
     }
 }
 
-pub(super) fn derive_transport_inputs(world: &mut World, executable: &ExecutableKey) -> Result<JobEffects, FatalError> {
-    derive_layouts(world, executable, LayoutFact::Inputs)
-}
-
-pub(super) fn derive_transport_return(world: &mut World, executable: &ExecutableKey) -> Result<JobEffects, FatalError> {
-    derive_layouts(world, executable, LayoutFact::Return)
-}
-
-pub(super) fn derive_transport_body(world: &mut World, executable: &ExecutableKey) -> Result<JobEffects, FatalError> {
-    derive_layouts(world, executable, LayoutFact::Body)
-}
-
-fn derive_layouts(world: &mut World, executable: &ExecutableKey, which: LayoutFact) -> Result<JobEffects, FatalError> {
+pub(super) fn derive_layouts(
+    world: &mut World,
+    executable: &ExecutableKey,
+    which: TransportLayoutPart,
+) -> Result<JobEffects, FatalError> {
     let inputs = LayoutInputs::settled(world, executable);
     let mut layouts = ExecutableLayouts::new(&inputs, which);
     let mut positions = which.members(&inputs);
@@ -341,7 +302,7 @@ fn derive_layouts(world: &mut World, executable: &ExecutableKey, which: LayoutFa
 /// The fact that holds the layout at `position`: its executable's inputs for
 /// an input, its return for the return, its body for any other position.
 pub(crate) fn layout_fact(executable: &ExecutableKey, position: &TransportPosition) -> FactKey {
-    LayoutFact::publishing(position).key(executable)
+    TransportLayoutPart::publishing(position).key(executable)
 }
 
 /// The layouts a transport fact holds, once it has been derived.
@@ -530,7 +491,7 @@ enum Slot {
 /// run, and every fact the computation stood on.
 pub(super) struct ExecutableLayouts<'i> {
     inputs: &'i LayoutInputs,
-    which: LayoutFact,
+    which: TransportLayoutPart,
     uses: UseCollector,
     read: HashSet<FactKey>,
     published: HashMap<FactKey, Rc<TransportLayouts>>,
@@ -538,11 +499,11 @@ pub(super) struct ExecutableLayouts<'i> {
 }
 
 impl<'i> ExecutableLayouts<'i> {
-    fn new(inputs: &'i LayoutInputs, which: LayoutFact) -> Self {
+    fn new(inputs: &'i LayoutInputs, which: TransportLayoutPart) -> Self {
         let mut layouts = Self {
             inputs,
             which,
-            uses: UseCollector::new(which.job(&inputs.executable)),
+            uses: UseCollector::new(Job::DeriveTransportLayout(inputs.executable.clone(), which)),
             read: HashSet::default(),
             published: HashMap::default(),
             slots: HashMap::default(),
@@ -608,9 +569,9 @@ impl<'i> ExecutableLayouts<'i> {
     /// An input or a return, read from the fact that publishes it -- this
     /// executable's own, once settled, or another executable's.
     fn read_published(&mut self, world: &World, position: &TransportPosition) -> Option<TransportLayout> {
-        let publisher = LayoutFact::publishing(position);
+        let publisher = TransportLayoutPart::publishing(position);
         assert!(
-            publisher != LayoutFact::Body,
+            publisher != TransportLayoutPart::Body,
             "only an executable's inputs and return are read from outside the job that computes them: {position:?}"
         );
         let fact = publisher.key(&executable_key_for_transport_position(self.inputs.root(), position));

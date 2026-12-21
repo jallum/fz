@@ -2501,11 +2501,9 @@ fn write_job_identity(out: &mut String, job: &crate::compiler2::Job) {
         Job::DeriveTypeDef(type_name) => write_type_name(out, type_name),
         Job::SeedRoot(root) => write_root_id(out, *root),
         Job::SeedActivation(key) | Job::AnalyzeActivation(key) => write_activation_key(out, key),
-        Job::DeriveExecutableFacts(key)
-        | Job::DeriveRuntimeDemand(key)
-        | Job::DeriveTransportInputs(key)
-        | Job::DeriveTransportReturn(key)
-        | Job::DeriveTransportBody(key) => write_executable_key(out, key),
+        Job::DeriveExecutableFacts(key) | Job::DeriveRuntimeDemand(key) | Job::DeriveTransportLayout(key, _) => {
+            write_executable_key(out, key)
+        }
         Job::DeriveExecutableReach(seed) => write_executable_reach_identity(out, seed),
         Job::DeriveCallableConstructionTarget(key) => write_callable_construction_target_key(out, key),
     }
@@ -2831,8 +2829,9 @@ fn fact_kind(fact: &crate::compiler2::FactKey) -> &'static str {
     }
 }
 
-fn job_kind(job: &crate::compiler2::Job) -> &'static str {
+pub(crate) fn job_kind(job: &crate::compiler2::Job) -> &'static str {
     use crate::compiler2::Job;
+    use crate::compiler2::TransportLayoutPart;
 
     match job {
         Job::IndexCode(_) => "IndexCode",
@@ -2851,9 +2850,11 @@ fn job_kind(job: &crate::compiler2::Job) -> &'static str {
         Job::DeriveRecursive(_) => "DeriveRecursive",
         Job::DeriveStaticReach(_) => "DeriveStaticReach",
         Job::DeriveExecutableReach(..) => "DeriveExecutableReach",
-        Job::DeriveTransportInputs(_) => "DeriveTransportInputs",
-        Job::DeriveTransportReturn(_) => "DeriveTransportReturn",
-        Job::DeriveTransportBody(_) => "DeriveTransportBody",
+        Job::DeriveTransportLayout(_, part) => match part {
+            TransportLayoutPart::Inputs => "DeriveTransportInputs",
+            TransportLayoutPart::Return => "DeriveTransportReturn",
+            TransportLayoutPart::Body => "DeriveTransportBody",
+        },
         Job::DeriveInputDemand(_) => "DeriveInputDemand",
         Job::SeedRoot(_) => "SeedRoot",
         Job::SeedActivation(_) => "SeedActivation",

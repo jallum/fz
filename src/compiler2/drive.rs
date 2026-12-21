@@ -245,6 +245,14 @@ impl<'a, T: crate::telemetry::Telemetry> ExecutionContext<'a, T> {
     }
 }
 
+/// The part of an executable's transport layout that a job publishes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum TransportLayoutPart {
+    Inputs,
+    Return,
+    Body,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Job {
     IndexCode(SourceOwner),
@@ -270,9 +278,7 @@ pub enum Job {
     DeriveExecutableFacts(ExecutableKey),
     DeriveCallableConstructionTarget(CallableConstructionTargetKey),
     DeriveRuntimeDemand(ExecutableKey),
-    DeriveTransportInputs(ExecutableKey),
-    DeriveTransportReturn(ExecutableKey),
-    DeriveTransportBody(ExecutableKey),
+    DeriveTransportLayout(ExecutableKey, TransportLayoutPart),
 }
 
 impl SemanticOrd<Types> for Job {
@@ -303,10 +309,10 @@ impl SemanticOrd<Types> for Job {
                 (Job::SeedActivation(left), Job::SeedActivation(right))
                 | (Job::AnalyzeActivation(left), Job::AnalyzeActivation(right)) => left.semantic_cmp(right, types),
                 (Job::DeriveExecutableFacts(left), Job::DeriveExecutableFacts(right))
-                | (Job::DeriveRuntimeDemand(left), Job::DeriveRuntimeDemand(right))
-                | (Job::DeriveTransportInputs(left), Job::DeriveTransportInputs(right))
-                | (Job::DeriveTransportReturn(left), Job::DeriveTransportReturn(right))
-                | (Job::DeriveTransportBody(left), Job::DeriveTransportBody(right)) => left.semantic_cmp(right, types),
+                | (Job::DeriveRuntimeDemand(left), Job::DeriveRuntimeDemand(right)) => left.semantic_cmp(right, types),
+                (Job::DeriveTransportLayout(left, left_part), Job::DeriveTransportLayout(right, right_part)) => {
+                    left_part.cmp(right_part).then_with(|| left.semantic_cmp(right, types))
+                }
                 (Job::DeriveCallableConstructionTarget(left), Job::DeriveCallableConstructionTarget(right)) => {
                     left.semantic_cmp(right, types)
                 }
@@ -340,9 +346,7 @@ fn job_order_rank(job: &Job) -> u8 {
         Job::DeriveStaticReach(_) => 23,
         Job::DeriveExecutableReach(..) => 24,
         Job::CheckDeclarations(_) => 25,
-        Job::DeriveTransportInputs(_) => 26,
-        Job::DeriveTransportReturn(_) => 27,
-        Job::DeriveTransportBody(_) => 28,
+        Job::DeriveTransportLayout(..) => 26,
     }
 }
 
@@ -1194,9 +1198,18 @@ impl World {
             FactKey::Recursive(function) => Some(Job::DeriveRecursive(*function)),
             FactKey::StaticReach(function) => Some(Job::DeriveStaticReach(*function)),
             FactKey::ExecutableReach(seed) => Some(Job::DeriveExecutableReach(seed.clone())),
-            FactKey::TransportInputs(executable) => Some(Job::DeriveTransportInputs(executable.clone())),
-            FactKey::TransportReturn(executable) => Some(Job::DeriveTransportReturn(executable.clone())),
-            FactKey::TransportBody(executable) => Some(Job::DeriveTransportBody(executable.clone())),
+            FactKey::TransportInputs(executable) => Some(Job::DeriveTransportLayout(
+                executable.clone(),
+                TransportLayoutPart::Inputs,
+            )),
+            FactKey::TransportReturn(executable) => Some(Job::DeriveTransportLayout(
+                executable.clone(),
+                TransportLayoutPart::Return,
+            )),
+            FactKey::TransportBody(executable) => Some(Job::DeriveTransportLayout(
+                executable.clone(),
+                TransportLayoutPart::Body,
+            )),
             FactKey::InputDemand(function) => Some(Job::DeriveInputDemand(*function)),
             FactKey::EntryDispatch(function) => Some(Job::PlanEntryDispatch(*function)),
             FactKey::ExpandedFunctionSource(function) => match self.generated_owner(*function) {
