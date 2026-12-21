@@ -7,9 +7,15 @@
   "id": "fz-afu.30",
   "labels": [],
   "parent": "fz-afu",
+  "comments": [
+    {
+      "text": "HYPOTHESIS (unproven), make-distiller-fast 2026-12-20: the SIGKILL may come from macOS assessing a freshly written executable by path (Gatekeeper/syspolicyd first run), the unlink during that assessment killing the child. Not reproduced on macOS 26.5 arm64, develop 9fdbf4219, debug fz2: 00525 00526 00527 01609 01610 and kind_test_ x2 all pass. Separating test: run the reporter's command with a freshly built fz2 vs one already run once; if only the fresh one fails, the hypothesis stands. Direction held for the leftover-after-kill part (harness gives each child its own TMPDIR, cleaned after the reap); no code until a repro exists.",
+      "timestamp": "2026-12-21T00:57:13Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A kind: test AOT fixture's image is not unlinked while it runs, and a timeout still cleans up",
   "type": "bug",
-  "updated_at": "2026-12-19T19:04:32Z"
+  "updated_at": "2026-12-21T00:57:13Z"
 }
