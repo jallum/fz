@@ -1,5 +1,5 @@
 {
-  "assignee": "codex-return-fold",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-21T03:54:25Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-9zq.62.77",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Count redundant summary-list self-cuts before return rebuild across fixtures and the distiller",
   "type": "task",
-  "updated_at": "2026-12-21T03:54:27Z"
+  "updated_at": "2026-12-21T03:56:56Z"
 }
