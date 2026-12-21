@@ -4,14 +4,16 @@
   "blocks": [
     "fz-t93.73"
   ],
+  "closed_at": "2026-12-21T03:49:12Z",
+  "close_reason": "Merged as #1645 (fa949da81); develop CI run 50716496928 green. Done-when read: re-evaluations across drives name their cause through production telemetry (new pull.product.retracted event; replay retraction trigger kinds and per-product retractions; displaced keeps rework meaning), no counter computed only for telemetry; on 02047 Unexplained 25 -\u003e 1 and displaced 79 = develop's 79; the remaining Unexplained is the subject of fz-t93.73's paper (2 strict cases of 30, parked on the user's choice). Pins: three, all user-approved (claimed words), two returned to develop's values; bench within noise (distiller -0.064%, 02047 -0.245%, noise +0.013/+0.012).",
   "created": "2026-12-20T22:03:10Z",
   "description": "Proposed by fz-engine-2 (found while landing fz-t93.71; PR from c2ebbb327); filed by the Coordinator 2026-12-20 after a board search (Unexplained, names its cause, retained product: nothing equal; nearest fz-9zq.49 closed, job starts and reparks name their cause).\nFinding: on 02047's CLI interp stream (same 20,918 product evaluations), once re-driven sessions' first evaluations have their prior (fz-t93.71), 15 of them come out Unexplained: a prior exists, but no named movement lies in the window (Unexplained 10 -\u003e 25). Candidates: a movement the stream does not name (invalidate_products' in-progress or pending paths emit nothing), or validation events, which the replay does not index.\nQuestion first: which side is missing it, the stream (an unnamed movement) or the replay (an unindexed event)? Paper before fix.\nDone when: every re-evaluation of a retained product across drives names its cause on 02047 and the controls (Unexplained falls to the count a paper justifies, each remaining one named by reason), through production telemetry events, with no counter computed only for telemetry; no pin changes without the user.",
   "id": "fz-t93.72",
   "labels": [],
   "parent": "fz-t93",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "Every re-evaluation of a retained product across drives names its cause",
   "type": "task",
-  "updated_at": "2026-12-20T22:11:34Z"
+  "updated_at": "2026-12-21T03:49:12Z"
 }
