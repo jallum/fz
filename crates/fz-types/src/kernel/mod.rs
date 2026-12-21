@@ -4233,15 +4233,7 @@ impl Types {
             opaques: if widen_opaques {
                 FiniteSet::any()
             } else {
-                descr
-                    .opaques
-                    .values
-                    .iter()
-                    .filter_map(|tag| match tag {
-                        OpaqueTag::Builtin(builtin) => Some(*builtin),
-                        _ => None,
-                    })
-                    .fold(FiniteSet::none(), |set, builtin| set.union(&FiniteSet::lit(builtin)))
+                runtime_type_predicate_opaques(descr)
             },
         }
     }
@@ -4282,7 +4274,8 @@ impl Types {
             && runtime_type_predicate_named_structs(descr, tagged_structs).is_none()
             && !plain_maps
             && descr.funcs.is_empty()
-            && descr.resources.is_empty();
+            && descr.resources.is_empty()
+            && runtime_type_predicate_opaques(descr).is_none();
         only_tuples.then_some(arity)
     }
 
@@ -4350,6 +4343,7 @@ impl Types {
             && !plain_maps
             && descr.funcs.is_empty()
             && descr.resources.is_empty()
+            && runtime_type_predicate_opaques(descr).is_none()
             && descr.maps.is_empty()
             && descr.lists.is_empty()
     }
@@ -5831,6 +5825,20 @@ fn structural_surface(t: &mut Types, a: Ty) -> Descr {
         return Descr::any();
     }
     map_recursive_inputs_with(t, base, &mut |t, nested| t.structural_surface(nested))
+}
+
+/// The opaque kinds a runtime test tells apart: the builtin opaques a type
+/// names, each a runtime kind of its own (a pid, a reference).
+fn runtime_type_predicate_opaques(descr: &Descr) -> FiniteSet<BuiltinOpaque> {
+    descr
+        .opaques
+        .values
+        .iter()
+        .filter_map(|tag| match tag {
+            OpaqueTag::Builtin(builtin) => Some(*builtin),
+            _ => None,
+        })
+        .fold(FiniteSet::none(), |set, builtin| set.union(&FiniteSet::lit(builtin)))
 }
 
 fn runtime_type_predicate_widens_non_structs(descr: &Descr) -> bool {

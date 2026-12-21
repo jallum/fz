@@ -1141,7 +1141,11 @@ arity (`Types::exact_tuple_arity`), or when its type is a lane union
 (`Types::lane_union`): every value is a tuple whose field 0 is a literal atom or
 a bare atom, no two members share that atom, the members come in at least two
 shapes (a bare atom is a shape of its own), and the lanes fit
-`TUPLE_LANE_BUDGET`. `{:ok, v, rest} | {:error, reason} | nil` is one. A lane
+`TUPLE_LANE_BUDGET`. `{:ok, v, rest} | {:error, reason} | nil` is one. A pid or
+a reference is a runtime kind of its own with no lane, so a type that holds one
+beside its tuples is neither form and travels as one value: both answers read
+the opaque kinds from the one place the runtime predicate does
+(`runtime_type_predicate_opaques`; fixture `02409`). A lane
 union travels in a `ShapeDescr::Union`: a member table (tag and arity) and a
 tuple-shaped field list. Field 0 holds the tag, the atom itself for a bare
 atom; field `i` holds the `i`th field of whichever member the tag names. A

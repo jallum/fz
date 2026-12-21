@@ -906,8 +906,9 @@ fn exact_tuple_arity_agrees_with_the_runtime_predicate() {
             && !predicate.maps
             && predicate.bitstrings.is_none()
             && predicate.callables.is_none()
-            && !predicate.resources)
-            .then_some(arity)
+            && !predicate.resources
+            && predicate.opaques.is_none())
+        .then_some(arity)
     }
 
     let mut t = Types::new();
@@ -924,6 +925,8 @@ fn exact_tuple_arity_agrees_with_the_runtime_predicate() {
     let non_empty = t.non_empty_list(int);
     let map_top = t.map_top();
     let resource = t.resource(int);
+    let pid = t.pid();
+    let reference = t.reference();
     let closure = t.closure_lit(ClosureTarget(7), vec![int], 1);
     let arrow = t.arrow(&[int], int);
     let unit = t.tuple(&[]);
@@ -980,7 +983,7 @@ fn exact_tuple_arity_agrees_with_the_runtime_predicate() {
         any_pair_or_triple_without_pair,
     ];
     for kind in [
-        int, float, atom, binary, empty_list, int_list, map_top, resource, closure, nil,
+        int, float, atom, binary, empty_list, int_list, map_top, resource, pid, reference, closure, nil,
     ] {
         for tuple in [pair, nested, triple] {
             samples.push(t.union(tuple, kind));
