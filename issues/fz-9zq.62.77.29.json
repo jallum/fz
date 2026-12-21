@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T04:09:25Z",
+  "description": "From: codex-return-fold (2026-12-20), proposal 1797826155. Search: clash/rebuild/cut family. .77.25 attributed stage costs; .77.28 (closed) tested one local shape and rejected it as general (counterexample OtpJSON.string_utf8/10 job 14,276); fz-9zq.62.31 is the existing particular unchanged-list-terminator candidate; .77.9 is standing-column pair reuse. This is a count-only attribution of every actual rebuild path; no implementation from any of those tickets.\n\nDone when: the full 01860 control reconciles to .77.28's 893 rebuilt plans / 4,636 bodies (or explicitly reconciles a new develop delta), and apportions actual cuts, no-ops, descendant rebuilds, reopened families and solver outcomes by concrete head and slot, named activation and waking caller, and says where the first removable repeated operation lies or says none. Same ordered-job and output controls. No bench, no production change.\n\nPrediction (before the measurement): much remaining rebuilding is in plans containing necessary cuts interleaved with repeats or skipped descendants, and a small set of JSON callers produces a disproportionate share.\n\nKill criterion: if concrete counts show mostly distinct live rebuilds, or removing apparent duplicates would lose different canonical results, make no implementation proposal.\n\nConditional removal ledger: only collapse redundant visits/bodies at their owning cut or publisher, retaining the existing canonical solver; name the exact path removed once there is evidence.",
+  "id": "fz-9zq.62.77.29",
+  "labels": [],
+  "parent": "fz-9zq.62.77",
+  "priority": 2,
+  "status": "open",
+  "title": "Attribute 01860 return rebuild bodies to concrete cut families and callers",
+  "type": "task",
+  "updated_at": "2026-12-21T04:09:25Z"
+}
