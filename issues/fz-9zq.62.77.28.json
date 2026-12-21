@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T03:54:25Z",
+  "description": "From: codex-return-fold (2026-12-20), proposal 1797825254. Search: .77.25 attributes work, .77.26 proves equality after rebuild, .77.27 proves one before rebuild (CLOSED: eight occurrences on the unchanged 01860 prefix, six of them self-binders at the terminator of an unsigned homogeneous summary list whose exact residue equals the terminator seed), .62.66 removes a distinct tuple pass; no census of this eligibility exists.\n\nDone when: the existing production clash walk serves a shadow probe on the 1,831-fixture census, the distiller, and the unchanged 01860 prefix and full diagnostic controls, reporting actual concrete occurrences, fully eligible plans, unique activation/pair counts, and potential rebuild bodies and solver entries removed. The exact jobs, outputs and final types are preserved on matched controls.\n\nScope: read-only on a disposable checkout, deterministic counts only, no push or bench.\n\nPrediction before census (filed before it starts): OtpJSON's repeated summary-list terminators yield more fully eligible plans than the one in .77.27, but present case/control evidence predicts many other folds fail because they reopen a family or guard a real edge. The decision is at the WHOLE plan: one eligible cut alongside a required fold does not establish a skipped rebuild.\n\nKill criterion: if eligibility is confined to the known case, or the work occurs mostly in mixed plans and saves no meaningful number of rebuild bodies, stop and do not propose a production shortcut.\n\nIf the candidate generalizes (removal ledger): remove the corresponding unchanged rebuild and equation solve path for proven plans and share concrete slot selection with the existing planner/rebuild, with no parallel traversal retained on the common path.",
+  "id": "fz-9zq.62.77.28",
+  "labels": [],
+  "parent": "fz-9zq.62.77",
+  "priority": 2,
+  "status": "open",
+  "title": "Count redundant summary-list self-cuts before return rebuild across fixtures and the distiller",
+  "type": "task",
+  "updated_at": "2026-12-21T03:54:25Z"
+}
