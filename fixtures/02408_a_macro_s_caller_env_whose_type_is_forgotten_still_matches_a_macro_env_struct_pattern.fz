@@ -1,0 +1,44 @@
+#---
+# purpose: "a macro's caller env, a map holding only the Macro.Env tag, and a Macro.Env a macro builds each match a %Macro.Env{} clause when their types are forgotten through send and receive, at macro time and at run time, as Elixir does"
+# oracle: self
+# oracle.stamp: 3e4378e361b8f879
+#---
+defmodule Envs do
+  def opaque(v) do
+    send(self(), v)
+
+    receive do
+      got -> got
+    end
+  end
+
+  def kind(%Macro.Env{}), do: "an env"
+  def kind(other) when is_map(other), do: "a map that is not an env"
+  def kind(_), do: "not a map"
+
+  defmacro caller_kind() do
+    kind(opaque(__CALLER__))
+  end
+
+  defmacro tag_only_kind() do
+    kind(opaque(%{__struct__: Macro.Env}))
+  end
+
+  defmacro built_kind() do
+    kind(opaque(%Macro.Env{file: "built.fz", line: 7}))
+  end
+end
+
+defmodule Main do
+  require Envs
+
+  def main() do
+    IO.puts(Envs.caller_kind())
+    IO.puts(Envs.tag_only_kind())
+    IO.puts(Envs.built_kind())
+    IO.puts(Envs.kind(Envs.opaque(%{__struct__: Macro.Env})))
+    IO.puts(Envs.kind(Envs.opaque(%{file: "a.fz"})))
+  end
+end
+
+Main.main()

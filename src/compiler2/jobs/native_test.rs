@@ -315,7 +315,7 @@ fn entry_dispatch_decides_a_lane_form_tuple_from_its_lanes() {
             module,
             name: Rc::new(raised),
             fields: Rc::new(declared.map(str::to_string).to_vec()),
-            defaults: Rc::new(defaults),
+            defaults: Some(Rc::new(defaults)),
         })),
         world.types(),
     );
