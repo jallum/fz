@@ -2,14 +2,16 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-21T01:47:06Z",
+  "close_reason": "Merged as #1638 (25349e962), contained in 58deb52a0; develop CI run 50678890515 green. Done-when read against the PR: completions' changed list compared as a set, tested; no observable change to scheduled work.",
   "created": "2026-12-19T17:25:00Z",
   "description": "Found by fz-engine-2 (fz-9zq.39.7 corpus census, 2026-12-19); filed by the Coordinator after a board search (changed list, work_graph, order of, nondetermin: neighbours fz-t93.29 'remaining order-dependent plans', fz-t93.31 'work does not depend on job order', fz-ny2 'native dump prints the same build the same way', fz-sc8.343 closed 'native build byte-identical run to run': none equal; NOT fz-5kc: that output is stable per compiler copy across runs, which a per-process seed alone would not give). P3. Owner: fz-engine-2.\nCause (engine-2, read from code): World::complete_job builds a completion's `changed` Vec by extending from HashSets (ContributionReplace.changed_keys for RuntimeDemandInput / ActivationInputs / IncomingInputSlot, world.rs ~869-895 -\u003e JobCompletion ~924). fast_hash::HashSet is foldhash::fast::RandomState, seeded per process, so its iteration order varies run to run. The work_graph.applied event (drive.rs:244) serializes the Vec as built. The engine sorts its own copy semantically (scheduler.rs:1250), so the ORDER OF SCHEDULED WORK does not vary: only the event's list order. Seen: two identical 02047 runs, 20 differing lines in work_graph.applied, identical as multisets.\nQuestion first (not a fix): who reads the list order? (a) the census/oracle comparands (they should compare a canonical form: compare runs via a faithful canonical comparand, not by forcing determinism), (b) telemetry consumers, (c) any production reader (there must be none: the engine re-sorts). Decide by reading the readers, then ONE of: the canonical comparand carries the order-independence (nothing in the compiler changes; removals: any normalising sort downstream); or the HashSet becomes an ordered/seeded-by-construction collection where the list is built (no sort added for telemetry: never compute for telemetry: the data model is made correct). \nDone when: the readers of the list are counted by name; the chosen option lands with a test (two runs, same event list) or the comparand test; removals by name; no observable change to scheduled work (ordered starts identical).",
   "id": "fz-t93.66",
   "labels": [],
   "parent": "fz-t93",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "A completion's changed list is the same on every run of one program",
   "type": "bug",
-  "updated_at": "2026-12-19T17:25:00Z"
+  "updated_at": "2026-12-21T01:47:06Z"
 }
