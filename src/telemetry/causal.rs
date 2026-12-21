@@ -283,6 +283,9 @@ pub struct ProductWork {
     pub retained_cache_hits: u64,
     pub displacements: u64,
     pub retractions: u64,
+    /// Runs of a still-pending product that returned the waits its previous
+    /// run recorded: work that told the driver nothing new.
+    pub repeated_evaluations: u64,
     pub first_productions: u64,
     pub reproductions: u64,
     pub equal_reproductions: u64,
@@ -341,6 +344,9 @@ pub enum ProductEvaluationCause {
     ProductMovement,
     Displacement,
     Retraction,
+    /// A pending product asked for again, with nothing it waited on and
+    /// nothing about itself moved since its previous run.
+    Reentry,
     Mixed,
     Unexplained,
 }
@@ -353,6 +359,7 @@ impl ProductEvaluationCause {
             Self::ProductMovement => "product_movement",
             Self::Displacement => "displacement",
             Self::Retraction => "retraction",
+            Self::Reentry => "reentry",
             Self::Mixed => "mixed",
             Self::Unexplained => "unexplained",
         }
@@ -407,6 +414,9 @@ pub struct ProductEvaluationRecord {
     pub prior_waits: Vec<ProductEvaluationWait>,
     pub triggers: Vec<ProductEvaluationTrigger>,
     pub cause: ProductEvaluationCause,
+    /// The run returned the waits of the product's previous run, which were
+    /// still pending: no settlement, displacement or retraction of its own between.
+    pub repeated: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -605,6 +615,7 @@ impl CausalReport {
             put("retained_cache_hits", work.retained_cache_hits);
             put("displacements", work.displacements);
             put("retractions", work.retractions);
+            put("repeated_evaluations", work.repeated_evaluations);
             put("first_productions", work.first_productions);
             put("reproductions", work.reproductions);
             put("equal_reproductions", work.equal_reproductions);
@@ -634,6 +645,7 @@ impl CausalReport {
             let signature = serde_json::json!({
                 "product": product_identity(&evaluation.product, &product_names, &identities),
                 "cause": evaluation.cause.name(),
+                "repeated": evaluation.repeated,
                 "prior_waits": prior_waits,
                 "triggers": triggers,
             });
@@ -763,6 +775,7 @@ impl CausalReport {
             totals.retained_cache_hits += work.retained_cache_hits;
             totals.displacements += work.displacements;
             totals.retractions += work.retractions;
+            totals.repeated_evaluations += work.repeated_evaluations;
             totals.first_productions += work.first_productions;
             totals.reproductions += work.reproductions;
             totals.equal_reproductions += work.equal_reproductions;
@@ -888,6 +901,14 @@ fn evaluation_cause(initial: bool, triggers: &[ProductEvaluationTrigger]) -> Pro
         (false, false) if moved(&[ProductEvaluationTriggerKind::Retraction]) => ProductEvaluationCause::Retraction,
         (false, false) => ProductEvaluationCause::Unexplained,
     }
+}
+
+/// Whether two runs of one product waited on the same things, in any order.
+fn same_waits(before: &[WaitIdentity], after: &[WaitIdentity]) -> bool {
+    before.len() == after.len()
+        && before
+            .iter()
+            .all(|wait| after.iter().any(|other| other.wait == wait.wait))
 }
 
 /// One fact movement, at the stream position that carried it.
@@ -1582,6 +1603,25 @@ impl Replay {
         let prior_waits = prior
             .map(|(_, waits)| waits.iter().map(|wait| wait.wait.clone()).collect())
             .unwrap_or_default();
+        let waits = event
+            .metadata
+            .get("outcome")
+            .and_then(|outcome| outcome.get("waits"))
+            .and_then(Json::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(WaitIdentity::from_json)
+            .collect::<Vec<_>>();
+        let repeated = prior.is_some_and(|(previous, prior_waits)| {
+            !prior_waits.is_empty()
+                && same_waits(prior_waits, &waits)
+                && !session
+                    .movements
+                    .get(&product)
+                    .into_iter()
+                    .flatten()
+                    .any(|movement| movement.position >= *previous && movement.position < position)
+        });
         let mut triggers = Vec::new();
         if let Some((previous, waits)) = prior {
             for wait in waits {
@@ -1637,16 +1677,10 @@ impl Replay {
                 });
             }
         }
-        let cause = evaluation_cause(prior_evaluation.is_none(), &triggers);
-        let waits = event
-            .metadata
-            .get("outcome")
-            .and_then(|outcome| outcome.get("waits"))
-            .and_then(Json::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(WaitIdentity::from_json)
-            .collect::<Vec<_>>();
+        let cause = match evaluation_cause(prior_evaluation.is_none(), &triggers) {
+            ProductEvaluationCause::Unexplained if repeated => ProductEvaluationCause::Reentry,
+            cause => cause,
+        };
         self.driven_mut("product evaluation outside a session")
             .evaluations
             .insert(product.clone(), (position, waits));
@@ -1662,6 +1696,7 @@ impl Replay {
         let work = self.report.products.entry(product.clone()).or_default();
         work.evaluations += 1;
         work.unexplained_evaluations += u64::from(cause == ProductEvaluationCause::Unexplained);
+        work.repeated_evaluations += u64::from(repeated);
         self.report.product_evaluations.push(ProductEvaluationRecord {
             position,
             prior_evaluation,
@@ -1671,6 +1706,7 @@ impl Replay {
             prior_waits,
             triggers,
             cause,
+            repeated,
         });
     }
 

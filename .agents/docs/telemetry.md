@@ -490,7 +490,14 @@ the cache, or being displaced or retracted (`ProductMovement`); both
 displacement or retraction beside a moved wait is the memo's reaction to that
 wait, not a second cause, so it names the cause only when no wait moved: the
 case where what moved was a dependency the product read without waiting on
-it. `Unexplained` is an evaluation after a prior one with none of these.
+it. `Reentry` is a run of a still-pending product (no settlement,
+displacement or retraction of its own since its prior run) that nothing moved
+and that returned the waits its prior run recorded: `ProductDriver::pull`
+begins a pending key afresh, so a re-request re-runs its producer.
+`Unexplained` is an evaluation after a prior one with none of these. Every run
+of a still-pending product that returns its prior waits is also flagged
+`repeated` on its record and counted in the product's `repeated_evaluations`,
+whatever its cause, so the repeat stays visible where a moved wait names it.
 Raw ids are the
 within-run join key; the canon
 tables are applied at report time, which is what makes `canonical_multiset()`
