@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "elixir-parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-21T18:03:59Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A require with only: or except: is refused, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-21T18:03:59Z"
+  "updated_at": "2026-12-21T18:04:05Z"
 }
