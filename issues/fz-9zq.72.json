@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-21T17:34:02Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] A recursive argument unrolls forever when its solved type sits in another input row",
   "type": "bug",
-  "updated_at": "2026-12-21T17:47:07Z"
+  "updated_at": "2026-12-21T17:47:08Z"
 }
