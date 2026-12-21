@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T03:48:14Z",
+  "description": "From: Elixir Parity (2026-12-20), found by fz-mue.159's count trace (paper section 11). Board searched, nothing equal (nearest fz-sc8.289, fz-mue.103, fz-t93.27, all closed).\nWhy: the raisable set is one fact per root. In fz-probes/mue159/received.fz on ffed05952, `e` in `rescue e -\u003e ...` is typed ArgumentError | ArithmeticError | FunctionClauseError | Protocol.UndefinedError though the try body can raise only FunctionClauseError; the other three come from the uncaught-exception printer, which runs outside the try. Loose, not unsound (same structure after fz-mue.159, where the set happens to be {ArgumentError}). Cost seen in the same trace: each growth of the root-wide set re-woke main/0 (13 analyses on base, 7 on head).\nRepro: outcomes/mue159/trace/ (base telemetry of received.fz: the type of e, and main/0's analyses per growth step).\nDone when: paper first (is a per-try raisable set derivable where the try is analysed, and what would it remove: the root-wide set's re-wakes?); a fixture or contract pins the type of e for a try whose body raises one exception while the program can raise others; count of main/0 analyses on the probe stated before/after. Owner proposed: whoever owns the raisable fact (Callables or Remediation; yours to decide), not Elixir Parity.\nNot established: whether anything today depends on the wide type; whether the per-root set is deliberate.",
+  "id": "fz-mue.166",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "A rescue variable that names no exception has the type of what its try body can raise, not of everything the program can raise",
+  "type": "bug",
+  "updated_at": "2026-12-21T03:48:14Z"
+}
