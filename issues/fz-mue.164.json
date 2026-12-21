@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "elixir-parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-21T03:04:22Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Utf8.next/1, from_bytes/1 and from_bytes!/1 test their argument before the extern sees it",
   "type": "bug",
-  "updated_at": "2026-12-21T03:04:22Z"
+  "updated_at": "2026-12-21T03:04:23Z"
 }
