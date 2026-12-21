@@ -7,9 +7,15 @@
   "id": "fz-mue.162",
   "labels": [],
   "parent": "fz-mue",
+  "comments": [
+    {
+      "text": "Elixir Parity, 2026-12-20, from Callables (fz-sc8.413, paper fz-probes/s413/paper.md), not verified by me: (1) the 'cause unknown' note: spawn/1 given (fn/0 | int) is not refused because FunctionContract::admits_instantiated_clause (src/compiler2/contract.rs) judges only a ground column and a closure type carries type variables (types.has_vars), so the column passes unjudged and the extern entry test decides at run time; Callables has asked the Coordinator to put to the user whether that changes. (2) spawn_pick_closure1: on develop the call site dropped the one-argument member and native ran it with no argument; after fz-sc8.413 the probe prints true / FunctionClauseError on all three paths, pinned by fixture 02404, which names this ticket as carrier of the deviation: when this ticket lands, 02404's expected output moves to Elixir's and becomes oracle: self. Related: fz-mue.64.",
+      "timestamp": "2026-12-21T03:21:09Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "spawn/1, spawn_monitor/1 and spawn_link/1 given a value that is not a function raise ArgumentError, and given a function of the wrong arity start a process that ends with BadArityError, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-21T03:04:18Z"
+  "updated_at": "2026-12-21T03:21:09Z"
 }
