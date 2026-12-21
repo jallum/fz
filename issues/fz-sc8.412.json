@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.62.122"
+  ],
   "created": "2026-12-21T01:34:02Z",
   "description": "From: Remediation (2026-12-20), asked for by the user as a prerequisite of fz-9zq.62.122. Board searched first (__CALLER__, Macro.Env): fz-sc8.274, fz-mue.45, fz-mue.51 are features about what the env holds; none is this.\n\nFault, plain develop 9fdbf4219, debug fz2. Inside a defmacro, __CALLER__ sent through send/receive (so its static type is forgotten) no longer matches a %Macro.Env{} clause. Elixir takes the first clause.\n\n  def opaque(v) do send(self(), v); receive do got -\u003e got end end\n  def kind(%Macro.Env{}), do: \"an env\"\n  def kind(other) when is_map(other), do: \"a map that is not an env\"\n  defmacro warn(value) do\n    IO.warn(kind(opaque(__CALLER__)), file: \"a.fz\", line: 1)\n    value\n  end\n\ndevelop warns 'a map that is not an env'. The value is a map with a :__struct__ key and 15 keys; why the struct pattern refuses it is not traced. Where the type is known the match is decided at compile time and no test runs, which is why nothing shows today.\n\nWhy .122 needs it: IO.warn/2 is declared warn(any, map | list). Analysed at that declared type, its %Macro.Env{file: file, line: line} clause is tested at run time, refuses the real caller env, and fixture 01907 fails with FunctionClauseError{module: IO, function: :warn, arity: 2} during macro expansion.\n\nProbes: fz-probes/01357-hang/faults/caller_env_through_any.fz, caller_env_keys.fz, warn_macro.fz.\nDone when: the program above warns 'an env', as a fixture.",
   "id": "fz-sc8.412",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "The caller environment a macro receives matches %Macro.Env{} wherever its type is not known",
   "type": "bug",
-  "updated_at": "2026-12-21T01:34:02Z"
+  "updated_at": "2026-12-21T01:34:05Z"
 }
