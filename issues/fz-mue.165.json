@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T03:04:25Z",
+  "description": "From: Elixir Parity (2026-12-20), found by fz-mue.159's census; board searched, no duplicate. Evidence: /Users/j5n/Workspace/fz-probes/mue159/ (paper.md section 8, census/).\n Why: 32 public functions in lib/file.fz pass path (and mode or content) untested to libc externs typed c_string / integer / binary: exists?/1 (:30), read/1, read!/1 (:36, :43), write/2,/3, write!/2,/3 (:47-:59), mkdir/1,/2, mkdir!/1,/2 (:63-:74), rm/1, rm!/1 (:77, :82), rmdir/1, rmdir!/1 (:85, :90), rename/2, rename!/2 (:93, :98), copy/2, copy!/2, cp/2, cp!/2 (:101-:110), ln/2, ln!/2 (:113, :118), ln_s/2, ln_s!/2 (:121, :126), chmod/2, chmod!/2 (:129, :134), open/1,/2, open!/1,/2, stream_open!/1 (:138-:160). spec/violation confirmed on exists?/1, read/1 and mkdir/2 (mode); the other 29 have the shape and were not probed.\nOpen before building: what Elixir does per function for a non-path (File functions take iodata/chardata paths and mostly return {:error, _} or raise in IO.chardata_to_string), so the guard and the failure differ per function; and whether a path with a NUL byte fits c_string. Census first, then one decision for the module, not 32 separate ones.\nDone when: every one of the 32 is probed in both shapes against Elixir, the module has one stated rule for path/mode/content, fixtures pin it. Owner: Elixir Parity.",
+  "id": "fz-mue.165",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 2,
+  "status": "open",
+  "title": "File functions test their path, mode and content before libc sees them, and fail as Elixir's do",
+  "type": "bug",
+  "updated_at": "2026-12-21T03:04:25Z"
+}
