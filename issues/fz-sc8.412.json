@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [
     "fz-9zq.62.122"
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "The caller environment a macro receives matches %Macro.Env{} wherever its type is not known",
   "type": "bug",
-  "updated_at": "2026-12-21T01:34:05Z"
+  "updated_at": "2026-12-21T01:34:55Z"
 }
