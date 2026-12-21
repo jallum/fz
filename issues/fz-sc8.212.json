@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-sc8.197"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-mue.159"
+  ],
   "created": "2026-11-15T02:44:27Z",
   "description": "PARKED 2026-11-14 by the user, moved out of epic fz-sc8: with the splice (fz-sc8.197, PR 600) in place this buys no measurable run time; it is a library-surface change.\n\n'extern \"C\" def integer + integer :: integer, as: fz_op_add_ii, raises: ...' is a clause of +/2: its declared parameter types are the clause's type tests and a spec arrow, and its body is the runtime function named by as:. About 95 forwarding clauses in lib/ (24 functions that are only forwarders, 28 mixed), the private extern declarations they call and the @spec lines that repeat them shrink to one line each. The two swapped-argument clauses (float + integer, float * integer) get runtime entries fz_op_add_fi / fz_op_mul_fi. README.md and guides/externs.html show 'extern \"C\" def', which the parser rejects today.\n\nDesign (surface only; nothing downstream of the front end changes): parse def|defp, infix heads and as: in parse_extern_item; an extern item with as: joins the function group of its name and arity; the head becomes a typed-head clause calling one hidden private extern per as: symbol; a head contributes its signature as a spec arrow. Signal: backend dump for the converted lib identical to before, the two swapped clauses aside. Cost: a new surface form, a grouping rule change, hidden extern identity and spec derivation.\n\nWalkthrough page (version 2, not approved for build): ../fz-sc8.212.html. Its stage 2 (selection at the call site) is its own ticket and does not depend on this one.",
   "id": "fz-sc8.212",
@@ -22,5 +24,5 @@
   "status": "open",
   "title": "A clause can be declared as the extern it is (extern heads)",
   "type": "task",
-  "updated_at": "2026-12-21T04:06:11Z"
+  "updated_at": "2026-12-21T04:06:14Z"
 }
