@@ -4,14 +4,16 @@
   "blocks": [
     "fz-9zq.62.122"
   ],
+  "closed_at": "2026-12-21T17:13:43Z",
+  "close_reason": "Done-when read on develop CI run 50729663305 (d528e919a, success): the program prints true and false on run, interp and build as fixture 02409 (red before: develop exits 139 on pid_or_tuple; green after); fix = runtime_type_predicate_opaques, the one reading of the opaque kinds used by runtime_type_predicate, exact_tuple_arity and holds_only_tuples_and_atoms; distiller counts identical to develop; no pin moved (#1655).",
   "created": "2026-12-21T01:34:00Z",
   "description": "From: Remediation (2026-12-20), asked for by the user as a prerequisite of fz-9zq.62.122. Board searched first (ExpectedTag, tuple field lane, pid, is_pid, return layout, segfault): nearest is fz-xxd.16 (closed: a pid type test tells a pid from every other value); none open.\n\nFault, plain develop 9fdbf4219, debug fz2, macOS arm64. Elixir prints true then false.\n\n  defmodule Main do\n    def pick(0), do: self()\n    def pick(_), do: {:file_descriptor, :prim_file, 1}\n    def main() do\n      v = pick(length(System.argv()))\n      IO.inspect(is_pid(v))\n      IO.inspect(is_tuple(v))\n    end\n  end\n  Main.main()\n\n- fz2 run and the built executable: exit 139 (SIGSEGV), nothing printed.\n- fz2 interp: 'backend continuation delivery ... backend tuple field lane: ExpectedTag { expected: ValueKind(3), found: ValueKind(9) }'.\n- With an atom in place of self() the program is right, so the fault is the pid beside the tuple: the return is laid out as the tuple's fields and the pid is read as one.\n\nWhy .122 needs it: when a call is analysed at its declared parameter type (File.io_device is pid | {:file_descriptor, atom, any}), fixture 02389's is_pid(io) prints false for a real pid. Not traced to the same line as the crash; whoever fixes this should run 02389 under the .122 fork (fz-probes/01357-hang/paths/E3-ground-declared-callee-inputs-fork.patch) to confirm.\n\nProbes: fz-probes/01357-hang/faults/pid_or_tuple.fz, pid_union.fz, atom_or_tuple.fz.\nDone when: the program above prints true and false on run, interp and build, as a fixture.",
   "id": "fz-sc8.411",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "A value that is a pid or a tuple is tested and printed as in Elixir, not a crash",
   "type": "bug",
-  "updated_at": "2026-12-21T01:34:54Z"
+  "updated_at": "2026-12-21T17:13:43Z"
 }
