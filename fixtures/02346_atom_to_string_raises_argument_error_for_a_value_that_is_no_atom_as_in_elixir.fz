@@ -1,0 +1,41 @@
+#---
+# purpose: "Atom.to_string/1 answers for an atom, nil among them, and raises ArgumentError with Elixir's message for an integer that may arrive in an atom's place, and for an integer of unknown type"
+# oracle: self
+# oracle.stamp: 605a08674dbfcae2
+#---
+defmodule Main do
+  def pick(1), do: [:a, nil]
+  def pick(_), do: [1]
+
+  def got() do
+    receive do
+      value -> value
+    end
+  end
+
+  def received(value) do
+    send(self(), value)
+    got()
+  end
+
+  def attempt(call) do
+    try do
+      IO.inspect(call.())
+    rescue
+      error ->
+        IO.inspect(error.__struct__)
+        IO.puts(Exception.message(error))
+    end
+  end
+
+  def main() do
+    attempt(fn -> Atom.to_string(hd(pick(1))) end)
+    attempt(fn -> Atom.to_string(hd(tl(pick(1)))) end)
+    attempt(fn -> Atom.to_string(hd(pick(2))) end)
+    attempt(fn -> Atom.to_string(received(:a)) end)
+    attempt(fn -> Atom.to_string(received(nil)) end)
+    attempt(fn -> Atom.to_string(received(1)) end)
+  end
+end
+
+Main.main()

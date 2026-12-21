@@ -14,7 +14,9 @@ defmodule Process do
       #=> true
   """
   @spec alive?(pid) :: boolean
-  def alive?(pid), do: fz_process_alive(pid)
+  def alive?(pid) when is_pid(pid), do: fz_process_alive(pid)
+  def alive?(_),
+    do: __raise__(%ArgumentError{message: "errors were found at the given arguments:\n\n  * 1st argument: not a pid\n"}, :badarg)
 
   extern "fz" defp fz_process_alive(pid) :: boolean
 
@@ -37,7 +39,9 @@ defmodule Process do
 
   """
   @spec monitor(pid) :: ref
-  def monitor(pid), do: fz_process_monitor(pid)
+  def monitor(pid) when is_pid(pid), do: fz_process_monitor(pid)
+  def monitor(_),
+    do: __raise__(%ArgumentError{message: "errors were found at the given arguments:\n\n  * 1st argument: not a pid\n"}, :badarg)
 
   extern "fz" defp fz_process_monitor(pid) :: ref
 

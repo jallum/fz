@@ -1,0 +1,44 @@
+#---
+# purpose: "Process.alive?/1 answers for a pid and raises ArgumentError with Elixir's message for an integer or a reference that may arrive in a pid's place, and for an integer of unknown type"
+# oracle: self
+# oracle.stamp: 456ca1d74eb239c1
+#---
+defmodule Main do
+  def pick(1), do: [self()]
+  def pick(_), do: [1]
+
+  def choose(1), do: [self()]
+  def choose(_), do: [make_ref()]
+
+  def got() do
+    receive do
+      value -> value
+    end
+  end
+
+  def received(value) do
+    send(self(), value)
+    got()
+  end
+
+  def attempt(call) do
+    try do
+      IO.inspect(call.())
+    rescue
+      error ->
+        IO.inspect(error.__struct__)
+        IO.puts(Exception.message(error))
+    end
+  end
+
+  def main() do
+    attempt(fn -> Process.alive?(hd(pick(1))) end)
+    attempt(fn -> Process.alive?(hd(pick(2))) end)
+    attempt(fn -> Process.alive?(hd(choose(1))) end)
+    attempt(fn -> Process.alive?(hd(choose(2))) end)
+    attempt(fn -> Process.alive?(received(self())) end)
+    attempt(fn -> Process.alive?(received(1)) end)
+  end
+end
+
+Main.main()

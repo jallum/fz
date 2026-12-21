@@ -1,0 +1,39 @@
+#---
+# purpose: "Float.to_string/1 answers for a float and raises ArgumentError with Elixir's message for an integer that may arrive in a float's place, and for an integer of unknown type"
+# oracle: self
+# oracle.stamp: 222c1469549a013f
+#---
+defmodule Main do
+  def pick(1), do: [1.5]
+  def pick(_), do: [1]
+
+  def got() do
+    receive do
+      value -> value
+    end
+  end
+
+  def received(value) do
+    send(self(), value)
+    got()
+  end
+
+  def attempt(call) do
+    try do
+      IO.inspect(call.())
+    rescue
+      error ->
+        IO.inspect(error.__struct__)
+        IO.puts(Exception.message(error))
+    end
+  end
+
+  def main() do
+    attempt(fn -> Float.to_string(hd(pick(1))) end)
+    attempt(fn -> Float.to_string(hd(pick(2))) end)
+    attempt(fn -> Float.to_string(received(1.5)) end)
+    attempt(fn -> Float.to_string(received(1)) end)
+  end
+end
+
+Main.main()
