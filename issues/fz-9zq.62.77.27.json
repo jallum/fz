@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T03:40:35Z",
+  "description": "From: codex-return-fold (2026-12-20), proposal 1797824427. Read-only follow-up under fz-9zq.62.77. Search: return clash/rebuild/bound; .77.25 is attribution, .77.26 is post-rebuild, .62.66 is the tuple stopping rule.\n\nWhy: latest #791 with .62.66 still times out in all modes (CI run 50707483110). In the saved .77.25 trace, object_key/6 clash 464 lands at job 13,479, before all three latest hosted cutoff counts (historical trace and hosted run use different heads). .77.26 proved its equation graph is acyclic after bare binder unfolding and lookup returns exact Ty 9432, but that proof comes AFTER rebuilding.\n\nQuestion: can the return-clash walk discard vacuous back edges before rebuilding?\n\nDone when: a reduced object_key pair and a real fold control distinguish a genuinely guarded recursive edge from a bare binder alternative using data available in the walk, and either give an exact-Ty early witness with ordered-job/output controls, or document the earliest evidence that makes such a check impossible.\n\nScope: scratch only, no pins, no PR ownership change, local deterministic counts. No bench until a candidate and warmed arms exist. Make Distiller Fast still owns the runtime gate.",
+  "id": "fz-9zq.62.77.27",
+  "labels": [],
+  "parent": "fz-9zq.62.77",
+  "priority": 2,
+  "status": "open",
+  "title": "Determine whether the return-clash walk can discard vacuous back edges before rebuilding",
+  "type": "task",
+  "updated_at": "2026-12-21T03:40:35Z"
+}
