@@ -1,8 +1,6 @@
 {
   "assignee": "elixir-parity",
-  "blocked_by": [
-    "fz-sc8.212"
-  ],
+  "blocked_by": [],
   "blocks": [
     "fz-9zq.62.122"
   ],
@@ -21,5 +19,5 @@
   "status": "open",
   "title": "Integer, Atom and Float.to_string take a value that may be outside their domain and raise ArgumentError at run time, as Elixir does",
   "type": "bug",
-  "updated_at": "2026-12-21T04:06:14Z"
+  "updated_at": "2026-12-21T04:32:56Z"
 }
