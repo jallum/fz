@@ -17,11 +17,15 @@
     {
       "text": "JSON, 2026-12-22, experiment (d528e919a + print-only probes; evidence in /Users/j5n/Workspace/fz-otp-json/probes/recursion/partial/, PLAN.md). Removing the extern special case in contract.rs column_is_admitted (so an extern column is admitted when argument ∩ run-time reading ⊆ parameter, like other specs; patch fz2-admit.patch): c13, audit4/t2, audit5/h17, v1modany, v3modany are accepted and print Elixir's answer on interp and native; a real fault in the overlap (c13g) raises FunctionClauseError on both; wholly misfitting calls are still refused. Fixture sweep, interp, 42 extern fixtures + 339 others (all mentioning spec/violation + 1 in 6): exactly one differs, 02403_an_extern_call_whose_argument_only_partly_fits_is_refused_inside_a_closure_that_may_not_run, which pins today's refusal. So this is a decision, not a defect in isolation. An independent audit of this experiment is in progress; I will add its verdict. Two earlier arms in the same folder were mis-modelled and are void.",
       "timestamp": "2026-12-22T19:03:10Z"
+    },
+    {
+      "text": "JSON, 2026-12-22, audit verdict on the experiment above. Holds: the five valid programs and the fault case behave as stated on both paths; a native re-sweep by the auditor (exit code + full output; 42 extern fixtures, 43 mentioning spec/violation, 142 others) differs only in 02403. Fails: 'does not widen the c_pointer hole'. With the one-line change, c_pointer | [int] is accepted and the list's word reaches C natively (climb2/audit7/ptr_real_b.fz); c_pointer | int passes 77 as a pointer (ptr_int_b.fz). Variadic tails have no entry test and lose their located diagnostic. Auditor's fix, untested: judge admission against what the entry test really admits (runtime_type_test_envelope), keep fit-whole for variadic tails. Note: fit-whole is the user's ruling of 2026-11-29; its stated reason (no run-time check) now holds only for c_pointer and variadic tails. Bearing on recursion design: under fit-whole the accepted set depends on how precisely analysis keeps ties between arguments (c13, fz-xxd.20, climb2/audit6/tramp.fz).",
+      "timestamp": "2026-12-22T19:11:08Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A valid program is refused as a spec rejection where the refused row is possible but never reached (probes/climb2/c13.fz)",
   "type": "bug",
-  "updated_at": "2026-12-22T19:03:28Z"
+  "updated_at": "2026-12-22T19:11:08Z"
 }
