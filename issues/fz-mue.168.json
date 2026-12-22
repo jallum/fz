@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-22T17:26:56Z",
+  "description": "From: Elixir Parity (propose 1797960398, 2026-12-22; found probing JSON's map-order report). Board searched (\"interpolated atom\", \"quoted atom\", \"interpolat\"): fz-mue.79 (open, P3) is the narrow def-unquote case; nothing else.\n\nFAULT: silent wrong output on interp, run and build alike. A quoted atom with interpolation is NOT built at run time:\n  x = \"ab\"; IO.inspect(:\"#{x}\")          fz prints :\"\\#{x}\"          Elixir prints :ab\n  :\"k#{1 + 1}\"                             fz prints :\"k\\#{1 + 1}\"     Elixir prints :k2\n  %{:\"a#{x}\" =\u003e 1}                         fz prints %{\"a\\#{x}\": 1}\n  a variable used only inside the atom gets the lower/unused-variable warning\n  Map.new(1..40, fn i -\u003e {:\"k#{i}\", i} end)   is a one-key map in fz\n  String.to_atom(\"k\" \u003c\u003e x) works.\nProbes: fz-probes/maporder/atom_interp{,2}.{fz,exs}.\n\nWORK: the quoted-atom literal with #{} lowers as Elixir does (:erlang.binary_to_atom of the interpolated binary, utf8); fixtures red first on interp, run and build. fz-mue.79 (def unquote(:\"call_#{name}\")) probably rests on this: .79 is blocked by this ticket; re-check .79 after.\n\nDone when: the probes print Elixir's values on three paths as fixtures; no unused-variable warning for a variable used only inside an interpolated atom; fz-mue.79 re-checked (closed or its remaining gap named).",
+  "id": "fz-mue.168",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 1,
+  "status": "open",
+  "title": "[BUG] An interpolated quoted atom :\"k#{i}\" is built at run time, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-12-22T17:26:56Z"
+}
