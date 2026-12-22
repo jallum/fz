@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-22T00:26:24Z",
+  "description": "From: JSON (reply 1797899173, 2026-12-21; shared investigation, F3). Evidence: /Users/j5n/Workspace/fz-otp-json/probes/recursion/FINDINGS.md (audit section). Board searched against fz-t93.16 and fz-t93.36 (extra work from ordering, not a job's own retraction turning into a shift): nothing open covers it.\n\nFAULT: a function retires its own return fact for a narrow input row when a wider row covers it; the engine treats that as a retraction (facts.rs content_movement calls any disappearance a shift), so the function resets itself, and publisher_rebased then makes everything it publishes a shift, its own inputs included: each run resets the next. Trigger traced in f_hops2 seed 8, job 127: cont/4 gains a wider input row, retires its return fact for the narrower row (.., :ok, [], [int]), and reads that fact through its own recursion.\n\nSTATUS (audited): STANDS as a separate fault: with rows merged, 2 of 60 runs loop with resets on, 0 of 60 without (all 240 runs, resets counted); rests on two orders; on plain develop only 2 of 11 stuck runs ever reset themselves. It causes NO stuck run among 01944/01971/01977/01978/01979 x 10 orders (0-4 resets in stuck runs): it is a latent hang, reached only when the row growth (fz-9zq.72) is cured and rows are merged.\n\nDone when: (1) the account of what SHOULD happen when a covered row's fact disappears (a covered fact is subsumed, not retracted: what the facts model says), grounded in facts.rs and the telemetry; (2) a red test: the f_hops2 seed 8 shape with rows merged finishes with zero self-resets, counted on every run, over several orders; (3) the cause goes into the shared design with .72/.123 before any fix is built (the user wants one holistic design).",
+  "id": "fz-9zq.74",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 3,
+  "status": "open",
+  "title": "[BUG] A function whose narrow row is covered by a wider one retires its own fact and resets itself forever",
+  "type": "bug",
+  "updated_at": "2026-12-22T00:26:24Z"
+}
