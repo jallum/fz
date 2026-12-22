@@ -304,6 +304,42 @@ defmodule :erlang do
   defp latin1_bytes(_, _bytes), do: Kernel.__badarg__("contains a character not expressible in latin1")
 
   @doc """
+  Returns the atom whose name is `binary` read in `encoding`: `:utf8` and
+  `:unicode` read it as UTF-8, `:latin1` reads one character per byte.
+
+  Raises `ArgumentError` naming each faulty argument: `binary` when it is not
+  a binary, `encoding` when it is not one of the three, and, for `:utf8` and
+  `:unicode`, `binary` when it is not valid UTF-8.
+
+  ## Examples
+
+      :erlang.binary_to_atom("foo", :utf8)
+      #=> :foo
+
+      :erlang.binary_to_atom(<<233>>, :latin1)
+      #=> :é
+
+  """
+  @spec binary_to_atom(binary, :utf8 | :unicode | :latin1) :: atom
+  def binary_to_atom(binary, :latin1) when is_binary(binary), do: String.to_atom(latin1_text(binary, ""))
+  def binary_to_atom(binary, encoding) when is_binary(binary) and (encoding == :utf8 or encoding == :unicode),
+    do: String.to_atom(binary)
+  def binary_to_atom(binary, encoding),
+    do: __raise__(%ArgumentError{message: "errors were found at the given arguments:\n\n" <> not_a_binary(binary) <> not_an_atom_encoding(encoding)}, :badarg)
+
+  @spec latin1_text(binary, binary) :: binary
+  defp latin1_text(<<>>, text), do: text
+  defp latin1_text(<<c, rest :: binary>>, text), do: latin1_text(rest, text <> <<c :: utf8>>)
+
+  @spec not_a_binary(any) :: binary
+  defp not_a_binary(term) when is_binary(term), do: ""
+  defp not_a_binary(_term), do: "  * 1st argument: not a binary\n"
+
+  @spec not_an_atom_encoding(any) :: binary
+  defp not_an_atom_encoding(encoding) when encoding == :utf8 or encoding == :unicode or encoding == :latin1, do: ""
+  defp not_an_atom_encoding(_encoding), do: "  * 2nd argument: not one of the atoms: latin1, utf8, or unicode\n"
+
+  @doc """
   Returns whether `map` has `key`. Raises `BadMapError` when `map` is not a
   map.
 

@@ -35,6 +35,10 @@ pub enum Tok {
     Ident(String),
     Upper(String), // Capitalized: module / type names
     KwKey(String), // `name:` shorthand for keyword-list key (incl. `do:`)
+    /// `"a#{x}":`, a keyword key whose atom is built when the code runs. It
+    /// holds the tokens of the expression that builds the atom, ending in
+    /// `Eof`.
+    ComputedKwKey(Vec<Token>),
 
     // keywords
     Fn,
@@ -757,6 +761,18 @@ enum StringPart {
     Interpolation(std::ops::Range<usize>),
 }
 
+/// The bytes of a literal that holds no interpolation, or its parts back
+/// when it holds one.
+fn literal_bytes(parts: Vec<StringPart>) -> Result<Vec<u8>, Vec<StringPart>> {
+    if parts.iter().any(|part| matches!(part, StringPart::Interpolation(_))) {
+        return Err(parts);
+    }
+    Ok(match parts.into_iter().next() {
+        Some(StringPart::Bytes(bytes)) => bytes,
+        _ => Vec::new(),
+    })
+}
+
 /// How a literal's body is read.
 #[derive(Clone, Copy)]
 enum Body {
@@ -1179,7 +1195,7 @@ impl<'a> Lexer<'a> {
                     Span::new(span.source_version, span.start + offset, span.end + offset),
                 )
             }));
-        let mut toks: Vec<Tok> = inner
+        let toks: Vec<Tok> = inner
             .into_iter()
             .map(|token| token.tok)
             .filter(|tok| !matches!(tok, Tok::Eof | Tok::Newline))
@@ -1187,15 +1203,34 @@ impl<'a> Lexer<'a> {
         if toks.is_empty() {
             return Err(self.err("empty interpolation `#{}`".into()));
         }
-        let mut call = vec![
-            Tok::Ident("Kernel".into()),
-            Tok::Dot,
-            Tok::Ident("to_string".into()),
-            Tok::LParen,
-        ];
-        call.append(&mut toks);
-        call.push(Tok::RParen);
-        Ok(call)
+        Ok(remote_call(Tok::Ident("Kernel".into()), "to_string", toks))
+    }
+
+    /// The tokens of `:erlang.binary_to_atom(<the string>, :utf8)` for the
+    /// parts of a quoted atom that interpolates, which is Elixir's own
+    /// lowering: the atom is built from the string when the code runs.
+    fn interpolated_atom_tokens(&mut self, parts: Vec<StringPart>) -> Result<Vec<Tok>, LexError> {
+        let mut arguments = self.interpolated_string_tokens(parts)?;
+        arguments.extend([Tok::Comma, Tok::Atom("utf8".into())]);
+        Ok(remote_call(Tok::Atom("erlang".into()), "binary_to_atom", arguments))
+    }
+
+    /// The token for `"a#{x}":`, read up to its closing quote: the colon, and
+    /// the key's atom as the expression that builds it.
+    fn computed_keyword_key(&mut self, parts: Vec<StringPart>, start: usize) -> Result<Tok, LexError> {
+        self.bump(); // consume :
+        if !self.keyword_value_starts_after_colon() {
+            return Err(self.err("keyword argument must be followed by space after quoted key".into()));
+        }
+        let span = self.span_from(start);
+        let token = |tok| Token {
+            tok,
+            span,
+            space_before: false,
+        };
+        let mut tokens: Vec<Token> = self.interpolated_atom_tokens(parts)?.into_iter().map(token).collect();
+        tokens.push(token(Tok::Eof));
+        Ok(Tok::ComputedKwKey(tokens))
     }
 
     /// Desugar an interpolated literal into the tokens it means, which is
@@ -1210,13 +1245,7 @@ impl<'a> Lexer<'a> {
     /// an ordinary call by the time anything else sees it. Empty literal
     /// pieces are dropped, so `"#{x}"` is one call rather than a concat with
     /// two empty binaries.
-    fn interpolation_tokens(
-        &mut self,
-        parts: Vec<StringPart>,
-        start: usize,
-        space_before: bool,
-    ) -> Result<Token, LexError> {
-        let span = self.span_from(start);
+    fn interpolated_string_tokens(&mut self, parts: Vec<StringPart>) -> Result<Vec<Tok>, LexError> {
         let mut pieces: Vec<Vec<Tok>> = Vec::new();
         for part in parts {
             match part {
@@ -1235,7 +1264,14 @@ impl<'a> Lexer<'a> {
             }
             flat.extend(piece);
         }
-        let mut iter = flat.into_iter();
+        Ok(flat)
+    }
+
+    /// Hands back the first of `tokens` and queues the rest behind it, all
+    /// spanning the literal that began at `start`.
+    fn emit_tokens(&mut self, tokens: Vec<Tok>, start: usize, space_before: bool) -> Token {
+        let span = self.span_from(start);
+        let mut iter = tokens.into_iter();
         let first = iter.next().expect("at least one token");
         for tok in iter {
             self.pending.push_back(Token {
@@ -1244,35 +1280,33 @@ impl<'a> Lexer<'a> {
                 space_before: false,
             });
         }
-        Ok(Token {
+        Token {
             tok: first,
             span,
             space_before,
-        })
+        }
     }
 }
 
-impl<'a> Lexer<'a> {
-    /// Byte-oriented quoted literal reader, for the quoted atom, which names
-    /// a value rather than builds one. Interpolation is not meaningful there;
-    /// expression literals go through `read_quoted_binary_parts`.
-    fn read_quoted_binary_bytes(&mut self) -> Result<Vec<u8>, LexError> {
-        self.bump(); // consume opening "
-        let mut bytes: Vec<u8> = Vec::new();
-        loop {
-            match self.bump() {
-                None => return Err(self.err("unterminated string".into())),
-                Some(b'"') => return Ok(bytes),
-                Some(b'\\') => self.read_escape()?.push_onto(&mut bytes),
-                Some(c) => bytes.push(c),
-            }
-        }
-    }
+/// The tokens of `module.name(arguments)`.
+fn remote_call(module: Tok, name: &str, arguments: Vec<Tok>) -> Vec<Tok> {
+    let mut call = vec![module, Tok::Dot, Tok::Ident(name.into()), Tok::LParen];
+    call.extend(arguments);
+    call.push(Tok::RParen);
+    call
+}
 
-    /// The text of a quoted atom, after its opening quote.
-    fn read_quoted_atom_name(&mut self) -> Result<String, LexError> {
-        let bytes = self.read_quoted_binary_bytes()?;
-        self.name_from_bytes(bytes)
+impl<'a> Lexer<'a> {
+    /// A quoted atom, from its opening quote. One with no interpolation names
+    /// a value, so it is an atom token; one that interpolates is the call
+    /// that builds its atom when the code runs.
+    fn read_quoted_atom(&mut self, start: usize, space_before: bool) -> Result<Token, LexError> {
+        let parts = self.read_quoted_binary_parts()?;
+        let tokens = match literal_bytes(parts) {
+            Ok(bytes) => vec![Tok::Atom(self.name_from_bytes(bytes)?)],
+            Err(parts) => self.interpolated_atom_tokens(parts)?,
+        };
+        Ok(self.emit_tokens(tokens, start, space_before))
     }
 
     /// A name is text, so a `\xHH` escape that breaks UTF-8 is an error here
@@ -1614,7 +1648,7 @@ impl<'a> Lexer<'a> {
                 }
                 Some(b'"') => {
                     self.bump();
-                    Tok::Atom(self.read_quoted_atom_name()?)
+                    return self.read_quoted_atom(start, space_before);
                 }
                 _ => match operator_atom_len(&self.src[self.pos + 1..]) {
                     Some(len) => {
@@ -1633,33 +1667,33 @@ impl<'a> Lexer<'a> {
 
             b'"' if self.peek(1) == Some(b'"') && self.peek(2) == Some(b'"') => {
                 let parts = self.read_heredoc_parts(b'"', Body::Escaped)?;
-                if parts.iter().any(|part| matches!(part, StringPart::Interpolation(_))) {
-                    return self.interpolation_tokens(parts, start, space_before);
-                }
-                match parts.into_iter().next() {
-                    Some(StringPart::Bytes(bytes)) => Tok::Binary(bytes),
-                    _ => Tok::Binary(Vec::new()),
+                match literal_bytes(parts) {
+                    Ok(bytes) => Tok::Binary(bytes),
+                    Err(parts) => {
+                        let tokens = self.interpolated_string_tokens(parts)?;
+                        return Ok(self.emit_tokens(tokens, start, space_before));
+                    }
                 }
             }
 
             b'"' => {
                 let parts = self.read_quoted_binary_parts()?;
-                if parts.iter().any(|part| matches!(part, StringPart::Interpolation(_))) {
-                    return self.interpolation_tokens(parts, start, space_before);
-                }
-                let bytes = match parts.into_iter().next() {
-                    Some(StringPart::Bytes(bytes)) => bytes,
-                    _ => Vec::new(),
-                };
-                if self.peek(0) == Some(b':') && self.peek(1) != Some(b':') {
-                    self.bump();
-                    if self.keyword_value_starts_after_colon() {
-                        Tok::KwKey(self.name_from_bytes(bytes)?)
-                    } else {
-                        return Err(self.err("keyword argument must be followed by space after quoted key".into()));
+                let is_keyword_key = self.peek(0) == Some(b':') && self.peek(1) != Some(b':');
+                match literal_bytes(parts) {
+                    Err(parts) if is_keyword_key => self.computed_keyword_key(parts, start)?,
+                    Err(parts) => {
+                        let tokens = self.interpolated_string_tokens(parts)?;
+                        return Ok(self.emit_tokens(tokens, start, space_before));
                     }
-                } else {
-                    Tok::Binary(bytes)
+                    Ok(bytes) if is_keyword_key => {
+                        self.bump();
+                        if self.keyword_value_starts_after_colon() {
+                            Tok::KwKey(self.name_from_bytes(bytes)?)
+                        } else {
+                            return Err(self.err("keyword argument must be followed by space after quoted key".into()));
+                        }
+                    }
+                    Ok(bytes) => Tok::Binary(bytes),
                 }
             }
             b'?' => self.read_character_literal(start)?,

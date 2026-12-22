@@ -283,7 +283,7 @@ impl<'t> FrontDoorParser<'t> {
     /// An attribute's value: an expression, or keyword entries written
     /// without brackets, as `@doc since: "1.0"` writes them.
     fn parse_attribute_value(&mut self, module_path: &[String]) -> Result<Stored, FrontDoorError> {
-        if matches!(self.peek(), Tok::KwKey(_)) {
+        if self.at_keyword_key() {
             return self.parse_keyword_list_expr(module_path, &[], &Tok::Eof);
         }
         Ok(self.parse_expr(module_path, &[])?.root)
@@ -1048,7 +1048,7 @@ impl<'t> FrontDoorParser<'t> {
             let op = function_name(self.peek()).expect("an infix token names a function");
             self.advance();
             self.skip_newlines();
-            let rhs = if op == "when" && matches!(self.peek(), Tok::KwKey(_)) {
+            let rhs = if op == "when" && self.at_keyword_key() {
                 let start = self.cur_span();
                 let root = self.parse_keyword_list_expr(module_path, scope, &Tok::Eof)?;
                 ParsedExpr::plain(root, start.merge(self.prev_span()))
@@ -1191,7 +1191,7 @@ impl<'t> FrontDoorParser<'t> {
             pieces.push(match piece {
                 SigilPiece::Text(bytes) => self.builder.bitstring(bytes, (bytes.len() * 8) as u64),
                 SigilPiece::Interpolation(tokens) => {
-                    let text = self.parse_interpolation(tokens, module_path, scope)?;
+                    let text = self.parse_embedded_expr(tokens, module_path, scope)?;
                     let binary = self.builder.user_variable("binary", &meta);
                     self.builder.call("::", &meta, &[text, binary])
                 }
@@ -1210,8 +1210,9 @@ impl<'t> FrontDoorParser<'t> {
         Ok(ParsedExpr::plain(call, span))
     }
 
-    /// The expression a `#{...}` holds, read from its own tokens.
-    fn parse_interpolation(
+    /// The expression a token holds as tokens of its own: what a sigil's
+    /// `#{...}` holds, or what builds the atom of a `"a#{x}":` key.
+    fn parse_embedded_expr(
         &mut self,
         tokens: &'t [Token],
         module_path: &[String],
@@ -1221,7 +1222,7 @@ impl<'t> FrontDoorParser<'t> {
         inner.emit_type_payloads = self.emit_type_payloads;
         inner.allow_extern_symbol_folding = self.allow_extern_symbol_folding;
         let expr = inner.parse_expr(module_path, scope)?;
-        inner.expect(&Tok::Eof, "the end of the interpolation")?;
+        inner.expect(&Tok::Eof, "the end of the embedded expression")?;
         Ok(expr.root)
     }
 
@@ -1414,7 +1415,7 @@ impl<'t> FrontDoorParser<'t> {
             ));
         }
         loop {
-            if matches!(self.peek(), Tok::KwKey(_)) {
+            if self.at_keyword_key() {
                 items.extend(self.parse_keyword_entries(
                     module_path,
                     scope,
@@ -1460,7 +1461,7 @@ impl<'t> FrontDoorParser<'t> {
         let mut items = Vec::new();
         self.skip_newlines();
         if !self.peek_is(&Tok::RBrace) {
-            if matches!(self.peek(), Tok::KwKey(_)) {
+            if self.at_keyword_key() {
                 return self.err("unexpected keyword list inside tuple");
             }
             loop {
@@ -1473,7 +1474,7 @@ impl<'t> FrontDoorParser<'t> {
                     break;
                 }
                 self.skip_newlines();
-                if matches!(self.peek(), Tok::KwKey(_)) {
+                if self.at_keyword_key() {
                     items.push(self.parse_keyword_list_expr(module_path, scope, &Tok::RBrace)?);
                     break;
                 }
@@ -1586,7 +1587,7 @@ impl<'t> FrontDoorParser<'t> {
                     return Ok(segments);
                 }
                 loop {
-                    if matches!(parser.peek(), Tok::KwKey(_)) {
+                    if parser.at_keyword_key() {
                         return parser.err("unexpected keyword list inside bitstring");
                     }
                     segments.push(
@@ -1799,7 +1800,7 @@ impl<'t> FrontDoorParser<'t> {
         if self.peek_is(terminator) {
             return Ok(args);
         }
-        if matches!(self.peek(), Tok::KwKey(_)) {
+        if self.at_keyword_key() {
             args.push(self.parse_keyword_list_expr(module_path, scope, terminator)?);
             return Ok(args);
         }
@@ -1810,7 +1811,7 @@ impl<'t> FrontDoorParser<'t> {
         self.skip_newlines();
         while self.eat(&Tok::Comma) {
             self.skip_newlines();
-            if matches!(self.peek(), Tok::KwKey(_)) {
+            if self.at_keyword_key() {
                 args.push(self.parse_keyword_list_expr(module_path, scope, terminator)?);
                 break;
             }
@@ -1828,7 +1829,7 @@ impl<'t> FrontDoorParser<'t> {
         module_path: &[String],
         scope: &[String],
     ) -> Result<Vec<Stored>, FrontDoorError> {
-        if matches!(self.peek(), Tok::KwKey(_)) {
+        if self.at_keyword_key() {
             let kw = self.parse_keyword_list_expr(module_path, scope, &Tok::Eof)?;
             return Ok(vec![kw]);
         }
@@ -1843,7 +1844,7 @@ impl<'t> FrontDoorParser<'t> {
 
         while self.eat(&Tok::Comma) {
             self.skip_newlines();
-            if matches!(self.peek(), Tok::KwKey(_)) {
+            if self.at_keyword_key() {
                 args.push(self.parse_keyword_list_expr(module_path, scope, &Tok::Eof)?);
                 return Ok(args);
             }
@@ -2252,7 +2253,7 @@ impl<'t> FrontDoorParser<'t> {
             return Ok(entries);
         }
 
-        if allow_update && !matches!(self.peek(), Tok::KwKey(_)) {
+        if allow_update && !self.at_keyword_key() {
             let base = self.parse_expr(module_path, scope)?;
             if self.eat(&Tok::Bar) {
                 self.skip_newlines();
@@ -2287,7 +2288,7 @@ impl<'t> FrontDoorParser<'t> {
     ) -> Result<Vec<Stored>, FrontDoorError> {
         let mut entries = Vec::new();
         loop {
-            if matches!(self.peek(), Tok::KwKey(_)) {
+            if self.at_keyword_key() {
                 entries.extend(self.parse_keyword_entries(
                     module_path,
                     scope,
@@ -2307,10 +2308,8 @@ impl<'t> FrontDoorParser<'t> {
     }
 
     fn parse_map_entry(&mut self, module_path: &[String], scope: &[String]) -> Result<Stored, FrontDoorError> {
-        if let Tok::KwKey(name) = self.peek() {
-            self.advance();
-            let value = self.parse_expr(module_path, scope)?;
-            return Ok(self.builder.keyword(name, value.root));
+        if self.at_keyword_key() {
+            return self.parse_keyword_entry_expr(module_path, scope);
         }
 
         let key = self.parse_expr(module_path, scope)?;
@@ -2352,12 +2351,19 @@ impl<'t> FrontDoorParser<'t> {
     }
 
     fn parse_keyword_entry_expr(&mut self, module_path: &[String], scope: &[String]) -> Result<Stored, FrontDoorError> {
-        let name = match self.bump() {
-            Tok::KwKey(name) => name,
+        let key = match self.bump() {
+            Tok::KwKey(name) => self.builder.atom(name),
+            Tok::ComputedKwKey(tokens) => self.parse_embedded_expr(tokens, module_path, scope)?,
             other => return Err(self.error(format!("expected keyword entry, got {:?}", other))),
         };
         let value = self.parse_expr(module_path, scope)?;
-        Ok(self.builder.keyword(name, value.root))
+        Ok(self.builder.tuple(&[key, value.root]))
+    }
+
+    /// Whether the next token is a keyword key, written `name:` or
+    /// `"a#{x}":`.
+    fn at_keyword_key(&self) -> bool {
+        matches!(self.peek(), Tok::KwKey(_) | Tok::ComputedKwKey(_))
     }
 
     fn continue_keyword_entries(&mut self, terminator: &Tok, positional_msg: &str) -> Result<bool, FrontDoorError> {
@@ -2377,7 +2383,7 @@ impl<'t> FrontDoorParser<'t> {
         if self.peek_is(terminator) {
             return Ok(false);
         }
-        if !matches!(self.peek(), Tok::KwKey(_)) {
+        if !self.at_keyword_key() {
             return self.err(positional_msg);
         }
         Ok(true)
@@ -2785,7 +2791,7 @@ impl<'t> FrontDoorParser<'t> {
             Tok::Minus | Tok::Plus => !self.space_before_at(1),
             // `x % y` is the modulus; `x %Point{}` starts a struct argument.
             Tok::Percent => !self.space_before_at(1) && matches!(self.peek_at(1), Tok::Upper(_)),
-            Tok::KwKey(_) => true,
+            Tok::KwKey(_) | Tok::ComputedKwKey(_) => true,
             tok => tok.starts_expression(),
         }
     }
@@ -2868,6 +2874,7 @@ fn segments_ref(segments: &[String]) -> Vec<&str> {
 fn describe_token(token: &Tok) -> String {
     match token {
         Tok::KwKey(key) => format!("`{key}:`"),
+        Tok::ComputedKwKey(_) => "an interpolated keyword key".to_string(),
         Tok::Atom(name) => format!("the atom `:{name}`"),
         other => format!("{other:?}"),
     }
