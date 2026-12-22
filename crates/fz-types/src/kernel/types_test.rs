@@ -786,6 +786,31 @@ fn runtime_type_predicate_projects_integer_kind() {
     );
 }
 
+/// A C pointer is held as an integer word, so a run-time test of `c_pointer`
+/// admits every integer and nothing else: a list, an atom or a map handed to a
+/// C function that takes a pointer meets the test and is refused. The test
+/// cannot tell a pointer from an integer, so `c_pointer` has no run-time
+/// complement.
+#[test]
+fn a_c_pointer_reads_at_run_time_as_an_integer_word_and_nothing_wider() {
+    let mut t = Types::new();
+    let pointer = t.c_pointer();
+    assert_eq!(
+        t.runtime_type_predicate(&pointer),
+        RuntimeTypePredicate {
+            ints: FiniteSet::any(),
+            opaques: FiniteSet::lit(BuiltinOpaque::CPointer),
+            ..RuntimeTypePredicate::none()
+        }
+    );
+    let atom = t.atom();
+    let pointer_or_atom = t.union(pointer, atom);
+    let predicate = t.runtime_type_predicate(&pointer_or_atom);
+    assert_eq!(predicate.lists, ListShapes::none(), "a pointer or an atom is no list");
+    assert!(!predicate.maps && predicate.atoms.is_any() && predicate.ints.is_any());
+    assert_eq!(t.runtime_complement(pointer), None);
+}
+
 /// Both structural axes project their contents: a tuple's positions, and a
 /// list's HEAD.
 ///

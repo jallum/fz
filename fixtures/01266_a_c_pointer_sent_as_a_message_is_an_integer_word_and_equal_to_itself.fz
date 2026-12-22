@@ -1,0 +1,18 @@
+#---
+# purpose: "a C pointer is held as an integer word: sent as a message and received as an untyped value it is an integer and equal to the pointer sent, on every path"
+# kind: run
+#---
+extern "C" defp libc::malloc(integer) :: c_pointer
+
+defmodule Main do
+  def main() do
+    p = libc::malloc(8)
+    send(self(), p)
+
+    receive do
+      m -> IO.inspect({is_integer(m), m == p})
+    end
+  end
+end
+
+Main.main()
