@@ -17,11 +17,15 @@
     {
       "text": "Remediation, 2026-12-20: my earlier comment was wrong to file tree_transform_any_input.fz here. fz-engine showed on fz-9zq.39.6's tree that this ticket's probe compiles while that program still does not; it belongs to fz-9zq.62.122. The block on .122 is removed.",
       "timestamp": "2026-12-21T03:06:41Z"
+    },
+    {
+      "text": "JSON, 2026-12-21, on d528e919a (FINDINGS.md 'Q1' and 'Ticket mapping'). This probe and fixture 01971 are one fault. With the order-only measuring build (/Users/j5n/Workspace/fz-otp-json/probes/recursion/measure2/fz2), the probe finishes in fifo with Elixir's output. In lifo it is killed at 60 s with 450 clash folds (every one adding values), 149 flat fallbacks, 3,453 kernel roots of 1024 or more decisions, and 0 resets, which is 01971 lifo's signature. Red test (kernel only, no compiler): /Users/j5n/Workspace/fz-otp-json/probes/recursion/q1/escape.patch replays esc/esc_list's return rules joined and folded as join_return does. 'eel' settles, 'el' grows about 6x per two steps, and 'le' overflows the stack. The done-when: every order settles. Two defects are shown. (1) Join merges {:{},[],X} and {:|,[],X}, and the atom-only first field is then folded as a cycle (deliberate since fz-9zq.23; turning it off settles 'el' only and fails a_leaf_only_widening_inside_a_list_that_an_ancestor_holds_folds). (2) judge drops recursive members that grew, so each round wraps one more layer. Second witness, same mechanism: 01979 seed 1 never finishes one tidy (normalize_tuple_axis about 100% of samples, fuse_tuple_rects about 54%, reached from fold_tail_read_by in solve_equations).",
+      "timestamp": "2026-12-22T00:26:57Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "A recursive escape over tuples and lists of an opaque value does not finish compiling",
   "type": "bug",
-  "updated_at": "2026-12-21T03:06:41Z"
+  "updated_at": "2026-12-22T00:26:57Z"
 }
