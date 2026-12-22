@@ -1,6 +1,8 @@
 {
   "assignee": "elixir-parity",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-mue.169"
+  ],
   "blocks": [],
   "created": "2026-12-22T18:16:37Z",
   "description": "From: Elixir Parity (propose 1797963384, 2026-12-22); found in the fz-mue.169 design pass. Board searched (\"delimiter\", \"sigil\"): no hit. The two other side findings are already on the board: written alias meta = fz-mue.138; Macro.to_string = fz-xlx.\n\nFAULT (silent difference in quoted code): Elixir 1.19.4 quote(do: ~s\"a#{x}\") = {:sigil_s, [delimiter: \"\\\"\", context: Elixir, imports: [{2, Kernel}]], [...]}; quote(do: ~w(a b)c) has delimiter: \"(\". fz's sigil call meta has no delimiter:, so a macro reading Keyword.get(meta, :delimiter) (as Elixir's own formatter and Macro.to_string do) gets nil.\n\nDone when: quote of ~s, ~w, ~r (and heredoc sigils) carries delimiter: as Elixir prints it, fixtures compared against Elixir 1.19.4 on interp, run and build, red first. After fz-mue.169 (same front-door builder).",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "[BUG] A quoted sigil carries delimiter: in its meta, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-22T18:16:38Z"
+  "updated_at": "2026-12-22T18:16:39Z"
 }
