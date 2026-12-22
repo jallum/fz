@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-22T18:42:53Z",
+  "description": "From: JSON (propose 1797964937, 2026-12-22). Same audit; same family as the c_pointer ticket (admission of an extern parameter).\n\nFAULT (silent wrong value): c_int range is unchecked: libc::abs(5000000000) = 705032704 (the integer is truncated to 32 bits and the result looks plausible).\n\nDone when: an integer outside c_int's range reaching a c_int parameter is refused loudly (compile error when proven; otherwise a loud runtime error naming the parameter), never truncated; the policy (raise vs. other) is stated in the PR and confirmed with the user before building (a silent narrowing cannot stay, which behaviour replaces it is the open question); fixture red first on three paths.",
+  "id": "fz-xxd.18",
+  "labels": [],
+  "parent": "fz-xxd",
+  "priority": 2,
+  "status": "open",
+  "title": "[BUG] An integer outside c_int's range reaching a c_int extern parameter is truncated, not refused",
+  "type": "bug",
+  "updated_at": "2026-12-22T18:42:53Z"
+}
