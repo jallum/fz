@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "elixir-parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-22T17:26:56Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] An interpolated quoted atom :\"k#{i}\" is built at run time, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-22T17:26:56Z"
+  "updated_at": "2026-12-22T17:27:05Z"
 }
