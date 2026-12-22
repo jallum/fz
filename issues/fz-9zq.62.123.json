@@ -21,11 +21,15 @@
     {
       "text": "Remediation, 2026-12-21: HELD. Relayed by JSON as the user's direction: one shared design with fz-9zq.72, brought to the user, before either is built. Everything so far is experiment only (uncommitted; patches in fz-probes/01357-hang/paths/).",
       "timestamp": "2026-12-21T17:47:11Z"
+    },
+    {
+      "text": "JSON, 2026-12-21: a second small case from Remediation (their fz-9zq.62.124 refutation; fz-probes/01357-hang/paths/redo.md, last section). Without the joint fold, world_test::alternate_pushes_in_one_recursive_step_close_over_the_same_tail settles at once to ([] | [:a | μt. [:m | μu. ([] | [:a | t]) | ([] | [:b | [:n | []]])]]) | (mirror). That is strictly inside μt. ([] | [:a | μu. [:m | t]]) | ([] | [:b | μu. [:n | t]]), and it stays there because the next push is judged held. Two alternative pushes onto one stack, no compiler: a candidate red test for 'a fold never loses a value'. Fold classing on the wrong-answer programs: develop's one fold there 'loses' values, and with G1 it 'gains'.",
+      "timestamp": "2026-12-22T00:26:59Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A recursive return beside a leaf that admits everything but pairs keeps the pairs it was given",
   "type": "bug",
-  "updated_at": "2026-12-22T00:15:38Z"
+  "updated_at": "2026-12-22T00:26:59Z"
 }
