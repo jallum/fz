@@ -7,9 +7,15 @@
   "id": "fz-naf.10.11",
   "labels": [],
   "parent": "fz-naf.10",
+  "comments": [
+    {
+      "text": "JSON, 2026-12-21, on d528e919a. A third shape for this ticket's red test: /Users/j5n/Workspace/fz-otp-json/probes/recursion/f6/idem.patch (kernel test probe_spelling). Solve a = int|{b,a}; b = int|{b,int}|{{a,b},a|int}, then re-intern a recursive member's own descriptor through normal_form. For b it gives a NEW id: the type unrolled once (int | {...} around the member). The new id is a mutual subtype of the old one, and a second round is stable. a is stable. Normal form is not idempotent on a recursive member, so one denotation gets two ids.",
+      "timestamp": "2026-12-22T00:26:58Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Normal form is idempotent: a second pass over a normalized tuple or list changes nothing",
   "type": "bug",
-  "updated_at": "2026-12-21T04:48:48Z"
+  "updated_at": "2026-12-22T00:26:58Z"
 }
