@@ -7,9 +7,15 @@
   "id": "fz-xxd.19",
   "labels": [],
   "parent": "fz-xxd",
+  "comments": [
+    {
+      "text": "JSON, 2026-12-22, on d528e919a (interp and run, 10 job orders). Program: /Users/j5n/Workspace/fz-otp-json/probes/climb2/c13.fz (tag and value come from two functions with the same guard; valid at run time for every input). Diagnostic, exact: error[spec/violation]: call to `libc::abs/1` violates its @spec for arguments (int | [int]); the declared domain is (int) --\u003e c13.fz:9:26, label 'no declared @spec accepts these arguments'. Refusing path as read: src/compiler2/jobs/semantic.rs ~3203-3212: the contract applied to the row (int | [int]) is not enforceable_satisfied, and 'partial' = application.overlapped \u0026\u0026 extern_abi.is_some(); src/compiler2/world/refusal_proof.rs ~130-134 then proves every partial refusal (verdicts.partial_refusals()) regardless of other alternatives. A wholly disjoint row is proven only when every alternative faults (refusal_proof.rs ~95). Documented in .agents/docs/semantic-fixpoint.md 204-212. Contrast cases, same value set, all ACCEPTED: climb2/c11b.fz (pair comes out of one tuple: two versions), climb2/c24.fz (two input rows in one version), climb2/audit4/t1.fz (calls split between if arms). climb2/audit4/t2.fz (c24 entered with a joined int | [int]) is refused like c13. A guard is_integer(v) on the clause makes c13 accepted.",
+      "timestamp": "2026-12-22T18:43:19Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A valid program is refused as a spec rejection where the refused row is possible but never reached (probes/climb2/c13.fz)",
   "type": "bug",
-  "updated_at": "2026-12-22T18:42:57Z"
+  "updated_at": "2026-12-22T18:43:19Z"
 }
