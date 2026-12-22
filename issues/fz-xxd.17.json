@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "callables",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-22T18:42:52Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] A list reaches a C function through an extern parameter declared c_pointer",
   "type": "bug",
-  "updated_at": "2026-12-22T18:42:52Z"
+  "updated_at": "2026-12-22T18:42:55Z"
 }
