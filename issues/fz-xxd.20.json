@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-22T19:03:26Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] A valid program is refused with spec/violation when a second call site starts the recursion on its other tag",
   "type": "bug",
-  "updated_at": "2026-12-22T19:03:26Z"
+  "updated_at": "2026-12-22T19:03:27Z"
 }
