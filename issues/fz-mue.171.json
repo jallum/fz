@@ -1,6 +1,8 @@
 {
   "assignee": "elixir-parity",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-mue.169"
+  ],
   "blocks": [],
   "created": "2026-12-22T17:42:53Z",
   "description": "From: Elixir Parity (propose 1797961366, 2026-12-22); found by the fz-mue.168 builder; confirmed against Elixir 1.19.4. Board searched (\"empty interpolation\"): no hit.\n\nFAULT (loud refusal of a program Elixir accepts): \"a#{}b\" and :\"#{}\" are refused by fz's lexer with \"empty interpolation\"; Elixir 1.19.4 gives \"ab\" and :\"\". Strings and (after fz-mue.168) quoted atoms share the reader, so one fix serves both.\n\nDone when: \"a#{}b\" is \"ab\" and :\"#{}\" is :\"\" on interp, run and build as fixtures, red first; the \"empty interpolation\" refusal is gone from the lexer (removal in its own commit if separate). After fz-mue.169 (same lexer path).",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "[BUG] An empty interpolation #{} is the empty string, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-22T17:42:59Z"
+  "updated_at": "2026-12-22T17:43:00Z"
 }
