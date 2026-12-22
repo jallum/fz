@@ -1,6 +1,8 @@
 {
   "assignee": "json",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-xxd.19"
+  ],
   "blocks": [],
   "created": "2026-12-22T19:03:26Z",
   "description": "From: JSON (propose 1797966191, 2026-12-22; found by an audit subagent, reproduced on d528e919a in 3 job orders). Board searched by JSON and the Coordinator (\"spec/violation\", \"refused\", \"extern\"): nearest fz-xxd.6, .15, .19 (open, held for the user's choice between keeping the extern fit-whole rule and admitting on overlap).\n\nFAULT (a valid program is refused): /Users/j5n/Workspace/fz-otp-json/probes/climb2/audit6/c24_4site.fz. Elixir prints {1, 2}. fz: error[spec/violation] call to libc::abs/1 ... arguments ([int | []]). The same program with only the first call (climb2/c24.fz) is accepted and prints 1.\nReading (not proven): with the second arrival, the row whose value is a list reaches the :i clause as its only alternative, so the wholly-misfitting row is proven; the stack's head (the tag) was forgotten, so the clause that cannot run is still counted reachable.\n\nRelated: fz-xxd.19 (same rule; JSON added an experiment there: the one-line rule change and its one pinned fixture 02403) and the recursion design paper (rows and ties: https://claude.ai/artifact/2YZXhT5kH9EVCXuGXJCz61). If the user keeps the fit-whole rule on .19, the fix is upstream precision (the tag must stay tied to the value), which belongs to that design; if the user admits on overlap, this program compiles through the entry test.\n\nDone when: c24_4site compiles and prints {1, 2} on interp, run and build, with the cause proven (which row, which tie is lost) and the fix named against the user's choice on .19; fixture red first.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "[BUG] A valid program is refused with spec/violation when a second call site starts the recursion on its other tag",
   "type": "bug",
-  "updated_at": "2026-12-22T19:03:27Z"
+  "updated_at": "2026-12-22T19:03:28Z"
 }

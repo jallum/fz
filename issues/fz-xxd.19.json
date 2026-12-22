@@ -1,7 +1,9 @@
 {
   "assignee": "callables",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-xxd.20"
+  ],
   "created": "2026-12-22T18:42:54Z",
   "description": "From: JSON (propose 1797964937, 2026-12-22). Same audit.\n\nFAULT (valid program refused): specs.md says a spec rejection is \"always a real fault\", but probes/climb2/c13.fz (/Users/j5n/Workspace/fz-otp-json/probes/climb2/c13.fz) is a valid program that is rejected: use2(:int, v) calls extern libc::abs(c_int) with v from val(n); use2(:list, [v]) takes the list form; tag/val agree on every run (n = 5 runs the :int path and prints 5 in Elixir semantics). fz refuses it at the call that could, by the types it holds, see the list row.\nNeeded first: the exact diagnostic text and the path that refuses (JSON to append to this ticket); then the proof rule that refuses must be shown to be a fault under \"proven fault = compile error, else Elixir\": a possible-but-unreached row is not a proven fault.\n\nDone when: c13 compiles and prints 5 on three paths; the refusal rule is stated against proof-and-admission (refuse only a proven fault); fixture red first.\n\nCALLABLES FINDING (1797965866, 2026-12-22; probes /Users/j5n/Workspace/fz-probes/xxd19; two compilers in one folder: develop c036e19e9 and develop with `partial` forced false in refine_function_call_surface): c13, t2 and the fz-sc8.404 shape (float_to_binary with decimals int | float) are refused identically on BOTH arms, interp and run: the partial-refusal path is not what refuses c13. The row reaching libc::abs is one row (int | [int]): use2(:int, v) narrows the tag column but v keeps the joined type from val/1, because tag/1 and val/1 are separate functions and no type holds their agreement. With one alternative \"every alternative faults\" holds and the extern fit-whole rule refuses it. That rule is the user's (\"Externs should not admit on overlap\", 2026-11-29, relayed by Elixir Parity; fz-sc8.404 ruled \"compile error\" for the same shape). The done-when above (c13 compiles and prints 5) is admission on overlap: it conflicts with that ruling; under it the fix is upstream precision and nothing in the types can carry tag/val agreement. FACT for the user: the rule's reason was that an extern has no run-time check; since fz-xxd.15 (and #1661 for c_pointer) every typed extern parameter has an entry test raising FunctionClauseError naming the extern; semantic-fixpoint.md still says such a call \"has no run-time form\". USER CHOICE: (a) keep the rule, close fz-xxd.19 as the rule working; (b) let externs admit on overlap now that the entry test exists (reverses 2026-11-29 and the .404 ruling). HELD: nothing is built on .19 until the user answers.",
   "id": "fz-xxd.19",
@@ -21,5 +23,5 @@
   "status": "open",
   "title": "[BUG] A valid program is refused as a spec rejection where the refused row is possible but never reached (probes/climb2/c13.fz)",
   "type": "bug",
-  "updated_at": "2026-12-22T19:03:10Z"
+  "updated_at": "2026-12-22T19:03:28Z"
 }
