@@ -2498,13 +2498,13 @@ impl Types {
     /// apart, such as a type variable, and the complement would pass what `a`
     /// holds.
     pub fn runtime_complement(&mut self, a: Ty) -> Option<Ty> {
-        if self.ctx().attrs(&a).has_tuple_equality() || runtime_type_predicate_widens_non_structs(self.descr(&a)) {
+        let untellable = |descr: &Descr| runtime_type_predicate_widens_non_structs(descr) || holds_c_pointer(descr);
+        if self.ctx().attrs(&a).has_tuple_equality() || untellable(self.descr(&a)) {
             return None;
         }
         let top = self.runtime_value_top();
         let complement = self.difference(top, a);
-        let widens = runtime_type_predicate_widens_non_structs(self.descr(&complement));
-        (!widens).then_some(complement)
+        (!untellable(self.descr(&complement))).then_some(complement)
     }
 
     /// Every function, of every arity.
@@ -4180,7 +4180,7 @@ impl Types {
             // codegen already implement the per-value membership check
             // and are reused live today for atom membership, so they need
             // no change to pick up real numeric value sets.
-            ints: if widen_non_structs || descr.basic.contains_all(BasicBits::INT) {
+            ints: if widen_non_structs || descr.basic.contains_all(BasicBits::INT) || holds_c_pointer(descr) {
                 FiniteSet::any()
             } else {
                 FiniteSet::none()
@@ -4335,6 +4335,7 @@ impl Types {
         let descr = self.descr(a);
         let (plain_maps, tagged_structs) = runtime_type_predicate_map_modules(self.ctx(), descr);
         !runtime_type_predicate_widens_non_structs(descr)
+            && !holds_c_pointer(descr)
             && !descr.basic.contains_all(BasicBits::INT)
             && !descr.basic.contains_all(BasicBits::FLOAT)
             && descr.basic.intersect(BasicBits::BITSTRING).is_empty()
@@ -5842,15 +5843,18 @@ fn runtime_type_predicate_opaques(descr: &Descr) -> FiniteSet<BuiltinOpaque> {
 }
 
 fn runtime_type_predicate_widens_non_structs(descr: &Descr) -> bool {
-    descr.opaques.cofinite
-        || descr
-            .opaques
-            .values
-            .iter()
-            .any(|tag| matches!(tag, OpaqueTag::Builtin(BuiltinOpaque::CPointer)))
-        || carries_protocol_domain(descr)
-        || descr.vars.cofinite
-        || !descr.vars.values.is_empty()
+    descr.opaques.cofinite || carries_protocol_domain(descr) || descr.vars.cofinite || !descr.vars.values.is_empty()
+}
+
+/// Whether `descr` holds C pointers. The runtime holds a pointer as an
+/// integer word with no kind of its own, so a run-time test admits it as an
+/// integer and cannot tell it from one.
+fn holds_c_pointer(descr: &Descr) -> bool {
+    descr
+        .opaques
+        .values
+        .iter()
+        .any(|tag| matches!(tag, OpaqueTag::Builtin(BuiltinOpaque::CPointer)))
 }
 
 /// What a run-time test of `descr`'s maps asks. A map names a module when
