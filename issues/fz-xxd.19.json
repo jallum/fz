@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-22T18:42:54Z",
+  "description": "From: JSON (propose 1797964937, 2026-12-22). Same audit.\n\nFAULT (valid program refused): specs.md says a spec rejection is \"always a real fault\", but probes/climb2/c13.fz (/Users/j5n/Workspace/fz-otp-json/probes/climb2/c13.fz) is a valid program that is rejected: use2(:int, v) calls extern libc::abs(c_int) with v from val(n); use2(:list, [v]) takes the list form; tag/val agree on every run (n = 5 runs the :int path and prints 5 in Elixir semantics). fz refuses it at the call that could, by the types it holds, see the list row.\nNeeded first: the exact diagnostic text and the path that refuses (JSON to append to this ticket); then the proof rule that refuses must be shown to be a fault under \"proven fault = compile error, else Elixir\": a possible-but-unreached row is not a proven fault.\n\nDone when: c13 compiles and prints 5 on three paths; the refusal rule is stated against proof-and-admission (refuse only a proven fault); fixture red first.",
+  "id": "fz-xxd.19",
+  "labels": [],
+  "parent": "fz-xxd",
+  "priority": 2,
+  "status": "open",
+  "title": "[BUG] A valid program is refused as a spec rejection where the refused row is possible but never reached (probes/climb2/c13.fz)",
+  "type": "bug",
+  "updated_at": "2026-12-22T18:42:54Z"
+}
