@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-22T00:26:24Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] A function whose narrow row is covered by a wider one retires its own fact and resets itself forever",
   "type": "bug",
-  "updated_at": "2026-12-22T00:26:24Z"
+  "updated_at": "2026-12-22T00:26:34Z"
 }
