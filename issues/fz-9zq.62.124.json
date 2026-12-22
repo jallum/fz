@@ -2,14 +2,16 @@
   "assignee": "remediation",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-22T00:15:37Z",
+  "close_reason": "Refuted by Remediation's measurement (fz-probes/01357-hang/paths/redo.md): with the joint fold deleted in code at 57b348e86, 01344's types, jobs and analyses are identical (folds 4 -\u003e 8), but its unit test's case settles at round 0 to a type that LOSES values (stacks of a-frames ending in at most one b-frame and the mirror; a push a, b, a program would be typed as holding fewer values than it does). That is the value-losing fold of fz-9zq.62.123: the joint fold hides it; 01344 and JSON's 60 runs never reach it. The joint fold cannot go while .123 is open; revisit after .123's design lands.",
   "created": "2026-12-22T00:12:44Z",
   "description": "From: Remediation (propose 1797898336, 2026-12-21); board searched (\"joint fold\", \"fold_joint\"): nothing open. Filed on Remediation's evidence; NOT yet built.\n\nRemove the joint fold: fold_joint_step, its caller block in accept_activation_inputs, Types::fold_joint_input (added by fz-9zq.62.35).\n\nEvidence it is not needed (to learn whether code is needed, delete it and measure):\n- Deleted in code on 5228766b6 and again on 5228766b6 + fz-9zq.62.122's change: fixture matrix 5,634 / 0. Jobs, analyses and returns that are any unchanged on 01344, 02060, 01951, 01787, the distiller and the JSON port. Default order only.\n- JSON, under audit: 60 runs (01944, 01971, 01977, 01978, 01979, 01344 in fifo, lifo and seeds 1-8), every outcome equal. On 01944-01979 job and fold counts are identical; the joint fold never acts there. On 01344 the answer is right in all 10 orders with the same job count; the standing-row fold does the work (8 folds for 2).\n\nWhat goes with it: its unit test alternate_pushes_in_one_recursive_step_close_over_the_same_tail, 01344's pin type.clash_folded 4 (becomes 8, or the pin goes: a pin RISE needs the user; removing the pin is a pin change to name plainly), and its section in the type-specialization doc.\n\nOpen before building: whether 01344's folded type stays as tight (the unit test asserts a shape, \"either frame may follow the other at every depth\"): measure with the strict precision measure (returns holding any anywhere; fz-probes/01357-hang/paths/redo.md) and compare the folded type itself, control vs change. If the type loosens, the joint fold earns its place and this ticket closes as refuted with that evidence.\n\nIndependent of fz-9zq.62.122; stands alone. Removal in its own commit. Done when: the joint fold code, its test, the pin and its doc section are gone; the matrix and workspace gate are green; 01344's folded type is shown equal (or the loosening is shown and the ticket is closed refuted).",
   "id": "fz-9zq.62.124",
   "labels": [],
   "parent": "fz-9zq.62",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "The joint fold is removed: the standing-row fold does its work",
   "type": "task",
-  "updated_at": "2026-12-22T00:12:51Z"
+  "updated_at": "2026-12-22T00:15:37Z"
 }
