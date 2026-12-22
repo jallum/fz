@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-22T17:29:12Z",
+  "description": "From: Elixir Parity (propose 1797960541, 2026-12-22); confirmed against Elixir 1.19.4 (probes fz-probes/mue168/sq.{fz,exs}). Board searched (\"single-quoted atom\", \"single quote\"): no hit.\n\nFAULT (loud refusal of a program Elixir accepts): :'sq' and :'a b' are parse/expected-token \"unexpected character '''\" in fz; Elixir 1.19.4 accepts them with \"warning: single quotes around atoms are deprecated. Use double quotes instead\" (and the \"quotes are not required\" warning for :'sq').\n\nDone when: :'sq' and :'a b' are atoms on interp, run and build; fz prints Elixir's deprecation warning(s) with the same text; fixtures red first. Deprecated syntax: P3.",
+  "id": "fz-mue.170",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "[BUG] A single-quoted atom :'a b' is an atom, with Elixir's deprecation warning",
+  "type": "bug",
+  "updated_at": "2026-12-22T17:29:12Z"
+}
