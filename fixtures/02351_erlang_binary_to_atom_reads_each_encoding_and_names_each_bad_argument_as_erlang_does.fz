@@ -1,0 +1,45 @@
+#---
+# purpose: ":erlang.binary_to_atom/2 reads a name as UTF-8 under :utf8 and :unicode and one character per byte under :latin1, and raises ArgumentError naming each faulty argument as Erlang does: invalid UTF-8, a term that is not a binary, an encoding that is not one of the three, and both at once"
+# kind: run
+# oracle: self
+# oracle.stamp: c8a208adb8255a47
+#---
+defmodule Main do
+  # A value that has been through the mailbox has no type the compiler can
+  # prove, so a call with the wrong kind of argument reaches its runtime check.
+  def unknown(term) do
+    send(self(), term)
+
+    receive do
+      received -> received
+    end
+  end
+
+  def show(thunk) do
+    IO.inspect(
+      try do
+        thunk.()
+      rescue
+        e in ArgumentError -> e.message
+      end
+    )
+  end
+
+  def main() do
+    one = unknown(1)
+    foo = unknown(:foo)
+    show(fn -> :erlang.binary_to_atom("ab", :utf8) end)
+    show(fn -> :erlang.binary_to_atom("é", :unicode) end)
+    show(fn -> :erlang.binary_to_atom(<<233>>, :latin1) end)
+    show(fn -> :erlang.binary_to_atom(<<255>>, :latin1) end)
+    show(fn -> :erlang.binary_to_atom(unknown("ab"), unknown(:latin1)) end)
+    show(fn -> :erlang.binary_to_atom(<<255>>, :utf8) end)
+    show(fn -> :erlang.binary_to_atom(<<255>>, :unicode) end)
+    show(fn -> :erlang.binary_to_atom(one, :utf8) end)
+    show(fn -> :erlang.binary_to_atom(one, :latin1) end)
+    show(fn -> :erlang.binary_to_atom("a", foo) end)
+    show(fn -> :erlang.binary_to_atom(one, foo) end)
+  end
+end
+
+Main.main()

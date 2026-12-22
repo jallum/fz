@@ -766,6 +766,66 @@ fn a_quoted_atom_is_not_normalized() {
     );
 }
 
+/// The tokens of `:erlang.binary_to_atom(<string>, :utf8)`.
+fn binary_to_atom_call(string: Vec<Tok>) -> Vec<Tok> {
+    let mut call = vec![
+        Tok::Atom("erlang".into()),
+        Tok::Dot,
+        Tok::Ident("binary_to_atom".into()),
+        Tok::LParen,
+    ];
+    call.extend(string);
+    call.extend([Tok::Comma, Tok::Atom("utf8".into()), Tok::RParen]);
+    call
+}
+
+/// A quoted atom that interpolates is the call that builds it at run time,
+/// over the same tokens the string with that text would be.
+#[test]
+fn an_interpolated_quoted_atom_is_a_call_that_builds_it_from_the_string() {
+    let string = lex_kinds("\"k#{i}\"").unwrap();
+    let string = string[..string.len() - 1].to_vec();
+    let mut expected = binary_to_atom_call(string);
+    expected.push(Tok::Eof);
+    assert_eq!(lex_kinds(":\"k#{i}\"").unwrap(), expected);
+}
+
+/// An escaped `#{` interpolates nothing, so the atom is named outright.
+#[test]
+fn a_quoted_atom_with_an_escaped_interpolation_is_an_atom() {
+    assert_eq!(
+        lex_kinds(":\"a\\#{x}\"").unwrap(),
+        vec![Tok::Atom("a#{x}".to_string()), Tok::Eof]
+    );
+}
+
+/// A quoted key that interpolates is one token holding the call that builds
+/// its atom, so the parser still sees a key where it expects one.
+#[test]
+fn an_interpolated_quoted_key_holds_the_call_that_builds_its_atom() {
+    let found = lex_kinds("[\"a#{x}\": 1]").unwrap();
+    let Tok::ComputedKwKey(tokens) = &found[1] else {
+        panic!("expected a computed key, got {:?}", found[1]);
+    };
+    let toks: Vec<Tok> = tokens.iter().map(|token| token.tok.clone()).collect();
+    let string = lex_kinds("\"a#{x}\"").unwrap();
+    assert_eq!(
+        toks,
+        binary_to_atom_call(string[..string.len() - 1].to_vec())
+            .into_iter()
+            .chain([Tok::Eof])
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(found[2..], [Tok::Int(1), Tok::RBrack, Tok::Eof]);
+}
+
+/// An interpolated key needs the space after its colon, as a plain one does.
+#[test]
+fn an_interpolated_quoted_key_without_a_space_after_its_colon_is_refused() {
+    let error = lex_kinds("[\"a#{x}\":1]").unwrap_err();
+    assert_eq!(error.msg, "keyword argument must be followed by space after quoted key");
+}
+
 /// A string literal keeps its bytes; only names are normalized.
 #[test]
 fn a_string_is_not_normalized() {

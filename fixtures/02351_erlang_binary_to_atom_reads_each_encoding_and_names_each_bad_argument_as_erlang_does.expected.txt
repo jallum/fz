@@ -1,0 +1,11 @@
+:ab
+:é
+:é
+:ÿ
+:ab
+"errors were found at the given arguments:\n\n  * 1st argument: invalid UTF8 encoding\n"
+"errors were found at the given arguments:\n\n  * 1st argument: invalid UTF8 encoding\n"
+"errors were found at the given arguments:\n\n  * 1st argument: not a binary\n"
+"errors were found at the given arguments:\n\n  * 1st argument: not a binary\n"
+"errors were found at the given arguments:\n\n  * 2nd argument: not one of the atoms: latin1, utf8, or unicode\n"
+"errors were found at the given arguments:\n\n  * 1st argument: not a binary\n  * 2nd argument: not one of the atoms: latin1, utf8, or unicode\n"

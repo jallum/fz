@@ -477,8 +477,16 @@ bytes.
 
 A quoted atom and a quoted keyword key are names, so their bytes must be UTF-8:
 `:"a\xFFb"` reports `invalid encoding in atom: invalid encoding starting at
-<<255, 98>>`, while `:"caf\xc3\xa9"` is `:café`. Interpolation is not read in a
-quoted atom. An `extern` ABI string and an extern failure message are read as
+<<255, 98>>`, while `:"caf\xc3\xa9"` is `:café`.
+
+A quoted atom or quoted keyword key that interpolates is built when the code
+runs, by Elixir's own lowering: the lexer turns `:"k#{i}"` into the tokens of
+`:erlang.binary_to_atom("k" <> Kernel.to_string(i), :utf8)`, so a name that is
+not UTF-8 raises `ArgumentError` there rather than at the lexer. A key
+`"a#{x}":` is one `Tok::ComputedKwKey` holding those tokens; the front door
+reads it wherever it reads a `name:` key in an expression and stores the entry
+as `{<the call>, value}`. `\#{` keeps the two characters and names an atom
+outright. An `extern` ABI string and an extern failure message are read as
 UTF-8 text by the front door and reject other bytes.
 
 ## Character literals
