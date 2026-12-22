@@ -2,14 +2,16 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-22T17:29:47Z",
+  "close_reason": "Merged as #1556 (19cdacf52, 2026-12-16; in develop, which is green). Done-when read clause by clause (Remediation's rebuild of 397a6b2db and 19cdacf52, one folder, same -o): (1) red-first fz-types test two_frames_are_judged_disjoint_pair_by_pair_without_building_their_meet on interning_work_stats: red at 1,094 descriptor reads without the change, green at 582, no new counter; (2) every emptiness verdict unchanged: cargo test --workspace 10,564 passed 0 failed, merged on green CI; (3) 01976, 01977 and the distiller binaries byte-identical, derivations/returns/callsites/jobs/analyses/folds identical on all four (01860 13,773/4,391/74; 01976 1,337/368/67; 01977 1,361/367/58; distiller 14,836/3,636); 01860 builds no binary on either side (both stop with type/return-did-not-converge on OtpJSON.continue/7 after 16 rounds; failure predates #1556; fz-9zq.73 and the .103 family track it): not comparable byte for byte; (4) no bench rise, pin or ceiling movement (counts and binaries unchanged; no cycles measured). The emptiness explosion of fz-9zq.73 was measured WITH #1556 in place: closing this does not close the .103 family.",
   "created": "2026-12-11T07:42:45Z",
   "description": "Proposed by Optimize (the .103 dig, fz-probes/62-100/FINDINGS.md); filed by the Coordinator after a duplicate search. Owner: Remediation (moved from Optimize 2026-12-11, relayed user request). Layer (a) of fz-9zq.62.103. A refactor-free kernel change: emptiness verdicts must not change; only how they are reached.\nFault: three sites materialise a meet of positives eagerly to answer whether it is empty: clauses_disjoint builds dnf_intersect(ours, theirs) and tests each clause (descr.rs ~935); the tuple clause_pieces meets its positives coordinate by coordinate (split.rs:188-194); list_clause_pieces meets two positive cells' tails (tails.intersect(cell_tails)). On o_rev this builds the full 3,128-clause product of a 68- and a 46-clause list union, none absorbed. is_disjoint already answers such a question pair by pair, memoised, without building anything. Interning's absorb_one_axis -\u003e absorb_axis\u003cListSig\u003e meets the same product.\nChange: decide the emptiness of a meet of positives as a disjointness question at those sites, building nothing.\nDone when: a red-first fz-types test on a small case whose eager meet is large, bounded on the existing interning_work_stats() counters (no new counter), fails on the base and passes; every emptiness verdict unchanged (fz-types and compiler tests, the fixture matrix slices the kernel gate names); derivations and the 01860/distiller/01976/01977 binaries byte-identical or each move reported as a labelled rewrite, cycles first; any bench rise, pin or ceiling movement goes to the user. It is not expected to let o_rev finish alone (layers (b) and (c) are also needed).",
   "id": "fz-9zq.62.103.1",
   "labels": [],
   "parent": "fz-9zq.62.103",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "The emptiness of a meet of positives is decided pairwise, without building the meet",
   "type": "task",
-  "updated_at": "2026-12-11T15:33:39Z"
+  "updated_at": "2026-12-22T17:29:47Z"
 }
