@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "callables",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-22T18:42:54Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] A valid program is refused as a spec rejection where the refused row is possible but never reached (probes/climb2/c13.fz)",
   "type": "bug",
-  "updated_at": "2026-12-22T18:42:54Z"
+  "updated_at": "2026-12-22T18:42:57Z"
 }
