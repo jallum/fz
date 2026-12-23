@@ -27,17 +27,9 @@ struct FramedRun {
     output: Vec<String>,
 }
 
-/// Runs on a thread with the stack the `fz2` binary's main thread has: a body
-/// of a thousand terms nests that deep in the front end, more than a test
-/// thread's default stack holds.
 fn compile_and_run(name: &str, source: &str) -> FramedRun {
     let (name, source) = (name.to_string(), source.to_string());
-    std::thread::Builder::new()
-        .stack_size(8 << 20)
-        .spawn(move || compile_and_run_here(&name, &source))
-        .expect("spawn the compiling thread")
-        .join()
-        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    crate::compiler2::drive_harness::on_compiler_stack(move || compile_and_run_here(&name, &source))
 }
 
 fn compile_and_run_here(name: &str, source: &str) -> FramedRun {

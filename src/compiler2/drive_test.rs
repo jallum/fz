@@ -24125,7 +24125,7 @@ const TUPLE_LADDER_BUILD_RETURN_REVISIONS: u64 = 3;
 // main/0 re-keys its call to `dbg/1` on build/1's concluded return, so it
 // is re-analyzed only when that concluded return moves, not on every one
 // of build/1's intermediate rungs.
-const TUPLE_LADDER_MAIN_ANALYSES: u64 = 5;
+const TUPLE_LADDER_MAIN_ANALYSES: u64 = 4;
 // main/0 reads only dbg/1's concluded return, so its own return crosses
 // `None -> Some` once, when build/1's ladder stops moving.
 const TUPLE_LADDER_MAIN_RETURN_REVISIONS: u64 = 1;

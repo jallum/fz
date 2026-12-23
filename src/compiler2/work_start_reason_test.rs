@@ -236,7 +236,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
         // discover that fact missing, then wake once the fact lands
         // (`Job::missing_gates`). Each executable lays out its return and its
         // body, and each one that takes inputs its inputs.
-        (2785, 15, 31, 190),
+        (2776, 15, 31, 190),
         "ordinary generic helper work has the exact source/module/executable-fact census"
     );
     // Every applied work step is a run, and every run is charged to exactly
@@ -248,16 +248,18 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
         source_work.borrow().0,
         "the work-start tally charges exactly one reason per applied run",
     );
-    // Two consumers wait for macro definitions directly; content readiness
-    // then wakes those same consumers through the retained product dependency.
+    // Sending inputs before lowering shifts 18 starts from blocked
+    // expansion to revision wakes. Thirteen analyses disappear and four
+    // take_while calls need another pass for reversal. That adds nine
+    // wakes while total runs fall from 2,785 to 2,776.
     assert_eq!(
         starts[WorkStart::ChangedRevisionWake] - demand_wake_starts,
-        1211,
+        1220,
         "ordinary generic helper facts have the exact non-demand changed-revision census",
     );
     assert_eq!(
         starts[WorkStartReason::BlockedWaiterExpansion.into()],
-        445,
+        427,
         "the blocked-waiter census includes only the prerequisites each completion's own waits expand",
     );
     assert_eq!(
@@ -297,7 +299,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
     // way there.
     assert_eq!(
         analyzed_activations.len(),
-        633,
+        624,
         "the fixture's total AnalyzeActivation completions, repeats included",
     );
     let frontier_analyses = analyzed_activations.iter().cloned().collect::<HashSet<_>>();

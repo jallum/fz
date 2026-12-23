@@ -2448,17 +2448,17 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     assert_eq!(
         formula_totals,
         FormulaWork {
-            evaluations: 631,
+            evaluations: 628,
             runtime_demand_evaluations: 60,
             initial: 495,
-            content_caused: 134,
+            content_caused: 131,
             readiness_caused: 0,
             concluded_caused: 2,
             uncaused: 0,
-            changed_outputs: 578,
-            unchanged_outputs: 53,
+            changed_outputs: 577,
+            unchanged_outputs: 51,
             already_pending: 4,
-            blocked_completions: 125,
+            blocked_completions: 122,
         },
         "{fixture}: the reactive RuntimeDemand formula work or its causal classification moved"
     );
@@ -2480,8 +2480,8 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
         by_reason(ledger.ran),
         BTreeMap::from([
             ("blocked_waiter_expansion", 79),
-            ("changed_revision_wake", 374),
-            ("gate_expansion", 177),
+            ("changed_revision_wake", 373),
+            ("gate_expansion", 175),
             ("ignition", 1),
         ]),
         "{fixture}: the jobs run, by the reason that queued each"
@@ -2492,13 +2492,16 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             ("activation_published", 24),
             ("blocked_waiter_expansion", 21),
             ("changed_revision_wake", 4),
-            ("gate_expansion", 11),
+            ("gate_expansion", 4),
         ]),
         "{fixture}: requests that found their job already queued"
     );
+    // When main wakes on its lowered body, it can still need a module.
+    // That one start counts as both a revision repark and a gate park.
+    // It never runs, and the fixture's total runs fall from 631 to 628.
     assert_eq!(
         by_reason(ledger.reparked),
-        BTreeMap::from([("changed_revision_wake", 37)]),
+        BTreeMap::from([("changed_revision_wake", 38)]),
         "{fixture}: started jobs the pop gate parked again without running"
     );
     let parked_by_cause = fz_engine::ParkCause::TELEMETRY_ORDER
@@ -2508,7 +2511,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
         .collect::<BTreeMap<_, _>>();
     assert_eq!(
         parked_by_cause,
-        BTreeMap::from([("gate", 35), ("standing_wait", 2)]),
+        BTreeMap::from([("gate", 36), ("standing_wait", 2)]),
         "{fixture}: the same parked jobs, by why the pop gate parked each"
     );
     for reason in fz::compiler2::WorkStartReason::TELEMETRY_ORDER {

@@ -337,14 +337,16 @@ returned value `fp[L] list(int)` two lines above. With the cleaner gone the
 contract answers `[]` at that revision and `list(int)` at the next, and the two
 facts agree.
 
-A call to a named function needs two things about the CALLEE before it can
-resolve: the `FunctionContract` that refines the surface (only for a function
+A named call can send inputs before the callee has a lowered body. It needs the `FunctionContract` that refines the surface (only for a function
 that declares one — `World::function_declares_contract`) and the facts its
 activation key is built from (`Recursive`, `InputDemand`, via
 `World::require_activation_key_facts`). `require_callee_prerequisites`
 registers both in one pass at each of the three resolve sites, before either
 is consumed, so a caller that holds neither blocks once rather than a rung at
 a time ([`fact-engine`](fact-engine.md), *One block per prerequisite set*).
+For a constructed list, `refine_inspected_list_arguments` waits for
+`EntryDispatch` at the call site to determine how much of the list to
+reconstruct. An unreachable clause never requests that plan.
 `refine_function_call_surface` is then pure contract APPLICATION: it cannot
 block. `prepare_function_call` keys the activation purely too, but then asks
 `World::answer_use` for the callee's `ReturnType`; that ask may register a

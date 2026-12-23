@@ -126,11 +126,11 @@ fn a_function_that_neither_raises_nor_handles_pays_nothing_for_exceptions() {
 
 #[test]
 fn each_raise_site_and_handler_costs_a_fixed_number_of_jobs() {
-    assert_eq!(jobs_per_unit("site", raise_sites, [1, 5, 20]), 17, "per raise site");
-    assert_eq!(jobs_per_unit("handler", handlers, [1, 4, 16]), 18, "per handler");
+    assert_eq!(jobs_per_unit("site", raise_sites, [1, 5, 20]), 16, "per raise site");
+    assert_eq!(jobs_per_unit("handler", handlers, [1, 4, 16]), 17, "per handler");
 }
 
-/// An exception type costs 43 jobs: 16 for the function that raises it, 7 for
+/// An exception type costs 42 jobs: 15 for the function that raises it, 7 for
 /// its `exception/1`, 11 for its `message/1`, one to define its module, and
 /// eight transport-layout jobs. All types share the entry call graph. The
 /// type adds three executables (the raiser, `exception/1` and `message/1`),
@@ -144,13 +144,13 @@ fn each_raise_site_and_handler_costs_a_fixed_number_of_jobs() {
 /// seeded wide, and `Exception.message/1` is analysed once, not again for
 /// each type.
 #[test]
-fn each_exception_type_costs_forty_three_jobs() {
+fn each_exception_type_costs_forty_two_jobs() {
     let one = jobs("few_types1", exception_types(1));
     let six = jobs("few_types6", exception_types(6));
-    assert_eq!(six - one, 5 * 43, "five further exception types");
+    assert_eq!(six - one, 5 * 42, "five further exception types");
 }
 
-/// However many types follow, the program pays forty-three jobs for each and
+/// However many types follow, the program pays forty-two jobs for each and
 /// nothing beyond them. `Kernel.panic/1` keeps one row of inputs for each
 /// exception raised into it, and `Kernel.__construction_failed__/1` raises its
 /// `ArgumentError` with `__raise__`, not into `panic/1`, so it adds no row of
@@ -159,7 +159,7 @@ fn each_exception_type_costs_forty_three_jobs() {
 #[test]
 fn many_exception_types_cost_no_job_more_for_the_union_raised() {
     let one = jobs("many_types1", exception_types(1));
-    let extra = |count: usize| jobs(&format!("many_types{count}"), exception_types(count)) - one - (count - 1) * 43;
-    assert_eq!(extra(16), 0, "sixteen types cost forty-three each and no job beyond");
-    assert_eq!(extra(26), 0, "twenty-six types cost forty-three each and no job beyond");
+    let extra = |count: usize| jobs(&format!("many_types{count}"), exception_types(count)) - one - (count - 1) * 42;
+    assert_eq!(extra(16), 0, "sixteen types cost forty-two each and no job beyond");
+    assert_eq!(extra(26), 0, "twenty-six types cost forty-two each and no job beyond");
 }

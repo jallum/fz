@@ -1412,6 +1412,18 @@ pub(crate) fn named_module_id(world: &crate::compiler2::World, modules: &[Module
         .unwrap_or_else(|| panic!("indexed module `{name}`"))
 }
 
+/// Runs on a thread with the stack the `fz2` binary's main thread has: a body
+/// of a thousand terms nests that deep in the front end, more than a test
+/// thread's default stack holds.
+pub(crate) fn on_compiler_stack<R: Send + 'static>(work: impl FnOnce() -> R + Send + 'static) -> R {
+    std::thread::Builder::new()
+        .stack_size(8 << 20)
+        .spawn(work)
+        .expect("spawn the compiling thread")
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
 /// Runs `work` on a thread with the stack Rust gives a spawned thread
 /// (2 MiB), for a test that pins how deep a walk of the compiler goes.
 pub(crate) fn on_a_small_stack<R: Send + 'static>(work: impl FnOnce() -> R + Send + 'static) -> R {
