@@ -1362,7 +1362,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     }
 
     /// Enters the block of the clause an outcome selected. The block receives
-    /// the executable's input lanes, and after them the value of each subject
+    /// the executable's inputs the clause reads, in the shape `entry_shape`
+    /// gives each, and after them the value of each subject
     /// its arguments name in the layout its parameter arrives in, exactly as a
     /// `case` arm is handed its subjects.
     fn enter_clause(
@@ -1382,16 +1383,16 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             .as_ref()
             .expect("a clause is entered by the entry dispatch")
             .plan();
-        let served = self.served_inputs(executable, clause, state);
-        let (mut args, mut tys) = self.clause_input_lanes(executable, &served, state);
+        let shape = self.entry_shape(executable, clause, state);
+        let (mut args, mut tys) = self.clause_input_lanes(executable, &shape, state);
         args.extend(self.encode_outcome_arguments(ctx, executable, plan, state, &clause.arguments)?);
         tys.extend(self.entry_signature(executable, entry).0);
-        let Some(block) = ctx.clause_entry_block(clause.entry, &tys, served) else {
+        let Some(block) = ctx.clause_entry_block(clause.entry, &tys, shape) else {
             return Err(incomplete_native_program(
                 self.telemetry,
                 self.root_id,
                 format!(
-                    "clause entry {:?} is entered with an input served as its property by one arrival and whole by another",
+                    "clause entry {:?} is entered with an input shaped one way by one arrival and another way by another",
                     clause.entry
                 ),
             ));
@@ -1400,59 +1401,55 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         Ok(())
     }
 
-    /// The inputs `clause` is entered with as the property it reads, because the
-    /// dispatch that selected it has already read that property and the clause
-    /// reads nothing else of the input.
-    fn served_inputs(&self, executable: &BackendExecutable, clause: &BackendClause, state: &DispatchState) -> Served {
-        let demands = &executable.abi.materialized.runtime_demand.value_demands;
+    /// How `clause` is entered with each input of the executable. The per-clause
+    /// demand the runtime-demand walk recorded for its parameter decides: an
+    /// input the clause never reads is not passed; one it reads only a property
+    /// of, which the dispatch that selected it has already read, is passed as
+    /// that property; any other is passed whole.
+    fn entry_shape(&self, executable: &BackendExecutable, clause: &BackendClause, state: &DispatchState) -> EntryShape {
+        let reads = &executable.abi.materialized.runtime_demand.clause_param_reads;
         clause
             .params
             .iter()
             .enumerate()
-            .filter_map(|(semantic_index, value)| {
-                let ShapeDemand::Projected(property) = demands.get(value)?.shape else {
-                    return None;
-                };
-                state
-                    .properties
-                    .contains_key(&(semantic_index, property))
-                    .then_some(ServedInput {
-                        semantic_index,
-                        property,
-                    })
+            .map(|(semantic_index, value)| match reads.get(value) {
+                None => InputEntry::Unread,
+                Some(demand) if demand.is_ignore() => InputEntry::Unread,
+                Some(demand) => match demand.shape {
+                    ShapeDemand::Projected(property) if state.properties.contains_key(&(semantic_index, property)) => {
+                        InputEntry::Served(property)
+                    }
+                    _ => InputEntry::Whole,
+                },
             })
             .collect()
     }
 
     /// The lanes a clause is entered with for the executable's inputs, and the
-    /// types of its entry block's parameters for them: each input's own lanes,
-    /// except a served input, which is the one integer lane of its property.
+    /// types of its entry block's parameters for them: each input as its shape
+    /// says. A whole input is its own lanes, a served one the one integer lane
+    /// of its property, an unread one none.
     fn clause_input_lanes(
         &mut self,
         executable: &BackendExecutable,
-        served: &[ServedInput],
+        shape: &EntryShape,
         state: &DispatchState,
     ) -> (Vec<Var>, Vec<Ty>) {
         let whole_tys = self.entry_value_tys(executable);
-        if served.is_empty() {
-            return (state.forwarded_args.clone(), whole_tys);
-        }
         let int = self.world.types_mut().int();
         let (mut args, mut tys, mut lane) = (Vec::new(), Vec::new(), 0);
         for input in &executable.abi.semantic_inputs {
             let width = input.layout.tys.len();
-            match served
-                .iter()
-                .find(|served| served.semantic_index == input.semantic_index)
-            {
-                Some(served) => {
-                    args.push(state.properties[&(served.semantic_index, served.property)]);
-                    tys.push(int);
-                }
-                None => {
+            match shape.of(input.semantic_index) {
+                InputEntry::Whole => {
                     args.extend_from_slice(&state.forwarded_args[lane..lane + width]);
                     tys.extend_from_slice(&whole_tys[lane..lane + width]);
                 }
+                InputEntry::Served(property) => {
+                    args.push(state.properties[&(input.semantic_index, property)]);
+                    tys.push(int);
+                }
+                InputEntry::Unread => {}
             }
             lane += width;
         }
@@ -1470,12 +1467,12 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         entry_fns: &mut EntryFns,
         clause: &BackendClause,
         entry_vars: &[Var],
-        served: &[ServedInput],
+        shape: &EntryShape,
     ) -> Result<(), FatalError> {
-        let input_lanes = executable_lane_count(executable) - self.served_lanes_saved(executable, served);
+        let input_lanes = shape.lane_count(executable);
         let (input_vars, argument_vars) = entry_vars.split_at(input_lanes);
         let mut env = ValueEnv::default();
-        let semantic_inputs = self.bind_clause_inputs(ctx, executable, served, input_vars)?;
+        let semantic_inputs = self.bind_clause_inputs(ctx, executable, shape, input_vars)?;
         for (value, bound) in clause.params.iter().copied().zip(semantic_inputs) {
             match bound {
                 Some(ClauseInput::Whole(bound)) => bind_local_value(ctx, executable, &mut env, value, bound),
@@ -1510,12 +1507,12 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         entries: &[BackendEntry],
         entry_fns: &mut EntryFns,
     ) -> Result<(), FatalError> {
-        while let Some((entry_id, block, entry_vars, served)) = ctx.pending_entries.pop_front() {
+        while let Some((entry_id, block, entry_vars, shape)) = ctx.pending_entries.pop_front() {
             ctx.current_block = block;
             match clause_entered_at(executable, entry_id) {
                 Some(clause) => {
                     ctx.inherit_sole_goto(block, &entry_vars);
-                    self.lower_clause_body_here(ctx, executable, entries, entry_fns, clause, &entry_vars, &served)?
+                    self.lower_clause_body_here(ctx, executable, entries, entry_fns, clause, &entry_vars, &shape)?
                 }
                 None => {
                     if entry_fns.handed_control_once(entry_id) {
@@ -3990,35 +3987,33 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         Ok(bound)
     }
 
-    /// The lanes each input of a clause is bound from when the clause is
-    /// entered with some inputs served: a served input is the one lane that
-    /// holds its property, and it is known as that property wherever it is read.
+    /// What each input of a clause is bound to from the lanes it is entered
+    /// with: a whole input is decoded from its own lanes; a served input is the
+    /// one lane that holds its property, known as that property wherever it is
+    /// read; an unread input is bound to nothing.
     fn bind_clause_inputs(
         &mut self,
         ctx: &mut NativeFnCtx,
         executable: &BackendExecutable,
-        served: &[ServedInput],
+        shape: &EntryShape,
         params: &[Var],
     ) -> Result<Vec<Option<ClauseInput>>, FatalError> {
         let mut bound = vec![None; executable.key.input_len(self.world.types())];
         let mut lane_index = 0;
         for input in &executable.abi.semantic_inputs {
-            let serving = served
-                .iter()
-                .find(|served| served.semantic_index == input.semantic_index);
-            bound[input.semantic_index] = Some(match serving {
-                Some(serving) => {
+            bound[input.semantic_index] = match shape.of(input.semantic_index) {
+                InputEntry::Unread => None,
+                InputEntry::Served(property) => {
                     let count = next_runtime_lane(params, &mut lane_index)?;
-                    ctx.provenance.insert(count, Provenance::Property(serving.property));
-                    ClauseInput::Served(ServedBinding {
-                        count,
-                        property: serving.property,
-                    })
+                    ctx.provenance.insert(count, Provenance::Property(property));
+                    Some(ClauseInput::Served(ServedBinding { count, property }))
                 }
-                None => {
-                    ClauseInput::Whole(self.decode_runtime_value_for_layout(&input.layout, params, &mut lane_index)?)
-                }
-            });
+                InputEntry::Whole => Some(ClauseInput::Whole(self.decode_runtime_value_for_layout(
+                    &input.layout,
+                    params,
+                    &mut lane_index,
+                )?)),
+            };
         }
         if lane_index != params.len() {
             return Err(incomplete_native_program(
@@ -4033,22 +4028,6 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             ));
         }
         Ok(bound)
-    }
-
-    /// How many lanes the served inputs save: each is one lane in place of the
-    /// lanes of its layout.
-    fn served_lanes_saved(&self, executable: &BackendExecutable, served: &[ServedInput]) -> usize {
-        executable
-            .abi
-            .semantic_inputs
-            .iter()
-            .filter(|input| {
-                served
-                    .iter()
-                    .any(|served| served.semantic_index == input.semantic_index)
-            })
-            .map(|input| input.layout.tys.len() - 1)
-            .sum()
     }
 
     fn decode_runtime_value_for_layout(
@@ -7490,15 +7469,48 @@ struct PropertyTest {
     property: ProjectedProperty,
 }
 
-/// An input a clause is entered with as the one property of it that the clause
-/// reads: the integer lane of that property, in place of the input's own lanes.
+/// How a clause is entered with one input of its executable.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct ServedInput {
-    semantic_index: usize,
-    property: ProjectedProperty,
+enum InputEntry {
+    /// In its own lanes.
+    Whole,
+    /// As the one property of it that the clause reads: the integer lane of
+    /// that property, in place of the input's own lanes.
+    Served(ProjectedProperty),
+    /// Not at all: the clause never reads it.
+    Unread,
 }
 
-type Served = Rc<[ServedInput]>;
+/// How a clause is entered with each input of its executable, by semantic
+/// index. An entry that is no clause's has no inputs of its own to shape.
+#[derive(Clone, Default, PartialEq, Eq)]
+struct EntryShape(Rc<[InputEntry]>);
+
+impl EntryShape {
+    fn of(&self, semantic_index: usize) -> InputEntry {
+        self.0[semantic_index]
+    }
+
+    /// The lanes the clause is entered with for the executable's inputs.
+    fn lane_count(&self, executable: &BackendExecutable) -> usize {
+        executable
+            .abi
+            .semantic_inputs
+            .iter()
+            .map(|input| match self.of(input.semantic_index) {
+                InputEntry::Whole => input.layout.tys.len(),
+                InputEntry::Served(_) => 1,
+                InputEntry::Unread => 0,
+            })
+            .sum()
+    }
+}
+
+impl FromIterator<InputEntry> for EntryShape {
+    fn from_iter<I: IntoIterator<Item = InputEntry>>(entries: I) -> Self {
+        Self(entries.into_iter().collect())
+    }
+}
 
 /// What a clause binds an executable input to when it is entered.
 #[derive(Clone)]
@@ -7511,8 +7523,8 @@ enum ClauseInput {
 /// The entries of one executable copied into the function being built, and
 /// where its returns go.
 struct EntryScope {
-    blocks: HashMap<ControlEntryId, (BlockId, Served)>,
-    pending: VecDeque<(ControlEntryId, BlockId, Vec<Var>, Served)>,
+    blocks: HashMap<ControlEntryId, (BlockId, EntryShape)>,
+    pending: VecDeque<(ControlEntryId, BlockId, Vec<Var>, EntryShape)>,
     returns: Returns,
 }
 
@@ -7565,10 +7577,10 @@ struct NativeFnCtx {
     return_reprs: Vec<AbiValueRepr>,
     effects: EffectSummary,
     /// The block each entry reached as a block of this function has.
-    entry_blocks: HashMap<ControlEntryId, (BlockId, Served)>,
+    entry_blocks: HashMap<ControlEntryId, (BlockId, EntryShape)>,
     /// Entries reached as blocks and not yet lowered, with their block and
     /// the parameters the block binds.
-    pending_entries: VecDeque<(ControlEntryId, BlockId, Vec<Var>, Served)>,
+    pending_entries: VecDeque<(ControlEntryId, BlockId, Vec<Var>, EntryShape)>,
     /// Where the returns of the body being lowered go.
     returns: Returns,
     /// The whole binary a cursor was made into, with the block that made it:
@@ -7658,24 +7670,27 @@ impl NativeFnCtx {
     /// The block an entry is lowered into within this function, created the
     /// first time control reaches it.
     fn entry_block(&mut self, entry: ControlEntryId, tys: &[Ty]) -> BlockId {
-        self.clause_entry_block(entry, tys, Served::default())
-            .expect("an entry that serves no input is entered the same way by every arrival")
+        self.clause_entry_block(entry, tys, EntryShape::default())
+            .expect("an entry that is no clause's is entered the same way by every arrival")
     }
 
-    /// The block of a clause entry that is entered with `served` inputs as
-    /// their properties. The entry's parameters are made once, so every arrival
-    /// must serve the same inputs; `None` answers one that does not. None can:
+    /// The block of a clause entry that is entered with its inputs as `shape`.
+    /// The entry's parameters are made once, so every arrival must shape the
+    /// inputs the same way; `None` answers one that does not. Only a served
+    /// input can differ between arrivals, since it needs the property the
+    /// dispatch of that arrival has read: an unread or whole input is the
+    /// clause's own demand, the same for every arrival. None can happen today:
     /// only an `extern "fz"` declares `projects:`, that ABI is refused outside
     /// the library, and the library applies it in one clause, which one test of
     /// its dispatch selects.
-    fn clause_entry_block(&mut self, entry: ControlEntryId, tys: &[Ty], served: Served) -> Option<BlockId> {
+    fn clause_entry_block(&mut self, entry: ControlEntryId, tys: &[Ty], shape: EntryShape) -> Option<BlockId> {
         if let Some((block, known)) = self.entry_blocks.get(&entry) {
-            return (known == &served).then_some(*block);
+            return (known == &shape).then_some(*block);
         }
         let params = self.typed_params(tys);
         let block = self.builder.block(params.clone());
-        self.entry_blocks.insert(entry, (block, served.clone()));
-        self.pending_entries.push_back((entry, block, params, served));
+        self.entry_blocks.insert(entry, (block, shape.clone()));
+        self.pending_entries.push_back((entry, block, params, shape));
         Some(block)
     }
 
@@ -7890,15 +7905,6 @@ impl NativeFnCtx {
 
 fn env_local_value(env: &ValueEnv, value: ValueId) -> Result<&NativeBoundValue, FatalError> {
     env.value(value).ok_or(FatalError)
-}
-
-fn executable_lane_count(executable: &BackendExecutable) -> usize {
-    executable
-        .abi
-        .semantic_inputs
-        .iter()
-        .map(|input| input.layout.tys.len())
-        .sum()
 }
 
 fn value_shape(executable: &BackendExecutable, value: ValueId) -> ShapeId {
