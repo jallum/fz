@@ -2,14 +2,15 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-23T20:51:27Z",
   "created": "2026-12-23T20:48:46Z",
   "description": "From JSON (finding 1798058904, 2026-12-23; audit /Users/j5n/Workspace/fz-probes/9zq-80/removal/audit/AUDIT.md; program audit/programs/j86.fz): j86.fz panics on UNMODIFIED 5dd2f4266 (JSON's research base): 'struct of 2 fields has no field 2'. A generated small decoder program. A compiler panic is P1 by the usual rule (a fault is a compile error or Elixir's answer, never a panic). FIRST: reproduce on current develop (b17d4c40e or newer) in a clean worktree; if develop does not panic, say which commit introduced/fixed it and close as such. DONE WHEN: reduced reproducer named; cause named; red test; compile error or the right answer (Elixir's) instead of a panic; counts named; gate --workspace + matrix. Board searched by coordinator ('has no field', 'struct of'; limit 30; titles read): no open equivalent. Owner: Bugs and Cleanup (JSON is saturated).",
   "id": "fz-9zq.101",
   "labels": [],
   "parent": "fz-9zq",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "A generated small decoder program panics the compiler: struct of 2 fields has no field 2",
   "type": "bug",
-  "updated_at": "2026-12-23T20:48:46Z"
+  "updated_at": "2026-12-23T20:51:27Z"
 }
