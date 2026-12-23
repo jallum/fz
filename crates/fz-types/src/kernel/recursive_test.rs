@@ -1,6 +1,7 @@
 use super::*;
 use crate::kernel::addressed::AddrStep;
 use crate::kernel::{ClassReach, KeyCollapse, Sigma, Types};
+use crate::{MapKey, MapTypeEntry, MapTypeKey};
 
 #[test]
 fn settling_a_node_only_copies_its_payload_for_the_semantic_snapshot() {
@@ -1676,4 +1677,239 @@ fn a_subtracted_cell_over_a_member_holds_the_members_cells() {
     let a_then_int = t.cons_cell(a, int);
     let b_a_int = t.cons_cell(b, a_then_int);
     assert_element_type_is(&mut t, improper, b_a_int, &[a, b]);
+}
+
+/// `X` is a cell whose head is a list starting with an `X`: a value would need
+/// a smaller value of `X` inside it, so there is none.
+#[test]
+fn a_cell_headed_by_a_list_of_itself_denotes_nothing() {
+    let mut t = Types::new();
+    let solved = t.recursive(1, |t, me| {
+        let empty = t.empty_list();
+        let head = t.cons(me[0], me[0]);
+        let tail = t.list(empty);
+        vec![t.cons_cell(head, tail)]
+    })[0];
+    assert_eq!(solved, t.none(), "a value is finite");
+}
+
+/// `Y = {Y}` has no value, so `X = [] | {list(Y) | X, X}` is
+/// `X = [] | {X, X}`: the lists of `Y` are only `[]`, which `X` holds. The
+/// solver's node for `list(Y) | X` and its node for `X` are one member.
+#[test]
+fn a_node_that_adds_only_lists_of_nothing_is_the_member_it_adds_them_to() {
+    let mut t = Types::new();
+    let solved = t.recursive(2, |t, me| {
+        let empty = t.empty_list();
+        let lists_of_nothing = t.list(me[1]);
+        let left = t.union(lists_of_nothing, me[0]);
+        let pair = t.tuple(&[left, me[0]]);
+        vec![t.union(empty, pair), t.tuple(&[me[1]])]
+    });
+    let (int, empty) = (t.int(), t.empty_list());
+    let leaves = t.tuple(&[empty, empty]);
+    let nested = t.tuple(&[leaves, empty]);
+    let one_leaf_list = t.cons_cell(empty, empty);
+    let listed = t.tuple(&[one_leaf_list, empty]);
+    let of_int = t.tuple(&[int, empty]);
+    for (value, held) in [
+        (empty, true),
+        (leaves, true),
+        (nested, true),
+        (one_leaf_list, false),
+        (listed, false),
+        (int, false),
+        (of_int, false),
+    ] {
+        assert_eq!(t.is_subtype(&value, &solved[0]), held, "`{}`", t.display(&value));
+    }
+    assert_eq!(solved[1], t.none());
+    let plain = t.recursive(1, |t, me| {
+        let empty = t.empty_list();
+        let pair = t.tuple(&[me[0], me[0]]);
+        vec![t.union(empty, pair)]
+    })[0];
+    assert_eq!(solved[0], plain, "one meaning has one id");
+}
+
+/// The lists of `X` that are `[]`, or `[]`, are `[]`.
+#[test]
+fn a_list_of_itself_cut_down_to_the_empty_list_is_the_empty_list() {
+    let mut t = Types::new();
+    let solved = t.recursive(1, |t, me| {
+        let (any, empty) = (t.any(), t.empty_list());
+        let lists = t.list(me[0]);
+        let not_empty = t.difference(any, empty);
+        let only_empty = t.difference(lists, not_empty);
+        vec![t.union(only_empty, empty)]
+    })[0];
+    assert_eq!(solved, t.empty_list());
+}
+
+/// `Y = {Y}` has no value, so a function from `Y` to `X` is called with
+/// nothing and its result says nothing: `X` is every function of one
+/// parameter, the type that `(none -> any)` already names.
+#[test]
+fn a_function_of_nothing_that_returns_itself_is_every_function_of_its_arity() {
+    let mut t = Types::new();
+    let (none, any) = (t.none(), t.any());
+    let every = t.arrow(&[none], any);
+    let solved = t.recursive(3, |t, me| {
+        let atom = t.atom();
+        let returns_itself = t.arrow(&[me[1]], me[0]);
+        let returns_atom = t.arrow(&[me[1]], atom);
+        vec![returns_itself, t.tuple(&[me[1]]), t.union(returns_itself, returns_atom)]
+    });
+    assert_eq!(solved[0], every);
+    assert_eq!(solved[2], every, "both functions are every function");
+}
+
+/// `Y = {Y}` has no value, so `X` and `Z` differ only in how many functions
+/// from `Y` they name, and each such function is every function of one
+/// parameter: the two are one member.
+#[test]
+fn members_that_differ_only_in_functions_of_nothing_are_one_member() {
+    let mut t = Types::new();
+    let solved = t.recursive(3, |t, me| {
+        let (empty, atom) = (t.empty_list(), t.atom());
+        let pair = t.tuple(&[me[1], me[0]]);
+        let returns_itself = t.arrow(&[me[2]], me[0]);
+        let returns_atom = t.arrow(&[me[2]], atom);
+        let one = t.union(empty, pair);
+        let one = t.union(one, returns_itself);
+        vec![t.union(one, returns_atom), one, t.tuple(&[me[2]])]
+    });
+    assert_eq!(solved[0], solved[1]);
+    let empty = t.empty_list();
+    let leaves = t.tuple(&[empty, empty]);
+    assert!(t.is_subtype(&leaves, &solved[0]));
+}
+
+/// The meet of the lists of `{a, X}` and the lists of `{int, X}` is only `[]`
+/// while `a` is unknown, and stays written as the meet: once `a` is `int` it
+/// holds every list of `{int, X}`.
+#[test]
+fn a_meet_of_lists_over_a_variable_beside_a_recursive_type_waits_for_the_variable() {
+    let mut t = Types::new();
+    let var = TypeVarId(7);
+    let solved = t.recursive(2, |t, me| {
+        let (nil, int, alpha) = (t.nil(), t.int(), t.type_var(var));
+        let link = t.tuple(&[int, me[0]]);
+        let open_link = t.tuple(&[alpha, me[0]]);
+        let links = t.list(link);
+        let open_links = t.list(open_link);
+        let any = t.any();
+        let others = t.difference(any, open_links);
+        vec![t.union(nil, link), t.difference(links, others)]
+    });
+    let int = t.int();
+    let mut sigma = Sigma::default();
+    sigma.insert(var, int);
+    let at_int = t.instantiate(&solved[1], &sigma);
+    let link = t.tuple(&[int, solved[0]]);
+    assert_eq!(at_int, t.list(link));
+}
+
+/// `[]` less some cells is `[]`, and so is `[] | [int]` less every cell that
+/// holds an `int` or an atom before `[]` or an `int`: a member's body says so
+/// in the same words as the type built outside the equations.
+#[test]
+fn an_empty_list_less_cells_is_one_type_solved_or_built_directly() {
+    fn less_every_cell(t: &mut Types) -> [Ty; 2] {
+        let (empty, atom, int) = (t.empty_list(), t.atom(), t.int());
+        let listed = t.cons_cell(empty, atom);
+        let one_int = t.cons_cell(int, empty);
+        let int_or_atom = t.union(int, atom);
+        let empty_or_int = t.union(empty, int);
+        let wider = t.cons_cell(int_or_atom, empty_or_int);
+        let up_to_one = t.union(empty, one_int);
+        [t.difference(empty, listed), t.difference(up_to_one, wider)]
+    }
+    for at in 0..2 {
+        let mut t = Types::new();
+        let solved = t.recursive(2, |t, me| vec![less_every_cell(t)[at], t.tuple(&[me[0]])]);
+        let built = less_every_cell(&mut t)[at];
+        let tuple = t.tuple(&[built]);
+        assert_eq!(solved, [built, tuple], "case {at}: `{}`", t.display(&solved[1]));
+        assert_eq!(built, t.empty_list(), "case {at}");
+    }
+}
+
+/// `Y = {Y}` has no value, so nothing that needs a `Y` has one, and taking it
+/// away leaves what was there: `X` and `Z` are one member.
+#[test]
+fn subtracting_what_needs_a_value_of_an_empty_type_changes_nothing() {
+    type Pair = fn(&mut Types, Ty) -> [Ty; 2];
+    let cases: [(&str, Pair); 6] = [
+        ("one field", |t, nothing| {
+            let int = t.int();
+            [t.tuple(&[int]), t.tuple(&[nothing])]
+        }),
+        ("one of two fields", |t, nothing| {
+            let int = t.int();
+            [t.tuple(&[int, int]), t.tuple(&[int, nothing])]
+        }),
+        ("a list", |t, nothing| {
+            let int = t.int();
+            [t.non_empty_list(int), t.cons_cell(nothing, int)]
+        }),
+        ("a list that may be empty", |t, nothing| {
+            let (int, empty) = (t.int(), t.empty_list());
+            let lists = t.non_empty_list(int);
+            let cell = t.cons_cell(int, nothing);
+            [t.union(lists, empty), cell]
+        }),
+        ("a map", |t, nothing| {
+            let int = t.int();
+            let entry = |name: &str, value| MapTypeEntry {
+                key: MapTypeKey::Literal(MapKey::Atom(name.into())),
+                optional: false,
+                value,
+            };
+            [
+                t.map_of_entries(&[entry("k", int)]),
+                t.map_of_entries(&[entry("j", nothing)]),
+            ]
+        }),
+        ("a resource", |t, nothing| {
+            let int = t.int();
+            [t.resource(int), t.resource(nothing)]
+        }),
+    ];
+    for (name, pair) in cases {
+        let mut t = Types::new();
+        let solved = t.recursive(3, |t, me| {
+            let empty = t.empty_list();
+            let link = t.tuple(&[me[0], me[1]]);
+            let base = t.union(empty, link);
+            let [whole, taken] = pair(t, me[2]);
+            let left = t.difference(whole, taken);
+            vec![t.union(base, left), t.union(base, whole), t.tuple(&[me[2]])]
+        });
+        assert_eq!(solved[0], solved[1], "{name}: `{}`", t.display(&solved[0]));
+        let none = t.none();
+        let [whole, _] = pair(&mut t, none);
+        let empty = t.empty_list();
+        let leaves = t.tuple(&[empty, empty]);
+        let atom = t.atom();
+        assert!(t.is_subtype(&whole, &solved[0]), "{name}: nothing was taken away");
+        assert!(t.is_subtype(&leaves, &solved[0]), "{name}");
+        assert!(!t.is_subtype(&atom, &solved[0]), "{name}");
+    }
+}
+
+/// `list+(int) - [a | int]` with nothing for `a` is `list+(int)`: a
+/// substitution that empties a subtracted cell leaves what a solved member
+/// leaves.
+#[test]
+fn substituting_nothing_into_a_subtracted_cell_takes_the_cell_away() {
+    let mut t = Types::new();
+    let var = TypeVarId(7);
+    let (int, alpha) = (t.int(), t.type_var(var));
+    let lists = t.non_empty_list(int);
+    let cell = t.cons_cell(alpha, int);
+    let open = t.difference(lists, cell);
+    let mut sigma = Sigma::default();
+    sigma.insert(var, t.none());
+    assert_eq!(t.instantiate(&open, &sigma), lists);
 }
