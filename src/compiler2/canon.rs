@@ -610,8 +610,13 @@ impl ProgramCanon<'_> {
         for (index, input) in demand.input_demands.iter().enumerate() {
             out.put(&format!("input {index} {}", self.demand(input)));
         }
-        let values = self.keyed_by_value(&demand.value_demands, |canon, value| canon.demand(value));
+        let values = self.keyed_by_value(demand.value_demands.iter(), |canon, value| canon.demand(value));
         out.section("values", values);
+        let reads = self.keyed_by_value(
+            demand.clause_param_reads.iter().map(|(value, read)| (*value, read)),
+            |canon, read| canon.demand(read),
+        );
+        out.section("clause_param_reads", reads);
         let captures = self.keyed_by_entry(&demand.entry_capture_demands, |canon, demands| {
             demands
                 .iter()
@@ -628,7 +633,7 @@ impl ProgramCanon<'_> {
                 .join(", ")
         });
         out.section("call_args", args);
-        let flows = self.keyed_by_value(&demand.callable_flows, |canon, flow| canon.callable_flow(flow));
+        let flows = self.keyed_by_value(demand.callable_flows.iter(), |canon, flow| canon.callable_flow(flow));
         out.section("callable_flows", flows);
         lines(out)
     }
@@ -785,12 +790,16 @@ impl ProgramCanon<'_> {
     /// A `HashMap` keyed by a body-local id, rendered in the order the body
     /// named its keys. Entries for values the body never mentions have no
     /// position, so they are ordered by their content instead.
-    fn keyed_by_value<V>(&mut self, map: &ValueMap<V>, render: fn(&mut Self, &V) -> String) -> Vec<String> {
-        let mut keys: Vec<ValueId> = map.keys().collect();
-        keys.sort_by_key(|key| (self.names.values.get(key).copied().unwrap_or(usize::MAX), key.as_u32()));
-        let mut rows: Vec<(Option<usize>, String)> = Vec::with_capacity(keys.len());
-        for key in keys {
-            let value = render(self, &map[&key]);
+    fn keyed_by_value<'a, V: 'a>(
+        &mut self,
+        entries: impl Iterator<Item = (ValueId, &'a V)>,
+        render: fn(&mut Self, &V) -> String,
+    ) -> Vec<String> {
+        let mut entries: Vec<(ValueId, &V)> = entries.collect();
+        entries.sort_by_key(|(key, _)| (self.names.values.get(key).copied().unwrap_or(usize::MAX), key.as_u32()));
+        let mut rows: Vec<(Option<usize>, String)> = Vec::with_capacity(entries.len());
+        for (key, entry) in entries {
+            let value = render(self, entry);
             let named = self.names.known_value(key);
             #[cfg(test)]
             assert!(

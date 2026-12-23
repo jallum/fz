@@ -419,6 +419,17 @@ and the clause is entered with the count in place of the input's lanes
 with that variable). Only `map_size` is served this way; the other properties
 and a clause entry parameter that is `Projected` are delivered whole.
 
+Each input of an executable enters a clause in one of three shapes
+(`InputEntry`, in `jobs/native.rs`): whole, in its own lanes; served, as the
+count above; or unread, in no lane. `entry_shape` reads the shape from
+`ExecutableRuntimeDemand::clause_param_reads`, what the clause body reads of its
+parameter. It is not `value_demands`, which also holds what the dispatch reads of
+the input to make the clause's arguments: a clause that binds only the tail it
+matched (`def skip_ws(<<" ", r::binary>>)`) reads nothing of its subject, so its
+entry block has no parameter for it, while the fallback clause that returns the
+subject reads it whole. The entry block is made once, so every arrival shapes
+the inputs the same way, or the compile stops (`clause_entry_block`).
+
 Every other comparison stays the residue it was. The run-time test reads the
 property in place on all three paths: `Arity` is a `RuntimeTypePredicate` that
 admits callables of that argument count, and `MapSize` and `ByteSize` call the
