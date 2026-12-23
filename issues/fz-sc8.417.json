@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T18:49:29Z",
+  "description": "From codex-static-reach (propose 1798051751, 2026-12-23), found on 51be829fb (the merged #1673). src/compiler2/jobs/runtime_demand.rs lines ~316-343, 372-405, 726: lower_bound_sends and contributions are produced from IDENTICAL inputs by target_return_demand_contributions (one via a clone) and consumed in mutually exclusive branches; first_sends is built even when no provisional sends are needed. On the measured #1673 distiller, 2,613 runs imply 7,839 constructor calls, including empty sets. DONE WHEN: counts first, on fresh develop: entries into each branch and the actual joins by branch (the number of constructor calls per run and how many are used); then the duplicate construction and the clone are removed (one production of the inputs; first_sends built only when provisional sends are needed); first sends and cyclic lower bounds PRESERVED; all waits, outputs and AOT images identical (compare on a clean pair); the removal named in the commit; counts reported (cycles not claimed unless a bench slot resolves them); gate --workspace + matrix. Independent of fz-sc8.410 and fz-jxo.2. Board searched by the coordinator (return requests, lower_bound_sends, target_return_demand, joins a caller): no equivalent. Owner: codex-static-reach.",
+  "id": "fz-sc8.417",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 3,
+  "status": "open",
+  "title": "Runtime demand joins a caller's return requests once per required set",
+  "type": "bug",
+  "updated_at": "2026-12-23T18:49:29Z"
+}
