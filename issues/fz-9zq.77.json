@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-23T05:56:43Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] A recursive type's member has the descriptor of another type: X = list+(Y), Y = list(X) | cons(X, list+ Y) panics",
   "type": "bug",
-  "updated_at": "2026-12-23T05:56:43Z"
+  "updated_at": "2026-12-23T05:56:45Z"
 }
