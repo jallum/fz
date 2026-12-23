@@ -459,9 +459,13 @@ impl BinaryTypeOperation {
         Self::Union(a.min(b), a.max(b))
     }
 
-    fn has_recursive_operand(self, cx: TyCtx<'_>) -> bool {
+    fn operands(self) -> [Ty; 2] {
         let (Self::Union(a, b) | Self::Intersect(a, b) | Self::Difference(a, b) | Self::RefineWiden(a, b)) = self;
-        cx.attrs(&a).recursive() || cx.attrs(&b).recursive()
+        [a, b]
+    }
+
+    fn has_recursive_operand(self, cx: TyCtx<'_>) -> bool {
+        self.operands().iter().any(|operand| cx.attrs(operand).recursive())
     }
 }
 
@@ -566,7 +570,12 @@ impl<'a> TyCtx<'a> {
     /// and no child is a node of an equation still being solved. What such a
     /// descriptor denotes no longer changes.
     fn parts_are_finished(&self, d: &Descr) -> bool {
-        self.recursion.committing.is_empty() && d.children().all(|(child, _)| !self.attrs(&child).unsettled())
+        self.are_finished(d.children().map(|(child, _)| child))
+    }
+
+    /// Whether what each of `types` denotes no longer changes.
+    fn are_finished(&self, types: impl IntoIterator<Item = Ty>) -> bool {
+        self.recursion.committing.is_empty() && types.into_iter().all(|ty| !self.attrs(&ty).unsettled())
     }
 
     #[cfg(any(test, feature = "test-support"))]

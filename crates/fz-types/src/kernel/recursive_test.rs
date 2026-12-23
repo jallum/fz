@@ -1314,6 +1314,86 @@ fn nested_operations_solve_the_inner_body_that_refers_back_to_the_outer_one() {
     assert!(t.is_equivalent(&root, &expected));
 }
 
+/// `inner` finishes while the operation it names is open, so its result cannot
+/// be remembered past that operation. Until then its binder is its answer.
+#[test]
+fn an_operation_inside_an_open_one_is_computed_once() {
+    let mut t = Types::new();
+    let nil = t.nil();
+    let outer = Open::Map(Mapper::ValueLane, nil);
+    let inner = Open::Map(Mapper::RuntimeReading, nil);
+    let mut computed = 0;
+    let (root, settled) = t.recursive_operation(outer.clone(), |t| {
+        let mut link = |t: &mut Types| {
+            let (link, settled) = t.recursive_operation(inner.clone(), |t| {
+                computed += 1;
+                let (back, _) = t.recursive_operation(outer.clone(), |_| unreachable!());
+                t.non_empty_list(back)
+            });
+            assert!(!settled, "it names the open operation");
+            link
+        };
+        let links = [link(t), link(t)];
+        let pair = t.tuple(&links);
+        t.union(nil, pair)
+    });
+    assert!(settled);
+    assert_eq!(computed, 1, "the finished operation is answered by its binder");
+    let expected = t.recursive(1, |t, me| {
+        let link = t.non_empty_list(me[0]);
+        let pair = t.tuple(&[link, link]);
+        vec![t.union(nil, pair)]
+    })[0];
+    assert!(t.is_equivalent(&root, &expected));
+}
+
+/// The two types put lists at the head of lists in different ways, so taking
+/// one from the other reaches the same constructions along many paths. The
+/// work follows the constructions, and the difference is solved.
+#[test]
+fn a_difference_that_reaches_its_constructions_along_many_paths_is_solved() {
+    let mut t = Types::new();
+    let lists_of_conses = t.recursive(1, |t, me| {
+        let (int, cons) = (t.int(), t.cons(me[0], me[0]));
+        let lists = t.list(cons);
+        vec![t.union(int, lists)]
+    })[0];
+    let lists_headed_by_lists = t.recursive(1, |t, me| {
+        let (int, list) = (t.int(), t.list(me[0]));
+        let cons = t.cons(list, list);
+        vec![t.union(int, cons)]
+    })[0];
+    let left = t.difference(lists_of_conses, lists_headed_by_lists);
+    let nil = t.empty_list();
+    assert!(t.is_subtype(&nil, &left), "only the first type holds the empty list");
+    assert!(t.is_subtype(&left, &lists_of_conses));
+    assert!(t.is_disjoint(&left, &lists_headed_by_lists));
+}
+
+/// The solver writes another node at the id of a node it is done with, so one
+/// spelling of an operation over nodes can name two operations.
+#[test]
+fn an_operation_over_a_node_still_being_solved_is_computed_each_time() {
+    let mut t = Types::new();
+    let (int, nil) = (t.int(), t.nil());
+    let unsettled = attrs::TyAttrs::default().with_recursion(true);
+    let node = t.interner.push_unindexed(t.descr(&int).clone(), unsettled);
+    let outer = Open::Map(Mapper::ValueLane, nil);
+    let over_node = Open::Map(Mapper::RuntimeReading, node);
+    let mut computed = 0;
+    t.recursive_operation(outer.clone(), |t| {
+        for _ in 0..2 {
+            t.recursive_operation(over_node.clone(), |t| {
+                computed += 1;
+                let (back, _) = t.recursive_operation(outer.clone(), |_| unreachable!());
+                t.non_empty_list(back)
+            });
+        }
+        nil
+    });
+    assert_eq!(computed, 2);
+}
+
 #[test]
 fn reopening_an_already_solved_list_family_needs_no_new_partition() {
     let mut t = Types::new();

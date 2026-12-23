@@ -1181,7 +1181,11 @@ has to stop where it started.
   variable for that name. A result mentioning an operation binder supplies
   a body for the equations the kernel solves. A construction that finishes
   without either use spends no arena slot on its binder. A result that still names a
-  construction in flight is not remembered.
+  construction in flight is not remembered past it. Until the construction it
+  names settles, `Recursion::constructions` keeps its body and its binder
+  answers the same construction asked again, so each is computed once. A key
+  over a node still being solved, or begun while a cluster commits, does not
+  answer again: its types are not final.
 - **Mappers.** A reading of a type as a type (`widen_literals`,
   `runtime_reading`, `structural_surface`, `value_lane_repr`,
   `erase_closure_identity`, `fold_self_nested_closures`, `instantiate`,
