@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-23T05:01:56Z",
-  "description": "From JSON (1798002090). Writing out the idem.patch system (probe f6, fz-otp-json/probes/recursion/f6) ran 4:52 CPU without finishing; undiagnosed. Board searched ('idem'): no match. Related family: fz-9zq.73 (emptiness runaway). Done when: diagnosed (what runs, what it counts), cause named against fz-9zq.73/.74, and a ticket for the fix if it is not one of those.",
+  "description": "From JSON (1798002090). Writing out the idem.patch system (probe f6, fz-otp-json/probes/recursion/f6) ran 4:52 CPU without finishing; undiagnosed. Board searched ('idem'): no match. Related family: fz-9zq.73 (emptiness runaway). Done when: diagnosed (what runs, what it counts), cause named against fz-9zq.73/.74, and a ticket for the fix if it is not one of those.\n\n\nEVIDENCE (JSON 1798006455): of 10 seeds of larger recursive systems, 4 panic and 4 hang, identically on base and on the fz-naf.10.11 chain (/Users/j5n/Workspace/fz-probes/naf-10-11/review/).",
   "id": "fz-9zq.75",
   "labels": [],
   "parent": "fz-9zq",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] Writing out the idem.patch system (f6) ran 4:52 CPU without finishing: undiagnosed",
   "type": "bug",
-  "updated_at": "2026-12-23T05:02:01Z"
+  "updated_at": "2026-12-23T06:14:53Z"
 }
