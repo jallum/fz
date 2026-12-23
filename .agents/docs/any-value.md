@@ -546,10 +546,14 @@ Stored   -> ValueRef : `stored_ref_of`: a kind that `packs_into_ref` is its word
                        an int, float or reference has no ref, so a known one stops the compile and a kind
                        known only at run time is one mask test, the call in a cold block going to
                        `fz_refuse_number_ref`, which aborts the process naming the kind and word
-Stored   -> ValueRef, the value proven a heap object : `proven_object_ref`: its kind over its word, no test
-                       and no call. A reader that needs the ref itself takes this route: a tuple field
-                       read that asks the header for the arity,
-                       and a map's named-schema test
+Stored   -> ValueRef, the value proven no number : `proven_object_ref`: its kind over its word
+                       (`packed_ref_of_stored`), no test and no call. A `ValueRef` representation is that
+                       proof: `AbiValueRepr::for_ty` gives it only to a type disjoint from int, float and
+                       reference, so every argument, return, frame slot and goto edge whose target is
+                       `ValueRef` takes this route (`push_binding_as_abi_arg`). A reader that needs the ref
+                       of a proven heap object takes it too: a tuple field read that asks the header for
+                       the arity, and a map's named-schema test. A number that arrives anyway (a type
+                       narrowing that is wrong) is not caught here
 Stored   -> address, the value proven a heap object : `proven_object_word`: the stored word as it stands,
                        which holds the address and the literal bit. No ref is built. A tuple field read
                        at a known arity and the header reads a type test makes under its kind guard
