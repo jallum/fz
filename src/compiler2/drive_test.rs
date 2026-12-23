@@ -9131,6 +9131,34 @@ fn condition_guarding_call(clif: &str, function: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The parameters of the blocks after a function's first that no instruction
+/// names: a lane a jump hands over and nothing reads. The first block is the
+/// function's own entry.
+fn unread_block_params(clif: &str) -> Vec<String> {
+    let mut unread = Vec::new();
+    for function in clif.split("function u0:").skip(1) {
+        let words = |text: &str| -> Vec<String> {
+            text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                .filter(|word| word.starts_with('v') && word[1..].chars().all(|c| c.is_ascii_digit()) && word.len() > 1)
+                .map(str::to_string)
+                .collect()
+        };
+        let blocks: Vec<&str> = function.lines().filter(|line| line.starts_with("block")).collect();
+        for header in blocks.iter().skip(1) {
+            let Some((_, params)) = header.split_once('(') else {
+                continue;
+            };
+            for param in params.split(',').filter_map(|param| param.split(':').next()) {
+                let param = param.trim().to_string();
+                if words(function).iter().filter(|word| **word == param).count() == 1 {
+                    unread.push(param);
+                }
+            }
+        }
+    }
+    unread
+}
+
 /// The runtime functions a lowered function declares, by name.
 fn declared_functions(clif: &str) -> Vec<&str> {
     clif.lines()
@@ -9412,6 +9440,26 @@ fn compiler2_native_stored_value_result_read_as_a_list_is_its_ref_word() {
         !declared.contains(&"fz_refuse_number_ref"),
         "the stored pair is not sent to the runtime to be made a ref:\n{clif}"
     );
+}
+
+/// A clause that binds only the tail of what it matched takes the tail and
+/// nothing else: the whole subject, which only the fallback clause reads, is
+/// not a parameter of its block, so no jump hands over a lane nothing reads.
+#[test]
+fn compiler2_native_a_clause_entry_takes_no_input_lane_the_clause_never_reads() {
+    let source = "defmodule Main do\n\
+         \x20 def pick(0), do: 7\n\
+         \x20 def pick(_), do: [1, 2, 3]\n\
+         \x20 def skip([_ | r]), do: skip(r)\n\
+         \x20 def skip(b), do: b\n\
+         end\n\
+         def main(), do: IO.inspect(Main.skip(Main.pick(length(System.argv()) + 1)))\n";
+    for clif in lowered_clifs_of(source, "skip") {
+        assert!(
+            unread_block_params(&clif).is_empty(),
+            "every block parameter of skip is read, so the clause that reads only the tail is not handed the subject:\n{clif}"
+        );
+    }
 }
 
 /// A clause that matches a list takes its subject, an `int | list` held as a

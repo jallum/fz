@@ -1339,6 +1339,9 @@ fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaI
             DemandArg::Clause(clause.entry),
         )
         .unwrap_or_else(|never| match never {});
+        for param in &clause.params {
+            note_clause_param_read(facts, &mut out, *param, &live);
+        }
         let entry_plan = facts.body.decision_plan(SubjectOwner::Clause(clause_id));
         for argument in &clause.arguments {
             let read = live.remove(&argument.parameter).unwrap_or_else(RuntimeDemand::ignore);
@@ -2824,6 +2827,27 @@ fn note_live_demand(
     }
     join_live_demand(live, value, demand.clone());
     join_map_demand(&mut out.value_demands, value, demand);
+}
+
+/// What a clause body reads of its own parameter, as the walk of its entries
+/// found it, before the arguments its dispatch hands it are charged to the
+/// input. The dispatch reads the input to make those arguments, which is the
+/// executable's demand of the input and not a read by the body: a clause whose
+/// body never reads a parameter has no entry here for it.
+fn note_clause_param_read(
+    facts: &RuntimeDemandFacts<'_>,
+    out: &mut ExecutableRuntimeDemand,
+    param: ValueId,
+    live: &LiveDemands,
+) {
+    let Some(read) = live.get(&param) else {
+        return;
+    };
+    let mut demand = read.clone();
+    if let Some(&ty) = facts.value_types.get(&param) {
+        facts.read_against_type(&mut demand, ty);
+    }
+    join_map_demand(&mut out.clause_param_reads, param, demand);
 }
 
 /// Joins `observed` into `target`.

@@ -612,6 +612,8 @@ impl ProgramCanon<'_> {
         }
         let values = self.keyed_by_value(&demand.value_demands, |canon, value| canon.demand(value));
         out.section("values", values);
+        let reads = self.keyed_by_value(&demand.clause_param_reads, |canon, value| canon.demand(value));
+        out.section("clause_param_reads", reads);
         let captures = self.keyed_by_entry(&demand.entry_capture_demands, |canon, demands| {
             demands
                 .iter()

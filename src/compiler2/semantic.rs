@@ -1015,7 +1015,14 @@ pub struct ExecutableRuntimeDemand {
     pub callable_activation_inputs: Vec<CallableActivationInput>,
     pub return_demand: RuntimeDemand,
     pub input_demands: Vec<RuntimeDemand>,
+    /// What the executable needs of each value: every read of it, including what
+    /// a clause's dispatch reads of a clause parameter to make the arguments
+    /// the clause is handed. Layouts are chosen from it.
     pub value_demands: ValueMap<RuntimeDemand>,
+    /// What each clause body itself reads of its own parameter, without the
+    /// dispatch's reads that `value_demands` also holds. A parameter the body
+    /// never reads has none, and the clause is entered without it.
+    pub clause_param_reads: ValueMap<RuntimeDemand>,
     pub entry_capture_demands: HashMap<ControlEntryId, Vec<RuntimeDemand>>,
     pub call_arg_demands: HashMap<CallSiteId, Vec<RuntimeDemand>>,
     pub callable_flows: ValueMap<CallableFlowFact>,
@@ -1058,6 +1065,7 @@ impl ExecutableRuntimeDemand {
             return_demand: RuntimeDemand::default(),
             input_demands: Vec::new(),
             value_demands: ValueMap::for_values(value_count),
+            clause_param_reads: ValueMap::for_values(value_count),
             entry_capture_demands: HashMap::default(),
             call_arg_demands: HashMap::default(),
             callable_flows: ValueMap::for_values(value_count),
@@ -1076,6 +1084,9 @@ impl ExecutableRuntimeDemand {
             demand.ground_callable_surfaces(types);
         }
         for demand in self.value_demands.values_mut() {
+            demand.ground_callable_surfaces(types);
+        }
+        for demand in self.clause_param_reads.values_mut() {
             demand.ground_callable_surfaces(types);
         }
         for demands in self.entry_capture_demands.values_mut() {
