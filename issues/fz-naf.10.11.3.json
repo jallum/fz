@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T05:01:54Z",
+  "description": "From JSON (1798002090), cause F (paper /Users/j5n/Workspace/fz-probes/naf-10-11/paper.md; red-tests.patch; probe-F.patch). Reproduced on c036e19e9. Fault: [] less a cell keeps the subtraction instead of being []. Done when: red test fails on base, passes; counts unmoved or each move named; gate + matrix; one commit; after the cause-E ticket.",
+  "id": "fz-naf.10.11.3",
+  "labels": [],
+  "parent": "fz-naf.10.11",
+  "priority": 2,
+  "status": "open",
+  "title": "[BUG] The empty list less a cell is the empty list, not a stored subtraction",
+  "type": "bug",
+  "updated_at": "2026-12-23T05:01:54Z"
+}
