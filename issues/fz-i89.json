@@ -2,6 +2,7 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [
+    "fz-5bq.63",
     "fz-qb4"
   ],
   "created": "2026-11-13T21:18:23Z",
@@ -26,5 +27,5 @@
   "status": "open",
   "title": "[BUG] A caller trusts only a @spec result that something proved",
   "type": "bug",
-  "updated_at": "2026-12-23T18:24:57Z"
+  "updated_at": "2026-12-23T18:27:10Z"
 }
