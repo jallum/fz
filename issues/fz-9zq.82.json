@@ -1,6 +1,8 @@
 {
   "assignee": "json",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.78"
+  ],
   "blocks": [],
   "created": "2026-12-23T10:35:38Z",
   "description": "From JSON (propose 1798022111, 2026-12-23): the exact list cell stores its head and tail only. At fz-9zq.79 the builder kept elem/last on exact cells and added Types::map_children (read head and tail, rebuild a changed cell) as the one authority for every path that changes a tail's meaning; its reason: in a recursive type a cell's summary names the cell itself, so normal form cannot derive it (4 of 5,776 systems gained a second id). The reviewer: that holds for normal form but not for read-time derivation, which looks feasible but is unbuilt (rebuilding 132,496 solved systems from their equations changed the id in 58). The fallback is a CONVENTION, not enforced by construction.\n\nDone when: an exact cell's elem and last are derived from head and tail (stored head and tail only), removing the stored elem/last, the tail case in fold_terminators and the convention; red test first; every observable identical or each move named; the removal in its own commit; after fz-9zq.78.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "[BUG] An exact list cell stores its head and tail only",
   "type": "bug",
-  "updated_at": "2026-12-23T10:35:41Z"
+  "updated_at": "2026-12-23T10:35:43Z"
 }
