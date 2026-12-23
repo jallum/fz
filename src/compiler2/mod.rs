@@ -101,7 +101,7 @@ pub(crate) use drive::JobEffects;
 mod env_projection_test;
 #[cfg(test)]
 mod macro_product_test;
-pub use drive::{DependencyKey, FactKey, Job, ProductAddress, WorkGraph};
+pub use drive::{DependencyKey, FactKey, Job, ProductAddress, TransportLayoutPart, WorkGraph};
 pub use frontdoor::{FrontDoorError, parse_quoted_program};
 pub use identity::{
     ActivationKey, CycleSeat, ExecutableKey, ExecutableNeed, FunctionBody, FunctionId, FunctionMap, FunctionRef,

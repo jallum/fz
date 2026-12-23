@@ -40,14 +40,14 @@ const TARGET_FIXTURES: [TargetFixture; 3] = [
     TargetFixture {
         source: "fixtures/00420_enum_take_drop_split.fz",
         golden: "fixtures/00420_enum_take_drop_split.fz",
-        runtime_demand_walks: 646,
+        runtime_demand_walks: 645,
         mainline_runtime_demand_walks: 6252,
         mainline_runtime_demand_door: ObservationDoor::Interp,
     },
     TargetFixture {
         source: "fixtures/00571_enum_predicate_search.fz",
         golden: "fixtures/00571_enum_predicate_search.fz",
-        runtime_demand_walks: 625,
+        runtime_demand_walks: 624,
         mainline_runtime_demand_walks: 6378,
         mainline_runtime_demand_door: ObservationDoor::Interp,
     },
@@ -1621,10 +1621,43 @@ fn byte_identical_runtime_archives_in_different_directories_build_byte_identical
     );
 }
 
+/// A built program is a function of its source, not of the file name it is
+/// written to: the same program built under two names is the same bytes.
+#[test]
+fn a_program_built_under_two_file_names_is_the_same_bytes() {
+    let source_path = ScratchPath::new("fz2_output_name", ".fz");
+    write(&source_path, "def main(), do: 7\n").expect("write the program");
+    let names = [
+        ScratchPath::new("fz2_output_name_one", ".bin"),
+        ScratchPath::new("fz2_output_name_another", ".bin"),
+    ];
+    let builds: Vec<Vec<u8>> = names
+        .iter()
+        .map(|out_bin| {
+            let build = run_fz2(&[
+                OsStr::new("build"),
+                source_path.as_os_str(),
+                OsStr::new("-o"),
+                out_bin.as_os_str(),
+            ]);
+            assert!(
+                build.status.success(),
+                "build to {} should succeed; stderr={:?}",
+                out_bin.display(),
+                String::from_utf8_lossy(&build.stderr)
+            );
+            read(out_bin).expect("read the built binary")
+        })
+        .collect();
+    assert!(
+        builds[0] == builds[1],
+        "the output's file name must not reach the built program; sizes {:?}",
+        builds.iter().map(Vec::len).collect::<Vec<_>>()
+    );
+}
+
 /// Building the same program again yields the same bytes: no emitted symbol, shim order
-/// or data object depends on the per-process hash seed. Every build writes the same
-/// output file name, because the linker derives the image's UUID and its signature's
-/// identifier from it.
+/// or data object depends on the per-process hash seed.
 #[test]
 fn three_builds_of_a_program_with_several_back_edge_loops_are_byte_identical() {
     let source_path = ScratchPath::new("fz2_identical_build", ".fz");
@@ -2415,17 +2448,17 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     assert_eq!(
         formula_totals,
         FormulaWork {
-            evaluations: 602,
+            evaluations: 631,
             runtime_demand_evaluations: 60,
-            initial: 465,
-            content_caused: 135,
+            initial: 495,
+            content_caused: 134,
             readiness_caused: 0,
             concluded_caused: 2,
             uncaused: 0,
-            changed_outputs: 548,
-            unchanged_outputs: 54,
+            changed_outputs: 578,
+            unchanged_outputs: 53,
             already_pending: 4,
-            blocked_completions: 126,
+            blocked_completions: 125,
         },
         "{fixture}: the reactive RuntimeDemand formula work or its causal classification moved"
     );
@@ -2446,9 +2479,9 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     assert_eq!(
         by_reason(ledger.ran),
         BTreeMap::from([
-            ("blocked_waiter_expansion", 90),
-            ("changed_revision_wake", 359),
-            ("gate_expansion", 152),
+            ("blocked_waiter_expansion", 79),
+            ("changed_revision_wake", 374),
+            ("gate_expansion", 177),
             ("ignition", 1),
         ]),
         "{fixture}: the jobs run, by the reason that queued each"
@@ -2459,13 +2492,13 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             ("activation_published", 24),
             ("blocked_waiter_expansion", 21),
             ("changed_revision_wake", 4),
-            ("gate_expansion", 8),
+            ("gate_expansion", 11),
         ]),
         "{fixture}: requests that found their job already queued"
     );
     assert_eq!(
         by_reason(ledger.reparked),
-        BTreeMap::from([("changed_revision_wake", 36)]),
+        BTreeMap::from([("changed_revision_wake", 37)]),
         "{fixture}: started jobs the pop gate parked again without running"
     );
     let parked_by_cause = fz_engine::ParkCause::TELEMETRY_ORDER
@@ -2475,7 +2508,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
         .collect::<BTreeMap<_, _>>();
     assert_eq!(
         parked_by_cause,
-        BTreeMap::from([("gate", 34), ("standing_wait", 2)]),
+        BTreeMap::from([("gate", 35), ("standing_wait", 2)]),
         "{fixture}: the same parked jobs, by why the pop gate parked each"
     );
     for reason in fz::compiler2::WorkStartReason::TELEMETRY_ORDER {
@@ -2499,12 +2532,12 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             wake_records("applied", &["completion"]),
             wake_records("dependencies_moved", &["step"])
         ),
-        (395, 4),
+        (411, 4),
         "{fixture}: wake records of the completions, and of the external changes between them"
     );
     assert_eq!(
         ledger.requested(fz_engine::WorkStart::ChangedRevisionWake),
-        400,
+        416,
         "{fixture}: every wake record is one request at the door"
     );
     let products = report.product_totals();
@@ -2543,11 +2576,14 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             products.unchanged,
             products.cache_hits,
             products.displacements,
+            products.retractions,
         ),
         // Every settled product here is a fresh, changed generation. The
         // generic result/status boundary and each node's reach (one product per
         // function or executable a reach question touches) are among them.
-        (160, 160, 160, 0, 0, 0),
+        // No settled product is displaced; each retraction is a pending
+        // formula the memo dropped when something it waited on or read moved.
+        (160, 160, 160, 0, 0, 0, 140),
         "{fixture}: reactive product settlement work includes ordinary helper products"
     );
     assert!(

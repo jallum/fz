@@ -83,8 +83,6 @@ Behavioural keys, read by the matrix:
   contract (see [Pass/fail rules](#passfail-rules)).
 - `diagnostic.code:` — for `expect: diagnostic`, the telemetry code to assert
   (e.g. `spec/violation`).
-- `defer.<path>:` — per-path deferral, where `<path>` is `run`, `interp`, or
-  `build`.
 - `oracle:` — `self` when the fixture's source is an Elixir program (Elixir
   runs the fixture file itself and its output owns `expected.txt`), otherwise
   the relative path to a sibling Elixir twin.
@@ -180,8 +178,9 @@ gh pr list --state open --limit 200 --json files --jq '.[].files[].path' | grep 
 | `02340-02359` | fz-mue |
 | `02360-02379` | fz-5bq (the `02180-02199` block is full) |
 | `02380-02399` | fz-5bq (the `02360-02379` block is full) |
-| `02400-02419` | fz-sc8 (the `02300-02319` block is full; in use through `02406`; `02400`-`02404` are held for fz-sc8.403 and fz-sc8.404) |
+| `02400-02419` | fz-sc8 (the `02300-02319` block is full; in use through `02409`; `02400`-`02402` are fz-sc8.403's, `02403` is fz-sc8.404's, `02404` is fz-sc8.413's, `02407` is fz-sc8.406's and `02409` is fz-sc8.411's) |
 | `02420-02439` | fz-9zq (the `01340-01359` and `01960-01979` blocks are full; in use through `02425`) |
+| `02440-02449` | fz-5bq (`02380-02399` is full) |
 
 
 ### Routing and ordering
@@ -227,7 +226,9 @@ level or nested inside a `defmodule`, and runs each as its own root in its own
 subprocess, because a check that raises aborts its process on the JIT backend.
 `--interp` runs each discovered test through the backend interpreter instead of
 the JIT, and `--build` compiles each discovered test root ahead of time into a
-temporary binary, runs it and exits with its status; the parent prints the same
+temporary binary, runs it and exits with its status (the binary keeps its pathname
+until it has exited, because macOS checks a running image's signature by
+pathname); the parent prints the same
 report on every backend. A test nested in a `defmodule` is qualified by its enclosing module's
 dotted alias in both its display name and its root (e.g. `MathTest.test_helper`);
 a top-level test is unqualified.
@@ -266,11 +267,6 @@ For `build`, compile and run are distinct steps. `expect: success` and `abort`
 require the build to succeed first, then judge the binary's exit. `expect:
 diagnostic` expects the build itself to fail, so the build outcome is what
 `check()` judges.
-
-A deferral, `defer.<path>:`, is
-an ignored trial whose kind is the reason (`--list --ignored` names each).
-Forced to run with `--include-ignored` it fails, so no trial passes without
-checking.
 
 ### CPU limits
 

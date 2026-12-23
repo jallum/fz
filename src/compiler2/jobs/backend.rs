@@ -161,6 +161,10 @@ pub(crate) fn produce_root_backend_product(
         None => {
             let mut program = BackendProgram::empty(entry.clone());
             program.add_builtins(world.types());
+            if world.root_entry(root).kind == RootKind::Macro {
+                let schema = macro_env_schema(world);
+                program.replace_schema(schema.module, Some(Rc::new(schema)), world.types());
+            }
             program
         }
         Some(other) => panic!("root backend product has unexpected previous value {other:?}"),
@@ -190,6 +194,26 @@ pub(crate) fn produce_root_backend_product(
 /// What a struct's field holds when its declaration gives it no default.
 const NIL: LiteralTerm = LiteralTerm::Ground(GroundValue::Nil);
 
+/// The schema of the caller env a macro receives, from the fields the compiler
+/// fills (`env_projection::MACRO_ENV_FIELDS`), as `World::macro_env_ty` types
+/// it. A macro root carries it so a `%Macro.Env{}` pattern recognises that env
+/// and a macro can build one, without waiting on the definition the macros
+/// that define `Macro.Env` are still making.
+fn macro_env_schema(world: &mut World) -> super::super::backend_program::BackendSchema {
+    let name = super::super::env_projection::macro_env_module_name();
+    super::super::backend_program::BackendSchema {
+        module: world.reference_module(name.clone()),
+        name: Rc::new(name),
+        fields: Rc::new(
+            super::super::env_projection::MACRO_ENV_FIELDS
+                .into_iter()
+                .map(String::from)
+                .collect(),
+        ),
+        defaults: None,
+    }
+}
+
 pub(crate) fn produce_struct_schema(
     world: &World,
     context: &mut ProductReadContext<'_>,
@@ -205,12 +229,12 @@ pub(crate) fn produce_struct_schema(
             module,
             name: Rc::new(world.module_name(module).expect("reachable struct name").clone()),
             fields: Rc::new(def.fields.clone()),
-            defaults: Rc::new(
+            defaults: Some(Rc::new(
                 def.fields
                     .iter()
                     .map(|field| def.defaults.get(field).cloned().unwrap_or(NIL))
                     .collect(),
-            ),
+            )),
         },
     )))
 }
@@ -391,8 +415,9 @@ pub(crate) fn produce_backend_executable_product(
 /// two ways: a body `writes` it, or the program makes it from text, and then
 /// it can be any module a value can name. A macro root runs while its source
 /// is still being defined, so it waits on neither, and it does not wait for
-/// `Macro.Env`: the compiler builds that caller env whole, and the macros that
-/// define `Macro.Env` run before it exists.
+/// `Macro.Env`: the macros that define `Macro.Env` run before it exists, and
+/// the program carries the schema of the env the compiler builds instead
+/// (`macro_env_schema`).
 fn struct_candidates(
     world: &mut World,
     context: &mut ProductReadContext<'_>,

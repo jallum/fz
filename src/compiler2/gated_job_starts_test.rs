@@ -41,9 +41,11 @@
 //! declares nothing, so the check gates on the source's scope and concludes
 //! in its one run: 23 starts over 21 pairs.
 //!
-//! `main/0` and the `def/1` macro root each own a `TransportInterface` and a
-//! `TransportBody` fact, one job each, so four more starts over four more
-//! pairs: 27 starts over 25 pairs.
+//! `main/0` and the `def/1` macro root each own a `TransportReturn` and a
+//! `TransportBody` fact, one job each. The macro root takes an input and owns
+//! a `TransportInputs` fact too; `main/0` takes none, so nothing asks for its
+//! inputs and no job derives them. Five more starts over five more pairs: 28
+//! starts over 26 pairs.
 //!
 //! Every other kind, and every other subject of a gated kind -- including
 //! every `SeedRoot` -- runs exactly once.
@@ -57,37 +59,9 @@ use super::world::{JobCompletion, World};
 use super::{CodeSubmission, ExecutableNeed, FactKey, Job, RootSubmission};
 use crate::telemetry::ConfiguredTelemetry;
 
-fn job_kind(job: &Job) -> &'static str {
-    match job {
-        Job::IndexCode(_) => "IndexCode",
-        Job::ScopeCode(_) => "ScopeCode",
-        Job::CheckDeclarations(_) => "CheckDeclarations",
-        Job::DefineModule(_) => "DefineModule",
-        Job::DefineModuleInterface(_) => "DefineModuleInterface",
-        Job::ExpandFunctionSource(_) => "ExpandFunctionSource",
-        Job::DefineFunction(_) => "DefineFunction",
-        Job::DeriveTypeDef(_) => "DeriveTypeDef",
-        Job::DeriveFunctionContract(_) => "DeriveFunctionContract",
-        Job::LowerFunction(_) => "LowerFunction",
-        Job::ReifyGuardDispatch(_) => "ReifyGuardDispatch",
-        Job::PlanEntryDispatch(_) => "PlanEntryDispatch",
-        Job::DeriveStaticCallees(_) => "DeriveStaticCallees",
-        Job::DeriveRecursive(_) => "DeriveRecursive",
-        Job::DeriveStaticReach(_) => "DeriveStaticReach",
-        Job::DeriveExecutableReach(..) => "DeriveExecutableReach",
-        Job::DeriveInputDemand(_) => "DeriveInputDemand",
-        Job::SeedRoot(_) => "SeedRoot",
-        Job::SeedActivation(_) => "SeedActivation",
-        Job::AnalyzeActivation(_) => "AnalyzeActivation",
-        Job::DeriveExecutableFacts(_) => "DeriveExecutableFacts",
-        Job::DeriveCallableConstructionTarget(_) => "DeriveCallableConstructionTarget",
-        Job::DeriveRuntimeDemand(_) => "DeriveRuntimeDemand",
-        Job::DeriveTransportInterface(_) => "DeriveTransportInterface",
-        Job::DeriveTransportBody(_) => "DeriveTransportBody",
-    }
-}
+use crate::telemetry::jsonl::job_kind;
 
-/// The 12 job kinds given a static gate (`.agents/docs/fact-engine.md`,
+/// The 13 job kinds given a static gate (`.agents/docs/fact-engine.md`,
 /// "A job's gates"). A blocked-only run of any other kind means a job started
 /// before its declared inputs existed.
 const GATED_KINDS: &[&str] = &[
@@ -101,7 +75,8 @@ const GATED_KINDS: &[&str] = &[
     "DeriveRuntimeDemand",
     "LowerFunction",
     "DeriveStaticCallees",
-    "DeriveTransportInterface",
+    "DeriveTransportInputs",
+    "DeriveTransportReturn",
     "DeriveTransportBody",
 ];
 
@@ -159,8 +134,8 @@ fn def_main_do_1_starts_each_job_once_per_subject() {
     };
     assert_eq!(
         runs.len(),
-        27,
-        "expected 27 job starts, saw {}:\n{:#?}",
+        28,
+        "expected 28 job starts, saw {}:\n{:#?}",
         runs.len(),
         subjects_and_kinds(),
     );
@@ -171,8 +146,8 @@ fn def_main_do_1_starts_each_job_once_per_subject() {
     }
     assert_eq!(
         per_subject.len(),
-        25,
-        "expected 25 distinct (kind, subject) pairs, saw {}",
+        26,
+        "expected 26 distinct (kind, subject) pairs, saw {}",
         per_subject.len(),
     );
 
@@ -246,10 +221,7 @@ end
     tel.attach_raw_event2::<World, JobCompletion, _>(
         &["fz", "compiler2", "work_graph", "applied"],
         move |_, _, _, _world, completion| {
-            let transport = matches!(
-                completion.job,
-                Job::DeriveTransportInterface(_) | Job::DeriveTransportBody(_)
-            );
+            let transport = matches!(completion.job, Job::DeriveTransportLayout(..));
             if transport && completion.step.changed.is_empty() && !completion.step.blocked.is_empty() {
                 observed.borrow_mut().push(format!("{:?}", completion.job));
             }

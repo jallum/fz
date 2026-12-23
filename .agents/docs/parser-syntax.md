@@ -477,8 +477,51 @@ bytes.
 
 A quoted atom and a quoted keyword key are names, so their bytes must be UTF-8:
 `:"a\xFFb"` reports `invalid encoding in atom: invalid encoding starting at
-<<255, 98>>`, while `:"caf\xc3\xa9"` is `:café`. Interpolation is not read in a
-quoted atom. An `extern` ABI string and an extern failure message are read as
+<<255, 98>>`, while `:"caf\xc3\xa9"` is `:café`.
+
+## Interpolation
+
+A string, a heredoc, a quoted atom, a quoted keyword key and a lowercase sigil
+may hold `#{...}`. The lexer gives each one token that carries the literal in
+pieces, `Vec<StringPiece>`: a `StringPiece::Text` holds literal bytes and a
+`StringPiece::Interpolation` holds the tokens written between the braces and a
+final `Eof`. Empty text beside an interpolation is no piece. The tokens are
+`Tok::Interpolated` (string and heredoc), `Tok::InterpolatedAtom`,
+`Tok::ComputedKwKey` and `Tok::Sigil`. The lexer writes no call and no operator
+of its own.
+
+The front door reads the pieces in one place, `interpolated_binary`, and stores
+what Elixir quotes: `"a#{x}b"` is
+
+```elixir
+{:<<>>, [], ["a", {:"::", [], [{{:., [], [Kernel, :to_string]}, [from_interpolation: true], [{:x, [], Elixir}]}, {:binary, [], Elixir}]}, "b"]}
+```
+
+The callee's module is the atom `Kernel` itself, so an alias in scope does not
+rename it, and the call's metadata carries `from_interpolation: true`
+(`QuotedSourceMetadata::from_interpolation`), which `quote` keeps. `"#{x}"` is
+the same node with one segment. A macro that receives an interpolated string
+matches `{:<<>>, _, parts}`.
+
+Where an interpolated string is an operand of `<>` in an expression, the
+expander gives the chain the string's fields (`collect_binary_fields` in
+`source_sugar.rs`), so `w <> "a#{x}"` is the one construction
+`<<w::binary, "a", Kernel.to_string(x)::binary>>`.
+
+A quoted atom or quoted keyword key that interpolates is built when the code
+runs, by Elixir's own lowering: `:"k#{i}"` is
+`:erlang.binary_to_atom(<<"k", Kernel.to_string(i)::binary>>, :utf8)`
+(`interpolated_atom`), so a name that is not UTF-8 raises `ArgumentError` there
+rather than at the lexer. The front door reads a `"a#{x}":` key wherever it
+reads a `name:` key in an expression and stores the entry as
+`{<the call>, value}`. `\#{` keeps the two characters and names an atom
+outright.
+
+A type or spec attribute holds no expression, so `token_payload.rs` refuses
+each of these tokens there.
+
+## Text read by the front door
+ An `extern` ABI string and an extern failure message are read as
 UTF-8 text by the front door and reject other bytes.
 
 ## Character literals
@@ -497,7 +540,8 @@ separate, unexpected character.
 ## Heredocs are string literals
 
 `"""` opens a heredoc, which lexes to a single `Tok::Binary` holding its lines
-with the closing delimiter's indentation stripped. It is a string LITERAL, not
+with the closing delimiter's indentation stripped, or to a single
+`Tok::Interpolated` when it interpolates. It is a string LITERAL, not
 a raw string, so it carries both of a literal's behaviours:
 
 - **Escapes are processed.** Source `one\"two` stores `one"two`. A lone `"`
@@ -535,15 +579,14 @@ own.
   backslash and the character after it are a pair, so `\\` does not escape what
   follows.
 - **Interpolation.** A lowercase sigil splits `#{...}` out of its body into
-  `SigilPiece::Interpolation` tokens, the same `Kernel.to_string(expr)` tokens a
-  string interpolation uses. An uppercase sigil keeps `#{...}` as text, and
-  `\#{` stays text with its backslash in a lowercase one. `pieces` is never
-  empty: an empty body is one empty `SigilPiece::Text`.
+  `StringPiece::Interpolation` pieces, as a string does. An uppercase sigil
+  keeps `#{...}` as text, and `\#{` stays text with its backslash in a
+  lowercase one. `pieces` is never empty: an empty body is one empty
+  `StringPiece::Text`.
 
 The front door (`parse_sigil_call`) builds `sigil_x(<<pieces>>, modifiers)`: the
-pieces are a bitstring whose interpolations are
-`Kernel.to_string(expr)::binary`, and the modifiers are a list of their
-character codes, as Elixir quotes it. Which `sigil_x/2` runs is ordinary macro
+pieces are the bitstring `interpolated_binary` builds for a string, and the
+modifiers are a list of their character codes, as Elixir quotes it. Which `sigil_x/2` runs is ordinary macro
 resolution: Kernel's `sigil_s`, `sigil_S`, `sigil_c`, `sigil_C`, `sigil_w` and
 `sigil_W` are imported through `lib/runtime.fz`, and a module defines its own
 with `defmacro sigil_x(term, modifiers)`. A sigil with no macro is an

@@ -766,6 +766,117 @@ fn a_quoted_atom_is_not_normalized() {
     );
 }
 
+/// A piece as a test reads it: text as its bytes, an interpolation as the
+/// kinds of its tokens.
+#[derive(Debug, PartialEq)]
+enum Piece {
+    Text(Vec<u8>),
+    Interpolation(Vec<Tok>),
+}
+
+fn pieces_of(pieces: &[StringPiece]) -> Vec<Piece> {
+    pieces
+        .iter()
+        .map(|piece| match piece {
+            StringPiece::Text(bytes) => Piece::Text(bytes.clone()),
+            StringPiece::Interpolation(tokens) => {
+                Piece::Interpolation(tokens.iter().map(|token| token.tok.clone()).collect())
+            }
+        })
+        .collect()
+}
+
+/// The pieces of `"a#{x}"`, `:"a#{x}"` and `"a#{x}":`: the text, then the
+/// tokens written between the braces and an `Eof`.
+fn a_then_x() -> Vec<Piece> {
+    vec![
+        Piece::Text(b"a".to_vec()),
+        Piece::Interpolation(vec![Tok::Ident("x".into()), Tok::Eof]),
+    ]
+}
+
+/// A string that interpolates is one token: the text as written and, for
+/// each `#{...}`, the tokens between the braces. The lexer writes no call
+/// and no operator of its own.
+#[test]
+fn an_interpolated_string_is_one_token_of_its_pieces() {
+    let found = lex_kinds("\"a#{x}\"").unwrap();
+    let [Tok::Interpolated(pieces), Tok::Eof] = found.as_slice() else {
+        panic!("expected one interpolated string, got {found:?}");
+    };
+    assert_eq!(pieces_of(pieces), a_then_x());
+}
+
+/// Empty text beside an interpolation is no piece, so `"#{x}"` is the
+/// interpolation alone.
+#[test]
+fn a_string_that_is_one_interpolation_has_one_piece() {
+    let found = lex_kinds("\"#{x}\"").unwrap();
+    let [Tok::Interpolated(pieces), Tok::Eof] = found.as_slice() else {
+        panic!("expected one interpolated string, got {found:?}");
+    };
+    assert_eq!(
+        pieces_of(pieces),
+        vec![Piece::Interpolation(vec![Tok::Ident("x".into()), Tok::Eof])]
+    );
+}
+
+/// A heredoc that interpolates is the same token as a string that does.
+#[test]
+fn an_interpolated_heredoc_is_one_token_of_its_pieces() {
+    let found = lex_kinds("\"\"\"\na#{x}\n\"\"\"").unwrap();
+    let [Tok::Interpolated(pieces), Tok::Eof] = found.as_slice() else {
+        panic!("expected one interpolated string, got {found:?}");
+    };
+    assert_eq!(
+        pieces_of(pieces),
+        vec![
+            Piece::Text(b"a".to_vec()),
+            Piece::Interpolation(vec![Tok::Ident("x".into()), Tok::Eof]),
+            Piece::Text(b"\n".to_vec()),
+        ]
+    );
+}
+
+/// A quoted atom that interpolates is one token holding the pieces of the
+/// string that names it.
+#[test]
+fn an_interpolated_quoted_atom_holds_the_pieces_of_its_name() {
+    let found = lex_kinds(":\"a#{x}\"").unwrap();
+    let [Tok::InterpolatedAtom(pieces), Tok::Eof] = found.as_slice() else {
+        panic!("expected one interpolated atom, got {found:?}");
+    };
+    assert_eq!(pieces_of(pieces), a_then_x());
+}
+
+/// An escaped `#{` interpolates nothing, so the atom is named outright.
+#[test]
+fn a_quoted_atom_with_an_escaped_interpolation_is_an_atom() {
+    assert_eq!(
+        lex_kinds(":\"a\\#{x}\"").unwrap(),
+        vec![Tok::Atom("a#{x}".to_string()), Tok::Eof]
+    );
+}
+
+/// A quoted key that interpolates is one token holding the pieces of the
+/// string that names it, so the parser still sees a key where it expects one.
+#[test]
+fn an_interpolated_quoted_key_holds_the_pieces_of_its_name() {
+    let found = lex_kinds("[\"a#{x}\": 1]").unwrap();
+    let Tok::ComputedKwKey(pieces) = &found[1] else {
+        panic!("expected a computed key, got {:?}", found[1]);
+    };
+    assert_eq!(pieces_of(pieces), a_then_x());
+    assert_eq!(found[2..], [Tok::Int(1), Tok::RBrack, Tok::Eof]);
+}
+
+/// An interpolated key needs the space after its colon, as a plain one does.
+#[test]
+fn an_interpolated_quoted_key_without_a_space_after_its_colon_is_refused() {
+    let error = lex_kinds("[\"a#{x}\":1]").unwrap_err();
+    assert_eq!(error.msg, "keyword argument must be followed by space after quoted key");
+}
+
 /// A string literal keeps its bytes; only names are normalized.
 #[test]
 fn a_string_is_not_normalized() {
@@ -1539,7 +1650,7 @@ fn sigil(src: &str) -> Sigil {
 /// The text of a sigil that has no interpolation.
 fn sigil_text(src: &str) -> Vec<u8> {
     match sigil(src).pieces.as_slice() {
-        [SigilPiece::Text(bytes)] => bytes.clone(),
+        [StringPiece::Text(bytes)] => bytes.clone(),
         other => panic!("expected one text piece, got {other:?}"),
     }
 }
@@ -1550,7 +1661,7 @@ fn sigil_text(src: &str) -> Vec<u8> {
 fn a_sigil_is_one_token_with_its_name_body_and_modifiers() {
     let found = sigil("~w(a b)ac");
     assert_eq!(found.name, "w");
-    assert_eq!(found.pieces, vec![SigilPiece::Text(b"a b".to_vec())]);
+    assert_eq!(found.pieces, vec![StringPiece::Text(b"a b".to_vec())]);
     assert_eq!(found.modifiers, "ac");
 }
 
@@ -1620,7 +1731,7 @@ fn sigil_modifiers_are_the_letters_and_digits_after_the_closing_delimiter() {
         vec![
             Tok::Sigil(Sigil {
                 name: "w".into(),
-                pieces: vec![SigilPiece::Text(b"x".to_vec())],
+                pieces: vec![StringPiece::Text(b"x".to_vec())],
                 modifiers: "a".into()
             }),
             Tok::Ident("b".into()),
@@ -1654,27 +1765,15 @@ fn an_escaped_backslash_does_not_escape_the_delimiter_after_it() {
 }
 
 /// A lowercase sigil splits its `#{...}` out of the text; the interpolation is
-/// the tokens of `Kernel.to_string(expr)` and an `Eof`.
+/// the tokens between the braces and an `Eof`.
 #[test]
 fn a_lowercase_sigil_splits_out_its_interpolations() {
-    let pieces = sigil("~s(a#{x}b)").pieces;
-    assert_eq!(pieces.len(), 3);
-    assert_eq!(pieces[0], SigilPiece::Text(b"a".to_vec()));
-    assert_eq!(pieces[2], SigilPiece::Text(b"b".to_vec()));
-    let SigilPiece::Interpolation(tokens) = &pieces[1] else {
-        panic!("expected an interpolation, got {:?}", pieces[1]);
-    };
-    let toks: Vec<Tok> = tokens.iter().map(|token| token.tok.clone()).collect();
     assert_eq!(
-        toks,
+        pieces_of(&sigil("~s(a#{x}b)").pieces),
         vec![
-            Tok::Ident("Kernel".into()),
-            Tok::Dot,
-            Tok::Ident("to_string".into()),
-            Tok::LParen,
-            Tok::Ident("x".into()),
-            Tok::RParen,
-            Tok::Eof
+            Piece::Text(b"a".to_vec()),
+            Piece::Interpolation(vec![Tok::Ident("x".into()), Tok::Eof]),
+            Piece::Text(b"b".to_vec()),
         ]
     );
 }
@@ -1699,21 +1798,21 @@ fn an_escaped_interpolation_stays_text_with_its_backslash() {
 fn a_sigil_interpolation_may_hold_braces_and_strings() {
     let found = sigil("~s(#{%{a: \"}\"}})");
     assert_eq!(found.pieces.len(), 1);
-    assert!(matches!(found.pieces[0], SigilPiece::Interpolation(_)));
+    assert!(matches!(found.pieces[0], StringPiece::Interpolation(_)));
 }
 
 /// A body with nothing in it is one empty text piece, and a body that is only
 /// interpolations has no text pieces.
 #[test]
 fn a_sigil_with_no_text_has_one_empty_piece_and_interpolations_alone_have_none() {
-    assert_eq!(sigil("~s()").pieces, vec![SigilPiece::Text(Vec::new())]);
+    assert_eq!(sigil("~s()").pieces, vec![StringPiece::Text(Vec::new())]);
     let found = sigil("~s(#{a}#{b})");
     assert_eq!(found.pieces.len(), 2);
     assert!(
         found
             .pieces
             .iter()
-            .all(|piece| matches!(piece, SigilPiece::Interpolation(_)))
+            .all(|piece| matches!(piece, StringPiece::Interpolation(_)))
     );
 }
 
@@ -1723,7 +1822,7 @@ fn a_sigil_with_no_text_has_one_empty_piece_and_interpolations_alone_have_none()
 fn a_sigil_heredoc_is_dedented_and_raw() {
     assert_eq!(sigil_text("~S\"\"\"\n  a\\n\n    b\n  \"\"\""), b"a\\n\n  b\n");
     assert_eq!(sigil_text("~s'''\n  a\n  '''"), b"a\n");
-    assert_eq!(sigil("~s\"\"\"\n\"\"\"").pieces, vec![SigilPiece::Text(Vec::new())]);
+    assert_eq!(sigil("~s\"\"\"\n\"\"\"").pieces, vec![StringPiece::Text(Vec::new())]);
 }
 
 /// A heredoc ends at its closing line, so a lone quote inside is text; a
@@ -1741,7 +1840,7 @@ fn a_lowercase_sigil_heredoc_interpolates_and_takes_modifiers() {
     let found = sigil("~w\"\"\"\na #{x}\n\"\"\"c");
     assert_eq!(found.modifiers, "c");
     assert_eq!(found.pieces.len(), 3);
-    assert!(matches!(found.pieces[1], SigilPiece::Interpolation(_)));
+    assert!(matches!(found.pieces[1], StringPiece::Interpolation(_)));
 }
 
 /// A sigil may begin an expression, so a call without parentheses takes one as

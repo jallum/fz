@@ -787,6 +787,11 @@ impl FunctionMap {
         id
     }
 
+    /// The function `module` holds under `name/arity`, when one was referenced.
+    pub fn named(&self, module: ModuleId, name: &str, arity: usize) -> Option<FunctionId> {
+        self.by_key.get(&(module, arity))?.get(name).copied()
+    }
+
     pub fn reference_generated(
         &mut self,
         owner: FunctionId,

@@ -32,8 +32,10 @@ impl ReplayEvents {
     /// driven session, as the memo that moved it does; a test that moves a
     /// product between drives names the session itself.
     fn push(&mut self, suffix: &[&str], mut metadata: serde_json::Value) {
-        if matches!(suffix, ["pull", "product", "settled" | "cache_hit" | "displaced"])
-            && metadata.get("session_id").is_none()
+        if matches!(
+            suffix,
+            ["pull", "product", "settled" | "cache_hit" | "displaced" | "retracted"]
+        ) && metadata.get("session_id").is_none()
             && let Some(session) = self.driven_session()
         {
             metadata["session_id"] = session.into();
@@ -380,6 +382,102 @@ fn a_displacement_between_drives_causes_the_next_drives_evaluation() {
     assert_eq!(evaluation.session, 1);
     assert_eq!(evaluation.prior_evaluation, Some(first_evaluation));
     assert_eq!(evaluation.cause, ProductEvaluationCause::Displacement);
+}
+
+/// A memo learns a product is stale when it is next requested, and displaces
+/// it then: the displacement falls between the request and the evaluation it
+/// causes, and still causes it.
+#[test]
+fn a_displacement_the_request_itself_finds_causes_the_evaluation() {
+    let product = serde_json::json!({"kind": "root_backend_product", "root_id": 1});
+    let mut events = ReplayEvents::default();
+    events.session("started", 1);
+    events.request(&product);
+    events.evaluate(&product, &[]);
+    events.settle(&product, 1, true);
+    events.session("finished", 1);
+    events.session("started", 1);
+    events.request(&product);
+    events.product_event("displaced", &product);
+    events.evaluate(&product, &[]);
+    events.session("finished", 1);
+
+    let report = CausalReport::derive(&events.0);
+    let evaluation = report
+        .product_evaluations
+        .last()
+        .expect("the second drive's evaluation");
+    assert_eq!(evaluation.cause, ProductEvaluationCause::Displacement);
+}
+
+/// A pending product is dropped when what it waits on moves, and the memo
+/// says so with `retracted`. That retraction is the memo's reaction to the
+/// moved wait, so the wait is the evaluation's cause, not a mix of the two.
+#[test]
+fn a_retraction_beside_a_moved_wait_leaves_the_wait_the_cause() {
+    let owner = serde_json::json!({"kind": "synthetic", "root_id": 1});
+    let dependency = serde_json::json!({"kind": "synthetic", "root_id": 2});
+    let mut events = ReplayEvents::default();
+    events.session("started", 1);
+    events.request(&owner);
+    events.evaluate(&owner, &[serde_json::json!({"product": dependency})]);
+    events.settle(&dependency, 1, true);
+    events.product_event("retracted", &owner);
+    events.request(&owner);
+    events.evaluate(&owner, &[]);
+    events.session("finished", 1);
+
+    let report = CausalReport::derive(&events.0);
+    let evaluation = report.product_evaluations.last().expect("the resumed evaluation");
+    let kinds = evaluation
+        .triggers
+        .iter()
+        .map(|trigger| trigger.kind)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        kinds,
+        [
+            ProductEvaluationTriggerKind::ProductSettlement,
+            ProductEvaluationTriggerKind::Retraction
+        ],
+        "both the moved wait and the retraction are recorded"
+    );
+    assert_eq!(evaluation.cause, ProductEvaluationCause::ProductMovement);
+}
+
+/// A dropped pending formula is not rework: the report counts it apart from
+/// a discarded settled value. With nothing else moved, it is the cause of the
+/// product's next evaluation, and of the evaluation of a product waiting on it.
+#[test]
+fn a_retraction_is_its_own_cause_and_is_counted_apart_from_rework() {
+    let pending = serde_json::json!({"kind": "synthetic", "root_id": 1});
+    let waiter = serde_json::json!({"kind": "synthetic", "root_id": 2});
+    let mut events = ReplayEvents::default();
+    events.session("started", 1);
+    events.request(&pending);
+    events.evaluate(&pending, &[]);
+    events.request(&waiter);
+    events.evaluate(&waiter, &[serde_json::json!({"product": pending})]);
+    events.product_event("retracted", &pending);
+    events.request(&pending);
+    events.evaluate(&pending, &[]);
+    events.request(&waiter);
+    events.evaluate(&waiter, &[]);
+    events.session("finished", 1);
+
+    let report = CausalReport::derive(&events.0);
+    let [pending_again, waiter_again] = &report.product_evaluations[2..] else {
+        panic!("two re-evaluations");
+    };
+    assert_eq!(pending_again.cause, ProductEvaluationCause::Retraction);
+    assert_eq!(pending_again.triggers[0].kind, ProductEvaluationTriggerKind::Retraction);
+    assert_eq!(waiter_again.cause, ProductEvaluationCause::ProductMovement);
+    assert_eq!(
+        waiter_again.triggers[0].kind,
+        ProductEvaluationTriggerKind::ProductRetraction
+    );
+    let totals = report.product_totals();
+    assert_eq!((totals.displacements, totals.retractions), (0, 1));
 }
 
 #[test]
@@ -1148,6 +1246,44 @@ fn analyze_activation_job_spans_distinguish_two_activations_of_one_function() {
     );
 }
 
+/// A pending formula the memo drops reaches the public stream as `retracted`,
+/// naming the raw product and the session whose memo dropped it, and the
+/// report counts each one as a retraction, not as rework.
+#[test]
+fn a_dropped_pending_formula_is_published_as_retracted_with_its_product_and_session() {
+    let trace = PublicTrace::compile(include_str!(
+        "../../fixtures/01817_enum_reduce_over_a_range_takes_an_operator_function_reference_as_its_reducer.fz"
+    ));
+    assert!(matches!(trace.outcome, DriveOutcome::Resolved));
+    let sessions = trace
+        .events_named(&["fz", "compiler2", "pull", "session", "started"])
+        .iter()
+        .filter_map(|event| event.metadata_key("session_id").and_then(|id| id.as_u64()))
+        .collect::<crate::fast_hash::HashSet<_>>();
+    let retracted = trace.events_named(&["fz", "compiler2", "pull", "product", "retracted"]);
+    assert!(
+        !retracted.is_empty(),
+        "01817 drops pending formulas as its waits arrive"
+    );
+    for event in &retracted {
+        assert!(
+            event
+                .metadata_key("product")
+                .and_then(|product| product.get("kind"))
+                .is_some(),
+            "retracted names its product: {event:?}"
+        );
+        let session = event.metadata_key("session_id").and_then(|id| id.as_u64());
+        assert!(
+            session.is_some_and(|session| sessions.contains(&session)),
+            "retracted names a session the stream opened: {event:?}"
+        );
+    }
+    let totals = CausalReport::derive(trace.events()).product_totals();
+    assert_eq!(totals.retractions, retracted.len() as u64);
+    assert_eq!(totals.displacements, 0, "a cold compile throws no settled value away");
+}
+
 /// A settled `backend_executable` product carries identity beyond `"kind"`:
 /// the activation it was built for (`function_id`, `arrow`) and which need
 /// it answers (`need`).
@@ -1190,7 +1326,7 @@ fn public_settled_and_retained_cache_hit_events_keep_their_typed_payloads() {
         !settled.is_empty(),
         "expected at least one settled product in the public stream"
     );
-    for leaf in ["settled", "displaced", "cache_hit"] {
+    for leaf in ["settled", "displaced", "retracted", "cache_hit"] {
         for event in trace.events_named(&["fz", "compiler2", "pull", "product", leaf]) {
             let product = event
                 .metadata_key("product")
@@ -1886,8 +2022,9 @@ const ANALYSIS_CLAIM_RATCHET: [AnalysisClaimRatchet; 3] = [
         shifts: shifts(2, 8),
         analyze_evaluations: 158,
         analyze_zero_change: 6,
-        // Macro readiness is a retained content dependency.
-        total_evaluations: 725,
+        // Macro readiness is a retained content dependency. Each of the seven
+        // executables lays out its inputs and its return as two facts.
+        total_evaluations: 732,
     },
     AnalysisClaimRatchet {
         fixture: "fixtures/00571_enum_predicate_search.fz",
@@ -1896,7 +2033,7 @@ const ANALYSIS_CLAIM_RATCHET: [AnalysisClaimRatchet; 3] = [
         shifts: shifts(25, 75),
         analyze_evaluations: 591,
         analyze_zero_change: 25,
-        total_evaluations: 1185,
+        total_evaluations: 1192,
     },
     AnalysisClaimRatchet {
         fixture: "fixtures/00420_enum_take_drop_split.fz",
@@ -1905,7 +2042,7 @@ const ANALYSIS_CLAIM_RATCHET: [AnalysisClaimRatchet; 3] = [
         shifts: shifts(40, 66),
         analyze_evaluations: 633,
         analyze_zero_change: 22,
-        total_evaluations: 1596,
+        total_evaluations: 1603,
     },
 ];
 

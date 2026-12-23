@@ -36,8 +36,8 @@ use super::super::namespace::NamespaceSymbol;
 use super::super::protocol::ProtocolCallbackImpl;
 use super::super::semantic::{
     ActivationAnalysis, ActivationInput, Alternative, CallSiteKey, CallSiteResolution, CallSiteSummary,
-    CallSiteTargets, CallTargetSummary, CallVerdicts, Refusal, Rejection, ReturnEvidence, SelectedCallee, TrimmedPlans,
-    UndefinedFunction, Verdict,
+    CallSiteTargets, CallTargetSummary, CallVerdicts, Refusal, Refused, Rejection, ReturnEvidence, SelectedCallee,
+    TrimmedPlans, UndefinedFunction, Verdict,
 };
 use super::super::semantic::{callee_check, callee_takes_no_call_of_arity};
 use super::super::types::{ClosureTarget, KeyAt, MapKey, MapTypeEntry, MapTypeKey, Ty, Types};
@@ -357,7 +357,7 @@ type ValueTypes = ValueMap<Ty>;
 /// lost which one happened. The diagnostic is present when the call is
 /// proven to fault in this callee, and becomes a claim only when the call
 /// reaches the callee ([`CallResolution::reach`]).
-type RefinedCallSurface = (Vec<Ty>, Option<AppliedFunctionContract>, Option<Diagnostic>);
+type RefinedCallSurface = (Vec<Ty>, Option<AppliedFunctionContract>, Option<Refused>);
 /// One reached call: what it resolved to, the activation demand it
 /// contributes, and its return.
 type ResolvedCall = (
@@ -566,10 +566,7 @@ pub(super) fn retire_unclaimed(world: &World, job: &Job, activation: &Activation
                 ..JobEffects::default()
             });
         }
-        Job::DeriveExecutableReach(_)
-        | Job::DeriveExecutableFacts(_)
-        | Job::DeriveTransportInterface(_)
-        | Job::DeriveTransportBody(_) => {
+        Job::DeriveExecutableReach(_) | Job::DeriveExecutableFacts(_) | Job::DeriveTransportLayout(..) => {
             // Nothing claims the executable, so it has no facts and nothing is
             // laid out for it: the job publishes nothing, and its readers hear
             // that what it answers does not exist.
@@ -1140,14 +1137,14 @@ impl CallResolution<'_> {
     /// Publishes a target with the verdict its contract gave it: the one place
     /// a target and its verdict meet. A rejection is claimed here, so a path
     /// that reaches the target stands behind it.
-    fn reach(&mut self, callee: &SelectedCallee, activation: Option<&ActivationKey>, rejection: Option<Diagnostic>) {
+    fn reach(&mut self, callee: &SelectedCallee, activation: Option<&ActivationKey>, rejection: Option<Refused>) {
         let (SelectedCallee::Function(function) | SelectedCallee::ProviderBoundary(function)) = callee else {
             return;
         };
         let verdict = match rejection {
-            Some(diagnostic) => Verdict::Rejected(vec![Rejection {
+            Some(refused) => Verdict::Rejected(vec![Rejection {
                 claim: self.claims.reject(),
-                diagnostic,
+                refused,
             }]),
             None => Verdict::Admitted,
         };
@@ -2426,7 +2423,7 @@ struct KeyedCall {
     input_types: Vec<Ty>,
     contract_return_ty: Option<Ty>,
     /// The diagnostic of the callee's contract rejecting this call.
-    rejection: Option<Diagnostic>,
+    rejection: Option<Refused>,
 }
 
 enum DirectCallPlan {
@@ -2614,7 +2611,7 @@ struct PlannedTarget {
     refined: Vec<Ty>,
     contract_return_ty: Option<Ty>,
     narrowed: bool,
-    rejection: Option<Diagnostic>,
+    rejection: Option<Refused>,
 }
 
 fn resolve_protocol_call(
@@ -3205,9 +3202,11 @@ fn refine_function_call_surface(
             None => true,
             Some(known) => !contract.apply(types, &known).enforceable_satisfied,
         };
-    let rejection = judged_at
-        .filter(|_| refused)
-        .map(|(_, span)| spec_violation(world, function, &input_types, span));
+    let partial = application.overlapped && world.function_definition(function).1.extern_abi.is_some();
+    let rejection = judged_at.filter(|_| refused).map(|(_, span)| Refused {
+        diagnostic: spec_violation(world, function, &input_types, span),
+        partial,
+    });
     let refined_inputs = instantiate_open_inputs(
         world,
         input_types,
@@ -3410,14 +3409,30 @@ fn instantiate_open_inputs<'a>(
             if !column_is_open(world.types(), &input) {
                 return input;
             }
-            let refined = world.types_mut().intersect(input, surface);
-            if world.types().is_empty(&refined) {
-                input
-            } else {
-                refined
-            }
+            let types = world.types_mut();
+            let none = types.none();
+            types
+                .callable_alternatives(input)
+                .into_iter()
+                .fold(none, |joined, member| {
+                    let member = instantiated_or_kept(types, member, surface);
+                    types.union(joined, member)
+                })
         })
         .collect()
+}
+
+/// One member of an open column as the contract's parameter instantiates it,
+/// or as the caller holds it when the parameter accepts none of it. The value
+/// may still be that member at run time, and only a callee keyed on it tests
+/// for it.
+fn instantiated_or_kept(types: &mut Types, member: Ty, surface: Ty) -> Ty {
+    let instantiated = types.intersect(member, surface);
+    if types.is_empty(&instantiated) {
+        member
+    } else {
+        instantiated
+    }
 }
 
 /// Apply a declared contract on top of the callee's observed return. A

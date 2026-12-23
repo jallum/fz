@@ -1,0 +1,16 @@
+#---
+# purpose: "code outside any module may use max/2 and an imported sum/1 by their bare names though the module M defines a max/2 and a sum/1 of its own, as in Elixir: only a module answers for the names its own functions use"
+# kind: run
+# oracle: self
+# oracle.stamp: bc1538f24a391dc6
+#---
+defmodule M do
+  def max(a, b), do: a + b
+  def sum(list), do: {:own, list}
+  def main(), do: IO.inspect({M.max(1, 2), M.sum([1, 2])})
+end
+
+import Enum, only: [sum: 1]
+IO.inspect(max(1, 2))
+IO.inspect(sum([1, 2]))
+M.main()

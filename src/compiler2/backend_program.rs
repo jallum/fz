@@ -25,7 +25,10 @@ pub struct BackendSchema {
     pub name: Rc<fz_runtime::module_name::ModuleName>,
     pub fields: Rc<Vec<String>>,
     /// What each field holds when nothing sets it, in the order of `fields`.
-    pub defaults: Rc<Vec<LiteralTerm>>,
+    /// It is read only to raise an exception of this struct, so a schema the
+    /// compiler builds for a value it makes whole (the caller env a macro
+    /// receives) states none.
+    pub defaults: Option<Rc<Vec<LiteralTerm>>>,
 }
 
 impl BackendSchema {
@@ -419,8 +422,10 @@ impl BackendProgram {
             }
             self.struct_schemas
                 .insert(Rc::clone(&schema.name), Rc::clone(&schema.fields), &Rc::cmp);
-            self.struct_defaults
-                .insert(Rc::clone(&schema.name), Rc::clone(&schema.defaults), &Rc::cmp);
+            if let Some(defaults) = &schema.defaults {
+                self.struct_defaults
+                    .insert(Rc::clone(&schema.name), Rc::clone(defaults), &Rc::cmp);
+            }
             self.schemas.insert(module, schema, &ModuleId::cmp);
         }
     }

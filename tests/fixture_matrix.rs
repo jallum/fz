@@ -26,7 +26,6 @@
 //!     kind: run            # or `test`; defaults to run if `def main` is present
 //!     expect: success      # or `abort` (run-time) / `diagnostic` (compile-time)
 //!     diagnostic.code: spec/violation  # for telemetry-backed diagnostic fixtures
-//!     defer.build: rationale  # optional per-path deferral
 //!     oracle: self         # the fixture is valid Elixir: its stdout owns expected.txt
 //!                          # (or `oracle: <file>.exs`, a hand-written Elixir twin)
 //!     oracle.stamp: 0123456789abcdef  # written by ORACLE=regen; see below
@@ -88,7 +87,7 @@ use libtest_mimic::{Arguments, Failed, FormatSetting, Trial};
 use std::collections::BTreeSet;
 use std::env::var;
 use std::fs::{self, File};
-use std::io::{Error, Read, Seek, SeekFrom, Write};
+use std::io::{BufRead, BufReader, Error, Read, Seek, SeekFrom, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
 use std::path::{Path, PathBuf};
@@ -103,8 +102,6 @@ use support::ScratchPath;
 mod child_limit;
 #[path = "fixture_matrix/child_limit_test.rs"]
 mod child_limit_test;
-#[path = "fixture_matrix/deferral_test.rs"]
-mod deferral_test;
 #[path = "fixture_matrix/oracle_guard.rs"]
 mod oracle_guard;
 #[path = "fixture_matrix/oracle_guard_test.rs"]
@@ -172,10 +169,6 @@ fn main() {
         };
         for path in &header.paths {
             let trial_name = format!("matrix::{}::{}", name, path.id());
-            if let Some(reason) = header.defer_for_path(*path) {
-                trials.push(deferred_trial(trial_name, reason.to_string()));
-                continue;
-            }
             let fixture = fixture.clone();
             let header = header.clone();
             let path = *path;
@@ -189,16 +182,6 @@ fn main() {
     }
 
     libtest_mimic::run(&args, trials).exit();
-}
-
-/// A trial for a check that is declared but does not run: ignored, with its
-/// reason as the trial's kind so the ignored list names it. Forced to run, it
-/// fails rather than pass without checking anything.
-fn deferred_trial(name: String, reason: String) -> Trial {
-    let failure = format!("deferred: {reason}");
-    Trial::test(name, move || Err(Failed::from(failure)))
-        .with_kind(reason)
-        .with_ignored_flag(true)
 }
 
 /// List of (trial-name, fn-pointer) for every static invariant test in
@@ -367,10 +350,6 @@ fn static_tests() -> Vec<(&'static str, fn())> {
         ),
         ("fixture_hang_guard_policy", fixture_hang_guard_policy),
         (
-            "a_deferred_trial_is_ignored_and_fails_when_forced_to_run",
-            deferral_test::a_deferred_trial_is_ignored_and_fails_when_forced_to_run,
-        ),
-        (
             "a_child_kept_off_the_cpu_is_not_charged_for_waiting",
             child_limit_test::a_child_kept_off_the_cpu_is_not_charged_for_waiting,
         ),
@@ -431,6 +410,10 @@ fn static_tests() -> Vec<(&'static str, fn())> {
         (
             "kind_test_timeouts_kill_the_outer_command_and_its_hung_root",
             kind_test_timeouts_kill_the_outer_command_and_its_hung_root,
+        ),
+        (
+            "a_built_test_root_keeps_its_image_pathname_while_it_runs",
+            a_built_test_root_keeps_its_image_pathname_while_it_runs,
         ),
         (
             "a_timed_out_build_probe_is_reaped_and_leaves_no_output",
@@ -840,7 +823,6 @@ struct Header {
     kind: Kind,
     expect: Expect,
     diagnostic_code: Option<String>,
-    path_deferrals: Vec<(FixtureMatrixPath, String)>,
     /// Relative path (within the fixture dir) to an Elixir twin whose stdout
     /// owns `expected.txt`. See `oracle_goldens_match_elixir`.
     oracle: Option<String>,
@@ -861,12 +843,6 @@ impl Header {
             .iter()
             .find_map(|(timeout_path, timeout)| (*timeout_path == path).then_some(*timeout))
             .unwrap_or(DEFAULT_FIXTURE_CPU_LIMIT)
-    }
-
-    fn defer_for_path(&self, path: FixtureMatrixPath) -> Option<&str> {
-        self.path_deferrals
-            .iter()
-            .find_map(|(deferred_path, rationale)| (*deferred_path == path).then_some(rationale.as_str()))
     }
 
     /// `expect: diagnostic` declares a source the compiler must refuse, so no
@@ -1087,21 +1063,6 @@ fn header_from_fixture_metadata(path: &Path, source: &str, metadata: &FixtureMet
         Some(Fixture2Expect::Abort) => Expect::Abort,
         Some(Fixture2Expect::Diagnostic) => Expect::Diagnostic,
     };
-    for deferral in &metadata.matrix.path_deferrals {
-        if !paths.contains(&deferral.path) {
-            return Err(format!(
-                "{}: `defer.{}` names an undeclared path",
-                path.display(),
-                deferral.path
-            ));
-        }
-    }
-    let path_deferrals: Vec<(FixtureMatrixPath, String)> = metadata
-        .matrix
-        .path_deferrals
-        .iter()
-        .map(|deferral| (deferral.path, deferral.rationale.clone()))
-        .collect();
     let counting = metadata
         .matrix
         .count
@@ -1121,7 +1082,6 @@ fn header_from_fixture_metadata(path: &Path, source: &str, metadata: &FixtureMet
         kind,
         expect,
         diagnostic_code: metadata.matrix.diagnostic_code.clone(),
-        path_deferrals,
         oracle: metadata.matrix.oracle.clone(),
         oracle_stamp: metadata.matrix.oracle_stamp.clone(),
         args: metadata.matrix.args.clone(),
@@ -1419,8 +1379,9 @@ fn guarded_fixture_command(
         cmd.env(FZ_EXEC_READY_FD_ENV, write_fd.as_raw_fd().to_string());
         configure_ready_writer(cmd, write_fd.as_raw_fd(), ready_writer_action);
     }
+    // The harness that may kill the child owns the directory its temp files land in, and removes it once the child is reaped.
     let working_dir = fixture_working_dir()?;
-    cmd.current_dir(&working_dir);
+    cmd.current_dir(&working_dir).env("TMPDIR", &*working_dir);
     let capture = CommandCapture::new()?;
     let (stdout, stderr) = capture.stdio()?;
     cmd.process_group(0);
@@ -2072,12 +2033,10 @@ fn kind_test_timeouts_kill_the_outer_command_and_its_hung_root() {
     )
     .expect("write kind:test timeout probe");
 
-    let tmp = ScratchPath::new("fz_kind_test_hang_tmp", "");
-    fs::create_dir(&tmp).expect("create the probe's temp dir");
     for args in [&["test"][..], &["test", "--interp"][..], &["test", "--build"][..]] {
         let label = format!("fz2 {}", args.join(" "));
         let error = fixture_command_output(
-            Command::new(FZ2_BIN).env("TMPDIR", &*tmp).args(args).arg(&fixture),
+            Command::new(FZ2_BIN).args(args).arg(&fixture),
             &label,
             ExecutionBoundary::Announced,
             Duration::from_secs(1),
@@ -2087,12 +2046,64 @@ fn kind_test_timeouts_kill_the_outer_command_and_its_hung_root() {
             error.starts_with(&format!("{label} exceeded 1s of CPU (wall ")),
             "a root that spins is charged its CPU: {error}"
         );
-        let left: Vec<_> = fs::read_dir(&tmp).expect("read the probe's temp dir").collect();
+        let left: Vec<_> = fs::read_dir(std::env::temp_dir())
+            .expect("read the temp dir")
+            .map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with("fz2_test_") && name.ends_with("_hangs"))
+            .collect();
         assert!(
             left.is_empty(),
             "{label} killed mid-run leaves nothing behind: {left:?}"
         );
     }
+}
+
+/// Kills the process group it leads and reaps its leader, so a probe that fails mid-run leaves no spinning root.
+struct RunningGroup(Child);
+
+impl Drop for RunningGroup {
+    fn drop(&mut self) {
+        let _ = kill_process_group(self.0.id() as libc::pid_t);
+        let _ = self.0.kill();
+        wait_child(&mut self.0, "a running test root");
+    }
+}
+
+/// macOS evaluates a running image's code signature by its pathname, so a root whose pathname is
+/// gone is killed under load. The pathname must exist for as long as the root runs.
+fn a_built_test_root_keeps_its_image_pathname_while_it_runs() {
+    let fixture = ScratchPath::new("fz_image_pathname", ".fz");
+    fs::write(
+        &fixture,
+        "#---\n# purpose: image pathname probe\n# kind: test\n#---\ntest(:runs, do: run())\ndef run() do\n  IO.puts(\"root running\")\n  spin()\nend\ndef spin(), do: spin()\n",
+    )
+    .expect("write the image pathname probe");
+    let tmp = ScratchPath::new("fz_image_pathname_tmp", "");
+    fs::create_dir(&tmp).expect("create the probe's temp dir");
+    let mut group = RunningGroup(
+        Command::new(FZ2_BIN)
+            .env("TMPDIR", &*tmp)
+            .args(["test", "--build"])
+            .arg(&fixture)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .expect("spawn fz2 test --build"),
+    );
+    let mut lines = BufReader::new(group.0.stdout.take().expect("piped stdout")).lines();
+    assert!(
+        lines.any(|line| line.is_ok_and(|line| line == "root running")),
+        "the root announces that it runs"
+    );
+    let images: Vec<String> = fs::read_dir(&tmp)
+        .expect("read the probe's temp dir")
+        .map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        images.len() == 1 && images[0].starts_with("fz2_test_") && images[0].ends_with("_runs"),
+        "the running root's image keeps its pathname, found {images:?}"
+    );
 }
 
 fn a_timed_out_build_probe_is_reaped_and_leaves_no_output() {

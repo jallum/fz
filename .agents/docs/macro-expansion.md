@@ -337,7 +337,13 @@ expanded as a call.
 `World::project_env_value` (`src/compiler2/env_projection.rs`) with Elixir's
 field order. A macro root types `__CALLER__` as `%Macro.Env{}` with every field `any`
 (`World::macro_env_ty`, built from `MACRO_ENV_FIELDS` because the macros that define
-`Macro.Env` run before its schema exists), so no plan holds a non-map env. The `Macro.Env` module (`lib/macro_env.fz`) holds the
+`Macro.Env` run before its schema exists), so no plan holds a non-map env. For the
+same reason a macro root's backend program carries the schema of that env from
+`MACRO_ENV_FIELDS` (`macro_env_schema`, `src/compiler2/jobs/backend.rs`) rather than
+waiting on `Macro.Env`'s definition, so at macro time a `%Macro.Env{}` clause
+recognises an env whose type was forgotten (through `send`/`receive`) and a macro
+can build a `%Macro.Env{}`. The schema states no field defaults: a program reads
+defaults only to raise an exception of that struct. The `Macro.Env` module (`lib/macro_env.fz`) holds the
 `defstruct` and `in_match?/1` and `in_guard?/1`. Where each field comes from:
 
 | field | value |
@@ -539,8 +545,11 @@ reaches it.
 - A body `alias` is applied by rewriting `__aliases__` to the module atom
   (`rebound_alias`).
 - `import M` replaces the bindings an earlier `import M` made in the same scope
-  (`Entry::ImportsReplaced`), at module level too; `import M, only: ...` and
-  `except:` replace likewise.
+  (`Entry::ImportsReplaced`), at module level too; `import M, only: ...`
+  replaces likewise, and so does `except:` where `M` is not imported yet.
+  `except:` records each name it leaves out (`Entry::ImportExcepted`); where
+  `M` is already imported it records only those, binding nothing again. The
+  next replacing import of `M` ends the exceptions too.
 - The options read are `only:` (a list, `:macros`, `:functions`, `:sigils`),
   `except:`, `warn:`, `alias A.{B, C}` and `require M, as:`.
 - A macro call standing as a statement of a body block expands its result as

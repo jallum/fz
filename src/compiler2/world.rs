@@ -14,7 +14,7 @@ use std::any::Any;
 #[cfg(test)]
 use std::cell::Cell;
 use std::cmp::Reverse;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::{Rc, Weak};
 
 use crate::FunctionSurface;
@@ -51,7 +51,9 @@ use super::module_interface::{
     InterfaceCallableKind, InterfaceExpectation, InterfaceRequester, ModuleInterface, ModuleReferenceExpectation,
     ModuleReferenceExpectationMap, ReferencingCall,
 };
-use super::namespace::{ENCLOSING_MODULE, Namespace, NamespaceStore, NamespaceSymbol};
+use super::namespace::{
+    BareCallable, CallableOrigin, ENCLOSING_MODULE, ImportOf, Namespace, NamespaceStore, NamespaceSymbol, Rival,
+};
 use super::protocol::{
     ProtocolCallback, ProtocolCallbackImpl, ProtocolCallbackMap, ProtocolDispatch, ProtocolDispatchArm,
     ProtocolDispatchMap, ProtocolImpl, ProtocolImplKey, ProtocolImplMap, ProtocolImplProviderMap,
@@ -218,7 +220,8 @@ pub struct World {
     static_callees: StaticCalleeMap,
     static_reach: StaticReachMap,
     executable_reach: HashMap<ReachSeed, std::rc::Rc<ExecutableGraph>>,
-    transport_interfaces: HashMap<ExecutableKey, std::rc::Rc<TransportLayouts>>,
+    transport_inputs: HashMap<ExecutableKey, std::rc::Rc<TransportLayouts>>,
+    transport_returns: HashMap<ExecutableKey, std::rc::Rc<TransportLayouts>>,
     transport_bodies: HashMap<ExecutableKey, std::rc::Rc<TransportLayouts>>,
     protocol_callbacks: ProtocolCallbackMap,
     protocol_impls: ProtocolImplMap,
@@ -247,6 +250,8 @@ pub struct World {
     /// prints while the program is compiled.
     output: Box<dyn fz_runtime::output::OutputSink>,
     namespaces: NamespaceStore,
+    /// `Kernel`'s identity, once its name has been interned.
+    kernel: Option<ModuleId>,
     types: Types,
     pub(super) whole_value_lane_counts: HashMap<Ty, usize>,
     transport: TransportStore,
@@ -475,7 +480,8 @@ impl World {
             static_callees: StaticCalleeMap::new(),
             static_reach: StaticReachMap::new(),
             executable_reach: HashMap::default(),
-            transport_interfaces: HashMap::default(),
+            transport_inputs: HashMap::default(),
+            transport_returns: HashMap::default(),
             transport_bodies: HashMap::default(),
             protocol_callbacks: ProtocolCallbackMap::new(),
             protocol_impls: ProtocolImplMap::new(),
@@ -499,6 +505,7 @@ impl World {
             macro_memos: HashMap::default(),
             output: Box::new(fz_runtime::output::StdoutOutput),
             namespaces: NamespaceStore::new(),
+            kernel: None,
             types,
             whole_value_lane_counts: HashMap::default(),
             transport,
@@ -2469,18 +2476,32 @@ impl World {
             .collect()
     }
 
-    /// Publishes an executable's interface layouts; true when they differ from
-    /// what was published before.
-    pub(crate) fn define_transport_interface(
+    /// Publishes the layouts of an executable's inputs; true when they differ
+    /// from what was published before.
+    pub(crate) fn define_transport_inputs(
         &mut self,
         executable: ExecutableKey,
         layouts: std::rc::Rc<TransportLayouts>,
     ) -> bool {
-        define_changed(&mut self.transport_interfaces, executable, layouts)
+        define_changed(&mut self.transport_inputs, executable, layouts)
     }
 
-    pub(crate) fn transport_interface(&self, executable: &ExecutableKey) -> Option<&std::rc::Rc<TransportLayouts>> {
-        self.transport_interfaces.get(executable)
+    pub(crate) fn transport_inputs(&self, executable: &ExecutableKey) -> Option<&std::rc::Rc<TransportLayouts>> {
+        self.transport_inputs.get(executable)
+    }
+
+    /// Publishes the layout of an executable's return; true when it differs
+    /// from what was published before.
+    pub(crate) fn define_transport_return(
+        &mut self,
+        executable: ExecutableKey,
+        layouts: std::rc::Rc<TransportLayouts>,
+    ) -> bool {
+        define_changed(&mut self.transport_returns, executable, layouts)
+    }
+
+    pub(crate) fn transport_return(&self, executable: &ExecutableKey) -> Option<&std::rc::Rc<TransportLayouts>> {
+        self.transport_returns.get(executable)
     }
 
     /// Publishes an executable's body layouts; true when they differ from what
@@ -2659,16 +2680,34 @@ impl World {
             .expect("module interface should only be read when it exists")
     }
 
-    /// Binds `symbol` as the callable `name` that an `import` of `module`
-    /// brings into `scope`.
+    /// Binds `symbol` as the callable `name/arity` that an `import` of
+    /// `module` brings into `scope`.
     pub(crate) fn bind_import(
         &mut self,
         scope: Namespace,
         module: ModuleId,
         name: &str,
+        arity: usize,
         symbol: NamespaceSymbol,
     ) -> Namespace {
-        self.namespaces.bind_import(scope, name, symbol, module)
+        self.namespaces.bind_import(scope, name, symbol, module, arity)
+    }
+
+    /// `scope` with `name/arity` left out of what its import of `module`
+    /// brings in.
+    pub(crate) fn bind_import_exception(
+        &mut self,
+        scope: Namespace,
+        module: ModuleId,
+        name: &str,
+        arity: usize,
+    ) -> Namespace {
+        self.namespaces.bind_import_exception(scope, module, name, arity)
+    }
+
+    /// Whether `scope` holds a live import of `module`.
+    pub(crate) fn imports(&self, scope: Namespace, module: ModuleId) -> bool {
+        self.namespaces.imports(scope, module)
     }
 
     /// `scope` with the bindings an earlier import of `module` made retired.
@@ -3220,50 +3259,213 @@ impl World {
         name: &str,
         arity: usize,
     ) -> Option<NamespaceSymbol> {
-        self.namespaces
-            .lookup_best_matching(head, name, |symbol| match symbol {
-                NamespaceSymbol::Function(function)
+        self.lookup_bare_callable(head, name, arity)
+            .map(|callable| callable.reached)
+    }
+
+    /// What the bare name `name/arity` reaches in the scope at `head`, and the
+    /// other meaning the scope holds for it: a function of a module and an
+    /// import from another module, bound under the same name and arity.
+    /// `Kernel`'s own forms have no function for a binding to name, so a
+    /// module's function the scope reaches is set against `Kernel`'s table
+    /// when no binding is an import of it.
+    pub(crate) fn lookup_bare_callable(&mut self, head: Namespace, name: &str, arity: usize) -> Option<BareCallable> {
+        let kernel = self.kernel_module();
+        let mut exact = ExactBindings::default();
+        let (best, kernel_import) = self
+            .namespaces
+            .lookup_best_matching(head, name, kernel, |symbol, from| {
+                let (NamespaceSymbol::Function(function)
                 | NamespaceSymbol::Macro(function)
-                | NamespaceSymbol::Callable(function) => {
-                    callable_match_score(self.function_arity(*function), self.function_variadic(*function), arity)
+                | NamespaceSymbol::Callable(function)) = symbol
+                else {
+                    return None;
+                };
+                let score =
+                    callable_match_score(self.function_arity(*function), self.function_variadic(*function), arity)?;
+                if score == CallableMatchScore::Exact {
+                    exact.note(symbol, from);
                 }
-                NamespaceSymbol::Module(_) | NamespaceSymbol::Type(_) | NamespaceSymbol::Splice(_) => None,
-            })
-            .cloned()
-            .map(|symbol| self.resolve_callable_symbol(symbol))
+                Some(score)
+            });
+        let (reached, imported_from) = best?;
+        let reached = reached.clone();
+        let rival = match imported_from {
+            Some(_) => exact.function.map(Rival::LocalDefinition),
+            None => self.import_naming_too(&reached, &exact, || {
+                kernel_form_importer(kernel, name, arity, &kernel_import)
+            }),
+        };
+        Some(BareCallable {
+            reached: self.resolve_callable_symbol(reached),
+            imported_from,
+            rival,
+        })
+    }
+
+    /// The module whose import names the bare name too, when `reached` is a
+    /// module's own function of exactly the asked arity. `kernel_form` answers
+    /// `Kernel` when the name is one of its forms the scope's import brings in,
+    /// and is asked only when no binding is an import of the name.
+    fn import_naming_too(
+        &self,
+        reached: &NamespaceSymbol,
+        exact: &ExactBindings,
+        kernel_form: impl FnOnce() -> Option<ModuleId>,
+    ) -> Option<Rival> {
+        let (NamespaceSymbol::Function(local) | NamespaceSymbol::Callable(local)) = reached else {
+            return None;
+        };
+        if exact.function != Some(*local) {
+            return None;
+        }
+        let module = self.function_module(*local);
+        if module.is_global() {
+            return None;
+        }
+        exact
+            .imported_from_other_than(module)
+            .or_else(|| kernel_form().filter(|kernel| *kernel != module))
+            .map(Rival::ImportFrom)
+    }
+
+    /// `Kernel`'s identity. Its name is interned the first time it is asked
+    /// for.
+    fn kernel_module(&mut self) -> ModuleId {
+        match self.kernel {
+            Some(kernel) => kernel,
+            None => {
+                let kernel = self.reference_module(ModuleName::from_segments(vec!["Kernel".to_string()]));
+                *self.kernel.insert(kernel)
+            }
+        }
+    }
+
+    /// The definition and the importer that Elixir sets against each other
+    /// when `user` uses the bare name `name/arity` and reaches `callable`: the
+    /// user's module defines the function itself, and an import from another
+    /// module is in scope at the use. A definition a
+    /// macro call produced after the walk reached `user` is in no scope
+    /// `user` captured, so the module is asked for it.
+    ///
+    /// Elixir records such a use in `elixir_import:record/4` and refuses the
+    /// definition in `ensure_no_local_conflict/3`. It records none for code a
+    /// module body runs, for code outside any module, or for a module's import
+    /// of its own function, and reads only the definitions of the module it
+    /// closes.
+    pub(crate) fn import_conflict(
+        &self,
+        user: BareUser,
+        name: &str,
+        arity: usize,
+        callable: &BareCallable,
+    ) -> Option<ImportConflict> {
+        let module = user.module;
+        if module.is_global() {
+            return None;
+        }
+        let (local, importer) = match (&callable.reached, callable.imported_from, callable.rival) {
+            (
+                NamespaceSymbol::Function(local) | NamespaceSymbol::Callable(local),
+                None,
+                Some(Rival::ImportFrom(importer)),
+            ) => (*local, importer),
+            (_, Some(importer), Some(Rival::LocalDefinition(local))) => (local, importer),
+            (_, Some(importer), None) => (self.function_defined_by(module, name, arity)?, importer),
+            _ => return None,
+        };
+        let conflicts =
+            self.function_module(local) == module && importer != module && !self.runs_in_a_module_body(user.function);
+        conflicts.then_some(ImportConflict { local, importer })
+    }
+
+    /// Elixir's refusal of a bare use that `import_conflict` finds, at the
+    /// name of the definition, or at the use when the definition's source is
+    /// not noted.
+    pub(crate) fn bare_use_refusal(
+        &self,
+        user: BareUser,
+        name: &str,
+        arity: usize,
+        callable: &BareCallable,
+        used_at: crate::source::Span,
+    ) -> Option<Diagnostic> {
+        let conflict = self.import_conflict(user, name, arity, callable)?;
+        let name_span = self.definition_name_span(conflict.local).unwrap_or(used_at);
+        let importer = self.diagnosed_module_name(conflict.importer);
+        Some(super::source_diagnostics::import_conflict_diagnostic(
+            name_span, &importer, name, arity,
+        ))
+    }
+
+    /// Whether `function` is code a module body runs while the module is
+    /// being defined, which is no function of the module.
+    fn runs_in_a_module_body(&self, function: FunctionId) -> bool {
+        self.function_ref(function)
+            .lexical_owner()
+            .source_name()
+            .is_some_and(definition_time::is_evaluator_name)
+    }
+
+    /// The function `name/arity` that `module` declares with `def` or `defp`.
+    fn function_defined_by(&self, module: ModuleId, name: &str, arity: usize) -> Option<FunctionId> {
+        let function = self.functions.named(module, name, arity)?;
+        (self.functions.declared_kind(function)? != DeclaredCallableKind::Macro).then_some(function)
+    }
+
+    /// Every binding of the callable `name` the scope at `head` holds, by
+    /// arity, each arity's bindings newest first: the scope's own definitions
+    /// and the modules whose `import` brought the name in. `Kernel`'s own forms
+    /// have no function for a binding to name, so while the scope imports
+    /// `Kernel` its table (`kernel_import_arities`) names `Kernel` as an
+    /// importer of every arity the scope's import did not except and no
+    /// binding already took from it.
+    pub(crate) fn callable_origins(&mut self, head: Namespace, name: &str) -> BTreeMap<usize, Vec<CallableOrigin>> {
+        let kernel = self.kernel_module();
+        let mut origins: BTreeMap<usize, Vec<CallableOrigin>> = BTreeMap::new();
+        let kernel_import = self.namespaces.bindings_of(head, name, kernel, |symbol, from| {
+            if let NamespaceSymbol::Function(function)
+            | NamespaceSymbol::Macro(function)
+            | NamespaceSymbol::Callable(function) = symbol
+            {
+                let origin = from.map_or(CallableOrigin::Local(*function), CallableOrigin::Imported);
+                origins.entry(self.function_arity(*function)).or_default().push(origin);
+            }
+        });
+        let from_kernel = CallableOrigin::Imported(kernel);
+        for &arity in super::kernel_imports::kernel_import_arities(name) {
+            if !kernel_import.brings_in(arity) {
+                continue;
+            }
+            let bindings = origins.entry(arity).or_default();
+            if !bindings.contains(&from_kernel) {
+                bindings.push(from_kernel);
+            }
+        }
+        origins
     }
 
     /// Every function and macro the scope at `head` imports under `name`, as
     /// Elixir's `elixir_dispatch:find_imports/3` lists them: `(arity, module)`
     /// pairs in ascending arity. A definition of the module itself is no import
-    /// and hides an import of its arity. `Kernel`'s own forms have no function
-    /// for a binding to name, so while the scope imports `Kernel` its table
-    /// (`kernel_import_arities`) supplies the arities no binding settled.
+    /// and hides an import of its arity.
     pub(crate) fn imports_named(&mut self, head: Namespace, name: &str) -> Vec<(usize, ModuleId)> {
-        let kernel = self.reference_module(ModuleName::from_segments(vec!["Kernel".to_string()]));
-        let mut settled: std::collections::BTreeMap<usize, Option<ModuleId>> = std::collections::BTreeMap::new();
-        let mut kernel_imported = false;
-        for (bound, symbol, from) in self.namespaces.named_origins(head) {
-            kernel_imported |= from == Some(kernel);
-            if bound != name {
-                continue;
-            }
-            if let NamespaceSymbol::Function(function)
-            | NamespaceSymbol::Macro(function)
-            | NamespaceSymbol::Callable(function) = symbol
-            {
-                settled.entry(self.function_arity(*function)).or_insert(from);
-            }
-        }
-        if kernel_imported {
-            for &arity in super::kernel_imports::kernel_import_arities(name) {
-                settled.entry(arity).or_insert(Some(kernel));
-            }
-        }
-        settled
+        self.callable_origins(head, name)
             .into_iter()
-            .filter_map(|(arity, module)| Some((arity, module?)))
+            .filter_map(|(arity, bindings)| match bindings.first()? {
+                CallableOrigin::Imported(module) => Some((arity, *module)),
+                CallableOrigin::Local(_) => None,
+            })
             .collect()
+    }
+
+    /// Where the name of `function`'s first clause is written, when its source
+    /// has been noted.
+    pub(crate) fn definition_name_span(&self, function: FunctionId) -> Option<crate::source::Span> {
+        let root = self.function_source(function)?.declared_root()?;
+        let sources = self.source_map();
+        let sources = sources.borrow();
+        Some(super::quoted_surface::definition_name_span(root, &sources).expect("a noted source names its head"))
     }
 
     /// Whether `function`, a macro, may be called by its qualified name from
@@ -3312,9 +3514,23 @@ impl World {
         name: &crate::ast::CallableName,
         arity: usize,
     ) -> Option<NamespaceSymbol> {
+        self.lookup_named_callable(head, name, arity)
+            .map(|callable| callable.reached)
+    }
+
+    /// What a callee's name reaches here. A qualified name has one meaning,
+    /// the one its module gives it.
+    pub(crate) fn lookup_named_callable(
+        &mut self,
+        head: Namespace,
+        name: &crate::ast::CallableName,
+        arity: usize,
+    ) -> Option<BareCallable> {
         match self.callable_name_qualifier(head, name) {
-            None => self.lookup_callable_namespace(head, &name.name, arity),
-            Some(module) => self.lookup_module_callable(module, &name.name, arity),
+            None => self.lookup_bare_callable(head, &name.name, arity),
+            Some(module) => self
+                .lookup_module_callable(module, &name.name, arity)
+                .map(BareCallable::with_one_meaning),
         }
     }
 
@@ -3366,8 +3582,9 @@ impl World {
     }
 
     pub(crate) fn min_variadic_arity(&mut self, head: Namespace, name: &str) -> Option<usize> {
+        let kernel = self.kernel_module();
         self.namespaces
-            .lookup_best_matching(head, name, |symbol| match symbol {
+            .lookup_best_matching(head, name, kernel, |symbol, _| match symbol {
                 NamespaceSymbol::Function(function) | NamespaceSymbol::Macro(function)
                     if self.function_variadic(*function) =>
                 {
@@ -3375,7 +3592,8 @@ impl World {
                 }
                 _ => None,
             })
-            .map(|symbol| match symbol {
+            .0
+            .map(|(symbol, _)| match symbol {
                 NamespaceSymbol::Function(function) | NamespaceSymbol::Macro(function) => {
                     self.function_arity(*function)
                 }
@@ -3965,7 +4183,8 @@ impl World {
             | FactKey::RuntimeDemandInput(_)
             | FactKey::RuntimeDemand(_)
             | FactKey::RuntimeDemandInputs(_)
-            | FactKey::TransportInterface(_)
+            | FactKey::TransportInputs(_)
+            | FactKey::TransportReturn(_)
             | FactKey::TransportBody(_)
             | FactKey::IncomingInputSlot(_) => Some(Self::unresolved_internal_issue(fact)),
         }
@@ -4311,6 +4530,60 @@ pub(super) fn dedupe_job_facts(mut facts: Vec<FactKey>) -> Vec<FactKey> {
 fn first_occurrences(facts: &[FactKey]) -> Vec<bool> {
     let mut seen = HashSet::with_capacity_and_hasher(facts.len(), Default::default());
     facts.iter().map(|fact| seen.insert(fact)).collect()
+}
+
+/// `kernel`, when `name/arity` is one of `Kernel`'s own forms, which no binding
+/// names, and the scope's import of `Kernel` brings it in.
+fn kernel_form_importer(kernel: ModuleId, name: &str, arity: usize, kernel_import: &ImportOf) -> Option<ModuleId> {
+    let is_kernel_form = super::kernel_imports::kernel_import_arities(name).contains(&arity);
+    (is_kernel_form && kernel_import.brings_in(arity)).then_some(kernel)
+}
+
+/// The newest bindings of exactly the asked arity that one walk of a scope
+/// met: a function no import brought in, and up to two importing modules.
+#[derive(Default)]
+struct ExactBindings {
+    function: Option<FunctionId>,
+    importers: [Option<ModuleId>; 2],
+}
+
+impl ExactBindings {
+    fn note(&mut self, symbol: &NamespaceSymbol, imported_from: Option<ModuleId>) {
+        match (symbol, imported_from) {
+            (NamespaceSymbol::Function(function) | NamespaceSymbol::Callable(function), None) => {
+                self.function.get_or_insert(*function);
+            }
+            (_, Some(importer)) if self.importers[0].is_none() => self.importers[0] = Some(importer),
+            (_, Some(importer)) if self.importers[0] != Some(importer) => {
+                self.importers[1].get_or_insert(importer);
+            }
+            _ => {}
+        }
+    }
+
+    /// The newest importer that is not `module`: a module's import of its own
+    /// function is that function.
+    fn imported_from_other_than(&self, module: ModuleId) -> Option<ModuleId> {
+        self.importers
+            .into_iter()
+            .flatten()
+            .find(|importer| *importer != module)
+    }
+}
+
+/// The function whose code uses a bare name, and the module that code
+/// belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BareUser {
+    pub(crate) module: ModuleId,
+    pub(crate) function: FunctionId,
+}
+
+/// A module's own function and the module whose import names it too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ImportConflict {
+    pub(crate) local: FunctionId,
+    pub(crate) importer: ModuleId,
 }
 
 fn callable_match_score(fixed_arity: usize, variadic: bool, actual_arity: usize) -> Option<CallableMatchScore> {

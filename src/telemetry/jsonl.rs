@@ -510,6 +510,7 @@ impl JsonlBackend {
         );
         for name in [
             crate::compiler2::pull::PRODUCT_DISPLACED_EVENT,
+            crate::compiler2::pull::PRODUCT_RETRACTED_EVENT,
             crate::compiler2::pull::PRODUCT_CACHE_HIT_EVENT,
         ] {
             let moved_product_backend = Rc::clone(&backend);
@@ -1373,6 +1374,7 @@ fn is_public_compiler2_trace_event(ev: &Event<'_, '_, '_>) -> bool {
             | ["fz", "compiler2", "pull", "product", "settled"]
             | ["fz", "compiler2", "pull", "product", "cache_hit"]
             | ["fz", "compiler2", "pull", "product", "displaced"]
+            | ["fz", "compiler2", "pull", "product", "retracted"]
             | ["fz", "compiler2", "pull", "product", "requested"]
             | ["fz", "compiler2", "pull", "product", "evaluated"]
             | ["fz", "compiler2", "pull", "product", "validation"]
@@ -2499,10 +2501,9 @@ fn write_job_identity(out: &mut String, job: &crate::compiler2::Job) {
         Job::DeriveTypeDef(type_name) => write_type_name(out, type_name),
         Job::SeedRoot(root) => write_root_id(out, *root),
         Job::SeedActivation(key) | Job::AnalyzeActivation(key) => write_activation_key(out, key),
-        Job::DeriveExecutableFacts(key)
-        | Job::DeriveRuntimeDemand(key)
-        | Job::DeriveTransportInterface(key)
-        | Job::DeriveTransportBody(key) => write_executable_key(out, key),
+        Job::DeriveExecutableFacts(key) | Job::DeriveRuntimeDemand(key) | Job::DeriveTransportLayout(key, _) => {
+            write_executable_key(out, key)
+        }
         Job::DeriveExecutableReach(seed) => write_executable_reach_identity(out, seed),
         Job::DeriveCallableConstructionTarget(key) => write_callable_construction_target_key(out, key),
     }
@@ -2558,7 +2559,8 @@ fn write_fact_identity(out: &mut String, fact: &crate::compiler2::FactKey) {
         | FactKey::ExecutableFacts(key)
         | FactKey::RuntimeDemandInput(key)
         | FactKey::RuntimeDemand(key)
-        | FactKey::TransportInterface(key)
+        | FactKey::TransportInputs(key)
+        | FactKey::TransportReturn(key)
         | FactKey::TransportBody(key)
         | FactKey::RuntimeDemandInputs(key) => write_executable_key(out, key),
         FactKey::ExecutableReach(seed) => write_executable_reach_identity(out, seed),
@@ -2806,7 +2808,8 @@ fn fact_kind(fact: &crate::compiler2::FactKey) -> &'static str {
         FactKey::Recursive(_) => "Recursive",
         FactKey::StaticReach(_) => "StaticReach",
         FactKey::ExecutableReach(..) => "ExecutableReach",
-        FactKey::TransportInterface(_) => "TransportInterface",
+        FactKey::TransportInputs(_) => "TransportInputs",
+        FactKey::TransportReturn(_) => "TransportReturn",
         FactKey::TransportBody(_) => "TransportBody",
         FactKey::InputDemand(_) => "InputDemand",
         FactKey::RootEntry(_) => "RootEntry",
@@ -2826,8 +2829,9 @@ fn fact_kind(fact: &crate::compiler2::FactKey) -> &'static str {
     }
 }
 
-fn job_kind(job: &crate::compiler2::Job) -> &'static str {
+pub(crate) fn job_kind(job: &crate::compiler2::Job) -> &'static str {
     use crate::compiler2::Job;
+    use crate::compiler2::TransportLayoutPart;
 
     match job {
         Job::IndexCode(_) => "IndexCode",
@@ -2846,8 +2850,11 @@ fn job_kind(job: &crate::compiler2::Job) -> &'static str {
         Job::DeriveRecursive(_) => "DeriveRecursive",
         Job::DeriveStaticReach(_) => "DeriveStaticReach",
         Job::DeriveExecutableReach(..) => "DeriveExecutableReach",
-        Job::DeriveTransportInterface(_) => "DeriveTransportInterface",
-        Job::DeriveTransportBody(_) => "DeriveTransportBody",
+        Job::DeriveTransportLayout(_, part) => match part {
+            TransportLayoutPart::Inputs => "DeriveTransportInputs",
+            TransportLayoutPart::Return => "DeriveTransportReturn",
+            TransportLayoutPart::Body => "DeriveTransportBody",
+        },
         Job::DeriveInputDemand(_) => "DeriveInputDemand",
         Job::SeedRoot(_) => "SeedRoot",
         Job::SeedActivation(_) => "SeedActivation",

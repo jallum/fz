@@ -1,4 +1,5 @@
-use super::{BindingId, FunctionMap, ModuleMap, NamespaceStore, NamespaceSymbol, TypeName};
+use super::namespace::ImportOf;
+use super::{BindingId, FunctionMap, ModuleId, ModuleMap, NamespaceStore, NamespaceSymbol, TypeName};
 
 #[test]
 fn compiler2_namespace_type_binding_coexists_with_a_value_of_the_same_name() {
@@ -174,4 +175,199 @@ fn compiler2_namespace_splice_is_bound_by_what_its_value_says() {
         first, other,
         "a splice whose value differs binds a namespace of its own"
     );
+}
+
+/// A scope that imports `a/1`, `b/1` and `b/2` from `L`, binds its own `b`,
+/// and imports another module's `b/1`.
+struct ImportedScope {
+    namespaces: NamespaceStore,
+    l: ModuleId,
+    a: NamespaceSymbol,
+    b1: NamespaceSymbol,
+    b2: NamespaceSymbol,
+    own_b: NamespaceSymbol,
+    other_b: NamespaceSymbol,
+    head: BindingId,
+}
+
+fn imported_scope() -> ImportedScope {
+    let mut modules = ModuleMap::new();
+    let mut functions = FunctionMap::new();
+    let mut namespaces = NamespaceStore::new();
+    let name = |text| crate::modules::identity::ModuleName::parse_dotted(text).unwrap();
+    let l = modules.reference(name("L"));
+    let other = modules.reference(name("Other"));
+    let own = modules.reference(name("M"));
+    let a = NamespaceSymbol::Function(functions.reference(l, None, "a", 1));
+    let b1 = NamespaceSymbol::Function(functions.reference(l, None, "b", 1));
+    let b2 = NamespaceSymbol::Function(functions.reference(l, None, "b", 2));
+    let own_b = NamespaceSymbol::Function(functions.reference(own, None, "b", 1));
+    let other_b = NamespaceSymbol::Function(functions.reference(other, None, "b", 1));
+
+    let head = namespaces.bind(BindingId::END, "b", own_b.clone());
+    let head = namespaces.bind_import(head, "b", other_b.clone(), other, 1);
+    let head = namespaces.bind_import(head, "a", a.clone(), l, 1);
+    let head = namespaces.bind_import(head, "b", b1.clone(), l, 1);
+    let head = namespaces.bind_import(head, "b", b2.clone(), l, 2);
+    ImportedScope {
+        namespaces,
+        l,
+        a,
+        b1,
+        b2,
+        own_b,
+        other_b,
+        head,
+    }
+}
+
+fn live_symbols(namespaces: &NamespaceStore, head: BindingId) -> Vec<NamespaceSymbol> {
+    namespaces.named(head).map(|(_, symbol)| symbol.clone()).collect()
+}
+
+#[test]
+fn compiler2_namespace_import_exception_hides_only_the_binding_its_module_imported_at_that_arity() {
+    let mut scope = imported_scope();
+    let excepted = scope.namespaces.bind_import_exception(scope.head, scope.l, "b", 1);
+
+    assert_eq!(
+        live_symbols(&scope.namespaces, excepted),
+        vec![
+            scope.b2.clone(),
+            scope.a.clone(),
+            scope.other_b.clone(),
+            scope.own_b.clone()
+        ],
+        "leaving b/1 out of the import of L hides L's b/1 and nothing else: not L's b/2, not \
+         another module's b/1, not the scope's own b",
+    );
+    assert_eq!(
+        live_symbols(&scope.namespaces, scope.head).len(),
+        5,
+        "the scope before the exception still sees every binding",
+    );
+}
+
+#[test]
+fn compiler2_namespace_import_exceptions_add_up_until_the_module_is_imported_again() {
+    let mut scope = imported_scope();
+    let without_b1 = scope.namespaces.bind_import_exception(scope.head, scope.l, "b", 1);
+    let without_a = scope.namespaces.bind_import_exception(without_b1, scope.l, "a", 1);
+    assert_eq!(
+        live_symbols(&scope.namespaces, without_a),
+        vec![scope.b2.clone(), scope.other_b.clone(), scope.own_b.clone()],
+        "a second exception leaves its name out as well as the first one's",
+    );
+
+    let replaced = scope.namespaces.replace_imports_of(without_a, scope.l);
+    let again = scope
+        .namespaces
+        .bind_import(replaced, "b", scope.b1.clone(), scope.l, 1);
+    assert_eq!(
+        live_symbols(&scope.namespaces, again),
+        vec![scope.b1.clone(), scope.other_b.clone(), scope.own_b.clone()],
+        "an import that replaces the module's bindings ends the earlier exceptions, so the b/1 \
+         it binds is live",
+    );
+}
+
+#[test]
+fn compiler2_namespace_imports_a_module_while_one_of_its_imported_bindings_is_live() {
+    let mut scope = imported_scope();
+    assert!(scope.namespaces.imports(scope.head, scope.l));
+    assert!(
+        !scope.namespaces.imports(BindingId::END, scope.l),
+        "a scope with no binding from the module does not import it",
+    );
+
+    let mut head = scope.head;
+    for (name, arity) in [("a", 1), ("b", 1)] {
+        head = scope.namespaces.bind_import_exception(head, scope.l, name, arity);
+    }
+    assert!(
+        scope.namespaces.imports(head, scope.l),
+        "b/2 is still imported from the module",
+    );
+    let nothing_left = scope.namespaces.bind_import_exception(head, scope.l, "b", 2);
+    assert!(
+        !scope.namespaces.imports(nothing_left, scope.l),
+        "with every imported name left out, the scope imports nothing from the module",
+    );
+}
+
+/// What one pass over the scope at `head` says of `module`'s import of `max`.
+fn import_of_max(namespaces: &NamespaceStore, head: BindingId, module: ModuleId) -> ImportOf {
+    namespaces.bindings_of(head, "max", module, |_, _| {})
+}
+
+#[test]
+fn compiler2_namespace_import_exception_lasts_until_the_module_is_imported_again() {
+    let mut modules = ModuleMap::new();
+    let mut functions = FunctionMap::new();
+    let mut namespaces = NamespaceStore::new();
+    let kernel = modules.reference(crate::modules::identity::ModuleName::parse_dotted("Kernel").unwrap());
+    let other = modules.reference(crate::modules::identity::ModuleName::parse_dotted("Other").unwrap());
+    let min = functions.reference(kernel, None, "min", 2);
+
+    let excepting = namespaces.bind_import_exception(BindingId::END, kernel, "max", 2);
+    let excepting = namespaces.bind_import(excepting, "min", NamespaceSymbol::Function(min), kernel, 2);
+    assert!(!import_of_max(&namespaces, excepting, kernel).brings_in(2));
+    assert!(
+        import_of_max(&namespaces, excepting, kernel).brings_in(3),
+        "an exception names one arity"
+    );
+    assert!(
+        !import_of_max(&namespaces, excepting, other).brings_in(2),
+        "a module the scope does not import brings nothing in"
+    );
+    assert_eq!(namespaces.lookup(excepting, "max"), None, "an exception binds no name");
+
+    let again = namespaces.replace_imports_of(excepting, kernel);
+    assert!(
+        !import_of_max(&namespaces, again, kernel).brings_in(2),
+        "the import that excepted is replaced, and nothing is imported in its place yet"
+    );
+    let again = namespaces.bind_import(again, "min", NamespaceSymbol::Function(min), kernel, 2);
+    assert!(
+        import_of_max(&namespaces, again, kernel).brings_in(2),
+        "importing the module again brings back what the replaced import left out"
+    );
+}
+
+#[test]
+fn compiler2_namespace_one_pass_shows_a_names_live_bindings_and_answers_for_an_importer() {
+    let mut modules = ModuleMap::new();
+    let mut functions = FunctionMap::new();
+    let mut namespaces = NamespaceStore::new();
+    let kernel = modules.reference(crate::modules::identity::ModuleName::parse_dotted("Kernel").unwrap());
+    let own = modules.reference(crate::modules::identity::ModuleName::parse_dotted("M").unwrap());
+    let kernel_max = functions.reference(kernel, None, "max", 2);
+    let kernel_min = functions.reference(kernel, None, "min", 2);
+    let own_max = functions.reference(own, None, "max", 2);
+
+    let prelude = namespaces.bind_import(BindingId::END, "max", NamespaceSymbol::Function(kernel_max), kernel, 2);
+    let replaced = namespaces.replace_imports_of(prelude, kernel);
+    let excepting = namespaces.bind_import_exception(replaced, kernel, "max", 2);
+    let excepting = namespaces.bind_import(excepting, "min", NamespaceSymbol::Function(kernel_min), kernel, 2);
+    let head = namespaces.bind(excepting, "max", NamespaceSymbol::Function(own_max));
+
+    let mut shown = Vec::new();
+    let import = namespaces.bindings_of(head, "max", kernel, |symbol, from| shown.push((symbol.clone(), from)));
+    assert_eq!(
+        shown,
+        vec![(NamespaceSymbol::Function(own_max), None)],
+        "the binding the replaced import made is not live, and another name's binding is not shown"
+    );
+    assert!(!import.brings_in(2), "the live import leaves max/2 out");
+    assert!(import.brings_in(1), "and brings in every other arity");
+
+    let mut before_replacement = Vec::new();
+    let import = namespaces.bindings_of(prelude, "max", kernel, |symbol, from| {
+        before_replacement.push((symbol.clone(), from))
+    });
+    assert_eq!(
+        before_replacement,
+        vec![(NamespaceSymbol::Function(kernel_max), Some(kernel))]
+    );
+    assert!(import.brings_in(2));
 }

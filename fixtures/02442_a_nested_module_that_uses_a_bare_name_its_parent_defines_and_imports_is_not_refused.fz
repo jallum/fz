@@ -1,0 +1,18 @@
+#---
+# purpose: "a nested module may use g/1 by its bare name where the parent's import of L.g/1 is in scope and the parent defines a g/1 of its own below, as in Elixir: the use reaches L.g/1, and the nested module defines no g/1 for the import to conflict with"
+# kind: run
+# oracle: self
+# oracle.stamp: b708aeee2ec1a7ec
+#---
+defmodule L do
+  def g(x), do: x * 1000
+end
+defmodule M do
+  import L
+  defmodule B do
+    def f(), do: g(1)
+  end
+  def g(x), do: x + 1
+  def main(), do: IO.inspect({M.B.f(), M.g(1)})
+end
+M.main()

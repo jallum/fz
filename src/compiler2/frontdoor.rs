@@ -8,7 +8,7 @@ use crate::diag::{
     codes::{PARSE_EMPTY_CLAUSE_BODY, PARSE_EXPECTED_TOKEN},
 };
 use crate::dispatch_matrix::ProjectedProperty;
-use crate::parser::lexer::{Lexer, Sigil, SigilPiece, Tok, Token, function_name, is_infix_only_continuation};
+use crate::parser::lexer::{Lexer, Sigil, StringPiece, Tok, Token, function_name, is_infix_only_continuation};
 use crate::source::{SourceVersion, Span};
 use crate::telemetry::RawSpanTelemetry;
 use fz_runtime::any_value::Stored;
@@ -283,7 +283,7 @@ impl<'t> FrontDoorParser<'t> {
     /// An attribute's value: an expression, or keyword entries written
     /// without brackets, as `@doc since: "1.0"` writes them.
     fn parse_attribute_value(&mut self, module_path: &[String]) -> Result<Stored, FrontDoorError> {
-        if matches!(self.peek(), Tok::KwKey(_)) {
+        if self.at_keyword_key() {
             return self.parse_keyword_list_expr(module_path, &[], &Tok::Eof);
         }
         Ok(self.parse_expr(module_path, &[])?.root)
@@ -851,6 +851,12 @@ impl<'t> FrontDoorParser<'t> {
     fn parse_extern_message(&mut self) -> Result<Stored, FrontDoorError> {
         let bytes = match self.bump() {
             Tok::Binary(bytes) => bytes,
+            Tok::Interpolated(_) => {
+                return Err(self.error(
+                    "`message:` takes a literal string, and this one interpolates: \
+                     an exception message is fixed text in the declaration",
+                ));
+            }
             other => {
                 return Err(self.error(format!(
                     "`message:` takes a literal string, got {}",
@@ -858,12 +864,6 @@ impl<'t> FrontDoorParser<'t> {
                 )));
             }
         };
-        if self.peek_is(&Tok::Concat) {
-            return Err(self.error(
-                "`message:` takes a literal string, and this one interpolates: \
-                 an exception message is fixed text in the declaration",
-            ));
-        }
         let text = std::str::from_utf8(bytes)
             .map_err(|error| self.error(format!("extern failure message must be valid UTF-8: {error}")))?;
         Ok(self.builder.utf8_binary(text))
@@ -1048,7 +1048,7 @@ impl<'t> FrontDoorParser<'t> {
             let op = function_name(self.peek()).expect("an infix token names a function");
             self.advance();
             self.skip_newlines();
-            let rhs = if op == "when" && matches!(self.peek(), Tok::KwKey(_)) {
+            let rhs = if op == "when" && self.at_keyword_key() {
                 let start = self.cur_span();
                 let root = self.parse_keyword_list_expr(module_path, scope, &Tok::Eof)?;
                 ParsedExpr::plain(root, start.merge(self.prev_span()))
@@ -1114,6 +1114,14 @@ impl<'t> FrontDoorParser<'t> {
             }
             Tok::Upper(name) => self.parse_alias_expr(name, start),
             Tok::Sigil(sigil) => self.parse_sigil_call(sigil, start, module_path, scope),
+            Tok::Interpolated(pieces) => Ok(ParsedExpr::plain(
+                self.interpolated_binary(pieces, start, module_path, scope)?,
+                start,
+            )),
+            Tok::InterpolatedAtom(pieces) => Ok(ParsedExpr::plain(
+                self.interpolated_atom(pieces, start, module_path, scope)?,
+                start,
+            )),
             Tok::LParen => {
                 let root = self.with_matched_do_boundary(|parser| {
                     parser.with_comma_unbound(|parser| {
@@ -1186,18 +1194,7 @@ impl<'t> FrontDoorParser<'t> {
         scope: &[String],
     ) -> Result<ParsedExpr<'t>, FrontDoorError> {
         let meta = self.meta(span)?;
-        let mut pieces = Vec::new();
-        for piece in &sigil.pieces {
-            pieces.push(match piece {
-                SigilPiece::Text(bytes) => self.builder.bitstring(bytes, (bytes.len() * 8) as u64),
-                SigilPiece::Interpolation(tokens) => {
-                    let text = self.parse_interpolation(tokens, module_path, scope)?;
-                    let binary = self.builder.user_variable("binary", &meta);
-                    self.builder.call("::", &meta, &[text, binary])
-                }
-            });
-        }
-        let body = self.builder.call("<<>>", &meta, &pieces);
+        let body = self.interpolated_binary(&sigil.pieces, span, module_path, scope)?;
         let modifiers: Vec<Stored> = sigil
             .modifiers
             .bytes()
@@ -1210,8 +1207,67 @@ impl<'t> FrontDoorParser<'t> {
         Ok(ParsedExpr::plain(call, span))
     }
 
+    /// The string `pieces` spell, as Elixir quotes it: one `<<>>` whose
+    /// literal pieces are binaries and whose interpolations are
+    /// `Kernel.to_string(expr)::binary` segments. A string, a heredoc, a
+    /// sigil's body and the name of an interpolated atom are all read here.
+    fn interpolated_binary(
+        &mut self,
+        pieces: &'t [StringPiece],
+        span: Span,
+        module_path: &[String],
+        scope: &[String],
+    ) -> Result<Stored, FrontDoorError> {
+        let meta = self.meta(span)?;
+        let mut segments = Vec::new();
+        for piece in pieces {
+            segments.push(match piece {
+                StringPiece::Text(bytes) => self.builder.bitstring(bytes, (bytes.len() * 8) as u64),
+                StringPiece::Interpolation(tokens) => {
+                    let value = self.parse_embedded_expr(tokens, module_path, scope)?;
+                    let text = self.interpolation_to_string(value, &meta);
+                    let binary = self.builder.user_variable("binary", &meta);
+                    self.builder.call("::", &meta, &[text, binary])
+                }
+            });
+        }
+        Ok(self.builder.call("<<>>", &meta, &segments))
+    }
+
+    /// `Kernel.to_string(value)` as an interpolation calls it: the module is
+    /// the atom itself, so no alias in scope can rename it, and the call is
+    /// marked `from_interpolation`.
+    fn interpolation_to_string(&self, value: Stored, meta: &QuotedSourceMetadata) -> Stored {
+        let target = [self.builder.atom("Elixir.Kernel"), self.builder.atom("to_string")];
+        let callee = self.builder.call(".", meta, &target);
+        let from_interpolation = QuotedSourceMetadata {
+            from_interpolation: true,
+            ..meta.clone()
+        };
+        self.builder.call_callee(callee, &from_interpolation, &[value])
+    }
+
+    /// The atom whose name `pieces` spell, built when the code runs:
+    /// `:erlang.binary_to_atom(<the string>, :utf8)`, which is Elixir's own
+    /// lowering of `:"k#{i}"` and of the key `"k#{i}":`.
+    fn interpolated_atom(
+        &mut self,
+        pieces: &'t [StringPiece],
+        span: Span,
+        module_path: &[String],
+        scope: &[String],
+    ) -> Result<Stored, FrontDoorError> {
+        let meta = self.meta(span)?;
+        let name = self.interpolated_binary(pieces, span, module_path, scope)?;
+        let target = [self.builder.atom("erlang"), self.builder.atom("binary_to_atom")];
+        let callee = self.builder.call(".", &meta, &target);
+        Ok(self
+            .builder
+            .call_callee(callee, &meta, &[name, self.builder.atom("utf8")]))
+    }
+
     /// The expression a `#{...}` holds, read from its own tokens.
-    fn parse_interpolation(
+    fn parse_embedded_expr(
         &mut self,
         tokens: &'t [Token],
         module_path: &[String],
@@ -1414,7 +1470,7 @@ impl<'t> FrontDoorParser<'t> {
             ));
         }
         loop {
-            if matches!(self.peek(), Tok::KwKey(_)) {
+            if self.at_keyword_key() {
                 items.extend(self.parse_keyword_entries(
                     module_path,
                     scope,
@@ -1460,7 +1516,7 @@ impl<'t> FrontDoorParser<'t> {
         let mut items = Vec::new();
         self.skip_newlines();
         if !self.peek_is(&Tok::RBrace) {
-            if matches!(self.peek(), Tok::KwKey(_)) {
+            if self.at_keyword_key() {
                 return self.err("unexpected keyword list inside tuple");
             }
             loop {
@@ -1473,7 +1529,7 @@ impl<'t> FrontDoorParser<'t> {
                     break;
                 }
                 self.skip_newlines();
-                if matches!(self.peek(), Tok::KwKey(_)) {
+                if self.at_keyword_key() {
                     items.push(self.parse_keyword_list_expr(module_path, scope, &Tok::RBrace)?);
                     break;
                 }
@@ -1586,7 +1642,7 @@ impl<'t> FrontDoorParser<'t> {
                     return Ok(segments);
                 }
                 loop {
-                    if matches!(parser.peek(), Tok::KwKey(_)) {
+                    if parser.at_keyword_key() {
                         return parser.err("unexpected keyword list inside bitstring");
                     }
                     segments.push(
@@ -1799,7 +1855,7 @@ impl<'t> FrontDoorParser<'t> {
         if self.peek_is(terminator) {
             return Ok(args);
         }
-        if matches!(self.peek(), Tok::KwKey(_)) {
+        if self.at_keyword_key() {
             args.push(self.parse_keyword_list_expr(module_path, scope, terminator)?);
             return Ok(args);
         }
@@ -1810,7 +1866,7 @@ impl<'t> FrontDoorParser<'t> {
         self.skip_newlines();
         while self.eat(&Tok::Comma) {
             self.skip_newlines();
-            if matches!(self.peek(), Tok::KwKey(_)) {
+            if self.at_keyword_key() {
                 args.push(self.parse_keyword_list_expr(module_path, scope, terminator)?);
                 break;
             }
@@ -1828,7 +1884,7 @@ impl<'t> FrontDoorParser<'t> {
         module_path: &[String],
         scope: &[String],
     ) -> Result<Vec<Stored>, FrontDoorError> {
-        if matches!(self.peek(), Tok::KwKey(_)) {
+        if self.at_keyword_key() {
             let kw = self.parse_keyword_list_expr(module_path, scope, &Tok::Eof)?;
             return Ok(vec![kw]);
         }
@@ -1843,7 +1899,7 @@ impl<'t> FrontDoorParser<'t> {
 
         while self.eat(&Tok::Comma) {
             self.skip_newlines();
-            if matches!(self.peek(), Tok::KwKey(_)) {
+            if self.at_keyword_key() {
                 args.push(self.parse_keyword_list_expr(module_path, scope, &Tok::Eof)?);
                 return Ok(args);
             }
@@ -2252,7 +2308,7 @@ impl<'t> FrontDoorParser<'t> {
             return Ok(entries);
         }
 
-        if allow_update && !matches!(self.peek(), Tok::KwKey(_)) {
+        if allow_update && !self.at_keyword_key() {
             let base = self.parse_expr(module_path, scope)?;
             if self.eat(&Tok::Bar) {
                 self.skip_newlines();
@@ -2287,7 +2343,7 @@ impl<'t> FrontDoorParser<'t> {
     ) -> Result<Vec<Stored>, FrontDoorError> {
         let mut entries = Vec::new();
         loop {
-            if matches!(self.peek(), Tok::KwKey(_)) {
+            if self.at_keyword_key() {
                 entries.extend(self.parse_keyword_entries(
                     module_path,
                     scope,
@@ -2307,10 +2363,8 @@ impl<'t> FrontDoorParser<'t> {
     }
 
     fn parse_map_entry(&mut self, module_path: &[String], scope: &[String]) -> Result<Stored, FrontDoorError> {
-        if let Tok::KwKey(name) = self.peek() {
-            self.advance();
-            let value = self.parse_expr(module_path, scope)?;
-            return Ok(self.builder.keyword(name, value.root));
+        if self.at_keyword_key() {
+            return self.parse_keyword_entry_expr(module_path, scope);
         }
 
         let key = self.parse_expr(module_path, scope)?;
@@ -2352,12 +2406,22 @@ impl<'t> FrontDoorParser<'t> {
     }
 
     fn parse_keyword_entry_expr(&mut self, module_path: &[String], scope: &[String]) -> Result<Stored, FrontDoorError> {
-        let name = match self.bump() {
-            Tok::KwKey(name) => name,
+        let key = match self.bump() {
+            Tok::KwKey(name) => self.builder.atom(name),
+            Tok::ComputedKwKey(pieces) => {
+                let span = self.prev_span();
+                self.interpolated_atom(pieces, span, module_path, scope)?
+            }
             other => return Err(self.error(format!("expected keyword entry, got {:?}", other))),
         };
         let value = self.parse_expr(module_path, scope)?;
-        Ok(self.builder.keyword(name, value.root))
+        Ok(self.builder.tuple(&[key, value.root]))
+    }
+
+    /// Whether the next token is a keyword key, written `name:` or
+    /// `"a#{x}":`.
+    fn at_keyword_key(&self) -> bool {
+        matches!(self.peek(), Tok::KwKey(_) | Tok::ComputedKwKey(_))
     }
 
     fn continue_keyword_entries(&mut self, terminator: &Tok, positional_msg: &str) -> Result<bool, FrontDoorError> {
@@ -2377,7 +2441,7 @@ impl<'t> FrontDoorParser<'t> {
         if self.peek_is(terminator) {
             return Ok(false);
         }
-        if !matches!(self.peek(), Tok::KwKey(_)) {
+        if !self.at_keyword_key() {
             return self.err(positional_msg);
         }
         Ok(true)
@@ -2540,6 +2604,7 @@ impl<'t> FrontDoorParser<'t> {
     fn meta(&self, span: Span) -> Result<QuotedSourceMetadata, FrontDoorError> {
         Ok(QuotedSourceMetadata {
             from_brackets: false,
+            from_interpolation: false,
             no_parens: false,
             // The lexer's byte-offset span travels verbatim into the quoted
             // heap; no line/column is computed here (fz-hyj).
@@ -2785,7 +2850,7 @@ impl<'t> FrontDoorParser<'t> {
             Tok::Minus | Tok::Plus => !self.space_before_at(1),
             // `x % y` is the modulus; `x %Point{}` starts a struct argument.
             Tok::Percent => !self.space_before_at(1) && matches!(self.peek_at(1), Tok::Upper(_)),
-            Tok::KwKey(_) => true,
+            Tok::KwKey(_) | Tok::ComputedKwKey(_) => true,
             tok => tok.starts_expression(),
         }
     }
@@ -2868,6 +2933,9 @@ fn segments_ref(segments: &[String]) -> Vec<&str> {
 fn describe_token(token: &Tok) -> String {
     match token {
         Tok::KwKey(key) => format!("`{key}:`"),
+        Tok::ComputedKwKey(_) => "an interpolated keyword key".to_string(),
+        Tok::Interpolated(_) => "a string that interpolates".to_string(),
+        Tok::InterpolatedAtom(_) => "an atom that interpolates".to_string(),
         Tok::Atom(name) => format!("the atom `:{name}`"),
         other => format!("{other:?}"),
     }

@@ -131,6 +131,9 @@ pub struct AppliedFunctionContract {
     pub satisfied: bool,
     pub enforceable: bool,
     pub enforceable_satisfied: bool,
+    /// Some clause's domain overlaps the row in every column, whether or not
+    /// the clause admitted it: some values of the row are ones the callee takes.
+    pub overlapped: bool,
 }
 
 #[derive(Debug, Default)]
@@ -202,6 +205,7 @@ impl FunctionContract {
         let mut matched_any = false;
         let mut enforceable = false;
         let mut enforceable_matched = false;
+        let mut overlapped = false;
         for clause in &self.arrows {
             let clause_enforceable = clause.protocol_domain_obligations.is_empty();
             enforceable |= clause_enforceable;
@@ -210,6 +214,7 @@ impl FunctionContract {
             if !clause.narrow_row(types, &params, arg_tys, &mut row) {
                 continue;
             }
+            overlapped = true;
             let clause_result = types
                 .arrow_result(&clause.arrow)
                 .expect("a contract clause is an arrow with a result slot");
@@ -255,6 +260,7 @@ impl FunctionContract {
             satisfied: self.arrows.is_empty() || matched_any,
             enforceable,
             enforceable_satisfied: !enforceable || enforceable_matched,
+            overlapped,
         }
     }
 

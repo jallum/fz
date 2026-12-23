@@ -1,0 +1,42 @@
+#---
+# purpose: "Utf8.valid?/1 answers for a binary, answers false for a bitstring that is not whole bytes, and raises FunctionClauseError for an integer that may arrive in a binary's place, and for an integer of unknown type"
+#---
+defmodule Main do
+  def pick(1), do: ["café"]
+  def pick(_), do: [1]
+
+  def choose(1), do: ["café"]
+  def choose(_), do: [<<1::3>>]
+
+  def got() do
+    receive do
+      value -> value
+    end
+  end
+
+  def received(value) do
+    send(self(), value)
+    got()
+  end
+
+  def attempt(call) do
+    try do
+      IO.inspect(call.())
+    rescue
+      error ->
+        IO.inspect(error.__struct__)
+        IO.puts(Exception.message(error))
+    end
+  end
+
+  def main() do
+    attempt(fn -> Utf8.valid?(hd(pick(1))) end)
+    attempt(fn -> Utf8.valid?(hd(pick(2))) end)
+    attempt(fn -> Utf8.valid?(hd(choose(1))) end)
+    attempt(fn -> Utf8.valid?(hd(choose(2))) end)
+    attempt(fn -> Utf8.valid?(received("café")) end)
+    attempt(fn -> Utf8.valid?(received(1)) end)
+  end
+end
+
+Main.main()

@@ -1,0 +1,24 @@
+#---
+# purpose: "a quoted atom with an interpolation is built when the code runs, as in Elixir: alone, as a keyword key and as a map key, and a name that is not valid UTF-8 raises ArgumentError; an escaped interpolation stays literal"
+# kind: run
+# oracle: self
+# oracle.stamp: 663ef2f277fff23b
+#---
+x = "ab"
+i = 3
+IO.inspect(:"#{x}")
+IO.inspect(:"k#{i}")
+IO.inspect(:"k#{1 + 1}x")
+IO.inspect(:"a\#{x}")
+IO.inspect(["a#{x}": 1])
+IO.inspect(%{"a#{x}": 1})
+IO.inspect(:"k#{i}" == :k3)
+IO.inspect(Map.new(1..3, fn n -> {:"k#{n}", n} end) |> Map.to_list() |> Enum.sort())
+IO.inspect(:erlang.binary_to_atom(<<233>>, :latin1))
+IO.inspect(:erlang.binary_to_atom("x", :unicode))
+bad = <<255>>
+IO.inspect(try do
+  :"a#{bad}"
+rescue
+  e in ArgumentError -> e.message
+end)

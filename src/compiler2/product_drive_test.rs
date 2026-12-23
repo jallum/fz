@@ -323,12 +323,15 @@ fn native_root_product_is_lowered_once_and_reused_by_exact_identity() {
             // Lowering a function waits on its entry dispatch plan, so `main/0`
             // and its definition macro are lowered when their plans land, as
             // changed-revision wakes.
-            (WorkStart::ChangedRevisionWake, 13),
+            // `main/0` and its definition macro each lay out a return and a
+            // body; the macro, which takes an input, its inputs too. The
+            // macro's body waits behind its own inputs and wakes when they land.
+            (WorkStart::ChangedRevisionWake, 14),
             // The product waits until the source's own declarations are
             // checked; `main/0` declares nothing, so that check is one
             // `CheckDeclarations` run, woken once the source is indexed.
-            (WorkStartReason::GateExpansion.into(), 7),
-            (WorkStartReason::BlockedWaiterExpansion.into(), 6),
+            (WorkStartReason::GateExpansion.into(), 8),
+            (WorkStartReason::BlockedWaiterExpansion.into(), 5),
         ]),
         "cold native production must preserve its exact sanctioned work-start census without an artifact bridge job",
     );

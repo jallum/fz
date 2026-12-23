@@ -1,0 +1,7 @@
+{:a, 1}
+{:b, 2}
+{7, 3}
+{"s", 4}
+{:get, :x, 5}
+{:get, 2, 6}
+[call_7: 1, call_a: 1, call_b: 1, call_s: 1, get_2_of: 1, get_x_of: 1]

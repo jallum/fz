@@ -295,10 +295,19 @@ That is what lets interfaces and link-time checks stay precise.
 
 <pre><span class="kw">import</span> <span class="ty">Math</span>, <span class="kw">except:</span> [mul: <span class="num">2</span>]</pre>
 
-<p>A local function wins over an imported function with the same name and
-arity. This keeps module internals predictable: if a module defines its own
-<code>add/2</code>, a bare call to <code>add(x, y)</code> means the local
-function.</p>
+<p>A module cannot both import a function and call its own function of the
+same name and arity by the bare name. If a module imports
+<code>Math.add/2</code>, defines its own <code>add/2</code> and calls
+<code>add(x, y)</code>, the compiler refuses it, as Elixir does:
+<code>imported Math.add/2 conflicts with local function</code>, pointing at the
+definition. This holds for the names every module imports from
+<code>Kernel</code> too, such as <code>max/2</code> and <code>length/1</code>.
+Leave the name out of the import with <code>except:</code>
+(<code>import Kernel, except: [max: 2]</code>), or call the module's own
+function by its full name (<code>Shapes.add(x, y)</code>). A function of
+another arity than the import is no conflict. It does not matter whether the
+import or the definition is written first; only an import written below the
+function that makes the call leaves that call alone.</p>
 
 <p>Macros are different from ordinary imported functions. A qualified remote
 macro call needs <code>require</code> for that module before expansion:</p>
@@ -338,7 +347,10 @@ of the enclosing block and no further:</p>
 
 <p>An <code>import</code> inside an <code>if</code> branch, a <code>case</code>
 clause or an <code>fn</code> ends with it. A second <code>import Math</code> in
-the same scope replaces the names the first one brought in, as in Elixir. The
+the same scope replaces the names the first one brought in, as in Elixir. An
+<code>import Math, except: [mul: 2]</code> written where <code>Math</code> is
+already imported takes <code>mul/2</code> away from what is imported and
+brings nothing else in. The
 options <code>only: :macros</code>, <code>warn: false</code>,
 <code>alias Foo.{Bar, Baz}</code> and <code>require M, as: N</code> are read.
 A function's guard is part of its head, so an import in the body does not

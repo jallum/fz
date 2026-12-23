@@ -80,8 +80,7 @@ pub(crate) fn run<T: crate::telemetry::RawSpanTelemetry>(
         Job::DeriveRecursive(function_id) => keying::derive_recursive(world, *function_id),
         Job::DeriveStaticReach(function_id) => reach::derive_static_reach(world, *function_id),
         Job::DeriveExecutableReach(seed) => reach::derive_executable_reach(world, seed),
-        Job::DeriveTransportInterface(executable) => transport_layouts::derive_transport_interface(world, executable),
-        Job::DeriveTransportBody(executable) => transport_layouts::derive_transport_body(world, executable),
+        Job::DeriveTransportLayout(executable, part) => transport_layouts::derive_layouts(world, executable, *part),
         Job::DeriveInputDemand(function_id) => keying::derive_input_demand(world, tel, *function_id),
         Job::SeedRoot(root_id) => root::seed_root(world, tel, *root_id),
         Job::SeedActivation(activation) => root::seed_activation(world, tel, activation),
@@ -156,8 +155,7 @@ impl Job {
             Job::AnalyzeActivation(activation) => Some(activation),
             Job::DeriveExecutableReach(crate::compiler2::reach::ReachSeed::Callee(executable))
             | Job::DeriveExecutableFacts(executable)
-            | Job::DeriveTransportInterface(executable)
-            | Job::DeriveTransportBody(executable)
+            | Job::DeriveTransportLayout(executable, _)
             | Job::DeriveRuntimeDemand(executable) => Some(&executable.activation),
             _ => None,
         }
@@ -191,8 +189,7 @@ impl Job {
             Job::DeriveExecutableReach(super::ReachSeed::Entry(root)) => Some(world.root_function(*root)),
             Job::DeriveExecutableReach(super::ReachSeed::Callee(executable))
             | Job::DeriveExecutableFacts(executable)
-            | Job::DeriveTransportInterface(executable)
-            | Job::DeriveTransportBody(executable)
+            | Job::DeriveTransportLayout(executable, _)
             | Job::DeriveRuntimeDemand(executable) => Some(executable.activation.function),
             _ => None,
         }
@@ -264,11 +261,8 @@ impl Job {
             Job::DeriveExecutableFacts(executable) => {
                 settled_uses(executable_facts::derive_executable_facts_gates(world, executable))
             }
-            Job::DeriveTransportInterface(executable) => {
-                settled_uses(transport_layouts::derive_transport_interface_gates(world, executable))
-            }
-            Job::DeriveTransportBody(executable) => {
-                settled_uses(transport_layouts::derive_transport_body_gates(world, executable))
+            Job::DeriveTransportLayout(executable, part) => {
+                settled_uses(transport_layouts::layout_gates(world, executable, *part))
             }
         }
     }

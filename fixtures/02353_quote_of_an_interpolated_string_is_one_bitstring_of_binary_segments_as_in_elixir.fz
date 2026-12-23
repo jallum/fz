@@ -1,0 +1,67 @@
+#---
+# purpose: "quote of an interpolated string, heredoc, quoted atom or quoted key gives Elixir's node: one <<>> whose interpolations are Kernel.to_string(expr)::binary segments marked from_interpolation, so a macro can match it; the same literals still build their values at run time"
+# kind: run
+# oracle: self
+# oracle.stamp: e7779684dd9ebf21
+#---
+defmodule Pieces do
+  defmacro count({:<<>>, _, parts}), do: length(parts)
+  defmacro count(_other), do: :not_a_bitstring
+
+  defmacro first_call({:<<>>, _, [{:"::", _, [{{:., _, [module, name]}, meta, _}, _]} | _]}) do
+    Macro.escape({module, name, Keyword.get(meta, :from_interpolation)})
+  end
+end
+
+defmodule Uses do
+  require Pieces
+
+  def run(x) do
+    IO.inspect(Pieces.count("a#{x}b"))
+    IO.inspect(Pieces.count("#{x}"))
+    IO.inspect(Pieces.count("plain"))
+    IO.inspect(Pieces.first_call("#{x}"))
+    x
+  end
+end
+
+defmodule Expected do
+  def segment(name) do
+    {:"::", [], [{{:., [], [Kernel, :to_string]}, [from_interpolation: true], [{name, [], :"Elixir"}]}, {:binary, [], :"Elixir"}]}
+  end
+
+  def atom(pieces), do: {{:., [], [:erlang, :binary_to_atom]}, [], [{:<<>>, [], pieces}, :utf8]}
+end
+
+x = 1
+i = 2
+w = "w"
+IO.inspect(quote(do: "a#{x}b") == {:<<>>, [], ["a", Expected.segment(:x), "b"]})
+IO.inspect(quote(do: "#{x}") == {:<<>>, [], [Expected.segment(:x)]})
+IO.inspect(quote(do: :"k#{i}") == Expected.atom(["k", Expected.segment(:i)]))
+IO.inspect(quote(do: ["a#{x}": 1]) == [{Expected.atom(["a", Expected.segment(:x)]), 1}])
+
+IO.inspect(
+  quote(
+    do: """
+    h#{x}
+    """
+  ) == {:<<>>, [], ["h", Expected.segment(:x), "\n"]}
+)
+
+{:<>, _, operands} = quote(do: "a#{x}" <> "c")
+IO.inspect(operands == [{:<<>>, [], ["a", Expected.segment(:x)]}, "c"])
+Uses.run(x)
+IO.inspect("a#{x}b")
+IO.inspect("#{x}")
+IO.inspect(:"k#{i}")
+IO.inspect(["a#{x}": 1])
+
+IO.inspect("""
+h#{x}
+""")
+
+IO.inspect("a#{x}" <> "c")
+IO.inspect(w <> "a#{x}b" <> w)
+IO.inspect("#{x}#{i}")
+IO.inspect("a#{"b#{x}c"}d")

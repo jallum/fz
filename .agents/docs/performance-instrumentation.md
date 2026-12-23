@@ -98,7 +98,7 @@ impossible; cache requests have no evaluation. The evaluation
 also carries its structured outcome plus exact product/fact waits. An ordinary
 producer settles only its requested key. Successful recursive settlement emits `pull.recursive_group.published`
 for every actual member, again with publisher and peer. Cache hits,
-displacements, settlements, requests, evaluations, and
+displacements, retractions, settlements, requests, evaluations, and
 recursive-group membership are distinct observations over the same structured
 `ProductKey` identity. The driver caches whether any typed causal subscriber is
 present; without one these new hot-path events do no registry traversal or
@@ -354,18 +354,23 @@ different measures, carried by the same completion record and grouped by the
 same typed executable identity. The count is not part of that identity.
 
 **Transport-layout facts** — `work_graph.applied` names each
-`DeriveTransportInterface(E)` and `DeriveTransportBody(E)` completion with its
-exact reads; each completion is one derivation. Every other layout read is a
-read of another executable's interface fact. Measured by kind over a
-`--log-telemetry` stream:
+`DeriveTransportInputs(E)`, `DeriveTransportReturn(E)` and
+`DeriveTransportBody(E)` completion with its exact reads. These trace names
+identify the three parts of `DeriveTransportLayout(E, part)`. Each completion is
+one derivation. An executable with no inputs has no inputs completion, so the
+inputs column counts fewer executables than the return column. Every other layout read is a read of the fact that publishes
+another executable's inputs or return. Measured by kind over a
+`--log-telemetry` stream, as completions that published and the
+`reads_handed` of every run of the kind:
 
-| program | TransportInterface completions / reads | TransportBody completions / reads | ExecutableFacts completions |
-| --- | ---: | ---: | ---: |
-| `00420_enum_take_drop_split` | 273 / 1,533 | 242 / 1,825 | 273 |
-| `tools/distill-telemetry.exs` | 1,147 / 6,688 | 1,010 / 7,883 | 1,140 |
+| program | TransportInputs completions / reads | TransportReturn completions / reads | TransportBody completions / reads | ExecutableFacts completions |
+| --- | ---: | ---: | ---: | ---: |
+| `00420_enum_take_drop_split` | 269 / 807 | 271 / 1,250 | 240 / 1,842 | 271 |
+| `tools/distill-telemetry.exs` | 1,229 / 3,765 | 1,245 / 6,018 | 1,113 / 8,966 | 1,263 |
 
-The layout jobs' gates (`derive_transport_interface_gates`,
-`derive_transport_body_gates`) are re-evaluated at every scheduler pop.
+The layout jobs' gates (`derive_transport_inputs_gates`,
+`derive_transport_return_gates`, `derive_transport_body_gates`) are
+re-evaluated at every scheduler pop.
 
 The fresh peer-input map belongs to that one formula snapshot. Its immutable
 input vectors move into the snapshot once rather than being cloned to make a
@@ -492,7 +497,8 @@ outputs; wakes emitted; completions that ended blocked. Product rows retain the
 raw structured `ProductKey`, so arena-distinct keys cannot overwrite each
 other. `canonical_multiset()` is a separate projection which folds equivalent
 raw rows only for cross-process comparison. Product rows count settlements,
-the changed/unchanged split, cache hits, and displacements. Session tallies are
+the changed/unchanged split, cache hits, displacements (settled values thrown
+away: rework) and retractions (pending formulas dropped). Session tallies are
 summed from balanced finished lifecycles.
 
 `CausalReport::derive_requests(events)` returns that vocabulary once per
@@ -504,7 +510,7 @@ causal record: session, request id, raw product, prior waits, prior evaluation
 position, matching trigger positions and kinds, and cause class. The enclosing
 report supplies backend-request identity. Triggers are
 fact movement, product settlement or cache-hit readiness, dependency or self
-displacement; records, not aggregate counters, are authoritative. The
+displacement, and dependency or self retraction; records, not aggregate counters, are authoritative. The
 `requested` and `evaluated` events for a producer run share an exact
 session-local request id. Exclusive driver ownership prevents overlapping
 requests, while cache-only requests have no evaluation. Recursive searches

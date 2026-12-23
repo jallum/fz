@@ -1,0 +1,12 @@
+#---
+# purpose: "a module may define node/1 though Kernel imports node/1, as in Elixir, when every call names the module: no bare name is left to mean two things"
+# kind: run
+# oracle: self
+# oracle.stamp: b5a24ea922f539c0
+#---
+defmodule M do
+  def node(x), do: x + 1
+  def main(), do: IO.inspect(M.node(1))
+end
+
+M.main()

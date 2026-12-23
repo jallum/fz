@@ -461,7 +461,8 @@ defines those ids before the job's payload-free `span_stop`.
 public log into a `CausalReport`: per canonical formula identity, evaluations
 classified `Initial`/`Content`/`Readiness`/`Concluded`/`Uncaused` plus changed outputs,
 `already_pending` wakes (churn) and blocked completions; per canonical `ProductKey`, settlements,
-generations, the changed split, cache hits and displacements; the summed
+generations, the changed split, cache hits, displacements (settled values
+thrown away: rework) and retractions (pending formulas dropped); the summed
 session tallies; per FACT KIND a `FactLifecycle` (distinct facts, first
 appearances, retractions — `first_appearances > distinct` is the
 retract-and-remint signature); and a `ShiftWork` count of shift-classified
@@ -481,6 +482,15 @@ each pull session for the whole stream: `started`/`finished` bracket one drive,
 and a product's movement is filed under the session its event names, so a
 displacement between two drives of a retained session causes that session's
 next evaluation of the product, whose prior evaluation is the earlier drive's.
+A product evaluation's cause is read from what moved after its prior
+evaluation: a waited fact (`FactMovement`); a waited product settling, hitting
+the cache, or being displaced or retracted (`ProductMovement`); both
+(`Mixed`); or else the product's own `displaced` (`Displacement`) or
+`retracted` (`Retraction`) before the evaluation. The product's own
+displacement or retraction beside a moved wait is the memo's reaction to that
+wait, not a second cause, so it names the cause only when no wait moved: the
+case where what moved was a dependency the product read without waiting on
+it. `Unexplained` is an evaluation after a prior one with none of these.
 Raw ids are the
 within-run join key; the canon
 tables are applied at report time, which is what makes `canonical_multiset()`
@@ -571,20 +581,27 @@ products, retained ABI layouts, and emitted backend contracts. No root-wide
 transport or synthetic seam inventory stands in for those consumers.
 
 `ProductDriver`/`ProductMemo` (`pull.rs`) expose distinct public request,
-evaluation, settlement, cache-hit, displacement, validation, and recursive
-group events (allowlisted in `jsonl.rs::is_public_compiler2_trace_event`). Every
+evaluation, settlement, cache-hit, displacement, retraction, validation, and
+recursive group events (allowlisted in `jsonl.rs::is_public_compiler2_trace_event`). Every
 safe caller owns `&mut ProductDriver`, and a producer receives only its
 `ProductReadContext`, so producer calls cannot overlap or invoke nested
 `ProductDriver::pull`; an in-progress duplicate asserts before request telemetry
 instead of fabricating a wait. `cache_hit` identifies a request that did not run a producer.
-`displaced` carries the raw `ProductKey` of a settled product the memo just
-displaced (rejected group member, or a reader invalidated by a changed
-dependency, stale fact, or explicit reproduction). `displaced`, `cache_hit` and
-`settled` each carry `session_id`, the session whose memo moved the product.
+`displaced` carries the raw `ProductKey` of a settled product whose value the
+memo just threw away (rejected group member, or a reader invalidated by a
+changed dependency, stale fact, or explicit reproduction): it is rework. A memo
+learns a settled product is stale when it is next requested, so its
+`displaced` can fall between that `requested` and the `evaluated` it causes.
+`retracted` carries the raw `ProductKey` of a pending product whose recorded
+formula the memo just dropped because something it waited on or read moved
+(`ProductMemo::displace_for_reproduction_shallow`): no settled value is lost,
+and it runs again when next requested. `displaced`, `retracted`, `cache_hit`
+and `settled` each carry `session_id`, the session whose memo moved the
+product.
 A retained session's memo outlives each drive of it:
 `ProductSessions::publish` delivers fact movements to an observed session that
 is not being driven and reconciles them at once, so a product can be displaced
-between the session's `started` and its next `started`. The id is the one the
+or retracted between the session's `started` and its next `started`. The id is the one the
 session's lifecycle events carry, minted the first time the session is driven
 with lifecycle telemetry on; a stream without lifecycle events has no ids, and
 its product events carry none. Waiting evaluations retain

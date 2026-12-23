@@ -12,7 +12,7 @@ use super::super::drive::{FactKey, JobEffects, current_uses, emit_job_diagnostic
 use super::super::identity::{FunctionId, FunctionSource};
 use super::super::namespace::{Namespace, NamespaceSymbol};
 use super::super::types::Ty;
-use super::super::world::World;
+use super::super::world::{BareUser, World};
 use super::type_predicate::{is_type_predicate, require_guard_callee};
 use crate::ast::{CallableName, Expr, Pattern, Spanned, UnOp, Var, VarContext};
 use crate::diag::Diagnostic;
@@ -111,6 +111,10 @@ pub(super) fn plan_entry_dispatch(
 
     let (source, surface) = world.function_definition(function);
     let (source, surface) = (Rc::clone(source), Rc::clone(surface));
+    let user = BareUser {
+        module: source.owner_module,
+        function,
+    };
     let mut reads = vec![FactKey::FunctionDefined(function)];
     let mut waits = HashSet::default();
     collect_declared_type_requirements(world, function, &mut reads, &mut waits);
@@ -128,7 +132,7 @@ pub(super) fn plan_entry_dispatch(
                 world,
                 tel,
                 source.namespace,
-                source.owner_module,
+                user,
                 source.owner,
                 pattern,
                 &mut reads,
@@ -139,7 +143,7 @@ pub(super) fn plan_entry_dispatch(
     for call in collect_guard_calls_in_guards(&surface)
         .map_err(|span| emit_entry_guard_error(tel, world, function, span, "are not dispatch-pure"))?
     {
-        let callee = resolve_guard_callee(world, tel, source.namespace, &call)?;
+        let callee = resolve_guard_callee(world, tel, source.namespace, user, &call)?;
         require_guard_callee(world, tel, callee, &mut reads, &mut waits)?;
     }
     if is_type_predicate(world, function) {
@@ -264,30 +268,24 @@ fn collect_requirements(
         return Ok(());
     }
     let namespace = source.namespace;
-    let owner_module = source.owner_module;
+    let user = BareUser {
+        module: source.owner_module,
+        function,
+    };
     let owner = source.owner;
     let surface = surface.clone();
     collect_declared_type_requirements(world, function, reads, waits);
     stack.push(function);
     for clause in &surface.clauses {
         for pattern in &clause.params {
-            super::body::collect_local_pattern_requirements(
-                world,
-                tel,
-                namespace,
-                owner_module,
-                owner,
-                pattern,
-                reads,
-                waits,
-            )?;
+            super::body::collect_local_pattern_requirements(world, tel, namespace, user, owner, pattern, reads, waits)?;
         }
     }
     let guards = surface.clauses.iter().filter_map(|clause| clause.guard.as_ref());
     let bodies = surface.clauses.iter().map(|clause| &clause.body);
     for expr in guards.chain(bodies) {
         let walked = walk_guard_calls(expr, &mut |call| {
-            let callee = resolve_guard_callee(world, tel, namespace, &call)?;
+            let callee = resolve_guard_callee(world, tel, namespace, user, &call)?;
             collect_requirements(world, tel, callee, reads, waits, seen, stack)?;
             Ok(guard_call_arguments(world, callee))
         });
@@ -689,14 +687,23 @@ fn guard_callee_label(callee: &CallableName, arity: usize) -> String {
     format!("{callee}/{arity}")
 }
 
+/// The function a guard of `user` calls, as the guard is first read. A bare
+/// callee that the user's module defines and an import names too is refused.
 pub(super) fn resolve_guard_callee(
     world: &mut World,
     tel: &impl crate::telemetry::Telemetry,
     namespace: Namespace,
+    user: BareUser,
     call: &GuardCall,
 ) -> Result<FunctionId, FatalError> {
     let label = guard_callee_label(&call.callee, call.arity);
-    match world.lookup_callee(namespace, &call.callee, call.arity) {
+    let callable = world.lookup_named_callable(namespace, &call.callee, call.arity);
+    if let Some(callable) = &callable
+        && let Some(refusal) = world.bare_use_refusal(user, &call.callee.name, call.arity, callable, call.span)
+    {
+        return Err(emit_job_diagnostic(tel, refusal));
+    }
+    match callable.map(|callable| callable.reached) {
         Some(NamespaceSymbol::Function(function)) | Some(NamespaceSymbol::Callable(function)) => Ok(function),
         Some(NamespaceSymbol::Macro(_)) => Err(emit_job_diagnostic(
             tel,

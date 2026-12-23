@@ -1,8 +1,7 @@
 use super::{
     EdgeAssertion, FNV1A_OFFSET_BASIS, FixtureCompilerMetadata, FixtureExpect, FixtureKind, FixtureMatrixMetadata,
-    FixtureMatrixPath, FixtureMetadata, FixtureRoot, MetricAssertion, PathDeferral, PathTimeout,
-    fixture_matrix_paths_from_filename, fnv1a, oracle_stamp, parse_fixture_metadata, with_oracle_stamp,
-    without_oracle_stamp,
+    FixtureMatrixPath, FixtureMetadata, FixtureRoot, MetricAssertion, PathTimeout, fixture_matrix_paths_from_filename,
+    fnv1a, oracle_stamp, parse_fixture_metadata, with_oracle_stamp, without_oracle_stamp,
 };
 use std::path::Path;
 
@@ -23,7 +22,6 @@ fn fixture_metadata_parser_reads_matrix_and_compiler_keys_together() {
 # kind: test
 # expect: diagnostic
 # diagnostic.code: spec/violation
-# defer.build: native tail delivery still red
 # oracle: closure.oracle.exs
 # oracle.stamp: 0123456789abcdef
 # args: -- "" "é ü" --flag=1
@@ -47,10 +45,6 @@ def main(), do: 42
                 kind: Some(FixtureKind::Test),
                 expect: Some(FixtureExpect::Diagnostic),
                 diagnostic_code: Some("spec/violation".to_string()),
-                path_deferrals: vec![PathDeferral {
-                    path: FixtureMatrixPath::Build,
-                    rationale: "native tail delivery still red".to_string(),
-                }],
                 oracle: Some("closure.oracle.exs".to_string()),
                 oracle_stamp: Some("0123456789abcdef".to_string()),
                 args: vec![
@@ -131,6 +125,24 @@ fn fixture_metadata_parser_rejects_unknown_and_duplicate_keys() {
     assert!(
         err.to_string().contains("unknown fixtures2 frontmatter key"),
         "the grammar should stay explicit: {err}",
+    );
+}
+
+#[test]
+fn fixture_metadata_parser_rejects_deferral_keys_because_every_path_runs() {
+    // A deferral declared a check that never ran. Every path a fixture
+    // declares runs, so the key is not part of the grammar.
+    let err = parse_fixture_metadata(
+        r#"#---
+# defer.build: not run yet
+#---
+"#,
+    )
+    .expect_err("a deferral key is not part of the grammar");
+    assert!(
+        err.to_string()
+            .contains("unknown fixtures2 frontmatter key `defer.build`"),
+        "a deferral key should fail loudly rather than skip a check: {err}",
     );
 }
 

@@ -786,6 +786,62 @@ fn a_caller_that_knows_its_argument_still_trims_the_callees_arm_of_last_resort()
     assert!(!plan.can_fail(), "an integer argument cannot miss a clause");
 }
 
+/// A caller that holds a function of no arguments or a function of one holds
+/// both, whatever the callee's spec accepts. The spec instantiates the member
+/// it can; the other stays in the callee's key, so the callee still tests
+/// what it was handed.
+#[test]
+fn a_spec_does_not_drop_the_closure_it_cannot_accept_from_its_callees_key() {
+    let (mut world, starts) = driven_cases(
+        r#"
+@spec f((-> any)) :: any
+def f(g), do: g
+def pick(1), do: fn -> :ok end
+def pick(_), do: fn x -> x end
+def main(), do: f(pick(receive do m -> m end))
+"#,
+    );
+    let inputs = only_activation_inputs(&mut world, &starts);
+    let arities = world
+        .types_mut()
+        .callable_clauses(&inputs[0])
+        .expect("f/1 is keyed on a callable")
+        .iter()
+        .map(|clause| clause.args.len())
+        .collect::<Vec<_>>();
+    assert!(
+        arities.contains(&0) && arities.contains(&1),
+        "f/1 is keyed on both closures the caller may hold, found arities {arities:?}"
+    );
+}
+
+/// The member a contract's parameter instantiates and the member it cannot
+/// are told apart one at a time: the first takes the parameter's types, the
+/// second is kept as the caller holds it.
+#[test]
+fn instantiate_open_inputs_keeps_the_member_of_a_callable_union_the_arrow_cannot_instantiate() {
+    let mut world = World::new();
+    let any = world.types_mut().any();
+    let nullary = world.types_mut().closure_lit(ClosureTarget(7), vec![], 0);
+    let unary = world.types_mut().closure_lit(ClosureTarget(8), vec![], 1);
+    let observed = world.types_mut().union(nullary, unary);
+    let surface = world.types_mut().arrow(&[], any);
+
+    let refined = instantiate_open_inputs(&mut world, vec![observed], [[surface].as_slice()].into_iter());
+
+    assert!(
+        world.types().is_subtype(&unary, &refined[0]),
+        "the one-argument closure is still in the column"
+    );
+    let instantiated = world.types_mut().intersect(nullary, surface);
+    let expected = world.types_mut().union(instantiated, unary);
+    assert_eq!(
+        refined,
+        vec![expected],
+        "the zero-argument closure took the parameter's types and nothing else changed"
+    );
+}
+
 /// A list whose elements are closures is a runtime shape. The closure arrow
 /// variables belong to each closure, so a contract whose parameter is
 /// `list(a)` has nothing to refine the column with, and the observed list
@@ -1109,7 +1165,10 @@ fn reaching(target: &ActivationKey, verdict: Verdict) -> Alternative {
 fn rejected_at(claim: usize) -> Verdict {
     Verdict::Rejected(vec![Rejection {
         claim,
-        diagnostic: violation(),
+        refused: Refused {
+            diagnostic: violation(),
+            partial: false,
+        },
     }])
 }
 
