@@ -2,14 +2,15 @@
   "assignee": "callables",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-23T18:28:54Z",
   "created": "2026-12-21T03:04:27Z",
   "description": "From: Elixir Parity (2026-12-20), found by fz-mue.159's census; board searched, no duplicate. Evidence: /Users/j5n/Workspace/fz-probes/mue159/ (paper.md section 8, census/).\n Why: three-path disagreement with an internal error. fz-probes/mue159/spawn_pick_closure1.fz (spawn of hd(pick(n)) where pick returns [fn -\u003e .. end] or [fn x -\u003e .. end]): run and build print true, true (as Elixir); interp prints true then \"fz2 interp: backend callable construction ... expected 1 call arg(s), got 0\", exit 1. Develop ffed05952, debug fz2.\nDone when: the probe prints the same on all three paths, as an oracle: self fixture; the internal error is gone or is a diagnostic. Owner proposed: Callables.\n\nCORRECTION (Callables paper, 2026-12-20, /Users/j5n/Workspace/fz-probes/s413/paper.md): the ticket had the sides the wrong way round. NATIVE is wrong too and is the worse one: spawn of a one-argument closure runs it with no argument and reads garbage (panic exit 134; child DOWN reason :normal). Interp stops with the internal error. The site is not callable construction: instantiate_open_inputs (src/compiler2/jobs/semantic.rs) intersects an open callable column with the matched spec parameter and drops the union members the parameter cannot accept; Kernel.spawn/1 is keyed on the narrowed (-\u003e any) and fz_spawn drops its entry test as proven. Fix: the step keeps each member it cannot instantiate, unchanged. Result: FunctionClauseError on all three paths (agreement, no memory fault), which is NOT Elixir's (true; child dies with BadArityError): that deviation is carried by fz-mue.162.",
   "id": "fz-sc8.413",
   "labels": [],
   "parent": "fz-sc8",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A call whose argument is a union of closures of different arities keeps the members the callee's parameter cannot take, instead of running them as the wrong arity",
   "type": "bug",
-  "updated_at": "2026-12-21T03:09:48Z"
+  "updated_at": "2026-12-23T18:28:54Z"
 }
