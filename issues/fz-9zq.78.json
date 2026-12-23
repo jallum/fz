@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T08:43:32Z",
+  "description": "From JSON (propose 1798015392, 2026-12-23; found by the fz-9zq.77 cold review). Board searched by the Coordinator (\"no values\", \"unfold_folded\"): no match.\n\nFAULT (SILENT WRONG ANSWER on develop): a recursive system with no values solves to a type that holds one: X = cons([], Y), Y = list+(cons(Y, X)) has no values but X solves to [[]]; base gives the same wrong answer for Y = list+(Y); 30 of the 616 systems the fz-9zq.77 fix rescues from a panic. Plausible site: unfold_folded (kernel/recursive.rs:732). Probe /Users/j5n/Workspace/fz-probes/9zq-77/review/cw.rs.\n\nDone when: red kernel test (these systems solve to the empty type, no value-holding type) fails on base, passes; the 729-pair / differential sweeps unmoved or each move named; counts unmoved or named; gate --workspace + matrix; one commit; independent of the stack but near fz-9zq.77 (same solver area): sequence with it.",
+  "id": "fz-9zq.78",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "[BUG] A recursive system with no values solves to a type that holds one",
+  "type": "bug",
+  "updated_at": "2026-12-23T08:43:32Z"
+}
