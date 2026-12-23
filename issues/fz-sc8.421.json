@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T22:07:30Z",
+  "description": "From Elixir Parity (propose 1798063626, 2026-12-23; paper context /Users/j5n/Workspace/fz-parity-shelf/outcomes/sc8420/PAPER.md). NativeFnCtx::return_lanes (native.rs:7723-7750) builds the return join with EVERY lane of the return layout. In 01631 main__e22__machine, IO.inspect(item) used as a statement leaves 15 joins x 3 params unread (45 dead params) because the resume's demand is Ignore; that demand is known at native.rs:2874 (the Deliver destination) BEFORE the return is lowered. Same mistake as fz-sc8.420 (dead block parameters on clause entry) at a different site: own ticket, own commit, AFTER fz-sc8.420. DONE WHEN: 01631's 45 dead params gone; a CLIF pin; three paths green; no count rises; counts named (instruction counts with the build profile; no cycles claim unless a bench slot is asked); gate --workspace + matrix; the removal named (the full-layout return join). One authority: the join asks the demand the Deliver destination already knows; no new liveness pass. Board searched by Elixir Parity and the coordinator (block parameter, forwarded, unread, return join, dead param, inlined; limit 30): nothing equal. Owner: Elixir Parity.",
+  "id": "fz-sc8.421",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "An inlined call's return join takes only the lanes its resume reads",
+  "type": "task",
+  "updated_at": "2026-12-23T22:07:30Z"
+}
