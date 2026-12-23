@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-23T08:43:32Z",
-  "description": "From JSON (propose 1798015392, 2026-12-23; found by the fz-9zq.77 cold review). Board searched by the Coordinator (\"no values\", \"unfold_folded\"): no match.\n\nFAULT (SILENT WRONG ANSWER on develop): a recursive system with no values solves to a type that holds one: X = cons([], Y), Y = list+(cons(Y, X)) has no values but X solves to [[]]; base gives the same wrong answer for Y = list+(Y); 30 of the 616 systems the fz-9zq.77 fix rescues from a panic. Plausible site: unfold_folded (kernel/recursive.rs:732). Probe /Users/j5n/Workspace/fz-probes/9zq-77/review/cw.rs.\n\nDone when: red kernel test (these systems solve to the empty type, no value-holding type) fails on base, passes; the 729-pair / differential sweeps unmoved or each move named; counts unmoved or named; gate --workspace + matrix; one commit; independent of the stack but near fz-9zq.77 (same solver area): sequence with it.",
+  "description": "From JSON (propose 1798015392, 2026-12-23; found by the fz-9zq.77 cold review). Board searched by the Coordinator (\"no values\", \"unfold_folded\"): no match.\n\nFAULT (SILENT WRONG ANSWER on develop): a recursive system with no values solves to a type that holds one: X = cons([], Y), Y = list+(cons(Y, X)) has no values but X solves to [[]]; base gives the same wrong answer for Y = list+(Y); 30 of the 616 systems the fz-9zq.77 fix rescues from a panic. Plausible site: unfold_folded (kernel/recursive.rs:732). Probe /Users/j5n/Workspace/fz-probes/9zq-77/review/cw.rs.\n\nDone when: red kernel test (these systems solve to the empty type, no value-holding type) fails on base, passes; the 729-pair / differential sweeps unmoved or each move named; counts unmoved or named; gate --workspace + matrix; one commit; independent of the stack but near fz-9zq.77 (same solver area): sequence with it.\n\n\nEVIDENCE (JSON 1798017964, 2026-12-23): the same no-value-solves-to-a-value error occurs in 6,412 other systems of that enumeration on the parent, not only the 30 that #1666 rescues from a panic.",
   "id": "fz-9zq.78",
   "labels": [],
   "parent": "fz-9zq",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] A recursive system with no values solves to a type that holds one",
   "type": "bug",
-  "updated_at": "2026-12-23T08:43:33Z"
+  "updated_at": "2026-12-23T09:26:22Z"
 }
