@@ -1,0 +1,12 @@
+"1.5"
+ArgumentError
+errors were found at the given arguments:
+
+  * 1st argument: not a float
+
+"1.5"
+ArgumentError
+errors were found at the given arguments:
+
+  * 1st argument: not a float
+

@@ -1105,6 +1105,12 @@ function head does: `String.length/1` and the grapheme functions test
 `is_binary`, and `String.to_atom/1` and `String.to_float/1` raise
 `ArgumentError` naming the first argument, as the BEAM does
 (`01824_a_binary_function_given_a_non_binary_raises_what_elixir_raises.fz`).
+`Integer.to_string/1`, `Atom.to_string/1`, `Float.to_string/1`,
+`Process.alive?/1` and `Process.monitor/1` test their argument in the head and
+have a second clause that raises `ArgumentError` in place with reason `:badarg`
+(`__raise__/2`), so a value that only may be of the extern's type compiles and
+raises at run time as in Elixir (fixtures `02345`-`02349`); `Utf8.valid?/1`
+tests `is_bitstring` and has no second clause (`02350`).
 
 ### The runtime trusts the declared types
 
@@ -1141,8 +1147,16 @@ The library wrapper carries the proof forward:
 
 The entry test for `pid` and `ref` reads the value's kind: a pid passes
 `pid` and a reference passes `ref`, and no integer, float, atom, binary or list
-passes either. The test for `c_pointer` admits every value, because the
-run-time type predicate has no axis for that type.
+passes either. A C pointer is held as an integer word with no kind of its own,
+so the test for `c_pointer` admits every integer and nothing else
+(`holds_c_pointer` in `Types::runtime_type_predicate`): a list, an atom or any
+other value that reaches a `c_pointer` parameter raises `FunctionClauseError`
+naming the extern, and is never passed to C
+(`01265_a_list_that_reaches_a_c_pointer_parameter_raises_function_clause_error_and_is_never_passed_to_c.fz`).
+The test cannot tell a pointer from an integer, so an integer still passes,
+and `c_pointer` has no run-time complement (`Types::runtime_complement` answers
+`None`). A pointer received as an untyped value is an integer
+(`01266_a_c_pointer_sent_as_a_message_is_an_integer_word_and_equal_to_itself.fz`).
 
 The interpreter's `marshal_arg` keeps its conversions as internal-error guards:
 after the entry dispatch an integer, float or boolean parameter always holds

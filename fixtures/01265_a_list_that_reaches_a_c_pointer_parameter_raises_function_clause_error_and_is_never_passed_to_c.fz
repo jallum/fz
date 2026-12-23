@@ -1,0 +1,44 @@
+#---
+# purpose: "a list that reaches an extern's c_pointer parameter, through a second input row or as a received value, raises FunctionClauseError naming the extern on every path, and is never passed to C as a machine word"
+# kind: run
+#---
+extern "C" defp libc::malloc(integer) :: c_pointer
+extern "C" defp libc::labs(c_pointer) :: integer
+
+defmodule Main do
+  def run(0, _s, x), do: x
+  def run(n, [:i | s], x), do: run(n - 1, [:l, :i | s], [libc::labs(x)])
+  def run(n, [:l | s], [x]), do: run(n - 1, [:i, :l | s], [x])
+
+  def through_a_second_row() do
+    try do
+      run(3, [:i], libc::malloc(8))
+      :passed
+    rescue
+      e -> e.__struct__
+    end
+  end
+
+  def received(value) do
+    send(self(), value)
+
+    receive do
+      m ->
+        try do
+          libc::labs(m)
+          :passed
+        rescue
+          e -> e.__struct__
+        end
+    end
+  end
+
+  def main() do
+    IO.inspect(through_a_second_row())
+    IO.inspect(received([1]))
+    IO.inspect(received(:atom))
+    IO.inspect(received(libc::malloc(8)))
+  end
+end
+
+Main.main()

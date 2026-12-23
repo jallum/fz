@@ -2498,13 +2498,13 @@ impl Types {
     /// apart, such as a type variable, and the complement would pass what `a`
     /// holds.
     pub fn runtime_complement(&mut self, a: Ty) -> Option<Ty> {
-        if self.ctx().attrs(&a).has_tuple_equality() || runtime_type_predicate_widens_non_structs(self.descr(&a)) {
+        let untellable = |descr: &Descr| runtime_type_predicate_widens_non_structs(descr) || holds_c_pointer(descr);
+        if self.ctx().attrs(&a).has_tuple_equality() || untellable(self.descr(&a)) {
             return None;
         }
         let top = self.runtime_value_top();
         let complement = self.difference(top, a);
-        let widens = runtime_type_predicate_widens_non_structs(self.descr(&complement));
-        (!widens).then_some(complement)
+        (!untellable(self.descr(&complement))).then_some(complement)
     }
 
     /// Every function, of every arity.
@@ -3851,6 +3851,18 @@ impl Types {
             .collect()
     }
 
+    /// The functions a union of functions holds, one type each. Any other
+    /// type, and a single function, is its own only member.
+    pub fn callable_alternatives(&mut self, ty: Ty) -> Vec<Ty> {
+        let Some(alternatives) = self.descr(&ty).callable_alternatives() else {
+            return vec![ty];
+        };
+        alternatives
+            .into_iter()
+            .map(|alternative| self.intern(alternative))
+            .collect()
+    }
+
     pub fn is_empty(&self, a: &Ty) -> bool {
         *a == self.core.none
     }
@@ -4180,7 +4192,7 @@ impl Types {
             // codegen already implement the per-value membership check
             // and are reused live today for atom membership, so they need
             // no change to pick up real numeric value sets.
-            ints: if widen_non_structs || descr.basic.contains_all(BasicBits::INT) {
+            ints: if widen_non_structs || descr.basic.contains_all(BasicBits::INT) || holds_c_pointer(descr) {
                 FiniteSet::any()
             } else {
                 FiniteSet::none()
@@ -4233,15 +4245,7 @@ impl Types {
             opaques: if widen_opaques {
                 FiniteSet::any()
             } else {
-                descr
-                    .opaques
-                    .values
-                    .iter()
-                    .filter_map(|tag| match tag {
-                        OpaqueTag::Builtin(builtin) => Some(*builtin),
-                        _ => None,
-                    })
-                    .fold(FiniteSet::none(), |set, builtin| set.union(&FiniteSet::lit(builtin)))
+                runtime_type_predicate_opaques(descr)
             },
         }
     }
@@ -4282,7 +4286,8 @@ impl Types {
             && runtime_type_predicate_named_structs(descr, tagged_structs).is_none()
             && !plain_maps
             && descr.funcs.is_empty()
-            && descr.resources.is_empty();
+            && descr.resources.is_empty()
+            && runtime_type_predicate_opaques(descr).is_none();
         only_tuples.then_some(arity)
     }
 
@@ -4342,6 +4347,7 @@ impl Types {
         let descr = self.descr(a);
         let (plain_maps, tagged_structs) = runtime_type_predicate_map_modules(self.ctx(), descr);
         !runtime_type_predicate_widens_non_structs(descr)
+            && !holds_c_pointer(descr)
             && !descr.basic.contains_all(BasicBits::INT)
             && !descr.basic.contains_all(BasicBits::FLOAT)
             && descr.basic.intersect(BasicBits::BITSTRING).is_empty()
@@ -4350,6 +4356,7 @@ impl Types {
             && !plain_maps
             && descr.funcs.is_empty()
             && descr.resources.is_empty()
+            && runtime_type_predicate_opaques(descr).is_none()
             && descr.maps.is_empty()
             && descr.lists.is_empty()
     }
@@ -5833,16 +5840,33 @@ fn structural_surface(t: &mut Types, a: Ty) -> Descr {
     map_recursive_inputs_with(t, base, &mut |t, nested| t.structural_surface(nested))
 }
 
+/// The opaque kinds a runtime test tells apart: the builtin opaques a type
+/// names, each a runtime kind of its own (a pid, a reference).
+fn runtime_type_predicate_opaques(descr: &Descr) -> FiniteSet<BuiltinOpaque> {
+    descr
+        .opaques
+        .values
+        .iter()
+        .filter_map(|tag| match tag {
+            OpaqueTag::Builtin(builtin) => Some(*builtin),
+            _ => None,
+        })
+        .fold(FiniteSet::none(), |set, builtin| set.union(&FiniteSet::lit(builtin)))
+}
+
 fn runtime_type_predicate_widens_non_structs(descr: &Descr) -> bool {
-    descr.opaques.cofinite
-        || descr
-            .opaques
-            .values
-            .iter()
-            .any(|tag| matches!(tag, OpaqueTag::Builtin(BuiltinOpaque::CPointer)))
-        || carries_protocol_domain(descr)
-        || descr.vars.cofinite
-        || !descr.vars.values.is_empty()
+    descr.opaques.cofinite || carries_protocol_domain(descr) || descr.vars.cofinite || !descr.vars.values.is_empty()
+}
+
+/// Whether `descr` holds C pointers. The runtime holds a pointer as an
+/// integer word with no kind of its own, so a run-time test admits it as an
+/// integer and cannot tell it from one.
+fn holds_c_pointer(descr: &Descr) -> bool {
+    descr
+        .opaques
+        .values
+        .iter()
+        .any(|tag| matches!(tag, OpaqueTag::Builtin(BuiltinOpaque::CPointer)))
 }
 
 /// What a run-time test of `descr`'s maps asks. A map names a module when

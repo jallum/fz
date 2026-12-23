@@ -1,0 +1,17 @@
+"1"
+ArgumentError
+errors were found at the given arguments:
+
+  * 1st argument: not an integer
+
+"7"
+ArgumentError
+errors were found at the given arguments:
+
+  * 1st argument: not an integer
+
+ArgumentError
+errors were found at the given arguments:
+
+  * 1st argument: not an integer
+

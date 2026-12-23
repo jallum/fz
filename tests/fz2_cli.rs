@@ -40,14 +40,14 @@ const TARGET_FIXTURES: [TargetFixture; 3] = [
     TargetFixture {
         source: "fixtures/00420_enum_take_drop_split.fz",
         golden: "fixtures/00420_enum_take_drop_split.fz",
-        runtime_demand_walks: 646,
+        runtime_demand_walks: 645,
         mainline_runtime_demand_walks: 6252,
         mainline_runtime_demand_door: ObservationDoor::Interp,
     },
     TargetFixture {
         source: "fixtures/00571_enum_predicate_search.fz",
         golden: "fixtures/00571_enum_predicate_search.fz",
-        runtime_demand_walks: 625,
+        runtime_demand_walks: 624,
         mainline_runtime_demand_walks: 6378,
         mainline_runtime_demand_door: ObservationDoor::Interp,
     },
@@ -1621,10 +1621,43 @@ fn byte_identical_runtime_archives_in_different_directories_build_byte_identical
     );
 }
 
+/// A built program is a function of its source, not of the file name it is
+/// written to: the same program built under two names is the same bytes.
+#[test]
+fn a_program_built_under_two_file_names_is_the_same_bytes() {
+    let source_path = ScratchPath::new("fz2_output_name", ".fz");
+    write(&source_path, "def main(), do: 7\n").expect("write the program");
+    let names = [
+        ScratchPath::new("fz2_output_name_one", ".bin"),
+        ScratchPath::new("fz2_output_name_another", ".bin"),
+    ];
+    let builds: Vec<Vec<u8>> = names
+        .iter()
+        .map(|out_bin| {
+            let build = run_fz2(&[
+                OsStr::new("build"),
+                source_path.as_os_str(),
+                OsStr::new("-o"),
+                out_bin.as_os_str(),
+            ]);
+            assert!(
+                build.status.success(),
+                "build to {} should succeed; stderr={:?}",
+                out_bin.display(),
+                String::from_utf8_lossy(&build.stderr)
+            );
+            read(out_bin).expect("read the built binary")
+        })
+        .collect();
+    assert!(
+        builds[0] == builds[1],
+        "the output's file name must not reach the built program; sizes {:?}",
+        builds.iter().map(Vec::len).collect::<Vec<_>>()
+    );
+}
+
 /// Building the same program again yields the same bytes: no emitted symbol, shim order
-/// or data object depends on the per-process hash seed. Every build writes the same
-/// output file name, because the linker derives the image's UUID and its signature's
-/// identifier from it.
+/// or data object depends on the per-process hash seed.
 #[test]
 fn three_builds_of_a_program_with_several_back_edge_loops_are_byte_identical() {
     let source_path = ScratchPath::new("fz2_identical_build", ".fz");

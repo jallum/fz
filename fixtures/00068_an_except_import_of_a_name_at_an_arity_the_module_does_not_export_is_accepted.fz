@@ -1,7 +1,5 @@
 #---
-# purpose: import except: [] referencing a non-exported arity is an error.
-# expect: diagnostic
-# diagnostic.code: resolve/unknown-import
+# purpose: "an import with except: naming add/1, an arity Math does not export, is accepted and leaves nothing out, as in Elixir: add/2 is imported"
 #---
 defmodule Math do
   def add(x, y), do: x + y

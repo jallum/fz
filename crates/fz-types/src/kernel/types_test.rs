@@ -786,6 +786,31 @@ fn runtime_type_predicate_projects_integer_kind() {
     );
 }
 
+/// A C pointer is held as an integer word, so a run-time test of `c_pointer`
+/// admits every integer and nothing else: a list, an atom or a map handed to a
+/// C function that takes a pointer meets the test and is refused. The test
+/// cannot tell a pointer from an integer, so `c_pointer` has no run-time
+/// complement.
+#[test]
+fn a_c_pointer_reads_at_run_time_as_an_integer_word_and_nothing_wider() {
+    let mut t = Types::new();
+    let pointer = t.c_pointer();
+    assert_eq!(
+        t.runtime_type_predicate(&pointer),
+        RuntimeTypePredicate {
+            ints: FiniteSet::any(),
+            opaques: FiniteSet::lit(BuiltinOpaque::CPointer),
+            ..RuntimeTypePredicate::none()
+        }
+    );
+    let atom = t.atom();
+    let pointer_or_atom = t.union(pointer, atom);
+    let predicate = t.runtime_type_predicate(&pointer_or_atom);
+    assert_eq!(predicate.lists, ListShapes::none(), "a pointer or an atom is no list");
+    assert!(!predicate.maps && predicate.atoms.is_any() && predicate.ints.is_any());
+    assert_eq!(t.runtime_complement(pointer), None);
+}
+
 /// Both structural axes project their contents: a tuple's positions, and a
 /// list's HEAD.
 ///
@@ -906,8 +931,9 @@ fn exact_tuple_arity_agrees_with_the_runtime_predicate() {
             && !predicate.maps
             && predicate.bitstrings.is_none()
             && predicate.callables.is_none()
-            && !predicate.resources)
-            .then_some(arity)
+            && !predicate.resources
+            && predicate.opaques.is_none())
+        .then_some(arity)
     }
 
     let mut t = Types::new();
@@ -924,6 +950,8 @@ fn exact_tuple_arity_agrees_with_the_runtime_predicate() {
     let non_empty = t.non_empty_list(int);
     let map_top = t.map_top();
     let resource = t.resource(int);
+    let pid = t.pid();
+    let reference = t.reference();
     let closure = t.closure_lit(ClosureTarget(7), vec![int], 1);
     let arrow = t.arrow(&[int], int);
     let unit = t.tuple(&[]);
@@ -980,7 +1008,7 @@ fn exact_tuple_arity_agrees_with_the_runtime_predicate() {
         any_pair_or_triple_without_pair,
     ];
     for kind in [
-        int, float, atom, binary, empty_list, int_list, map_top, resource, closure, nil,
+        int, float, atom, binary, empty_list, int_list, map_top, resource, pid, reference, closure, nil,
     ] {
         for tuple in [pair, nested, triple] {
             samples.push(t.union(tuple, kind));

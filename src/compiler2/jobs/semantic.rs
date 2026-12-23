@@ -3413,14 +3413,30 @@ fn instantiate_open_inputs<'a>(
             if !column_is_open(world.types(), &input) {
                 return input;
             }
-            let refined = world.types_mut().intersect(input, surface);
-            if world.types().is_empty(&refined) {
-                input
-            } else {
-                refined
-            }
+            let types = world.types_mut();
+            let none = types.none();
+            types
+                .callable_alternatives(input)
+                .into_iter()
+                .fold(none, |joined, member| {
+                    let member = instantiated_or_kept(types, member, surface);
+                    types.union(joined, member)
+                })
         })
         .collect()
+}
+
+/// One member of an open column as the contract's parameter instantiates it,
+/// or as the caller holds it when the parameter accepts none of it. The value
+/// may still be that member at run time, and only a callee keyed on it tests
+/// for it.
+fn instantiated_or_kept(types: &mut Types, member: Ty, surface: Ty) -> Ty {
+    let instantiated = types.intersect(member, surface);
+    if types.is_empty(&instantiated) {
+        member
+    } else {
+        instantiated
+    }
 }
 
 /// Apply a declared contract on top of the callee's observed return. A

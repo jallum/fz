@@ -1,0 +1,40 @@
+#---
+# purpose: "Integer.to_string/1 answers for an integer and raises ArgumentError with Elixir's message for a binary that may arrive in an integer's place, and for a binary or a float of unknown type"
+# oracle: self
+# oracle.stamp: 4ae4f1c1aab95e5e
+#---
+defmodule Main do
+  def pick(1), do: [1, 2]
+  def pick(_), do: ["x"]
+
+  def got() do
+    receive do
+      value -> value
+    end
+  end
+
+  def received(value) do
+    send(self(), value)
+    got()
+  end
+
+  def attempt(call) do
+    try do
+      IO.inspect(call.())
+    rescue
+      error ->
+        IO.inspect(error.__struct__)
+        IO.puts(Exception.message(error))
+    end
+  end
+
+  def main() do
+    attempt(fn -> Integer.to_string(hd(pick(1))) end)
+    attempt(fn -> Integer.to_string(hd(pick(2))) end)
+    attempt(fn -> Integer.to_string(received(7)) end)
+    attempt(fn -> Integer.to_string(received("x")) end)
+    attempt(fn -> Integer.to_string(received(1.5)) end)
+  end
+end
+
+Main.main()

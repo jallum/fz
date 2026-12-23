@@ -1,0 +1,23 @@
+#---
+# purpose: "a value that is a zero-argument or a one-argument closure is still both when it is handed to spawn/1, so the one-argument closure is refused with FunctionClauseError on every path and never run without its argument; deviation from Elixir: FunctionClauseError where Elixir prints true and the child dies with BadArityError; carried by fz-mue.162"
+# kind: run
+#---
+defmodule Main do
+  def pick(1), do: [fn -> :ok end]
+  def pick(_), do: [fn x -> IO.inspect(x) end]
+
+  def started(n) do
+    try do
+      is_pid(spawn(hd(pick(n))))
+    rescue
+      e -> e.__struct__
+    end
+  end
+
+  def main() do
+    IO.inspect(started(1))
+    IO.inspect(started(2))
+  end
+end
+
+Main.main()

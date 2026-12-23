@@ -1154,7 +1154,11 @@ arity (`Types::exact_tuple_arity`), or when its type is a lane union
 (`Types::lane_union`): every value is a tuple whose field 0 is a literal atom or
 a bare atom, no two members share that atom, the members come in at least two
 shapes (a bare atom is a shape of its own), and the lanes fit
-`TUPLE_LANE_BUDGET`. `{:ok, v, rest} | {:error, reason} | nil` is one. A lane
+`TUPLE_LANE_BUDGET`. `{:ok, v, rest} | {:error, reason} | nil` is one. A pid or
+a reference is a runtime kind of its own with no lane, so a type that holds one
+beside its tuples is neither form and travels as one value: both answers read
+the opaque kinds from the one place the runtime predicate does
+(`runtime_type_predicate_opaques`; fixture `02409`). A lane
 union travels in a `ShapeDescr::Union`: a member table (tag and arity) and a
 tuple-shaped field list. Field 0 holds the tag, the atom itself for a bare
 atom; field `i` holds the `i`th field of whichever member the tag names. A
@@ -1573,15 +1577,19 @@ the tree rewrites the archive at that path, so a copy of `fz2` taken from a tree
 links the tree's current archive; the layout check refuses it when the layout
 has moved since the copy was built.
 
-Building the same program twice to the same output file name gives the same
-bytes. On macOS the linker folds that file name into the image's UUID and uses
-it as the ad-hoc signature's identifier, so two names give two executables; the
-output's directory does not reach the bytes. Nor does the runtime archive's
-location: ld64's debug map would name each archive member that carries debug
-info (the runtime's own objects, and the std objects Rust ships with line
-tables) by the archive's absolute path, so the link passes `-Wl,-S` to leave
-the debug map out. The symbol table stays, so a debugger or backtrace in a
-built program names runtime and std frames, without file:line for them.
+Building the same program twice gives the same bytes, whatever the output is
+called and wherever it is written. On macOS the linker would fold the output's
+file name into the image's UUID and use it as the ad-hoc signature's
+identifier, so the link passes `-Wl,-final_output,fz-program`, which gives the
+linker that fixed name for both, whatever `-o` says. Every built program's
+signature identifier is therefore `fz-program`.
+`a_program_built_under_two_file_names_is_the_same_bytes` in `tests/fz2_cli.rs`
+holds this. Nor does the runtime archive's location reach the bytes: ld64's
+debug map would name each archive member that carries debug info (the
+runtime's own objects, and the std objects Rust ships with line tables) by the
+archive's absolute path, so the link passes `-Wl,-S` to leave the debug map
+out. The symbol table stays, so a debugger or backtrace in a built program
+names runtime and std frames, without file:line for them.
 `byte_identical_runtime_archives_in_different_directories_build_byte_identical_programs`
 in `tests/fz2_cli.rs` holds this.
 

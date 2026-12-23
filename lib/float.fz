@@ -23,7 +23,9 @@ defmodule Float do
 
   """
   @spec to_string(float) :: binary
-  def to_string(f), do: fz_float_to_binary(f)
+  def to_string(f) when is_float(f), do: fz_float_to_binary(f)
+  def to_string(_),
+    do: __raise__(%ArgumentError{message: "errors were found at the given arguments:\n\n  * 1st argument: not a float\n"}, :badarg)
 
   extern "fz" defp fz_float_to_binary(float) :: binary
 

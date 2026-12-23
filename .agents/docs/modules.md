@@ -224,7 +224,8 @@ The BIFs `json.erl` calls are source in the same module (`01813`, `01814`):
 `element/2`, `binary_part/3` (a negative length counts back from the start; it is
 guard-callable, as in Elixir),
 `iolist_to_binary/1`, `iolist_size/1`, `integer_to_binary/1` and `/2`,
-`atom_to_binary/2` (`:utf8`, `:unicode`, `:latin1`), `is_map_key/2`,
+`atom_to_binary/2` and `binary_to_atom/2` (`:utf8`, `:unicode`, `:latin1`),
+`is_map_key/2`,
 `binary_to_float/1` and `binary_to_integer/1`. A call they cannot answer raises
 `ArgumentError` listing every faulty argument as Erlang's error formatter does
 (`is_map_key/2` raises `BadMapError`). `String.to_float/1`,
@@ -527,10 +528,9 @@ declared later in the same scope:
    after `import L, only: [a: 1, b: 1]`, `import L, except: [b: 1]` leaves
    `a/1` alone. Exceptions add up, and an `ImportsReplaced` for the module
    ends them. Each import binding records the arity its module exports it at,
-   which is what the filter compares. Every `except:` name must be an export
-   of the module (`resolve/unknown-import`); for the standing-import form
-   that check is `refuse_unexported_exceptions`, the form's only read of the
-   module's interface.
+   which is what the filter compares. An `except:` name the module does not
+   export is accepted and leaves nothing out, as in Elixir
+   (`elixir_import.erl`), and the standing-import form reads no interface.
    `require` also publishes the required module path into the lexical
    namespace so qualified remote macro calls can resolve the module name. For
    a dotted path such as `Foo.Bar`, the full path is made visible through

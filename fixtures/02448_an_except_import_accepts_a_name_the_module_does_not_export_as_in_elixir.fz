@@ -1,0 +1,25 @@
+#---
+# purpose: "an import with except: accepts a name the module does not export, as in Elixir: the name leaves nothing out, whether the import is the module's first or follows a standing import of it"
+# kind: run
+# oracle: self
+# oracle.stamp: 94502801f789a45f
+#---
+defmodule L do
+  def a(x), do: {:a, x}
+  def b(x), do: {:b, x}
+  def c(x), do: {:c, x}
+end
+
+defmodule M do
+  import L, except: [nope: 3]
+  def run, do: a(1)
+end
+
+defmodule N do
+  import L
+  import L, except: [b: 1, nope: 3]
+  def run, do: {a(2), c(3)}
+end
+
+IO.inspect(M.run())
+IO.inspect(N.run())

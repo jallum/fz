@@ -124,8 +124,15 @@ Compiler2 owns the active contract path:
   flight, such as an unannotated lambda's `fp[va0] a0`. That is how a contract
   tells a callable argument what it will be called with: `make_resource(42,
   fn x -> ... end)` keys the lambda on the integer its `(t -> nil)` parameter
-  instantiates to. Obligations, enforceability and diagnostics keep reading the
-  declared arrow.
+  instantiates to. A column that is a union of functions is instantiated one
+  function at a time (`Types::callable_alternatives`, `instantiated_or_kept`):
+  a function the parameter accepts none of stays in the column as the caller
+  holds it, so a zero-argument or one-argument closure handed to a `(-> any)`
+  parameter keys the callee on both and the callee's own test meets the
+  one-argument closure at run time
+  (`a_spec_does_not_drop_the_closure_it_cannot_accept_from_its_callees_key`;
+  fixture `02404`). Obligations, enforceability and diagnostics keep reading
+  the declared arrow.
 - A GROUND column is what the caller has and is never rewritten, whether it is
   `any`, `int | nil` or `int`: the contract answers the call's verdict and
   return, and the callee is keyed on the observed type. A caller that holds

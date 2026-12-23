@@ -1,0 +1,11 @@
+:ab
+:k3
+:k2x
+:"a\#{x}"
+[aab: 1]
+%{aab: 1}
+true
+[k1: 1, k2: 2, k3: 3]
+:é
+:x
+"errors were found at the given arguments:\n\n  * 1st argument: invalid UTF8 encoding\n"

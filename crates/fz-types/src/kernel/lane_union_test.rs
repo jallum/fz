@@ -54,3 +54,26 @@ fn a_union_that_carries_a_recursive_value_keeps_its_lanes() {
     let lanes = t.lane_union(&result).expect("the result travels in lanes");
     assert_eq!(lanes.fields[1], tree, "its second lane is the tree, as one value");
 }
+
+/// A pid or a reference is a runtime kind of its own, not an atom and not a
+/// tuple: a union that holds one beside tagged tuples or atoms has no lane to
+/// put it in, so it has no lane form and travels as one value.
+#[test]
+fn a_pid_or_a_reference_beside_tagged_shapes_has_no_lane_form() {
+    let mut t = Types::new();
+    let flat = one_level(&mut t);
+    let none = t.atom_lit("none");
+    let with_atom = t.union(flat, none);
+    assert!(
+        t.lane_union(&with_atom).is_some(),
+        "tagged tuples and a bare atom travel in lanes"
+    );
+    for opaque in [t.pid(), t.reference()] {
+        let with_opaque = t.union(with_atom, opaque);
+        assert!(
+            t.lane_union(&with_opaque).is_none(),
+            "{} has a member no lane holds",
+            t.display(&with_opaque)
+        );
+    }
+}

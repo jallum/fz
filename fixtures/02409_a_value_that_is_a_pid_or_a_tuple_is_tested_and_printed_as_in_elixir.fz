@@ -1,0 +1,26 @@
+#---
+# purpose: "a function that returns either a pid or a tagged tuple hands its caller whichever it returned: is_pid and is_tuple tell them apart, the tuple prints whole, and a callee that tests the value sees the same, as Elixir does"
+# oracle: self
+# oracle.stamp: 494365523ddcad89
+#---
+defmodule Main do
+  def pick(0), do: self()
+  def pick(_), do: {:file_descriptor, :prim_file, 1}
+
+  def handle(io), do: is_pid(io)
+
+  def main() do
+    n = length(System.argv())
+    v = pick(n)
+    IO.inspect(is_pid(v))
+    IO.inspect(is_tuple(v))
+    w = pick(n + 1)
+    IO.inspect(is_pid(w))
+    IO.inspect(is_tuple(w))
+    IO.inspect(w)
+    IO.inspect(handle(pick(n)))
+    IO.inspect(handle(pick(n + 1)))
+  end
+end
+
+Main.main()
