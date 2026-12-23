@@ -7,9 +7,15 @@
   "id": "fz-9zq.92",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "From JSON audit (2026-12-23, /Users/j5n/Workspace/fz-probes/9zq-80/removal/audit/AUDIT.md): deleting the reopen guard (#1668 shape 4) loses no operand; the remaining losses are this arrow fault, including two new ones that are this fault on joins the control gets right: smallest V = [int | (int -\u003e V)], {V} offered {({V} -\u003e int)}. Removal itself NOT ready: refuses ordinary decoder programs the control compiles (refused-by-removal-min.fz, g22, g123, j104).",
+      "timestamp": "2026-12-23T20:50:35Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A reopened member under an arrow parameter or a subtracted clause does not lose its operand",
   "type": "bug",
-  "updated_at": "2026-12-23T18:18:36Z"
+  "updated_at": "2026-12-23T20:50:35Z"
 }
