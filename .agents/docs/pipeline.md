@@ -420,8 +420,11 @@ Compiler2 lowers one function body as:
 - `LoweredTail`: the only place control can branch, call, or return
 - `ControlDestination`: either `Return` or `Deliver(next_entry)`
 - `BodyTables`: which step defines each value, which values each step and tail
-  name as operands, which list steps retain a source, and which entry makes
-  each call
+  name as operands, which list steps retain a source, which entry makes
+  each call, and how many ways lead into each entry (`WaysIn`: the tails that
+  deliver to it and the branch edges that enter it). Editing entries rebuilds
+  the tables; `adopt_trimmed_plans` drops miss edges without rebuilding, which
+  leaves a count that is too high and never too low
 
 That makes local control explicit instead of positional.
 
@@ -1113,8 +1116,8 @@ body of this compiler (not an extern or a provider boundary) and the field can
 be named by a destination (`FieldRecipe::fits`). `FieldRecipe` is `ListTail`,
 `TupleField { arity, index }` or `StructField { module, ordinal }`; a map value
 is never asked for, and a closure call is never asked. The walk is
-`callsite_needs.rs`; a resume entry that joins several deliveries is not the
-continuation of one call and is never an `Into` site.
+`callsite_needs.rs`; a resume entry with more than one delivery in its `WaysIn`
+is not the continuation of one call and is never an `Into` site.
 
 An executable that is asked to return `Into` takes the destination as one more
 input after its activation's inputs. `ExecutableKey::input_len` counts it

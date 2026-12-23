@@ -375,6 +375,23 @@ pub struct BodyTables {
     definitions: ValueMap<StepSite>,
     entries: Vec<StepUses>,
     callsite_entries: Vec<Option<ControlEntryId>>,
+    ways_in: Vec<WaysIn>,
+}
+
+/// The ways control reaches one entry: the tails that deliver a value to it
+/// (the continuation of a call, or of a value tail) and the branch edges that
+/// enter it (an `if` arm, a dispatch outcome or miss, a receive outcome or
+/// `after`, a `try` body or handler).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct WaysIn {
+    pub(crate) deliveries: u32,
+    pub(crate) branches: u32,
+}
+
+impl WaysIn {
+    pub(crate) fn total(self) -> u32 {
+        self.deliveries + self.branches
+    }
 }
 
 impl PartialEq for BodyTables {
@@ -402,7 +419,13 @@ impl BodyTables {
             definitions,
             entries: entry_uses,
             callsite_entries: callsite_entries(entries),
+            ways_in: count_ways_in(entries),
         }
+    }
+
+    /// How control reaches `entry`.
+    pub(crate) fn ways_in(&self, entry: ControlEntryId) -> WaysIn {
+        self.ways_in[entry.as_u32() as usize]
     }
 
     /// The values this entry's steps at or after `first_step`, and its tail,
@@ -439,6 +462,26 @@ impl BodyTables {
             .iter()
             .map(|(_, value)| *value)
     }
+}
+
+/// How control reaches each entry, counted over every tail of the body.
+pub(crate) fn count_ways_in(entries: &[LoweredEntry]) -> Vec<WaysIn> {
+    let mut table = vec![WaysIn::default(); entries.len()];
+    for entry in entries {
+        if let LoweredTail::Value { dest, .. }
+        | LoweredTail::DirectCall { dest, .. }
+        | LoweredTail::ClosureCall { dest, .. } = &entry.tail
+            && let ControlDestination::Deliver(target) = dest
+        {
+            table[target.as_u32() as usize].deliveries += 1;
+        }
+        let mut index = 0;
+        while let Some(target) = entry.tail.branch(index) {
+            table[target.as_u32() as usize].branches += 1;
+            index += 1;
+        }
+    }
+    table
 }
 
 /// The entry whose `DirectCall` or `ClosureCall` tail makes each call, indexed
@@ -555,6 +598,12 @@ impl LoweredBody {
         let Self::Clauses { entry_plan, .. } = &mut self;
         entry_plan.clone_from(plan);
         self
+    }
+
+    /// How control reaches `entry`: its deliveries and its branch edges.
+    pub(crate) fn ways_in(&self, entry: ControlEntryId) -> WaysIn {
+        let Self::Clauses { tables, .. } = self;
+        tables.ways_in(entry)
     }
 
     /// The tail of the entry that makes the call at `callsite`.

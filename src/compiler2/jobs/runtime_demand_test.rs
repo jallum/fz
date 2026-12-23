@@ -749,16 +749,71 @@ mod held_demands {
         );
     }
 
+    /// What one walk of a body whose every call result stays live to a final
+    /// sum reports. A result is read again only by the sum, so an entry that
+    /// nothing else enters has no reason to remember what is live below it.
+    #[test]
+    fn a_body_whose_results_all_stay_live_holds_demands_in_proportion_to_its_calls() {
+        let [small, large] = [100, 200].map(walks_of_calls_all_live_until_a_sum);
+        assert!(
+            large.entries_walked > 2 * 200 - 2 && small.entries_walked > 2 * 100 - 2,
+            "the walk reaches every call's continuation: {small:?} then {large:?}"
+        );
+        assert!(
+            large.demands_held <= 2 * small.demands_held,
+            "twice the calls hold at most twice the demands, not four times: {small:?} then {large:?}"
+        );
+    }
+
+    #[derive(Debug)]
+    struct BigWalk {
+        entries_walked: u64,
+        demands_held: u64,
+    }
+
+    /// The walk of `all_live` that visits the most entries, for a `all_live` of
+    /// `calls` calls each bound to a name that the last line sums.
+    fn walks_of_calls_all_live_until_a_sum(calls: usize) -> BigWalk {
+        let bound = (1..=calls).map(|i| format!("    a{i} = f({i})\n")).collect::<String>();
+        let sum = (1..=calls).map(|i| format!("a{i}")).collect::<Vec<_>>().join(" + ");
+        let source = format!(
+            "defmodule Main do\n  def f(x), do: x\n  def all_live() do\n{bound}    IO.inspect({sum})\n  end\nend\ndef main(), do: Main.all_live()\n"
+        );
+        let (walks, all_live) = walks_of(source, "all_live");
+        walks
+            .events()
+            .iter()
+            .filter(|event| matches!(event.metadata.get("function_id"), Some(Value::U64(id)) if *id == all_live))
+            .map(|event| BigWalk {
+                entries_walked: measurement(event, "entries_walked"),
+                demands_held: measurement(event, "demands_held"),
+            })
+            .max_by_key(|walk| walk.entries_walked)
+            .expect("all_live's runtime demand is walked")
+    }
+
     /// The demands the walks of `f` hold, compiling a body of `calls`
     /// sequential calls each of whose results the next one reads.
     fn demands_held_by_a_chain_of(calls: usize) -> u64 {
         let steps = (1..=calls).map(|i| format!("    x = x + {i}\n")).collect::<String>();
         let source = format!("def f(x) do\n{steps}    x\nend\ndef main(), do: IO.inspect(f(0))\n");
+        let (walks, f) = walks_of(source, "f");
+        walks
+            .events()
+            .iter()
+            .filter(|event| matches!(event.metadata.get("function_id"), Some(Value::U64(id)) if *id == f))
+            .map(|event| measurement(event, "demands_held"))
+            .sum()
+    }
+
+    /// Compiles `source` from its `main`, answering the runtime-demand walk
+    /// events and the id of the function named `name`.
+    fn walks_of(source: String, name: &str) -> (Capture, u64) {
         let tel = ConfiguredTelemetry::new();
         let walks = Capture::new();
         walks.install(&tel, &["fz", "compiler2", "runtime_demand", "walk"]);
         let mut world = World::new();
-        world.submit_code(Some("chain.fz".to_string()), source);
+        world.submit_code(Some("held.fz".to_string()), source);
         let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
         let mut sessions = crate::compiler2::pull::ProductSessions::default();
         crate::compiler2::product_drive::drive_retained_root_backend_product(
@@ -769,20 +824,19 @@ mod held_demands {
             None,
         )
         .expect("the program should settle its backend product");
-        let f = world
+        let function = world
             .runtime_demand_facts()
             .map(|(key, _)| key.activation.function)
-            .find(|function| world.function_surface(*function).name == "f")
-            .expect("f has a runtime demand");
-        walks
-            .events()
-            .iter()
-            .filter(|event| matches!(event.metadata.get("function_id"), Some(Value::U64(id)) if *id == u64::from(f.as_u32())))
-            .map(|event| match event.measurements.get("demands_held") {
-                Some(Value::U64(held)) => *held,
-                other => panic!("the walk reports demands_held, found {other:?}"),
-            })
-            .sum()
+            .find(|function| world.function_surface(*function).name == name)
+            .unwrap_or_else(|| panic!("{name} has a runtime demand"));
+        (walks, u64::from(function.as_u32()))
+    }
+
+    fn measurement(event: &crate::telemetry::capture::OwnedEvent, name: &str) -> u64 {
+        match event.measurements.get(name) {
+            Some(Value::U64(count)) => *count,
+            other => panic!("the walk reports {name}, found {other:?}"),
+        }
     }
 }
 

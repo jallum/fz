@@ -152,3 +152,65 @@ fn a_resume_nothing_delivers_to_has_no_join() {
 
     assert!(delivered_value_joins(&body, None).is_empty());
 }
+
+/// How control reaches each entry is read by two answers that must not be
+/// short: a resume entry with one delivery is the continuation of one call, and
+/// an entry with one way in is walked once, so no one reads what the runtime
+/// demand walk would remember about it. A count that is too high only keeps a
+/// needless record; one that is too low loses a record someone reads.
+mod ways_in {
+    use super::*;
+    use crate::compiler2::drive_harness::Drive;
+    use crate::compiler2::dump::DumpStage;
+
+    /// Fixtures whose executables are edited both ways: `derive_into_body`
+    /// appends resume entries and redirects deliveries (770, 1136, 1199), and
+    /// `adopt_trimmed_plans` drops the miss edge of a `case` the activation's
+    /// types cannot fail (all three).
+    const EDITED_BOTH_WAYS: [u32; 3] = [770, 1136, 1199];
+
+    #[test]
+    fn an_edited_body_never_counts_fewer_ways_into_an_entry_than_its_entries_make() {
+        let (mut grown, mut trimmed) = (0, 0);
+        for number in EDITED_BOTH_WAYS {
+            let settled = Drive::fixture(number).dump_stage(DumpStage::Native);
+            for executable in settled.backend_program().executables() {
+                let facts = settled
+                    .world()
+                    .executable_facts(&executable.key)
+                    .expect("executable facts");
+                let LoweredBody::Clauses { entries, .. } = facts.body();
+                for (index, fresh) in count_ways_in(entries).into_iter().enumerate() {
+                    let stored = facts.body().ways_in(ControlEntryId::from_u32(index as u32));
+                    assert!(
+                        stored.deliveries >= fresh.deliveries && stored.branches >= fresh.branches,
+                        "fixture {number}, entry {index}: stored {stored:?} is below a recount {fresh:?}"
+                    );
+                }
+                let Some(lowered) = settled
+                    .world()
+                    .lowered_body_if_defined(executable.key.activation.function)
+                else {
+                    continue;
+                };
+                let LoweredBody::Clauses { entries: before, .. } = &*lowered;
+                grown += usize::from(entries.len() > before.len());
+                trimmed += before
+                    .iter()
+                    .zip(entries)
+                    .filter(|(before, after)| dropped_a_miss_edge(&before.tail, &after.tail))
+                    .count();
+            }
+        }
+        assert!(grown > 0, "some executable had resume entries derived into it");
+        assert!(trimmed > 0, "some executable adopted a trimmed case plan");
+    }
+
+    fn dropped_a_miss_edge(before: &LoweredTail, after: &LoweredTail) -> bool {
+        matches!(
+            (before, after),
+            (LoweredTail::Dispatch { dispatch: before, .. }, LoweredTail::Dispatch { dispatch: after, .. })
+                if before.miss_entry.is_some() && after.miss_entry.is_none()
+        )
+    }
+}

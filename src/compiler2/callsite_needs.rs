@@ -15,8 +15,8 @@ use crate::fast_hash::HashMap;
 use std::collections::BTreeMap;
 
 use super::body::{
-    CallSiteId, ControlDestination, ControlEntryId, ControlEntryOrigin, LoweredBody, LoweredClause, LoweredEntry,
-    LoweredStep, LoweredTail, OpenConstructor, ValueId,
+    BodyTables, CallSiteId, ControlDestination, ControlEntryId, ControlEntryOrigin, LoweredBody, LoweredClause,
+    LoweredEntry, LoweredStep, LoweredTail, OpenConstructor, ValueId,
 };
 use super::entry_walk::{EnterResult, Entered, EntryWalk, ResumeResult, Resumed, walk_entries};
 use super::identity::{ExecutableKey, ExecutableNeed, FieldRecipe, FunctionId};
@@ -34,10 +34,6 @@ pub(super) struct NeedContext<'w> {
     caller: FunctionId,
     /// The type every list is a subtype of.
     any_list: Ty,
-    /// How many tails hand their value to each entry of the body, by entry.
-    /// A resume entry that joins several deliveries is not the continuation
-    /// of any one call.
-    deliveries: Vec<u32>,
 }
 
 impl<'w> NeedContext<'w> {
@@ -46,44 +42,27 @@ impl<'w> NeedContext<'w> {
         callsites: &'w HashMap<CallSiteId, CallSiteSummary>,
         caller: FunctionId,
         any_list: Ty,
-        body: &LoweredBody,
     ) -> Self {
-        let LoweredBody::Clauses { entries, .. } = body;
-        let mut deliveries = vec![0; entries.len()];
-        for entry in entries {
-            if let LoweredTail::Value { dest, .. }
-            | LoweredTail::DirectCall { dest, .. }
-            | LoweredTail::ClosureCall { dest, .. } = &entry.tail
-                && let ControlDestination::Deliver(target) = dest
-            {
-                deliveries[target.as_u32() as usize] += 1;
-            }
-        }
         Self {
             world,
             callsites,
             caller,
             any_list,
-            deliveries,
         }
     }
 
-    /// How many entries of the body were read to count their deliveries.
-    fn entries_scanned(&self) -> u64 {
-        self.deliveries.len() as u64
-    }
     /// The functions called by the calls of `body` that the walk may ask to fill a
     /// field: a call whose result only fills a constructor's field, and, in an
     /// executable that itself fills a field, every direct tail call.
     pub(super) fn field_filling_callees(&self, body: &LoweredBody, _need: ExecutableNeed) -> Vec<FunctionId> {
-        let LoweredBody::Clauses { entries, .. } = body;
+        let LoweredBody::Clauses { entries, tables, .. } = body;
         let mut callees = Vec::new();
         for entry in entries {
             let LoweredTail::DirectCall { callsite, dest, .. } = &entry.tail else {
                 continue;
             };
             let fills = match dest {
-                ControlDestination::Deliver(target) => self.field_site(entries, *target).is_some(),
+                ControlDestination::Deliver(target) => self.field_site(entries, tables, *target).is_some(),
                 ControlDestination::Return => false,
             };
             if let (true, Some(summary)) = (fills, self.callsites.get(callsite)) {
@@ -102,7 +81,7 @@ impl<'w> NeedContext<'w> {
     /// leaves the caller's cycle can write into its field: the `Value` executable
     /// of each target of such a call.
     pub(super) fn out_of_cycle_callees(&self, body: &LoweredBody) -> Vec<ExecutableKey> {
-        let LoweredBody::Clauses { entries, .. } = body;
+        let LoweredBody::Clauses { entries, tables, .. } = body;
         let mut keys = Vec::new();
         for entry in entries {
             let LoweredTail::DirectCall { callsite, dest, .. } = &entry.tail else {
@@ -111,7 +90,7 @@ impl<'w> NeedContext<'w> {
             let ControlDestination::Deliver(target) = dest else {
                 continue;
             };
-            if self.field_site(entries, *target).is_none() {
+            if self.field_site(entries, tables, *target).is_none() {
                 continue;
             }
             if self.in_call_cycle(*callsite) {
@@ -204,12 +183,17 @@ impl<'w> NeedContext<'w> {
     /// The constructor `entry` builds around the result of the call that
     /// resumed it, when that is all it does: the entry holds one step, the
     /// constructor, and returns it.
-    pub(super) fn field_site(&self, entries: &[LoweredEntry], target: ControlEntryId) -> Option<IntoSite> {
+    pub(super) fn field_site(
+        &self,
+        entries: &[LoweredEntry],
+        tables: &BodyTables,
+        target: ControlEntryId,
+    ) -> Option<IntoSite> {
         let entry = &entries[target.as_u32() as usize];
         let ControlEntryOrigin::DeliveredResume { value: result } = entry.origin else {
             return None;
         };
-        if self.deliveries[target.as_u32() as usize] != 1 {
+        if tables.ways_in(target).deliveries != 1 {
             return None;
         }
         let [step] = entry.steps.as_slice() else {
@@ -344,15 +328,10 @@ impl CallsiteNeedWalkTable {
 /// visited. A join reached again with a need the walk table already answered
 /// costs nothing further, so this count grows with the entries the body
 /// contains rather than with the number of paths that reach them.
-fn emit_executable_facts_walk(
-    tel: &impl crate::telemetry::Telemetry,
-    function: FunctionId,
-    entries_walked: u64,
-    entries_scanned: u64,
-) {
+fn emit_executable_facts_walk(tel: &impl crate::telemetry::Telemetry, function: FunctionId, entries_walked: u64) {
     tel.dispatch(
         &["fz", "compiler2", "executable_facts", "walk"],
-        &crate::measurements! { entries_walked: entries_walked, entries_scanned: entries_scanned },
+        &crate::measurements! { entries_walked: entries_walked },
         &crate::metadata! { function_id: u64::from(function.as_u32()) },
     );
 }
@@ -370,6 +349,9 @@ pub(super) fn callsite_needs(
         entries: match body {
             LoweredBody::Clauses { entries, .. } => entries,
         },
+        tables: match body {
+            LoweredBody::Clauses { tables, .. } => tables,
+        },
         outgoing: executable_need,
         out: HashMap::default(),
         table: CallsiteNeedWalkTable::default(),
@@ -379,7 +361,7 @@ pub(super) fn callsite_needs(
         let clause: &LoweredClause = &clauses[*clause_id as usize];
         walk_entries(&mut walk, clause.entry).unwrap_or_else(|never| match never {});
     }
-    emit_executable_facts_walk(tel, function, walk.table.entries_walked, context.entries_scanned());
+    emit_executable_facts_walk(tel, function, walk.table.entries_walked);
     walk.out
 }
 
@@ -388,6 +370,7 @@ pub(super) fn callsite_needs(
 struct Walk<'a, 'w> {
     context: &'a NeedContext<'w>,
     entries: &'a [LoweredEntry],
+    tables: &'a BodyTables,
     outgoing: ExecutableNeed,
     out: HashMap<CallSiteId, ExecutableNeed>,
     table: CallsiteNeedWalkTable,
@@ -513,9 +496,12 @@ impl Walk<'_, '_> {
                 CallWanted::Known(Some(ExecutableNeed::Into(recipe)))
             }
             (ControlDestination::Deliver(target), ExecutableNeed::Value | ExecutableNeed::Into(_)) => {
-                match self.context.field_site(self.entries, *target).filter(|site| {
-                    self.context.in_call_cycle(callsite) || self.context.callee_writes_into(callsite, site.recipe)
-                }) {
+                match self
+                    .context
+                    .field_site(self.entries, self.tables, *target)
+                    .filter(|site| {
+                        self.context.in_call_cycle(callsite) || self.context.callee_writes_into(callsite, site.recipe)
+                    }) {
                     Some(site) => CallWanted::Known(Some(ExecutableNeed::Into(site.recipe))),
                     None => CallWanted::Delivered(*target),
                 }
@@ -567,7 +553,3 @@ fn record_callsite_need(out: &mut HashMap<CallSiteId, ExecutableNeed>, callsite:
         },
     }
 }
-
-#[cfg(test)]
-#[path = "callsite_needs_test.rs"]
-mod callsite_needs_test;

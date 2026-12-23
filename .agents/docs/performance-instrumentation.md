@@ -221,14 +221,6 @@ unknown, so arms that differ only in a value already consumed deliver the same
 scope. Doubling a chain of branches whose arms raise or call an unanalyzed
 function at most doubles every walker's count, summed over all rounds.
 
-`fz.compiler2.executable_facts.walk` also carries `entries_scanned`: how many
-entries were read to count, for each entry, the tails that deliver to it. A
-resume entry with one delivery is the continuation of one call, which is what
-lets a call fill a constructor's field. The count is taken once per body, when
-the walk's `NeedContext` is built, so `entries_scanned` is the body's entry
-count; a count that grows with the square is a question that went back to
-reading every entry per call.
-
 `fz.compiler2.native.tails_read` is emitted each time native lowering reads
 every tail of an executable's entries to learn which tails hand control to
 which entry, carrying `entries_read`: how many entries that read covered. The
@@ -266,13 +258,17 @@ group changes the conclusion it would otherwise publish. `return_requests`
 counts requests folded into per-callee return demands in one run. Two calls
 to the same target count twice, as do two retained references to it. A cycle
 that requires reconsidering withheld requests counts every fold on both passes.
-`demands_held` counts
-the demands held by the answers of the entries the walk visited: what each entry
-asks of values outside itself (its input, its captures and what it reads from
-enclosing entries). A value leaves the walk at the step or tail that defines
-it, so each call added to a body adds the same number; a count that grows with
-the square is a value carried past the entry that defines it. Those demands are
-held in a sparse map per entry (`LiveDemands`), not a table over the body's
+`entries_walked` counts every entry the walk visited; `demands_held` counts the
+demands held by the answers it recorded. Only an entry with more than one way
+in (deliveries plus branch edges, `BodyTables::ways_in`) records its answer,
+because an entry with one way in is entered once and the memo is read only when
+an entry is entered again. The answer holds what the entry asks of values
+outside itself (its input, its captures and what it reads from enclosing
+entries). A value leaves the walk at the step or tail that defines it, and a
+straight run of calls has no entry with two ways in, so a body whose every call
+result stays live until a final sum holds none; a count that grows with the
+square is an answer recorded at an entry nothing enters twice. Those demands
+are held in a sparse map per entry (`LiveDemands`), not a table over the body's
 values, so the walk's memory follows the demands held, not the body's size
 times the entries walked.
 
