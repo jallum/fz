@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T18:20:23Z",
+  "description": "Research ticket from JSON's fold-paper audit (2026-12-23; fz-probes/9zq-83/PAPER.md section A). No rule tried (B, C, D, shape 3) gives the fold a termination measure; control and every rule have non-ending climbs (c70.fz hits the 15 s drive limit under every rule; c66.fz and fixture 01970 compile on control and fail under B, C, D). Question: is fz-9zq.39's lineage (the kernel cannot tell that a finished type is the slot's own earlier value) the termination candidate? NOT ESTABLISHED. For: c70.fz's trace shows stale copies of the slot's own earlier value being offered back. Against: the audit's traced example (case 117) ENDS in 3 rounds when its clauses are offered together, so some 'non-ending' is an artefact of offering order; nobody has a measure that falls. DONE WHEN: (1) a statement of the measure (what strictly decreases or is bounded per fold); (2) the 9 climbs that stop ending under the compiled order and c70.fz, each classified: order artefact, stale-copy (lineage would help), or genuine unbounded growth of the type (no fold rule can end it; the program needs widening); (3) for the stale-copy class, an experiment that hands the fold the lineage by hand and shows the climb ends; a verdict: lineage is or is not the candidate, with the evidence. Sits BESIDE fz-9zq.39 (which has its own owner and scope), not under it; relates fz-9zq.80 / #1668 (the decision on its too-wide direction waits on this) and fz-9zq.92. Board searched by the coordinator (termination, lineage, non-ending, climb): no match. Owner: JSON; paper first, no build.",
+  "id": "fz-9zq.93",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 2,
+  "status": "open",
+  "title": "A fold's climb has a measure that falls, or the program is widened: which non-ending climbs are order, lineage, or growth",
+  "type": "task",
+  "updated_at": "2026-12-23T18:20:23Z"
+}
