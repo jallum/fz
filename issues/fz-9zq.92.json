@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T18:18:36Z",
+  "description": "From JSON's fold-paper audit (2026-12-23; /Users/j5n/Workspace/fz-probes/9zq-83/PAPER.md section A; probes in audit/). Members of a reopened family are also rewritten under arrow parameters and in subtracted clauses, where a bigger reference is a smaller type (contravariant and difference positions). Under rule C, M = mu t.[t] offered [M | (M -\u003e :b)] loses the offer; differences alone lose operands (C 7, D 6 in 200,000, each with a concrete missing value). The CONTROL (unmodified 5dd2f4266) has the same fault, more often. Without arrows or differences C lost none in about 165,000 cases. Related: fz-9zq.83 (closed, folded into .80: a reopened member's guarded reference drops its recursive cell: a different position) and fz-9zq.80 / #1668. DONE WHEN: red test first for a concrete missing value (control wrong, fix right) in each position (arrow parameter, subtracted clause); counts and fixtures moved named; the user's decision on the fold's rule (fz-9zq.80) taken into account: this ticket may fold into that change if the same rule fixes it; gate --workspace + matrix. Board searched by the coordinator (arrow parameter, subtracted clause, reopened member, lost operand, operands lost): only fz-9zq.83 (closed neighbour). Owner: JSON.",
+  "id": "fz-9zq.92",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 2,
+  "status": "open",
+  "title": "A reopened member under an arrow parameter or a subtracted clause does not lose its operand",
+  "type": "bug",
+  "updated_at": "2026-12-23T18:18:36Z"
+}
