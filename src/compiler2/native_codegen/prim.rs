@@ -2839,7 +2839,7 @@ fn lower_struct_slot<M: cranelift_module::Module>(
         ValueLane::Int | ValueLane::Atom => vec![BlockArg::Value(word)],
         ValueLane::Stored => vec![BlockArg::Value(word), BlockArg::Value(kind)],
         ValueLane::Word | ValueLane::List => {
-            vec![BlockArg::Value(heap_ref_of_stored(body.b, word, kind))]
+            vec![BlockArg::Value(packed_ref_of_stored(body.b, word, kind))]
         }
         ValueLane::Destination => unreachable!("no struct holds a destination"),
     };

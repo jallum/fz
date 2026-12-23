@@ -21,7 +21,7 @@
 
 use super::clif::{access_pointer, word_at};
 use super::runtime_call::RuntimeCaller;
-use super::value::heap_ref_of_stored;
+use super::value::packed_ref_of_stored;
 use super::*;
 use crate::compiler2::Ty;
 use crate::fast_hash::HashMap;
@@ -158,7 +158,7 @@ pub(super) fn answer(b: &mut FunctionBuilder<'_>, lane: ValueLane, field: Loaded
             kind: kind.expect("a stored lane reads the kind"),
         }),
         ValueLane::Word => {
-            LowerOut::ValueRefWord(heap_ref_of_stored(b, word, kind.expect("a word lane reads the kind")))
+            LowerOut::ValueRefWord(packed_ref_of_stored(b, word, kind.expect("a word lane reads the kind")))
         }
         ValueLane::Destination => unreachable!("no struct holds a destination"),
     }

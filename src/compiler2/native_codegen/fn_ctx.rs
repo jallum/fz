@@ -278,7 +278,7 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         match value {
             CodegenValue::AnyRef(reference) => self.share_among(reference, AdmittedKinds::ALL),
             CodegenValue::Stored { word, kind } => {
-                let reference = heap_ref_of_stored(self.b, word, kind);
+                let reference = packed_ref_of_stored(self.b, word, kind);
                 self.share_among(reference, AdmittedKinds::ALL);
             }
             CodegenValue::Known {
@@ -1050,7 +1050,7 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
                 let CodegenValue::Stored { word, kind } = self.closure_capture_stored_at(closure_ref, idx) else {
                     unreachable!("a capture is read as its word and kind")
                 };
-                CodegenValue::any_ref(self.with_builder(|b| heap_ref_of_stored(b, word, kind)))
+                CodegenValue::any_ref(self.with_builder(|b| packed_ref_of_stored(b, word, kind)))
             }
             ArgRepr::Stored => self.closure_capture_stored_at(closure_ref, idx),
             ArgRepr::Condition => unreachable!("closure captures are never condition-only"),
@@ -1157,24 +1157,16 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
         self.b.ins().bor_imm_u(ptr, tag_word)
     }
 
-    /// The ref of a value the code reaching here has proven is a heap object.
-    /// A stored pair spells this one with no call: its kind over its word. A
-    /// value held as a number contradicts the proof, so the code that asks is
-    /// code no run reaches (a clause for a binary, specialized to an integer
-    /// argument): see `after_a_refuted_proof`.
+    /// The ref of a value the code reaching here has proven is no number: a
+    /// parameter whose type is a list, a map, an atom, a binary and the like,
+    /// which is what a `ValueRef` representation says. A stored pair spells it
+    /// with no test and no call: its kind over its word. A value held as a
+    /// number contradicts the proof, so the code that asks is code no run
+    /// reaches (a clause for a binary, specialized to an integer argument): see
+    /// `after_a_refuted_proof`.
     pub(crate) fn proven_object_ref(&mut self, value: CodegenValue) -> ir::Value {
         match value {
-            CodegenValue::Stored { word, kind } => heap_ref_of_stored(self.b, word, kind),
-            held => self.ref_of_a_value_that_is_no_number(held),
-        }
-    }
-
-    /// The ref of a value the code reaching here has proven is no number, a
-    /// parameter's type that is a list, a map, an atom and the like. A value
-    /// held as a number contradicts the proof, so the code that asks is code
-    /// no run reaches; see `after_a_refuted_proof`.
-    pub(crate) fn ref_of_a_value_that_is_no_number(&mut self, value: CodegenValue) -> ir::Value {
-        match value {
+            CodegenValue::Stored { word, kind } => packed_ref_of_stored(self.b, word, kind),
             CodegenValue::RawInt(_) | CodegenValue::RawF64(_) => self.after_a_refuted_proof(),
             CodegenValue::Known { kind, .. } if kind.has_no_ref() => self.after_a_refuted_proof(),
             held => self.value_as_any_ref(held),
@@ -1305,7 +1297,7 @@ impl<'a, 'fb, M: Module> CodegenFn<'a, 'fb, M> {
     /// word, a stored pair is spelled for, and a raw lane is converted to.
     pub(crate) fn push_binding_as_abi_arg(&mut self, out: &mut Vec<ir::Value>, binding: CodegenValue, to: ArgRepr) {
         match to {
-            ArgRepr::ValueRef => out.push(self.ref_of_a_value_that_is_no_number(binding)),
+            ArgRepr::ValueRef => out.push(self.proven_object_ref(binding)),
             ArgRepr::Stored => out.extend(self.value_stored_words(binding)),
             ArgRepr::Condition => out.push(self.value_truthy(binding)),
             _ => out.push(self.coerce_binding_to(binding, to)),
@@ -1330,7 +1322,7 @@ pub(crate) fn stored_ref_of<C: RuntimeCaller>(caller: &mut C, word: ir::Value, k
         .and_then(|tag| u8::try_from(tag).ok())
         .and_then(ValueKind::new);
     match known {
-        Some(known) if known.packs_into_ref() => caller.with_builder(|b| stored_word_as_ref(b, word, kind)),
+        Some(known) if known.packs_into_ref() => caller.with_builder(|b| packed_ref_of_stored(b, word, kind)),
         Some(known) => {
             panic!("a stored pair of kind {known:?} is asked for a one-word reference, which only a packing kind has")
         }
@@ -1338,14 +1330,9 @@ pub(crate) fn stored_ref_of<C: RuntimeCaller>(caller: &mut C, word: ir::Value, k
     }
 }
 
-fn stored_word_as_ref(b: &mut FunctionBuilder<'_>, word: ir::Value, kind: ir::Value) -> ir::Value {
-    let payload = payload_field(b, word);
-    ref_under_kind(b, payload, kind)
-}
-
 fn stored_ref_by_kind<C: RuntimeCaller>(caller: &mut C, word: ir::Value, kind: ir::Value) -> ir::Value {
     let done = caller.with_builder(|b| {
-        let inline = stored_word_as_ref(b, word, kind);
+        let inline = packed_ref_of_stored(b, word, kind);
         let packs = kind_is_one_of(b, kind, ValueKind::packs_into_ref);
         let box_blk = b.create_block();
         let word_blk = b.create_block();
