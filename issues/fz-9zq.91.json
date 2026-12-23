@@ -11,9 +11,15 @@
   "id": "fz-9zq.91",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "CORRECTION (JSON audit of round 7, 2026-12-23; round7/audit/AUDIT.md; verdicts are now the first section of round7/NOTES.md): the line 'widest-run cons matches the control on 11 of 12 programs' is STRUCK. B FAILS a program the control compiles: audit/evidence/frames.fz (type_equations_test.rs source): control 1,219 jobs; B stops at the drive limit after 233 jobs, 3 of 3 runs (debug opt-level 1; release not run); eight of the 12 'equal' programs never fold. The tree's fold gives a WRONG type (A = int | [B|A], B = [] | {A} widened by binary holds {[1 | 2]}). Two of the corrections are compensations (a 'rest of a list' condition; the restored round-3 fold: clash.rs still reasons over (elem, last) in three places); the STORAGE change itself holds. 01977's 5 extra jobs under B: re-analyses, cause not found. Control faults filed: fz-9zq.102, fz-9zq.103.",
+      "timestamp": "2026-12-23T23:24:43Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A list is one stored form: maybe [], maybe a cell of head and tail only",
   "type": "feature",
-  "updated_at": "2026-12-23T22:52:07Z"
+  "updated_at": "2026-12-23T23:24:43Z"
 }
