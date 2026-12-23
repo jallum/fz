@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-23T09:26:19Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] Instantiating a cell's tail variable with a non-empty list forgets that the tail is non-empty",
   "type": "bug",
-  "updated_at": "2026-12-23T09:26:19Z"
+  "updated_at": "2026-12-23T09:26:21Z"
 }
