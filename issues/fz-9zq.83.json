@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-23T11:15:46Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] A fold join does not hold its operands: a reopened member's guarded reference drops its recursive cell",
   "type": "bug",
-  "updated_at": "2026-12-23T11:15:46Z"
+  "updated_at": "2026-12-23T11:15:49Z"
 }
