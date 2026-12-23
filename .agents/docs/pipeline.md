@@ -451,6 +451,12 @@ visits only the arms a decision can reach. A body's
 chain of calls, and a chain of `if`s whose joins continue the body, cost that
 stack heap, never the compiler's own stack.
 
+In the runtime demand walk, a value or call has one destination.
+`DemandWalk::delivery` takes the successor's live map, removes the demand
+on its input, and joins that demand at the value handed to it. The same
+value can also be read independently below the delivery, so both reads
+matter. Only a branching tail combines entire maps.
+
 `LoweredBody::clauses` is the only way to build a clause body, and it records
 the tables from the steps it is handed, so no body exists whose tables disagree
 with its steps and no later pass rebuilds them. Ownership construction reads
