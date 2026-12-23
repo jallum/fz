@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T05:56:43Z",
+  "description": "From JSON (propose 1798005382, 2026-12-23). Board searched by JSON (\"descriptor of another\"): none. Evidence: /Users/j5n/Workspace/fz-probes/62-123-review/walk/.\n\nFAULT (panic): X = list+(Y), Y = list(X) | cons(X, list+ Y) panics: a recursive type's member has the descriptor of another type (kernel/mod.rs:695), on base c036e19e9 and on the fz-9zq.62.123 rework.\nDone when: red kernel test (this system) fails on base with that panic, passes; no count moved or each move named; gate --workspace + matrix; one commit; independent of the fz-9zq.73 chain (can be built on develop).",
+  "id": "fz-9zq.77",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 2,
+  "status": "open",
+  "title": "[BUG] A recursive type's member has the descriptor of another type: X = list+(Y), Y = list(X) | cons(X, list+ Y) panics",
+  "type": "bug",
+  "updated_at": "2026-12-23T05:56:43Z"
+}
