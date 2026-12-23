@@ -7,9 +7,15 @@
   "id": "fz-9zq.94",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "From JSON (2026-12-23): g116.fz (fz-probes/9zq-80/removal/why/evidence) stops inside ONE open job on the CONTROL (job 547, value/3): two stack samples inside a single fold's subtype question on a type of about 47 nodes. A further witness of a job that never returns. Whether it is its own bug is being checked against fz-9zq.84 (list_tail_type does not return on the third tail of a fold join) and fz-9zq.73 (emptiness over recursive types asks 20,000 sub-questions).",
+      "timestamp": "2026-12-23T21:48:51Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A single job that never returns fails at the drive limit, loudly, instead of hanging the compile",
   "type": "bug",
-  "updated_at": "2026-12-23T19:38:05Z"
+  "updated_at": "2026-12-23T21:48:51Z"
 }
