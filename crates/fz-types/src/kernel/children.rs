@@ -92,11 +92,16 @@ impl Descr {
     /// like any child, still follow from its renamed head and tail. A map
     /// that changes what a child holds is [`Types::map_children`].
     ///
-    /// One caller breaks this: `replace_members` in `clash.rs` puts a
-    /// reference where a member was, which holds something else. A cell whose
-    /// tail it replaces keeps the cells and ending it had over the member, so
-    /// the type the join then solves can have a list whose cells
-    /// `list_element_type` does not hold.
+    /// Known fault: one caller is not a renaming. The recursive solver's
+    /// equation graph (`equation_graph` in `recursive.rs`) names a child that
+    /// mentions a binder by the node of its equation, and a binder holds
+    /// nothing where its equation holds values. A cell whose tail names a
+    /// binder stores the cells and ending it had over the empty binder;
+    /// `unfold_folded` reads them again through the equations for a clause
+    /// that is one plain signature, and leaves a clause that intersects or
+    /// subtracts as it was. With `X = int | [:a | Y]` and
+    /// `Y = int | ([:b | X] - [:b | int])`, `Y` holds `[:b, :a | int]` and
+    /// `list_element_type(Y)` is `:b`.
     pub(super) fn rename_children(&mut self, renaming: &impl Fn(Ty) -> Ty) {
         self.map_children_by(Signs::All, &mut Rename(renaming));
     }

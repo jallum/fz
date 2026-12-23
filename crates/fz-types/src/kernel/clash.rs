@@ -533,18 +533,10 @@ impl Types {
                 return ty;
             }
         }
-        let mut d = self.descr(&ty).clone();
-        let children: Vec<Ty> = d.children().map(|(child, _)| child).collect();
-        let mut replaced: HashMap<Ty, Ty> = HashMap::default();
-        for child in children {
-            let reference = self.replace_members(child, replacements, false);
-            replaced.insert(child, reference);
-        }
-        // Not a renaming: a reference does not hold what its member holds.
-        // A cell whose tail names a member keeps the cells and ending it had
-        // over the member, and those are not the cells and ending of the
-        // cell over the reference.
-        d.rename_children(&|child| replaced[&child]);
+        let d = self.descr(&ty).clone();
+        let d = self.map_children(d, &mut |types, child, _| {
+            types.replace_members(child, replacements, false)
+        });
         self.intern(d)
     }
 
