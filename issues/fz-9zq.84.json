@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-23T11:15:47Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] list_tail_type does not return on the third tail of a fold join",
   "type": "bug",
-  "updated_at": "2026-12-23T11:15:47Z"
+  "updated_at": "2026-12-23T11:15:50Z"
 }
