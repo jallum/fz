@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-sc8.418"
+  ],
   "created": "2026-12-23T20:22:17Z",
   "description": "From Elixir Parity (propose 1798057309, 2026-12-23; trace /Users/j5n/Workspace/fz-parity-shelf/outcomes/sc8418/SHARE.md, shrunk probe fz-probes/sc8418/share/s3.fz). Correction recorded: the cold call is fz_refuse_number_ref (NOT fz_share_list_spine; the builder read the wrong call table); no share or retain is involved. CAUSE: on base the int | binary subject is a stored pair and its goto edge passes two words with no instructions. Once the type narrows to binary (fz-sc8.418), the block parameter's representation becomes ValueRef (native_block_param_reprs, jobs/native.rs:7217 -\u003e AbiValueRepr::for_ty); GotoEdges::emit (terminator.rs:380-410) -\u003e push_binding_as_abi_arg -\u003e value_as_any_ref -\u003e stored_ref_of emits the GENERIC kind-tested pack: the packs_into_ref mask 0x82ff, a brif and a cold fz_refuse_number_ref (fn_ctx.rs:1346-1363). The proof the type gives is lost because push_binding_as_abi_arg receives only the representation, not the type. The proven path already exists (proven_object_ref / heap_ref_of_stored, fn_ctx.rs:1165, value.rs:152: kind \u003c\u003c 58 | word, no test, no call). Effect under fz-sc8.418: JSON.skip_ws 184 -\u003e 236 instructions (+52; 4 more tag-membership copies, a repack, a cold call per whitespace character), a message function +13. DONE WHEN: s3.fz under fz-sc8.418's change emits no kind test or refusal call on the edge; skip_ws CLIF on s1/00777/01128/01135 with fz-sc8.418 on top is no longer than base; a codegen test pins it (a CLIF pin on the edge); three paths green; counts moved named; no pin rise; gate --workspace + matrix. REMOVAL: the edge's use of the generic pack for proven types: ONE authority: the edge asks the same proven-kind question proven_object_ref answers. LANDS BEFORE fz-sc8.418 (dependency). Related closed: fz-9x7.44.22, fz-nml.9.5.6, fz-sc8.337; open fz-yh5.16 lists the cold call but not this fault. Board searched by Elixir Parity (--limit 30, titles read: share_list_spine, retain binary, packs_into_ref, dead lane, dead block parameter, unused parameter, block parameter repr) and by the coordinator (refuse_number_ref, goto edge): nothing covers it. Cycles: instruction counts only; no cycles claim. Owner: Elixir Parity.",
   "id": "fz-sc8.419",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A goto edge hands a value its type proves a heap object to a ValueRef parameter without testing its kind",
   "type": "bug",
-  "updated_at": "2026-12-23T20:22:17Z"
+  "updated_at": "2026-12-23T20:22:19Z"
 }

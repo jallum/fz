@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-sc8.419"
+  ],
   "blocks": [
     "fz-i89",
     "fz-sc8.317"
@@ -14,5 +16,5 @@
   "status": "open",
   "title": "Matching a bitstring pattern narrows its subject to binary or bitstring, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-23T19:51:15Z"
+  "updated_at": "2026-12-23T20:22:19Z"
 }
