@@ -4346,7 +4346,7 @@ fn a_moved_read_starts_a_job_whose_wait_has_no_producer() {
     let drained = scheduler.start_dead_waiters_ordered(&TestOrder);
     assert_eq!(started_jobs(&drained), vec![job]);
     assert_eq!(wakes_for(&drained, job)[0].cause, current("orphan"));
-    assert_eq!(popped_job(&mut scheduler), Some(job));
+    assert_eq!(scheduler.pop(), Some((job, StartCause::DeadWait(current("orphan")))));
 }
 
 /// A job waiting on a producer that is itself blocked on a fact nothing

@@ -1086,6 +1086,12 @@ impl World {
                 self.park_on_gates(job, &gates);
                 continue;
             }
+            // The drain already established that the old dependencies cannot
+            // resolve. Only the new run can tell which ones still apply.
+            if matches!(cause, JobStartCause::DeadWait(_)) {
+                self.work_graph.record_run_start(&cause);
+                return Some((job, cause));
+            }
             let mut joins = PartnerJoins::default();
             let missing_reads = self.concluded_reads_missing(&job, &mut joins);
             let mut missing = self.unheld_waits_to_park_on(&job, &mut joins);
