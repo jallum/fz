@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-23T15:49:46Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] T = list(T) and T = [] | [T | T] are one type with two ids",
   "type": "bug",
-  "updated_at": "2026-12-23T15:49:46Z"
+  "updated_at": "2026-12-23T15:49:48Z"
 }
