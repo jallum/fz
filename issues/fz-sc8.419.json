@@ -9,9 +9,15 @@
   "id": "fz-sc8.419",
   "labels": [],
   "parent": "fz-sc8",
+  "comments": [
+    {
+      "text": "USER RULING (heard directly by Elixir Parity, 2026-12-23), answering the question: today a goto edge into a ValueRef parameter tests that the value is no number and aborts with fz_refuse_number_ref; removing the test trusts the type as proven_object_ref already does, at the cost that a compiler typing bug passes a garbage ref instead of aborting. The user chose: \"Trust the type (Recommended)\" — drop the check on jumps; a wrong type is a compiler bug for the type tests and fixtures to catch. Reproducer (forced lie, outcomes/sc8419/REPRO.txt): without 419 run/build panic 'a number reached a one-word reference', exit 134; with 419 prints 7 on all three paths.",
+      "timestamp": "2026-12-23T21:21:27Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A goto edge hands a value its type proves a heap object to a ValueRef parameter without testing its kind",
   "type": "bug",
-  "updated_at": "2026-12-23T20:22:19Z"
+  "updated_at": "2026-12-23T21:21:27Z"
 }
