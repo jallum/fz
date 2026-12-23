@@ -460,9 +460,13 @@ impl BinaryTypeOperation {
         Self::Union(a.min(b), a.max(b))
     }
 
-    fn has_recursive_operand(self, cx: TyCtx<'_>) -> bool {
+    fn operands(self) -> [Ty; 2] {
         let (Self::Union(a, b) | Self::Intersect(a, b) | Self::Difference(a, b) | Self::RefineWiden(a, b)) = self;
-        cx.attrs(&a).recursive() || cx.attrs(&b).recursive()
+        [a, b]
+    }
+
+    fn has_recursive_operand(self, cx: TyCtx<'_>) -> bool {
+        self.operands().iter().any(|operand| cx.attrs(operand).recursive())
     }
 }
 
