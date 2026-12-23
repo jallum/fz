@@ -1,6 +1,8 @@
 {
   "assignee": "json",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-naf.10.11.1"
+  ],
   "blocks": [],
   "created": "2026-12-23T05:01:53Z",
   "description": "From JSON (1798002090), cause E (paper /Users/j5n/Workspace/fz-probes/naf-10-11/paper.md; red-tests.patch; probe-E.patch). Reproduced on c036e19e9. Fault: tuple fusion compares a raw joined field with an interned one, so the same meaning gets two ids (kin to fz-9zq.38 / the 01979 s1 tuple fusion). Done when: red test fails on base, passes; counts unmoved or each move named; gate + matrix; one commit; after the cause-C ticket in the stack.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "[BUG] Tuple fusion compares an interned field with an interned field, never a raw joined field",
   "type": "bug",
-  "updated_at": "2026-12-23T05:01:58Z"
+  "updated_at": "2026-12-23T05:02:02Z"
 }

@@ -1,7 +1,9 @@
 {
   "assignee": "json",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-naf.10.11.2"
+  ],
   "created": "2026-12-23T05:01:52Z",
   "description": "From JSON (propose 1798002090, 2026-12-23), cause C of six for 'one type, one id' (paper /Users/j5n/Workspace/fz-probes/naf-10-11/paper.md; red test in /Users/j5n/Workspace/fz-probes/naf-10-11/red-tests.patch; probe /Users/j5n/Workspace/fz-probes/naf-10-11/probe-C.patch, which turns only its own red green). Reproduced on c036e19e9. Fault: list heads merge before tails, once each, so a normalized list is not a fixed point of normal form. Done when: red test (a second normal-form pass over a closed list changes nothing) fails on base, passes; every other count unmoved or each move named; gate --workspace + matrix; one commit; stacked on the fz-9zq.62.123 PR.",
   "id": "fz-naf.10.11.1",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "[BUG] A list's heads merge before its tails, once each: a second normal-form pass changes nothing",
   "type": "bug",
-  "updated_at": "2026-12-23T05:01:57Z"
+  "updated_at": "2026-12-23T05:02:02Z"
 }
