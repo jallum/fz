@@ -12,11 +12,15 @@
     {
       "text": "USER, in the Elixir Parity session, 2026-12-23 (verbatim, heard directly): \"this looks like a situation where we can provide _better answers_ than elixir does.\" Said after being shown the reproducer, fz-probes/i89/disjoint.fz, fixtures 00144 and 02030/02031, and the proposed errors: a reachable clause or branch whose return lies wholly outside its @spec result is a spec/violation compile error naming the clause, the returned type and the spec. Reading (Elixir Parity's): step 1 removes refine_observed_return's narrowing entirely (a spec never shapes a computed return, also where the body computes any); step 2 adds the compile-time check at the activation loop, skipping withheld rounds, firing only on a path's own reachable return disjoint from the spec (not on an upper bound that merely overlaps, e.g. :lists.keyfind_walk/3's int from a branch guarded by is_tuple). Fixtures 00144, 02030, 02031 move from running to that error; the seed lib test and the 01971 type.clash_folded pin (11 -\u003e 17) are restated in step 1's PR, each shown to the user there.",
       "timestamp": "2026-12-23T18:18:18Z"
+    },
+    {
+      "text": "USER, in the Elixir Parity session, 2026-12-23 (verbatim, heard directly): \"if the tests are altered the way you describe here, i approve.\" Approved as described: (a) the fixture 01971 compiler2_contracts pin type.clash_folded 11 -\u003e 17 with step 1; (b) the lib test a_map_whose_body_the_compiler_cannot_type_takes_the_types_its_spec_declares, which pins the spec seeding an unknown return, removed with step 1; (c) fixtures 00144, 02030 and 02031 change from running to the new spec/violation error with step 2. Any other test or pin that moves is not covered and goes to the user.",
+      "timestamp": "2026-12-23T18:19:45Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A caller trusts only a @spec result that something proved",
   "type": "bug",
-  "updated_at": "2026-12-23T18:19:24Z"
+  "updated_at": "2026-12-23T18:19:45Z"
 }
