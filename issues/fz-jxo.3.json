@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T19:09:31Z",
+  "description": "From codex-static-reach (propose 1798052947, 2026-12-23), found while building fz-jxo.2. After the macro source repair, Scheduler::start_dead_waiters_ordered explicitly admits AnalyzeActivation(answer) on moved ground, but World::pop_runnable reparks it on the obsolete Concluded(ReturnType(helper)) fact, leaving a stale diagnostic: two authorities disagree about whether the waiter may run (the scheduler admits, the world reparks). DONE WHEN: a red test reproducing it (the reproducer from the jxo.2 tree, isolated on fresh develop, named); ONE authority decides admission, the other reads it; the stale diagnostic gone; waits, outputs and AOT identical or each change named; counts named (starts, blocked wakes, changed-revision); no pin rises without the user; gate --workspace + matrix. Related and CLOSED, read first: fz-t93.39 (dead-wait check visits shared live producers once per judgment), fz-afu.13 (needed work starts when needed), fz-t93.15 (every request to queue a job is counted as started, pending or parked again), fz-9zq.49 (each job start and repark names its cause). Blocks fz-jxo.2. Board searched by the coordinator (start_dead_waiters, pop_runnable, dead waiter, repark, obsolete): no open equivalent. Owner: codex-static-reach (isolate on develop first).",
+  "id": "fz-jxo.3",
+  "labels": [],
+  "parent": "fz-jxo",
+  "priority": 2,
+  "status": "open",
+  "title": "A dead waiter the scheduler admits on moved ground is not reparked by pop_runnable on an obsolete Concluded fact",
+  "type": "bug",
+  "updated_at": "2026-12-23T19:09:31Z"
+}
