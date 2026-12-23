@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-23T06:14:45Z",
-  "description": "From JSON (propose 1798006455, 2026-12-23). On base, not a regression of the fz-naf.10.11 chain. Board searched by the Coordinator (\"orders of joining\", \"two ids\", \"list cells\"): no match.\n\nFAULT: two orders of joining the same list cells give two ids: kernel/mod.rs:1203 merges heads first, so ([int|[]] | [int|:a]) | [:a|[]] and ([int|[]] | [:a|[]]) | [int|:a] are equivalent with different ids (needs 11 nodes). Tuples of the same shape get one id because tuples are widened and cells are not. Probe lshape2.rs (/Users/j5n/Workspace/fz-probes/naf-10-11/review/).\nDone when: red test (both orders give one id) fails on base, passes; counts unmoved or each move named; gate --workspace + matrix; one commit; after the fz-naf.10.11.1-.3 chain.",
+  "description": "From JSON (propose 1798006455, 2026-12-23). On base, not a regression of the fz-naf.10.11 chain. Board searched by the Coordinator (\"orders of joining\", \"two ids\", \"list cells\"): no match.\n\nFAULT: two orders of joining the same list cells give two ids: kernel/mod.rs:1203 merges heads first, so ([int|[]] | [int|:a]) | [:a|[]] and ([int|[]] | [:a|[]]) | [int|:a] are equivalent with different ids (needs 11 nodes). Tuples of the same shape get one id because tuples are widened and cells are not. Probe lshape2.rs (/Users/j5n/Workspace/fz-probes/naf-10-11/review/).\nDone when: red test (both orders give one id) fails on base, passes; counts unmoved or each move named; gate --workspace + matrix; one commit; after the fz-naf.10.11.1-.3 chain.\n\n\nEVIDENCE (JSON 1798016535, 2026-12-23): a union of two list cells with an empty-parameter arrow gets two ids (seed 4, system #1316 of the reviewer's fz.rs generator; two ids on 010e91ae6 when written directly): same family (merge order of cells); fold into this ticket unless its probe shows a cause other than cell merge order.",
   "id": "fz-naf.10.13",
   "labels": [],
   "parent": "fz-naf.10",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] Two orders of joining the same list cells give two ids",
   "type": "bug",
-  "updated_at": "2026-12-23T06:14:47Z"
+  "updated_at": "2026-12-23T09:02:27Z"
 }
