@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-23T10:35:35Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] A fold join loses values: a renamed cell tail leaves its summary stale",
   "type": "bug",
-  "updated_at": "2026-12-23T10:35:35Z"
+  "updated_at": "2026-12-23T10:35:39Z"
 }
