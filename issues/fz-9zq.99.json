@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T19:07:43Z",
+  "description": "From JSON's fz-9zq.95 investigation (1798052829, 2026-12-23; fz-probes/9zq-95/NOTES.md). The counter at src/compiler2/semantic.rs:1613 fires on every refold that lands over budget from a non-widened start, and join_all starts from a clone of the first contributor (:1717): it counts REFOLDS, not distinct widenings. So activation_inputs.budget_collapsed / collapses cannot be read as 'the compiler widened by a budget' (an observation fault: the very measure a reviewer is asked to read as 'a collapse rise needs the user'). On 01978 R1 shows 41 -\u003e 49 events (sum of collapses 56 -\u003e 69) that are the same widening counted again (value/3 +9, continue/4 +3, array_push/4 +1). DONE WHEN: the event fires once per distinct widening (identity of the widened row stated); a test where two refolds over one widening fire once; the pins that count it (if any) named and their movement explained as an observation change; gate --workspace + matrix. Board searched by the coordinator: no equivalent. Telemetry fix: carry the loaned raw data, the handler derives. Owner: JSON, after .95.",
+  "id": "fz-9zq.99",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 3,
+  "status": "open",
+  "title": "The row-collapse counter counts refolds, not widenings",
+  "type": "bug",
+  "updated_at": "2026-12-23T19:07:43Z"
+}
