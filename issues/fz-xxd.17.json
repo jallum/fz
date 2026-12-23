@@ -7,9 +7,15 @@
   "id": "fz-xxd.17",
   "labels": [],
   "parent": "fz-xxd",
+  "comments": [
+    {
+      "text": "What fz-xxd.6 and fz-xxd.15 already guard, and why t7 slipped past both.\n- fz-xxd.6: a call whose row is proven outside an extern's contract is a compile error (spec/violation) on every path. t7d.fz, libc::labs([1]) written directly, is refused this way.\n- fz-xxd.15: a value the compiler cannot type (any) that reaches a typed extern parameter meets the extern's entry test at run time and raises a Fz error instead of a host panic, for every kind the test can see.\n- Why t7 was not covered: both rest on the run-time type test built from the parameter's type, and for c_pointer that test admitted every value (runtime_type_predicate_widens_non_structs widened every axis; externs.md said so). In t7 the call site has two activations, labs on c_pointer and labs on [int | []]; the test that sends a value to one of them let the list into the c_pointer activation, whose row is proven and checks nothing more. So .6 had no disjoint row to refuse, and .15's entry test passed the list. The same gap let a received [1] (typed any) through. #1661 makes the c_pointer test admit integers only, closing both.",
+      "timestamp": "2026-12-23T18:29:06Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] A list reaches a C function through an extern parameter declared c_pointer",
   "type": "bug",
-  "updated_at": "2026-12-22T18:43:16Z"
+  "updated_at": "2026-12-23T18:29:06Z"
 }
