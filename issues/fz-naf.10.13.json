@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-23T06:14:45Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] Two orders of joining the same list cells give two ids",
   "type": "bug",
-  "updated_at": "2026-12-23T06:14:45Z"
+  "updated_at": "2026-12-23T06:14:47Z"
 }
