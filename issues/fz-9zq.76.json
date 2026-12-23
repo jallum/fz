@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-23T05:56:41Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] A meet of two recursive types recomputes finished operations that name an open one",
   "type": "bug",
-  "updated_at": "2026-12-23T05:56:41Z"
+  "updated_at": "2026-12-23T05:56:44Z"
 }
