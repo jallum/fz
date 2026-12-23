@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T20:28:12Z",
+  "description": "From Elixir Parity (propose 1798057654, 2026-12-23; paper /Users/j5n/Workspace/fz-parity-shelf/outcomes/sc8419/PAPER.md section 3). With the number: in JSON.skip_ws under fz-sc8.418, all 4 sequences added (4 x 13 = the whole +52 instructions) feed block parameters that nothing reads; with fz-sc8.419 alone each dead edge still costs 3 instructions, so skip_ws ends at base +12, still above base. Base itself already passes 8 dead words in skip_ws. DONE WHEN: skip_ws under fz-sc8.418 is no longer than base; the dead words base passes today are gone too; a CLIF pin covers it; three paths green; counts moved named; no pin rise; gate --workspace + matrix. Stands apart from fz-sc8.419 (which removes instructions on develop's s4 alone). BLOCKS fz-sc8.418 (after or beside fz-sc8.419). Board searched by Elixir Parity (dead block parameter, unused parameter, block parameter repr): nothing. Owner: Elixir Parity.",
+  "id": "fz-sc8.420",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "A block parameter its successor never reads is not passed",
+  "type": "bug",
+  "updated_at": "2026-12-23T20:28:12Z"
+}
