@@ -381,7 +381,11 @@ modifiers &mdash; and the macro receives the body as unevaluated code,
 <code>{:&lt;&lt;&gt;&gt;, meta, pieces}</code>, and the modifiers as a list of
 character codes. A lowercase sigil splits <code>#{...}</code> out of the body
 into pieces of the form <code>Kernel.to_string(expr)::binary</code>; an
-uppercase one keeps it as text. The body arrives with its escapes as written,
+uppercase one keeps it as text. A string that interpolates reaches a macro in
+the same form: <code>"a#{x}b"</code> is
+<code>{:&lt;&lt;&gt;&gt;, meta, ["a", piece, "b"]}</code>, and the
+<code>Kernel.to_string</code> call in the piece carries
+<code>from_interpolation: true</code> in its metadata, as in Elixir. The body arrives with its escapes as written,
 and <code>Macro.unescape_string/1</code> reads them.</p>
 
 <pre><span class="kw">defmodule</span> Shout <span class="kw">do</span>

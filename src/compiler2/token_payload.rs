@@ -42,9 +42,9 @@ fn encode_tok(builder: &QuotedSourceBuilder, tok: &Tok) -> Result<(&'static str,
         Tok::Ident(value) => ("ident", builder.utf8_binary(value)),
         Tok::Upper(value) => ("upper", builder.utf8_binary(value)),
         Tok::KwKey(value) => ("kw_key", builder.utf8_binary(value)),
-        Tok::ComputedKwKey(_) => {
+        Tok::ComputedKwKey(_) | Tok::Interpolated(_) | Tok::InterpolatedAtom(_) => {
             return Err(QuotedSourceError::new(
-                "an interpolated keyword key cannot appear in a type or spec attribute: it is an expression",
+                "an interpolation cannot appear in a type or spec attribute: it is an expression",
             ));
         }
         Tok::Sigil(_) => {
