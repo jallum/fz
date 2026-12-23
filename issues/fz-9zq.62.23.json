@@ -15,11 +15,15 @@
     {
       "text": "On #1428 the unguarded ordinary exact-tail back edge admits two adjacent keys in a direct kernel RED. Reusing projected tail guards restores the phased compiler source and makes 18 previously refusing decoder variants match Elixir, but both two-byte controls need exactly 17 strict updates and newly refuse at the unchanged bound. Receive-only and disjoint-phase policies reproduce the blocker. Signed exclusions form a separately gated slice in .62.23.1. Evidence ../fz-probes/row-equation/receive-fold-77019/results.md.",
       "timestamp": "2026-12-05T22:05:25Z"
+    },
+    {
+      "text": "From JSON audit and codex-return-fold (2026-12-23): the fold-site guard is an accident of spelling: on the control the signed and direct spellings of the frame are equivalent with TWO ids, and the direct one already admits the keyed array frame (audit/results/spell-keyed.txt; return-fold's direct-object-base.log). Acceptance for fz-9zq.91/.97.",
+      "timestamp": "2026-12-23T20:50:37Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Closing a recursive list-tail cycle preserves the frame shape at the point of return",
   "type": "bug",
-  "updated_at": "2026-12-05T23:02:59Z"
+  "updated_at": "2026-12-23T20:50:37Z"
 }
