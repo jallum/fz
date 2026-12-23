@@ -846,3 +846,49 @@ mod walk_depth {
         );
     }
 }
+
+#[test]
+fn only_concluding_sends_trace_the_consumers_of_call_results() {
+    use crate::compiler2::World;
+    use crate::compiler2::drive::FactKey;
+    use crate::compiler2::drive_harness::settle_only;
+    use crate::compiler2::jobs::runtime_demand::derive_runtime_demand_fact;
+    use crate::telemetry::ConfiguredTelemetry;
+
+    let tel = ConfiguredTelemetry::new();
+    let mut world = World::new();
+    world.submit_code(
+        Some("consumers.fz".to_string()),
+        "def produce(x), do: x\ndef consume(x), do: x\ndef main(), do: consume(produce(1))\n".to_string(),
+    );
+    let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
+    let main = world.root_entry_executable(root);
+    settle_only(&mut world, &tel, &FactKey::ExecutableFacts(main.clone()));
+
+    let pending = derive_runtime_demand_fact(&mut world, &tel, &main).unwrap();
+    assert!(!pending.waits.is_empty(), "main still needs the consumer's answer");
+    assert!(
+        !pending.runtime_demand_input_contributions.is_empty(),
+        "the consumer must receive provisional demand"
+    );
+    assert!(
+        pending.send_reads.is_empty(),
+        "provisional sends stand on the caller's reads"
+    );
+
+    settle_only(&mut world, &tel, &FactKey::RuntimeDemand(main.clone()));
+    let complete = derive_runtime_demand_fact(&mut world, &tel, &main).unwrap();
+    assert!(complete.waits.is_empty());
+    let callee = |name| {
+        complete
+            .send_reads
+            .keys()
+            .find(|key| world.function_surface(key.activation.function).name == name)
+            .unwrap()
+    };
+    let producer = callee("produce");
+    let consumer = callee("consume");
+    let answer = FactKey::RuntimeDemandInputs(consumer.clone());
+    assert!(complete.send_reads[producer].iter().any(|read| read.fact() == &answer));
+    assert!(!complete.send_reads[consumer].iter().any(|read| read.fact() == &answer));
+}
