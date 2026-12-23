@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-23T08:43:32Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] A recursive system with no values solves to a type that holds one",
   "type": "bug",
-  "updated_at": "2026-12-23T08:43:32Z"
+  "updated_at": "2026-12-23T08:43:33Z"
 }
