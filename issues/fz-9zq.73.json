@@ -15,11 +15,15 @@
     {
       "text": "JSON, 2026-12-21, on d528e919a. Same family as fz-9zq.62.103 (owner: Remediation); both tickets exist. (1) The reproducer's counts (2,031 asked / 919 decided / 161 distinct) are identical in release and debug (/Users/j5n/Workspace/fz-otp-json/probes/recursion/f6/tally.patch, TALLY=1). The debug self-checks add nothing, so a pin on them holds in both profiles. (2) A sample of a stuck 01978 s7 run (release measuring build) sits at .103.1's eager-meet sites: split, then clause_pieces / list_clause_pieces / clauses_disjoint, then is_empty under Recursion::assume, with leaves dnf_intersect_with\u003cListSig\u003e, covers\u003cListSig\u003e and merge_factors. (3) 01979 s3's stack overflow is this walk 1,500 levels deep: settled_node -\u003e is_subtype -\u003e tuple_clause_empty -\u003e split -\u003e is_empty -\u003e assume -\u003e is_empty_walked -\u003e tuple_clause_empty ... Each level asks a new question. (4) Spelling decides cost: the same system with a|int written as a costs 271 questions instead of 2,031, and the two answers are mutual subtypes. NOT shown: that .103.1's change alone cures it. The independence figure '12/24 vs 13/24' in this ticket's body is withdrawn. A per-run attribution by counts (release, 120 s limit, audited) replaced it: every stuck run of 01977/01978/01979 except 01979 s1 (the tidy, fz-9zq.44) and s3 (this overflow) has one question at 0.5-2 million decisions.",
       "timestamp": "2026-12-22T00:26:58Z"
+    },
+    {
+      "text": "EVIDENCE from JSON (2026-12-23): g116.fz (/Users/j5n/Workspace/fz-probes/9zq-80/removal/audit/programs/g116.fz) reaches this walk on UNMODIFIED 5dd2f4266 as a SMALL whole program (earlier cases here were fixtures under odd job orders). Stack (evidence/g116-control-open-job-stack.txt, 26 kernel frames): clash_fold_join \u003e clash_fold \u003e fold_clash \u003e solve_equations \u003e absorb_axis\u003cListSig\u003e \u003e clause_is_covered \u003e settled_nodes \u003e is_subtype \u003e clauses_within / list_clause_empty \u003e keeps_no_non_empty_list \u003e split::list_clause_pieces \u003e is_empty \u003e is_disjoint \u003e clauses_disjoint / list_clause_empty \u003e intersect \u003e dnf::intersect_clauses \u003e covers \u003e diff. Open job 547 (value/3, AnalyzeActivation concluding its input contributions: World::normalize_contributions); the type is about 47 nodes and the row is ONE row of 6,422 characters; entry is from the solver's own normal form (absorb_axis asking whether a clause is covered): the explosion is inside a solve, not a caller's question. Limits: two samples 23 s apart; sub-question count not taken (this ticket's telemetry would settle it); whether it returns is unknown. Also evidence for fz-9zq.94.",
+      "timestamp": "2026-12-23T21:49:25Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] One emptiness check over a few dozen recursive types asks 20,000 sub-questions and can overflow the stack",
   "type": "bug",
-  "updated_at": "2026-12-23T08:43:35Z"
+  "updated_at": "2026-12-23T21:49:25Z"
 }
