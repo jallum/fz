@@ -1194,96 +1194,67 @@ impl Types {
         let clauses = std::mem::take(&mut d.lists);
         d.lists = clauses.into_iter().map(|c| self.list_normal_form(c)).collect();
         axis::merge_empty_list_clause(&mut d.lists);
-        self.merge_clauses_that_differ_only_in_head(&mut d.lists);
-        self.merge_cells_that_differ_only_in_tail(&mut d.lists);
+        self.merge_cells_that_agree_on_a_side(&mut d.lists);
     }
 
-    /// Union the tails of cells that have the same first cell: one cell over
-    /// either tail holds exactly the lists the two held.
+    /// Union cells that agree on their first cell or on what may follow it,
+    /// until no two agree. Joining two tails can give a cell the tail another
+    /// already has, and joining two heads can give it another's head, so
+    /// either merge can make room for the other. Each takes one clause away.
+    fn merge_cells_that_agree_on_a_side(&mut self, clauses: &mut Vec<Conj<ListSig>>) {
+        while let Some((at, twin, merged)) = self
+            .cells_that_differ_only_in_head(clauses)
+            .or_else(|| self.cells_that_differ_only_in_tail(clauses))
+        {
+            clauses.remove(twin);
+            clauses[at] = self.list_normal_form(Conj::pos_of(merged));
+        }
+    }
+
+    /// The first two cells that allow exactly the same tails, and the one cell
+    /// over either head. For summary lists those tails are determined by the
+    /// elements and terminator. For positional cells the tail itself is
+    /// interned, and the elements of the merged cell are the union of both
+    /// element summaries.
+    fn cells_that_differ_only_in_head(&mut self, clauses: &[Conj<ListSig>]) -> Option<(usize, usize, ListSig)> {
+        let (at, twin, (empty, own, theirs)) = first_pair(clauses, |a, b| {
+            let (a, b) = (axis::plain_cons(a)?, axis::plain_cons(b)?);
+            let (own, theirs) = (a.cons?, b.cons?);
+            let positional = own.tail.is_some();
+            (a.empty == b.empty
+                && own.tail == theirs.tail
+                && own.last == theirs.last
+                && (own.elem == theirs.elem
+                    || (positional && !self.coordinate_names_committing(own.elem, theirs.elem)))
+                && !self.coordinate_names_committing(own.head, theirs.head))
+            .then_some((a.empty, own, theirs))
+        })?;
+        let head = self.union(own.head, theirs.head);
+        let elem = self.union(own.elem, theirs.elem);
+        let cons = Some(ConsSig { head, elem, ..own });
+        Some((at, twin, ListSig { empty, cons }))
+    }
+
+    /// The first two positional cells that have the same first cell, and the
+    /// one cell over either tail: it holds exactly the lists the two held.
     ///
     /// The merged cell says its cells anew, as its head joined with whatever
     /// the joined tail holds. Cells whose head or tails are of a member still
     /// being committed are left as written: that join would be a new type
     /// naming the member.
-    fn merge_cells_that_differ_only_in_tail(&mut self, clauses: &mut Vec<Conj<ListSig>>) {
-        let mut at = 0;
-        while at < clauses.len() {
-            let Some((sig, cell, tail)) = Self::plain_cell(&clauses[at]).filter(|(_, cell, _)| {
-                // The head is asked about alone: both cells have the same one.
-                !self.coordinate_names_committing(cell.head, cell.head)
-            }) else {
-                at += 1;
-                continue;
-            };
-            let twin = (at + 1..clauses.len()).find_map(|next| {
-                let (other, other_cell, other_tail) = Self::plain_cell(&clauses[next])?;
-                (other_cell.head == cell.head && !self.coordinate_names_committing(tail, other_tail)).then_some((
-                    next,
-                    other.empty,
-                    other_tail,
-                ))
-            });
-            let Some((next, other_empty, other_tail)) = twin else {
-                at += 1;
-                continue;
-            };
-            let either = self.union(tail, other_tail);
-            let merged = ListSig {
-                empty: sig.empty || other_empty,
-                cons: Some(self.cell_sig(cell.head, either)),
-            };
-            clauses.remove(next);
-            clauses[at] = self.list_normal_form(Conj::pos_of(merged));
-        }
-    }
-
-    /// The one positive cell a clause is, with its tail, when it is no more
-    /// than that.
-    fn plain_cell(clause: &Conj<ListSig>) -> Option<(ListSig, ConsSig, Ty)> {
-        let sig = axis::plain_cons(clause)?;
-        let cell = sig.cons?;
-        Some((sig, cell, cell.tail?))
-    }
-
-    /// Union the heads of cells that allow exactly the same tails. For summary
-    /// lists those tails are determined by the elements and terminator. For
-    /// positional cells the tail itself is interned, and the elements of the
-    /// merged cell are the union of both element summaries.
-    fn merge_clauses_that_differ_only_in_head(&mut self, clauses: &mut Vec<Conj<ListSig>>) {
-        let mut at = 0;
-        while at < clauses.len() {
-            let Some(mut sig) = axis::plain_cons(&clauses[at]) else {
-                at += 1;
-                continue;
-            };
-            let mut next = at + 1;
-            while next < clauses.len() {
-                let Some(other) = axis::plain_cons(&clauses[next]).filter(|other| {
-                    other.empty == sig.empty
-                        && other.cons.zip(sig.cons).is_some_and(|(o, s)| {
-                            let same_elements = o.elem == s.elem;
-                            let positional = o.tail.is_some();
-                            o.tail == s.tail
-                                && o.last == s.last
-                                && (same_elements || (positional && !self.coordinate_names_committing(o.elem, s.elem)))
-                                && !self.coordinate_names_committing(o.head, s.head)
-                        })
-                }) else {
-                    next += 1;
-                    continue;
-                };
-                let (own, theirs) = (
-                    sig.cons.expect("a merged clause has cells"),
-                    other.cons.expect("so has its twin"),
-                );
-                let head = self.union(own.head, theirs.head);
-                let elem = self.union(own.elem, theirs.elem);
-                sig.cons = Some(ConsSig { head, elem, ..own });
-                clauses.remove(next);
-                clauses[at] = Conj::pos_of(sig.clone());
-            }
-            at += 1;
-        }
+    fn cells_that_differ_only_in_tail(&mut self, clauses: &[Conj<ListSig>]) -> Option<(usize, usize, ListSig)> {
+        let (at, twin, (empty, head, tail, other_tail)) = first_pair(clauses, |a, b| {
+            let (a, b) = (axis::plain_cons(a)?, axis::plain_cons(b)?);
+            let (own, theirs) = (a.cons?, b.cons?);
+            let (tail, other_tail) = (own.tail?, theirs.tail?);
+            (own.head == theirs.head
+                && !self.coordinate_names_committing(own.head, own.head)
+                && !self.coordinate_names_committing(tail, other_tail))
+            .then_some((a.empty || b.empty, own.head, tail, other_tail))
+        })?;
+        let either = self.union(tail, other_tail);
+        let cons = Some(self.cell_sig(head, either));
+        Some((at, twin, ListSig { empty, cons }))
     }
 
     fn coordinate_names_committing(&self, a: Ty, b: Ty) -> bool {
@@ -6636,6 +6607,16 @@ fn erase_closure_identity(t: &mut Types, a: Ty) -> Ty {
     .0
 }
 
+/// The first two items `pair` answers for, in index order, with its answer.
+fn first_pair<T, R>(items: &[T], pair: impl Fn(&T, &T) -> Option<R>) -> Option<(usize, usize, R)> {
+    items.iter().enumerate().find_map(|(at, item)| {
+        items[at + 1..]
+            .iter()
+            .zip(at + 1..)
+            .find_map(|(other, twin)| Some((at, twin, pair(item, other)?)))
+    })
+}
+
 /// Every closure literal naming a function read at that function's own
 /// parameter variables; its captures are read the same way.
 fn canonical_closure_surface(t: &mut Types, a: Ty) -> Ty {
@@ -7052,6 +7033,9 @@ mod tuple_equality_test;
 
 #[cfg(test)]
 mod types_test;
+
+#[cfg(test)]
+mod one_id_test;
 
 #[cfg(test)]
 #[path = "projection_test.rs"]
