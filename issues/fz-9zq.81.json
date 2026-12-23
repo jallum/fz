@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T10:35:36Z",
+  "description": "From JSON (propose 1798022111, 2026-12-23). Probe /Users/j5n/Workspace/fz-probes/9zq-78-79/review79/. Board searched: no match.\n\nFAULT (decision needed, may not be a bug): subtracting a type variable is decided before the variable is known: [] - a is stored as [] (diff_structure, descr.rs:750 subtracts variables on their own axis), so a := [] gives [] where the answer is none; [] - ([] - a) is too narrow. 366 of 13,112 instantiations too wide. It follows the documented \"variable is a disjoint atom\" reading (kernel docs), so this may be a design decision for the user rather than a bug.\n\nDone when: the user rules: (a) the documented reading stands and the doc says what instantiation then guarantees; or (b) a subtraction of a variable stays stored until the variable is known; then red test first.",
+  "id": "fz-9zq.81",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 2,
+  "status": "open",
+  "title": "[BUG] Subtracting a type variable is decided before the variable is known (decision: documented reading or stored difference)",
+  "type": "bug",
+  "updated_at": "2026-12-23T10:35:36Z"
+}
