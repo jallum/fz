@@ -833,7 +833,15 @@ while let Some(job) = pop_runnable():
 
 `World::pop_runnable` is the one way a job leaves the agenda. A job whose
 ground is gone (`jobs::has_lost_its_ground`, see Retirement) leaves it to
-retire, whatever it waits on or is gated by. A job whose last
+retire, whatever it waits on or is gated by. Every other job must pass its
+own gates. When the drain queues a job because an input moved and a wait
+cannot be met (`StartCause::DeadWait`), it has to run to discover which
+dependencies still apply. For example, an edited macro can drop the call
+whose return it was waiting for. Checking the old wait again would prevent
+that repair from ever taking effect. This retry counts as a revision wake
+and names the dead wait.
+
+For ordinary starts, a job whose last
 run read an answer at `Concluded` that is being derived again would find it
 missing and wait for it (`World::answer_use`), and so would a job whose
 standing `Concluded` wait no longer holds for it (`Scheduler::unheld_waits`:

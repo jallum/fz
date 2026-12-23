@@ -500,13 +500,24 @@ fn replacing_a_macro_with_an_ordinary_function_rejects_its_captured_macro_use() 
 
 #[test]
 fn failed_macro_product_remains_demanded_after_retirement_and_source_repair() {
+    assert_macro_repair("def helper(), do: Missing.value()");
+}
+
+#[test]
+fn a_repaired_macro_can_drop_a_dead_wait_for_its_helpers_return() {
+    // The helper lowers successfully, so the macro waits for its return
+    // while the missing module prevents the next function from lowering.
+    assert_macro_repair("def broken(), do: Missing.value()\ndef helper(), do: broken()");
+}
+
+fn assert_macro_repair(helpers: &str) {
     let tel = ConfiguredTelemetry::new();
     let diagnostics = crate::telemetry::Capture::new();
     diagnostics.install(&tel, &["fz", "diag"]);
     let mut compiler = Compiler2::new(tel);
     let failed_code = compiler.submit_code(CodeSubmission {
         name: Some("macro_product_missing_remote.fz".into()),
-        text: "def helper(), do: Missing.value()\ndefmacro answer() do\n quote do: unquote(helper())\nend\ndef main(), do: answer()\n".into(),
+        text: format!("{helpers}\ndefmacro answer() do\n quote do: unquote(helper())\nend\ndef main(), do: answer()\n"),
     });
     let root = compiler.submit_root(RootSubmission {
         module_name: None,

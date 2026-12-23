@@ -81,11 +81,14 @@ impl<R: ClientReason> WorkStart<R> {
 ///
 /// - `Requested`: a client asked for the job, naming a reason.
 /// - `Woken`: a subscriber wake queued it, and names the fact use whose change
-///   made the job ready. A wake's reason is always `ChangedRevisionWake`.
+///   made the job ready.
+/// - `DeadWait`: the drain found a changed input and a wait that cannot
+///   resolve. The job must recompute its dependencies once its gates hold.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StartCause<R, F> {
     Requested(WorkStart<R>),
     Woken(FactUse<F>),
+    DeadWait(FactUse<F>),
 }
 
 impl<R: Copy, F> StartCause<R, F> {
@@ -93,7 +96,7 @@ impl<R: Copy, F> StartCause<R, F> {
     pub fn reason(&self) -> WorkStart<R> {
         match self {
             StartCause::Requested(reason) => *reason,
-            StartCause::Woken(_) => WorkStart::ChangedRevisionWake,
+            StartCause::Woken(_) | StartCause::DeadWait(_) => WorkStart::ChangedRevisionWake,
         }
     }
 
@@ -101,7 +104,7 @@ impl<R: Copy, F> StartCause<R, F> {
     pub fn woken_by(&self) -> Option<&FactUse<F>> {
         match self {
             StartCause::Requested(_) => None,
-            StartCause::Woken(cause) => Some(cause),
+            StartCause::Woken(cause) | StartCause::DeadWait(cause) => Some(cause),
         }
     }
 }
@@ -1157,18 +1160,19 @@ where
     /// pending and this call joined that entry, leaving its own reason in
     /// place).
     pub fn enqueue(&mut self, job: P::Run, reason: impl Into<WorkStart<P::Reason>>) -> bool {
-        self.admit(job, reason.into(), None) == Admission::Started
+        let reason = reason.into();
+        self.admit(job, reason, || StartCause::Requested(reason)) == Admission::Started
     }
 
     /// The one door: every request to queue a job passes here and is counted
-    /// under its reason as started or already pending. A request that
-    /// carries the fact use that woke the job (`woken_by`) names a `Woken`
-    /// cause for the entry it places, a `Requested` one otherwise.
-    fn admit(&mut self, job: P::Run, reason: WorkStart<P::Reason>, woken_by: Option<&FactUse<F>>) -> Admission {
-        let cause = || match woken_by {
-            Some(fact_use) => StartCause::Woken(fact_use.clone()),
-            None => StartCause::Requested(reason),
-        };
+    /// under its reason as started or already pending. Only a new entry
+    /// needs to own its cause.
+    fn admit(
+        &mut self,
+        job: P::Run,
+        reason: WorkStart<P::Reason>,
+        cause: impl FnOnce() -> StartCause<P::Reason, F>,
+    ) -> Admission {
         if !self.agenda.enqueue(job.clone(), cause) {
             self.ledger.already_pending[reason] += 1;
             return Admission::AlreadyPending;
@@ -1929,8 +1933,15 @@ where
     /// This call names the entry's reason only when it is the one placing
     /// the entry on the agenda; a cause that lands on an already-pending job
     /// leaves that job's earlier reason in place.
-    fn enqueue_step(&mut self, job: P::Run, cause: &FactUse<F>, shift: bool, wakes: &mut Vec<Wake<P::Run, F>>) {
-        let admission = self.admit(job.clone(), WorkStart::ChangedRevisionWake, Some(cause));
+    fn enqueue_step(
+        &mut self,
+        job: P::Run,
+        cause: &FactUse<F>,
+        wake: impl FnOnce(FactUse<F>) -> StartCause<P::Reason, F>,
+        shift: bool,
+        wakes: &mut Vec<Wake<P::Run, F>>,
+    ) {
+        let admission = self.admit(job.clone(), WorkStart::ChangedRevisionWake, || wake(cause.clone()));
         wakes.push(Wake {
             cause: cause.clone(),
             job,
@@ -1968,7 +1979,7 @@ where
             let shift = !matches!(movement, DependentMovement::Ascent);
             for job in self.reopen_subscribers(subscribers, shift, pending_changes, ctx) {
                 if self.is_ready(&job, external) {
-                    self.enqueue_step(job, &fact_use, shift, wakes);
+                    self.enqueue_step(job, &fact_use, StartCause::Woken, shift, wakes);
                 }
             }
         }
@@ -2068,7 +2079,7 @@ where
         dead.sort_by(|left, right| left.0.semantic_cmp(&right.0, ctx));
         let mut wakes = Vec::new();
         for (job, cause) in dead {
-            self.enqueue_step(job, &cause, false, &mut wakes);
+            self.enqueue_step(job, &cause, StartCause::DeadWait, false, &mut wakes);
         }
         AppliedStep {
             changed: Vec::new(),
@@ -2323,7 +2334,7 @@ where
         // it reopens that answer and no other.
         let own = P::of_run(&job);
         self.dirty_claims(&own, pending_changes, ctx);
-        self.enqueue_step(job, cause, false, wakes);
+        self.enqueue_step(job, cause, StartCause::Woken, false, wakes);
     }
 
     /// Wakes the jobs waiting on facts that retired `job` answers and does
