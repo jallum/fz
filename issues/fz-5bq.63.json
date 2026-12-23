@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T18:27:09Z",
+  "description": "From Elixir Parity (1798050363, 2026-12-23). lib/unicode_util.fz cpl_cont/2, cpl_cont2/2, cpl_cont3/2 declare ':: maybe_improper_list', but clause ([], r) returns cpl_1_cont*(r), whose last clause returns its argument, a binary tail. OTP 29's unicode_util.erl gives these helpers no -spec (checked: 0 '-spec cpl' lines), so the spec is fz's own. Input by hand trace: :unicode_util.cp([[?a, ?b], [] | \"bc\"]). Silent once fz-i89 step 1 lands (a spec never narrows); a refusal under fz-qb4 never (the walked return overlaps). DONE WHEN: the three specs admit what the bodies return (chardata-shaped); a fixture from that input matches Erlang on three paths; gate --workspace + matrix. After fz-i89. Board searched (cpl_cont, unicode_util): only closed fz-5bq.1 (aligned these specs with OTP's chardata names). Owner: Elixir Parity.",
+  "id": "fz-5bq.63",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 3,
+  "status": "open",
+  "title": "The :unicode_util.cpl_cont* specs admit the binary tail their bodies return",
+  "type": "bug",
+  "updated_at": "2026-12-23T18:27:09Z"
+}
