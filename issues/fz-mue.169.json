@@ -7,14 +7,15 @@
     "fz-mue.171",
     "fz-mue.172"
   ],
+  "closed_at": "2026-12-23T19:29:17Z",
   "created": "2026-12-22T17:29:11Z",
   "description": "From: Elixir Parity (propose 1797960541, 2026-12-22); confirmed against Elixir 1.19.4 (probes fz-probes/mue168/q.{fz,exs}). Board searched (\"quote(do:\", \"from_interpolation\", \"interpolation quote\", \"\u003c\u003c\u003e\u003e quote\"): no hit beyond fz-mue.168 itself.\n\nFAULT (silent difference in quoted code): quote(do: \"a#{x}b\") in Elixir is {:\u003c\u003c\u003e\u003e, [], [\"a\", {:\"::\", [], [{{:., [], [Kernel, :to_string]}, [from_interpolation: true], [{:x, [], Elixir}]}, {:binary, [], Elixir}]}, \"b\"]}; fz gives {:\u003c\u003e, [context: Elixir, imports: [{2, Kernel}]], [\"a\", {:\u003c\u003e, ..., [{{:., [], [{:Kernel, [], Elixir}, :to_string]}, [], [{:x, [], Elixir}]}, \"b\"]}]}. Differences: a \u003c\u003e chain instead of one \u003c\u003c\u003e\u003e with ::binary segments; the module is {:Kernel, [], Elixir} not the alias Kernel; no from_interpolation: true. Cause: the lexer desugars interpolation to \u003c\u003e and Kernel.to_string tokens (lexer.rs interpolation_tokens), so quote sees the desugared form. A macro that matches on {:\u003c\u003c\u003e\u003e, _, _} of an interpolation fails in fz. After fz-mue.168 lands, quote(do: :\"k#{i}\") inherits it.\n\nFix likely: stop desugaring in the lexer and lower \u003c\u003c\u003e\u003e-with-to_string later. Touches the same lexer path as fz-mue.168: after it.\n\nDone when: quote(do: \"a#{x}b\") and quote(do: :\"k#{i}\") give Elixir's AST (compare with Elixir 1.19.4) on interp, run and build as fixtures, red first; a macro matching {:\u003c\u003c\u003e\u003e, _, _} of an interpolation works; the lexer's desugaring is removed if superseded (removal in its own commit).",
   "id": "fz-mue.169",
   "labels": [],
   "parent": "fz-mue",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "[BUG] quote of an interpolated string gives Elixir's \u003c\u003c\u003e\u003e node",
   "type": "bug",
-  "updated_at": "2026-12-22T18:16:39Z"
+  "updated_at": "2026-12-23T19:29:17Z"
 }
