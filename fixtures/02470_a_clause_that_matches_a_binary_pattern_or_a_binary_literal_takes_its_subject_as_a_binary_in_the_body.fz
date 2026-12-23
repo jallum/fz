@@ -1,0 +1,53 @@
+#---
+# purpose: "a clause whose head or case pattern matches a binary pattern or a binary literal binds a subject that is a binary, so g/1 is keyed at binary and not at the int | binary the caller passed, whether the pattern is aliased on the right, on the left, in a case, inside a tuple, or is a literal"
+# oracle: self
+# oracle.stamp: 0f04ca95d0fd71b8
+# root: main/0
+# snapshot.call_edges: call_edges
+#---
+defmodule Main do
+  def pick(0), do: 7
+  def pick(_), do: "-1"
+
+  def pick_pair(0), do: {7, :a}
+  def pick_pair(_), do: {"-1", :a}
+
+  def right(b = <<"-", _::binary>>), do: gr(b)
+  def right(_), do: :no
+
+  def left(<<"-", _::binary>> = b), do: gl(b)
+  def left(_), do: :no
+
+  def within(v) do
+    case v do
+      b = <<"-", _::binary>> -> gc(b)
+      _ -> :no
+    end
+  end
+
+  def inner({b = <<"-", _::binary>>, _}), do: gi(b)
+  def inner(_), do: :no
+
+  def literal(x = "-1"), do: gx(x)
+  def literal(_), do: :no
+
+  def gr(x), do: x
+  def gl(x), do: x
+  def gc(x), do: x
+  def gi(x), do: x
+  def gx(x), do: x
+
+  def main() do
+    n = length(System.argv())
+
+    for k <- [n, n + 1] do
+      IO.inspect(right(pick(k)), label: "right")
+      IO.inspect(left(pick(k)), label: "left")
+      IO.inspect(within(pick(k)), label: "case")
+      IO.inspect(inner(pick_pair(k)), label: "inner")
+      IO.inspect(literal(pick(k)), label: "literal")
+    end
+  end
+end
+
+Main.main()

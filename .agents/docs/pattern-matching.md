@@ -125,6 +125,21 @@ holds the three layouts and the value kinds to one answer, and
 holds tries up to three levels deep, new atoms, both key kinds in one map, and
 a receive.
 
+A bitstring pattern is one question per field, and `ReachabilityWalk::bitstring_target`
+(`src/compiler2/dispatch_reachability.rs`) says what passing one proves about the subject, by Elixir's
+alignment rule (`Module.Types.Of.bitstring/4`). Every field reads bits, so a passed question proves a
+bitstring. A question that ends the pattern, the last field or an unsized `binary` rest (which takes whatever
+remains), fixes the subject's length; when each field up to it says how many bits it spans past a whole byte
+(`BitstringFieldShape::remainder`), the subject is a `binary` if they sum to whole bytes and
+`bitstring and not binary` if not. An unsized `bits` field, or a size known only at run time with a unit that
+is not a byte, says nothing, so the subject is a `bitstring`. A binary literal compiles to an equality
+question and proves `binary`. The meet with the subject's type does the rest: `int | binary` through
+`<<"-", _::binary>>` is `binary`, and through `<<_::4, _::bitstring>>` is still `binary`, since the subject
+holds no other bitstring. A miss proves nothing about a bitstring. Fixtures `02470` and `02471` pin the keys,
+and `src/compiler2/bitstring_pattern_narrowing_test.rs` reads them.
+`record_rest_proof` keeps `rest_unproven`: a rest whose subject may still be a bitstring that is not a
+binary is tested at run time (`a_binary_rest_is_tested_unless_subject_and_prefix_are_both_whole_bytes`).
+
 For `%Box{value: x}`, the source producer asks `Region::Type` with Box's
 atomic tagged-record `Ty`. Its success edge publishes a `StructField("value")`
 projection; both a binding and a literal subpattern read that field subject.

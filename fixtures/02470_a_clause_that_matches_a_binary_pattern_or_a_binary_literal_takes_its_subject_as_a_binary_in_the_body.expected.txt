@@ -1,0 +1,10 @@
+right: :no
+left: :no
+case: :no
+inner: :no
+literal: :no
+right: "-1"
+left: "-1"
+case: "-1"
+inner: "-1"
+literal: "-1"

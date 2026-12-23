@@ -1,0 +1,32 @@
+#---
+# purpose: "a clause whose head matches a pattern that reads bits and is not known to end on a byte boundary binds a subject that is a bitstring, so g/1 is keyed at bitstring and not at the int | binary | bitstring the caller passed, and a pattern of three bits that is known not to be whole bytes keys gs/1 at a bitstring that is not a binary"
+# oracle: self
+# oracle.stamp: 8facbdbf8689f864
+# root: main/0
+# snapshot.call_edges: call_edges
+#---
+defmodule Main do
+  def pick(0), do: 7
+  def pick(1), do: "-1"
+  def pick(_), do: <<5::3>>
+
+  def f(x = <<_::4, _::bitstring>>), do: g(x)
+  def f(_), do: :no
+
+  def short(x = <<_::3>>), do: gs(x)
+  def short(_), do: :no
+
+  def g(x), do: x
+  def gs(x), do: x
+
+  def main() do
+    n = length(System.argv())
+
+    for k <- [n, n + 1, n + 2] do
+      IO.inspect(f(pick(k)), label: "bits")
+      IO.inspect(short(pick(k)), label: "short")
+    end
+  end
+end
+
+Main.main()
