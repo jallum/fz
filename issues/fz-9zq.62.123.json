@@ -1,6 +1,8 @@
 {
   "assignee": "json",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.76"
+  ],
   "blocks": [
     "fz-9zq.62.122"
   ],
@@ -31,5 +33,5 @@
   "status": "open",
   "title": "A recursive return beside a leaf that admits everything but pairs keeps the pairs it was given",
   "type": "bug",
-  "updated_at": "2026-12-23T05:40:25Z"
+  "updated_at": "2026-12-23T05:56:47Z"
 }
