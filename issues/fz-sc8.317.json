@@ -1,7 +1,8 @@
 {
   "assignee": "Bugs and Cleanup",
   "blocked_by": [
-    "fz-sc8.354"
+    "fz-sc8.354",
+    "fz-sc8.418"
   ],
   "blocks": [],
   "created": "2026-11-28T22:19:04Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "Float.parse, Macro.unescape_string, function_name and macro_expand get their final tuple or atom from the runtime",
   "type": "task",
-  "updated_at": "2026-12-02T23:17:26Z"
+  "updated_at": "2026-12-23T19:46:39Z"
 }
