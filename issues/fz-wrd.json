@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-qb4"
+  ],
   "blocks": [],
   "created": "2026-12-23T18:27:07Z",
   "description": "Parameter side of fz-i89, from Elixir Parity's gap finding (1798050363, 2026-12-23). The user's 2026-11-13 decision on fz-i89: a @spec written above a clause is that clause's contract, checked at compile time; a clause that admits values outside its own spec must only be able to raise for them: 'def f(x), do: x' under @spec f(integer) :: integer is a compile error naming the guard to add. NOT implemented: fz-probes/i89/param.fz (f(1.5) through a mailbox) compiles on e1ed72ef1 and prints 1.5 with no diagnostic; .agents/docs/specs.md 'Admission, function' (~line 202) still states the older reading. The step-1/step-2 paper (outcomes/i89/PAPER.md) had left this side 'untouched' by silence: named here so the clause does not lapse. DONE WHEN: param.fz refused on three paths naming the guard (is_integer(x)); a clause whose out-of-domain values can only raise (Kernel div/rem's catch-all) passes; CENSUS FIRST of the lib functions this would refuse (fz-i89 recorded 482 of 508 lib functions with a @spec have an untested parameter), each reported, not silently re-specced or re-guarded, and the census goes to the user before the build because of its reach into lib; specs.md 'Admission, function' restated; gate --workspace + matrix. Reuses fz-qb4's per-path reachable-by-proof machinery ('can only raise' is the same reachability question): BLOCKED BY fz-qb4. fz-i89's done-when then reads: step 1 (no narrowing), fz-qb4 the result side, this ticket the parameter side. Board searched (admits values outside, clause's contract, spec domain): only fz-i89. Owner: Elixir Parity.",
@@ -10,5 +12,5 @@
   "status": "open",
   "title": "A clause that admits values outside its own @spec domain, and can return for them, is refused at compile time",
   "type": "bug",
-  "updated_at": "2026-12-23T18:27:07Z"
+  "updated_at": "2026-12-23T18:27:08Z"
 }
