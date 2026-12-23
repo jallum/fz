@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-23T10:35:36Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] Subtracting a type variable is decided before the variable is known (decision: documented reading or stored difference)",
   "type": "bug",
-  "updated_at": "2026-12-23T10:35:36Z"
+  "updated_at": "2026-12-23T10:35:40Z"
 }
