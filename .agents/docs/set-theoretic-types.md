@@ -267,7 +267,23 @@ cluster still being normalized takes the direct construction path. Each proof
 tests the difference for emptiness under its own recursive assumptions.
 
 A constructed list cell built by `Types::cons_cell(head, tail)` stores the
-interned tail. For a frame built from two such cells, popping twice retrieves
+interned tail. Beside it the cell stores its `elem` and `last`, which are what its
+head and tail make them (`Types::cell_sig`): the head joined with the cells of the
+tail's lists, and what the tail ends in. Two walks replace a descriptor's children
+(`crates/fz-types/src/kernel/children.rs`). `Descr::rename_children` renames: each
+child gets another id for what it holds, and a cell's `elem` and `last` are renamed
+with the rest. It takes a function from id to id that cannot build a type. The
+recursive solver walks this way. So does `replace_members` in
+`crates/fz-types/src/kernel/clash.rs`, which is not a renaming: it puts a reference
+where a member was, and a cell whose tail it replaces keeps the `elem` and `last` it
+had over the member. After `clash_fold_join` such a type can hold a list whose
+second cell `Types::list_element_type` leaves out. `Types::map_children` may change what a child holds; it asks about
+a cell's head and tail alone and builds a changed cell over the two with
+`cell_sig`. Instantiation, the runtime reading, the structural surface, literal
+widening, list-head forgetting and the closure-surface erasures walk this way, and
+the clause-domain envelope builds its cells the same way. So `[int | a]` at
+`a := non_empty_list(int)` is `cons_cell(int, non_empty_list(int))`, the lists of
+two or more ints, under that id. For a frame built from two such cells, popping twice retrieves
 the original suffix. Narrowing a union of frames by tag preserves the matching
 payload. Recursive widening follows head and tail separately. When a growing
 position reopens, nested members reached only through a field retain their
