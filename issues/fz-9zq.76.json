@@ -1,8 +1,6 @@
 {
   "assignee": "json",
-  "blocked_by": [
-    "fz-9zq.73"
-  ],
+  "blocked_by": [],
   "blocks": [
     "fz-9zq.62.123"
   ],
@@ -15,5 +13,5 @@
   "status": "open",
   "title": "[BUG] A meet of two recursive types recomputes finished operations that name an open one",
   "type": "bug",
-  "updated_at": "2026-12-23T05:56:47Z"
+  "updated_at": "2026-12-23T06:38:12Z"
 }

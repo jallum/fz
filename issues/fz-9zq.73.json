@@ -2,8 +2,7 @@
   "assignee": "json",
   "blocked_by": [],
   "blocks": [
-    "fz-9zq.62.123",
-    "fz-9zq.76"
+    "fz-9zq.62.123"
   ],
   "created": "2026-12-21T18:46:57Z",
   "description": "From: JSON (finding 1797878803, 2026-12-21; shared investigation of fz-9zq.72 / fz-9zq.62.123 / fz-t93.74, F6). Evidence: /Users/j5n/Workspace/fz-otp-json/probes/recursion/FINDINGS.md last section. Board searched (\"emptiness\", \"is_empty\", \"sub-question\"): nothing open covers it.\n\nFAULT, shown on develop d528e919a (interp, debug builds at opt-level 1): 01979 seed 3 overflows the compiler's stack inside Descr::is_empty; 01977/01978 samples are inside it too. One outermost emptiness question passes 20,000 sub-questions; about 14,000 stay distinct after sorting factors and clauses. At depth 60 the questions name only 59 type ids: finite, but combinatorial. Refuted on the way: \"the same set respelled\" explains only about a third.\n\nINDEPENDENCE: with the diagnostic corrections for row merge, the self-reset link, G1 and F2 all applied, 12 of 24 runs of 01971/01977/01978/01979 (fifo, lifo, seeds 1, 3, 7, 8) are still unfinished (develop 13 of 24). So the other faults' fixes do not cover it.\n\nSIDE FINDING (not shown to be reachable): a = a; b = [a]; c = [] | {c, b | c} panics the kernel (\"member has the descriptor of another type\"); a = a defines nothing.\n\nDone when: (1) the explosion accounted: which question shape multiplies (factors x clauses over a recursive type's members), what the finite answer should cost, and why it is not memoised or pruned, with telemetry (sub-question count per outermost question over the five fixtures); (2) a kernel test that asks the emptiness question over such a type and pins the sub-question count, red; (3) the cause goes into the shared design with the other faults before any fix is built (the user wants one holistic design).\n\nAUDIT (JSON, finding 1797880959, 2026-12-21; FINDINGS.md last section): STANDS: a real runaway: one subtype question in 01978 seed 7 reached 294,000 decisions (71,145 distinct); not every stuck run is this (01971 lifo never passes 2,000 in one question). NARROWER: the counts 2,031 / 271 / 12,869 / 15 are debug-test counts and include the interning self-checks: a pin takes them with those excluded or named. WITHDRAWN: \"12 of 24 versus 13 of 24, so independent of the other faults\" (the independence claim above is NOT standing) and \"answers are decided again for each outermost question\" (not isolated).",
@@ -20,5 +19,5 @@
   "status": "open",
   "title": "[BUG] One emptiness check over a few dozen recursive types asks 20,000 sub-questions and can overflow the stack",
   "type": "bug",
-  "updated_at": "2026-12-23T05:56:48Z"
+  "updated_at": "2026-12-23T06:38:12Z"
 }
