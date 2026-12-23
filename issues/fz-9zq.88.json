@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T17:32:42Z",
+  "description": "From JSON's list-as-equation spike (2026-12-23; /Users/j5n/Workspace/fz-probes/list-as-equation/NOTES.md). intern_partition -\u003e add_cluster (crates/fz-types kernel/recursive.rs:1021-1050) never compares new equations with the finished clusters they name, so rebuilding L from a finished T gives a second id: one meaning, two ids. Exists on the BASE (not the prototype's); NOT fz-9zq.28's mechanism (cuts that remove nothing are stored as written: that belongs with .28); neighbours: fz-9zq.22 (closed: a recursive type's commit is closed under normalisation), fz-9zq.85 (T = list(T) vs T = [] | [T | T]: a different pair), fz-naf.10.13. Spike result: partitioning the new equations together with the finished clusters they name fixes all 26 probes; on the unpatched base that rule turns ONE test red, which passed only because one meaning had two ids (completeness of the rule inferred, not proven: the red test must be evaluated for what it pins, per the user's rule on tests). The user's principle: if canonical ids do not hold, they are not canonical and a bug lies within their construction: this is that bug, located, on develop. DONE WHEN: a red test (the rebuilt equation and the finished type get one id) fails on the parent and passes; the one red test the rule turns is evaluated by substance (keep / restate / delete, with evidence); ids moved are each named (fixture plans, matrix); counts unmoved or named; gate --workspace + fixture matrix; one commit. Board searched by the coordinator (add_cluster, finished cluster, intern_partition, second id, two ids): no ticket for this construction. Owner: JSON.",
+  "id": "fz-9zq.88",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 2,
+  "status": "open",
+  "title": "An equation built over a finished recursive type gets the finished type's id",
+  "type": "bug",
+  "updated_at": "2026-12-23T17:32:42Z"
+}
