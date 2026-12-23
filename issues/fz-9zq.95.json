@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T18:26:27Z",
+  "description": "From JSON's fz-9zq.88 cold review (2026-12-23; fz-probes/9zq-88/). clash_fold returns None for 'nothing changed'; callers read it differently: join_return uses the join (= the offer), fold_clashes_against_standing_row (world.rs:1496) keeps the bare contribution. One answer, two readings: with the .88 rule (a rebuild IS the offer, so clash_fold returns None) a published column may not cover the standing row and two rows can stand: the plausible cause of fixture 01977's rise (jobs 1,441 -\u003e 1,446, analyses 342 -\u003e 346). An interface fault independent of the rule. DONE WHEN: the return type states its three outcomes (changed, unchanged-equals-offer, no-fold) or an equivalent that each caller reads the same way; a red test per caller; counts and fixtures moved named; gate --workspace + matrix. Related: fz-9zq.88 (blocked on this question; the builder states the options, not picks silently), fz-9zq.80. Board searched by the coordinator (clash_fold): fold-cost tickets only. Owner: JSON.",
+  "id": "fz-9zq.95",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 2,
+  "status": "open",
+  "title": "clash_fold's None means one thing to every caller",
+  "type": "bug",
+  "updated_at": "2026-12-23T18:26:27Z"
+}
