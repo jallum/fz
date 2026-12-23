@@ -2,6 +2,7 @@
   "assignee": "callables",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-23T18:29:16Z",
   "created": "2026-12-22T18:42:52Z",
   "description": "From: JSON (propose 1797964937, 2026-12-22; found by an audit subagent during the recursion investigation, reproduced on d528e919a; not part of the recursion design). Board searched by the Coordinator (\"c_pointer\", \"extern parameter\", \"c_int range\", \"labs\", \"entry test\"): related, not duplicate: fz-47a (open, \"A c_pointer type test tells a C pointer from every other value\"; c_pointer-typed clause accepts any integer). Epic fz-xxd \"An extern's body is its contract\".\n\nFAULT (silent wrong value on native; internal error on interp): a LIST reaches a C function through an extern parameter declared c_pointer.\nRepro: /Users/j5n/Workspace/fz-otp-json/probes/climb2/audit4/t7.fz (extern \"C\" defp libc::labs(c_pointer) :: integer; run/3 passes [labs(x)] back as x on the next round). Native prints [35184373796944] (the list's machine word went to labs); interp stops with \"internal error: an integer extern parameter received a non-integer after entry dispatch\". The direct call labs([1]) is refused at compile time (t7d.fz).\nCause as read: a wholly misfitting row is refused only if every alternative faults (world/refusal_proof.rs:95); otherwise it is left to the entry test, and c_pointer's test admits every value (externs.md:1144). fz-47a is the same admission gap seen from a clause.\n\nDone when: t7 gives the same answer on interp, run and build, and it is Elixir's/the contract's: a non-pointer reaching a c_pointer parameter is refused loudly (compile error when proven; otherwise a loud runtime error naming the parameter), never passed as a machine word; fixture red first on three paths; relation to fz-47a stated (fold or block).\n\n\nRELATED CLOSED (JSON note 1797964947, 2026-12-22): fz-xxd.15 \"A value of the wrong kind passed to a typed extern is a Fz error, not a host panic\" and fz-xxd.6 \"An extern row outside its contract is a silent runtime trap, not a compile error\". t7.fz is a case those two do not cover: the parameter is c_pointer and the misfit arrives through a second input row. Done-when addition: read .15 and .6 first and say what they already guard.",
   "id": "fz-xxd.17",
@@ -14,8 +15,8 @@
     }
   ],
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "[BUG] A list reaches a C function through an extern parameter declared c_pointer",
   "type": "bug",
-  "updated_at": "2026-12-23T18:29:06Z"
+  "updated_at": "2026-12-23T18:29:16Z"
 }
