@@ -313,13 +313,6 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
     };
     let derived_entries_walked = derived.entries_walked;
     let derived_demands_held = derived.demands_held;
-    let returns_awaiting_answers = callsite_returns_reaching(&input.facts, &answers.unanswered);
-    let return_contributions =
-        call_return_demand_contributions(&input.facts, &derived.call_return_demands, &HashSet::default());
-    let provisional_returns =
-        call_return_demand_contributions(&input.facts, &derived.call_return_demands, &returns_awaiting_answers);
-    #[cfg(test)]
-    let observed_return_contributions = return_contributions.clone();
     for key in &callable_target_reads {
         let fact = FactKey::CallableConstructionTarget(key.clone());
         uses.read(fact.clone());
@@ -330,17 +323,22 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
     let (reads, waits) = uses.into_reads_waits();
     let waits = waits.into_iter().collect::<Vec<_>>();
     finish_callable_flows(plans, &mut derived.demand);
-    let retained_returns = derived
-        .demand
-        .callable_flows
-        .values()
-        .flat_map(|flow| &flow.first_class_edges)
-        .map(|edge| edge.resolution.clone())
-        .collect::<Vec<_>>();
-    let first_sends = target_return_demand_contributions(provisional_returns, retained_returns.iter().cloned());
-    let lower_bound_sends =
-        target_return_demand_contributions(return_contributions.clone(), retained_returns.iter().cloned());
-    let contributions = target_return_demand_contributions(return_contributions, retained_returns);
+    let mut return_requests = 0;
+    #[cfg(test)]
+    let mut observed_return_contributions = Vec::new();
+    let withheld = callsite_returns_reaching(&input.facts, &answers.unanswered);
+    let (waits, contributions) = callees_in_answer_order(waits, &answers.unanswered, &withheld, |withheld| {
+        let observed = call_return_demand_contributions(&input.facts, &derived.call_return_demands, withheld);
+        #[cfg(test)]
+        observed_return_contributions.clone_from(&observed);
+        let retained = derived
+            .demand
+            .callable_flows
+            .values()
+            .flat_map(|flow| &flow.first_class_edges)
+            .map(|edge| edge.resolution.clone());
+        target_return_demand_contributions(&mut return_requests, observed, retained)
+    });
     derived.demand.ground_callable_surfaces(world.types());
     #[cfg(test)]
     assert_eq!(
@@ -370,8 +368,6 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
         }
     });
     let mut demand = derived.demand;
-    let (waits, provisional_contributions) =
-        callees_in_answer_order(waits, &answers.unanswered, first_sends, lower_bound_sends);
     let blocked = !waits.is_empty();
     assert!(
         blocked || answers.unanswered.is_empty(),
@@ -399,10 +395,10 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
         .into_iter()
         .map(|(slot, sources)| (slot, IncomingInputSources::new(sources, world.types())))
         .collect();
-    let runtime_demand_input_contributions = match (has_owner, blocked) {
-        (false, _) => Vec::new(),
-        (true, true) => provisional_contributions.into_iter().collect(),
-        (true, false) => contributions.into_iter().collect(),
+    let runtime_demand_input_contributions = if has_owner {
+        contributions.into_iter().collect::<Vec<_>>()
+    } else {
+        Vec::new()
     };
     let send_reads = if blocked || runtime_demand_input_contributions.is_empty() {
         HashMap::default()
@@ -424,6 +420,7 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
         derived_entries_walked,
         derived_demands_held,
         input.facts.sources_inspected.get(),
+        return_requests,
         own_input_demands_kept,
         standing_demands_kept,
     );
@@ -675,23 +672,26 @@ fn consumers_behind(
 /// fixpoint, so each is sent the lower bound and the run waits on all of them
 /// while they climb.
 fn callees_in_answer_order(
-    waits: Vec<FactUse<FactKey>>,
+    mut waits: Vec<FactUse<FactKey>>,
     unanswered: &HashSet<ExecutableKey>,
-    first_sends: HashMap<ExecutableKey, TargetDemandContribution>,
-    lower_bound_sends: HashMap<ExecutableKey, TargetDemandContribution>,
+    withheld: &HashSet<CallSiteId>,
+    mut requests: impl FnMut(&HashSet<CallSiteId>) -> HashMap<ExecutableKey, TargetDemandContribution>,
 ) -> (Vec<FactUse<FactKey>>, HashMap<ExecutableKey, TargetDemandContribution>) {
-    let waits_on_first = waits
-        .iter()
-        .filter(|wait| match wait.fact() {
-            FactKey::RuntimeDemandInputs(callee) if unanswered.contains(callee) => first_sends.contains_key(callee),
-            _ => true,
-        })
-        .cloned()
-        .collect::<Vec<_>>();
-    if unanswered.is_empty() || !waits_on_first.is_empty() {
-        (waits_on_first, first_sends)
+    let first = requests(withheld);
+    if unanswered.is_empty() {
+        return (waits, first);
+    }
+    let can_answer = |wait: &FactUse<FactKey>| match wait.fact() {
+        FactKey::RuntimeDemandInputs(callee) if unanswered.contains(callee) => first.contains_key(callee),
+        _ => true,
+    };
+    if waits.iter().any(can_answer) {
+        waits.retain(can_answer);
+        (waits, first)
+    } else if withheld.is_empty() {
+        (waits, first)
     } else {
-        (waits, lower_bound_sends)
+        (waits, requests(&HashSet::default()))
     }
 }
 
@@ -703,6 +703,9 @@ fn callsite_returns_reaching(
     unanswered: &HashSet<ExecutableKey>,
 ) -> HashSet<CallSiteId> {
     let mut awaiting = HashSet::default();
+    if unanswered.is_empty() {
+        return awaiting;
+    }
     for (callsite, summary) in facts.callsites {
         let need = facts
             .callsite_needs
@@ -719,16 +722,16 @@ fn callsite_returns_reaching(
     awaiting
 }
 
-/// Whether `callee` is already waiting, directly or through others, on
-/// `caller`'s answer. Then the two are one fixpoint: neither answer can come
-/// first, so the caller reads the callee's missing answer as bottom and
-/// climbs instead of waiting for it.
+/// A target receives the join of its calls' requests and the needs of
+/// every first-class reference retained by the caller.
 fn target_return_demand_contributions(
+    return_requests: &mut u64,
     observed: impl IntoIterator<Item = (ExecutableKey, RuntimeDemand)>,
     retained: impl IntoIterator<Item = ExecutableKey>,
 ) -> HashMap<ExecutableKey, TargetDemandContribution> {
     let mut contributions = HashMap::<ExecutableKey, TargetDemandContribution>::default();
     let mut join = |target: ExecutableKey, demand: RuntimeDemand| {
+        *return_requests += 1;
         let contribution = contributions.entry(target).or_default();
         match &mut contribution.return_demand {
             Some(current) => current.join_assign(&demand),
@@ -1239,6 +1242,8 @@ fn read_input_demands_against(facts: &RuntimeDemandFacts<'_>, input_demands: &mu
 /// asks of values outside itself.
 /// `sources_inspected` counts the steps and tails examined to find where a
 /// value comes from or whether it is called: one per value asked.
+/// `return_requests` counts requests folded into per-callee return demands,
+/// including repeated requests for the same target.
 /// `own_input_demands_kept` counts the evaluations whose answer for the
 /// executable's own inputs left out something the run had already asked of
 /// its calls to itself.
@@ -1248,6 +1253,7 @@ fn emit_runtime_demand_walk(
     entries_walked: u64,
     demands_held: u64,
     sources_inspected: u64,
+    return_requests: u64,
     own_input_demands_kept: u64,
     standing_demands_kept: bool,
 ) {
@@ -1255,6 +1261,7 @@ fn emit_runtime_demand_walk(
         entries_walked: entries_walked,
         demands_held: demands_held,
         sources_inspected: sources_inspected,
+        return_requests: return_requests,
         own_input_demands_kept: own_input_demands_kept,
     };
     if standing_demands_kept {

@@ -892,3 +892,76 @@ fn only_concluding_sends_trace_the_consumers_of_call_results() {
     assert!(complete.send_reads[producer].iter().any(|read| read.fact() == &answer));
     assert!(!complete.send_reads[consumer].iter().any(|read| read.fact() == &answer));
 }
+
+#[test]
+fn a_callers_single_return_request_is_joined_once_per_run() {
+    use crate::compiler2::World;
+    use crate::compiler2::drive::FactKey;
+    use crate::compiler2::drive_harness::settle_only;
+    use crate::telemetry::{Capture, ConfiguredTelemetry, Value};
+
+    let tel = ConfiguredTelemetry::new();
+    let walks = Capture::new();
+    walks.install(&tel, &["fz", "compiler2", "runtime_demand", "walk"]);
+    let mut world = World::new();
+    world.submit_code(Some("caller.fz".into()), "def f(x), do: g(x)\ndef g(x), do: x\n".into());
+    let root = world.submit_root(None, "f".into(), 1, ExecutableNeed::Value);
+    let caller = world.root_entry_executable(root);
+    let function = u64::from(caller.activation.function.as_u32());
+    settle_only(&mut world, &tel, &FactKey::RuntimeDemand(caller));
+    let events = walks.events();
+    let mut runs = events
+        .iter()
+        .filter(|event| matches!(event.metadata.get("function_id"), Some(Value::U64(id)) if *id == function))
+        .peekable();
+    assert!(runs.peek().is_some(), "the caller must run");
+    for run in runs {
+        let Some(Value::U64(requests)) = run.measurements.get("return_requests") else {
+            panic!("missing request count")
+        };
+        assert_eq!(*requests, 1, "f asks g for one result whether it waits or concludes");
+    }
+}
+
+#[test]
+fn when_neither_call_can_go_first_both_receive_their_lower_bounds() {
+    use super::{callees_in_answer_order, target_return_demand_contributions};
+    use crate::compiler2::body::CallSiteId;
+    use crate::compiler2::drive::FactKey;
+    use crate::fast_hash::HashSet;
+    use fz_engine::FactUse;
+
+    let mut types = Types::new();
+    let calls = [0, 1].map(|id| {
+        (
+            CallSiteId::from_u32(id),
+            ExecutableKey {
+                activation: ActivationKey::from_inputs(
+                    RootId::for_test(0),
+                    FunctionId::from_coordinate(id),
+                    &[],
+                    &mut types,
+                ),
+                need: ExecutableNeed::Value,
+            },
+        )
+    });
+    let unanswered = HashSet::from_iter(calls.iter().map(|(_, target)| target.clone()));
+    let withheld = HashSet::from_iter(calls.iter().map(|(site, _)| *site));
+    let waits = calls
+        .iter()
+        .map(|(_, target)| FactUse::concluded(FactKey::RuntimeDemandInputs(target.clone())))
+        .collect::<Vec<_>>();
+    let mut requests = 0;
+    let (waiting, sends) = callees_in_answer_order(waits.clone(), &unanswered, &withheld, |excluded| {
+        let observed = calls
+            .iter()
+            .filter(|(site, _)| !excluded.contains(site))
+            .map(|(_, target)| (target.clone(), RuntimeDemand::ignore()));
+        target_return_demand_contributions(&mut requests, observed, [])
+    });
+    assert_eq!(waiting, waits);
+    for target in unanswered {
+        assert_eq!(sends[&target].return_demand, Some(RuntimeDemand::ignore()));
+    }
+}

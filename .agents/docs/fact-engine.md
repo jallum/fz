@@ -1303,7 +1303,10 @@ same question of its callees' `InputDemand` (see type-specialization.md). An una
 - The run waits first on the unanswered callees it sent demand to
   (`callees_in_answer_order`). When every unanswered callee's result feeds
   another unanswered callee, they are one fixpoint: each is sent the lower
-  bound, and the run waits on all of them while they climb.
+  bound, and the run waits on all of them while they climb. The caller folds
+  the requests it can send into one table. Only a cycle with withheld calls
+  needs a second pass to include those calls. With all answers in hand, the
+  caller skips the search for calls to withhold.
 - A waiting run's own answer joins the one standing
   (`World::extend_runtime_demand_inputs`), and only a concluding run replaces it
   (`World::conclude_runtime_demand_inputs`), the same rule its contributions
