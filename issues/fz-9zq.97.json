@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.91"
+  ],
   "created": "2026-12-23T18:54:35Z",
   "description": "From JSON's fz-9zq.88 rework (1798052053, 2026-12-23; red test saved in /Users/j5n/Workspace/fz-probes/9zq-88/rework/). Finding 3 of the .88 cold review: a second id outside lists is a DIFFERENT mechanism: the equation key is taken BEFORE normal form, so M = int | :k, X = :nil | {M,X} | ({M} - {int}) rebuilt over M gets a second id. Keying on the normal form fixes the case but panics an existing test (equivalent_recursive_members_coalesce_after_tuple_factoring): that test's reason must be read first (what it guards: probably a tuple-factoring order the keyed-on-normal-form path breaks). The .88 docs state the residual. Related: fz-9zq.88, fz-naf.10.11 (one closed type has one id), fz-9zq.28 (parked: canonical ids). DONE WHEN: the saved red test green; the existing test judged on substance (kept, restated or deleted: named); sweep: second ids over the ring and list cases remain at the .88 numbers or fall; counts moved named; gate --workspace + matrix. Board searched by the coordinator (key is taken before, before normal form, second id): no match. Owner: JSON, after .88.",
   "id": "fz-9zq.97",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A recursive equation is keyed on its normal form, so two spellings of one equation get one id",
   "type": "bug",
-  "updated_at": "2026-12-23T18:54:35Z"
+  "updated_at": "2026-12-23T19:03:21Z"
 }

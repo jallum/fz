@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.97"
+  ],
   "blocks": [
     "fz-9zq.78"
   ],
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "A list is one stored form: maybe [], maybe a cell of head and tail only",
   "type": "feature",
-  "updated_at": "2026-12-23T18:48:32Z"
+  "updated_at": "2026-12-23T19:03:21Z"
 }
