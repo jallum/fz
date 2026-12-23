@@ -1,5 +1,5 @@
 {
-  "assignee": "bugs-and-cleanup",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-21T04:47:34Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-jxo",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "01253's main is analysed five times and its runtime demand derived four times: each callee fact that concludes reruns the whole body",
   "type": "bug",
-  "updated_at": "2026-12-21T04:47:36Z"
+  "updated_at": "2026-12-23T18:56:08Z"
 }
