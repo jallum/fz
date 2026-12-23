@@ -1,0 +1,37 @@
+#---
+# purpose: "def unquote(:\"call_#{name}\")(v) inside a quote defines the function whose name the interpolation builds, as in Elixir: for atom, integer and string values and for a name with two interpolations, and each is callable afterwards"
+# kind: run
+# oracle: self
+# oracle.stamp: 0216692df8b58446
+#---
+defmodule Gen do
+  defmacro define(names) do
+    for name <- names do
+      quote do
+        def unquote(:"call_#{name}")(v), do: {unquote(name), v}
+      end
+    end
+  end
+
+  defmacro define_pair(prefix, names) do
+    for name <- names do
+      quote do
+        def unquote(:"#{prefix}_#{name}_of")(v), do: {unquote(prefix), unquote(name), v}
+      end
+    end
+  end
+end
+
+defmodule M do
+  require Gen
+  Gen.define([:a, :b, 7, "s"])
+  Gen.define_pair(:get, [:x, 2])
+end
+
+IO.inspect(M.call_a(1))
+IO.inspect(M.call_b(2))
+IO.inspect(M.call_7(3))
+IO.inspect(M.call_s(4))
+IO.inspect(M.get_x_of(5))
+IO.inspect(M.get_2_of(6))
+IO.inspect(M.__info__(:functions) |> Enum.sort())
