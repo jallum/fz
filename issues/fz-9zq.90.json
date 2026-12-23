@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T17:53:43Z",
+  "description": "From JSON's fz-9zq.78 rework investigation (2026-12-23; /Users/j5n/Workspace/fz-probes/9zq-78/rework/fz/nel.fz). @type nel(x) :: nonempty_improper_list(integer, nonempty_list(x)); @type t :: nel(t): the alias is folded before its argument is substituted; fz2 run accepts the program and prints 1 (a valueless type is accepted; the equivalent written out is refused). Red on the parent and on the .78 commit (8b7a83faf). Related: fz-9zq.78 (a recursive system with no values solves to a value), .81. DONE WHEN: red test first on three paths (the program is refused as its written-out form is, with a diagnostic naming the type); counts and fixtures moved named; gate --workspace + matrix. Board searched by the coordinator: no match. Owner: JSON.",
+  "id": "fz-9zq.90",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 2,
+  "status": "open",
+  "title": "A parametric type alias used in its own cycle is substituted before it is folded",
+  "type": "bug",
+  "updated_at": "2026-12-23T17:53:43Z"
+}
