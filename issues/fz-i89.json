@@ -25,11 +25,15 @@
     {
       "text": "CORRECTION by Elixir Parity, 2026-12-23: the read of fixture 02031 (READING.md in fz-parity-shelf/outcomes/i89) shows its Fmt.fmt/3 returns [[\"1\", \"1\"]], valid iodata, so its body is inside its spec and the step-2 rule (fz-qb4) should NOT refuse it. The user's approval item (c) named 02031 because I described it wrongly; 02031 is expected to keep running, and the user has been told.",
       "timestamp": "2026-12-23T18:24:57Z"
+    },
+    {
+      "text": "SECOND WITNESS (from Bugs and Cleanup on fz-9zq.101, reproduced on develop b17d4c40e, 2026-12-23): a spec narrower than (disjoint from) what the body returns makes fz trust the declared result: the clause is judged unreachable and the value is laid out as the wrong member: a MEMORY-SAFETY fault, not only a wrong answer. Reduced (fz-probes/9zq101/min.fz, 9 lines): @spec f(integer) :: {any, any, any} | {:continue, {any}}; def f(0), do: {:continue, [1, 2]}; def f(n), do: {n, n, n}; def probe({:continue, [_ | rest]}), do: rest; def probe(_), do: :done; v = M.f(length(System.argv())); IO.inspect(M.probe(v)); IO.inspect(v). Elixir: [2] then {:continue, [1, 2]}. fz interp: panic 'struct of 2 fields has no field 2' (runtime/src/heap/imp.rs:1434); fz run: :done then {8, 35184373652208, -6510615555426942705} (a 2-tuple read as a 3-tuple, out-of-bounds read in native code). Original: j86.fz (generated decoder; value/3's @spec says :continue carries {any, [any], atom} but the clauses return {:continue, [:p, acc | stack]}); with only the spec corrected to {:continue, [any]} it matches Elixir on interp and run. Must be covered by the compile-error rule for a body provably outside its spec (the user's 2026-11-13 decision on this ticket); both the min.fz and j86.fz are acceptance witnesses.",
+      "timestamp": "2026-12-23T20:51:25Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A caller trusts only a @spec result that something proved",
   "type": "bug",
-  "updated_at": "2026-12-23T19:46:36Z"
+  "updated_at": "2026-12-23T20:51:25Z"
 }
