@@ -9,9 +9,15 @@
   "id": "fz-mue.79",
   "labels": [],
   "parent": "fz-mue",
+  "comments": [
+    {
+      "text": "Re-checked 2026-12-23 by Elixir Parity after fz-mue.168 (merged 3c8d1b7e0): fz-probes/mue79/p.fz (a macro emitting def unquote(:\"call_#{name}\")(v) for [:a, :b] inside a quote, then M.call_a(1), M.call_b(2)) prints {:a, 1} {:b, 2} on interp, run and build, as Elixir 1.19.4 does, with the fz-mue.168 compiler (1cdb4e77c). The compiler before it (c036e19e9) refused it: resolve/unknown-import, module M does not export call_a/1. No remaining gap. To close: a fixture from the probe (fz-mue block, oracle self), own commit and draft PR.",
+      "timestamp": "2026-12-23T17:04:44Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "def unquote(:\"call_#{name}\")(v) defines a function with the computed name",
   "type": "bug",
-  "updated_at": "2026-12-22T17:27:06Z"
+  "updated_at": "2026-12-23T17:04:44Z"
 }
