@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T20:42:01Z",
+  "description": "From codex-static-reach (propose 1798058511, 2026-12-23). On fz-5zg f0dffb4d5: 7,132,613 continuation-capture visits at finish_entered over 236,397 walks on 1,861 inputs; 01253: 3,992,070 visits against a running sum of 4,062 at the same 1,000 calls / 999 additions. finish_entered removes then stages a Vec, records every slot and joins non-ignore captures into live again. QUESTION: which visits change demand or establish a required record? PAPER FIRST (no code): count non-ignore / same / changed, repeats, and consumers including closure escape and boundary records. Then remove ONLY proven-redundant passes and staging; tests on broad/narrow, capture answers, waits, AOT, matrix; cycles on small and broad per a preregistration. SEQUENCING: after fz-jxo.4 (same file, runtime_demand.rs). Board searched by coordinator (capture, finish_entered; limit 30; titles read): no open equivalent. Related: fz-5zg, fz-jxo.4. Owner: codex-static-reach.",
+  "id": "fz-jxo.5",
+  "labels": [],
+  "parent": "fz-jxo",
+  "priority": 2,
+  "status": "open",
+  "title": "Account for each continuation capture once where its demand can change",
+  "type": "task",
+  "updated_at": "2026-12-23T20:42:01Z"
+}
