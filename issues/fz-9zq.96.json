@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T18:26:28Z",
+  "description": "From JSON's fz-9zq.88 cold review (2026-12-23; fz-probes/9zq-88/); present on the CONTROL. (1) X = int | ({X} - {:nil}) panics (reproducer in the review directory; the exact message to be quoted by the owner in the first red test). (2) Some cycle panics overflow the stack while FORMATTING their own message, so the compiler dies with a stack overflow instead of the panic's words (the failure is loud but wrong and unhelpful). Related: fz-9zq.77 (descriptor-of-another-type panic, mod.rs:695), fz-9zq.89 (set operations over an unsolved name), fz-9zq.81. The review also CONFIRMED that the .88 rule widens the .77 fault (with P = [] | (P-\u003eP) | [P|P] finished, solving Q = [] | (Q-\u003eP) | [Q|Q] and R = P | (int -\u003e [R|Q]) together panics at mod.rs:695 where the control solves it): evidence appended to .77. DONE WHEN: red test per panic on three paths where reachable from a program (else at the kernel); the panic message prints without recursion (a test that formats a cyclic descriptor); each panic either solved or refused with a diagnostic; gate --workspace + matrix. Board searched by the coordinator (stack overflow, formatting, mod.rs:695, descriptor of another type): .77 and .73 only. Owner: JSON.",
+  "id": "fz-9zq.96",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 2,
+  "status": "open",
+  "title": "A cycle whose member subtracts its own name does not panic, and a cycle panic does not overflow the stack while formatting its message",
+  "type": "bug",
+  "updated_at": "2026-12-23T18:26:28Z"
+}
