@@ -146,10 +146,11 @@ pub(crate) fn expected_runtime_value_kind<T: Types<Ty = Ty>>(
     }
 }
 
-/// The ref word a stored pair spells when its kind is a heap kind: the kind
-/// over the word. A scalar kind spells no ref; only a branch on the kind may
-/// read the result.
-pub(crate) fn heap_ref_of_stored(b: &mut FunctionBuilder<'_>, word: ir::Value, kind: ir::Value) -> ir::Value {
+/// The ref word a stored pair spells when its kind packs into a ref (nil, a heap
+/// kind, a pid, an atom): the kind over the word, which holds no bit at or
+/// above the kind field (`ref_word::payload`). A number spells no ref; only a
+/// branch on the kind may read the result.
+pub(crate) fn packed_ref_of_stored(b: &mut FunctionBuilder<'_>, word: ir::Value, kind: ir::Value) -> ir::Value {
     let kind_bits = b.ins().ishl_imm_u(kind, i64::from(ref_word::TAG_SHIFT));
     b.ins().bor(kind_bits, word)
 }
@@ -172,7 +173,7 @@ pub(crate) fn known_list_ref_for_var(
     if let Some(CodegenValue::Stored { word, kind }) = var_env.get(&v).copied() {
         // The value is known to be a list, so its stored word is the list's
         // payload and its kind names the list: the kind over the word is the ref.
-        let list_ref = heap_ref_of_stored(b, word, kind);
+        let list_ref = packed_ref_of_stored(b, word, kind);
         cache.known_list_refs.insert(key, list_ref);
         return list_ref;
     }

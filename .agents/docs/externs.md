@@ -664,7 +664,7 @@ tuple field, a list head and a map read too, in the lane the destination's type
 travels in (`Types::value_lane`): an integer or an atom gets the word alone, a
 float gets the word reinterpreted as an `F64`, a list gets the word under the
 list tag, a type that admits a number beside another kind gets the word and the
-kind, and any other type gets the ref `heap_ref_of_stored` builds. A result has no slot, so the empty type, the
+kind, and any other type gets the ref `packed_ref_of_stored` builds. A result has no slot, so the empty type, the
 one that would name a slot, carries the word and the kind. The interpreter calls through `dispatch_fn_returning_stored` and
 decodes the pair with `interp_value_from_stored`, so no ref word is built and a
 number is not boxed. The contract is the same as the parameter's: the type
