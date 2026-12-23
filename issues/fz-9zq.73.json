@@ -2,6 +2,7 @@
   "assignee": "json",
   "blocked_by": [],
   "blocks": [
+    "fz-9zq.62.123",
     "fz-9zq.76"
   ],
   "created": "2026-12-21T18:46:57Z",
@@ -19,5 +20,5 @@
   "status": "open",
   "title": "[BUG] One emptiness check over a few dozen recursive types asks 20,000 sub-questions and can overflow the stack",
   "type": "bug",
-  "updated_at": "2026-12-23T05:56:46Z"
+  "updated_at": "2026-12-23T05:56:48Z"
 }
