@@ -7,9 +7,15 @@
   "id": "fz-9zq.98",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "From JSON (2026-12-23, /Users/j5n/Workspace/fz-probes/9zq-80/removal/why/NOTES.md, unaudited, instrumented scratch copy): same disease as this ticket: an activation keeps several input rows but the fold is asked against their COLUMN-BY-COLUMN UNION; all 137 climbing offers on min.fz were inside the union and inside no single row, so the fold answers 'nothing new' while rows keep growing and wake the job again (value/3: 369 analyses at 765 jobs vs control 77; largest input set 88,364 chars vs 4,809; +284 characters a round). The thing tested is not the thing that grows. Also .93 and the .95 notes (rows are history). The row set is not what the fold reasons about.",
+      "timestamp": "2026-12-23T21:48:48Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "An activation's input rows settle: value/3 on 01978 ends with 14 rows, 13 of them subtypes of another member",
   "type": "bug",
-  "updated_at": "2026-12-23T19:07:42Z"
+  "updated_at": "2026-12-23T21:48:48Z"
 }
