@@ -11,11 +11,15 @@
     {
       "text": "From JSON audit (2026-12-23, /Users/j5n/Workspace/fz-probes/9zq-80/removal/audit/AUDIT.md): deleting the reopen guard (#1668 shape 4) loses no operand; the remaining losses are this arrow fault, including two new ones that are this fault on joins the control gets right: smallest V = [int | (int -\u003e V)], {V} offered {({V} -\u003e int)}. Removal itself NOT ready: refuses ordinary decoder programs the control compiles (refused-by-removal-min.fz, g22, g123, j104).",
       "timestamp": "2026-12-23T20:50:35Z"
+    },
+    {
+      "text": "EVIDENCE from JSON (round 7 audit, 2026-12-23): the fold of N = int | {int, N} joined with E = int | {int, E} | {L, int}, L = :o | [] | [E | L] (each as a list ending in :o | []) holds improper elements neither input holds. A fold that INVENTS values is worse than one that loses operands. See round7/audit/AUDIT.md.",
+      "timestamp": "2026-12-23T23:24:40Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A reopened member under an arrow parameter or a subtracted clause does not lose its operand",
   "type": "bug",
-  "updated_at": "2026-12-23T20:50:35Z"
+  "updated_at": "2026-12-23T23:24:40Z"
 }
