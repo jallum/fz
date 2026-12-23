@@ -1126,6 +1126,7 @@ impl Types {
     /// The one normal form every stored descriptor is in. See `intern`.
     fn normal_form(&mut self, mut d: Descr) -> Descr {
         self.interner.normalized();
+        axis::drop_what_holds_nothing(&mut d, self.core.none);
         self.normalize_tuple_axis(&mut d);
         self.normalize_list_clauses(&mut d);
         self.normalize_func_clauses(&mut d);
@@ -1148,44 +1149,8 @@ impl Types {
         ty
     }
 
-    /// The callable axis with every vacuous arrow in its one written form.
-    ///
-    /// An arrow with an uninhabited parameter constrains no call, so as a
-    /// positive member it is every function of its arity and says nothing
-    /// else. Beside another positive of the same arity it adds nothing and is
-    /// dropped; alone it is written with every parameter `none` and the
-    /// result `any`. Closure literals are specific functions and stay.
-    fn normalize_func_clauses(&mut self, d: &mut Descr) {
-        let (any, none) = (self.any(), self.none());
-        for clause in &mut d.funcs {
-            let vacuous: Vec<bool> = clause
-                .pos
-                .iter()
-                .map(|sig| sig.lit.is_none() && sig.args.iter().any(|a| self.is_empty(a)))
-                .collect();
-            if !vacuous.contains(&true) {
-                continue;
-            }
-            let mut stated: BTreeSet<usize> = clause
-                .pos
-                .iter()
-                .zip(&vacuous)
-                .filter(|(_, vacuous)| !**vacuous)
-                .map(|(sig, _)| sig.args.len())
-                .collect();
-            let mut vacuous = vacuous.into_iter();
-            clause.pos.retain_mut(|sig| {
-                if !vacuous.next().expect("one flag per positive") {
-                    return true;
-                }
-                if !stated.insert(sig.args.len()) {
-                    return false;
-                }
-                sig.args.fill(none);
-                sig.ret = any;
-                true
-            });
-        }
+    fn normalize_func_clauses(&self, d: &mut Descr) {
+        axis::write_vacuous_arrows(&mut d.funcs, self.core.any, self.core.none, &|ty| self.is_empty(ty));
     }
 
     /// The list axis rewritten to the one normal form in [`axis`], clause by
@@ -1265,25 +1230,15 @@ impl Types {
 
     /// One list clause rewritten to what it denotes.
     ///
-    /// A clause with a positive that has no cells holds `[]` or nothing,
-    /// whatever cells it subtracts. The `[]` flags decide which, so a type
-    /// variable in a subtracted cell or a cell's exact tail changes nothing.
-    ///
     /// A clause that denotes nothing is left exactly as it is: the
     /// empty-clause drop below removes it, and rewriting what is about to go
     /// is work for nobody.
     fn list_normal_form(&mut self, mut c: Conj<ListSig>) -> Conj<ListSig> {
-        if c.pos.iter().any(|sig| sig.cons.is_none()) && emptiness::clause_holds_empty(&c) {
-            return Conj::pos_of(ListSig::empty());
+        if axis::write_as_empty_list(self.ctx(), &mut c, |clause| self.clause_has_vars(clause)) {
+            return c;
         }
         self.read_cell_over_its_own_list(&mut c);
         if c.has_exact_tail() {
-            if !c.pos.is_empty() && c.neg.iter().any(ListSig::is_exact_empty) {
-                for sig in &mut c.pos {
-                    sig.empty = false;
-                }
-                c.neg.retain(|sig| !sig.is_exact_empty());
-            }
             return self.factor_exact_cell_difference(c);
         }
         // A clause that constrains nothing is the axis top, and `is_dnf_top`
@@ -1291,20 +1246,14 @@ impl Types {
         if c.is_top() {
             return c;
         }
-        // One positive sig over an inhabited element already states both
-        // facts, and so does a lone `[]`. The element is interned, so the
-        // bottom collapse has already given it the one empty shape and reading
-        // the descriptor answers exactly, without a query.
+        // One positive sig already states both facts: its cells, if it has
+        // any, have a value at every coordinate.
         if let ([sig], []) = (c.pos.as_slice(), c.neg.as_slice())
-            && sig
-                .cons
-                .is_none_or(|cons| !self.descr(&cons.elem).looks_empty() && !self.descr(&cons.last).looks_empty())
-            && sig.cons.is_none_or(|cons| !self.descr(&cons.head).looks_empty())
             && !self.terminator_carries_lists(sig)
         {
             return c;
         }
-        if Self::needs_element_arithmetic(&c) && self.clause_has_vars(&c) {
+        if axis::needs_element_arithmetic(&c) && self.clause_has_vars(&c) {
             return c;
         }
         let c = if self.terminator_names_committing(&c) {
@@ -1418,25 +1367,13 @@ impl Types {
         self.interner.recursion.committing.contains(&ty)
     }
 
-    /// Whether reading a list clause's denotation has to MEET or SUBTRACT
-    /// element types rather than only read the `[]` flags.
-    ///
-    /// That arithmetic is what a type variable makes unsafe to bake in. The
-    /// kernel reads a variable as an atom disjoint from everything else, so
-    /// `list(α) ∧ list(int)` has no non-empty fragment and `non_empty_list(α)
-    /// ∧ ¬non_empty_list(int)` subtracts nothing -- both true of the clause as
-    /// it stands, neither true once `α` is substituted. The `[]` bookkeeping
-    /// carries no such risk: it reads flags the substitution never touches.
-    fn needs_element_arithmetic(c: &Conj<ListSig>) -> bool {
-        c.pos.len() > 1 || c.neg.iter().any(|n| n.cons.is_some())
-    }
-
     fn clause_has_vars(&self, c: &Conj<ListSig>) -> bool {
         c.pos
             .iter()
             .chain(&c.neg)
             .filter_map(|sig| sig.cons)
-            .any(|cons| self.has_vars(&cons.head) || self.has_vars(&cons.elem) || self.has_vars(&cons.last))
+            .flat_map(|cons| [cons.head, cons.elem, cons.last].into_iter().chain(cons.tail))
+            .any(|ty| self.has_vars(&ty))
     }
 
     /// Whether a sig's terminator still holds lists of its own, as one does

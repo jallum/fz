@@ -69,9 +69,10 @@ use crate::fast_hash::{HashMap, HashSet};
 
 use super::attrs::{self, TyAttrs};
 use super::axis;
+use super::conj::Conj;
 use super::descr::Descr;
 use super::order::ClauseOrder;
-use super::sigs::ConsSig;
+use super::sigs::{ConsSig, ListSig};
 use super::{BinaryTypeOperation, Ty, TyCtx, TypeVarId, Types};
 
 /// The tag of a binder variable: a placeholder for a member of a recursive
@@ -846,14 +847,22 @@ impl Types {
         graph
     }
 
-    /// One node with its empty clauses dropped and its covered clauses
-    /// absorbed, every question walked rather than remembered: the node ids
-    /// are about to be taken back.
+    /// One node with its empty clauses dropped, the clauses a coordinate with
+    /// no value left saying less written as what they still say, and its
+    /// covered clauses absorbed, every question walked rather than remembered:
+    /// the node ids are about to be taken back.
     fn settled_node(&self, ty: Ty) -> Descr {
         let cx = self.ctx();
         let none = self.core.none;
+        let has_no_value = &|coordinate: &Ty| *coordinate == none;
         let mut d = cx.descr(&ty).clone();
-        axis::drop_empty_clauses(cx, &mut d, &|coordinate| *coordinate == none);
+        axis::drop_what_holds_nothing(&mut d, none);
+        axis::drop_empty_clauses(cx, &mut d, has_no_value);
+        axis::write_vacuous_arrows(&mut d.funcs, self.core.any, none, has_no_value);
+        super::dedupe_exact_clauses(&mut d.funcs);
+        for clause in &mut d.lists {
+            axis::write_as_empty_list(cx, clause, |clause| self.names_a_variable(clause));
+        }
         axis::merge_empty_list_clause(&mut d.lists);
         let subtype = &|narrower: &Ty, wider: &Ty| cx.descr(narrower).is_subtype(cx, cx.descr(wider));
         let covers = &|wider: &Descr, narrower: &Descr| narrower.is_subtype(cx, wider);
@@ -865,6 +874,17 @@ impl Types {
             return Descr::none();
         }
         d
+    }
+
+    /// Whether an element of `clause` names a type variable: what is left of a
+    /// meet or a difference over one waits for the substitution. A node has no
+    /// attribute for the variables below it, so they are walked to.
+    fn names_a_variable(&self, clause: &Conj<ListSig>) -> bool {
+        clause
+            .sigs()
+            .filter_map(|sig| sig.cons)
+            .flat_map(|cons| [cons.head, cons.elem, cons.last].into_iter().chain(cons.tail))
+            .any(|ty| !self.free_var_ids(&ty).is_empty())
     }
 
     /// Partition refinement: the coarsest partition of `nodes` in which two

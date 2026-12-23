@@ -380,6 +380,9 @@ element and terminator summaries. The empty alternative survives precisely
 when the positive clause admits it and the cut does not. A clause with a
 positive that has no cells, like `[] ∧ ¬[int | [:ok]]`, is `[]` or nothing, and
 the `[]` flags alone decide which: `[]` less any cells is the id of `[]`.
+A clause over no type variable whose subtractions leave it no cell is `[]` too.
+On every axis, a subtraction with a coordinate that has no value takes nothing
+away, and the normal form drops it (`axis::drop_what_holds_nothing`).
 
 Element ARITHMETIC — meeting two positives' elements, or meeting a subtraction
 with the fragment — is skipped when a clause's elements carry type variables.
@@ -1153,6 +1156,15 @@ has to stop where it started.
   clauses, and merges nodes that unfold alike by partition refinement. Each
   strongly connected group that remains is a cluster, keyed by its bodies with
   members renamed to canonical binders in an order computed from the bodies.
+  A coordinate that has no value leaves a clause saying less than it spells.
+  `settle` writes such a clause as what it still says, before the partition,
+  with the rules the normal form uses: a cell or a subtraction that needs the
+  coordinate goes (`axis::drop_what_holds_nothing`), a list clause that holds
+  only `[]` is `[]`, and an arrow no call reaches has its one form
+  (`axis::write_vacuous_arrows`). So nodes linked only through such a
+  coordinate are not one cluster, and nodes that differ only by it are one
+  member. A list clause that meets or subtracts elements over a type variable
+  keeps its spelling.
   Resolving aliases can expose tuple alternatives with identical siblings.
   If factoring their closed coordinate gives two members the same body, the
   solver partitions again before assigning either member a type id.

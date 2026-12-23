@@ -441,9 +441,11 @@ fn two_exact_cells(c: &Conj<ListSig>) -> Option<(ConsSig, ConsSig)> {
 }
 
 pub(crate) fn list_clause_empty(cx: TyCtx<'_>, c: &Conj<ListSig>) -> bool {
-    if clause_holds_empty(c) {
-        return false;
-    }
+    !clause_holds_empty(c) && keeps_no_non_empty_list(cx, c)
+}
+
+/// Whether a list clause holds no list but, at most, `[]`.
+pub(super) fn keeps_no_non_empty_list(cx: TyCtx<'_>, c: &Conj<ListSig>) -> bool {
     if c.has_exact_tail() {
         if let Some((a, b)) = two_exact_cells(c) {
             return cx.descr(&a.head).is_disjoint(cx, cx.descr(&b.head))
