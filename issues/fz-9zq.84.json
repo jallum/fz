@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T11:15:47Z",
+  "description": "From JSON (propose 1798024524, 2026-12-23). Board searched: nearest fz-9zq.73 (the emptiness walk), fz-9zq.75 (idem.patch 4:52 CPU): not the same site yet.\n\nFAULT (hang with nothing to stop it): list_tail_type does not return on the third tail of a fold join: K = :b | [int | K] joined with [int, int, int | int]; killed after 30-60 s, same before and after fz-9zq.80. Probe /Users/j5n/Workspace/fz-probes/9zq-80/hang.rs.\n\nDone when: cause named (is it fz-9zq.73's emptiness walk, fz-9zq.75's, or its own: say which); then the fix or the fold into that ticket with this probe as its red case; no limit raised or cap added.",
+  "id": "fz-9zq.84",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 2,
+  "status": "open",
+  "title": "[BUG] list_tail_type does not return on the third tail of a fold join",
+  "type": "bug",
+  "updated_at": "2026-12-23T11:15:47Z"
+}
