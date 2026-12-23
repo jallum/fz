@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T17:02:30Z",
+  "description": "Silent wrong value. Elixir 1.19.4: Elixir == :\"Elixir\" is true and IO.inspect(Elixir) prints Elixir. fz reads the alias Elixir as :\"Elixir.Elixir\", so the comparison is false; the context atom of a quoted variable ({:x, [], Elixir}) cannot be written as Elixir in fz source. Found by the fz-mue.169 builder writing fixture 02353. Board searched (bare alias, Elixir.Elixir, alias Elixir, context atom): no existing ticket; fz-mue.38 is the related hygiene feature (atom-context variables). DONE WHEN: Elixir == :\"Elixir\" is true and a quoted variable's context Elixir can be written in source, on all three paths, with a fixture. Owner: Elixir Parity. Filed by the coordinator from their proposal.",
+  "id": "fz-mue.173",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "The bare alias Elixir is the atom :\"Elixir\", as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-12-23T17:02:30Z"
+}
