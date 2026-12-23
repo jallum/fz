@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T16:50:15Z",
+  "description": "On UnderD at L=99,500 steady (depth 0, no waiting frames), fz-9x7.43 (#1319) is +2 to +4% slower than develop: eight bench slots of the same binaries gave +2.00 to +3.94% (r1319/base, paired per round, cycles). Eight candidates are ruled out, each by a slot or a deterministic count: the collection path, instructions, code placement, slab layout, block placement, shell layout, cell copy order, the yield path (evidence and per-slot intervals: fz-probes/9x7-zero-first/SUMMARY.md). The extra share sits in sum's own addresses with identical code; whole-thread backend stalls rise 1.8 points (a share and a diagnostic, not a result; the metric also names ILP). Develop plus the slab, and develop plus #1319's exact shell and slab, never resolved a rise and leaned slightly below base: the cost appears only with #1319's whole change. Untested: (1) the cache state the collector leaves when sum resumes after each collection (#1319 walks the region as roots and allocates no frame to-space blocks; develop allocates 176 1 KiB Old blocks for frames); (2) absolute virtual addresses at the page and arena level (zero-pad matched offsets within the range, not the range's base). DONE WHEN: a mechanism is found and either fixed or accepted by the user, OR the user accepts the +2 to +4% as #1319's trade against its falls. Owner: gc. Filed by the coordinator from GC's proposal; board searched for UnderD, depth 0, frame slab, first-growth: no existing ticket.",
+  "id": "fz-9x7.94",
+  "labels": [],
+  "parent": "fz-9x7",
+  "priority": 2,
+  "status": "open",
+  "title": "A loop with no waiting frame costs no more under the continuation region than it did before it",
+  "type": "bug",
+  "updated_at": "2026-12-23T16:50:15Z"
+}
