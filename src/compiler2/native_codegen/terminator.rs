@@ -364,7 +364,9 @@ fn emit_try<M: cranelift_module::Module>(
 /// The jumps between one function's blocks. Each jump hands every argument
 /// over in the form its target parameter takes, converting on that edge
 /// alone: a value that jumps to two blocks wanting different forms is
-/// converted once per edge, and its own binding is left as it was.
+/// converted once per edge, and its own binding is left as it was. A parameter
+/// whose repr is `ValueRef` is the proof that its value is no number, so a
+/// stored pair arrives as its kind over its word with no test.
 struct GotoEdges<'a> {
     f: &'a FnIr,
     native_body: &'a NativeBody,
