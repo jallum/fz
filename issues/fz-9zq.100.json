@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T19:39:06Z",
+  "description": "From JSON's fz-9zq.93 paper (1798054711, 2026-12-23): on the control (release a7a8af85, fz2 run), thirteen generated one- or two-function recursive constructors of 10-20 lines do NOT compile: sources /Users/j5n/Workspace/fz-probes/9zq-93/fz/g\u003ccase\u003e.fz, results /Users/j5n/Workspace/fz-probes/9zq-93/out-whole-{single,two,ending}.txt. File, exit, folds, return rounds, size of the last published return (characters): CAUSE S (a stale copy of earlier slot values sits inside the later value): g1000007 (= c70) exit 1 drive limit after 590 jobs, 1,122 folds, 423 rounds, 44,218; g81 drive limit, 1,184, 446, 46,573; g96 after 441 jobs, 723, 274, 41,009; g142 drive limit, 680, 229, 66,928; g144 after 576 jobs, 813, 409, 30,808; g145 after 385 jobs, 433, 218, 35,149; g166 after 184 jobs, 32, 17, 88,415; g183 after 250 jobs, 269, 83, 83,323; g1 after 433 jobs, 264, 266, 13,440; two-function: g122 after 196 jobs, 17 folds, rounds 9+7, 17,599 and 37,197; g17 exit 143 (killed by pid after 3 min 4 s: NO drive-limit line), 17 folds, 11+6, returns 901,894 and 23,117; g185 exit 1 after 1 min 49 s - 3 min, 53 folds, 10+10, 1,048,358 and 117,787. CAUSE B (second ids): g6 after 414 jobs, 734 folds, 247 rounds, 71,511. Also in programs that DO compile: g49 14 rounds, 38 folds, a 178,212-character return; g179 8 and 9 rounds, finals 28,285 and 30,044. Common signature: hundreds of return rounds for a 10-20 line function, each publishing a larger return: work with no source to justify it (the work-beyond-source rule). The paper's finding: every sampled non-ending climb has a finite solution (genuine growth: zero). DONE WHEN: each of the programs compiles on three paths with a return of the size its source implies (the exact solution), within the drive limit, with the work (folds, rounds) proportionate to the source; the two that ignore the drive limit (g17, g185) stop at 15 s with the drive-limit error (see fz-9zq.94); a handful of the smallest as fixtures, red first on three paths; no pin rise; gate --workspace + matrix. The DESIGN is not decided: the paper's lineage-solve idea is a proposal after audit (fz-9zq.93); .88 identity (fz-9zq.88/.95/.97) is a prerequisite for cause B. Related: fz-9zq.93 (termination measure/research), fz-9zq.94 (drive limit), fz-9zq.80/.83 (the reopen machinery). Board searched by the coordinator (recursive constructor, generated, stale copy): no equivalent. Owner: JSON.",
+  "id": "fz-9zq.100",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "Twelve small recursive constructors compile within the drive limit: hundreds of fold rounds, returns of tens of thousands of characters",
+  "type": "bug",
+  "updated_at": "2026-12-23T19:39:06Z"
+}
