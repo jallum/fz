@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-23T05:01:55Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] A cell less a list with no exact tail is not factored (decision needed: two kernel tests assert the subtraction stays stored)",
   "type": "bug",
-  "updated_at": "2026-12-23T05:01:55Z"
+  "updated_at": "2026-12-23T05:02:00Z"
 }
