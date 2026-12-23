@@ -96,16 +96,14 @@ fn pairs_with_one_meaning(t: &Types, ids: &BTreeSet<Ty>) -> usize {
 }
 
 /// A stored type of at most seven constructors and leaves is its own normal
-/// form, and the pairs of ids that share a meaning are counted among those of
-/// at most five. Each such pair takes a cell from the empty list, which is
-/// stored as the subtraction it was written as.
+/// form, and no two ids share a meaning among those of at most five.
 #[test]
-fn small_closed_types_are_their_own_normal_form_and_their_second_ids_are_counted() {
+fn closed_types_of_five_nodes_have_one_id_and_of_seven_are_their_own_normal_form() {
     let mut t = Types::new();
     let all = ids_of(&mut t, &closed_terms(7));
     assert_eq!(rewritten_by_a_second_pass(&mut t, &all), 0, "of {} types", all.len());
     let small = ids_of(&mut t, &closed_terms(5));
-    assert_eq!(pairs_with_one_meaning(&t, &small), 45, "among {} types", small.len());
+    assert_eq!(pairs_with_one_meaning(&t, &small), 0, "among {} types", small.len());
 }
 
 /// The union of `parts`, handed to normal form as one descriptor.
@@ -154,4 +152,24 @@ fn a_joined_field_is_the_type_it_spells_when_the_next_pair_is_compared() {
     let expected = t.union(lists, single);
     assert_eq!(joined, expected, "{} is {}", t.display(&joined), t.display(&expected));
     assert_is_its_own_normal_form(&mut t, joined);
+}
+
+/// The empty list has no cells, so no cell can be taken from it. That holds
+/// for any number of cells, and for a cell of a type variable whatever is
+/// substituted for it.
+#[test]
+fn the_empty_list_less_any_cells_is_the_empty_list() {
+    let mut t = Types::new();
+    let (int, ok, empty) = (t.int(), t.atom_lit("ok"), t.empty_list());
+    let var = t.type_var(TypeVarId(0));
+    let cells = [t.cons_cell(int, ok), t.cons_cell(ok, empty), t.cons_cell(var, ok)];
+    for cell in cells {
+        let left = t.difference(empty, cell);
+        assert_eq!(left, empty, "{} is []", t.display(&left));
+    }
+    let less_two_cells = cells[..2]
+        .iter()
+        .fold(t.descr(&empty).clone(), |left, cell| left.diff(t.descr(cell)));
+    let left = t.intern(less_two_cells);
+    assert_eq!(left, empty, "{} is []", t.display(&left));
 }
