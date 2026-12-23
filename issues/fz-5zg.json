@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "fz-engine",
   "blocked_by": [],
   "blocks": [
     "fz-j41",
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "A runtime-demand walk holds only the demands an entry has outside itself",
   "type": "bug",
-  "updated_at": "2026-12-23T19:49:13Z"
+  "updated_at": "2026-12-23T19:49:15Z"
 }
