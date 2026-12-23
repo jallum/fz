@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T23:24:38Z",
+  "description": "From JSON (finding 1798068246, 2026-12-23; audit /Users/j5n/Workspace/fz-probes/list-as-equation/round7/audit/AUDIT.md; repros audit/evidence/live.rs, live2.rs with outputs live-ctl.txt, live2-ctl.txt; UNMODIFIED 5dd2f4266, kernel level: no fz program shows it yet). WRONG ANSWER: X = [] | [:a | Y], Y = [] | ([:b | X] - [:b]): Y holds [:b, :a] but list_element_type(Y) answers :b (drops :a). A wrong answer in the kernel is P1 by the usual rule even without a program. Nearest open: fz-sc8.380 (a list's element projection is exact through its tail) and fz-9zq.89 (set operation over an open binder); neither states this case; fold into .380 if it IS that ticket's cause (say so with evidence). FIRST: find an fz program that shows the reach (JSON has not found one); red test at the kernel level regardless. DONE WHEN: list_element_type of Y answers :a | :b; red test from live.rs; the cause named; counts named; gate --workspace + matrix; no pin rise. Board searched by JSON and the coordinator (list_element_type; element type of a; improper; two ids): no equal. Owner: JSON (provisional; may hand to codex-return-fold).",
+  "id": "fz-9zq.102",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "The element type of a mutually recursive list keeps the other member's elements",
+  "type": "bug",
+  "updated_at": "2026-12-23T23:24:38Z"
+}
