@@ -16,11 +16,15 @@
     {
       "text": "USER, in the Elixir Parity session, 2026-12-23 (verbatim, heard directly): \"if the tests are altered the way you describe here, i approve.\" Approved as described: (a) the fixture 01971 compiler2_contracts pin type.clash_folded 11 -\u003e 17 with step 1; (b) the lib test a_map_whose_body_the_compiler_cannot_type_takes_the_types_its_spec_declares, which pins the spec seeding an unknown return, removed with step 1; (c) fixtures 00144, 02030 and 02031 change from running to the new spec/violation error with step 2. Any other test or pin that moves is not covered and goes to the user.",
       "timestamp": "2026-12-23T18:19:45Z"
+    },
+    {
+      "text": "CORRECTION by Elixir Parity, 2026-12-23: the read of fixture 02031 (READING.md in fz-parity-shelf/outcomes/i89) shows its Fmt.fmt/3 returns [[\"1\", \"1\"]], valid iodata, so its body is inside its spec and the step-2 rule (fz-qb4) should NOT refuse it. The user's approval item (c) named 02031 because I described it wrongly; 02031 is expected to keep running, and the user has been told.",
+      "timestamp": "2026-12-23T18:24:57Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A caller trusts only a @spec result that something proved",
   "type": "bug",
-  "updated_at": "2026-12-23T18:19:45Z"
+  "updated_at": "2026-12-23T18:24:57Z"
 }
