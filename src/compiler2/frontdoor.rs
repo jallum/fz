@@ -8,7 +8,7 @@ use crate::diag::{
     codes::{PARSE_EMPTY_CLAUSE_BODY, PARSE_EXPECTED_TOKEN},
 };
 use crate::dispatch_matrix::ProjectedProperty;
-use crate::parser::lexer::{Lexer, Sigil, SigilPiece, Tok, Token, function_name, is_infix_only_continuation};
+use crate::parser::lexer::{Lexer, Sigil, StringPiece, Tok, Token, function_name, is_infix_only_continuation};
 use crate::source::{SourceVersion, Span};
 use crate::telemetry::RawSpanTelemetry;
 use fz_runtime::any_value::Stored;
@@ -851,6 +851,12 @@ impl<'t> FrontDoorParser<'t> {
     fn parse_extern_message(&mut self) -> Result<Stored, FrontDoorError> {
         let bytes = match self.bump() {
             Tok::Binary(bytes) => bytes,
+            Tok::Interpolated(_) => {
+                return Err(self.error(
+                    "`message:` takes a literal string, and this one interpolates: \
+                     an exception message is fixed text in the declaration",
+                ));
+            }
             other => {
                 return Err(self.error(format!(
                     "`message:` takes a literal string, got {}",
@@ -858,12 +864,6 @@ impl<'t> FrontDoorParser<'t> {
                 )));
             }
         };
-        if self.peek_is(&Tok::Concat) {
-            return Err(self.error(
-                "`message:` takes a literal string, and this one interpolates: \
-                 an exception message is fixed text in the declaration",
-            ));
-        }
         let text = std::str::from_utf8(bytes)
             .map_err(|error| self.error(format!("extern failure message must be valid UTF-8: {error}")))?;
         Ok(self.builder.utf8_binary(text))
@@ -1114,6 +1114,14 @@ impl<'t> FrontDoorParser<'t> {
             }
             Tok::Upper(name) => self.parse_alias_expr(name, start),
             Tok::Sigil(sigil) => self.parse_sigil_call(sigil, start, module_path, scope),
+            Tok::Interpolated(pieces) => Ok(ParsedExpr::plain(
+                self.interpolated_binary(pieces, start, module_path, scope)?,
+                start,
+            )),
+            Tok::InterpolatedAtom(pieces) => Ok(ParsedExpr::plain(
+                self.interpolated_atom(pieces, start, module_path, scope)?,
+                start,
+            )),
             Tok::LParen => {
                 let root = self.with_matched_do_boundary(|parser| {
                     parser.with_comma_unbound(|parser| {
@@ -1186,18 +1194,7 @@ impl<'t> FrontDoorParser<'t> {
         scope: &[String],
     ) -> Result<ParsedExpr<'t>, FrontDoorError> {
         let meta = self.meta(span)?;
-        let mut pieces = Vec::new();
-        for piece in &sigil.pieces {
-            pieces.push(match piece {
-                SigilPiece::Text(bytes) => self.builder.bitstring(bytes, (bytes.len() * 8) as u64),
-                SigilPiece::Interpolation(tokens) => {
-                    let text = self.parse_embedded_expr(tokens, module_path, scope)?;
-                    let binary = self.builder.user_variable("binary", &meta);
-                    self.builder.call("::", &meta, &[text, binary])
-                }
-            });
-        }
-        let body = self.builder.call("<<>>", &meta, &pieces);
+        let body = self.interpolated_binary(&sigil.pieces, span, module_path, scope)?;
         let modifiers: Vec<Stored> = sigil
             .modifiers
             .bytes()
@@ -1210,8 +1207,66 @@ impl<'t> FrontDoorParser<'t> {
         Ok(ParsedExpr::plain(call, span))
     }
 
-    /// The expression a token holds as tokens of its own: what a sigil's
-    /// `#{...}` holds, or what builds the atom of a `"a#{x}":` key.
+    /// The string `pieces` spell, as Elixir quotes it: one `<<>>` whose
+    /// literal pieces are binaries and whose interpolations are
+    /// `Kernel.to_string(expr)::binary` segments. A string, a heredoc, a
+    /// sigil's body and the name of an interpolated atom are all read here.
+    fn interpolated_binary(
+        &mut self,
+        pieces: &'t [StringPiece],
+        span: Span,
+        module_path: &[String],
+        scope: &[String],
+    ) -> Result<Stored, FrontDoorError> {
+        let meta = self.meta(span)?;
+        let mut segments = Vec::new();
+        for piece in pieces {
+            segments.push(match piece {
+                StringPiece::Text(bytes) => self.builder.bitstring(bytes, (bytes.len() * 8) as u64),
+                StringPiece::Interpolation(tokens) => {
+                    let value = self.parse_embedded_expr(tokens, module_path, scope)?;
+                    let text = self.interpolation_to_string(value, &meta);
+                    let binary = self.builder.user_variable("binary", &meta);
+                    self.builder.call("::", &meta, &[text, binary])
+                }
+            });
+        }
+        Ok(self.builder.call("<<>>", &meta, &segments))
+    }
+
+    /// `Kernel.to_string(value)` as an interpolation calls it: the module is
+    /// the atom itself, so no alias in scope can rename it, and the call is
+    /// marked `from_interpolation`.
+    fn interpolation_to_string(&self, value: Stored, meta: &QuotedSourceMetadata) -> Stored {
+        let target = [self.builder.atom("Elixir.Kernel"), self.builder.atom("to_string")];
+        let callee = self.builder.call(".", meta, &target);
+        let from_interpolation = QuotedSourceMetadata {
+            from_interpolation: true,
+            ..meta.clone()
+        };
+        self.builder.call_callee(callee, &from_interpolation, &[value])
+    }
+
+    /// The atom whose name `pieces` spell, built when the code runs:
+    /// `:erlang.binary_to_atom(<the string>, :utf8)`, which is Elixir's own
+    /// lowering of `:"k#{i}"` and of the key `"k#{i}":`.
+    fn interpolated_atom(
+        &mut self,
+        pieces: &'t [StringPiece],
+        span: Span,
+        module_path: &[String],
+        scope: &[String],
+    ) -> Result<Stored, FrontDoorError> {
+        let meta = self.meta(span)?;
+        let name = self.interpolated_binary(pieces, span, module_path, scope)?;
+        let target = [self.builder.atom("erlang"), self.builder.atom("binary_to_atom")];
+        let callee = self.builder.call(".", &meta, &target);
+        Ok(self
+            .builder
+            .call_callee(callee, &meta, &[name, self.builder.atom("utf8")]))
+    }
+
+    /// The expression a `#{...}` holds, read from its own tokens.
     fn parse_embedded_expr(
         &mut self,
         tokens: &'t [Token],
@@ -1222,7 +1277,7 @@ impl<'t> FrontDoorParser<'t> {
         inner.emit_type_payloads = self.emit_type_payloads;
         inner.allow_extern_symbol_folding = self.allow_extern_symbol_folding;
         let expr = inner.parse_expr(module_path, scope)?;
-        inner.expect(&Tok::Eof, "the end of the embedded expression")?;
+        inner.expect(&Tok::Eof, "the end of the interpolation")?;
         Ok(expr.root)
     }
 
@@ -2353,7 +2408,10 @@ impl<'t> FrontDoorParser<'t> {
     fn parse_keyword_entry_expr(&mut self, module_path: &[String], scope: &[String]) -> Result<Stored, FrontDoorError> {
         let key = match self.bump() {
             Tok::KwKey(name) => self.builder.atom(name),
-            Tok::ComputedKwKey(tokens) => self.parse_embedded_expr(tokens, module_path, scope)?,
+            Tok::ComputedKwKey(pieces) => {
+                let span = self.prev_span();
+                self.interpolated_atom(pieces, span, module_path, scope)?
+            }
             other => return Err(self.error(format!("expected keyword entry, got {:?}", other))),
         };
         let value = self.parse_expr(module_path, scope)?;
@@ -2546,6 +2604,7 @@ impl<'t> FrontDoorParser<'t> {
     fn meta(&self, span: Span) -> Result<QuotedSourceMetadata, FrontDoorError> {
         Ok(QuotedSourceMetadata {
             from_brackets: false,
+            from_interpolation: false,
             no_parens: false,
             // The lexer's byte-offset span travels verbatim into the quoted
             // heap; no line/column is computed here (fz-hyj).
@@ -2875,6 +2934,8 @@ fn describe_token(token: &Tok) -> String {
     match token {
         Tok::KwKey(key) => format!("`{key}:`"),
         Tok::ComputedKwKey(_) => "an interpolated keyword key".to_string(),
+        Tok::Interpolated(_) => "a string that interpolates".to_string(),
+        Tok::InterpolatedAtom(_) => "an atom that interpolates".to_string(),
         Tok::Atom(name) => format!("the atom `:{name}`"),
         other => format!("{other:?}"),
     }

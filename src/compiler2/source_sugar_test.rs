@@ -138,6 +138,32 @@ fn a_chain_of_concatenation_in_an_expression_is_one_construction() {
     );
 }
 
+/// An operand that is itself a construction of whole binaries, as an
+/// interpolated string is, gives the chain its fields: the string and the
+/// chain it stands in are one construction, not one inside another.
+#[test]
+fn an_interpolated_string_in_a_chain_gives_the_chain_its_fields() {
+    let shape = |text| rewritten_shape(text, ExpansionContext::Expression);
+    assert_eq!(
+        shape("w <> \"a#{x}b\"\n"),
+        "<<>>(::(w, :binary), \"a\", ::(:Elixir.Kernel.to_string(x), binary), \"b\")"
+    );
+    assert_eq!(
+        shape("w <> <<a::binary, \"-\">> <> v\n"),
+        "<<>>(::(w, :binary), ::(a, binary), \"-\", ::(v, :binary))"
+    );
+}
+
+/// A construction with a field that is not a whole binary stays one operand:
+/// its fields have sizes and types the chain's fields do not.
+#[test]
+fn a_construction_with_a_sized_field_stays_one_operand_of_the_chain() {
+    assert_eq!(
+        rewritten_shape("w <> <<a::8, b::binary>>\n", ExpansionContext::Expression),
+        "<<>>(::(w, :binary), ::(<<>>(::(a, 8), ::(b, binary)), :binary))"
+    );
+}
+
 /// A pattern keeps the operator: it reads the call as the bitstring pattern it
 /// stands for.
 #[test]

@@ -1,9 +1,8 @@
 # `String.Chars`, the protocol behind `to_string/1`, following Elixir's
-# `String.Chars`. String interpolation lexes to a call to `Kernel.to_string/1`,
-# which dispatches here: `"a#{x}b"` becomes `"a" <> Kernel.to_string(x) <> "b"`
-# before the rest of the compiler ever sees the literal, so an interpolated
-# value converts the same way any other call to `to_string/1` does. A chain of
-# `<>` in an expression is one binary construction, so the string is built once.
+# `String.Chars`. String interpolation calls `Kernel.to_string/1`, which
+# dispatches here: `"a#{x}b"` is `<<"a", Kernel.to_string(x)::binary, "b">>`,
+# as Elixir quotes it, so an interpolated value converts the same way any
+# other call to `to_string/1` does, and the string is built once.
 #
 # A receiver with no implementation at all -- a map, a tuple -- is refused at
 # compile time, naming this protocol, because fz knows the receiver's type
@@ -19,8 +18,8 @@ defprotocol String.Chars do
 
   A type converts to a binary by implementing `to_string/1` with `defimpl
   String.Chars, for: SomeType`. `Kernel.to_string/1` dispatches here, and so
-  does every interpolated value, since `"a\#{x}b"` lexes to
-  `"a" <> Kernel.to_string(x) <> "b"`.
+  does every interpolated value, since `"a\#{x}b"` is
+  `<<"a", Kernel.to_string(x)::binary, "b">>`.
 
   A receiver whose family has no implementation at all is refused at compile
   time, naming this protocol; there is no generic fallback that stringifies a

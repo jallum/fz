@@ -1380,11 +1380,12 @@ impl<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Telemetry>
     }
 
     /// The entries of `node`'s metadata a quote keeps, in the order the
-    /// source carries them: `no_parens`, and Elixir's `context:` and
-    /// `imports:`. A quoted node carries no span: it takes the span of the
+    /// source carries them: `from_interpolation`, `no_parens`, and Elixir's
+    /// `context:` and `imports:`. A quoted node carries no span: it takes the span of the
     /// macro call that expands it.
     fn node_meta(&self, node: &QuotedAstNode) -> Result<LiteralTerm, FatalError> {
         let kept = [
+            super::super::source::META_FROM_INTERPOLATION_KEY,
             super::super::source::META_NO_PARENS_KEY,
             super::super::source::META_CONTEXT_KEY,
             super::super::source::META_IMPORTS_KEY,

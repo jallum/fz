@@ -74,6 +74,9 @@ pub(crate) const META_COUNTER_KEY: &str = "counter";
 /// Elixir's marker on a remote call written without parentheses.
 pub(crate) const META_NO_PARENS_KEY: &str = "no_parens";
 
+/// Elixir's marker on the `Kernel.to_string/1` call an interpolation makes.
+pub(crate) const META_FROM_INTERPOLATION_KEY: &str = "from_interpolation";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuotedSourceError {
     message: String,
@@ -150,6 +153,9 @@ pub struct QuotedSourceMetadata {
     /// True on a remote call written without parentheses, `target.name`, as
     /// Elixir's `no_parens: true`.
     pub no_parens: bool,
+    /// True on the `Kernel.to_string/1` call an interpolation makes, as
+    /// Elixir's `from_interpolation: true`.
+    pub from_interpolation: bool,
     /// The byte-offset source span, carried verbatim from the lexer. Positions
     /// are stored as an exact source version plus byte range — never
     /// line/column. Quoting and reading a span are free copies; line/column is
@@ -349,6 +355,9 @@ impl QuotedSourceBuilder {
 
     pub fn meta(&self, meta: &QuotedSourceMetadata) -> Stored {
         let mut entries: SmallVec<[(Stored, Stored); META_ENTRY_CAPACITY]> = SmallVec::new();
+        if meta.from_interpolation {
+            entries.push((self.atom(META_FROM_INTERPOLATION_KEY), self.bool(true)));
+        }
         if meta.no_parens {
             entries.push((self.atom(META_NO_PARENS_KEY), self.bool(true)));
         }

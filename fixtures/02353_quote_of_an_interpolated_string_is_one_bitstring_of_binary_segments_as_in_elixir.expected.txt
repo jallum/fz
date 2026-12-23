@@ -1,0 +1,19 @@
+true
+true
+true
+true
+true
+true
+3
+1
+:not_a_bitstring
+{Kernel, :to_string, true}
+"a1b"
+"1"
+:k2
+[a1: 1]
+"h1\n"
+"a1c"
+"wa1bw"
+"12"
+"ab1cd"

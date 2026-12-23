@@ -96,6 +96,7 @@ fn meta(_source_name: &str, line: u32) -> QuotedSourceMetadata {
     let version = sources.add_code(Some("quoted-structural-test.fz"), " ".repeat(256));
     QuotedSourceMetadata {
         from_brackets: false,
+        from_interpolation: false,
         no_parens: false,
         span: Some(Span::new(
             version,

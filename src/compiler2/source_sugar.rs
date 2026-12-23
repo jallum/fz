@@ -291,34 +291,47 @@ fn binary_construction(
 ) -> Result<Stored, QuotedSourceError> {
     let builder = owner.builder();
     let meta = node.meta.root();
-    let mut operands = Vec::new();
-    collect_concatenated(&node.tail.list_items()?, sources, &mut operands)?;
-    let fields = operands
-        .iter()
-        .map(|operand| match operand.root().value_kind() {
-            ValueKind::BITSTRING | ValueKind::BINVIEW => operand.root(),
-            _ => named_call(&builder, "::", meta, &[operand.root(), builder.atom("binary")]),
-        })
-        .collect::<Vec<_>>();
+    let mut fields = Vec::new();
+    collect_binary_fields(&builder, meta, &node.tail.list_items()?, sources, &mut fields)?;
     Ok(named_call(&builder, "<<>>", meta, &fields))
 }
 
-/// The operands of a chain of `<>` written in the source, left to right: a
-/// nested `<>` on either side contributes its own operands.
-fn collect_concatenated(
+/// The fields of the one construction a chain of `<>` written in the source
+/// builds, left to right. A nested `<>` contributes the fields of its own
+/// operands, and an operand that is itself a construction of whole binaries,
+/// as an interpolated string is, contributes its fields: `w <> "a#{x}"` and
+/// `<<w::binary, "a", Kernel.to_string(x)::binary>>` are one value written
+/// two ways. Any other operand is one `::binary` field, or a literal field
+/// when it is a literal binary.
+fn collect_binary_fields(
+    builder: &QuotedSourceBuilder,
+    meta: Stored,
     operands: &[QuotedSourceCursor],
     sources: &SourceMap,
-    into: &mut Vec<QuotedSourceCursor>,
+    into: &mut Vec<Stored>,
 ) -> Result<(), QuotedSourceError> {
     for operand in operands {
         match operand.ast_node(sources)? {
             Some(inner) if is_written_concatenation(&inner)? => {
-                collect_concatenated(&inner.tail.list_items()?, sources, into)?;
+                collect_binary_fields(builder, meta, &inner.tail.list_items()?, sources, into)?;
             }
-            _ => into.push(operand.clone()),
+            Some(inner) if constructs_from_whole_binaries(&inner, sources)? => {
+                into.extend(inner.tail.list_items()?.iter().map(QuotedSourceCursor::root));
+            }
+            _ if is_literal_binary(operand) => into.push(operand.root()),
+            _ => into.push(named_call(
+                builder,
+                "::",
+                meta,
+                &[operand.root(), builder.atom("binary")],
+            )),
         }
     }
     Ok(())
+}
+
+fn is_literal_binary(cursor: &QuotedSourceCursor) -> bool {
+    matches!(cursor.root().value_kind(), ValueKind::BITSTRING | ValueKind::BINVIEW)
 }
 
 fn is_written_concatenation(node: &QuotedAstNode) -> Result<bool, QuotedSourceError> {
@@ -326,6 +339,46 @@ fn is_written_concatenation(node: &QuotedAstNode) -> Result<bool, QuotedSourceEr
         && node.head.atom_name()? == "<>"
         && is_list_like(&node.tail)
         && node.tail.list_len()? == 2)
+}
+
+/// Whether `node` is a `<<...>>` every field of which is a literal binary or
+/// a `value::binary` segment.
+fn constructs_from_whole_binaries(node: &QuotedAstNode, sources: &SourceMap) -> Result<bool, QuotedSourceError> {
+    if !(is_atom_named_node(node, "<<>>")? && is_list_like(&node.tail)) {
+        return Ok(false);
+    }
+    for field in node.tail.list_items()? {
+        if !(is_literal_binary(&field) || is_whole_binary_segment(&field, sources)?) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Whether `field` is `value::binary`, with nothing else in its spec. The
+/// spec is the atom the expander writes or the bare name the source writes.
+fn is_whole_binary_segment(field: &QuotedSourceCursor, sources: &SourceMap) -> Result<bool, QuotedSourceError> {
+    let Some(segment) = field.ast_node(sources)? else {
+        return Ok(false);
+    };
+    if !(is_atom_named_node(&segment, "::")? && is_list_like(&segment.tail)) {
+        return Ok(false);
+    }
+    let parts = segment.tail.list_items()?;
+    let [_value, spec] = parts.as_slice() else {
+        return Ok(false);
+    };
+    if spec.root().value_kind() == ValueKind::ATOM {
+        return Ok(spec.atom_name()? == "binary");
+    }
+    match spec.ast_node(sources)? {
+        Some(name) => Ok(is_atom_named_node(&name, "binary")? && !is_list_like(&name.tail)),
+        None => Ok(false),
+    }
+}
+
+fn is_atom_named_node(node: &QuotedAstNode, name: &str) -> Result<bool, QuotedSourceError> {
+    Ok(node.head.root().value_kind() == ValueKind::ATOM && node.head.atom_name()? == name)
 }
 
 /// `left in right` and `left not in right` in a guard, expanded as Elixir's
@@ -1150,6 +1203,7 @@ fn generated_variable(builder: &QuotedSourceBuilder, name: &str, ordinal: usize,
     };
     let meta = QuotedSourceMetadata {
         from_brackets: false,
+        from_interpolation: false,
         no_parens: false,
         span,
         counter: None,
