@@ -289,10 +289,10 @@ impl BitstringFieldShape {
         })
     }
 
-    /// Whether the field spans whole bytes by what the pattern says alone
+    /// The bits the field spans past a whole byte, when the pattern says
     /// (`crate::ast::bit_remainder`). An unsized `bits` is the rest and says
     /// nothing.
-    pub(crate) fn spans_whole_bytes(&self) -> bool {
+    pub(crate) fn remainder(&self) -> Option<u64> {
         use crate::ast::BitSizeKnowledge;
         let size = match &self.size {
             None => BitSizeKnowledge::Absent,
@@ -302,7 +302,12 @@ impl BitstringFieldShape {
             }
             Some(BitstringFieldSize::PinnedByteSize(_)) => BitSizeKnowledge::ByteSizeOf,
         };
-        crate::ast::bit_remainder(self.kind, size, self.unit, false) == Some(0)
+        crate::ast::bit_remainder(self.kind, size, self.unit, false)
+    }
+
+    /// Whether the field spans whole bytes by what the pattern says alone.
+    pub(crate) fn spans_whole_bytes(&self) -> bool {
+        self.remainder() == Some(0)
     }
 }
 

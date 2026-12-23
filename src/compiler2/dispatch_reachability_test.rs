@@ -907,7 +907,6 @@ fn a_binary_rest_after_whole_bytes_of_a_binary_subject_is_not_tested() {
 fn a_binary_rest_is_tested_unless_subject_and_prefix_are_both_whole_bytes() {
     use crate::ast::BitType;
     let mut types = Types::new();
-    let binary = types.str_t();
     let bitstring = types.bitstring();
     let any = types.any();
     let whole = || vec![bit_field("_", BitType::Integer, Some(8))];
@@ -915,7 +914,7 @@ fn a_binary_rest_is_tested_unless_subject_and_prefix_are_both_whole_bytes() {
     for (input, prefix, why) in [
         (bitstring, whole(), "a bitstring subject may end between bytes"),
         (any, whole(), "an unknown subject may end between bytes"),
-        (binary, partial(), "three bits leave the rest between bytes"),
+        (bitstring, partial(), "three bits leave the rest between bytes"),
     ] {
         let mut fields = prefix;
         fields.push(bit_field("rest", BitType::Binary, None));
@@ -926,6 +925,33 @@ fn a_binary_rest_is_tested_unless_subject_and_prefix_are_both_whole_bytes() {
             "{why}: the rest keeps its whole-byte test"
         );
     }
+}
+
+/// A binary is whole bytes, so after three bits a `binary` rest cannot start on
+/// a byte: the pattern never matches a binary subject and its plan asks nothing.
+#[test]
+fn a_binary_rest_after_three_bits_never_matches_a_binary_subject() {
+    use crate::ast::BitType;
+    let mut types = Types::new();
+    let binary = types.str_t();
+    let fields = vec![
+        bit_field("_", BitType::Integer, Some(3)),
+        bit_field("rest", BitType::Binary, None),
+    ];
+    let plan = trimmed_bitstring_plan(&mut types, binary, fields);
+    assert!(
+        !plan.graph.nodes.iter().any(|node| matches!(
+            node,
+            DispatchNode::Test {
+                predicate: RegionPredicate {
+                    region: Region::Bitstring(_),
+                    ..
+                },
+                ..
+            }
+        )),
+        "no bitstring question is left to ask of a binary"
+    );
 }
 
 /// The type the first reachable outcome of a one-input map pattern gives its

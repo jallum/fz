@@ -9548,6 +9548,32 @@ fn compiler2_native_a_goto_edge_into_a_ref_parameter_makes_the_ref_without_testi
     }
 }
 
+/// A clause that matches `<<" ", r::binary>>` takes its subject, an `int | binary`
+/// held as a stored pair, into a block parameter whose type is `binary`: the
+/// edge is its kind over its word, with no test of the kind and no call to the
+/// runtime's refusal of a number. The pattern narrows the subject to the
+/// `binary` it matches, so the parameter is a ref and the edge converts.
+#[test]
+fn compiler2_native_a_goto_edge_into_a_binary_parameter_makes_the_ref_without_testing_the_kind() {
+    let source = "defmodule Main do\n\
+         \x20 def pick(0), do: 7\n\
+         \x20 def pick(_), do: \"  x\"\n\
+         \x20 def skip(<<\" \", r :: binary>>), do: skip(r)\n\
+         \x20 def skip(b), do: b\n\
+         end\n\
+         def main(), do: IO.inspect(Main.skip(Main.pick(length(System.argv()) + 1)))\n";
+    for clif in lowered_clifs_of(source, "skip") {
+        assert!(
+            !declared_functions(&clif).contains(&"fz_refuse_number_ref"),
+            "the edge does not test the kind of a value its parameter's type proves is no number:\n{clif}"
+        );
+        assert!(
+            !clif.contains("0x82ff"),
+            "no mask of the kinds that pack is tested on the edge:\n{clif}"
+        );
+    }
+}
+
 /// Read at a type the plan proves to be a float, the integer word a declared
 /// extern answers as `stored_value` is reinterpreted as a float exactly once.
 #[test]

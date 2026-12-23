@@ -6,8 +6,8 @@ use std::rc::Rc;
 use crate::ast::BitType;
 use crate::dispatch_matrix::pattern::PatternDispatchPlan;
 use crate::dispatch_matrix::{
-    ComparisonValue, DispatchNode, GraphNodeId, ListRegion, LiveEdges, OutcomeId, PinnedValueId, ProjectionKind,
-    ProofSense, Region, RegionPredicate, SubjectId, SubjectSource,
+    BitstringShape, ComparisonValue, DispatchNode, GraphNodeId, ListRegion, LiveEdges, OutcomeId, PinnedValueId,
+    ProjectionKind, ProofSense, Region, RegionPredicate, SubjectId, SubjectSource,
 };
 use crate::ground_value::{DispatchShape, GroundValue};
 
@@ -589,9 +589,48 @@ impl ReachabilityCalculator<'_> {
         )
     }
 
+    /// What passing a bitstring question proves, by Elixir's alignment rule:
+    /// every field reads bits, so the subject is a bitstring; a question that
+    /// ends the pattern (the last field, or an unsized `binary` rest, which
+    /// takes whatever remains) fixes the subject's length, so when each field
+    /// says how many bits it spans past a whole byte, the subject is a binary
+    /// if they sum to whole bytes and a bitstring that is not a binary if not.
+    fn bitstring_target(&mut self, shape: &BitstringShape) -> PredicateTarget {
+        let ty = match self.bits_past_whole_bytes(shape) {
+            Some(0) => self.types.str_t(),
+            Some(_) => self.types.bitstring_no_binary(),
+            None => self.types.bitstring(),
+        };
+        narrows(ty)
+    }
+
+    /// The bits the whole bitstring spans past a whole byte, when this question
+    /// ends the pattern and every field up to it says how many it spans.
+    fn bits_past_whole_bytes(&self, shape: &BitstringShape) -> Option<u64> {
+        let Some(last) = shape.fields.last() else {
+            return shape.require_done.then_some(0);
+        };
+        let rest = &self.plan.bitstring_extraction(*last).spec;
+        let takes_the_rest = rest.kind == BitType::Binary && rest.size.is_none();
+        if !(shape.require_done || takes_the_rest) {
+            return None;
+        }
+        let mut past = 0;
+        let mut field = Some(*last);
+        while let Some(current) = field {
+            let extraction = self.plan.bitstring_extraction(current);
+            past += extraction.spec.remainder()?;
+            field = extraction.previous;
+        }
+        Some(past % 8)
+    }
+
     /// The type a question tests its subject against. A key a pinned variable
     /// holds as one atom is asked as that atom would be written.
     fn target_of(&mut self, state: &ReachabilityState, region: &Region<Ty>) -> Option<PredicateTarget> {
+        if let Region::Bitstring(shape) = region {
+            return Some(self.bitstring_target(shape));
+        }
         let Region::MapKeyPresent {
             key: key @ ComparisonValue::Pinned(_),
         } = region
@@ -714,8 +753,10 @@ fn predicate_target(types: &mut Types, region: &Region<Ty>) -> Option<PredicateT
             DispatchShape::Nil => types.nil(),
             DispatchShape::Int(_) => return Some(narrows(types.int())),
             DispatchShape::Float(_) => return Some(narrows(types.float())),
-            DispatchShape::Utf8Binary(_) => return None,
+            DispatchShape::Utf8Binary(_) => return Some(narrows(types.str_t())),
         },
+        // A bitstring question reads the fields its plan holds, which only
+        // `ReachabilityWalk::target_of` can reach.
         Region::Equal(ComparisonValue::Pinned(_) | ComparisonValue::Subject(_))
         | Region::Guard(_)
         | Region::Bitstring(_) => return None,
