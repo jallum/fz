@@ -2,7 +2,8 @@
   "assignee": "",
   "blocked_by": [
     "fz-5bq.64",
-    "fz-sc8.354"
+    "fz-sc8.354",
+    "fz-sc8.418"
   ],
   "blocks": [
     "fz-5bq.63",
@@ -30,5 +31,5 @@
   "status": "open",
   "title": "[BUG] A caller trusts only a @spec result that something proved",
   "type": "bug",
-  "updated_at": "2026-12-23T19:46:34Z"
+  "updated_at": "2026-12-23T19:46:36Z"
 }

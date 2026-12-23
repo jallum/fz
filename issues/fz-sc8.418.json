@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-i89"
+  ],
   "created": "2026-12-23T19:46:32Z",
   "description": "From Elixir Parity (finding 1798055151, 2026-12-23; evidence /Users/j5n/Workspace/fz-parity-shelf/outcomes/5bq64/RISE.md, probe fz-probes/5bq64/alias_narrow.fz, shrunk repro fz-probes/5bq64/s1.fz). On BASE: an alias over a binary pattern keeps the parameter's type instead of the pattern's. lib/json.fz:321: val(b = \u003c\u003c\"-\", _ :: binary\u003e\u003e), do: number(b) passes the decoded-JSON term type (mu-t) as start, though the pattern says binary. Probe: def f(b = \u003c\u003c\"-\", _ :: binary\u003e\u003e), do: g(b), called with int | binary, keys g/1 at (int | binary) on base. A pattern's type is what the clause matched; the alias names that value. DONE WHEN: alias_narrow.fz keys g/1 at binary only (an activation-key assertion read through telemetry, red first on base); JSON.val/1 hands number/1 a binary on s1.fz; three paths green; counts moved named (expect falls: fewer keys); no rise without the user; gate --workspace + matrix. Lands BEFORE fz-sc8.317 Part 2 and fz-i89 step 1. Board searched by the coordinator (alias over, pattern alias, match alias, binary pattern alias): nothing. Owner: Elixir Parity.",
   "id": "fz-sc8.418",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "An alias over a pattern takes the pattern's type, not the parameter's",
   "type": "bug",
-  "updated_at": "2026-12-23T19:46:32Z"
+  "updated_at": "2026-12-23T19:46:36Z"
 }
