@@ -1,6 +1,8 @@
 {
   "assignee": "json",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.91"
+  ],
   "blocks": [
     "fz-9zq.82"
   ],
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "[BUG] A recursive system with no values solves to a type that holds one",
   "type": "bug",
-  "updated_at": "2026-12-23T12:00:35Z"
+  "updated_at": "2026-12-23T18:12:27Z"
 }

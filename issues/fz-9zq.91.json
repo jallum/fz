@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.78"
+  ],
   "created": "2026-12-23T18:12:26Z",
   "description": "CLAIMED USER RULING (relayed by JSON 1798049517, 2026-12-23; never seen by the coordinator), verbatim, in answer to JSON's 'Question 2: does the list-storage change go ahead?': \"yes, then on question 2: a single form.\" JSON's reading, marked as theirs: the list-storage change proceeds to a single stored form; this also answers the fz-9zq.78 question (the .78 fix is not landed as the narrow own-table patch; its sound half IS the single form). NOT decided by it: fz-9zq.81 / .89 (what an operation over an unsolved name means), the restated .88 test, the fold paper's decisions; NOT approved: a build straight to a PR.\\n\\nWHAT: every list representation folds into one stored form: a list is 'maybe [], maybe a cell'; a cell is head and tail only; list(T) is the equation L = [] | [T | L]; element, ending and head are read off the equation; the uniform-list recognition (emptiness.rs:98-460) stays as a derived view. Spike evidence: fz-probes/list-as-equation/NOTES.md (comparison cheap: 5/11/15 questions at depth 1/2/3; unions exponential without the uniform-list view; prototype crashes on 01977 and does not finish json.erl in 300 s in a release build). Removal ledger if completed (about 170 lines): stored elem/last/optional tail, fold_terminators' tail case, list_equation, read_cell_over_its_own_list, fold_tail, the rename/map_children split.\\n\\nFOLDS IN (close as folded when this lands): fz-9zq.82 (an exact list cell stores head and tail only) and fz-9zq.85 (T = list(T) vs T = [] | [T | T]: two ids). BLOCKS: fz-9zq.78 (its red tests plus .82's become this ticket's done-when). Stands alone before it: fz-9zq.88 (identity rule on the base).\\n\\nMETHOD (paper first): next is a second research round whose done-when is: the unmerged-meet cost explained (the settle test asking 1,274,814 questions against 9,776), the overflow located, json.erl compiling in a release build, nothing cached in the cell (elem/last gone), and a migration plan of green steps; then a plan to the user; no build to a PR before it. DONE WHEN (of the whole): one stored form; fz-9zq.78's and .82's red tests green; the removal ledger executed; counts and pins moved are each named; json.erl and the distiller compile with counts no worse than develop's unless the user accepts; gate --workspace + matrix. Board searched by the coordinator (stored form, list storage, single form): no match. Owner: JSON.",
   "id": "fz-9zq.91",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A list is one stored form: maybe [], maybe a cell of head and tail only",
   "type": "feature",
-  "updated_at": "2026-12-23T18:12:26Z"
+  "updated_at": "2026-12-23T18:12:27Z"
 }
