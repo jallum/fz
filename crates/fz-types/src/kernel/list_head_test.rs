@@ -433,3 +433,105 @@ fn the_ending_of_a_cell_over_its_own_type_under_an_exclusion_is_found() {
     })[0];
     assert_eq!(t.list_terminator_type(&walked), binary);
 }
+
+fn sigma_of(var: TypeVarId, ty: Ty) -> Sigma<Ty> {
+    let mut sigma = Sigma::default();
+    sigma.insert(var, ty);
+    sigma
+}
+
+/// `[int | a]` with `a` a non-empty list of ints is an int followed by at
+/// least one more: `[1]` is not in it, and `[1, 2]` is.
+#[test]
+fn a_cell_instantiated_with_a_non_empty_tail_excludes_the_one_element_list() {
+    let mut t = Types::new();
+    let (int, empty) = (t.int(), t.empty_list());
+    let a = t.type_var(TypeVarId(0));
+    let open = t.cons_cell(int, a);
+    let several = t.non_empty_list(int);
+
+    let instantiated = t.instantiate(&open, &sigma_of(TypeVarId(0), several));
+
+    let one_element = t.cons_cell(int, empty);
+    let two_elements = t.cons_cell(int, one_element);
+    assert!(
+        !t.is_subtype(&one_element, &instantiated),
+        "a tail that is never empty leaves no one-element list"
+    );
+    assert!(
+        t.is_subtype(&two_elements, &instantiated),
+        "two elements are a cell over one"
+    );
+    assert_eq!(
+        instantiated,
+        t.cons_cell(int, several),
+        "the cell written over the tail directly"
+    );
+}
+
+/// A cell's cells and ending are read from its head and tail, so writing a
+/// tail into a variable gives the cell the constructor builds over that tail.
+#[test]
+fn instantiating_a_cell_gives_the_id_of_building_it() {
+    let mut t = Types::new();
+    let (int, empty) = (t.int(), t.empty_list());
+    let a = t.type_var(TypeVarId(0));
+    let open = t.cons_cell(empty, a);
+    let tails = [t.non_empty_list(int), t.list(int), t.cons_cell(int, empty)];
+
+    for tail in tails {
+        let instantiated = t.instantiate(&open, &sigma_of(TypeVarId(0), tail));
+        let built = t.cons_cell(empty, tail);
+        assert!(t.is_equivalent(&instantiated, &built));
+        assert_eq!(instantiated, built, "tail {}", t.display(&tail));
+    }
+}
+
+/// A function of `[int | a]` with `a` a non-empty list of ints takes lists of
+/// two or more. Reading its argument as every non-empty list would call it a
+/// function that also takes `[1]`, which is a smaller set of functions.
+#[test]
+fn an_arrow_over_an_instantiated_cell_takes_only_the_lists_the_cell_holds() {
+    let mut t = Types::new();
+    let int = t.int();
+    let a = t.type_var(TypeVarId(0));
+    let cell = t.cons_cell(int, a);
+    let open = t.arrow(&[cell], int);
+    let several = t.non_empty_list(int);
+
+    let instantiated = t.instantiate(&open, &sigma_of(TypeVarId(0), several));
+
+    let two_or_more = t.cons_cell(int, several);
+    let built = t.arrow(&[two_or_more], int);
+    let over_every_non_empty_list = t.arrow(&[several], int);
+    assert!(
+        !t.is_subtype(&instantiated, &over_every_non_empty_list),
+        "nothing says the function takes a one-element list"
+    );
+    assert_eq!(instantiated, built, "the arrow written over the cell directly");
+}
+
+/// A clause over `[int | a]` whose `a` is bounded by the non-empty lists of
+/// ints takes lists of two or more: reading the bound into the tail builds
+/// the cell over it.
+#[test]
+fn a_clause_domain_over_a_cell_with_a_bounded_tail_excludes_the_one_element_list() {
+    let mut t = Types::new();
+    let (int, empty) = (t.int(), t.empty_list());
+    let a = t.type_var(TypeVarId(0));
+    let open = t.cons_cell(int, a);
+    let several = t.non_empty_list(int);
+
+    let domain = t.clause_domain_envelope(open, &sigma_of(TypeVarId(0), several));
+
+    let one_element = t.cons_cell(int, empty);
+    assert!(
+        !t.is_subtype(&one_element, &domain),
+        "a tail that is never empty leaves no one-element list"
+    );
+    assert_eq!(
+        domain,
+        t.cons_cell(int, several),
+        "the cell written over the bound directly"
+    );
+}
