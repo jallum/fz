@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-23T05:01:53Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] Tuple fusion compares an interned field with an interned field, never a raw joined field",
   "type": "bug",
-  "updated_at": "2026-12-23T05:01:53Z"
+  "updated_at": "2026-12-23T05:01:58Z"
 }
