@@ -404,11 +404,15 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
         (true, true) => provisional_contributions.into_iter().collect(),
         (true, false) => contributions.into_iter().collect(),
     };
-    let send_reads = send_reads_by_callee(
-        &input.facts,
-        &reads,
-        runtime_demand_input_contributions.iter().map(|(callee, _)| callee),
-    );
+    let send_reads = if blocked || runtime_demand_input_contributions.is_empty() {
+        HashMap::default()
+    } else {
+        send_reads_by_callee(
+            &input.facts,
+            &reads,
+            runtime_demand_input_contributions.iter().map(|(callee, _)| callee),
+        )
+    };
     let standing_demands_kept = group.is_some()
         && !blocked
         && world

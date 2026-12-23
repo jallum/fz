@@ -625,7 +625,13 @@ readers still hear it.
 Each formula conclusion owns a complete forward contribution set. A wait-free
 conclusion atomically replaces that publisher's exact target contributions, so
 omission retracts only that publisher. A blocked run extends without recanting
-prior evidence. Exact target activation keys retain capture/surface correlation;
+prior evidence. Provisional requests stand on the caller's reads. Only a
+conclusion with outgoing requests traces which calls consume each result
+(`result_consumers`). For `consume(produce(x))`, the request to `produce`
+depends on the input demand of `consume`. Each final request records its
+own dependencies through `split_runtime_demand_sends`.
+
+Exact target activation keys retain capture/surface correlation;
 there is no callable-row aggregate or contribution store. Ordinary fact
 movement wakes the exact registered readers, including self and mutual cycles,
 until the scheduler reaches finality; an equal answer moves no content and
