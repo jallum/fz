@@ -19,11 +19,15 @@
     {
       "text": "From JSON audit and codex-return-fold (2026-12-23): the fold-site guard is an accident of spelling: on the control the signed and direct spellings of the frame are equivalent with TWO ids, and the direct one already admits the keyed array frame (audit/results/spell-keyed.txt; return-fold's direct-object-base.log). Acceptance for fz-9zq.91/.97.",
       "timestamp": "2026-12-23T20:50:37Z"
+    },
+    {
+      "text": "EVIDENCE from JSON (round 7, 2026-12-23): the pair-difference law reproduces the spelling-dependent fold on the control with four small frames (round7/pair-difference-law.patch).",
+      "timestamp": "2026-12-23T23:24:42Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Closing a recursive list-tail cycle preserves the frame shape at the point of return",
   "type": "bug",
-  "updated_at": "2026-12-23T20:50:37Z"
+  "updated_at": "2026-12-23T23:24:42Z"
 }
