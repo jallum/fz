@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-naf.10.11.3"
+  ],
   "blocks": [],
   "created": "2026-12-23T18:48:06Z",
   "description": "From JSON (1798051660, 2026-12-23), prompted by codex-return-fold's clean-tree evidence (/Users/j5n/Workspace/fz-probes/naf-10-11-original-tuple/results.md). On #1663 (212b97195) and #1664 (dcb5b7849) the ORIGINAL 01860 case still reproduces: UTF8 join 8893 -\u003e 8480, :continue state payload 14 rectangles before and after with zero fusible pairs, only the stack field differs (list handles 8479 vs 7976: one denotation, a four-clause and a two-clause spelling) and a second tuple pass replaces the field's handle without a fusion. The three children (.1 .2 .3) test REDUCED shapes JSON constructed, not the captured 14-clause payload the umbrella names: a reduced test that is red then green proves a fault and its fix, not that it is the original's fault. Candidate causes not yet separated: (A) the tuple was stored holding a list handle never put through normal form (a construction route that bypasses the one authority; fix at that route, the tuple pass is innocent); (B) #1663's list fix is incomplete on the REAL list clause (the signed :array|:object positional clause), so 8479's normal form is still not 7976's on first pass. FIRST STEP decides A vs B: dump the stack field's descriptor before and after a LIST normal-form pass alone on #1664. DONE WHEN: red-first kernel tests on the two CAPTURED shapes (descriptors dumped at the OtpJSON.string_utf8/10 return on dcb5b7849; the diagnostic observer in codex-return-fold's evidence/base.patch), each asserting one pass is a fixed point (normal_form(normal_form(x)) == normal_form(x)) and the joined and solved returns intern to one id; the three reduced tests stay; the equivalence sweep (the umbrella's clause, still unmet) extended to these shapes; removal ledger per the umbrella; 01860's return 8896 vs 8483 divergence gone, measured with counts (not cycles) on a clean pair. Until this closes the umbrella cannot close on .1-.3, and no PR body may claim the stack fixes the original 01860 case. Board searched by the coordinator (payload tuple, fixed point): no duplicate.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "The captured 01860 payload tuple and its stack list normalise to themselves",
   "type": "bug",
-  "updated_at": "2026-12-23T18:48:06Z"
+  "updated_at": "2026-12-23T18:48:07Z"
 }
