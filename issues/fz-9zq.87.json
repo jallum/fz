@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T17:30:00Z",
+  "description": "crates/fz-types/src/kernel/mod.rs:633-634: every intern runs #[cfg(debug_assertions)] self.debug_assert_dnf_axes_hygienic(\u0026d) (mod.rs:754-772), which asks emptiness questions (tuple_clause_empty, list_clause_empty, resource_clause_empty, func_clause_empty, map_clause_empty on every clause of every interned descriptor, plus debug_assert_absorbed containment questions per axis) through the same counted functions. A debug build's emptiness-step counter therefore includes the self-check's questions: same commit 5dd2f4266, 02408 = 1,417 steps debug vs 852 release; json.erl 1,345,351 debug vs 1,249,211 release; jobs and analyses equal (JSON, 2026-12-23; fz-probes/9zq-78/slot/raw/). Consequences: every step count must be quoted with its profile; the earlier figures (+0.30% for fz-naf.10.11.2, +185, the .80 +38, the frame-stack 516,173) were DEBUG-profile counts (pairs still like for like; the release pair describes what a shipped compiler pays). Not proven numerically: that this check accounts for the whole 96,140-step gap on json.erl (needs one debug build with the check compiled out). Possible behaviour difference, stated: a debug-only check that asks questions may warm the question cache and change later answers' cost or, where assumptions expire, order; no evidence it changes an answer. DONE WHEN: the counter and telemetry exclude questions asked by the self-check, or the check runs under a test feature instead of every debug intern, so step counts mean the same in both profiles; a test observes equal step counts for one fixture under both profiles' counting rules. Cost/measurement only. Board searched (debug assert, hygienic, self-check, debug-only): no match; fz-sc8.207 is the runtime debug-assertion analogue. Owner: JSON. Filed by the coordinator from their proposal.",
+  "id": "fz-9zq.87",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 3,
+  "status": "open",
+  "title": "The kernel's debug-only intern check is not counted as compiler work",
+  "type": "bug",
+  "updated_at": "2026-12-23T17:30:00Z"
+}
