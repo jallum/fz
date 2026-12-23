@@ -284,11 +284,17 @@ ends in `2`. `Types::cons(h, t)` summarizes `[h | t]`: always non-empty,
 improper when `t` may be a non-list. A list whose first cell is the whole of `elem`
 (`head == elem`, the same `Ty`) is the homogeneous list and has the id and
 canonical form it has without a head; `[1, :a]` is the only shape that keeps its
-head apart. Clauses that differ only in
-`head` merge into one clause over the union of the heads. Positional cells with the
-same `head` merge into one cell over the union of their tails
-(`merge_cells_that_differ_only_in_tail`), so `[int] | [int, int]` is
-`[int | ([] | [int])]`. A positional cell whose tail is exactly what its summary
+head apart. Cells that allow the same
+tails merge into one cell over the union of their heads, and positional cells with the
+same `head` merge into one over the union of their tails, so `[int] | [int, int]` is
+`[int | ([] | [int])]`. Joining two tails can give a cell the tail another already has,
+and joining two heads another's head, so the merges run until no two cells agree on
+either side (`merge_cells_that_agree_on_a_side`): a second pass finds nothing to merge.
+Which cells are left depends on the order they were joined, because a cell can agree
+with one neighbour on its head and with another on its tail. Joining `[int | []]` with
+`[int | :a]` first and then with `[:a | []]` gives a different id from joining
+`[int | []]` with `[:a | []]` first, though both hold the same lists.
+A positional cell whose tail is exactly what its summary
 allows after the first cell, `cons(E, L) ∪ L` for its own `elem` and `last`, is that
 summary and stores no tail (`read_cell_over_its_own_list`): `[int | list(int)]` is
 `non_empty_list(int)`, and with `[]` it is `list(int)`. `Types::forget_list_heads`

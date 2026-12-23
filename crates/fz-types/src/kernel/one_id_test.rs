@@ -1,0 +1,141 @@
+//! Ways one meaning came to two ids.
+//!
+//! The sweep writes every closed type of at most seven constructors and leaves
+//! and puts each through normal form again. Among those of at most five it
+//! counts the pairs of ids that share a meaning. It says nothing of larger
+//! types. The other tests are small types that once had a second id.
+
+use super::*;
+use std::collections::BTreeSet;
+use std::rc::Rc;
+
+/// A closed type, as the constructors would build it.
+#[derive(Clone)]
+enum Term {
+    Int,
+    Ok,
+    EmptyList,
+    ListOf(Rc<Term>),
+    Pair(Rc<Term>, Rc<Term>),
+    Cell(Rc<Term>, Rc<Term>),
+    Either(Rc<Term>, Rc<Term>),
+    Less(Rc<Term>, Rc<Term>),
+}
+
+impl Term {
+    fn write(&self, t: &mut Types) -> Ty {
+        match self {
+            Self::Int => t.int(),
+            Self::Ok => t.atom_lit("ok"),
+            Self::EmptyList => t.empty_list(),
+            Self::ListOf(elem) => {
+                let elem = elem.write(t);
+                t.list(elem)
+            }
+            Self::Pair(a, b) => {
+                let fields = [a.write(t), b.write(t)];
+                t.tuple(&fields)
+            }
+            Self::Cell(head, tail) => {
+                let (head, tail) = (head.write(t), tail.write(t));
+                t.cons_cell(head, tail)
+            }
+            Self::Either(a, b) => {
+                let (a, b) = (a.write(t), b.write(t));
+                t.union(a, b)
+            }
+            Self::Less(a, b) => {
+                let (a, b) = (a.write(t), b.write(t));
+                t.difference(a, b)
+            }
+        }
+    }
+}
+
+/// Every term of at most `largest` constructors and leaves.
+fn closed_terms(largest: usize) -> Vec<Term> {
+    let mut by_size = vec![Vec::new(), vec![Term::Int, Term::Ok, Term::EmptyList]];
+    for size in 2..=largest {
+        let mut terms: Vec<Term> = by_size[size - 1]
+            .iter()
+            .map(|elem| Term::ListOf(Rc::new(elem.clone())))
+            .collect();
+        for left in 1..size - 1 {
+            for a in &by_size[left] {
+                for b in &by_size[size - 1 - left] {
+                    let (a, b) = (Rc::new(a.clone()), Rc::new(b.clone()));
+                    for binary in [Term::Pair, Term::Cell, Term::Either, Term::Less] {
+                        terms.push(binary(a.clone(), b.clone()));
+                    }
+                }
+            }
+        }
+        by_size.push(terms);
+    }
+    by_size.into_iter().flatten().collect()
+}
+
+fn ids_of(t: &mut Types, terms: &[Term]) -> BTreeSet<Ty> {
+    terms.iter().map(|term| term.write(t)).collect()
+}
+
+/// Types whose stored descriptor a second normal form would rewrite.
+fn rewritten_by_a_second_pass(t: &mut Types, ids: &BTreeSet<Ty>) -> usize {
+    ids.iter()
+        .filter(|id| {
+            let stored = t.descr(id).clone();
+            t.normal_form(stored.clone()) != stored
+        })
+        .count()
+}
+
+fn pairs_with_one_meaning(t: &Types, ids: &BTreeSet<Ty>) -> usize {
+    ids.iter()
+        .map(|a| ids.range(..*a).filter(|b| t.is_equivalent(a, b)).count())
+        .sum()
+}
+
+/// A stored type of at most seven constructors and leaves is its own normal
+/// form, and the pairs of ids that share a meaning are counted among those of
+/// at most five. Each such pair takes a cell from the empty list, which is
+/// stored as the subtraction it was written as.
+#[test]
+fn small_closed_types_are_their_own_normal_form_and_their_second_ids_are_counted() {
+    let mut t = Types::new();
+    let all = ids_of(&mut t, &closed_terms(7));
+    assert_eq!(rewritten_by_a_second_pass(&mut t, &all), 0, "of {} types", all.len());
+    let small = ids_of(&mut t, &closed_terms(5));
+    assert_eq!(pairs_with_one_meaning(&t, &small), 45, "among {} types", small.len());
+}
+
+/// The union of `parts`, handed to normal form as one descriptor.
+fn joined_at_once(t: &mut Types, parts: &[Ty]) -> Ty {
+    let whole = parts
+        .iter()
+        .fold(Descr::none(), |whole, part| whole.union(t.ctx(), t.descr(part)));
+    t.intern(whole)
+}
+
+fn assert_is_its_own_normal_form(t: &mut Types, ty: Ty) {
+    let stored = t.descr(&ty).clone();
+    assert!(t.normal_form(stored.clone()) == stored, "{}", t.display(&ty));
+}
+
+/// `[:array | done] | [:array | more]` is `[:array | done or more]`, whose
+/// tail is the `:object` cell's, so all three are one cell over either head.
+#[test]
+fn cells_that_agree_once_two_tails_are_joined_are_one_cell() {
+    let mut t = Types::new();
+    let (array, object) = (t.atom_lit("array"), t.atom_lit("object"));
+    let (ok, empty) = (t.atom_lit("ok"), t.empty_list());
+    let done = t.cons_cell(ok, empty);
+    let more = t.cons_cell(empty, done);
+    let (head, tail) = (t.union(array, object), t.union(done, more));
+    let one = t.cons_cell(head, tail);
+    let [a, b, c] = [(array, done), (array, more), (object, tail)].map(|(head, tail)| t.cons_cell(head, tail));
+    for order in [[a, b, c], [a, c, b], [b, a, c], [b, c, a], [c, a, b], [c, b, a]] {
+        let joined = joined_at_once(&mut t, &order);
+        assert_eq!(joined, one, "{} is {}", t.display(&joined), t.display(&one));
+    }
+    assert_is_its_own_normal_form(&mut t, one);
+}
