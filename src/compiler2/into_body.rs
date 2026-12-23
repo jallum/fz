@@ -15,7 +15,7 @@
 use crate::fast_hash::HashMap;
 
 use super::body::{
-    CallArg, CallSiteId, ControlDestination, ControlEntryId, ControlEntryOrigin, LoweredBody, LoweredEntry,
+    BodyTables, CallArg, CallSiteId, ControlDestination, ControlEntryId, ControlEntryOrigin, LoweredBody, LoweredEntry,
     LoweredStep, LoweredTail, ValueId,
 };
 use super::callsite_needs::NeedContext;
@@ -57,7 +57,12 @@ pub(super) fn derive_into_body(
         derivation.own = Some((dest, recipe));
     }
     let mut body = body;
-    let LoweredBody::Clauses { clauses, entries, .. } = &mut body;
+    let LoweredBody::Clauses {
+        clauses,
+        entries,
+        tables,
+        ..
+    } = &mut body;
     if let Some((dest, _)) = derivation.own {
         for clause in clauses.iter_mut() {
             clause.params.push(dest);
@@ -66,7 +71,15 @@ pub(super) fn derive_into_body(
     let reachable = analysis.reachable_entries.clone();
     let mut dropped = Vec::new();
     for &entry_id in &reachable {
-        derivation.call_tail(context, entries, entry_id, callsite_needs, analysis, &mut dropped);
+        derivation.call_tail(
+            context,
+            entries,
+            tables,
+            entry_id,
+            callsite_needs,
+            analysis,
+            &mut dropped,
+        );
     }
     if let Some((dest, recipe)) = derivation.own {
         for &entry_id in &reachable {
@@ -111,6 +124,7 @@ impl Derivation<'_> {
         &mut self,
         context: &NeedContext<'_>,
         entries: &mut Vec<LoweredEntry>,
+        tables: &BodyTables,
         entry_id: ControlEntryId,
         callsite_needs: &HashMap<CallSiteId, ExecutableNeed>,
         analysis: &mut ActivationAnalysis,
@@ -129,7 +143,7 @@ impl Derivation<'_> {
         match callsite_needs.get(&callsite).copied().unwrap_or(ExecutableNeed::Value) {
             ExecutableNeed::Into(_) => {
                 analysis.value_types.insert(value, self.tys.nothing);
-                match site_of(context, entries, &dest) {
+                match site_of(context, entries, tables, &dest) {
                     Some(site) => self.open_around_call(entries, entry_id, &dest, site, analysis, dropped),
                     None => {
                         let (own, _) = self
@@ -228,12 +242,13 @@ impl Derivation<'_> {
 fn site_of(
     context: &NeedContext<'_>,
     entries: &[LoweredEntry],
+    tables: &BodyTables,
     dest: &ControlDestination,
 ) -> Option<super::callsite_needs::IntoSite> {
     let ControlDestination::Deliver(resume) = dest else {
         return None;
     };
-    context.field_site(entries, *resume)
+    context.field_site(entries, tables, *resume)
 }
 
 /// Where the executable returns `v`, it fills its destination with `v`.

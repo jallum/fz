@@ -99,7 +99,7 @@ struct DerivedExecutableDemand {
     callable_flows: CallableFlowBuilder,
     /// How many (entry, outgoing demand) pairs the walk visited.
     entries_walked: u64,
-    /// How many demands the answers of the visited entries hold.
+    /// How many demands the recorded answers hold: those of the entries with more than one way in.
     demands_held: u64,
 }
 
@@ -123,7 +123,9 @@ struct EntryDemandWalkTable {
     /// from the memo. [`emit_runtime_demand_walk`] reports it.
     entries_walked: u64,
     /// How many demands on values outside their entry the recorded answers
-    /// hold, summed. [`emit_runtime_demand_walk`] reports it.
+    /// hold, summed. Only an entry with more than one way in records one: an
+    /// entry with a single way in is entered once, so no one would read it.
+    /// [`emit_runtime_demand_walk`] reports it.
     demands_held: u64,
 }
 
@@ -141,10 +143,13 @@ impl EntryDemandWalkTable {
         self.answers.get(key)
     }
 
+    fn note_walked(&mut self) {
+        self.entries_walked += 1;
+    }
+
     fn record(&mut self, key: (ControlEntryId, RuntimeDemand), answer: LiveDemands) {
         self.demands_held += answer.len() as u64;
         self.answers.insert(key, answer);
-        self.entries_walked += 1;
     }
 
     fn note_parameter(&mut self, parameter: ValueId, demand: RuntimeDemand) {
@@ -1801,8 +1806,11 @@ impl DemandWalk<'_, '_> {
                 join_live_demand(&mut live, *capture, demand);
             }
         }
-        self.walks
-            .record((entry_id, self.outgoing_demand.clone()), live.clone());
+        self.walks.note_walked();
+        if facts.body.ways_in(entry_id).total() > 1 {
+            self.walks
+                .record((entry_id, self.outgoing_demand.clone()), live.clone());
+        }
         live
     }
 }
