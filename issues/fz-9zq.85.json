@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-23T15:49:46Z",
-  "description": "From JSON (propose 1798040960, 2026-12-23); found by the fz-9zq.80 spelling investigation (/Users/j5n/Workspace/fz-probes/9zq-80/ending/). Board searched by the Coordinator (\"sibling containment\", \"drop_covered\", \"list(T)\"): no match; nearest fz-9zq.28 (recursive type, one id per meaning, parked) and fz-9zq.82.\n\nFAULT: T = list(T) and T = [] | [T | T] are one type with two ids: read_cell_over_its_own_list stops while committing (kernel/mod.rs:1293). Prototype \"B\" (the solver applies the own-list rule by equivalence; list_equation, recursive.rs:1049, becomes a removal candidate) never changed a set but moved 1,089 ids, so it needs the matrix. Likely the fz-9zq.28 family or fz-9zq.82: JSON compares first and says which.\n\nDone when: red test (the two spellings get one id) fails on the parent, passes; ids moved are each named (fixture plans, matrix); counts unmoved or named; gate --workspace + matrix; the removal candidate list_equation removed in its own commit if superseded; one commit; after fz-9zq.80/.83.",
+  "description": "From JSON (propose 1798040960, 2026-12-23); found by the fz-9zq.80 spelling investigation (/Users/j5n/Workspace/fz-probes/9zq-80/ending/). Board searched by the Coordinator (\"sibling containment\", \"drop_covered\", \"list(T)\"): no match; nearest fz-9zq.28 (recursive type, one id per meaning, parked) and fz-9zq.82.\n\nFAULT: T = list(T) and T = [] | [T | T] are one type with two ids: read_cell_over_its_own_list stops while committing (kernel/mod.rs:1293). Prototype \"B\" (the solver applies the own-list rule by equivalence; list_equation, recursive.rs:1049, becomes a removal candidate) never changed a set but moved 1,089 ids, so it needs the matrix. Likely the fz-9zq.28 family or fz-9zq.82: JSON compares first and says which.\n\nDone when: red test (the two spellings get one id) fails on the parent, passes; ids moved are each named (fixture plans, matrix); counts unmoved or named; gate --workspace + matrix; the removal candidate list_equation removed in its own commit if superseded; one commit; after fz-9zq.80/.83.\n\n\nFOLDED INTO fz-9zq.91 (coordinator, 2026-12-23, after the claimed user ruling \"a single form\"): this ticket closes as folded when fz-9zq.91 lands; its red tests are part of fz-9zq.91 done-when.",
   "id": "fz-9zq.85",
   "labels": [],
   "parent": "fz-9zq",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] T = list(T) and T = [] | [T | T] are one type with two ids",
   "type": "bug",
-  "updated_at": "2026-12-23T15:49:48Z"
+  "updated_at": "2026-12-23T18:12:29Z"
 }
