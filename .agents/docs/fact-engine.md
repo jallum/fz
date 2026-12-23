@@ -231,8 +231,13 @@ one) and the facts its activation key is built from (`Recursive`,
 `InputDemand`) register in one pass, so a caller holding none of them blocks
 once instead of once per rung.
 
-A call to a function with clauses waits for its lowered body before it can
-publish an activation. The callee's analysis reads the body. The caller reads
+A named call can publish its activation before the callee's body is lowered.
+For example, the caller of `f(1)` can send the integer and wait for the return.
+The callee's analysis waits for its body. Lowering already needs the entry
+dispatch plan, so asking for both can start the planner before the definition
+is ready. A caller passing a constructed list needs the plan itself to see
+which cells the patterns inspect. It waits there, in the reached clause.
+The caller reads
 the return and watches the contract, including the absence of a contract. If
 an edit adds an argument restriction while the return stays the same, the
 caller must check its arguments again. When one closure value can name

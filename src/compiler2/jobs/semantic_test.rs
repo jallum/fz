@@ -363,12 +363,10 @@ end
     );
 }
 
-/// `main/0` reads each callee's return once it concludes rather than on
-/// every revision, so reaching every call site, reading the concluded
-/// returns, and publishing the join costs exactly three analyses however
-/// many independent callees it has.
+/// The first pass sends all the calls. The second reads their concluded
+/// returns together, however many independent callees there are.
 #[test]
-fn independent_literal_callees_settle_main_in_three_analyses() {
+fn independent_literal_callees_settle_main_in_two_analyses() {
     for callee_count in [2usize, 4, 8] {
         let tel = ConfiguredTelemetry::new();
         let mut world = World::new();
@@ -395,18 +393,18 @@ fn independent_literal_callees_settle_main_in_three_analyses() {
         assert_eq!(world.activation_return_evidence(&main_activation), Some(done));
         assert_eq!(
             starts.count_function(main),
-            3,
-            "{callee_count} independent callees must still cost main/0 exactly three analyses",
+            2,
+            "{callee_count} independent callees must still cost main/0 exactly two analyses",
         );
     }
 }
 
 /// `a/1`'s return climbs through many revisions as it recurses, but
 /// `main/0` waits for it to conclude and reads it exactly once, so
-/// main/0's analysis count stays at three regardless of how many
+/// main/0's analysis count stays at two regardless of how many
 /// revisions a/1's return takes to settle.
 #[test]
-fn recursive_callee_still_settles_main_in_three_analyses() {
+fn recursive_callee_still_settles_main_in_two_analyses() {
     let tel = ConfiguredTelemetry::new();
     let mut world = World::new();
     world.submit_code(
@@ -434,7 +432,7 @@ end
     assert_eq!(world.activation_return_evidence(&main_activation), Some(done));
     assert_eq!(
         starts.count_function(main),
-        3,
+        2,
         "a/1's climb must not re-run main/0 once for every one of its revisions",
     );
 }
@@ -2260,4 +2258,56 @@ fn a_dynamic_map_key_without_a_kind_keeps_the_plain_map_approximation() {
     )];
 
     assert_eq!(map_ty(&mut world, &values, &entries), Some(world.types().plain_map()));
+}
+
+#[test]
+fn the_thousand_call_sum_waits_for_the_return_of_f_without_a_pass_for_its_body() {
+    crate::compiler2::drive_harness::on_compiler_stack(|| {
+        let drive = crate::compiler2::drive_harness::Drive::fixture(1253).program_entry();
+        let starts = JobStarts::install(drive.telemetry());
+        let settled = drive.dump_stage(DumpStage::Backend);
+        let main = settled.functions().id_in_module("Main", "main", 0);
+        let demand_runs = starts
+            .0
+            .borrow()
+            .iter()
+            .filter(|job| matches!(job, Job::DeriveRuntimeDemand(key) if key.activation.function == main))
+            .count();
+        assert_eq!(
+            demand_runs, 4,
+            "demand travels from inspect through addition to f before main concludes"
+        );
+        assert_eq!(
+            starts.count_function(main),
+            4,
+            "main can send f its inputs before f has been lowered"
+        );
+    });
+}
+
+#[test]
+fn list_arguments_wait_only_for_the_dispatch_plan_in_the_selected_clause() {
+    let settled = crate::compiler2::drive_harness::Drive::source(
+        "selected_list.fz",
+        "def used([head | _]), do: head
+         def unused([head | _]), do: head
+         def pick(x) when is_integer(x), do: used([1, 2])
+         def pick(x) when is_float(x), do: unused([2, 3])
+         def main(), do: pick(1)",
+    )
+    .settle();
+    let pick = settled.functions().id("pick", 1);
+    let used = settled.functions().id("used", 1);
+    let plans: Vec<_> = settled
+        .outputs()
+        .stops_matching(|job| matches!(job, Job::AnalyzeActivation(key) if key.function == pick))
+        .into_iter()
+        .filter_map(|stop| stop.effects)
+        .flat_map(|effects| effects.waits)
+        .filter_map(|wait| match wait.fact() {
+            FactKey::EntryDispatch(function) => Some(*function),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(plans, [used], "an integer cannot reach the float clause");
 }

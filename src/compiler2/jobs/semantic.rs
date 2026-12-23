@@ -493,10 +493,10 @@ pub(super) fn analyze_activation_gates(world: &World, activation: &ActivationKey
         return vec![gate];
     }
     let mut gates = Vec::new();
+    // Lowering already waits for dispatch after the function is defined.
     if matches!(shape, BodyShape::Clauses) && !world.has_fact(&FactKey::LoweredBody(function)) {
         gates.push(FactKey::LoweredBody(function));
-    }
-    if !world.has_fact(&FactKey::EntryDispatch(function)) {
+    } else if !world.has_fact(&FactKey::EntryDispatch(function)) {
         gates.push(FactKey::EntryDispatch(function));
     }
     // A callee in a module not yet defined costs its caller nothing to
@@ -2472,7 +2472,15 @@ fn plan_direct_call(
         )));
     };
     let input_types = if shape == CalleeShape::Activation {
-        refine_inspected_list_arguments(world, caller, function, Cow::Owned(input_types), call).into_owned()
+        let Some(inputs) = refine_inspected_list_arguments(world, caller, function, Cow::Owned(input_types), call)
+        else {
+            return Ok(DirectCallPlan::Done((
+                CallSiteResolution::Unresolved,
+                Vec::new(),
+                CallReturn::awaited(call.uses),
+            )));
+        };
+        inputs.into_owned()
     } else {
         input_types
     };
@@ -2737,7 +2745,12 @@ fn resolve_protocol_call(
     let mut planned = Vec::with_capacity(matches.len());
     let caller_owner = world.function_definition(caller.function).0.owner;
     for (selected, overlap) in matches {
-        let sent = refine_inspected_list_arguments(world, caller, selected.function, Cow::Borrowed(&input_types), call);
+        let Some(sent) =
+            refine_inspected_list_arguments(world, caller, selected.function, Cow::Borrowed(&input_types), call)
+        else {
+            keyed = false;
+            continue;
+        };
         let refined = refine_protocol_target_inputs(world, &sent, overlap);
         let (refined, contract, rejection) =
             refine_function_call_surface(world, selected.function, refined, Some((caller_owner, call_span)));
@@ -3118,9 +3131,9 @@ fn missing_callee_body(world: &World, function: FunctionId) -> Option<FactKey> {
     .then_some(body)
 }
 
-/// A reached callee must have its declared contract and, for an ordinary
-/// function, a lowered body. Callers observe the contract even when absent:
-/// a new spec can reject an existing call whose return type stayed the same.
+/// The callee's analysis waits for its body. The caller watches the contract
+/// even when absent because a new spec can reject an existing call whose
+/// return type stayed the same.
 fn require_callee_prerequisites(world: &mut World, function: FunctionId, uses: &mut UseCollector) -> bool {
     let contract_ready = require_function_contract(world, function, uses);
     let shape = world.function_body_shape(function);
@@ -3134,10 +3147,6 @@ fn require_callee_prerequisites(world: &mut World, function: FunctionId, uses: &
         // settles all three together in one re-run, instead of discovering
         // them one gate at a time.
         uses.wait(gate);
-        return false;
-    }
-    if let Some(body) = missing_callee_body(world, function) {
-        uses.wait(body);
         return false;
     }
     if !world.function_declares_contract(function) {
@@ -3809,13 +3818,13 @@ fn refine_inspected_list_arguments<'a>(
     function: FunctionId,
     mut inputs: Cow<'a, [Ty]>,
     call: &mut CallResolution,
-) -> Cow<'a, [Ty]> {
+) -> Option<Cow<'a, [Ty]>> {
     if !matches!(world.function_body_shape(function), BodyShape::Clauses) {
-        return inputs;
+        return Some(inputs);
     }
     let body = world.lowered_body(caller.function);
     let Some(args) = body.call_args(call.site) else {
-        return inputs;
+        return Some(inputs);
     };
     let list_source = |arg: &CallArg| match body.value_definition(arg.value) {
         Some(
@@ -3828,15 +3837,20 @@ fn refine_inspected_list_arguments<'a>(
         _ => None,
     };
     if !args.iter().any(|arg| list_source(arg).is_some()) {
-        return inputs;
+        return Some(inputs);
     }
-    call.uses.read(FactKey::EntryDispatch(function));
+    let dispatch = FactKey::EntryDispatch(function);
+    if !world.has_fact(&dispatch) {
+        call.uses.wait(dispatch);
+        return None;
+    }
+    call.uses.read(dispatch);
     let plan = world.entry_dispatch(function);
     let mode = body
         .call_input_mode(call.site)
         .expect("a call with positional arguments has an input mode");
     let Some(first_arg) = mode.semantic_index(inputs.len(), args.len(), 0) else {
-        return inputs;
+        return Some(inputs);
     };
     for &(slot, depth) in plan.inspected_list_prefixes() {
         if let Some(source) = slot
@@ -3860,7 +3874,7 @@ fn refine_inspected_list_arguments<'a>(
             }
         }
     }
-    inputs
+    Some(inputs)
 }
 
 /// Rebuild the cells the pattern examines in the current caller row.
