@@ -1593,15 +1593,12 @@ impl Types {
     /// one — which also turns a clause that was carrying a negative into a
     /// plain rectangle the step below can carve.
     ///
-    /// Then the axis as a whole: its plain rectangles go through
-    /// [`axis::fuse_tuple_rects`], which fuses and widens until one union of
-    /// products has one carving. Clauses that are not plain rectangles keep
-    /// their form; the clause sort below puts the axis back in canonical order
-    /// either way.
-    ///
-    /// Carving works on descriptors. A coordinate grown by unioning two
-    /// interned children keeps their handles so finalization can reuse the
-    /// typed union's memo or hand it the descriptor the carving already built.
+    /// Then the axis as a whole: [`Self::carve_tuple_rects`] fuses and widens
+    /// its plain rectangles until no two of them differ in one coordinate by
+    /// id. Two orders of joining the same rectangles can still leave
+    /// different carvings of one type.
+    /// Clauses that are not plain rectangles keep their form; the clause sort
+    /// below puts the axis back in canonical order either way.
     ///
     /// While a recursive cluster commits, a carving can reuse recursive
     /// coordinates that already have handles. Other recursive coordinates
@@ -1625,27 +1622,55 @@ impl Types {
                 complex.push(clause);
             }
         }
-        let rects = plain
-            .iter()
-            .map(|elems| elems.iter().map(|ty| Coord::Interned(*ty)).collect())
-            .collect();
-        let mut rects = axis::fuse_tuple_rects(self.ctx(), rects);
+        self.carve_tuple_rects(&mut plain);
         d.tuples = complex;
-        if !self.interner.recursion.committing.is_empty() && !self.reuse_recursive_coordinates(&mut rects) {
-            d.tuples.extend(plain.into_iter().map(axis::tuple_rectangle));
+        d.tuples.extend(plain.into_iter().map(axis::tuple_rectangle));
+    }
+
+    /// Carve the rectangles, and carve them again while the ids of their
+    /// fields show two that are one.
+    ///
+    /// [`axis::fuse_tuple_rects`] works on descriptors, and a field it builds
+    /// gets its id once, when the carving is done with it. Only the id says
+    /// which type a field is: joining `[]` and `[int, ...]` spells `[int]` in
+    /// two clauses, and its id shows that another rectangle has the same field.
+    /// Two rectangles that differ in one field by id are fused by the next
+    /// carving, so each carving after the first ends with fewer of them.
+    ///
+    /// A field is not given an id any earlier. In a recursive type the id of
+    /// a field is found by solving equations, and a field the carving is still
+    /// going to change would have equations of its own solved for nothing.
+    ///
+    /// A field built by joining two interned ones keeps their handles, so its
+    /// id can come from the typed union's memo.
+    fn carve_tuple_rects(&mut self, rects: &mut Vec<Vec<Ty>>) {
+        if rects.len() < 2 {
             return;
         }
-        for rect in rects {
-            let elems = rect
-                .into_iter()
-                .map(|coord| match coord {
-                    Coord::Interned(ty) => ty,
-                    Coord::TupleUnion { descr, left, right } => self.union_with_descr(left, right, |_| *descr),
-                    Coord::Built(descr) => self.intern(*descr),
-                })
+        loop {
+            let carved = rects
+                .iter()
+                .map(|rect| rect.iter().copied().map(Coord::Interned).collect())
                 .collect();
-            d.tuples.push(axis::tuple_rectangle(elems));
+            let mut carved = axis::fuse_tuple_rects(self.ctx(), carved);
+            if !self.interner.recursion.committing.is_empty() && !self.reuse_recursive_coordinates(&mut carved) {
+                return;
+            }
+            *rects = carved.into_iter().map(|rect| self.intern_rect(rect)).collect();
+            if !axis::a_pair_is_fusible(rects) {
+                return;
+            }
         }
+    }
+
+    fn intern_rect(&mut self, rect: axis::Rect) -> Vec<Ty> {
+        rect.into_iter()
+            .map(|coord| match coord {
+                Coord::Interned(ty) => ty,
+                Coord::TupleUnion { descr, left, right } => self.union_with_descr(left, right, |_| *descr),
+                Coord::Built(descr) => self.intern(*descr),
+            })
+            .collect()
     }
 
     /// A recursive coordinate can normalize back to a member through another
