@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T19:25:06Z",
+  "description": "From Elixir Parity (propose 1798053887, 2026-12-23; evidence /Users/j5n/Workspace/fz-parity-shelf/outcomes/i89/FLOAT_PARSE.md). lib/float.fz:66 declares the runtime extern fz_float_parse(binary) :: list; the runtime returns [float, rest], and list is [any], so parsed([float, rest]) reads both as any and Float.parse/1 computes :error | {any, any} against its spec :error | {float, binary}. All 212 'class d' rows of the fz-i89 census are this one pair. Fresh sweep on base: 66 fixtures, 69 Float.parse/1 activations, every one that type; reached via JSON.float/3 (46), OptionParser.validate_float/1 (11), :erlang.binary_to_float/1 (8), direct (1). After fz-i89 step 1 (a spec no longer supplies the type), :erlang.whole_float/2, :erlang.binary_to_float/1 and String.to_float/1 settle to any on 8 fixtures (00729, 01367, 01625, 01813, 01814, 01824, 02041, 02170); OptionParser.whole/1 is a likely ninth (not measured). Cause: the extern's DECLARED RESULT; no list type gives two positions different types. Fix is a result shape that does (e.g. the extern returns {float, binary} | :error, or two externs), chosen at design time against the runtime: paper first (externs fit whole; admission rules). Removal ledger: whatever the list-shaped result forced (the parsed/1 shim and its any reads); named. DONE WHEN: Float.parse/1 publishes :error | {float, binary} on those fixtures from its body; the three activations publish float again; 01625's built bytes under fz-i89 step 1 return to base's (or the difference is explained); fixtures red first on three paths; gate --workspace + matrix. ORDER (coordinator): this lands BEFORE fz-i89 step 1 is committed (step 1 stays built, uncommitted, meanwhile), so that step 1 loosens no type anywhere and needs no word on a loosening. Board searched by the coordinator (Float.parse, whole_float): nothing open. Owner: Elixir Parity.",
+  "id": "fz-5bq.64",
+  "labels": [],
+  "parent": "fz-5bq",
+  "priority": 2,
+  "status": "open",
+  "title": "Float.parse/1 returns the float and the rest it parsed, typed",
+  "type": "bug",
+  "updated_at": "2026-12-23T19:25:06Z"
+}
