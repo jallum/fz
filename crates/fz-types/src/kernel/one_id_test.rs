@@ -139,3 +139,19 @@ fn cells_that_agree_once_two_tails_are_joined_are_one_cell() {
     }
     assert_is_its_own_normal_form(&mut t, one);
 }
+
+/// Joining `{[], :ok}` and `{[int, ...], :ok}` gives a pair over `[int]`, the
+/// very list another pair already has.
+#[test]
+fn a_joined_field_is_the_type_it_spells_when_the_next_pair_is_compared() {
+    let mut t = Types::new();
+    let (int, ok, other, last) = (t.int(), t.atom_lit("ok"), t.atom_lit("other"), t.atom_lit("last"));
+    let (empty, some, ints) = (t.empty_list(), t.non_empty_list(int), t.list(int));
+    let rows = [[empty, ok], [some, ok], [ints, other], [int, last]].map(|row| t.tuple(&row));
+    let joined = joined_at_once(&mut t, &rows);
+    let either = t.union(ok, other);
+    let (lists, single) = (t.tuple(&[ints, either]), t.tuple(&[int, last]));
+    let expected = t.union(lists, single);
+    assert_eq!(joined, expected, "{} is {}", t.display(&joined), t.display(&expected));
+    assert_is_its_own_normal_form(&mut t, joined);
+}

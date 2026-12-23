@@ -25,7 +25,7 @@
 //!
 //! The tuple axis has a fourth, because a union of products can be CARVED
 //! into products more than one way and neither carving's clauses contain the
-//! other's: [`fuse_tuple_rects`] rewrites both carvings to one. It is the only
+//! other's: `Types::carve_tuple_rects` rewrites both carvings to one. It is the only
 //! rewrite here that can grow a clause rather than remove one, and the only
 //! one that mints a type.
 //!
@@ -822,6 +822,8 @@ fn axis_of<T>(clauses: Vec<Conj<T>>, install: InstallAxis<T>) -> Descr {
 // ----------------------------------------------------------------------
 
 impl Coord {
+    /// Whether both are seen to be one type. Two spellings of one type are not
+    /// seen to be until each has its id.
     fn same_as(&self, other: &Self, cx: TyCtx<'_>) -> bool {
         match (self, other) {
             (Self::Interned(a), Self::Interned(b)) => a == b,
@@ -892,6 +894,11 @@ fn fuse_tuple_coordinates(cx: TyCtx<'_>, rects: &mut Vec<Rect>) -> bool {
             })
         },
     )
+}
+
+/// Whether two rectangles differ in exactly one field, and so are one.
+pub(super) fn a_pair_is_fusible(rects: &[Vec<Ty>]) -> bool {
+    next_fusible_pair(rects, Ty::eq, |&left, _| Some(left)).is_some()
 }
 
 /// `{A,C} ∨ {B,C} = {A∨B, C}`, to fixpoint. Reports whether anything merged.
