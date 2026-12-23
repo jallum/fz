@@ -1,7 +1,9 @@
 {
   "assignee": "json",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.80"
+  ],
   "created": "2026-12-23T09:26:19Z",
   "description": "From JSON (propose 1798017964, 2026-12-23; found by the #1666 re-review, ON DEVELOP). Board searched by JSON and the Coordinator (\"instantiat\", \"substitut\", \"non-empty\", \"tail variable\"): no match.\n\nFAULT (SILENT WRONG ANSWER): instantiating a cell's tail variable with a non-empty list forgets that the tail is non-empty: cons_cell(int, a) with a := list+(int) instantiates to [int], which holds [1]; the right type is [int | [int]] with a non-empty tail. Same on develop, on the fz-naf.10.11.3 tip and on #1666. Likely site by reading: read_cell_over_its_own_list then fold_terminators (kernel/mod.rs:1292, 1414). #1666 makes it visible in one more case (cons_cell(int, a) - cons_cell(b, int) with b := none: dropping the empty subtraction is right, and what is left is the already-wrong cell): 2 of 105,000 open cases. Probe /Users/j5n/Workspace/fz-probes/9zq-77/review2/inst.rs. Related: fz-9zq.78 (a no-value system solves to a value).\n\nDone when: red kernel test (the instantiation holds exactly the right values: [1] is not a member) fails on base, passes; sweeps unmoved or each move named; counts unmoved or named; gate --workspace + matrix; one commit; before #1666 lands if it widens #1666's visible case.\n\n\nROOT CAUSE (JSON 1798019907): instantiation maps head, elem, last and tail separately (kernel/children.rs:112), leaving last = list+(int), which a terminator must never be; read_cell_over_its_own_list (mod.rs:1283) reads the stale summary and fold_terminators (mod.rs:1392) folds last to []: there the answer becomes wrong. Rule: an exact cell's elem and last are DERIVED from its head and tail, never mapped independently. Width in 55,912 instantiations: 186 too wide, 27 too narrow (under arrow arguments), 7,631 get a second id for one type; all 0 with the summary re-derived. Fix shape: store an exact cell as head and tail only; removes the stored elem/last and the tail case in fold_terminators. Builds on top of #1666 (86cd5ad09), branch fz-9zq.79, red tests first. fz-t93.29.1.1: no site overlap (it changes the clash rebuild, clash.rs:724, which already re-derives cells through cell_sig).",
   "id": "fz-9zq.79",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "[BUG] Instantiating a cell's tail variable with a non-empty list forgets that the tail is non-empty",
   "type": "bug",
-  "updated_at": "2026-12-23T09:58:46Z"
+  "updated_at": "2026-12-23T10:35:42Z"
 }

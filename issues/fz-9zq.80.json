@@ -1,6 +1,8 @@
 {
   "assignee": "json",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.79"
+  ],
   "blocks": [],
   "created": "2026-12-23T10:35:35Z",
   "description": "From JSON (propose 1798022111, 2026-12-23; found by the fz-9zq.79 cold review). Board searched by JSON and the Coordinator (\"replace_members\", \"clash fold\", \"fold loses\", \"variable difference\"): no match beyond fz-t93.29.1.1 (in progress under the user's name; its kernel test already passes on 86cd5ad09 without its change).\n\nFAULT (CONFIRMED wrong answers, on the parent #1666 too): (1) clash.rs:537 replace_members replaces cell tails through the renaming walk, so elem goes stale: ii = cell(int,int), K = int | cell(ii,K), clash_fold_join(K, cell(ii, cell(K,K))): the result's tail's head H holds a list whose second cell is [int|int]-headed, but list_element_type(H) = int | [int|int] excludes it. (2) A fold join loses values: J = [] | cell(J, []) joined with cell(:b, []) drops [[[]]]. Probe /Users/j5n/Workspace/fz-probes/9zq-78-79/review79/stale.rs. Probably one cause: the renaming walk does not re-derive the cell summary; fz-9zq.79's Types::map_children is the one authority for every path that changes a tail's meaning.\n\nDone when: red kernel tests for both witnesses fail on the parent, pass; replace_members goes through Types::map_children (the renaming walk is not used where a tail's meaning changes); sweeps unmoved or each move named; gate --workspace + matrix; one commit, on top of fz-9zq.79.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "[BUG] A fold join loses values: a renamed cell tail leaves its summary stale",
   "type": "bug",
-  "updated_at": "2026-12-23T10:35:39Z"
+  "updated_at": "2026-12-23T10:35:42Z"
 }
