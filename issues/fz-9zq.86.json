@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-23T15:49:47Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] A settle asks sibling containment once: drop_covered_clauses answers are discarded per root",
   "type": "bug",
-  "updated_at": "2026-12-23T15:49:47Z"
+  "updated_at": "2026-12-23T15:49:49Z"
 }
