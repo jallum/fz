@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T19:07:42Z",
+  "description": "From JSON's fz-9zq.95 investigation (1798052829, 2026-12-23; /Users/j5n/Workspace/fz-probes/9zq-95/NOTES.md, proven vs inferred there), present on the BASE 5dd2f4266 in both arms. 01978 never settles its rows: value/3 ends with 14 rows, 13 of them plain subtypes of another member; row dominance refuses to absorb them. Inferred cause (not proven): the free-variable rule at crates/fz-types/src/kernel/mod.rs:4574 meeting the closure's result variable. Also: activation rows record the climb's HISTORY: on 01977, rows that ever stood vs final rows: value 39 -\u003e 1, key 31 -\u003e 1, continue 57 -\u003e 2, array_push 18 -\u003e 2, object_push 34 -\u003e 4 (17-34 analyses per function): the source needs value/3 4 call shapes, key/3 2, continue/4 4-5, one site each for array_push/object_push: all fit the budget of 8. Related: fz-9zq.93 (the climb's termination measure: this is evidence for it), fz-t93.10 (the 8-row budget deleted). DONE WHEN: the cause named by experiment (not inference); a red test: an input row that is a subtype of a standing row is absorbed (or the reason it must stand is a stated fact); 01978's final rows for value/3 are the minimum the source's call shapes need; counts moved named; gate --workspace + matrix. Board searched by the coordinator (never settles, row dominance, collapse counter): no equivalent. Owner: JSON (after .95/.88).",
+  "id": "fz-9zq.98",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 2,
+  "status": "open",
+  "title": "An activation's input rows settle: value/3 on 01978 ends with 14 rows, 13 of them subtypes of another member",
+  "type": "bug",
+  "updated_at": "2026-12-23T19:07:42Z"
+}
