@@ -16,6 +16,6 @@
   "priority": 2,
   "status": "open",
   "title": "Normal form is idempotent: a second pass over a normalized tuple or list changes nothing",
-  "type": "bug",
-  "updated_at": "2026-12-23T04:46:31Z"
+  "type": "[BUG] One closed type has one id: normal form is idempotent over closed tuples and lists",
+  "updated_at": "2026-12-23T05:02:04Z"
 }
