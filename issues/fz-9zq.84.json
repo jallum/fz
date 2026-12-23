@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-23T11:15:47Z",
-  "description": "From JSON (propose 1798024524, 2026-12-23). Board searched: nearest fz-9zq.73 (the emptiness walk), fz-9zq.75 (idem.patch 4:52 CPU): not the same site yet.\n\nFAULT (hang with nothing to stop it): list_tail_type does not return on the third tail of a fold join: K = :b | [int | K] joined with [int, int, int | int]; killed after 30-60 s, same before and after fz-9zq.80. Probe /Users/j5n/Workspace/fz-probes/9zq-80/hang.rs.\n\nDone when: cause named (is it fz-9zq.73's emptiness walk, fz-9zq.75's, or its own: say which); then the fix or the fold into that ticket with this probe as its red case; no limit raised or cap added.",
+  "description": "From JSON (propose 1798024524, 2026-12-23). Board searched: nearest fz-9zq.73 (the emptiness walk), fz-9zq.75 (idem.patch 4:52 CPU): not the same site yet.\n\nFAULT (hang with nothing to stop it): list_tail_type does not return on the third tail of a fold join: K = :b | [int | K] joined with [int, int, int | int]; killed after 30-60 s, same before and after fz-9zq.80. Probe /Users/j5n/Workspace/fz-probes/9zq-80/hang.rs.\n\nDone when: cause named (is it fz-9zq.73's emptiness walk, fz-9zq.75's, or its own: say which); then the fix or the fold into that ticket with this probe as its red case; no limit raised or cap added.\n\n\nEVIDENCE (JSON 1798027217): latent kernel failures move under fz-9zq.80: three inputs fail only on .80, five only on the parent; two reproduced are downstream of a changed fold result: list_tail_type re-entry panic (kernel/mod.rs:1871 'must not re-enter the same operand pair') with V = list([[] | V] | :b); and a stack overflow through solve_equations/intern. Probes /Users/j5n/Workspace/fz-probes/9zq-80/review/. Folded here instead of a new ticket (same function, list_tail_type).",
   "id": "fz-9zq.84",
   "labels": [],
   "parent": "fz-9zq",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] list_tail_type does not return on the third tail of a fold join",
   "type": "bug",
-  "updated_at": "2026-12-23T11:15:50Z"
+  "updated_at": "2026-12-23T12:00:37Z"
 }
