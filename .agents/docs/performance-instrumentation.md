@@ -272,6 +272,12 @@ are held in a sparse map per entry (`LiveDemands`), not a table over the body's
 values, so the walk's memory follows the demands held, not the body's size
 times the entries walked.
 
+`demands_merged` counts the entries folded from one live map into another.
+A branch contributes the size of each answer it combines. A value or call
+with a single successor keeps the returned map, so even a straight line
+with many values live at once contributes zero. This counts map transfers
+only. Captures and argument reads can still take work on a straight line.
+
 **Backend requests and pull sessions** —
 `fz.compiler2.backend_request.started` / `finished` bracket one request for a
 root backend program. Both boundaries use one gate and one typed payload;

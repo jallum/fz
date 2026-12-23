@@ -101,6 +101,7 @@ struct DerivedExecutableDemand {
     entries_walked: u64,
     /// How many demands the recorded answers hold: those of the entries with more than one way in.
     demands_held: u64,
+    demands_merged: u64,
 }
 
 /// One walk's memo: an entry reached again with the same outgoing demand
@@ -127,6 +128,7 @@ struct EntryDemandWalkTable {
     /// entry with a single way in is entered once, so no one would read it.
     /// [`emit_runtime_demand_walk`] reports it.
     demands_held: u64,
+    demands_merged: u64,
 }
 
 impl EntryDemandWalkTable {
@@ -136,6 +138,7 @@ impl EntryDemandWalkTable {
             parameters: ValueMap::for_values(value_count),
             entries_walked: 0,
             demands_held: 0,
+            demands_merged: 0,
         }
     }
 
@@ -424,6 +427,7 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
         executable.activation.function,
         derived_entries_walked,
         derived_demands_held,
+        derived.demands_merged,
         input.facts.sources_inspected.get(),
         return_requests,
         own_input_demands_kept,
@@ -1245,6 +1249,7 @@ fn read_input_demands_against(facts: &RuntimeDemandFacts<'_>, input_demands: &mu
 /// body contains rather than with the number of paths that reach them.
 /// `demands_held` counts the demands those entries' answers hold: what each
 /// asks of values outside itself.
+/// `demands_merged` counts individual demands combined from incoming maps.
 /// `sources_inspected` counts the steps and tails examined to find where a
 /// value comes from or whether it is called: one per value asked.
 /// `return_requests` counts requests folded into per-callee return demands,
@@ -1257,6 +1262,7 @@ fn emit_runtime_demand_walk(
     function: FunctionId,
     entries_walked: u64,
     demands_held: u64,
+    demands_merged: u64,
     sources_inspected: u64,
     return_requests: u64,
     own_input_demands_kept: u64,
@@ -1265,6 +1271,7 @@ fn emit_runtime_demand_walk(
     let mut measurements = crate::measurements! {
         entries_walked: entries_walked,
         demands_held: demands_held,
+        demands_merged: demands_merged,
         sources_inspected: sources_inspected,
         return_requests: return_requests,
         own_input_demands_kept: own_input_demands_kept,
@@ -1316,6 +1323,7 @@ fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaI
             callable_flows: CallableFlowBuilder::for_values(value_count),
             entries_walked: 0,
             demands_held: 0,
+            demands_merged: 0,
         };
     }
     let LoweredBody::Clauses { clauses, entries, .. } = &facts.body;
@@ -1388,6 +1396,7 @@ fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaI
         callable_flows,
         entries_walked: walks.entries_walked,
         demands_held: walks.demands_held,
+        demands_merged: walks.demands_merged,
     }
 }
 
@@ -1481,11 +1490,10 @@ impl EntryWalk for DemandWalk<'_, '_> {
         let entry = &entries[visit.entry.as_u32() as usize];
         match &entry.tail {
             LoweredTail::Value { value, dest } => {
-                let (boundary_demand, external_demands) = match self.destination(dest, answered) {
-                    Ok(demands) => demands,
+                visit.live = match self.delivery(dest, answered, *value, None) {
+                    Ok(live) => live,
                     Err(target) => return Ok(visit.enter(target)),
                 };
-                self.deliver_value(&mut visit.live, *value, boundary_demand, external_demands);
             }
             LoweredTail::DirectCall {
                 value,
@@ -1494,11 +1502,10 @@ impl EntryWalk for DemandWalk<'_, '_> {
                 args,
                 dest,
             } => {
-                let (boundary_demand, external_demands) = match self.destination(dest, answered) {
-                    Ok(demands) => demands,
+                visit.live = match self.delivery(dest, answered, *value, Some(*callsite)) {
+                    Ok(live) => live,
                     Err(target) => return Ok(visit.enter(target)),
                 };
-                self.deliver_call_return(&mut visit.live, *value, *callsite, boundary_demand, external_demands);
                 self.direct_call(&mut visit.live, *callsite, callee, args);
                 visit.tail_call_return = Some((*callsite, *value));
             }
@@ -1510,17 +1517,16 @@ impl EntryWalk for DemandWalk<'_, '_> {
                 dest,
                 ..
             } => {
-                let (boundary_demand, external_demands) = match self.destination(dest, answered) {
-                    Ok(demands) => demands,
+                visit.live = match self.delivery(dest, answered, *value, Some(*callsite)) {
+                    Ok(live) => live,
                     Err(target) => return Ok(visit.enter(target)),
                 };
-                self.deliver_call_return(&mut visit.live, *value, *callsite, boundary_demand, external_demands);
                 self.closure_call(&mut visit.live, *callsite, *callee, args);
                 visit.tail_call_return = Some((*callsite, *value));
             }
             tail => {
                 if let Some(external_demands) = answered {
-                    merge_live_demands(&mut visit.live, external_demands);
+                    self.walks.demands_merged += merge_live_demands(&mut visit.live, external_demands);
                 }
                 if visit.walked == 0 {
                     self.before_branches(tail, &mut visit.live);
@@ -1552,54 +1558,33 @@ impl EntryWalk for DemandWalk<'_, '_> {
 }
 
 impl DemandWalk<'_, '_> {
-    /// What the destination of a value or a call demands of the value it is
-    /// handed (`Ok` with what it demands of values outside it), or the entry
-    /// that must answer first.
-    fn destination(
-        &self,
+    /// A value or call has one successor. Its answer is the live map for
+    /// this path. The result can already be read independently below the
+    /// delivery, so its boundary demand joins the one carried back.
+    fn delivery(
+        &mut self,
         dest: &ControlDestination,
         answered: Option<LiveDemands>,
-    ) -> Result<(RuntimeDemand, LiveDemands), ControlEntryId> {
-        match (dest, answered) {
-            (ControlDestination::Return, _) => Ok((self.outgoing_demand.clone(), LiveDemands::new())),
-            (ControlDestination::Deliver(target), None) => Err(*target),
-            (ControlDestination::Deliver(target), Some(mut external_demands)) => {
+        value: ValueId,
+        callsite: Option<CallSiteId>,
+    ) -> Result<LiveDemands, ControlEntryId> {
+        let (boundary, mut live) = match dest {
+            ControlDestination::Return => (self.outgoing_demand.clone(), LiveDemands::new()),
+            ControlDestination::Deliver(target) => {
+                let mut live = answered.ok_or(*target)?;
                 let delivered = self.entries[target.as_u32() as usize]
                     .origin
                     .input_value()
                     .expect("delivered control edges should target a resume entry");
-                let delivered_demand = external_demands.remove(&delivered).unwrap_or(RuntimeDemand::ignore());
-                Ok((delivered_demand, external_demands))
+                (live.remove(&delivered).unwrap_or_else(RuntimeDemand::ignore), live)
             }
+        };
+        let demand = boundary_value_flow_demand(self.facts, self.callable_flows, value, boundary);
+        if let Some(site) = callsite {
+            record_call_return_demand(self.call_return_demands, site, demand.clone());
         }
-    }
-
-    fn deliver_value(
-        &mut self,
-        live: &mut LiveDemands,
-        value: ValueId,
-        boundary_demand: RuntimeDemand,
-        external_demands: LiveDemands,
-    ) {
-        let demand = boundary_value_flow_demand(self.facts, self.callable_flows, value, boundary_demand);
-        note_live_demand(self.facts, self.out, live, value, demand);
-        merge_live_demands(live, external_demands);
-    }
-
-    /// What a call's value is demanded as, which is what the call is asked
-    /// to return.
-    fn deliver_call_return(
-        &mut self,
-        live: &mut LiveDemands,
-        value: ValueId,
-        callsite: CallSiteId,
-        boundary_demand: RuntimeDemand,
-        external_demands: LiveDemands,
-    ) {
-        let demand = boundary_value_flow_demand(self.facts, self.callable_flows, value, boundary_demand);
-        note_live_demand(self.facts, self.out, live, value, demand.clone());
-        record_call_return_demand(self.call_return_demands, callsite, demand);
-        merge_live_demands(live, external_demands);
+        note_live_demand(self.facts, self.out, &mut live, value, demand);
+        Ok(live)
     }
 
     /// What a direct call demands of its arguments and of the module value
@@ -2841,11 +2826,13 @@ fn note_live_demand(
     join_map_demand(&mut out.value_demands, value, demand);
 }
 
-/// Joins `observed` into `target`.
-fn merge_live_demands(target: &mut LiveDemands, observed: LiveDemands) {
+/// Joins a branch answer into the live map and counts the demands visited.
+fn merge_live_demands(target: &mut LiveDemands, observed: LiveDemands) -> u64 {
+    let count = observed.len() as u64;
     for (value, demand) in observed {
         join_live_demand(target, value, demand);
     }
+    count
 }
 
 fn join_live_demand(target: &mut LiveDemands, value: ValueId, demand: RuntimeDemand) {

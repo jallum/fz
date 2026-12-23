@@ -91,14 +91,24 @@ fn formula_snapshot_takes_peer_input_vectors_without_copying_them() {
     );
 }
 
-/// Run the reverse demand walk over `steps` with one live demand on `value`,
-/// and answer with the demands it leaves on the values behind it.
-fn propagate_tuple_step_demand(
-    types: &Types,
-    steps: &[LoweredStep],
-    value: ValueId,
-    demand: RuntimeDemand,
-) -> ValueMap<RuntimeDemand> {
+#[test]
+fn a_delivered_value_keeps_both_its_independent_read_and_its_boundary_read() {
+    let (_, facts) = step_facts();
+    let projections = HashMap::default();
+    let facts = facts.runtime_demand_facts(&projections);
+    let value = ValueId::from_u32(0);
+    let first = RuntimeDemand::tuple_fields(vec![RuntimeDemand::whole()]);
+    let second = RuntimeDemand::tuple_fields(vec![RuntimeDemand::ignore(), RuntimeDemand::whole()]);
+    let mut live = LiveDemands::from([(value, first)]);
+    let mut out = ExecutableRuntimeDemand::for_values(FIXTURE_VALUES);
+    super::note_live_demand(&facts, &mut out, &mut live, value, second);
+    assert_eq!(
+        live[&value],
+        RuntimeDemand::tuple_fields(vec![RuntimeDemand::whole(), RuntimeDemand::whole()])
+    );
+}
+
+fn step_facts() -> (ExecutableKey, ExecutableFacts) {
     let mut types_for_key = Types::new();
     let any = types_for_key.any();
     let function = FunctionId::from_coordinate(1);
@@ -133,6 +143,18 @@ fn propagate_tuple_step_demand(
         callable_activation_inputs: Vec::new(),
         pruned: Default::default(),
     };
+    (member, facts)
+}
+
+/// Run the reverse demand walk over `steps` with one live demand on `value`,
+/// and answer with the demands it leaves on the values behind it.
+fn propagate_tuple_step_demand(
+    types: &Types,
+    steps: &[LoweredStep],
+    value: ValueId,
+    demand: RuntimeDemand,
+) -> ValueMap<RuntimeDemand> {
+    let (member, facts) = step_facts();
     let projections = HashMap::default();
     let facts = facts.runtime_demand_facts(&projections);
     let snapshot = RuntimeDemandFormulaSnapshot::new(member, RuntimeDemand::ignore(), HashMap::default());
@@ -765,10 +787,21 @@ mod held_demands {
         );
     }
 
+    #[test]
+    fn a_straight_line_carries_live_values_without_merging_maps() {
+        let walk = walks_of_calls_all_live_until_a_sum(20);
+        assert!(walk.entries_walked >= 39, "the walk reaches the calls and the sum");
+        assert_eq!(
+            walk.demands_merged, 0,
+            "a straight path has no competing set of demands"
+        );
+    }
+
     #[derive(Debug)]
     struct BigWalk {
         entries_walked: u64,
         demands_held: u64,
+        demands_merged: u64,
     }
 
     /// The walk of `all_live` that visits the most entries, for a `all_live` of
@@ -787,6 +820,7 @@ mod held_demands {
             .map(|event| BigWalk {
                 entries_walked: measurement(event, "entries_walked"),
                 demands_held: measurement(event, "demands_held"),
+                demands_merged: measurement(event, "demands_merged"),
             })
             .max_by_key(|walk| walk.entries_walked)
             .expect("all_live's runtime demand is walked")
