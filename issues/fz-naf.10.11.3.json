@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-23T05:01:54Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] The empty list less a cell is the empty list, not a stored subtraction",
   "type": "bug",
-  "updated_at": "2026-12-23T05:01:54Z"
+  "updated_at": "2026-12-23T05:01:59Z"
 }
