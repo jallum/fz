@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T17:53:42Z",
+  "description": "From JSON's fz-9zq.78 rework investigation (2026-12-23; /Users/j5n/Workspace/fz-probes/9zq-78/rework/). On develop (5dd2f4266, parent too): there is no deferral for open binders anywhere. recursive_operation parks only results over already-SOLVED recursive members; a user binder is a nominal variable to every set operation. Example: X = int | (list+(X) \u0026 list+(int)) solves to int: the least solution holds list+(int): a wrong answer on develop. Related, not the same: fz-9zq.81 (subtracting a type variable; this ticket widens the question from difference to every operation) and fz-9zq.78 (rework stopped at this design fork: tuples and maps have ONE mechanism for 'this constructor mentions an open binder' (the child is stored in the signature and becomes a graph node); a cons with a named tail has none). DONE WHEN: red test first for the example above (develop wrong, fix right); every operation over an equation's own name either exact or waits until solved; decided with the user together with fz-9zq.78 / .81 / .82 (the order is the user's); gate --workspace + matrix. Board searched by the coordinator (nominal, open binder, parametric, own cycle, opaque variable, alias): no match. Owner: JSON.",
+  "id": "fz-9zq.89",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "A set operation over a list that names the equation being solved does not treat the name as an opaque variable",
+  "type": "bug",
+  "updated_at": "2026-12-23T17:53:42Z"
+}
