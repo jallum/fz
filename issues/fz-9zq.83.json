@@ -1,6 +1,8 @@
 {
   "assignee": "json",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.80"
+  ],
   "blocks": [],
   "created": "2026-12-23T11:15:46Z",
   "description": "From JSON (propose 1798024524, 2026-12-23); split out of fz-9zq.80's second witness. Board searched by the Coordinator: no match beyond fz-t93.29.1.1 (fold decision logic, in progress under the user's name; no live session).\n\nFAULT (wrong answer, on develop): a fold join does not hold its operands: J = [] | cell(J, []) joined with cell(:b, []) drops [[[]]]. Proven a DIFFERENT cause from fz-9zq.80's stale summary (that fix does not turn it green): the join takes the Reopen path; Equations::reopen (kernel/clash.rs ~868) gives J a projected reference under positional_guard(J) = cells headed J; apply_plan (~692) computes intersect(body, guard) and the cell is dropped; the solved join loses J at depth 3 and deeper. 16 of 4,050 joins do not hold an operand, before and after .80. Saved red test /Users/j5n/Workspace/fz-probes/9zq-80/w2_test.rs.txt.\n\nDone when: the red test fails on the parent and passes; the 4,050-join sweep reports 0 that do not hold an operand; sweeps/counts unmoved or each move named; gate --workspace + matrix; one commit; after fz-9zq.80. Same area as fz-t93.29.1.1 (fold decision logic): check overlap and say so.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "[BUG] A fold join does not hold its operands: a reopened member's guarded reference drops its recursive cell",
   "type": "bug",
-  "updated_at": "2026-12-23T11:15:49Z"
+  "updated_at": "2026-12-23T11:15:51Z"
 }
