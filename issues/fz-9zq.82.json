@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-23T10:35:38Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] An exact list cell stores its head and tail only",
   "type": "bug",
-  "updated_at": "2026-12-23T10:35:38Z"
+  "updated_at": "2026-12-23T10:35:41Z"
 }
