@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-23T05:01:55Z",
-  "description": "From JSON (1798002090), cause D (paper /Users/j5n/Workspace/fz-probes/naf-10-11/paper.md; probe-D.patch). Its probe breaks two kernel tests that assert the subtraction stays stored, so it needs a decision before building: per the project rule, name what those two tests guard and ask whether that is still needed (the right fix may be to delete the test and the code behind it). Done when: the decision is the user's; then red test first as the other causes.",
+  "description": "From JSON (1798002090), cause D (paper /Users/j5n/Workspace/fz-probes/naf-10-11/paper.md; probe-D.patch). Its probe breaks two kernel tests that assert the subtraction stays stored, so it needs a decision before building: per the project rule, name what those two tests guard and ask whether that is still needed (the right fix may be to delete the test and the code behind it). Done when: the decision is the user's; then red test first as the other causes.\n\n\nEVIDENCE (JSON note 1798006455, 2026-12-23; reviewer's differential probes /Users/j5n/Workspace/fz-probes/naf-10-11/review/): [:b|:a] less list(:b) keeps `\u0026 not([:b])` (6 nodes): a list subtraction that removes nothing is kept; same family as cause D (a cell less a list with no exact tail is not factored): compare before building.",
   "id": "fz-naf.10.12",
   "labels": [],
   "parent": "fz-naf.10",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "[BUG] A cell less a list with no exact tail is not factored (decision needed: two kernel tests assert the subtraction stays stored)",
   "type": "bug",
-  "updated_at": "2026-12-23T05:02:00Z"
+  "updated_at": "2026-12-23T06:14:49Z"
 }
