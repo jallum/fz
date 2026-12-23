@@ -1,4 +1,3 @@
-use std::collections::VecDeque;
 use std::fmt;
 use std::rc::Rc;
 use std::str::from_utf8;
@@ -303,9 +302,6 @@ pub struct Lexer<'a> {
     pos: usize,
     source_version: SourceVersion,
     source_name: Option<Rc<str>>,
-    /// fz-5xp.5 — one interpolated string literal lexes to SEVERAL tokens.
-    /// `next_token` drains this before reading more source.
-    pending: VecDeque<Token>,
     /// The escapes Elixir reads and warns about, in source order. `tokenize`
     /// reports them once the whole source is read.
     deprecated_escapes: Vec<(DeprecatedHex, Span)>,
@@ -562,7 +558,6 @@ impl<'a> Lexer<'a> {
             pos: 0,
             source_version,
             source_name: Some(Rc::from(source_name.as_ref())),
-            pending: VecDeque::new(),
             deprecated_escapes: Vec::new(),
         }
     }
@@ -1310,9 +1305,6 @@ impl<'a> Lexer<'a> {
     }
 
     pub fn next_token(&mut self) -> Result<Token, LexError> {
-        if let Some(token) = self.pending.pop_front() {
-            return Ok(token);
-        }
         let before_trivia = self.pos;
         self.skip_trivia();
         let space_before = self.pos != before_trivia;
