@@ -1265,10 +1265,17 @@ impl Types {
 
     /// One list clause rewritten to what it denotes.
     ///
+    /// A clause with a positive that has no cells holds `[]` or nothing,
+    /// whatever cells it subtracts. The `[]` flags decide which, so a type
+    /// variable in a subtracted cell or a cell's exact tail changes nothing.
+    ///
     /// A clause that denotes nothing is left exactly as it is: the
     /// empty-clause drop below removes it, and rewriting what is about to go
     /// is work for nobody.
     fn list_normal_form(&mut self, mut c: Conj<ListSig>) -> Conj<ListSig> {
+        if c.pos.iter().any(|sig| sig.cons.is_none()) && emptiness::clause_holds_empty(&c) {
+            return Conj::pos_of(ListSig::empty());
+        }
         self.read_cell_over_its_own_list(&mut c);
         if c.has_exact_tail() {
             if !c.pos.is_empty() && c.neg.iter().any(ListSig::is_exact_empty) {
