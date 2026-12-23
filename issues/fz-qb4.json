@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-i89"
+  ],
   "blocks": [],
   "created": "2026-12-23T18:19:21Z",
   "description": "Step 2 of fz-i89 (Elixir Parity note 1798049900, 2026-12-23). Context: the user, per Elixir Parity (heard directly by them in their session, not relayed to the coordinator), after seeing the reproducer, disjoint.fz, fixtures 00144 and 02030/02031 and the proposed error text: \"this looks like a situation where we can provide _better answers_ than elixir does.\" Earlier, asked N vs S: \"let's discuss. what's more useful here? what does ../elixir do?\" EP showed Elixir's checker never reads @spec (lib/elixir/lib/module/types.ex: signatures are inferred; an untyped return is dynamic()). The standing directive: if we can prove something at compile time, we raise it then. WHAT: a compile-time spec violation when a reachable path's own return is wholly outside the spec result (skips withheld rounds; an upper bound that merely overlaps is NOT an error, e.g. :lists.keyfind_walk/3's int from an is_tuple-guarded branch); the check lives at the activation loop (semantic.rs ~786-806). Fixtures 00144, 02030, 02031 change from running to that error (each named in the PR); the 27 published rows in 4 functions disjoint today are each read. BLOCKED BY fz-i89 (step 1: no narrowing anywhere, any included). DONE WHEN: paper first; red fixtures on three paths with Elixir-divergence stated in the fixture header; the 29 narrowed functions read one by one in the paper (fault vs imprecision); pins and counts moved named, each put to the user by name (no blanket waiver); gate --workspace + matrix. Board searched by the coordinator (violat, outside its spec): no match. Owner: Elixir Parity.",
@@ -10,5 +12,5 @@
   "status": "open",
   "title": "A body whose reachable return is wholly outside its @spec result is a compile error",
   "type": "bug",
-  "updated_at": "2026-12-23T18:19:21Z"
+  "updated_at": "2026-12-23T18:19:24Z"
 }
