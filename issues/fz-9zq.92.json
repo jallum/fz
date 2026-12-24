@@ -19,11 +19,15 @@
     {
       "text": "FROM bugs-and-cleanup (2026-12-24, develop 17922aabc, eprintln probes in a throwaway tree; UNAUDITED by JSON): items 2 (fold loses operand values: sweeps 2403/2619) and 4 (equal sets fold to different answers: frames, 4 spellings, 1 input set, 4 ids, 2 answer sets) share ONE root: the positional projection of a reopened family. (a) Equations::reopen gives the occurrence a projected_reference; apply_plan sets its body to intersect(parent_body, guard); parent_body still names an unsolved binder (alpha); the intersection treats the open binder as opaque and meets to [], so K inside the head becomes [] and every head nested 2+ deep is lost (this is fz-9zq.89's mechanism: a set operation over an equation's own binder). (b) Types::rebuild picks a projected_reference only when the child's list clause has a negation (any(|clause| !clause.neg.is_empty())), i.e. the decision is made on SPELLING: a subtraction-spelled input takes the projection path, the direct spelling the plain binder (fz-9zq.97). Proposed holistic fix (a DESIGN, overlaps JSON's uncommitted .97 and #1668 replace_members/reopen): decide projection from the set (guard vs target, never the clause's negations) and make the projection an equation, not an intersection with a binder. Not a bug fix for the bugs-and-cleanup stack.",
       "timestamp": "2026-12-24T03:36:25Z"
+    },
+    {
+      "text": "CORRECTION (coordinator, 2026-12-24, from JSON audit2): item 3 (int becomes a tail; 3,702 values) is a sound superset but IS fz-9zq.92's record: 'no ticket' did not stand. Also from audit2: a reopened member under an arrow parameter loses the offer (M = int | {M}, offered {M | (M -\u003e :b)}: answer has (t -\u003e :b) with t bigger than M, so {(M -\u003e :b)} is lost, with and without both repairs; raw/arrow-cases.txt; by hand: a function that accepts only M is not one that accepts more). 'One root' for items 2 and 4 FAILS (two causes on one path): (i) how the projection is computed in reopen (meet with an unsolved binder: reached in 24 of 4,050 joins, wrong in all 24, 16 lose values); (ii) whether to project, decided in rebuild by a negation (spelling; loses nothing, only wider). Each repair leaves the other fault whole; solving the projection as an equation removes the 16 losses but 11 of those joins then stop folding. NOT covered by both repairs: equal sets where one spelling folds and the other does not (48 of 1,992 asks). fz-t93.74 is SEPARATE from all of it (the meet is never reached in 15 job orders of zwj.fz).",
+      "timestamp": "2026-12-24T03:53:16Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A reopened member under an arrow parameter or a subtracted clause does not lose its operand",
   "type": "bug",
-  "updated_at": "2026-12-24T03:36:25Z"
+  "updated_at": "2026-12-24T03:53:16Z"
 }
