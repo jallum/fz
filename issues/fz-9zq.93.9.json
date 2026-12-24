@@ -17,9 +17,15 @@
   "id": "fz-9zq.93.9",
   "labels": [],
   "parent": "fz-9zq.93",
+  "comments": [
+    {
+      "text": "Proposal page created 2026-12-24: 'Fold proposal', https://claude.ai/artifact/VnzruH9q4XKtzHzpMRmYHc (source /Users/j5n/Workspace/fz-probes/fold-proposal/proposal.html; core content with status and evidence per line PROPOSAL-CORE.md; line-by-line audit paper-audit/AUDIT.md, corrections applied). It asks the user three decisions (direction; precision promise; fz-9zq.106 waits). NOT closed: the design is not validated end to end (rows open, kernel prerequisites open); the page says so.",
+      "timestamp": "2026-12-24T16:17:40Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "The revised proposal: worked examples, diagrams, removal ledger, decisions for the user",
   "type": "task",
-  "updated_at": "2026-12-24T14:52:20Z"
+  "updated_at": "2026-12-24T16:17:40Z"
 }
