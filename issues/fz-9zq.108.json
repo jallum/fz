@@ -7,9 +7,15 @@
   "id": "fz-9zq.108",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "Overlap check, read-only (json, 2026-12-24), against stack #1663-#1668 (heads 9e7ad92dc..6ccdd6fe1 on #1684) and my uncommitted fz-9zq.95/.88 work (worktree fz-wt-9zq-88, still on the old 5dd2f4266):\n- #1665 (fz-naf.10.11.3) and #1668 (fz-9zq.80, replace_members/reopen): NO collision. Neither touches add_cluster, normalize_members, index_existing or the partition.\n- #1664 (fz-naf.10.11.2) DOES touch fuse_one_coordinate_unions in axis.rs (tuple rectangles fused by the ids of their fields). Removing that function collides with #1664: decide the removal on top of #1664, not on develop. #1667/#1668's stack also touches the resolve_classes call site in recursive.rs (one line).\n- Uncommitted .88: one hunk sits exactly on intern_cluster's 'coalesce_tuple_partition then add_cluster' lines (recursive.rs ~1034-1060) and adds ~100 lines after it. Removing coalesce_tuple_partition is a small textual conflict there; I rebase over yours, no objection to the removal (it is the kind of compensation .97 wants gone).\n- Shape: yes. 'The partition is decided on the NORMALISED members, before ids are minted' is what fz-9zq.97 needs (one set, one id): today the partition is by spelling and equality appears only after normalize_members, which is the fault .97 names. Two cautions: (1) the retry must be shown to end (each retry strictly coarsens the partition, so at most members-1 retries: say so and test a 3-member cluster that needs two); (2) do not make it tuple-specific. Under the single list form (fz-9zq.91) exact cells go through the same product carve as tuples, so the same collision can arise through cells: the rule should be 'members equal after normalisation are one class', whatever axis fused them.\n- No conflict with the fold proposal's decisions; it is a prerequisite for them (closure/audit lists kernel panics on plain systems as blockers for solving cycles).",
+      "timestamp": "2026-12-24T15:55:39Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A recursive type's member has the descriptor of another type: reached from forget_list_heads (seed 199 of the generated corpus)",
   "type": "bug",
-  "updated_at": "2026-12-24T15:49:29Z"
+  "updated_at": "2026-12-24T15:55:39Z"
 }
