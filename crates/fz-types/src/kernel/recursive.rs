@@ -51,7 +51,8 @@
 //! A set operation on recursive operands can likewise arrive back at itself.
 //! The operation in flight answers its own re-entry with a fresh binder, and
 //! the result that mentions the binder is committed as a recursive type
-//! (`Types::recursive_operation`).
+//! (`Types::recursive_operation`). An operation that finishes inside it and
+//! names it answers with a binder too, so it is computed once.
 //!
 //! # The residual
 //!
@@ -99,15 +100,26 @@ pub(super) struct Recursion {
     by_key: HashMap<Vec<Descr>, usize>,
     questions: RefCell<Questions>,
     next_binder: u32,
-    /// The constructions in flight over recursive types, each with the
-    /// binder that answers a re-entry.
-    open: Vec<(Open, TypeVarId)>,
-    /// What each operation binder stands for, once its operation finished but
-    /// its result still mentioned an operation further out.
-    pending: HashMap<TypeVarId, Ty>,
+    /// The outermost construction in flight over recursive types and every
+    /// construction begun since that is not settled, in mint order.
+    constructions: Vec<Construction>,
     /// The members of the cluster whose descriptors are being put in normal
     /// form: ids already handed out and not yet indexed.
     pub(super) committing: Vec<Ty>,
+}
+
+/// A construction whose answer, for now, is its binder.
+struct Construction {
+    key: Open,
+    binder: TypeVarId,
+    /// What the binder stands for, once the construction has finished. Its
+    /// body names a construction begun before it, so it is not settled.
+    body: Option<Ty>,
+    /// Whether the key names finished types only. The solver gives a node's id
+    /// to another node once it is done with it, and a committing cluster's
+    /// descriptors are not final, so a key over either can come to name
+    /// another construction once this one has finished.
+    lasting: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -131,6 +143,16 @@ pub(super) enum Open {
     Operation(BinaryTypeOperation),
     Intern(Box<Descr>),
     Map(Mapper, Ty),
+}
+
+impl Open {
+    fn names_finished_types(&self, cx: TyCtx<'_>) -> bool {
+        match self {
+            Self::Operation(operation) => cx.are_finished(operation.operands()),
+            Self::Intern(d) => cx.parts_are_finished(d),
+            Self::Map(_, ty) => cx.are_finished([*ty]),
+        }
+    }
 }
 
 /// A reading of a type as a type. One that maps a type by mapping its
@@ -435,7 +457,24 @@ impl Recursion {
 
     /// Whether a construction over recursive types is in flight.
     pub(super) fn construction_in_flight(&self) -> bool {
-        !self.open.is_empty()
+        !self.constructions.is_empty()
+    }
+
+    /// The binder that answers `key`, where that construction is in flight or
+    /// has finished inside one that is.
+    fn standing_answer(&self, key: &Open) -> Option<TypeVarId> {
+        self.constructions
+            .iter()
+            .find(|construction| (construction.body.is_none() || construction.lasting) && construction.key == *key)
+            .map(|construction| construction.binder)
+    }
+
+    fn construction(&self, binder: TypeVarId) -> Option<&Construction> {
+        let at = self
+            .constructions
+            .binary_search_by_key(&binder, |construction| construction.binder)
+            .ok()?;
+        Some(&self.constructions[at])
     }
 
     /// Decide `question`, assuming it holds wherever deciding it arrives back
@@ -585,48 +624,53 @@ impl Types {
     /// flight answers it with that construction's binder; the result that
     /// mentions the binder is the binder's right-hand side. Returns the
     /// result and whether it may be remembered: a result that still names a
-    /// construction in flight stands for something unfinished.
+    /// construction in flight stands for something unfinished. Until the
+    /// construction it names settles, its own binder answers it, so it is
+    /// computed once.
     pub(super) fn recursive_operation(&mut self, key: Open, compute: impl FnOnce(&mut Self) -> Ty) -> (Ty, bool) {
-        if let Some(&(_, id)) = self.interner.recursion.open.iter().find(|(open, _)| *open == key) {
-            return (self.type_var(id), false);
+        if let Some(binder) = self.interner.recursion.standing_answer(&key) {
+            return (self.type_var(binder), false);
         }
-        let id = self.mint_binder();
-        self.interner.recursion.open.push((key, id));
+        let binder = self.mint_binder();
+        let lasting = key.names_finished_types(self.ctx());
+        let at = self.interner.recursion.constructions.len();
+        self.interner.recursion.constructions.push(Construction {
+            key,
+            binder,
+            body: None,
+            lasting,
+        });
         let result = compute(self);
-        let mut mentioned = self.mentioned_operation_binders(result);
-        self.interner.recursion.open.pop();
+        let mentioned = self.mentioned_constructions(result);
         if mentioned.is_empty() {
+            self.interner.recursion.constructions.truncate(at);
             return (result, true);
         }
-        let binder = self.type_var(id);
-        mentioned.insert(id);
-        self.interner.recursion.pending.insert(id, result);
-        if self
-            .interner
-            .recursion
-            .open
+        self.interner.recursion.constructions[at].body = Some(result);
+        if mentioned
             .iter()
-            .any(|(_, open)| mentioned.contains(open))
+            .any(|id| *id != binder && self.construction_body(*id).is_none())
         {
-            return (binder, false);
+            return (self.type_var(binder), false);
         }
-        let binders: Vec<TypeVarId> = mentioned.into_iter().collect();
+        let mut binders = mentioned;
+        binders.insert(binder);
+        let binders: Vec<TypeVarId> = binders.into_iter().collect();
         let bodies: Vec<Ty> = binders
             .iter()
-            .map(|b| {
-                self.interner
-                    .recursion
-                    .pending
-                    .remove(b)
-                    .expect("a finished operation's body")
-            })
+            .map(|id| self.construction_body(*id).expect("a finished construction's body"))
             .collect();
+        self.interner.recursion.constructions.truncate(at);
         let solved = self.solve_equations(&binders, &bodies);
-        let at = binders
+        let own = binders
             .iter()
-            .position(|b| *b == id)
-            .expect("the operation's own binder");
-        (solved[at], true)
+            .position(|id| *id == binder)
+            .expect("the construction's own binder");
+        (solved[own], true)
+    }
+
+    fn construction_body(&self, binder: TypeVarId) -> Option<Ty> {
+        self.interner.recursion.construction(binder)?.body
     }
 
     /// `ty` mapped by `mapper`, through the in-flight protocol when `ty`
@@ -646,30 +690,25 @@ impl Types {
         self.recursive_operation(Open::Map(mapper(), ty), compute)
     }
 
-    /// Every operation binder `result` mentions, through the bodies of the
-    /// finished operations it names, in mint order.
-    fn mentioned_operation_binders(&self, result: Ty) -> std::collections::BTreeSet<TypeVarId> {
+    /// Every construction's binder `result` mentions, through the bodies of
+    /// the finished constructions it names, in mint order.
+    fn mentioned_constructions(&self, result: Ty) -> std::collections::BTreeSet<TypeVarId> {
         let mut found = std::collections::BTreeSet::new();
-        let mut pending = vec![result];
-        while let Some(ty) = pending.pop() {
+        let mut unread = vec![result];
+        while let Some(ty) = unread.pop() {
             if !self.has_vars(&ty) {
                 continue;
             }
             for id in self.free_var_ids(&ty) {
-                if !self.is_operation_binder(id) || !found.insert(id) {
+                let Some(construction) = self.interner.recursion.construction(id) else {
                     continue;
-                }
-                if let Some(body) = self.interner.recursion.pending.get(&id) {
-                    pending.push(*body);
+                };
+                if found.insert(id) {
+                    unread.extend(construction.body);
                 }
             }
         }
         found
-    }
-
-    fn is_operation_binder(&self, id: TypeVarId) -> bool {
-        let recursion = &self.interner.recursion;
-        recursion.pending.contains_key(&id) || recursion.open.iter().any(|(_, open)| *open == id)
     }
 
     /// Solve the equations `binders[i] = bodies[i]` and commit the solution.
