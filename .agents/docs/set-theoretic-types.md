@@ -377,7 +377,9 @@ with the same head or tail share that coordinate through subtraction. For
 example, removing `[:a]` from the two singleton lists `[:a] | [:b]` leaves
 `[:b]`, whose element type is just `:b`. The remaining cell supplies its own
 element and terminator summaries. The empty alternative survives precisely
-when the positive clause admits it and the cut excludes it.
+when the positive clause admits it and the cut does not. A clause with a
+positive that has no cells, like `[] ∧ ¬[int | [:ok]]`, is `[]` or nothing, and
+the `[]` flags alone decide which: `[]` less any cells is the id of `[]`.
 
 Element ARITHMETIC — meeting two positives' elements, or meeting a subtraction
 with the fragment — is skipped when a clause's elements carry type variables.
