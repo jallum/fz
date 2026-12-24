@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.93.1"
+  ],
   "blocks": [],
   "created": "2026-12-24T02:06:00Z",
   "description": "Revision of the 21-22 December design paper (artifact 'Recursive types design'), which still states the refuted per-call-site scheme in three places. Opens with what goes away; every claim marked proven / unaudited / inferred; worked examples from source to final types on the oracle cases; the five user decisions (E1-E5) batched with evidence. Independent audit before it reaches the user. Paper only: nothing built in the compiler. Ledger: /Users/j5n/Workspace/fz-probes/fold-proposal/OPEN-QUESTIONS.md; rules: /Users/j5n/Workspace/fz-probes/fold-proposal/EXPERIMENT-RULES.md. Done when: the question has an answer with its evidence, an independent audit has checked it, and the ledger records it as ANSWERED or STRUCK.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "The revised proposal: worked examples, diagrams, removal ledger, decisions for the user",
   "type": "task",
-  "updated_at": "2026-12-24T02:06:00Z"
+  "updated_at": "2026-12-24T02:06:08Z"
 }
