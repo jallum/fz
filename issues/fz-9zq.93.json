@@ -27,11 +27,15 @@
     {
       "text": "CORRECTION from JSON (2026-12-24, finding 1798125104): of the earlier item (b), fuzz 204, 231 and m47 FINISH on unmodified develop 17922aabc; they climb only under JSON's arm U patch. On unmodified develop the 'fold answer is not a fixed point' fault is shown by climb2 c70 and by a kernel sweep only. Read the earlier comment accordingly. CLOSURE EXPERIMENT (kernel level, 17922aabc, prediction first, UNAUDITED; fold-proposal/closure/NOTES.md): two of four hypotheses failed. Steps with two holes, and holes under an element union, DO close when the whole offer is asked at once (111/111, 56/56; some WIDER, none NARROWER). Open: c70 (three holes: {X} beside cons(X, X)); union arms offered one at a time (9 open, 28 wider); 3 of 312 pairs and 91 of 1,144 triples in a sweep. New candidate faults (after audit): the fold HANGS (32 cases stuck inside the fold at a 20 s cap; smallest step {:a, {:e, X}} or {:b, {:c, {:e, X}}} with arms offered separately: probably fz-9zq.73's family) and one fold answer loses offered values ([X | []] or [:a | X] or [X | X], seed [], arms separate: probably fz-9zq.92). HELD: building the solution of X = P or F(X) directly, with the step KEPT rather than rediscovered from two snapshots, closes at once and equals the least solution in 306 of 306 cases and from all 1,033 priors the climbs reached, no refusal or panic: December design's rule (cycles are solved, not climbed), fresh evidence.",
       "timestamp": "2026-12-24T15:11:53Z"
+    },
+    {
+      "text": "From JSON (2026-12-24, paper audit fold-proposal/paper-audit/AUDIT.md): (1) corpus baseline is 154 of 400 (not 113): see .93.10. (2) The 148-program Elixir table took fz's verdicts at d528e919a; six of its 30 'valid, refused by fz' are ABI/marshalling refusals, not typing. (3) Floor model R0 (one unknown per parameter and return, no rows) refuses 48 valid programs fz accepts on 17922aabc: each is a tie (model/out0/verdicts.tsv). (4) The proposal core fold-proposal/PROPOSAL-CORE.md is corrected and now carries a section of evidence AGAINST its own design (rows are still open).",
+      "timestamp": "2026-12-24T16:16:22Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A fold's climb has a measure that falls, or the program is widened: which non-ending climbs are order, lineage, or growth",
   "type": "task",
-  "updated_at": "2026-12-24T15:11:53Z"
+  "updated_at": "2026-12-24T16:16:22Z"
 }
