@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.93.2"
+  ],
   "created": "2026-12-24T02:05:47Z",
   "description": "Questions A1-A5. Candidate and predictions written first: /Users/j5n/Workspace/fz-probes/fold-proposal/CANDIDATE.md. Model check vs the independent oracle /Users/j5n/Workspace/fz-probes/fold-proposal/ANSWERS.md; results /Users/j5n/Workspace/fz-probes/fold-proposal/MODEL-RESULTS.md. Kill criteria in CANDIDATE.md. Paper only: nothing built in the compiler. Ledger: /Users/j5n/Workspace/fz-probes/fold-proposal/OPEN-QUESTIONS.md; rules: /Users/j5n/Workspace/fz-probes/fold-proposal/EXPERIMENT-RULES.md. Done when: the question has an answer with its evidence, an independent audit has checked it, and the ledger records it as ANSWERED or STRUCK.",
   "id": "fz-9zq.93.1",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Row candidate R4 survives its machine check and audit",
   "type": "task",
-  "updated_at": "2026-12-24T02:05:47Z"
+  "updated_at": "2026-12-24T02:06:01Z"
 }

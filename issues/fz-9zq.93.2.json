@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.93.1"
+  ],
   "blocks": [],
   "created": "2026-12-24T02:05:49Z",
   "description": "Questions A6-A7. Today's version keys cause fz-xxd.20's refusal. State entry rows, versions and how a caller's row reads the return of the row it made; hand-run on c24_4site, own1, own2. Paper only: nothing built in the compiler. Ledger: /Users/j5n/Workspace/fz-probes/fold-proposal/OPEN-QUESTIONS.md; rules: /Users/j5n/Workspace/fz-probes/fold-proposal/EXPERIMENT-RULES.md. Done when: the question has an answer with its evidence, an independent audit has checked it, and the ledger records it as ANSWERED or STRUCK.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "What an entry row, a version and a per-row return are under the row candidate",
   "type": "task",
-  "updated_at": "2026-12-24T02:05:49Z"
+  "updated_at": "2026-12-24T02:06:01Z"
 }
