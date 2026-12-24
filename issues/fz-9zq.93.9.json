@@ -2,6 +2,7 @@
   "assignee": "",
   "blocked_by": [
     "fz-9zq.93.1",
+    "fz-9zq.93.10",
     "fz-9zq.93.2",
     "fz-9zq.93.3",
     "fz-9zq.93.4",
@@ -20,5 +21,5 @@
   "status": "open",
   "title": "The revised proposal: worked examples, diagrams, removal ledger, decisions for the user",
   "type": "task",
-  "updated_at": "2026-12-24T02:06:18Z"
+  "updated_at": "2026-12-24T14:52:20Z"
 }
