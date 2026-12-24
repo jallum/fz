@@ -17,11 +17,15 @@
     {
       "text": "EVIDENCE from JSON (round 7 audit, 2026-12-23): two ids for one type with tuples only: T = int | L, L = :c | {T, L}, then L written again over T; also [:a | list(:b)] - list(:a) (fz-9zq.85 family). See round7/audit/AUDIT.md and fz-9zq.28.",
       "timestamp": "2026-12-23T23:24:41Z"
+    },
+    {
+      "text": "FROM bugs-and-cleanup (2026-12-24, develop 17922aabc, eprintln probes in a throwaway tree; UNAUDITED by JSON): items 2 (fold loses operand values: sweeps 2403/2619) and 4 (equal sets fold to different answers: frames, 4 spellings, 1 input set, 4 ids, 2 answer sets) share ONE root: the positional projection of a reopened family. (a) Equations::reopen gives the occurrence a projected_reference; apply_plan sets its body to intersect(parent_body, guard); parent_body still names an unsolved binder (alpha); the intersection treats the open binder as opaque and meets to [], so K inside the head becomes [] and every head nested 2+ deep is lost (this is fz-9zq.89's mechanism: a set operation over an equation's own binder). (b) Types::rebuild picks a projected_reference only when the child's list clause has a negation (any(|clause| !clause.neg.is_empty())), i.e. the decision is made on SPELLING: a subtraction-spelled input takes the projection path, the direct spelling the plain binder (fz-9zq.97). Proposed holistic fix (a DESIGN, overlaps JSON's uncommitted .97 and #1668 replace_members/reopen): decide projection from the set (guard vs target, never the clause's negations) and make the projection an equation, not an intersection with a binder. Not a bug fix for the bugs-and-cleanup stack.",
+      "timestamp": "2026-12-24T03:36:26Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A recursive equation is keyed on its normal form, so two spellings of one equation get one id",
   "type": "bug",
-  "updated_at": "2026-12-23T23:24:41Z"
+  "updated_at": "2026-12-24T03:36:26Z"
 }
