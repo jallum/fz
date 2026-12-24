@@ -480,6 +480,78 @@ fn a_retraction_is_its_own_cause_and_is_counted_apart_from_rework() {
     assert_eq!((totals.displacements, totals.retractions), (0, 1));
 }
 
+/// A pending product that is asked for again while nothing it waited on and
+/// nothing about itself has moved runs its producer to the same waits: the
+/// driver begins a pending key afresh rather than keeping its waits. The
+/// replay counts that run as a repeat and names it a re-entry, because no
+/// movement explains it.
+#[test]
+fn a_pending_product_run_again_to_the_waits_it_recorded_is_a_repeated_reentry() {
+    let pending = serde_json::json!({"kind": "synthetic", "root_id": 1});
+    let waited = serde_json::json!({"kind": "synthetic", "root_id": 2});
+    let mut events = ReplayEvents::default();
+    events.session("started", 1);
+    for _ in 0..2 {
+        events.request(&pending);
+        events.evaluate(&pending, &[serde_json::json!({"product": waited})]);
+    }
+    events.session("finished", 1);
+
+    let report = CausalReport::derive(&events.0);
+    let again = &report.product_evaluations[1];
+    assert_eq!(again.cause, ProductEvaluationCause::Reentry);
+    assert!(again.repeated);
+    let totals = report.product_totals();
+    assert_eq!((totals.repeated_evaluations, totals.unexplained_evaluations), (1, 0));
+}
+
+/// A repeat is counted wherever it happens, even when a moved wait names its
+/// cause: the wait's formula was dropped while its value stayed absent, so
+/// the run returns the same waits. The cause stays the moved wait.
+#[test]
+fn a_repeat_beside_a_moved_wait_keeps_the_wait_as_its_cause_and_is_still_counted() {
+    let pending = serde_json::json!({"kind": "synthetic", "root_id": 1});
+    let waited = serde_json::json!({"kind": "synthetic", "root_id": 2});
+    let mut events = ReplayEvents::default();
+    events.session("started", 1);
+    events.request(&pending);
+    events.evaluate(&pending, &[serde_json::json!({"product": waited})]);
+    events.product_event("retracted", &waited);
+    events.request(&pending);
+    events.evaluate(&pending, &[serde_json::json!({"product": waited})]);
+    events.session("finished", 1);
+
+    let report = CausalReport::derive(&events.0);
+    let again = &report.product_evaluations[1];
+    assert_eq!(again.cause, ProductEvaluationCause::ProductMovement);
+    assert!(again.repeated);
+    assert_eq!(report.product_totals().repeated_evaluations, 1);
+}
+
+/// A run is a repeat only when it can tell nothing new: one that waits on
+/// something else, or follows the product's own retraction, is not.
+#[test]
+fn a_run_to_other_waits_or_after_the_product_itself_moved_is_not_a_repeat() {
+    let pending = serde_json::json!({"kind": "synthetic", "root_id": 1});
+    let first = serde_json::json!({"product": {"kind": "synthetic", "root_id": 2}});
+    let second = serde_json::json!({"product": {"kind": "synthetic", "root_id": 3}});
+    let mut events = ReplayEvents::default();
+    events.session("started", 1);
+    events.request(&pending);
+    events.evaluate(&pending, std::slice::from_ref(&first));
+    events.request(&pending);
+    events.evaluate(&pending, std::slice::from_ref(&second));
+    events.product_event("retracted", &pending);
+    events.request(&pending);
+    events.evaluate(&pending, std::slice::from_ref(&second));
+    events.session("finished", 1);
+
+    let report = CausalReport::derive(&events.0);
+    assert!(report.product_evaluations.iter().all(|evaluation| !evaluation.repeated));
+    assert_eq!(report.product_evaluations[2].cause, ProductEvaluationCause::Retraction);
+    assert_eq!(report.product_totals().repeated_evaluations, 0);
+}
+
 #[test]
 fn product_replay_classifies_exact_movements_and_recursive_searches() {
     let product = |id| serde_json::json!({"kind": "synthetic", "root_id": id});
@@ -1557,8 +1629,15 @@ fn assert_product_causes_are_exact_or_explicit(fixture: &str, scenario: usize, r
                 }
                 assert_eq!(
                     evaluation.triggers.is_empty(),
-                    evaluation.cause == ProductEvaluationCause::Unexplained,
+                    matches!(
+                        evaluation.cause,
+                        ProductEvaluationCause::Unexplained | ProductEvaluationCause::Reentry
+                    ),
                     "{fixture} {scenario}: {evaluation:?}"
+                );
+                assert!(
+                    evaluation.cause != ProductEvaluationCause::Reentry || evaluation.repeated,
+                    "{fixture} {scenario}: a re-entry is a repeated run: {evaluation:?}"
                 );
                 assert!(
                     evaluation
