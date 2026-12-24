@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T02:48:19Z",
+  "description": "From codex-static-reach (propose 1798080477, 2026-12-24; paper /Users/j5n/Workspace/fz-probes/codex-static-reach/evidence/analysis-census/index.html, fz-jxo.6, measured on 17922aabc release). deliver_call_return clones the whole scope and remerges it for each delivered call result (semantic_entry_walk.rs / semantic.rs): 9,654,861 older bindings re-merged across 1,861 inputs, with ZERO missing or widened (so the remerge changes nothing); 01253 main copies 1,001,000 bindings against a running sum of 3,998. REMOVAL: the deliver_call_return clone + whole-scope remerge TOGETHER (one ownership question: the owned scope takes the new binding only); KEEP the entry cache (659/692 distiller hits have \u003c= 1 incoming edge). DONE WHEN: red test on the carried-binding count (per delivery, copies fall to the one new binding); exact facts, waits, diagnostics and output parity (before == after on all 1,861 inputs: zero missing/widened is the oracle); full gate (--workspace + matrix); job threshold counts named; cycles preregistered and measured before any claim (predicted fall on 01253/01252; \u003c1% elsewhere); the removal named (clone + remerge); docs. Board searched by static-reach and the coordinator (owned scope, merge_value_types, deliver_call_return, scope; limit 30): nothing equal; adjacent: fz-sc8.335 (a walk visits each statement once; in progress): check overlap in semantic_entry_walk.rs before starting. Owner: codex-static-reach. Stacks on nothing open (develop 17922aabc).",
+  "id": "fz-jxo.7",
+  "labels": [],
+  "parent": "fz-jxo",
+  "priority": 2,
+  "status": "open",
+  "title": "Deliver a semantic call result by adding only its binding to the owned scope",
+  "type": "task",
+  "updated_at": "2026-12-24T02:48:19Z"
+}
