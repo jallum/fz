@@ -7,9 +7,15 @@
   "id": "fz-9zq.106",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "Re-run on CURRENT develop 17922aabc, unmodified, debug build, fz2 run, 60 s cap (json, 2026-12-23):\nbuild 0\n33e8208b1f1b17989142ffd2dd6f2a8c\nr1 exit 1\nfz2 run: compiler2 root 0 exceeded 15000 ms drive limit after 3121 jobs with 1 pending\nv10 exit 1\nfz2 run: compiler2 root 0 exceeded 15000 ms drive limit after 3111 jobs with 1 pending\nv11 exit 1\nfz2 run: compiler2 root 0 exceeded 15000 ms drive limit after 3121 jobs with 1 pending\nv12 exit 1\nfz2 run: compiler2 root 0 exceeded 15000 ms drive limit after 3159 jobs with 1 pending\nr1-onemode exit 0\n{{2}, {:x, {:x, :nil_}}}\n\n[exited with code 0]\nAlso on the rebased kernel stack (17922aabc + #1684 + the six stack commits): r1 and v10 hit the drive limit after 3,121 and 3,123 jobs; r1-onemode prints {{2}, {:x, {:x, :nil_}}}. So the kernel fixes do not touch it. This is guarantee G6 of the fold proposal (what is tested is what is stored). One owner: json. Its failing test is recorded under fz-9zq.93.8; the experiment 'ask the fold against the rows the store replaces' is running outside the repo (prediction first: /Users/j5n/Workspace/fz-probes/fold-proposal/stored/PREDICTION.md); the fix is designed in fz-9zq.93.9 and lands under this ticket.",
+      "timestamp": "2026-12-24T04:16:47Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A function that offers itself a type holding its own row, beside a second row, is analysed without end",
   "type": "bug",
-  "updated_at": "2026-12-24T04:14:09Z"
+  "updated_at": "2026-12-24T04:16:47Z"
 }
