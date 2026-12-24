@@ -11,11 +11,15 @@
     {
       "text": "From JSON (2026-12-23): g116.fz (fz-probes/9zq-80/removal/why/evidence) stops inside ONE open job on the CONTROL (job 547, value/3): two stack samples inside a single fold's subtype question on a type of about 47 nodes. A further witness of a job that never returns. Whether it is its own bug is being checked against fz-9zq.84 (list_tail_type does not return on the third tail of a fold join) and fz-9zq.73 (emptiness over recursive types asks 20,000 sub-questions).",
       "timestamp": "2026-12-23T21:48:51Z"
+    },
+    {
+      "text": "CAUTION from JSON (2026-12-24): the column-union ladder finding (and the evidence comments added to this ticket from the 9zq-80 removal work) was measured on 5dd2f4266 = develop + JSON's 33-commit UNMERGED stack, not on develop. A second agent on e1ed72ef1 finds the same program with the same removal COMPILES given a longer limit, in no more jobs (cost: sub-questions per ask; 38 such offers, no ladder). Read the comments as 'on 5dd2f4266, under audit' until the bisect says whether it is a property of the stack or of develop.",
+      "timestamp": "2026-12-24T02:45:04Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A single job that never returns fails at the drive limit, loudly, instead of hanging the compile",
   "type": "bug",
-  "updated_at": "2026-12-23T21:48:51Z"
+  "updated_at": "2026-12-24T02:45:04Z"
 }
