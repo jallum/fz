@@ -11,11 +11,15 @@
     {
       "text": "From JSON (2026-12-23): see why/NOTES.md under fz-probes/9zq-80/removal: same disease (fold asked against the column union of an activation's rows, not against a row); relates to .98 and the .95 notes.",
       "timestamp": "2026-12-23T21:48:49Z"
+    },
+    {
+      "text": "CAUTION from JSON (2026-12-24): the column-union ladder finding (and the evidence comments added to this ticket from the 9zq-80 removal work) was measured on 5dd2f4266 = develop + JSON's 33-commit UNMERGED stack, not on develop. A second agent on e1ed72ef1 finds the same program with the same removal COMPILES given a longer limit, in no more jobs (cost: sub-questions per ask; 38 such offers, no ladder). Read the comments as 'on 5dd2f4266, under audit' until the bisect says whether it is a property of the stack or of develop.",
+      "timestamp": "2026-12-24T02:45:03Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A fold's climb has a measure that falls, or the program is widened: which non-ending climbs are order, lineage, or growth",
   "type": "task",
-  "updated_at": "2026-12-23T21:48:49Z"
+  "updated_at": "2026-12-24T02:45:03Z"
 }
