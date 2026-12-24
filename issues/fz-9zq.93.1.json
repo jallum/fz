@@ -12,9 +12,15 @@
   "id": "fz-9zq.93.1",
   "labels": [],
   "parent": "fz-9zq.93",
+  "comments": [
+    {
+      "text": "R4 (rows named by call path) KILLED by its machine check, 2026-12-23: refuses 5 valid programs fz accepts (smallest: turn(n,a,b) -\u003e turn(n-1,b,a): a repeated step with a different shape and no growth), and paths are factorial (175,327 for a decoder with one more frame kind). Held: no wrong type in sampling; 8 of 8 refining programs match hand answers; 96 systems order-free. Evidence /Users/j5n/Workspace/fz-probes/fold-proposal/MODEL-RESULTS.md. Next candidate R5 written with predictions first: CANDIDATE-R5.md (rows are today's; only a column computed from its own earlier value through a constructor becomes an unknown).",
+      "timestamp": "2026-12-24T02:34:37Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Row candidate R4 survives its machine check and audit",
   "type": "task",
-  "updated_at": "2026-12-24T02:06:20Z"
+  "updated_at": "2026-12-24T02:34:37Z"
 }
