@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T21:30:55Z",
+  "description": "From JSON (propose 1798147834, 2026-12-24; develop 17922aabc, unpatched binary; independently audited: /Users/j5n/Workspace/fz-probes/fold-proposal/observe-keys/audit/AUDIT.md). Repro (4 lines): fz-probes/fold-proposal/observe-keys/audit/programs/m3B.fz: def f([:w | _], x), do: libc::abs(x); def f([:o | t], [x]), do: f(t, x); f([:o, :w], [5]) -\u003e REFUSED: 'call to libc::abs/1 violates its @spec for arguments ([int | []])'; Elixir prints 5. f([:w, :o], 5) -\u003e accepted (m3A.fz). CAUSE (audit): World::forget_list_heads_the_key_forgot (src/compiler2/world.rs:1477, called at 1429) removes the head from the stored row, so the :w clause matches a case that never happens and its extern call always fails. NO fold fires: NOT fz-9zq.106. Also shows without an extern (with +). REACH: 7 of 20 corpus programs whose cases fz mixes are refused under another valid entry (c24, f8, c26_valid, h3, h5, tramp, tramp2); a scratch build skipping that function accepted six of the seven (a probe, not a fix: activation keys use the head-forgetting to stay bounded). Refusal rules as audited: (1) a call whose every target rejects dooms its activation; doom at the root is the error (world/refusal_proof.rs:42-141); (2) an extern argument that only partly fits is refused wherever reached (jobs/semantic.rs:3214). 15 invalid twins compile and raise as Elixir does. NEIGHBOURS (not equal): fz-sc8.351.1 (forgetting a list head must contain every value of the input), fz-9zq.62.34, fz-9zq.62.23.1. TENSION to name: the head is forgotten to keep activation keys BOUNDED (fz-t93.10: the 8-row budget); this ticket is the cost in precision: a bound-for-precision trade the design must make by data, not by a switch. DONE WHEN: m3B (and the 7 corpus programs) accepted and printing Elixir's output; red fixture first; the cause fixed where the key is decided (what is stored must be what is tested: G6), no special case for externs; counts (jobs, ids) named; keys stay bounded (a census of key growth on the corpus). Board searched (forgets, list head, violates its @spec; limit 30): nothing equal. Owner: unassigned (JSON offered to take it under .93).",
+  "id": "fz-9zq.93.11",
+  "labels": [],
+  "parent": "fz-9zq.93",
+  "priority": 1,
+  "status": "open",
+  "title": "A valid program is refused because the stored input row drops a list's head: the clause that never matches reaches an extern whose spec fails",
+  "type": "bug",
+  "updated_at": "2026-12-24T21:30:55Z"
+}
