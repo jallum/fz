@@ -202,7 +202,7 @@ fn timer_drain_wakes_after_cont() {
     let p = spawn_task(&mut sched);
     let timer_id = timer_schedule_hook::<AotScheduler>()(sched_handle(&mut sched), p.pid, 1);
     let after_code: usize = 0xCAFE_BABE;
-    let frame = frame_of(&mut p.heap, &[], &[], &[]);
+    let frame = frame_of(&mut p.region, &[], &[], &[]);
     p.delivery.borrow_mut().install_park(ParkRecord {
         site: leaked_site(never_match, Some(after_code), 0, 0, &[]),
         frame,
@@ -361,7 +361,7 @@ fn one_life(
     let child = unsafe { &mut *sched.tasks.get_ptr(pid).expect("the child") };
     child.state = ProcessState::Running;
     child.take_runnable_closure().expect("a spawned process has an entry");
-    let frame = frame_of(&mut child.heap, &[], &[], &[]);
+    let frame = frame_of(&mut child.region, &[], &[], &[]);
     child.delivery.borrow_mut().install_park(ParkRecord {
         site,
         frame,
@@ -519,7 +519,7 @@ fn spawn_and_park(
     let child = unsafe { &mut *sched.tasks.get_ptr(pid).expect("the child") };
     child.state = ProcessState::Running;
     child.take_runnable_closure().expect("a spawned process has an entry");
-    let frame = frame_of(&mut child.heap, &[], &[], &[]);
+    let frame = frame_of(&mut child.region, &[], &[], &[]);
     child.delivery.borrow_mut().install_park(ParkRecord {
         site,
         frame,

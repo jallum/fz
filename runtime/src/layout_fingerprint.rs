@@ -16,6 +16,7 @@ use crate::heap::{AGE_GRANULE_SHIFT, Heap, INLINE_ALLOC_LAYOUT};
 use crate::park::{ReceiveClause, ReceiveSite};
 use crate::process::Process;
 use crate::process_abi::*;
+use crate::region::REGION_CHUNK_SHIFT;
 use std::mem::{offset_of, size_of};
 
 /// Every size and offset of the runtime that compiled code depends on.
@@ -27,6 +28,8 @@ const BAKED_LAYOUT: &[usize] = &[
     PROCESS_HEAP_OFFSET as usize,
     PROCESS_BINARIES_SHARED_OFFSET as usize,
     PROCESS_OLD_TARGETS_COPIED_OFFSET as usize,
+    PROCESS_REGION_TOP_OFFSET as usize,
+    REGION_CHUNK_SHIFT as usize,
     PROCESS_HANDLER_TOP_OFFSET as usize,
     PROCESS_HANDLER_END_OFFSET as usize,
     PROCESS_ATOM_KEY_HASHES_OFFSET as usize,
