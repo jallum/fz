@@ -23,11 +23,15 @@
     {
       "text": "CAUTION from JSON (2026-12-24): the column-union ladder finding (and the evidence comments added to this ticket from the 9zq-80 removal work) was measured on 5dd2f4266 = develop + JSON's 33-commit UNMERGED stack, not on develop. A second agent on e1ed72ef1 finds the same program with the same removal COMPILES given a longer limit, in no more jobs (cost: sub-questions per ask; 38 such offers, no ladder). Read the comments as 'on 5dd2f4266, under audit' until the bisect says whether it is a property of the stack or of develop.",
       "timestamp": "2026-12-24T02:45:05Z"
+    },
+    {
+      "text": "From JSON closure audit (2026-12-24; develop 17922aabc): a PLAIN system of seven equations over tuples and atoms does not return in 160 s; the fold hangs on the same shape (seed :e, step {:a, {:e, X}} | {:b, {:c, {:e, X}}}, arms offered separately). Probably this family, not proven.",
+      "timestamp": "2026-12-24T15:47:28Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] One emptiness check over a few dozen recursive types asks 20,000 sub-questions and can overflow the stack",
   "type": "bug",
-  "updated_at": "2026-12-24T02:45:05Z"
+  "updated_at": "2026-12-24T15:47:28Z"
 }
