@@ -19,11 +19,15 @@
     {
       "text": "AUDIT from JSON (2026-12-24, base develop e1ed72ef1): g7_wrong_output.fz is byte-identical to this ticket's zwj.fz. First differing job: job 485 of the wrong order (seed 4), analysing gc_grow/4: it runs REBASED, so its folded input row splits back into separate rows; the matching jobs in the right orders are not rebased. WHY it rebases is not traced.",
       "timestamp": "2026-12-24T03:02:53Z"
+    },
+    {
+      "text": "From JSON audit2 (2026-12-24): fz-t93.74 (zwj.fz) is SEPARATE from the reopen meet and the rebuild projection: the meet is never reached in 15 job orders of zwj.fz. Cause still the rebased analysis of gc_grow/4 (job 485), why it rebases untraced.",
+      "timestamp": "2026-12-24T03:53:17Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A program's output changes with the agenda's pop order (01944 under seeds 2 and 3)",
   "type": "bug",
-  "updated_at": "2026-12-24T03:02:53Z"
+  "updated_at": "2026-12-24T03:53:17Z"
 }
