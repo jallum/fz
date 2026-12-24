@@ -7,9 +7,15 @@
   "id": "fz-9zq.77",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "From JSON (2026-12-24; develop 17922aabc): seed 199 of the generated corpus (fz-9zq.93.10): fz2 run panics at kernel/mod.rs:695 'a recursive type's member has the descriptor of another type' on UNMODIFIED develop, outside the fold; 12-line reduction in closure/audit/AUDIT.md; Elixir prints {7, {:x, {:e}}, {7, :nil_}}. The message is this ticket's panic: PR #1666 (this ticket's commit) should be checked against it: does seed 199 pass on #1666's head? (owner JSON/return-fold to answer).",
+      "timestamp": "2026-12-24T15:47:29Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A recursive type's member has the descriptor of another type: X = list+(Y), Y = list(X) | cons(X, list+ Y) panics",
   "type": "bug",
-  "updated_at": "2026-12-23T18:26:29Z"
+  "updated_at": "2026-12-24T15:47:29Z"
 }
