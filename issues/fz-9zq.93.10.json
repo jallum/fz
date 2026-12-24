@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T14:52:12Z",
+  "description": "From JSON (reply 1798123916, 2026-12-24; measured on develop 17922aabc, debug build, interpreter path). MEASURING TICKET, no compiler change. Corpus: generated VALID programs (generator /Users/j5n/Workspace/fz-probes/fold-proposal/stored/U/audit/gen.py, seeds 1-400), each checked against Elixir 1.20.4 (Elixir runs them). METRIC (two numbers, quoted with base sha and build profile): (1) how many do not finish compiling within the drive limit; (2) how many print something other than Elixir. Baseline: 113 of 400 within a 10 s cap on 17922aabc. Both numbers must FALL as fold work lands and must NEVER RISE: it is the signal the fold design is judged by (the guarantee list of .93.8 and fz-9zq.106's arms S/U were judged against fixtures that proved nothing). CAVEATS: 10 s cap, not the 15 s limit; the 113 are NOT individually explained; seed 199 panics in kernel/mod.rs:695 (file as its own bug if it stands on current develop). DONE WHEN: the corpus and its runner are committed where agents run them (a script under the repo's scripts/probe area, deterministic: seeds, cap, comparison to Elixir recorded), a baseline row on a named develop sha, the count printed per run, a note in the fold paper/agent doc saying how to read it, and the runner is called out in the playbook for any fold PR (before/after counts). No pin: a counter; a RISE blocks. Related: fz-9zq.100 (thirteen small recursive constructors: hundreds of fold rounds), fz-9zq.106 (r1), fz-9zq.93. Board searched (corpus, generated, fuzz; limit 30): nothing equal. Owner: unassigned (JSON proposed it).",
+  "id": "fz-9zq.93.10",
+  "labels": [],
+  "parent": "fz-9zq.93",
+  "priority": 1,
+  "status": "open",
+  "title": "A standing corpus of generated valid programs is the signal the fold design is judged by: refused within the limit and different from Elixir must fall and never rise",
+  "type": "task",
+  "updated_at": "2026-12-24T14:52:12Z"
+}
