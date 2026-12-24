@@ -9,9 +9,15 @@
   "id": "fz-9zq.93.10",
   "labels": [],
   "parent": "fz-9zq.93",
+  "comments": [
+    {
+      "text": "BASELINE CORRECTED by JSON (2026-12-24, finding 1798128973; fold-proposal/paper-audit/fz-17922aabc.tsv): on develop 17922aabc, 154 of 400 generated valid programs do not finish within 10 s on a LOADED host: 151 capped, 1 over budget, 2 crashes (debug build, interpreter path). The earlier '113' was the count failing on develop AND on JSON's arm U: wrong baseline. USE 154 (loaded host: re-measure the baseline on a quiet host or a bench slot before using it as a gate: a count of cap-hits depends on load).",
+      "timestamp": "2026-12-24T16:16:21Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "A standing corpus of generated valid programs is the signal the fold design is judged by: refused within the limit and different from Elixir must fall and never rise",
   "type": "task",
-  "updated_at": "2026-12-24T14:52:20Z"
+  "updated_at": "2026-12-24T16:16:21Z"
 }
