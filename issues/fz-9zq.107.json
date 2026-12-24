@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T15:47:24Z",
+  "description": "From JSON closure audit (propose 1798127216, 2026-12-24; fold-proposal/closure/audit/AUDIT.md; develop 17922aabc; probe in the audit; UNAUDITED beyond JSON's own). Types::recursive panics 'must not re-enter the same operand pair' (kernel/mod.rs:1931) on a three-member system: A = {[]} | [{bin, :e} | A]; B = [A | B | :object] | [{bin, :e} | B]; K = [:object | B]. A kernel panic on a system the program can build is a compiler fault, never an error to hide. DONE WHEN: the system red-first as a kernel test (no panic; the answer = the exact evaluator's), the cause named, the fix at the cause (no catch/depth cap), removals named. Board searched (re-enter; same operand pair; descriptor of another type; limit 30): nearest fz-9zq.84 (list_tail_type does not return on the third tail of a fold join; open: check it is not the same), fz-9zq.96, fz-9zq.77 (different panic message): nothing equal. Owner: unassigned (kernel; JSON provisional).",
+  "id": "fz-9zq.107",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "A three-member recursive system panics: Types::recursive must not re-enter the same operand pair",
+  "type": "bug",
+  "updated_at": "2026-12-24T15:47:24Z"
+}
