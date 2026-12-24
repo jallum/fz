@@ -108,6 +108,37 @@ fn a_delivered_value_keeps_both_its_independent_read_and_its_boundary_read() {
     );
 }
 
+#[test]
+fn two_entries_can_capture_the_same_value_but_only_one_reads_it() {
+    use crate::compiler2::body::ControlEntryId;
+
+    let (_, facts) = step_facts();
+    let projections = HashMap::default();
+    let facts = facts.runtime_demand_facts(&projections);
+    let mut flows = CallableFlowBuilder::for_values(FIXTURE_VALUES);
+    let mut out = ExecutableRuntimeDemand::for_values(FIXTURE_VALUES);
+    let value = ValueId::from_u32(0);
+    let reader = ControlEntryId::from_u32(0);
+    let other = ControlEntryId::from_u32(1);
+    let mut live = LiveDemands::from([(value, RuntimeDemand::whole())]);
+    let ignored = ValueId::from_u32(1);
+    let mut unused = LiveDemands::from([(ignored, RuntimeDemand::ignore())]);
+    for (entry, demands) in [(reader, &mut live), (other, &mut unused)] {
+        let slots = super::entry_capture_slots(&mut out, entry, 2);
+        super::record_continuation_captures(&facts, &mut flows, demands, &[value, ignored], slots);
+    }
+    assert_eq!(
+        out.entry_capture_demands[&reader],
+        [RuntimeDemand::whole(), RuntimeDemand::ignore()]
+    );
+    assert_eq!(
+        out.entry_capture_demands[&other],
+        [RuntimeDemand::ignore(), RuntimeDemand::ignore()]
+    );
+    assert_eq!(live[&value], RuntimeDemand::whole());
+    assert!(unused.is_empty());
+}
+
 fn step_facts() -> (ExecutableKey, ExecutableFacts) {
     let mut types_for_key = Types::new();
     let any = types_for_key.any();
