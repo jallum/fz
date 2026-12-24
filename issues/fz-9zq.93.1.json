@@ -16,11 +16,15 @@
     {
       "text": "R4 (rows named by call path) KILLED by its machine check, 2026-12-23: refuses 5 valid programs fz accepts (smallest: turn(n,a,b) -\u003e turn(n-1,b,a): a repeated step with a different shape and no growth), and paths are factorial (175,327 for a decoder with one more frame kind). Held: no wrong type in sampling; 8 of 8 refining programs match hand answers; 96 systems order-free. Evidence /Users/j5n/Workspace/fz-probes/fold-proposal/MODEL-RESULTS.md. Next candidate R5 written with predictions first: CANDIDATE-R5.md (rows are today's; only a column computed from its own earlier value through a constructor becomes an unknown).",
       "timestamp": "2026-12-24T02:34:37Z"
+    },
+    {
+      "text": "R5 KILLED by its machine check, 2026-12-23 (/Users/j5n/Workspace/fz-probes/fold-proposal/MODEL-RESULTS-R5.md): refuses valid k3 (turn(n,[a|as],bs) -\u003e turn(n-1,bs,[a,a|as])); does not end where growth goes through a return (k4, c29) or sits in a part inside a tuple (k6, t5); rows 22/39/139/300 for 0-3 added frame kinds; discovery order changes the types on a_flat and c6arg. Held: R4's killers accepted, no wrong type found, 8 refining programs equal the least solution. Lesson: growth belongs to a place inside a value in one state; a rule keyed on (step, column) is too coarse and one keyed on the path too fine. No third candidate until the produced-vs-expected comparison on the climbing decoder (fold-proposal/growth/) is in.",
+      "timestamp": "2026-12-24T03:30:01Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Row candidate R4 survives its machine check and audit",
   "type": "task",
-  "updated_at": "2026-12-24T02:34:37Z"
+  "updated_at": "2026-12-24T03:30:01Z"
 }
