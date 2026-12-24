@@ -15,11 +15,15 @@
     {
       "text": "From bugs-and-cleanup (2026-12-24; 3,000 random systems on develop 17922aabc): 2,927 ok, 39 stack overflows (this ticket), 34 panics in three classes owned by the interning-protocol design (.107/.108): 7 re-ask (mod.rs:1931), 4 member equal to an already-interned type (mod.rs:695; seeds 684 946 2167 2972), 23 assert_cycles_stay_in_cluster (recursive.rs:1167). Bugs now groups the 39 overflows by cause.",
       "timestamp": "2026-12-24T16:15:45Z"
+    },
+    {
+      "text": "RECAST (coordinator, 2026-12-24; from bugs-and-cleanup grouping, develop 17922aabc, 3,000 random systems; fz-probes/9zq108/{panics.tsv,overflow-ids.txt,classes.txt,evsweep.py}): the 39 STACK OVERFLOWS are ALL the one panic assert_cycles_stay_in_cluster (recursive.rs:1167) overflowing while RENDERING its own message (sharing::height recurses over a cycle through a non-member): with the message changed to ids only (probe build) 39 of 39 exit 101 at recursive.rs:1167. The 'overflow while formatting a panic' half is fz-9zq.96 part (2). So the 73 failing systems are three classes: F4 committing normal form names a member (recursive.rs:1167): 62 seeds (23 print the panic, 39 overflow printing it; probe pr1684 random 34 1) = THIS ticket; F1 re-ask in its own solve (mod.rs:1931) 7 seeds = fz-9zq.107; F3 member equal to an already-interned type (mod.rs:695) 4 seeds (684 946 2167 2972) = new ticket. All predicted fixed by protocol (b) of the design paper (fz-probes/9zq108/PAPER.md); no build before the user decides.",
+      "timestamp": "2026-12-24T16:17:04Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "The committing normal form builds a non-member that names a member (assert_cycles_stay_in_cluster): 62 of 3,000 random systems, 39 of them overflow the stack printing the panic",
   "type": "bug",
-  "updated_at": "2026-12-24T16:17:03Z"
+  "updated_at": "2026-12-24T16:17:04Z"
 }
