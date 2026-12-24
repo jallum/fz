@@ -15,11 +15,15 @@
     {
       "text": "OWNER: JSON (their word, 2026-12-24). Re-run on develop 17922aabc unmodified: r1, v10, v11, v12 all hit the drive limit (3,111-3,159 jobs); r1-onemode prints the right answer. It is G6 of the fold proposal. Experiment 'ask the fold against the rows the store replaces' running outside the repo; prediction first: fz-probes/fold-proposal/stored/PREDICTION.md.",
       "timestamp": "2026-12-24T04:21:50Z"
+    },
+    {
+      "text": "From JSON (2026-12-24; base develop 17922aabc; both experiments predictions-first and audited; NEITHER IS A FIX): (1) Arm S (ask the fold of the rows the store replaces INSTEAD of the union): fixes r1 with rows equal to the hand rows, but KILLED: g22, 01341, 01357, 01944, 01977-79, 02060 and others climb; the union ask also bounds three other store routes (fused; new row; covered rows that do not show the repeat). fold-proposal/stored/NOTES.md. (2) Arm U (union ask kept + an ask of the rows when the offer is inside the union and rows change): fixes r1 and 13 of 15 like it, whole suite green, BUT BROKEN BY ITS AUDIT (stored/U/audit/AUDIT.md): 6 of 400 generated valid programs end on control and never on U (smallest programs/m47.fz: the new ask answers every round and never closes); in the one fixture where the new ask answers (02071 of 1,861) the type gets wrong-er; the ask answers in 1 fixture, so the green suite proved nothing. Reading: a design (fold proposal), not a patch.",
+      "timestamp": "2026-12-24T14:51:31Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A function that offers itself a type holding its own row, beside a second row, is analysed without end",
   "type": "bug",
-  "updated_at": "2026-12-24T04:21:50Z"
+  "updated_at": "2026-12-24T14:51:31Z"
 }
