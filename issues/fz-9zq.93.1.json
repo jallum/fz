@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [
     "fz-9zq.93.2",
@@ -13,8 +13,8 @@
   "labels": [],
   "parent": "fz-9zq.93",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Row candidate R4 survives its machine check and audit",
   "type": "task",
-  "updated_at": "2026-12-24T02:06:08Z"
+  "updated_at": "2026-12-24T02:06:20Z"
 }
