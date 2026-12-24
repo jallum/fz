@@ -635,7 +635,15 @@ collection, the region mark first (`Tracer::forward_root`, `forward_frame_slot`)
 collector classifies is a literal, in a heap block, or in a chunk of some region,
 and that no heap data object's edge points into a chunk. A frame does not count
 toward the heap's young bytes, so a program's collections follow what its data
-holds. Deep copy still refuses a frame.
+holds. Its bytes do count in the live bytes a collection leaves
+(`Heap::live_total`), which the next young budget and the choice of a major
+collection read, so every collection asks the region for its live bytes
+(`Region::live_bytes`). Each chunk's header keeps the live bytes of the chunks
+older than it. A push into a chunk marks that count stale, because the older
+frames may have changed while `top` was below it; `live_bytes` counts up from
+the newest chunk whose count still stands, recording each count on the way. So
+the count costs the chunks entered since the last one, not the depth of the
+stack. Deep copy still refuses a frame.
 
 The region's figures are on the `process_exited` event: `region_peak_chunks`,
 `region_peak_bytes` and `region_live_bytes` (frames still held at the exit: zero

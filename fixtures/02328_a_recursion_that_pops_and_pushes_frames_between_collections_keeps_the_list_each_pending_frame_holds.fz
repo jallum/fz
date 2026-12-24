@@ -1,0 +1,30 @@
+#---
+# purpose: a recursion that returns from frames and pushes new ones in the same part of the continuation region while collections run keeps the list each pending frame holds
+# kind: run
+#---
+#
+# Each call holds `mine`, a young list, in its frame across both recursive
+# calls, and `churn` allocates enough between them that collections run while
+# frames are pending. A collection leaves the frames it walked holding old
+# objects, and the calls that follow return from some of them and push new frames over
+# the same bytes, which hold young lists again. The program prints a sum over
+# every frame's list; a frame whose list a collection failed to move would
+# change it.
+defmodule Tree do
+  def churn(0, acc), do: acc
+  def churn(n, acc), do: churn(n - 1, [n | acc])
+
+  def sum(0, tag), do: tag
+
+  def sum(depth, tag) do
+    mine = [tag, depth, tag + depth]
+    left = sum(depth - 1, tag + 1)
+    junk = length(churn(30, []))
+    right = sum(depth - 1, tag + 2)
+    left + right + junk + hd(mine) + length(mine) + depth
+  end
+end
+
+def main() do
+  dbg(Tree.sum(15, 0))
+end

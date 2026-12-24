@@ -527,7 +527,9 @@ major collection's from-space is every block (`Heap::next_generation`):
 - `live_bytes`: bytes the heap holds once the pass finished: what earlier
   collections kept (old bytes a minor pass left) plus what this
   pass copied, so after a major pass it equals `copied_bytes`; dead old data a
-  minor pass cannot see is included until a major pass reclaims it;
+  minor pass cannot see is included until a major pass reclaims it. The bytes of
+  the process's live continuation frames, as they stand when the pass runs
+  (`Region::live_bytes`), are added to it;
 - `young_bytes`: bytes the heap allocated or received since its previous collection, by
   fill (`Heap::young_bytes`): what `Heap::should_gc` compared with the budget
   when the collection became due. A process runs its whole quantum before the
@@ -566,6 +568,14 @@ major collection's from-space is every block (`Heap::next_generation`):
   left adds no block.
 - `open_holes`: destinations whose field was still open when the pass finished,
   the length of the list the next minor pass reads first (`Heap::open_holes`);
+- `root_frames`: frames of the process's continuation region the pass walked as
+  roots and forwarded the slots of. A major pass walks every live frame; a minor
+  pass walks only the frames no earlier pass walked, so beneath a deep stack it
+  counts the frames pushed since the last pass;
+- `root_frames_passed_over`: frames a minor pass read and skipped because an
+  earlier pass had walked them. The walk goes from the newest chunk and stops
+  after the first chunk that held a walked frame, so this is bounded by one
+  chunk's frames however deep the stack;
 - `stub_visits`: off-heap chain links the pass followed. Every BinRef and resource
   stub on a chain the pass examines is visited once by the sweep (a view is not on a chain): the young chain for
   a minor pass, the young and old chains for a major pass. Summed by `generation`, it
