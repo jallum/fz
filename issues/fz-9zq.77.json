@@ -11,11 +11,15 @@
     {
       "text": "From JSON (2026-12-24; develop 17922aabc): seed 199 of the generated corpus (fz-9zq.93.10): fz2 run panics at kernel/mod.rs:695 'a recursive type's member has the descriptor of another type' on UNMODIFIED develop, outside the fold; 12-line reduction in closure/audit/AUDIT.md; Elixir prints {7, {:x, {:e}}, {7, :nil_}}. The message is this ticket's panic: PR #1666 (this ticket's commit) should be checked against it: does seed 199 pass on #1666's head? (owner JSON/return-fold to answer).",
       "timestamp": "2026-12-24T15:47:29Z"
+    },
+    {
+      "text": "Answer (json, 2026-12-24): NO. The 12-line reduction of generated seed 199 (/Users/j5n/Workspace/fz-probes/fold-proposal/closure/audit/probes/199-min.fz; Elixir 1.20.4 prints {7, {:x, {:e}}, {7, :nil_}}) still panics 'a recursive type's member has the descriptor of another type' (exit 101, debug, fz2 run) on #1666's head 487b7f101 and on the stack top 6ccdd6fe1, as on develop 17922aabc. The audit says it is reached from forget_list_heads, not from the fold. So this commit's fix does not cover it: a second route to the same assertion.",
+      "timestamp": "2026-12-24T15:49:15Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A recursive type's member has the descriptor of another type: X = list+(Y), Y = list(X) | cons(X, list+ Y) panics",
   "type": "bug",
-  "updated_at": "2026-12-24T15:47:29Z"
+  "updated_at": "2026-12-24T15:49:15Z"
 }
