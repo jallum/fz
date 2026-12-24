@@ -20,11 +20,15 @@
     {
       "text": "R5 KILLED by its machine check, 2026-12-23 (/Users/j5n/Workspace/fz-probes/fold-proposal/MODEL-RESULTS-R5.md): refuses valid k3 (turn(n,[a|as],bs) -\u003e turn(n-1,bs,[a,a|as])); does not end where growth goes through a return (k4, c29) or sits in a part inside a tuple (k6, t5); rows 22/39/139/300 for 0-3 added frame kinds; discovery order changes the types on a_flat and c6arg. Held: R4's killers accepted, no wrong type found, 8 refining programs equal the least solution. Lesson: growth belongs to a place inside a value in one state; a rule keyed on (step, column) is too coarse and one keyed on the path too fine. No third candidate until the produced-vs-expected comparison on the climbing decoder (fold-proposal/growth/) is in.",
       "timestamp": "2026-12-24T03:30:01Z"
+    },
+    {
+      "text": "Frame change (user, 2026-12-24): cases are never mixed; the dispatch matrix is extended to types. Rows rules R6/R6b/R6c struck (G-9..G-12). Trace: fz-probes/fold-proposal/TRACE-MATRIX.md. Candidates under check: CANDIDATE-C.md (model running), CANDIDATE-M.md (matrix walk writes the equations; predictions written, not yet run).",
+      "timestamp": "2026-12-24T18:31:48Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Row candidate R4 survives its machine check and audit",
   "type": "task",
-  "updated_at": "2026-12-24T03:30:01Z"
+  "updated_at": "2026-12-24T18:31:48Z"
 }
