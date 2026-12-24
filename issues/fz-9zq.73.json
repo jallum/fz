@@ -19,11 +19,15 @@
     {
       "text": "EVIDENCE from JSON (2026-12-23): g116.fz (/Users/j5n/Workspace/fz-probes/9zq-80/removal/audit/programs/g116.fz) reaches this walk on UNMODIFIED 5dd2f4266 as a SMALL whole program (earlier cases here were fixtures under odd job orders). Stack (evidence/g116-control-open-job-stack.txt, 26 kernel frames): clash_fold_join \u003e clash_fold \u003e fold_clash \u003e solve_equations \u003e absorb_axis\u003cListSig\u003e \u003e clause_is_covered \u003e settled_nodes \u003e is_subtype \u003e clauses_within / list_clause_empty \u003e keeps_no_non_empty_list \u003e split::list_clause_pieces \u003e is_empty \u003e is_disjoint \u003e clauses_disjoint / list_clause_empty \u003e intersect \u003e dnf::intersect_clauses \u003e covers \u003e diff. Open job 547 (value/3, AnalyzeActivation concluding its input contributions: World::normalize_contributions); the type is about 47 nodes and the row is ONE row of 6,422 characters; entry is from the solver's own normal form (absorb_axis asking whether a clause is covered): the explosion is inside a solve, not a caller's question. Limits: two samples 23 s apart; sub-question count not taken (this ticket's telemetry would settle it); whether it returns is unknown. Also evidence for fz-9zq.94.",
       "timestamp": "2026-12-23T21:49:25Z"
+    },
+    {
+      "text": "CAUTION from JSON (2026-12-24): the column-union ladder finding (and the evidence comments added to this ticket from the 9zq-80 removal work) was measured on 5dd2f4266 = develop + JSON's 33-commit UNMERGED stack, not on develop. A second agent on e1ed72ef1 finds the same program with the same removal COMPILES given a longer limit, in no more jobs (cost: sub-questions per ask; 38 such offers, no ladder). Read the comments as 'on 5dd2f4266, under audit' until the bisect says whether it is a property of the stack or of develop.",
+      "timestamp": "2026-12-24T02:45:05Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] One emptiness check over a few dozen recursive types asks 20,000 sub-questions and can overflow the stack",
   "type": "bug",
-  "updated_at": "2026-12-23T21:49:25Z"
+  "updated_at": "2026-12-24T02:45:05Z"
 }
