@@ -19,7 +19,7 @@
   ],
   "priority": 1,
   "status": "open",
-  "title": "A recursive tuple with a subtracted tuple overflows the compiler's stack or panics (39 and 33 of 3,000 random systems)",
+  "title": "The committing normal form builds a non-member that names a member (assert_cycles_stay_in_cluster): 62 of 3,000 random systems, 39 of them overflow the stack printing the panic",
   "type": "bug",
-  "updated_at": "2026-12-24T16:15:45Z"
+  "updated_at": "2026-12-24T16:17:03Z"
 }
