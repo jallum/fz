@@ -11,11 +11,15 @@
     {
       "text": "JSON, 2026-12-21: a witness on a checked-in fixture. 01944 (unicode_util) prints a wrong answer under pop-order seeds 2 and 3 on d528e919a (order-only measuring build /Users/j5n/Workspace/fz-otp-json/probes/recursion/measure2/fz2, FZ_PROBE_ORDER=2/3; the other 8 orders are right). Grapheme clusters keep only their last code point: {\"gc crlf binary\", [10 | \"a\"]} for [~c\"\\r\\n\" | \"a\"], and {\"gc emoji zwj\", [128103 | \"x\"]} for [[128105, 8205, 128105, 8205, 128103] | \"x\"]. Same shape as f5/zwj.fz.",
       "timestamp": "2026-12-22T00:27:00Z"
+    },
+    {
+      "text": "EVIDENCE from JSON (2026-12-24, UNAUDITED; audit confirming whether it is this ticket or new, with the first differing job): /Users/j5n/Workspace/fz-probes/fold-proposal/guarantees/programs/g7_wrong_output.fz prints [128103 | \"x\"] where the right answer is [[128105, 8205, ...] | \"x\"], exit 0, under test-only job orders on e1ed72ef1 and on a4574a9c4; the shipped order is right. Looks like the same zwj fault.",
+      "timestamp": "2026-12-24T02:45:00Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A program's output changes with the agenda's pop order (01944 under seeds 2 and 3)",
   "type": "bug",
-  "updated_at": "2026-12-22T00:27:00Z"
+  "updated_at": "2026-12-24T02:45:00Z"
 }
