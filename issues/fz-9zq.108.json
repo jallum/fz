@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T15:49:29Z",
+  "description": "From JSON (reply 1798127357, 2026-12-24). Seed 199 of the generated corpus (fz-9zq.93.10): fz2 run panics at kernel/mod.rs:695 'a recursive type's member has the descriptor of another type' on UNMODIFIED develop 17922aabc, exit 101, outside the fold; STILL panics on #1666's head 487b7f101 (fz-9zq.77's own commit) and on the stack top 6ccdd6fe1: a SECOND ROUTE to the same assertion, reached from forget_list_heads, not the fold; .77's commit is a different route and is green. Probe: /Users/j5n/Workspace/fz-probes/fold-proposal/closure/audit/probes/199-min.fz (12-line reduction; Elixir prints {7, {:x, {:e}}, {7, :nil_}}). DONE WHEN: 199-min as a red fixture/kernel test (no panic; prints Elixir's output); cause named at forget_list_heads (why it builds a member whose descriptor is another type); fix at the cause; removals named. Related fz-9zq.77 (#1666, the other route), fz-9zq.93.10. Board searched (forget_list_heads, descriptor of another type; limit 30): nothing equal. Owner: unassigned (kernel; JSON provisional or codex-return-fold).",
+  "id": "fz-9zq.108",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "A recursive type's member has the descriptor of another type: reached from forget_list_heads (seed 199 of the generated corpus)",
+  "type": "bug",
+  "updated_at": "2026-12-24T15:49:29Z"
+}
