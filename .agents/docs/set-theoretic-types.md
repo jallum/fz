@@ -272,15 +272,20 @@ head and tail make them (`Types::cell_sig`): the head joined with the cells of t
 tail's lists, and what the tail ends in. Two walks replace a descriptor's children
 (`crates/fz-types/src/kernel/children.rs`). `Descr::rename_children` renames: each
 child gets another id for what it holds, and a cell's `elem` and `last` are renamed
-with the rest. It takes a function from id to id that cannot build a type. The
-recursive solver walks this way. So does `replace_members` in
-`crates/fz-types/src/kernel/clash.rs`, which is not a renaming: it puts a reference
-where a member was, and a cell whose tail it replaces keeps the `elem` and `last` it
-had over the member. After `clash_fold_join` such a type can hold a list whose
-second cell `Types::list_element_type` leaves out. `Types::map_children` may change what a child holds; it asks about
-a cell's head and tail alone and builds a changed cell over the two with
-`cell_sig`. Instantiation, the runtime reading, the structural surface, literal
-widening, list-head forgetting and the closure-surface erasures walk this way, and
+with the rest. It takes a function from id to id that cannot build a type. Only
+the recursive solver walks this way. One of its walks is not a renaming, a known
+fault: `equation_graph` in `crates/fz-types/src/kernel/recursive.rs` names a child
+that mentions a binder by the node of its equation, so a cell whose tail names a
+binder keeps the `elem` and `last` it had over the empty binder. `unfold_folded`
+reads them again for a clause that is one plain signature and leaves a clause that
+intersects or subtracts as it was: with `X = int | [:a | Y]` and
+`Y = int | ([:b | X] - [:b | int])`, `Y` holds `[:b, :a | int]` and
+`Types::list_element_type(Y)` is `:b`. `Types::map_children` may change what a
+child holds; it asks about a cell's head and tail alone and builds a changed cell
+over the two with `cell_sig`. Instantiation, the runtime reading, the structural
+surface, literal widening, list-head forgetting, the closure-surface erasures and
+the clash fold's replacement of recursive members by references
+(`replace_members` in `crates/fz-types/src/kernel/clash.rs`) walk this way, and
 the clause-domain envelope builds its cells the same way. So `[int | a]` at
 `a := non_empty_list(int)` is `cons_cell(int, non_empty_list(int))`, the lists of
 two or more ints, under that id. For a frame built from two such cells, popping twice retrieves

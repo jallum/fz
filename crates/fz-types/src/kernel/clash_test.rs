@@ -1239,3 +1239,32 @@ fn an_excluded_head_cannot_return_through_an_exact_tail_back_edge() {
     let grown = t.clash_fold_join(folded, genuine).unwrap_or(grown);
     assert!(t.is_subtype(&genuine, &grown));
 }
+
+/// `K = int | [[int | int] | K]` joined with a cell over `[K | K]`. The head
+/// of the joined type's tail holds a list whose second cell is itself headed
+/// by `[int | int]`, so that cell is among its elements.
+#[test]
+fn a_joined_cell_over_a_member_holds_the_cells_of_what_replaced_the_member() {
+    let mut t = Types::new();
+    let int = t.int();
+    let pair = t.cons_cell(int, int);
+    let k = t.recursive(1, |t, own| {
+        let cell = t.cons_cell(pair, own[0]);
+        vec![t.union(int, cell)]
+    })[0];
+    let over_itself = t.cons_cell(k, k);
+    let longer = t.cons_cell(pair, over_itself);
+    let joined = t.clash_fold_join(k, longer).expect("the two fold");
+
+    let tail = t.list_tail_type(&joined);
+    let head = t.list_head_type(&tail);
+    let second_cell = t.cons_cell(pair, pair);
+    let rest = t.cons_cell(second_cell, int);
+    let value = t.cons_cell(pair, rest);
+    assert!(t.is_subtype(&value, &head), "the head holds the list");
+    let elements = t.list_element_type(&head);
+    assert!(
+        t.is_subtype(&second_cell, &elements),
+        "the list's second cell is one of the head's elements"
+    );
+}
