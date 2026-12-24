@@ -9,9 +9,15 @@
   "id": "fz-9zq.93.8",
   "labels": [],
   "parent": "fz-9zq.93",
+  "comments": [
+    {
+      "text": "First half (a failing test per guarantee), 2026-12-23, UNAUDITED: all eight fail on e1ed72ef1 and on a4574a9c4; evidence /Users/j5n/Workspace/fz-probes/fold-proposal/guarantees/NOTES.md. G1 keyed frames two answers; G2 16 of 4,050 joins lose values; G3 live2 adds 7,482 values outside the written closure; G4 the tried measure rises on every fold; G5 kernel-level only (6 rounds vs 5); G6 one offer inside the union and no row (row store, nothing folds); G7 different final types, refusals and one wrong output under test-only job orders; G8 30x32 nodes cost 1,166,188 sub-questions. G1, G2, G3, G8 pass if the fold does nothing: each needs 'and a fold happened'. CONFLICTS with earlier evidence (taken on 5dd2f4266, not rerun there): the refused decoder compiles with a 55 s limit in no more jobs (so there it is cost per ask, G8, not extra rounds); 38 offers in no row, not 137, and no ladder. Second half (each removal shown by deletion) not started.",
+      "timestamp": "2026-12-24T02:44:06Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Each fold guarantee has a test that fails today, and each removal is shown by deleting it",
   "type": "task",
-  "updated_at": "2026-12-24T02:07:49Z"
+  "updated_at": "2026-12-24T02:44:06Z"
 }
