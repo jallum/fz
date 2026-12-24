@@ -7,9 +7,15 @@
   "id": "fz-9zq.96",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "From bugs-and-cleanup grouping (2026-12-24): part (2) 'a cycle panic overflows the stack while formatting its message' is confirmed as the mechanism of 39 of 39 stack overflows in 3,000 random systems: assert_cycles_stay_in_cluster (recursive.rs:1167) rendering its own message (sharing::height recurses over a cycle through a non-member). Probe: the message printed as ids only exits 101 at recursive.rs:1167. See fz-9zq.105 (recast).",
+      "timestamp": "2026-12-24T16:17:05Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A cycle whose member subtracts its own name does not panic, and a cycle panic does not overflow the stack while formatting its message",
   "type": "bug",
-  "updated_at": "2026-12-23T18:26:28Z"
+  "updated_at": "2026-12-24T16:17:05Z"
 }
