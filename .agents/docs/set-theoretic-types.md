@@ -243,6 +243,14 @@ tried again, and widening runs again only if that fusion merged a pair
 the other rectangles are examined. If that coordinate survives the carving,
 the ordinary typed union supplies its handle. For example, after joining
 `A` and `B`, joining `{tag,A}` and `{tag,B}` can reuse that child result.
+A coordinate the carving builds gets its id once, when the carving is done, and the ids
+decide which rectangles agree (`Types::carve_tuple_rects`). `{[], :ok} | {[int, ...], :ok}`
+is `{[int], :ok}`, over the same `[int]` that a third rectangle `{[int], :other}` has. If
+the ids show two rectangles that differ in one coordinate, the axis is carved again, with
+at least one rectangle fewer at the end; while a recursive cluster commits, a coordinate
+with no id yet ends the repeats, and a pair that could fuse may remain. Two orders of
+joining the same rectangles can still leave different carvings of one type. In a recursive type an id is found by solving
+equations, so a coordinate that the carving will still change is not given one.
 During a cluster commit, a new coordinate that reaches recursion needs an
 existing handle. A nested tuple union can rediscover the member being
 committed even when every immediate child of the coordinate predates it.
