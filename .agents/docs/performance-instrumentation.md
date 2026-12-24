@@ -276,7 +276,11 @@ times the entries walked.
 A branch contributes the size of each answer it combines. A value or call
 with a single successor keeps the returned map, so even a straight line
 with many values live at once contributes zero. This counts map transfers
-only. Captures and argument reads can still take work on a straight line.
+only. A continuation reads its captures in the live map, upgrades callable
+demand there, and joins each read into that entry’s own slot. An unread
+capture still has an explicit slot. Two entries can share storage while
+only one reads the value. A receive also joins the demands shared by its
+outcomes. None of these slot updates transfers a live map.
 
 **Backend requests and pull sessions** —
 `fz.compiler2.backend_request.started` / `finished` bracket one request for a

@@ -1708,18 +1708,19 @@ impl DemandWalk<'_, '_> {
                 }
             }
             LoweredTail::Receive(receive) => {
-                let ignore = RuntimeDemand::ignore();
                 for target in receive
                     .outcomes
                     .iter()
                     .map(|edge| edge.target)
                     .chain(receive.after.iter().map(|after| after.entry))
                 {
-                    let shared = self.entries[target.as_u32() as usize]
-                        .captures
-                        .iter()
-                        .map(|capture| live.get(capture).unwrap_or(&ignore));
-                    record_entry_capture_demands(self.out, target, shared);
+                    let captures = &self.entries[target.as_u32() as usize].captures;
+                    let slots = entry_capture_slots(self.out, target, captures.len());
+                    for (capture, slot) in captures.iter().zip(slots) {
+                        if let Some(demand) = live.get(capture) {
+                            slot.join_assign(demand);
+                        }
+                    }
                 }
             }
             _ => {}
@@ -1769,15 +1770,8 @@ impl DemandWalk<'_, '_> {
                 join_map_demand(&mut self.out.value_demands, value, demand.clone());
                 (value, demand)
             });
-        let capture_demands = entry
-            .captures
-            .iter()
-            .map(|capture| {
-                let demand = live.remove(capture).unwrap_or(RuntimeDemand::ignore());
-                continuation_capture_demand(facts, self.callable_flows, *capture, demand)
-            })
-            .collect::<Vec<_>>();
-        record_entry_capture_demands(self.out, entry_id, capture_demands.iter());
+        let slots = entry_capture_slots(self.out, entry_id, entry.captures.len());
+        record_continuation_captures(facts, self.callable_flows, &mut live, &entry.captures, slots);
         for param in &entry.params {
             if let Some(demand) = live.remove(param) {
                 self.walks.note_parameter(*param, demand);
@@ -1785,11 +1779,6 @@ impl DemandWalk<'_, '_> {
         }
         if let Some((value, demand)) = delivered {
             live.insert(value, demand);
-        }
-        for (capture, demand) in entry.captures.iter().zip(capture_demands) {
-            if !demand.is_ignore() {
-                join_live_demand(&mut live, *capture, demand);
-            }
         }
         self.walks.note_walked();
         if facts.body.ways_in(entry_id).total() > 1 {
@@ -1813,12 +1802,30 @@ fn upgrade_joined_delivered_callable_value_demand(
     demand
 }
 
-fn continuation_capture_demand(
+fn record_continuation_captures(
+    facts: &RuntimeDemandFacts<'_>,
+    callable_flows: &mut CallableFlowBuilder,
+    live: &mut LiveDemands,
+    captures: &[ValueId],
+    slots: &mut [RuntimeDemand],
+) {
+    for (&capture, slot) in captures.iter().zip(slots) {
+        let Some(demand) = live.get_mut(&capture) else { continue };
+        if demand.is_ignore() {
+            live.remove(&capture);
+            continue;
+        }
+        upgrade_continuation_capture(facts, callable_flows, capture, demand);
+        slot.join_assign(demand);
+    }
+}
+
+fn upgrade_continuation_capture(
     facts: &RuntimeDemandFacts<'_>,
     callable_flows: &mut CallableFlowBuilder,
     capture: ValueId,
-    mut demand: RuntimeDemand,
-) -> RuntimeDemand {
+    demand: &mut RuntimeDemand,
+) {
     if demand.is_callable()
         && facts.callable_origin(capture).is_none()
         && value_is_callable(facts, capture)
@@ -1830,8 +1837,7 @@ fn continuation_capture_demand(
     {
         demand.callable.escape = true;
     }
-    record_first_class_boundary_demand(facts, callable_flows, capture, &demand, None);
-    demand
+    record_first_class_boundary_demand(facts, callable_flows, capture, demand, None);
 }
 
 fn value_depends_on_callsite_return(facts: &RuntimeDemandFacts<'_>, value: ValueId) -> bool {
@@ -2862,21 +2868,14 @@ fn record_call_arg_demands(out: &mut ExecutableRuntimeDemand, callsite: CallSite
     }
 }
 
-fn record_entry_capture_demands<'a>(
+fn entry_capture_slots(
     out: &mut ExecutableRuntimeDemand,
     entry_id: ControlEntryId,
-    observed: impl ExactSizeIterator<Item = &'a RuntimeDemand>,
-) {
-    let slot = out
-        .entry_capture_demands
+    count: usize,
+) -> &mut [RuntimeDemand] {
+    out.entry_capture_demands
         .entry(entry_id)
-        .or_insert_with(|| vec![RuntimeDemand::ignore(); observed.len()]);
-    if slot.len() < observed.len() {
-        slot.resize(observed.len(), RuntimeDemand::ignore());
-    }
-    for (existing, observed) in slot.iter_mut().zip(observed) {
-        existing.join_assign(observed);
-    }
+        .or_insert_with(|| vec![RuntimeDemand::ignore(); count])
 }
 
 fn record_call_return_demand(
