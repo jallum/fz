@@ -7,9 +7,15 @@
   "id": "fz-9zq.105",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "From JSON closure audit (2026-12-24; develop 17922aabc): panics and stack overflows on a clause difference at the top of a step: [] | ({:x, X} - {:x, :e}) (5 panics, 4 overflows of 40). Same family.",
+      "timestamp": "2026-12-24T15:47:27Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A recursive tuple with a subtracted tuple overflows the compiler's stack or panics (39 and 33 of 3,000 random systems)",
   "type": "bug",
-  "updated_at": "2026-12-24T03:53:14Z"
+  "updated_at": "2026-12-24T15:47:27Z"
 }
