@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-24T21:30:55Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-9zq.93",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "A valid program is refused because the stored input row drops a list's head: the clause that never matches reaches an extern whose spec fails",
   "type": "bug",
-  "updated_at": "2026-12-24T21:30:55Z"
+  "updated_at": "2026-12-24T21:31:05Z"
 }
