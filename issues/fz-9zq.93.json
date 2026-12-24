@@ -23,11 +23,15 @@
     {
       "text": "From JSON (2026-12-24; base develop 17922aabc; audited): (a) 113 of 400 small generated VALID programs (generator fold-proposal/stored/U/audit/gen.py seeds 1-400; Elixir runs them) do not finish compiling within 10 s on UNMODIFIED develop: the refusal is broad, not a corner. (b) A second fault, separate from fz-9zq.106: a fold answer is not a fixed point of the step that made the offer: fuzz 204, 231 and climb2 c70 on unmodified develop: the union/return ask answers every round and each answer contains the previous one (c70 through grow/1's return: one standing return, joined, asked and stored, so NOT the row/union mismatch). No measure falls: this ticket's own subject. Next: kernel-level 'does a fold answer close' over contexts with one and several holes against the least solution (fold-proposal/closure/PREDICTION.md).",
       "timestamp": "2026-12-24T14:51:33Z"
+    },
+    {
+      "text": "CORRECTION from JSON (2026-12-24, finding 1798125104): of the earlier item (b), fuzz 204, 231 and m47 FINISH on unmodified develop 17922aabc; they climb only under JSON's arm U patch. On unmodified develop the 'fold answer is not a fixed point' fault is shown by climb2 c70 and by a kernel sweep only. Read the earlier comment accordingly. CLOSURE EXPERIMENT (kernel level, 17922aabc, prediction first, UNAUDITED; fold-proposal/closure/NOTES.md): two of four hypotheses failed. Steps with two holes, and holes under an element union, DO close when the whole offer is asked at once (111/111, 56/56; some WIDER, none NARROWER). Open: c70 (three holes: {X} beside cons(X, X)); union arms offered one at a time (9 open, 28 wider); 3 of 312 pairs and 91 of 1,144 triples in a sweep. New candidate faults (after audit): the fold HANGS (32 cases stuck inside the fold at a 20 s cap; smallest step {:a, {:e, X}} or {:b, {:c, {:e, X}}} with arms offered separately: probably fz-9zq.73's family) and one fold answer loses offered values ([X | []] or [:a | X] or [X | X], seed [], arms separate: probably fz-9zq.92). HELD: building the solution of X = P or F(X) directly, with the step KEPT rather than rediscovered from two snapshots, closes at once and equals the least solution in 306 of 306 cases and from all 1,033 priors the climbs reached, no refusal or panic: December design's rule (cycles are solved, not climbed), fresh evidence.",
+      "timestamp": "2026-12-24T15:11:53Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A fold's climb has a measure that falls, or the program is widened: which non-ending climbs are order, lineage, or growth",
   "type": "task",
-  "updated_at": "2026-12-24T14:51:33Z"
+  "updated_at": "2026-12-24T15:11:53Z"
 }
