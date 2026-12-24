@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-23T20:42:01Z",
@@ -14,8 +14,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Account for each continuation capture once where its demand can change",
   "type": "task",
-  "updated_at": "2026-12-24T01:57:07Z"
+  "updated_at": "2026-12-24T01:57:20Z"
 }
