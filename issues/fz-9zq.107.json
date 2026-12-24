@@ -7,9 +7,15 @@
   "id": "fz-9zq.107",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "PAPER from bugs-and-cleanup (2026-12-24; develop 17922aabc; probes fz-probes/9zq107/: reentry-probe.patch, reentry-path.txt, two-ids.txt, sys.rs; nothing built): REPRODUCED through Types::recursive (kernel test, same three equations) and solve_recursive: exit 101 at mod.rs:1931; without K it solves. CAUSE (traced): resolve_classes interns a class; its list normal form (merge_cells_that_differ_only_in_tail) asks union(A,B); A and B recursive so recursive_operation opens Union(A,B); the body mentions its own binder so recursive_operation pops the open entry and calls solve_equations; INSIDE that solve equation_graph -\u003e unfold_folded -\u003e intern -\u003e normal_form asks union(A,B) AGAIN; the key is no longer open so a full second computation runs and remembers Ty(50); the outer solve returns Ty(78); remember finds the key taken: panic. An operation is asked again by the solve of its own equations after it stopped answering for itself. SECOND FAULT under it: Ty(50) and Ty(78) are ONE set (equivalent both ways) with two ids: fz-9zq.97's ground (one set, one id). Not .84 (its probes exit 0 on develop; seen only under fz-9zq.80) nor .96. FIX DIRECTION (design): the solve must not need the operation it is solving: (a) the pending binder keeps answering for its key until the solve commits (protocol must admit a binder of the set being solved inside equation_graph's interning) or (b) equation_graph builds nodes without set operations reaching recursive operands. Ruled out: tolerating a second remember (hides the two ids). Touches recursive_operation, solve_equations, equation_graph = the interning protocol; same family as fz-9zq.108 (partition before normal form).",
+      "timestamp": "2026-12-24T15:59:41Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A three-member recursive system panics: Types::recursive must not re-enter the same operand pair",
   "type": "bug",
-  "updated_at": "2026-12-24T15:47:24Z"
+  "updated_at": "2026-12-24T15:59:41Z"
 }
