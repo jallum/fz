@@ -7,9 +7,15 @@
   "id": "fz-jxo.5",
   "labels": [],
   "parent": "fz-jxo",
+  "comments": [
+    {
+      "text": "Coordinator 2026-12-24: the blocking edge from fz-jxo.4 is removed so the ticket can start: .4 is MERGED (53f107e1f) and its develop run is in progress; the ordering reason (same file) is satisfied by the merge. If that run goes red, work on .5 stops until each red is named.",
+      "timestamp": "2026-12-24T01:57:07Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Account for each continuation capture once where its demand can change",
   "type": "task",
-  "updated_at": "2026-12-24T01:57:05Z"
+  "updated_at": "2026-12-24T01:57:07Z"
 }
