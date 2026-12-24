@@ -11,11 +11,15 @@
     {
       "text": "From JSON closure audit (2026-12-24; develop 17922aabc): panics and stack overflows on a clause difference at the top of a step: [] | ({:x, X} - {:x, :e}) (5 panics, 4 overflows of 40). Same family.",
       "timestamp": "2026-12-24T15:47:27Z"
+    },
+    {
+      "text": "From bugs-and-cleanup (2026-12-24; 3,000 random systems on develop 17922aabc): 2,927 ok, 39 stack overflows (this ticket), 34 panics in three classes owned by the interning-protocol design (.107/.108): 7 re-ask (mod.rs:1931), 4 member equal to an already-interned type (mod.rs:695; seeds 684 946 2167 2972), 23 assert_cycles_stay_in_cluster (recursive.rs:1167). Bugs now groups the 39 overflows by cause.",
+      "timestamp": "2026-12-24T16:15:45Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A recursive tuple with a subtracted tuple overflows the compiler's stack or panics (39 and 33 of 3,000 random systems)",
   "type": "bug",
-  "updated_at": "2026-12-24T15:47:27Z"
+  "updated_at": "2026-12-24T16:15:45Z"
 }
