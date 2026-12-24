@@ -1595,3 +1595,85 @@ fn cells_headed_by_a_member_merge_their_closed_tails() {
     })[0];
     assert_eq!(two_cells, one_cell, "one meaning has one id");
 }
+
+/// Asserts the type holds `value`, and that its element type is exactly
+/// `cells`, the cells its lists can hold: it leaves none of them out and adds
+/// nothing beyond them. What a type holds and what it says its lists hold are
+/// one answer.
+fn assert_element_type_is(t: &mut Types, ty: Ty, value: Ty, cells: &[Ty]) {
+    assert!(
+        t.is_subtype(&value, &ty),
+        "{} holds {}",
+        t.display(&ty),
+        t.display(&value)
+    );
+    let elements = t.list_element_type(&ty);
+    let none = t.none();
+    let expected = cells.iter().fold(none, |joined, &cell| t.union(joined, cell));
+    for cell in cells {
+        assert!(
+            t.is_subtype(cell, &elements),
+            "{} holds {} but its element type {} leaves out {}",
+            t.display(&ty),
+            t.display(&value),
+            t.display(&elements),
+            t.display(cell)
+        );
+    }
+    assert!(
+        t.is_subtype(&elements, &expected),
+        "the lists of {} hold only {}, but its element type is {}",
+        t.display(&ty),
+        t.display(&expected),
+        t.display(&elements)
+    );
+}
+
+/// `X = E | [:a | Y]`, `Y = E | (([:b | X]) - S)`: a cell over a member is
+/// subtracted from. Returns `Y`.
+fn subtracted_partner(t: &mut Types, end: Ty, subtracted: impl Fn(&mut Types) -> Ty) -> Ty {
+    let (a, b) = (t.atom_lit("a"), t.atom_lit("b"));
+    let solved = t.recursive(2, |t, me| {
+        let a_cell = t.cons_cell(a, me[1]);
+        let b_cell = t.cons_cell(b, me[0]);
+        let removed = subtracted(t);
+        let kept = t.difference(b_cell, removed);
+        vec![t.union(end, a_cell), t.union(end, kept)]
+    });
+    solved[1]
+}
+
+/// A cell whose tail is a member of the equations it sits in has the tail's
+/// cells as its own, whatever its clause subtracts: `Y` below holds
+/// `[:b, :a]`, so its elements are `:a | :b`. Three systems, each
+/// subtracting a different set from the `:b` cell.
+#[test]
+fn a_subtracted_cell_over_a_member_holds_the_members_cells() {
+    let mut t = Types::new();
+    let (a, b, nil, int) = (t.atom_lit("a"), t.atom_lit("b"), t.empty_list(), t.int());
+    let a_list = t.cons_cell(a, nil);
+    let b_then_a = t.cons_cell(b, a_list);
+
+    let one_b = |t: &mut Types| {
+        let (b, nil) = (t.atom_lit("b"), t.empty_list());
+        t.cons_cell(b, nil)
+    };
+    let as_written = subtracted_partner(&mut t, nil, one_b);
+    assert_element_type_is(&mut t, as_written, b_then_a, &[a, b]);
+
+    let only_bs = |t: &mut Types| {
+        let b = t.atom_lit("b");
+        t.list(b)
+    };
+    let every_b_list = subtracted_partner(&mut t, nil, only_bs);
+    assert_element_type_is(&mut t, every_b_list, b_then_a, &[a, b]);
+
+    let b_then_int = |t: &mut Types| {
+        let (b, int) = (t.atom_lit("b"), t.int());
+        t.cons_cell(b, int)
+    };
+    let improper = subtracted_partner(&mut t, int, b_then_int);
+    let a_then_int = t.cons_cell(a, int);
+    let b_a_int = t.cons_cell(b, a_then_int);
+    assert_element_type_is(&mut t, improper, b_a_int, &[a, b]);
+}
