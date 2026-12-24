@@ -1219,7 +1219,7 @@ has to stop where it started.
   the non-list ends stay terminators. That is the one normal form of a list
   tail, and `fold_tail` is the one function that computes it. `Types::cons`,
   `possibly_empty_cons` and the list normal form call it on an ordinary tail;
-  the solver calls it on each plain list clause of the equation graph before
+  the solver calls it on each positive list cell of the equation graph before
   the graph is searched for cycles (`unfold_folded`), reading a binder in a
   tail as its right-hand side (`fold_tail_read_by`). A terminator that is the
   clause's own binder therefore leaves no cycle: `[] | cons(int, X)` is
@@ -1229,8 +1229,10 @@ has to stop where it started.
   tail that is not recursive, so `μt. binary | [int] | [t | t]` allows an int
   before a non-int element, as `cons(x, [int] | binary)` does. A cycle through
   the elements (`μt. int | [t]`) is not a terminator and stays a recursive
-  type distinct from `[int]`. A clause that intersects or subtracts keeps its
-  spelling.
+  type distinct from `[int]`. A cell folds whatever its clause subtracts:
+  with `X = [] | [:a | Y]` and `Y = [] | ([:b | X] - [:b])`, `Y` holds
+  `[:b, :a]` and its elements are `:a | :b` (the kernel test
+  `a_subtracted_cell_over_a_member_holds_the_members_cells`).
 
 ### Callable signatures in input rows
 

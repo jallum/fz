@@ -723,31 +723,31 @@ impl Types {
         nodes
     }
 
-    /// [`Self::unfold`] with each list clause's terminator folded through the
-    /// tails it leads to, binders included, as `Types::cons` folds a tail that
-    /// is not a binder: `[] | cons(int, X)` where `X` is itself reads `[int]`.
-    /// Only a clause that is one plain sig is folded; a clause that
-    /// intersects or subtracts keeps its spelling.
+    /// [`Self::unfold`] with each list cell's elements and terminator folded
+    /// through the tails it leads to, binders included, as `Types::cons` folds
+    /// a tail that is not a binder: `[] | cons(int, X)` where `X` is itself
+    /// reads `[int]`. A cell's cells are its own whatever its clause
+    /// intersects it with or subtracts from it, so every positive cell folds.
     fn unfold_folded(&mut self, ty: &Ty, binders: &[TypeVarId], bodies: &[Ty]) -> Descr {
         let mut d = self.unfold(ty, binders, bodies);
         for at in 0..d.lists.len() {
-            let clause = &d.lists[at];
-            let plain = clause.neg.is_empty() && clause.pos.len() == 1;
-            let Some(cons) = clause.pos.first().and_then(|sig| sig.cons).filter(|_| plain) else {
-                continue;
-            };
-            let (elem, last) = self.fold_tail_read_by(cons.elem, cons.last, &mut |types, tail| {
-                types.read_binder_tail(tail, binders, bodies)
-            });
-            if self.is_empty(&elem) || self.is_empty(&last) {
-                continue;
+            for sig in 0..d.lists[at].pos.len() {
+                let Some(cons) = d.lists[at].pos[sig].cons else {
+                    continue;
+                };
+                let (elem, last) = self.fold_tail_read_by(cons.elem, cons.last, &mut |types, tail| {
+                    types.read_binder_tail(tail, binders, bodies)
+                });
+                if self.is_empty(&elem) || self.is_empty(&last) {
+                    continue;
+                }
+                d.lists[at].pos[sig].cons = Some(ConsSig {
+                    tail: cons.tail,
+                    head: cons.head,
+                    elem,
+                    last,
+                });
             }
-            d.lists[at].pos[0].cons = Some(ConsSig {
-                tail: cons.tail,
-                head: cons.head,
-                elem,
-                last,
-            });
         }
         d
     }
