@@ -15,11 +15,15 @@
     {
       "text": "CAUTION from JSON (2026-12-24): the column-union ladder finding (and the evidence comments added to this ticket from the 9zq-80 removal work) was measured on 5dd2f4266 = develop + JSON's 33-commit UNMERGED stack, not on develop. A second agent on e1ed72ef1 finds the same program with the same removal COMPILES given a longer limit, in no more jobs (cost: sub-questions per ask; 38 such offers, no ladder). Read the comments as 'on 5dd2f4266, under audit' until the bisect says whether it is a property of the stack or of develop.",
       "timestamp": "2026-12-24T02:45:02Z"
+    },
+    {
+      "text": "CORRECTION from JSON audit (2026-12-24, /Users/j5n/Workspace/fz-probes/fold-proposal/guarantees/audit/AUDIT.md), superseding the earlier caution: the column-union climb IS on DEVELOP: develop e1ed72ef1 + reopen guard removed: g22, j104, g123 capped at 60 s with rows growing +161 characters a round (controls exit 0). The 27-line decoder: develop e1ed72ef1 + removal compiles (1,515 jobs, right output); stack 5dd2f4266 + removal climbs (+284 a round); stack a614ac484 + removal compiles, so that ONE program's ladder arrives with fz-9zq.80's commit. Read the earlier comments as: 'on develop e1ed72ef1 for g22/j104/g123; the 27-line program only on stack 5dd2f4266'. NOT tested on develop: 'asking the row stops it' and endlessness.",
+      "timestamp": "2026-12-24T03:02:47Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "An activation's input rows settle: value/3 on 01978 ends with 14 rows, 13 of them subtypes of another member",
   "type": "bug",
-  "updated_at": "2026-12-24T02:45:02Z"
+  "updated_at": "2026-12-24T03:02:47Z"
 }
