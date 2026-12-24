@@ -19,11 +19,15 @@
     {
       "text": "CORRECTION from JSON audit (2026-12-24, /Users/j5n/Workspace/fz-probes/fold-proposal/guarantees/audit/AUDIT.md), superseding the earlier caution: the column-union climb IS on DEVELOP: develop e1ed72ef1 + reopen guard removed: g22, j104, g123 capped at 60 s with rows growing +161 characters a round (controls exit 0). The 27-line decoder: develop e1ed72ef1 + removal compiles (1,515 jobs, right output); stack 5dd2f4266 + removal climbs (+284 a round); stack a614ac484 + removal compiles, so that ONE program's ladder arrives with fz-9zq.80's commit. Read the earlier comments as: 'on develop e1ed72ef1 for g22/j104/g123; the 27-line program only on stack 5dd2f4266'. NOT tested on develop: 'asking the row stops it' and endlessness.",
       "timestamp": "2026-12-24T03:02:49Z"
+    },
+    {
+      "text": "From JSON (2026-12-24; base develop 17922aabc; audited): (a) 113 of 400 small generated VALID programs (generator fold-proposal/stored/U/audit/gen.py seeds 1-400; Elixir runs them) do not finish compiling within 10 s on UNMODIFIED develop: the refusal is broad, not a corner. (b) A second fault, separate from fz-9zq.106: a fold answer is not a fixed point of the step that made the offer: fuzz 204, 231 and climb2 c70 on unmodified develop: the union/return ask answers every round and each answer contains the previous one (c70 through grow/1's return: one standing return, joined, asked and stored, so NOT the row/union mismatch). No measure falls: this ticket's own subject. Next: kernel-level 'does a fold answer close' over contexts with one and several holes against the least solution (fold-proposal/closure/PREDICTION.md).",
+      "timestamp": "2026-12-24T14:51:33Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A fold's climb has a measure that falls, or the program is widened: which non-ending climbs are order, lineage, or growth",
   "type": "task",
-  "updated_at": "2026-12-24T03:02:49Z"
+  "updated_at": "2026-12-24T14:51:33Z"
 }
