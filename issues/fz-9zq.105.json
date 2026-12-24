@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T03:53:14Z",
+  "description": "From JSON audit2 (2026-12-24; fold-proposal/guarantees/audit2/AUDIT.md; base develop 17922aabc): over 3,000 random systems, recursive tuples with a subtracted tuple OVERFLOW THE STACK in 39 (probes/ovf.rs) and PANIC in 33 (34 on base); two named systems in the audit. A compiler fault on input is an error that must be loud and typed (compile error or a solved answer), never a stack overflow or panic: see the fz-j41 stance (the compiler does not overflow its own stack). Not traced. DONE WHEN: each class red-first (a test per distinct system: no overflow, no panic), the cause named, the fix at the cause (no depth cap as compensation), removals named. Board searched (overflow / panic / tuple subtraction; limit 30): nothing equal; adjacent fz-9zq.65 (JSON decoder pop reductions: stack overflow). Owner: unassigned (kernel: JSON provisional).",
+  "id": "fz-9zq.105",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "A recursive tuple with a subtracted tuple overflows the compiler's stack or panics (39 and 33 of 3,000 random systems)",
+  "type": "bug",
+  "updated_at": "2026-12-24T03:53:14Z"
+}
