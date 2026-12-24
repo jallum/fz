@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T03:53:13Z",
+  "description": "From JSON audit2 (2026-12-24; /Users/j5n/Workspace/fz-probes/fold-proposal/guarantees/audit2/AUDIT.md; base develop 17922aabc, same on base and on #1684): over 3,000 random systems, 105 solved sets lose values the equations hold (verdicts by the exact evaluator probes/refeval.py, no kernel code; compared by presence, NOT explained one by one). Named witness: X = [] | [:c|X] | ([:c|X] - [:c | list(:b)]) does not hold [:c] (raw/pr1684-absorb.txt). Distinct from fz-9zq.102 (element projection; #1684) and from the fold-join losses of fz-9zq.92 (reopen meet; 24 of 4,050 joins). DONE WHEN: each of the 105 explained by cause (grouped), the groups red-first as property tests (a solved set holds every value its equations hold), fixed at the cause with removals named; counts named; pins listed. Board searched (lose values / loses / subtraction / panic; limit 30): nothing equal. Owner: unassigned (kernel: JSON provisional).",
+  "id": "fz-9zq.104",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "A solved recursive set loses values the equations hold (105 of 3,000 random systems)",
+  "type": "bug",
+  "updated_at": "2026-12-24T03:53:13Z"
+}
