@@ -716,7 +716,7 @@ impl Types {
             next += 1;
         }
         for node in &mut nodes {
-            node.map_children(&mut |child, _| match node_of.get(&child) {
+            node.rename_children(&|child| match node_of.get(&child) {
                 Some(n) => Ty(NODE_BASE + *n as u32),
                 None => child,
             });
@@ -803,7 +803,7 @@ impl Types {
         };
         let end = base + graph.len() as u32;
         for mut d in graph.drain(..) {
-            d.map_children(&mut |child, _| to_arena(child));
+            d.rename_children(&|child| to_arena(child));
             let attrs = node_attrs(&self.interner.attrs, &d, base);
             self.interner.push_unindexed(d, attrs);
         }
@@ -821,7 +821,7 @@ impl Types {
                 *d = Descr::none();
                 continue;
             }
-            d.map_children(&mut |child, _| {
+            d.rename_children(&|child| {
                 let node = child.0.checked_sub(base).filter(|n| (*n as usize) < empty.len());
                 match node {
                     Some(n) if empty[n as usize] => none,
@@ -834,7 +834,7 @@ impl Types {
             self.interner.arena[ty.0 as usize] = d;
         }
         for mut d in self.interner.arena.drain(base as usize..) {
-            d.map_children(&mut |child, _| {
+            d.rename_children(&|child| {
                 if child.0 >= base {
                     Ty(child.0 - base + NODE_BASE)
                 } else {
@@ -908,7 +908,7 @@ impl Types {
                 .iter()
                 .map(|node| {
                     let mut d = node.clone();
-                    d.map_children(&mut |child, _| {
+                    d.rename_children(&|child| {
                         if child.0 >= NODE_BASE {
                             names[classes[(child.0 - NODE_BASE) as usize]]
                         } else {
@@ -990,7 +990,7 @@ impl Types {
             if !cyclic {
                 let class = group[0];
                 let mut d = graph[representative[class]].clone();
-                d.map_children(&mut |child, _| rewrite(child, &resolved, &|_| None));
+                d.rename_children(&|child| rewrite(child, &resolved, &|_| None));
                 resolved[class] = Some(self.intern(d));
                 continue;
             }
@@ -999,7 +999,7 @@ impl Types {
                 .iter()
                 .map(|class| {
                     let mut d = graph[representative[*class]].clone();
-                    d.map_children(&mut |child, _| rewrite(child, &resolved, &local));
+                    d.rename_children(&|child| rewrite(child, &resolved, &local));
                     d
                 })
                 .collect();
@@ -1081,7 +1081,7 @@ impl Types {
             .map(|i| (self.type_var(TypeVarId(CANON_TAG | i as u32)), Ty(NODE_BASE + i as u32)))
             .collect::<HashMap<_, _>>();
         for d in &mut graph {
-            d.map_children(&mut |ty, _| names.get(&ty).copied().unwrap_or(ty));
+            d.rename_children(&|ty| names.get(&ty).copied().unwrap_or(ty));
         }
         let (classes, shapes) = self.refine(&graph);
         let resolved = self.resolve_classes(&graph, &classes, shapes);
@@ -1118,7 +1118,7 @@ impl Types {
             .iter()
             .map(|shape| {
                 let mut d = shape.clone();
-                d.map_children(&mut |child, _| names.get(&child).map_or(child, |at| ids[*at]));
+                d.rename_children(&|child| names.get(&child).map_or(child, |at| ids[*at]));
                 d
             })
             .collect();

@@ -6412,16 +6412,31 @@ fn runtime_list_sig(
     let Some(cons) = sig.cons else {
         return Some(sig);
     };
+    // A run-time test never reaches a list's terminator: it reads cells, and
+    // a cell holds its tail, not what the tail ends in. So a value that
+    // passes is known to end anywhere.
+    let reads_cells_alone =
+        purpose == RuntimeEnvelopePurpose::Predicate && polarity == RuntimeEnvelopePolarity::Positive;
+    if let Some(tail) = cons.tail.filter(|_| !reads_cells_alone) {
+        let head = runtime_envelope(types, cons.head, polarity, purpose, bounds);
+        let tail = runtime_envelope(types, tail, polarity, purpose, bounds);
+        if types.is_empty(&head) || types.is_empty(&tail) {
+            return sig.empty.then(ListSig::empty);
+        }
+        let unchanged = head == cons.head && Some(tail) == cons.tail;
+        let cell = if unchanged { cons } else { types.cell_sig(head, tail) };
+        return Some(ListSig {
+            empty: sig.empty,
+            cons: Some(cell),
+        });
+    }
     let elem = runtime_envelope(types, cons.elem, polarity, purpose, bounds);
     let head = if cons.head == cons.elem {
         elem
     } else {
         runtime_envelope(types, cons.head, polarity, purpose, bounds)
     };
-    // A run-time test never reaches a list's terminator: it reads cells, and
-    // a cell holds its tail, not what the tail ends in. So a value that
-    // passes is known to end anywhere.
-    let last = if purpose == RuntimeEnvelopePurpose::Predicate && polarity == RuntimeEnvelopePolarity::Positive {
+    let last = if reads_cells_alone {
         types.core.terminator
     } else {
         runtime_envelope(types, cons.last, polarity, purpose, bounds)
@@ -6432,11 +6447,7 @@ fn runtime_list_sig(
     Some(ListSig {
         empty: sig.empty,
         cons: Some(ConsSig {
-            tail: if purpose == RuntimeEnvelopePurpose::Predicate && polarity == RuntimeEnvelopePolarity::Positive {
-                None
-            } else {
-                cons.tail.map(|t| runtime_envelope(types, t, polarity, purpose, bounds))
-            },
+            tail: None,
             head,
             elem,
             last,
@@ -6662,7 +6673,7 @@ fn fold_self_nested_closures(t: &mut Types, a: Ty, enclosing: &[ClosureTarget]) 
             *conj = Conj::top();
         }
     }
-    folded.map_children(&mut |ty, role| match role {
+    t.map_children(folded, &mut |t, ty, role| match role {
         ChildRole::Value | ChildRole::StructModule => t.fold_self_nested_closures_under(&ty, enclosing),
         ChildRole::Surface | ChildRole::LiteralSurface => ty,
         ChildRole::Capture { kind, fn_id } => {
@@ -6673,8 +6684,7 @@ fn fold_self_nested_closures(t: &mut Types, a: Ty, enclosing: &[ClosureTarget]) 
             }
             t.fold_self_nested_closures_under(&ty, &inside)
         }
-    });
-    folded
+    })
 }
 
 /// Every finite atom set widened to `atom`, at any depth a value can sit in:
@@ -6686,8 +6696,7 @@ fn widen_literals(t: &mut Types, a: Ty) -> Descr {
     if base.looks_empty() {
         return base;
     }
-    let mut widened = base;
-    widened.map_children(&mut |ty, role| match role {
+    let mut widened = t.map_children(base, &mut |t, ty, role| match role {
         ChildRole::Value | ChildRole::Capture { .. } => t.widen_literals(&ty),
         ChildRole::StructModule | ChildRole::Surface | ChildRole::LiteralSurface => ty,
     });
@@ -6717,13 +6726,12 @@ fn forget_list_heads(t: &mut Types, a: Ty, map_value: fn(&mut Types, &Ty) -> Ty)
         cons.tail = None;
         cons.head = cons.elem;
     }
-    forgotten.map_positive_children(&mut |ty, role| match role {
+    t.map_positive_children(forgotten, &mut |t, ty, role| match role {
         ChildRole::Value => map_value(t, &ty),
         // A function that accepts more is a different, smaller set of
         // functions, so what a callable accepts and returns stays as stated.
         ChildRole::StructModule | ChildRole::Surface | ChildRole::LiteralSurface | ChildRole::Capture { .. } => ty,
-    });
-    forgotten
+    })
 }
 
 /// Brands erased at every depth. A brand refines the structure held in the
@@ -6989,12 +6997,11 @@ fn aligned_children(t: &Types, any: Ty, pat: &Descr, wit: &Descr, side: BindingS
 
 /// `d` with each child type but a closure's captures replaced by what `f`
 /// makes of it.
-fn map_recursive_inputs_with(t: &mut Types, mut d: Descr, f: &mut impl FnMut(&mut Types, Ty) -> Ty) -> Descr {
-    d.map_children(&mut |ty, role| match role {
+fn map_recursive_inputs_with(t: &mut Types, d: Descr, f: &mut impl FnMut(&mut Types, Ty) -> Ty) -> Descr {
+    t.map_children(d, &mut |t, ty, role| match role {
         ChildRole::Capture { .. } => ty,
         _ => f(t, ty),
-    });
-    d
+    })
 }
 
 #[cfg(test)]
