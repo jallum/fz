@@ -16,11 +16,15 @@
     {
       "text": "ANSWERED by /Users/j5n/Workspace/fz-probes/fold-proposal/closure/NOTES.md and closure/audit/AUDIT.md (develop 17922aabc). Plain equations solve EQUAL to the least solution; guards, differences and projections of the unknown do not (wrong and wide answers, panics, overflows, one hang). Six kernel prerequisites proposed to the Coordinator. Not closed: .93.1 (rows) is still open and this ticket is blocked by it in the graph; the content goes into .93.9.",
       "timestamp": "2026-12-24T15:46:56Z"
+    },
+    {
+      "text": "ANSWERED by JSON's closure audit (2026-12-24; fold-proposal/closure/audit/AUDIT.md; develop 17922aabc): the surviving claim is NARROWED: building a cycle's solution directly from its step equals the least solution for PLAIN equations only (constructors, unions, arrows, list elements, improper tails, maps/structs: 306/306, 500 random systems, 88/88, 23/24). r1 and c70 written from source: every column EQUAL; g22's whole cycle by hand with projections resolved: every column EQUAL to the oracle's independent view. Kernel prerequisites for a 'solve the cycle' design: three-member panic (fz-9zq.107), seven-equation hang (.73), narrower-than-least-solution (.104/.89 shapes), projection of an unsolved name (.89), clause-difference panics/overflows (.105), seed 199 panic (own ticket, via forget_list_heads).",
+      "timestamp": "2026-12-24T15:49:27Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "What the kernel solver must accept to solve a cycle's system",
   "type": "task",
-  "updated_at": "2026-12-24T15:46:56Z"
+  "updated_at": "2026-12-24T15:49:27Z"
 }
