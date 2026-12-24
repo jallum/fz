@@ -15,11 +15,15 @@
     {
       "text": "EVIDENCE from JSON (2026-12-24, UNAUDITED; audit confirming whether it is this ticket or new, with the first differing job): /Users/j5n/Workspace/fz-probes/fold-proposal/guarantees/programs/g7_wrong_output.fz prints [128103 | \"x\"] where the right answer is [[128105, 8205, ...] | \"x\"], exit 0, under test-only job orders on e1ed72ef1 and on a4574a9c4; the shipped order is right. Looks like the same zwj fault.",
       "timestamp": "2026-12-24T02:45:00Z"
+    },
+    {
+      "text": "AUDIT from JSON (2026-12-24, base develop e1ed72ef1): g7_wrong_output.fz is byte-identical to this ticket's zwj.fz. First differing job: job 485 of the wrong order (seed 4), analysing gc_grow/4: it runs REBASED, so its folded input row splits back into separate rows; the matching jobs in the right orders are not rebased. WHY it rebases is not traced.",
+      "timestamp": "2026-12-24T03:02:53Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A program's output changes with the agenda's pop order (01944 under seeds 2 and 3)",
   "type": "bug",
-  "updated_at": "2026-12-24T02:45:00Z"
+  "updated_at": "2026-12-24T03:02:53Z"
 }
