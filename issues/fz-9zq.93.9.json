@@ -4,7 +4,8 @@
     "fz-9zq.93.1",
     "fz-9zq.93.2",
     "fz-9zq.93.3",
-    "fz-9zq.93.4"
+    "fz-9zq.93.4",
+    "fz-9zq.93.5"
   ],
   "blocks": [],
   "created": "2026-12-24T02:06:00Z",
@@ -16,5 +17,5 @@
   "status": "open",
   "title": "The revised proposal: worked examples, diagrams, removal ledger, decisions for the user",
   "type": "task",
-  "updated_at": "2026-12-24T02:06:12Z"
+  "updated_at": "2026-12-24T02:06:14Z"
 }
