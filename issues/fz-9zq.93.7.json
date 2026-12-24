@@ -4,14 +4,16 @@
   "blocks": [
     "fz-9zq.93.9"
   ],
+  "closed_at": "2026-12-24T02:11:11Z",
+  "close_reason": "Elixir 1.20.4 behaviour recorded for 147 of 148 programs: /Users/j5n/Workspace/fz-probes/fold-proposal/corpus-elixir.tsv and .md, derived .exs in corpus-ex/. SAME 79, BOTH-FAIL 33, FZ-REFUSES-VALID 30, OUTPUT-DIFFERS 4 (c5 is a real wrong answer; three are print order or C truncation), FZ-ACCEPTS-RAISING 1 (audit5/p2), NOT-RUN 1. Caveat: valid means runs clean on the program's own input. Mechanical data; four rows spot-checked.",
   "created": "2026-12-24T02:05:57Z",
   "description": "Question F1. corpus-fz-today.tsv (148 programs) records fz's verdicts only: one wrong output and at least seven valid programs refused. Add Elixir 1.20.4's output or error for each. Paper only: nothing built in the compiler. Ledger: /Users/j5n/Workspace/fz-probes/fold-proposal/OPEN-QUESTIONS.md; rules: /Users/j5n/Workspace/fz-probes/fold-proposal/EXPERIMENT-RULES.md. Done when: the question has an answer with its evidence, an independent audit has checked it, and the ledger records it as ANSWERED or STRUCK.",
   "id": "fz-9zq.93.7",
   "labels": [],
   "parent": "fz-9zq.93",
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "The probe corpus carries Elixir's answer beside fz's verdict",
   "type": "task",
-  "updated_at": "2026-12-24T02:06:44Z"
+  "updated_at": "2026-12-24T02:11:11Z"
 }
