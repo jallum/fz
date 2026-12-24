@@ -11,11 +11,15 @@
     {
       "text": "From JSON (2026-12-23, 1798068367): a correct FOLD would not make this impossible by construction; this is an answer about a STORED list type (element projection / membership answer), not a fold result: it belongs to the single list form (fz-9zq.91). For .103 that is INFERRED, not proven. JSON does the one small search for an fz program that reaches it.",
       "timestamp": "2026-12-23T23:26:16Z"
+    },
+    {
+      "text": "COORDINATOR NOTE (2026-12-24): the repro was found on 5dd2f4266 = develop + JSON's unmerged 33-commit stack (see the CAUTION on fz-9zq.93). Before any fix: reproduce on current develop in a clean worktree; if develop does not show it, say which stack commit introduces it (then it is not a develop bug: close with that finding).",
+      "timestamp": "2026-12-24T02:45:07Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A list whose cells hold itself as head and tail admits a value it does not hold",
   "type": "bug",
-  "updated_at": "2026-12-23T23:26:16Z"
+  "updated_at": "2026-12-24T02:45:07Z"
 }
