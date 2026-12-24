@@ -129,7 +129,7 @@
 //! nothing is safe there and reaches all five. This is the one statement of
 //! that exclusion; every other site points here.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::TyCtx;
 use super::conj::Conj;
@@ -137,7 +137,7 @@ use super::descr::Descr;
 use super::dnf::is_dnf_top;
 use super::emptiness::{self, ListDenotation, NonEmptyLists};
 use super::map_line;
-use super::sigs::{ConsSig, ListSig, MapDomain, MapSig, ResourceSig, TupleSig};
+use super::sigs::{ArrowSig, ConsSig, ListSig, MapDomain, MapSig, ResourceSig, TupleSig};
 use super::{Coord, Ty};
 
 /// Install one axis's clauses into an otherwise contentless descriptor. The
@@ -445,6 +445,133 @@ pub(super) fn list_clause_of(denotation: ListDenotation, intern: &mut dyn FnMut(
                 ListSig::non_empty_headed(head, elem, intern(cut.last))
             })
             .collect(),
+    }
+}
+
+/// The signatures with an uninhabited coordinate read for what they hold.
+///
+/// No list has a cell whose first element, elements, tail or ending has no
+/// value, so such a cell goes and the signature keeps only its `[]`. A
+/// negative that then holds nothing subtracts nothing, and goes too. A
+/// positive that holds nothing empties its clause, which
+/// [`drop_empty_clauses`] removes.
+///
+/// `none` is the one interned type that has no value, so no query is needed.
+pub(super) fn drop_what_holds_nothing(d: &mut Descr, none: Ty) {
+    for sig in d.lists.iter_mut().flat_map(|c| c.pos.iter_mut().chain(&mut c.neg)) {
+        sig.cons = sig
+            .cons
+            .filter(|cons| ![cons.head, cons.elem, cons.last].contains(&none) && cons.tail != Some(none));
+    }
+    drop_negatives(&mut d.tuples, |sig| sig.elems.contains(&none));
+    drop_negatives(&mut d.lists, |sig| !sig.empty && sig.cons.is_none());
+    drop_negatives(&mut d.resources, |sig| sig.payload == none);
+    drop_negatives(&mut d.maps, |sig| {
+        sig.fields.values().any(|field| !field.optional && field.ty == none)
+    });
+    drop_negatives(&mut d.funcs, |sig| {
+        sig.lit.as_ref().is_some_and(|lit| lit.captures.contains(&none))
+    });
+}
+
+fn drop_negatives<T>(clauses: &mut [Conj<T>], holds_nothing: impl Fn(&T) -> bool) {
+    for clause in clauses {
+        clause.neg.retain(|sig| !holds_nothing(sig));
+    }
+}
+
+/// Take a subtracted `[]` out of a clause, and write the clause as `[]` when
+/// that is all it holds. Says whether it is.
+///
+/// A clause that holds `[]` and has a positive with no cells holds no other
+/// list, whatever it subtracts: the flags alone decide, so a type variable in
+/// a subtracted cell changes nothing. Any other clause is asked whether what
+/// it meets and subtracts leaves a cell. That compares elements, so a clause
+/// that names a type variable waits for the substitution.
+pub(super) fn write_as_empty_list(
+    cx: TyCtx<'_>,
+    clause: &mut Conj<ListSig>,
+    names_a_variable: impl Fn(&Conj<ListSig>) -> bool,
+) -> bool {
+    subtract_empty_list(clause);
+    let only_empty = emptiness::clause_holds_empty(clause)
+        && (clause.pos.iter().any(|sig| sig.cons.is_none())
+            || (needs_element_arithmetic(clause)
+                && !names_a_variable(clause)
+                && emptiness::keeps_no_non_empty_list(cx, clause)));
+    if only_empty {
+        *clause = Conj::pos_of(ListSig::empty());
+    }
+    only_empty
+}
+
+/// A subtracted `[]` read off the `[]` flags of what it is subtracted from.
+fn subtract_empty_list(clause: &mut Conj<ListSig>) {
+    if clause.pos.is_empty() || !clause.neg.iter().any(ListSig::is_exact_empty) {
+        return;
+    }
+    for sig in &mut clause.pos {
+        sig.empty = false;
+    }
+    clause.neg.retain(|sig| !sig.is_exact_empty());
+}
+
+/// Whether reading a list clause's denotation has to MEET or SUBTRACT
+/// element types rather than only read the `[]` flags.
+///
+/// That arithmetic is what a type variable makes unsafe to bake in. The
+/// kernel reads a variable as an atom disjoint from everything else, so
+/// `list(α) ∧ list(int)` has no non-empty fragment and `non_empty_list(α)
+/// ∧ ¬non_empty_list(int)` subtracts nothing -- both true of the clause as
+/// it stands, neither true once `α` is substituted. The `[]` bookkeeping
+/// carries no such risk: it reads flags the substitution never touches.
+pub(super) fn needs_element_arithmetic(c: &Conj<ListSig>) -> bool {
+    c.pos.len() > 1 || c.neg.iter().any(|n| n.cons.is_some())
+}
+
+/// The callable axis with every vacuous arrow in its one written form.
+///
+/// An arrow with an uninhabited parameter constrains no call, so as a
+/// positive member it is every function of its arity and says nothing
+/// else. Beside another positive of the same arity it adds nothing and is
+/// dropped; alone it is written with every parameter `none` and the
+/// result `any`. Closure literals are specific functions and stay.
+///
+/// `is_empty_ty` is injected for the reason [`drop_empty_clauses`] states.
+pub(super) fn write_vacuous_arrows(
+    clauses: &mut [Conj<ArrowSig>],
+    any: Ty,
+    none: Ty,
+    is_empty_ty: &dyn Fn(&Ty) -> bool,
+) {
+    for clause in clauses {
+        let vacuous: Vec<bool> = clause
+            .pos
+            .iter()
+            .map(|sig| sig.lit.is_none() && sig.args.iter().any(is_empty_ty))
+            .collect();
+        if !vacuous.contains(&true) {
+            continue;
+        }
+        let mut stated: BTreeSet<usize> = clause
+            .pos
+            .iter()
+            .zip(&vacuous)
+            .filter(|(_, vacuous)| !**vacuous)
+            .map(|(sig, _)| sig.args.len())
+            .collect();
+        let mut vacuous = vacuous.into_iter();
+        clause.pos.retain_mut(|sig| {
+            if !vacuous.next().expect("one flag per positive") {
+                return true;
+            }
+            if !stated.insert(sig.args.len()) {
+                return false;
+            }
+            sig.args.fill(none);
+            sig.ret = any;
+            true
+        });
     }
 }
 
