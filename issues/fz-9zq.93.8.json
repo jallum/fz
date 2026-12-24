@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [
     "fz-9zq.93.9"
@@ -10,8 +10,8 @@
   "labels": [],
   "parent": "fz-9zq.93",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Each fold guarantee has a test that fails today, and each removal is shown by deleting it",
   "type": "task",
-  "updated_at": "2026-12-24T02:06:18Z"
+  "updated_at": "2026-12-24T02:07:49Z"
 }
