@@ -1,6 +1,7 @@
 //! What a plan asks, and in what order.
 
 use super::*;
+
 use crate::compiler2::dispatch_reachability::calculate_dispatch_reachability;
 use crate::compiler2::types::ClosureTarget;
 use crate::compiler2::{SelectedCallee, World};
@@ -191,8 +192,7 @@ fn multi_target_summary_builds_receiver_type_dispatch_rows() {
         return_ty: None,
     };
 
-    let CallDestinations::Dispatch(dispatch) =
-        call_destinations(world.types_mut(), &summary).expect("dispatch should compile")
+    let CallRoute::Dispatch(dispatch) = call_route(world.types_mut(), &summary).expect("dispatch should compile")
     else {
         panic!("multi-target summary should dispatch");
     };
@@ -267,8 +267,8 @@ fn single_target_summary_stays_direct() {
 
     assert!(
         matches!(
-            call_destinations(world.types_mut(), &summary).expect("single target should not fail"),
-            CallDestinations::Direct(_)
+            call_route(world.types_mut(), &summary).expect("single target should not fail"),
+            CallRoute::Direct(_)
         ),
         "single-target callsites must remain ordinary direct calls"
     );
@@ -303,8 +303,8 @@ fn a_one_target_call_that_can_miss_tests_its_receiver_and_raises_at_a_miss() {
     assert!(can_miss.is_decision());
     assert!(!summary(None).is_decision());
 
-    let CallDestinations::Dispatch(dispatch) =
-        call_destinations(world.types_mut(), &can_miss).expect("one target with a last resort has a plan")
+    let CallRoute::Dispatch(dispatch) =
+        call_route(world.types_mut(), &can_miss).expect("one target with a last resort has a plan")
     else {
         panic!("a call that can miss is a decision, not a direct call");
     };
@@ -382,10 +382,10 @@ fn a_narrower_twin_the_seat_would_not_put_first_is_no_destination() {
             targets: arrival.clone(),
             return_ty: None,
         };
-        let destinations = call_destinations(world.types_mut(), &summary).expect("destinations should compile");
+        let destinations = call_route(world.types_mut(), &summary).expect("destinations should compile");
         assert_eq!(
             destinations,
-            CallDestinations::Direct(target(command)),
+            CallRoute::Direct(target(command)),
             "the narrow twin is seated second wherever it arrives, which is nowhere at all, so \
                  the callsite has one destination and makes no runtime choice",
         );
@@ -430,8 +430,7 @@ fn a_wider_domain_on_another_function_is_no_stand_in() {
         return_ty: None,
     };
 
-    let CallDestinations::Dispatch(dispatch) =
-        call_destinations(world.types_mut(), &summary).expect("destinations should compile")
+    let CallRoute::Dispatch(dispatch) = call_route(world.types_mut(), &summary).expect("destinations should compile")
     else {
         panic!("two functions are two destinations, however their domains nest");
     };
@@ -496,10 +495,10 @@ fn a_map_content_no_test_can_read_leaves_only_the_wider_arm() {
             targets: arrival.clone(),
             return_ty: None,
         };
-        let destinations = call_destinations(world.types_mut(), &summary).expect("destinations should compile");
+        let destinations = call_route(world.types_mut(), &summary).expect("destinations should compile");
         assert_eq!(
             destinations,
-            CallDestinations::Direct(wide.clone()),
+            CallRoute::Direct(wide.clone()),
             "nothing the plan emits separates the two, so the narrow arm is no choice at all \
                  and the callsite is a direct call on the arm that stands in for it -- arrived \
                  {arrival:?}",
@@ -543,8 +542,8 @@ fn common_callback_contract_covers_a_widened_map_input() {
             return_ty: None,
         };
         assert_eq!(
-            call_destinations(world.types_mut(), &summary).expect("map callback dispatch should compile"),
-            CallDestinations::Direct(wide.clone()),
+            call_route(world.types_mut(), &summary).expect("map callback dispatch should compile"),
+            CallRoute::Direct(wide.clone()),
             "the widened map surface covers the narrow one when callback contracts are shared",
         );
     }
@@ -594,8 +593,8 @@ fn a_narrower_arm_on_a_separating_axis_survives_and_is_seated_first() {
             targets: arrival.clone(),
             return_ty: None,
         };
-        let CallDestinations::Dispatch(dispatch) =
-            call_destinations(world.types_mut(), &summary).expect("destinations should compile")
+        let CallRoute::Dispatch(dispatch) =
+            call_route(world.types_mut(), &summary).expect("destinations should compile")
         else {
             panic!("an int arm the runtime can recognize is a destination, arrived {arrival:?}");
         };
@@ -683,8 +682,8 @@ fn a_narrow_surface_carrying_the_wider_test_is_not_dropped_for_it() {
             targets: arrival.clone(),
             return_ty: None,
         };
-        let CallDestinations::Dispatch(dispatch) =
-            call_destinations(world.types_mut(), &summary).expect("destinations should compile")
+        let CallRoute::Dispatch(dispatch) =
+            call_route(world.types_mut(), &summary).expect("destinations should compile")
         else {
             panic!("an arm admitting values its sibling refuses is a destination, arrived {arrival:?}");
         };
@@ -787,8 +786,7 @@ fn a_drop_that_dissolves_a_question_group_reseats_the_survivor_it_pinned() {
         targets: arrival,
         return_ty: None,
     };
-    let CallDestinations::Dispatch(dispatch) =
-        call_destinations(world.types_mut(), &summary).expect("destinations should compile")
+    let CallRoute::Dispatch(dispatch) = call_route(world.types_mut(), &summary).expect("destinations should compile")
     else {
         panic!("two arms of two callees the atom sets separate are two destinations");
     };
@@ -850,8 +848,7 @@ fn a_closure_literal_tells_two_indistinguishable_states_apart() {
         return_ty: None,
     };
 
-    let CallDestinations::Dispatch(dispatch) =
-        call_destinations(world.types_mut(), &summary).expect("destinations should compile")
+    let CallRoute::Dispatch(dispatch) = call_route(world.types_mut(), &summary).expect("destinations should compile")
     else {
         panic!("two reducers the runtime can name are two destinations");
     };
@@ -930,7 +927,7 @@ fn a_closure_nested_in_a_tuple_is_named_by_the_test() {
         "and the two questions must be disjoint: no value passes both",
     );
 
-    let CallDestinations::Dispatch(dispatch) = call_destinations(
+    let CallRoute::Dispatch(dispatch) = call_route(
         world.types_mut(),
         &CallSiteSummary {
             last_resort: None,
@@ -993,7 +990,7 @@ fn a_nested_callables_captures_are_a_question() {
         "and the two questions must be disjoint: no value passes both",
     );
 
-    let CallDestinations::Dispatch(dispatch) = call_destinations(
+    let CallRoute::Dispatch(dispatch) = call_route(
         world.types_mut(),
         &CallSiteSummary {
             last_resort: None,
@@ -1046,8 +1043,7 @@ fn arms_that_differ_only_in_their_lambda_are_told_apart_by_it() {
         return_ty: None,
     };
 
-    let CallDestinations::Dispatch(dispatch) =
-        call_destinations(world.types_mut(), &summary).expect("destinations should compile")
+    let CallRoute::Dispatch(dispatch) = call_route(world.types_mut(), &summary).expect("destinations should compile")
     else {
         panic!("two lambdas the runtime can name are two destinations");
     };
@@ -1100,8 +1096,7 @@ fn a_narrower_arm_the_runtime_can_still_recognize_stays() {
         return_ty: None,
     };
 
-    let CallDestinations::Dispatch(dispatch) =
-        call_destinations(world.types_mut(), &summary).expect("destinations should compile")
+    let CallRoute::Dispatch(dispatch) = call_route(world.types_mut(), &summary).expect("destinations should compile")
     else {
         panic!("a recognizable narrow arm must survive as a dispatch alternative");
     };
@@ -1184,8 +1179,8 @@ fn distinguishable_arms_are_seated_by_what_they_say_not_by_when_they_arrived() {
             targets: arrival.clone(),
             return_ty: None,
         };
-        let CallDestinations::Dispatch(dispatch) =
-            call_destinations(world.types_mut(), &summary).expect("destinations should compile")
+        let CallRoute::Dispatch(dispatch) =
+            call_route(world.types_mut(), &summary).expect("destinations should compile")
         else {
             panic!("two arms the callable axis separates are two destinations");
         };
@@ -1255,8 +1250,7 @@ fn an_arm_whose_test_admits_more_is_seated_after_the_arms_it_would_swallow() {
         return_ty: None,
     };
 
-    let CallDestinations::Dispatch(dispatch) =
-        call_destinations(world.types_mut(), &summary).expect("destinations should compile")
+    let CallRoute::Dispatch(dispatch) = call_route(world.types_mut(), &summary).expect("destinations should compile")
     else {
         panic!("three arms the callable column separates are three destinations");
     };
@@ -1332,8 +1326,8 @@ fn arms_over_disjoint_element_types_cannot_take_each_others_values() {
             targets: arrival.clone(),
             return_ty: None,
         };
-        let CallDestinations::Dispatch(dispatch) =
-            call_destinations(world.types_mut(), &summary).expect("destinations should compile")
+        let CallRoute::Dispatch(dispatch) =
+            call_route(world.types_mut(), &summary).expect("destinations should compile")
         else {
             panic!("two arms the callable axis separates are two destinations");
         };
@@ -1615,8 +1609,8 @@ fn arms_no_value_can_reach_both_of_are_not_a_seat_question() {
             targets: targets.clone(),
             return_ty: None,
         };
-        let CallDestinations::Dispatch(dispatch) =
-            call_destinations(world.types_mut(), &summary).expect("destinations should compile")
+        let CallRoute::Dispatch(dispatch) =
+            call_route(world.types_mut(), &summary).expect("destinations should compile")
         else {
             panic!("two arms subject 0 separates are two destinations");
         };
@@ -1719,8 +1713,8 @@ fn a_separated_run_a_meaning_bearing_pair_blocks_is_not_sorted_through() {
             targets: arrival.to_vec(),
             return_ty: None,
         };
-        let CallDestinations::Dispatch(dispatch) =
-            call_destinations(world.types_mut(), &summary).expect("destinations should compile")
+        let CallRoute::Dispatch(dispatch) =
+            call_route(world.types_mut(), &summary).expect("destinations should compile")
         else {
             panic!("three arms the tag question tells apart are three destinations");
         };
@@ -1915,8 +1909,7 @@ fn an_untested_position_is_not_a_separation() {
         targets: arms.to_vec(),
         return_ty: None,
     };
-    let CallDestinations::Dispatch(dispatch) =
-        call_destinations(world.types_mut(), &summary).expect("destinations should compile")
+    let CallRoute::Dispatch(dispatch) = call_route(world.types_mut(), &summary).expect("destinations should compile")
     else {
         panic!("both arms survive, so the callsite is a dispatch and not a direct call");
     };
@@ -2021,8 +2014,8 @@ fn a_list_head_drops_the_covered_arm_and_leaves_the_inseparable_pair_as_it_arriv
             targets: arrived.iter().map(|which| arms[slot(which)].clone()).collect(),
             return_ty: None,
         };
-        let CallDestinations::Dispatch(dispatch) =
-            call_destinations(world.types_mut(), &summary).expect("destinations should compile")
+        let CallRoute::Dispatch(dispatch) =
+            call_route(world.types_mut(), &summary).expect("destinations should compile")
         else {
             panic!("A and B are two destinations no rule may collapse, arrived {arrived:?}");
         };
@@ -2097,10 +2090,10 @@ fn an_arm_whose_head_overlaps_a_wider_one_is_no_destination_beside_it() {
             targets: arrival.clone(),
             return_ty: None,
         };
-        let destinations = call_destinations(world.types_mut(), &summary).expect("destinations should compile");
+        let destinations = call_route(world.types_mut(), &summary).expect("destinations should compile");
         assert_eq!(
             destinations,
-            CallDestinations::Direct(wide.clone()),
+            CallRoute::Direct(wide.clone()),
             "[int] and [int | :ok] agree at the head and disagree only in a tail no test \
                  reads, so the narrow arm can never be seated first and is no destination at all \
                  -- arrived {arrival:?}",
@@ -2172,8 +2165,8 @@ fn runtime_indistinguishable_arms_keep_the_order_they_arrived_in() {
             targets: arrival.clone(),
             return_ty: None,
         };
-        let CallDestinations::Dispatch(dispatch) =
-            call_destinations(world.types_mut(), &summary).expect("destinations should compile")
+        let CallRoute::Dispatch(dispatch) =
+            call_route(world.types_mut(), &summary).expect("destinations should compile")
         else {
             panic!("two functions are two destinations, however alike their domains look");
         };
@@ -2221,8 +2214,7 @@ fn callsite_summary_dispatches_on_the_surface_argument_that_distinguishes_target
         return_ty: None,
     };
 
-    let CallDestinations::Dispatch(dispatch) =
-        call_destinations(world.types_mut(), &summary).expect("dispatch should compile")
+    let CallRoute::Dispatch(dispatch) = call_route(world.types_mut(), &summary).expect("dispatch should compile")
     else {
         panic!("distinct targets require dispatch");
     };
@@ -2269,8 +2261,7 @@ fn a_call_on_a_module_value_is_chosen_by_the_module_ahead_of_its_arguments() {
         last_resort: None,
     };
 
-    let CallDestinations::Dispatch(dispatch) =
-        call_destinations(world.types_mut(), &summary).expect("dispatch should compile")
+    let CallRoute::Dispatch(dispatch) = call_route(world.types_mut(), &summary).expect("dispatch should compile")
     else {
         panic!("two modules are two destinations");
     };
@@ -2345,8 +2336,7 @@ fn a_miss_is_one_more_destination_selected_by_every_value_no_module_claims() {
         return_ty: None,
         last_resort: None,
     };
-    let CallDestinations::Dispatch(dispatch) =
-        call_destinations(world.types_mut(), &summary).expect("dispatch should compile")
+    let CallRoute::Dispatch(dispatch) = call_route(world.types_mut(), &summary).expect("dispatch should compile")
     else {
         panic!("a module and a miss are two destinations");
     };
@@ -2367,8 +2357,8 @@ fn a_miss_is_one_more_destination_selected_by_every_value_no_module_claims() {
     };
     assert!(
         matches!(
-            call_destinations(world.types_mut(), &only_a_miss).expect("one destination"),
-            CallDestinations::Direct(_)
+            call_route(world.types_mut(), &only_a_miss).expect("one destination"),
+            CallRoute::Direct(_)
         ),
         "a call no module answers goes straight to the raise"
     );
@@ -2387,8 +2377,7 @@ fn a_call_with_no_target_and_a_last_resort_passes_the_receiver_it_raises_for() {
         last_resort: Some(LastResort::protocol_undefined("Enumerable".to_string())),
     };
 
-    let CallDestinations::Dispatch(dispatch) =
-        call_destinations(world.types_mut(), &summary).expect("a raise-only plan builds")
+    let CallRoute::Dispatch(dispatch) = call_route(world.types_mut(), &summary).expect("a raise-only plan builds")
     else {
         panic!("a call that only raises is a decision with no arm");
     };
@@ -2808,8 +2797,8 @@ fn a_seed_moves_an_arrival_order_the_group_reversal_cannot() {
         return_ty: None,
     };
     let seated = |world: &mut World| {
-        let CallDestinations::Dispatch(dispatch) =
-            call_destinations(world.types_mut(), &summary).expect("destinations should compile")
+        let CallRoute::Dispatch(dispatch) =
+            call_route(world.types_mut(), &summary).expect("destinations should compile")
         else {
             panic!("three arms the atom tests separate are three destinations");
         };
@@ -3174,8 +3163,8 @@ fn a_covering_pair_blocks_the_repair_and_leaves_the_arrival_showing() {
             targets: arrival.to_vec(),
             return_ty: None,
         };
-        let CallDestinations::Dispatch(dispatch) =
-            call_destinations(world.types_mut(), &summary).expect("destinations should compile")
+        let CallRoute::Dispatch(dispatch) =
+            call_route(world.types_mut(), &summary).expect("destinations should compile")
         else {
             panic!("three distinguishable arms are three destinations");
         };
@@ -3257,8 +3246,8 @@ fn three_disjoint_atom_arms_settle_to_one_order_from_every_arrival() {
         return_ty: None,
     };
     let seated = |world: &mut World| {
-        let CallDestinations::Dispatch(dispatch) =
-            call_destinations(world.types_mut(), &summary).expect("destinations should compile")
+        let CallRoute::Dispatch(dispatch) =
+            call_route(world.types_mut(), &summary).expect("destinations should compile")
         else {
             panic!("three arms the atom tests separate are three destinations");
         };
@@ -3334,14 +3323,78 @@ fn closure_contracts_cannot_trade_tuple_positions_in_a_replacement() {
     let wide = vec![wide_pair, wide_list];
     let observed = observable_inputs(world.types_mut(), &[narrow.clone(), wide.clone()]);
     let questions = runtime_questions(world.types_mut(), &observed);
-    assert_eq!(questions[0], questions[1]);
+    assert!(
+        test_inside(&questions, 0, 1),
+        "everything the narrow member's test admits, the wide member's admits too, so the wide \
+             member is a candidate stand-in",
+    );
     assert!(!seats_before(world.types(), &questions, &observed, &[0], &[1]));
     assert_ne!(narrow_pair, wide_pair);
     let edges = [wrapper_edge(&mut world, narrow), wrapper_edge(&mut world, wide)];
     let selected = construction_member_selection(world.types_mut(), &edges).unwrap();
+    let mut members = selected.members;
+    members.sort_unstable();
     assert_eq!(
-        selected.members,
+        members,
         [0, 1],
         "the wider list must not let the crossed closure contracts delete the other member"
     );
+}
+
+/// Two specializations of one function whose inputs are lists that differ
+/// only in length -- one cell, and two or more -- share no value. A call that
+/// may hold either must reach the one whose input holds the value it sends:
+/// the two-cell specialization's entry is built for two cells, so a one-cell
+/// list routed into it has no second cell to read.
+#[test]
+fn list_inputs_that_differ_only_in_length_are_both_destinations() {
+    let _tel = ConfiguredTelemetry::new();
+    let mut world = World::new();
+    let types = world.types_mut();
+    let int = types.int();
+    let empty = types.empty_list();
+    let one_cell = types.cons_cell(int, empty);
+    let tail = types.non_empty_list(int);
+    let two_or_more = types.cons_cell(int, tail);
+    assert!(types.is_disjoint(&one_cell, &two_or_more));
+    let reverse = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "reverse", 1);
+    let target = |input| CallTargetSummary {
+        selector: None,
+        narrowed: false,
+        callee: SelectedCallee::Function(reverse),
+        surface_inputs: vec![input],
+        activation: None,
+        activation_inputs: None,
+        extern_params: None,
+        extern_projects: None,
+        return_ty: None,
+    };
+    for arrival in [
+        vec![target(one_cell), target(two_or_more)],
+        vec![target(two_or_more), target(one_cell)],
+    ] {
+        let summary = CallSiteSummary {
+            last_resort: None,
+            targets: arrival,
+            return_ty: None,
+        };
+        let route = call_route(world.types_mut(), &summary).expect("destinations should compile");
+        let CallRoute::Dispatch(dispatch) = route else {
+            panic!("both lengths stay destinations: {route:?}");
+        };
+        for sent in [one_cell, two_or_more] {
+            let reached = calculate_dispatch_reachability(world.types_mut(), &dispatch.plan, &[sent], &[]);
+            let inputs = reached
+                .outcomes
+                .iter()
+                .map(|outcome| dispatch.targets[outcome.0 as usize].surface_inputs[0])
+                .collect::<Vec<_>>();
+            assert_eq!(
+                inputs,
+                [sent],
+                "{} reaches only the target built for it, whatever order the targets arrived in",
+                world.types().display(&sent)
+            );
+        }
+    }
 }

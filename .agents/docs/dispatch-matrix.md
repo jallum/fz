@@ -703,9 +703,13 @@ the ordinary ones, and recurse into the captures exactly as a tuple's recurse
 into its positions. A capture test is a projection like any argument test: a
 list capture is asked its head, an int capture its presence.
 
-The list axis is `ListShapes`: which shapes the test admits, plus one HEAD
-question per list clause that admits a cons cell — the same one-per-clause rule,
-for the same correlation reason. A clause with several positive signatures or
+The list axis is `ListShapes`: which shapes the test admits, plus one CELL
+question (`ConsQuestion`) per list clause that admits a cons cell — the same
+one-per-clause rule, for the same correlation reason. A cell question asks the
+head, and asks the TAIL too where the clause names it exactly (`ConsSig::tail`):
+`[int | []]` and `[int | [int]]` ask the same head and disjoint tails, so the
+test tells one cell from two or more. The predicate envelope keeps an exact
+tail for the same reason, and the tail costs one more load. A clause with several positive signatures or
 with negations is not one element type, so either degrades the whole axis to the
 shape-only reading, which is what every clause answered before fz-kdt.107 step 3.
 An `[]`-only clause puts no head question: there is no cons cell to read.
@@ -719,12 +723,13 @@ head load is a one-sided test:
   heads a real separation: `[:false | :true]` against `[int]` can never both
   admit a value, so no seat between them owes a surface check.
 - ERASING ON ACCEPTANCE. A head inside the question proves nothing about the
-  tail, which no test reads. So two `NonEmpty` tests whose heads overlap AT ALL
+  tail, which no test reads unless the clause names it exactly. So two `NonEmpty` tests whose heads overlap AT ALL
   erase, however exactly the heads themselves are decided: `[int]` and
   `[int | :ok]` put the same question to a first element and disagree only about
   what may follow it.
 
-Disjoint heads are therefore the ONLY claimable separation, and this direction is
+Disjoint heads, and disjoint exact tails, are therefore the ONLY claimable
+separations, and this direction is
 load-bearing rather than conservative. The rule that shipped in the step-3
 proposal read "the heads differ" as separation; the prototype measured it seating
 `[int]` ahead of `[int | :ok]` on the precision preference, at which point
