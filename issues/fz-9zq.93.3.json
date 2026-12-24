@@ -4,7 +4,8 @@
     "fz-9zq.93.1"
   ],
   "blocks": [
-    "fz-9zq.93.4"
+    "fz-9zq.93.4",
+    "fz-9zq.93.9"
   ],
   "created": "2026-12-24T02:05:51Z",
   "description": "Questions B1, B3, B4. Filters and projections of unknowns (fz-9zq.89), unknowns as links not variables (fz-9zq.62.123), the uncovered forms (== between unknowns, apply/3, escaping closures, catch/exit), and the stated over-approximation for non-regular programs. Hand cases first, then kernel probes on unmodified code. Paper only: nothing built in the compiler. Ledger: /Users/j5n/Workspace/fz-probes/fold-proposal/OPEN-QUESTIONS.md; rules: /Users/j5n/Workspace/fz-probes/fold-proposal/EXPERIMENT-RULES.md. Done when: the question has an answer with its evidence, an independent audit has checked it, and the ledger records it as ANSWERED or STRUCK.",
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "What the kernel solver must accept to solve a cycle's system",
   "type": "task",
-  "updated_at": "2026-12-24T02:06:05Z"
+  "updated_at": "2026-12-24T02:06:11Z"
 }
