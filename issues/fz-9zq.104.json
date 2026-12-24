@@ -11,11 +11,15 @@
     {
       "text": "From JSON closure audit (2026-12-24; develop 17922aabc; probes in fold-proposal/closure/audit/AUDIT.md): a solved equation is NARROWER than its least solution when the unknown is guarded or sits beside its own difference: [] | int | [:b | X and list] | {:y, X} loses [:b] (16 of 36 guard steps, 14 of 20 difference-beside steps; fz-9zq.89/.104 shapes 7 of 15). Wrong answers: more evidence for this ticket.",
       "timestamp": "2026-12-24T15:47:25Z"
+    },
+    {
+      "text": "ACCEPTANCE CASE from JSON (2026-12-24; develop 17922aabc): /Users/j5n/Workspace/fz-probes/fold-proposal/closure/audit/probes/g22-source.txt = decoder g22's whole five-function cycle as 15 equations exactly as the source reads (pops as tl(tl stack) and hd(tl stack), dispatch as a test on the stack's head, acc ++ [v] as a recursion on acc's elements). Today the kernel solves it with 14 of 15 columns WIDER (key, cont, opush stacks become any) and apush's stack NARROWER (none, losing [:array, [], :seed]). The same system with each projection resolved by hand (probes/g22-saturated.txt, 16 equations, no operation on an unknown) solves EQUAL on all 16 and equals the hand oracle (fold-proposal/growth/EXPECTED-g22.md; expected_g22.py --view independent). DONE-WHEN (JSON's wording): g22-source.txt solves to the same answer as g22-saturated.txt. Runner: probes/sys.rs.",
+      "timestamp": "2026-12-24T16:19:15Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A solved recursive set loses values the equations hold (105 of 3,000 random systems)",
   "type": "bug",
-  "updated_at": "2026-12-24T15:47:25Z"
+  "updated_at": "2026-12-24T16:19:15Z"
 }
