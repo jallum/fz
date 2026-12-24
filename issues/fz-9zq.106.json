@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T04:14:09Z",
+  "description": "From JSON propose 1798085608 (2026-12-24; audited: /Users/j5n/Workspace/fz-probes/fold-proposal/growth/audit/AUDIT.md; repro /Users/j5n/Workspace/fz-probes/fold-proposal/growth/audit/repro/r1.fz). UNMODIFIED develop e1ed72ef1 (debug; NOT yet run on 17922aabc) refuses a VALID 9-line program (Elixir 1.20.4 runs it clean): fz2 exits 1 at the 15 s drive limit after 2,383 jobs; still fails at the 55 s limit (3,911 jobs). Program: def f(\u003c\u003c\"r\", r::bits\u003e\u003e, _m, _s), do: f(r, {\"s\"}, :nil_); def f(\u003c\u003c\"q\", r::bits\u003e\u003e, m, s), do: f(r, m, push(r, s)); def f(\u003c\u003c\u003e\u003e, m, s), do: {m, s}; def push(\u003c\u003c\"r\", _::bits\u003e\u003e, _s), do: :nil_; def push(_, s), do: {:x, s}; M.f(\"qqqrqq\", {1}, :nil_). Rows of f: row 1 ({\"s\"}, T), T = :nil_ | {:x, T}; row 2 ({1}, U), each round U becomes :nil_ | {:x, U}. Every value gained is CORRECT. MECHANISM (audited): World::fold_clashes_against_standing_row asks the fold against the column union (standing.joined()); the new U lies inside the joined T so the fold says nothing; the row store compares with each row, finds it in none, replaces row 2, and wakes the same job; two rows always, so the 8-row budget never acts. Condition: (1) a sibling column keeps two rows apart, (2) the joined column is already recursive because of the other row, (3) the function offers itself a type containing its own row. 4 of 15 variants climb (r1, v10, v11, v12); with {\"s\"} changed to {2} it compiles and is right. It is guarantee G6 of the fold paper (what is tested is not what is stored). Same family: fz-9zq.98, fz-9zq.93, fz-9zq.62.96 (closest on the board; JSON judged not equal). DONE WHEN: r1/v10/v11/v12 compile and print what Elixir prints; a red test first (r1 as a fixture, matrix); the fix at the cause (test what is stored), removals named; no cap/limit raise as compensation; first re-run r1 on current develop. Board searched (climb, without end, column union, stored; limit 30): no equal. Owner: unassigned (JSON provisional; may fold into the .93 proposal).",
+  "id": "fz-9zq.106",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "A function that offers itself a type holding its own row, beside a second row, is analysed without end",
+  "type": "bug",
+  "updated_at": "2026-12-24T04:14:09Z"
+}
