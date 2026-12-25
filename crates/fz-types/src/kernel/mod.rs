@@ -370,6 +370,7 @@ struct TypeInterner {
     /// about them.
     recursion: recursive::Recursion,
     element_differences: emptiness::ElementDifferences,
+    meets: emptiness::Meets,
     #[cfg(any(test, feature = "test-support"))]
     work: InterningWork,
 }
@@ -518,7 +519,13 @@ pub struct ComparisonCacheStats {
 enum Coord {
     Interned(Ty),
     Built(Box<Descr>),
-    TupleUnion { descr: Box<Descr>, left: Ty, right: Ty },
+    /// A descriptor kept for reuse, such as the meet of a set of types.
+    Shared(Rc<Descr>),
+    TupleUnion {
+        descr: Box<Descr>,
+        left: Ty,
+        right: Ty,
+    },
 }
 
 impl Coord {
@@ -526,6 +533,7 @@ impl Coord {
         match self {
             Self::Interned(ty) => cx.descr(ty),
             Self::Built(d) | Self::TupleUnion { descr: d, .. } => d,
+            Self::Shared(d) => d,
         }
     }
 
@@ -533,6 +541,7 @@ impl Coord {
         match self {
             Self::Interned(ty) => Cow::Borrowed(cx.descr(&ty)),
             Self::Built(d) | Self::TupleUnion { descr: d, .. } => Cow::Owned(*d),
+            Self::Shared(d) => Cow::Owned(Rc::unwrap_or_clone(d)),
         }
     }
 }
@@ -549,6 +558,7 @@ pub(super) struct TyCtx<'a> {
     addresses: &'a [Vec<addressed::AddrStep>],
     recursion: &'a recursive::Recursion,
     element_differences: &'a emptiness::ElementDifferences,
+    meets: &'a emptiness::Meets,
     #[cfg(any(test, feature = "test-support"))]
     tuple_emptiness_steps: &'a std::cell::Cell<usize>,
     #[cfg(any(test, feature = "test-support"))]
@@ -566,9 +576,16 @@ impl<'a> TyCtx<'a> {
     /// no cluster is being committed and no child is a node of an equation
     /// still being solved: what such a descriptor denotes no longer changes.
     fn answer_lifetime(&self, d: &Descr) -> recursive::AnswerLifetime {
+        self.types_lifetime(d.children().map(|(child, _)| child))
+    }
+
+    /// How long a fact about `types` stays true: what they denote changes
+    /// while a cluster is being committed, and a node of a settle is taken
+    /// back when the settle ends.
+    fn types_lifetime(&self, mut types: impl Iterator<Item = Ty>) -> recursive::AnswerLifetime {
         if !self.recursion.committing.is_empty() {
             recursive::AnswerLifetime::Root
-        } else if d.children().any(|(child, _)| self.attrs(&child).unsettled()) {
+        } else if types.any(|ty| self.attrs(&ty).unsettled()) {
             recursive::AnswerLifetime::Settle
         } else {
             recursive::AnswerLifetime::Lasting
@@ -688,7 +705,11 @@ impl TypeInterner {
 
     /// Take back every id from `len` up. Only unindexed nodes are ever taken
     /// back, and nothing outside the equation being solved names them.
+    /// Whatever was kept about those ids is forgotten with them, before an id
+    /// can name another type.
     fn truncate(&mut self, len: usize) {
+        self.recursion.end_settle();
+        self.meets.end_settle();
         self.arena.truncate(len);
         self.attrs.truncate(len);
     }
@@ -734,6 +755,7 @@ impl TypeInterner {
             addresses: &[],
             recursion: &self.recursion,
             element_differences: &self.element_differences,
+            meets: &self.meets,
             #[cfg(any(test, feature = "test-support"))]
             tuple_emptiness_steps: &work.tuple_emptiness_steps,
             #[cfg(any(test, feature = "test-support"))]
@@ -1677,6 +1699,7 @@ impl Types {
                     Coord::Interned(ty) => ty,
                     Coord::TupleUnion { descr, left, right } => self.union_with_descr(left, right, |_| *descr),
                     Coord::Built(descr) => self.intern(*descr),
+                    Coord::Shared(descr) => self.intern(Rc::unwrap_or_clone(descr)),
                 })
                 .collect();
             d.tuples.push(axis::tuple_rectangle(elems));

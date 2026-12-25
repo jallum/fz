@@ -1329,9 +1329,11 @@ fn system() -> (Types, System) {
 /// answers it asks 7,310,572; the system holds about a thousand distinct ones.
 /// Keeping a decided answer about the settle's nodes only until its root
 /// question closes, it asks 9,776; keeping it until the settle ends, 6,814.
+/// With each meet of a set of types built once, a type met again adds no
+/// question and a set met in another order has the same spelling: 6,704.
 /// 177 of them are the containment checks of 30 recursive unions that would
 /// otherwise intern a new id (`Types::recursive_union_standing_operand`).
-const QUESTIONS_ASKED_AT_MOST: u64 = 6_814;
+const QUESTIONS_ASKED_AT_MOST: u64 = 6_704;
 
 #[test]
 fn a_question_answered_once_is_not_asked_again_while_its_root_is_open() {
@@ -1392,5 +1394,30 @@ fn an_answer_whose_assumption_failed_is_not_kept_for_the_settle() {
     assert_eq!(
         differing, 0,
         "{differing} of {checked} kept answers differ from a fresh decision"
+    );
+}
+
+#[test]
+fn the_meet_of_a_set_of_types_is_built_once() {
+    let (mut t, sys) = system();
+    let _ = t.settle(sys.nodes);
+    let meets = &t.interner.meets;
+    let sets = meets.sets_built.borrow().len();
+    assert!(sets > 0, "the settle met no set of types, so this case shows nothing");
+    assert_eq!(
+        meets.builds.get(),
+        sets,
+        "a meet was built again for a set of types already met"
+    );
+}
+
+#[test]
+fn a_meet_over_a_settles_nodes_does_not_outlive_the_settle() {
+    let (mut t, sys) = system();
+    let _ = t.settle(sys.nodes);
+    assert_eq!(
+        t.interner.meets.settling_held(),
+        0,
+        "a meet over the settle's nodes is still held after their ids were taken back"
     );
 }

@@ -62,7 +62,11 @@ impl<C: Coordinate> Pieces<C> for FirstPiece {
 enum Evidence {
     Unconstrained,
     Empty,
-    Inhabited(Coord),
+    /// The meet of `types`, a sorted set of interned types.
+    Inhabited {
+        met: Coord,
+        types: Vec<Ty>,
+    },
 }
 
 impl Evidence {
@@ -70,15 +74,22 @@ impl Evidence {
     /// transition is a plain set intersection, so inhabited evidence degrades
     /// to `Empty` only on a genuine set fact.
     fn meet(self, cx: TyCtx<'_>, ty: Ty) -> Self {
-        let next = match self {
+        let (met, types) = match self {
             Self::Empty => return Self::Empty,
-            Self::Unconstrained => Coord::Interned(ty),
-            Self::Inhabited(prev) => Coord::Built(Box::new(prev.descr(cx).intersect(cx.descr(&ty)))),
+            Self::Unconstrained => (Coord::Interned(ty), vec![ty]),
+            Self::Inhabited { met, mut types } => {
+                let Err(at) = types.binary_search(&ty) else {
+                    return Self::Inhabited { met, types };
+                };
+                types.insert(at, ty);
+                let met = cx.meets.met(cx, &types, || met.descr(cx).intersect(cx.descr(&ty)));
+                (Coord::Shared(met), types)
+            }
         };
-        if next.descr(cx).is_empty(cx) {
+        if met.descr(cx).is_empty(cx) {
             Self::Empty
         } else {
-            Self::Inhabited(next)
+            Self::Inhabited { met, types }
         }
     }
 
@@ -88,8 +99,62 @@ impl Evidence {
         match self {
             Self::Unconstrained => Some(Coord::Built(Box::new(top()))),
             Self::Empty => None,
-            Self::Inhabited(d) => Some(d),
+            Self::Inhabited { met, .. } => Some(met),
         }
+    }
+}
+
+/// The meets of sets of interned types that list clauses' positive cells ask
+/// for. A meet is a function of its set, so each is built once and kept for as
+/// long as what its types denote stays the same (`TyCtx::types_lifetime`):
+/// for good when every type is finished, until the settle ends when one is a
+/// node being settled, and not at all while a cluster is being committed.
+#[derive(Default)]
+pub(super) struct Meets {
+    lasting: super::RefCell<super::HashMap<Vec<Ty>, Rc<Descr>>>,
+    settling: super::RefCell<super::HashMap<Vec<Ty>, Rc<Descr>>>,
+    #[cfg(test)]
+    pub(super) builds: std::cell::Cell<usize>,
+    #[cfg(test)]
+    pub(super) sets_built: super::RefCell<super::HashSet<Vec<Ty>>>,
+}
+
+impl Meets {
+    fn met(&self, cx: TyCtx<'_>, types: &[Ty], build: impl FnOnce() -> Descr) -> Rc<Descr> {
+        let table = match cx.types_lifetime(types.iter().copied()) {
+            super::recursive::AnswerLifetime::Lasting => &self.lasting,
+            super::recursive::AnswerLifetime::Settle => &self.settling,
+            super::recursive::AnswerLifetime::Root => {
+                #[cfg(test)]
+                self.count_build(types);
+                return Rc::new(build());
+            }
+        };
+        if let Some(met) = table.borrow().get(types) {
+            return Rc::clone(met);
+        }
+        #[cfg(test)]
+        self.count_build(types);
+        let met = Rc::new(build());
+        table.borrow_mut().insert(types.to_vec(), Rc::clone(&met));
+        met
+    }
+
+    #[cfg(test)]
+    fn count_build(&self, types: &[Ty]) {
+        self.builds.set(self.builds.get() + 1);
+        self.sets_built.borrow_mut().insert(types.to_vec());
+    }
+
+    /// The node ids of a settle are being taken back: forget their meets.
+    pub(super) fn end_settle(&mut self) {
+        self.settling.get_mut().clear();
+    }
+
+    /// How many meets over a settle's nodes are held.
+    #[cfg(test)]
+    pub(super) fn settling_held(&self) -> usize {
+        self.settling.borrow().len()
     }
 }
 

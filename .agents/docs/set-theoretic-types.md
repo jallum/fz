@@ -1170,13 +1170,20 @@ has to stop where it started.
   finished descriptors (no cluster is being committed and no child is a node
   of an equation still being solved) goes to `Questions::lasting`, which
   lasts as long as the types do. An answer that names a node of the equations
-  being settled goes to `Questions::settling` until the settle ends
-  (`Recursion::end_settle`, just before the node ids are taken back): settling
-  rewrites a node only into the same set, so the answer holds until then. An
+  being settled goes to `Questions::settling` until the settle ends: settling
+  rewrites a node only into the same set, so the answer holds until then.
+  `Interner::truncate`, the one place ids are taken back, forgets those answers
+  before an id can name another type. An
   answer during a commit is not kept past its root. An answer that rested on
   an assumption when its root closed is never kept. A question that misses
   its root-local slot is answered from those tables before it is opened. Each
-  descriptor they mention is held once (`Questions::operands`). Kernel tests
+  descriptor they mention is held once (`Questions::operands`). The emptiness
+  walk of a list clause meets the cell types of its positive cells; a meet is
+  a function of its sorted set of interned types, so `emptiness::Meets` builds
+  each once and keeps it for the same lifetime an answer about those types
+  gets (`TyCtx::types_lifetime`), and `Interner::truncate` forgets the meets
+  over the ids it takes back. A type met again leaves the set, and its meet,
+  as they were. Kernel tests
   compare root verdicts with a walk that keeps nothing and recheck decided
   hits in isolation (`settle_questions_test.rs` for a settle's answers).
 - **Constructions.** A set operation on a recursive operand, and the interning
