@@ -23,11 +23,15 @@
     {
       "text": "From JSON (2026-12-24): also occurs on UNPATCHED develop 17922aabc in generated seed 150 (offer covered by a sibling row, fold silent after job 115): a second repro besides r1.",
       "timestamp": "2026-12-25T01:57:35Z"
+    },
+    {
+      "text": "From bugs-and-cleanup .111 paper (2026-12-25): r3 (3-clause function, a mode change and a reset beside a push: overflows in ~5 s on develop 17922aabc; Elixir prints {\"g\", [[]]}) is a sibling-row ascent of the same family (two rows kept apart by a mode column; the fold stays silent/does not stop the ascent); witness fz-9zq.111 (corpus seed 206). Check whether r3 is .106's mechanism (fold asked against the column union) and say so.",
+      "timestamp": "2026-12-25T16:33:10Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A function that offers itself a type holding its own row, beside a second row, is analysed without end",
   "type": "bug",
-  "updated_at": "2026-12-25T01:57:35Z"
+  "updated_at": "2026-12-25T16:33:10Z"
 }
