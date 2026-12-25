@@ -1,6 +1,6 @@
 use super::*;
 use crate::compiler2::semantic::{
-    CallSiteResolution, CallSiteSummary, CallTargetSummary, EntryReachability, SelectedCallee,
+    CallSiteResolution, CallSiteSummary, CallTargetSummary, EntryReachability, NoReturnWhy, PathResult, SelectedCallee,
 };
 use crate::compiler2::transport::{LaneId, TransportCarrier};
 use crate::compiler2::{ActivationKey, FunctionId};
@@ -187,7 +187,11 @@ fn try_materialize_closure_edge(
         activation: caller.activation.clone(),
         callsite,
     };
-    let targets_return = evidence.summary_targets_return();
+    let returned = if evidence.summary_targets_return() {
+        PathResult::Value(int)
+    } else {
+        PathResult::NeverReturns(NoReturnWhy::CalleeNeverReturns)
+    };
     if !matches!(evidence, ClosureCallEvidence::Unnamed) {
         world.define_callsite_summary(
             key,
@@ -204,10 +208,10 @@ fn try_materialize_closure_edge(
                         activation_inputs: None,
                         extern_params: None,
                         extern_projects: None,
-                        return_ty: targets_return.then_some(int),
+                        return_ty: returned,
                     })
                     .collect(),
-                return_ty: targets_return.then_some(int),
+                return_ty: returned,
             }),
         );
     }
@@ -220,6 +224,7 @@ fn try_materialize_closure_edge(
         answering_clauses: Vec::new(),
         reachable_entries: Vec::new(),
         unreachable_call_tails: Vec::new(),
+        unanswered_callsites: Vec::new(),
         callsites: Vec::new(),
         value_types: {
             let mut value_types = ValueMap::for_values(3);
@@ -261,6 +266,11 @@ fn try_materialize_closure_edge(
             callsite,
         })
         .cloned()
+        .map(|summary| {
+            world
+                .settle_callsite(&tel, summary)
+                .expect("every return of the call is known")
+        })
         .map(|summary| HashMap::from_iter([(callsite, summary)]))
         .unwrap_or_default();
     let edge = materialize_closure_call_edge(
@@ -519,12 +529,18 @@ fn an_explicitly_proven_dead_tail_does_not_need_a_backend_target() {
         answering_clauses: Vec::new(),
         reachable_entries: vec![entry],
         unreachable_call_tails: proven.then_some(entry).into_iter().collect(),
+        unanswered_callsites: Vec::new(),
         callsites: Vec::new(),
         value_types: ValueMap::for_values(1),
     };
     let lower_edges = |world: &mut World, analysis: ActivationAnalysis| {
-        let facts =
-            super::super::super::executable_facts::project_executable_facts(world, &telemetry, &executable, analysis);
+        let facts = super::super::super::executable_facts::project_executable_facts(
+            world,
+            &telemetry,
+            &executable,
+            analysis,
+            HashMap::default(),
+        );
         let pruned = facts.pruned_body();
         let edges = materialize_call_edges(
             world,

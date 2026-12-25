@@ -300,7 +300,7 @@ end
     let c_pointer = world.types_mut().c_pointer();
     assert_eq!(
         world.activation_return_evidence(&main_activation),
-        Some(c_pointer),
+        Some(PathResult::Value(c_pointer)),
         "opaque_handle() is resource(c_pointer), so r.value should type as c_pointer, not any",
     );
 }
@@ -336,6 +336,7 @@ end
     let main_activation = world.activation_key(root, main, &[]);
     let returned = world
         .activation_return_evidence(&main_activation)
+        .and_then(PathResult::value)
         .expect("main should settle to a return type");
 
     let tag = world.types_mut().tuple_field_type(&returned, 0);
@@ -390,7 +391,10 @@ fn independent_literal_callees_settle_main_in_two_analyses() {
         let main = world.reference_function(ModuleId::GLOBAL, "main", 0);
         let main_activation = world.activation_key(root, main, &[]);
         let done = world.types_mut().atom_lit("done");
-        assert_eq!(world.activation_return_evidence(&main_activation), Some(done));
+        assert_eq!(
+            world.activation_return_evidence(&main_activation),
+            Some(PathResult::Value(done))
+        );
         assert_eq!(
             starts.count_function(main),
             2,
@@ -429,7 +433,10 @@ end
     let main = world.reference_function(ModuleId::GLOBAL, "main", 0);
     let main_activation = world.activation_key(root, main, &[]);
     let done = world.types_mut().atom_lit("done");
-    assert_eq!(world.activation_return_evidence(&main_activation), Some(done));
+    assert_eq!(
+        world.activation_return_evidence(&main_activation),
+        Some(PathResult::Value(done))
+    );
     assert_eq!(
         starts.count_function(main),
         2,
@@ -507,7 +514,7 @@ def main(), do: ping(5)
     let done = world.types_mut().atom_lit("done");
     assert_eq!(
         world.activation_return_evidence(&main_activation),
-        Some(done),
+        Some(PathResult::Value(done)),
         "ping and pong only ever hand off to :done, however many times they call each other",
     );
 }
@@ -1196,7 +1203,7 @@ fn scopes_that_reach_one_target_fold_into_one_alternative_that_any_scope_admits(
 
 #[test]
 fn a_call_that_may_answer_without_naming_a_target_holds_its_verdicts_though_nothing_rejects_it() {
-    let mut fixture = SupersessionFixture::new();
+    let fixture = SupersessionFixture::new();
     let mut emission = fixture.emission(0, fixture.naming(&fixture.old));
     emission.reached = vec![reaching(&fixture.old, Verdict::Admitted)];
     assert!(
@@ -1204,8 +1211,7 @@ fn a_call_that_may_answer_without_naming_a_target_holds_its_verdicts_though_noth
         "a call every target of which is named and admitted has nothing to prove"
     );
 
-    let any = fixture.world.types_mut().any();
-    emission.unnamed_return = Some(any);
+    emission.answers_unnamed = true;
     let verdicts = emission
         .verdicts(&[])
         .expect("the unnamed answer is an alternative the proof must count");
@@ -1264,7 +1270,7 @@ impl SupersessionFixture {
         }
     }
 
-    fn naming(&self, target: &ActivationKey) -> CallSiteResolution<CallSiteSummary> {
+    fn naming(&self, target: &ActivationKey) -> CallSiteAnswer {
         CallSiteResolution::Resolved(CallSiteSummary {
             targets: vec![CallTargetSummary {
                 narrowed: false,
@@ -1275,9 +1281,9 @@ impl SupersessionFixture {
                 activation_inputs: None,
                 extern_params: None,
                 extern_projects: None,
-                return_ty: None,
+                return_ty: PathResult::Unknown(UnknownWhy::PartnerRead),
             }],
-            return_ty: None,
+            return_ty: PathResult::Unknown(UnknownWhy::PartnerRead),
             last_resort: None,
         })
     }
@@ -1299,6 +1305,7 @@ impl SupersessionFixture {
                 trimmed: Default::default(),
                 reachable_entries: Vec::new(),
                 unreachable_call_tails: Vec::new(),
+                unanswered_callsites: Vec::new(),
                 callsites: ids
                     .iter()
                     .map(|id| crate::compiler2::body::CallSiteId::from_u32(*id))
@@ -1308,22 +1315,19 @@ impl SupersessionFixture {
         );
     }
 
-    fn emission(&self, id: u32, resolution: CallSiteResolution<CallSiteSummary>) -> CallEmission {
+    fn emission(&self, id: u32, resolution: CallSiteAnswer) -> CallEmission {
         CallEmission {
             key: self.callsite(id),
             resolution,
             activations: Vec::new(),
-            unnamed_return: None,
+            answers_unnamed: false,
             reached: Vec::new(),
         }
     }
 
     /// A row that names no target and answers `returned`.
     fn unnamed_row(&self, id: u32, returned: Ty) -> CallEmission {
-        CallEmission {
-            unnamed_return: Some(returned),
-            ..self.emission(id, CallSiteResolution::Unresolved)
-        }
+        unresolved_call(self.callsite(id), PathResult::Value(returned))
     }
 
     /// A row that names `target` and returns `returned`.
@@ -1331,7 +1335,7 @@ impl SupersessionFixture {
         let CallSiteResolution::Resolved(mut summary) = self.naming(&self.old) else {
             unreachable!("naming resolves");
         };
-        summary.return_ty = Some(returned);
+        summary.return_ty = PathResult::Value(returned);
         self.emission(id, CallSiteResolution::Resolved(summary))
     }
 
@@ -1360,7 +1364,7 @@ fn an_unresolved_callsite_supersedes_nothing() {
     let mut fixture = SupersessionFixture::new();
     fixture.previously(1, &fixture.old.clone());
     fixture.previously_resolved(&[1]);
-    let now = fixture.emission(1, CallSiteResolution::Unresolved);
+    let now = unresolved_call(fixture.callsite(1), PathResult::Awaited);
 
     assert_eq!(fixture.superseded(&[now]), Vec::<ActivationKey>::new());
 }
@@ -1525,12 +1529,12 @@ fn an_unnamed_row_and_a_named_row_merge_to_the_join_of_both_returns() {
         let CallSiteResolution::Resolved(summary) = current.resolution else {
             panic!("a named row resolves the callsite (named first: {named_first})");
         };
-        assert_eq!(summary.return_ty, Some(both), "named first: {named_first}");
+        assert_eq!(summary.return_ty, PathResult::Value(both), "named first: {named_first}");
     }
 }
 
-/// A callsite whose every row names no target stays unresolved: the answers
-/// of its rows describe no summary.
+/// A callsite whose every row names no target stays unresolved, and still says
+/// what its rows answer.
 #[test]
 fn rows_that_all_name_no_target_leave_the_callsite_unresolved() {
     let mut fixture = SupersessionFixture::new();
@@ -1538,7 +1542,10 @@ fn rows_that_all_name_no_target_leave_the_callsite_unresolved() {
     let (mut current, observed) = (fixture.unnamed_row(1, int), fixture.unnamed_row(1, int));
     merge_call_emission(&mut fixture.world, &mut current, observed).expect("rows merge");
 
-    assert!(matches!(current.resolution, CallSiteResolution::Unresolved));
+    assert_eq!(
+        current.resolution,
+        CallSiteResolution::Unresolved(PathResult::Value(int))
+    );
 }
 
 /// Two callees shaped like `Kernel.elem/2`: a first clause that forwards its
@@ -1580,6 +1587,7 @@ fn answer_of(world: &mut World, starts: &JobStarts, name: &str) -> Ty {
     let activation = activations.into_iter().next().expect("one activation");
     world
         .activation_return_evidence(&activation)
+        .and_then(PathResult::value)
         .unwrap_or_else(|| panic!("{name}/0 settled an answer"))
 }
 
@@ -1714,6 +1722,7 @@ fn a_callback_caller_tracks_the_return_across_edits_without_reading_the_body() {
             let key = world.activation_key(root, main, &[]);
             let ty = world
                 .activation_return_evidence(&key)
+                .and_then(PathResult::value)
                 .expect("main returns the callback result");
             Some(world.types().display(&ty))
         }
@@ -1916,22 +1925,22 @@ fn a_function_that_returns_a_value_publishes_value() {
     assert!(!answer.withheld, "a settled walk publishes its return");
 }
 
-/// `spin/1` only calls itself, so nothing ever returns from it; `g/1` calls it
-/// first and so can never reach `h/0`. The walk of `g/1` says why it has no
-/// value: the callee it called concluded without one.
+/// `spin/1` only calls itself, so it has no value and `g/1`, which calls it
+/// first, can never reach `h/0`. No single walk can tell a loop from a callee
+/// that never learned its answer, so the walks of `g/1` and of its caller claim
+/// no more than that the callee had no value.
 #[test]
-fn a_function_whose_only_call_never_returns_publishes_never_returns_with_the_callees_reason() {
+fn a_caller_of_an_endless_loop_publishes_that_its_callee_had_no_value() {
     let (mut world, answers) = walk_answers(
         "def spin(x), do: spin(x)\ndef h(), do: :reached\ndef g(x) do\n  spin(x)\n  h()\nend\ndef main(), do: g(0)\n",
     );
     let g = world.reference_function(ModuleId::GLOBAL, "g", 1);
+    let main = world.reference_function(ModuleId::GLOBAL, "main", 0);
 
-    let answer = last_answer(&answers, g);
-    assert_eq!(
-        (answer.kind.as_str(), answer.why.as_str()),
-        ("never_returns", "callee_never_returns"),
-        "a call that never returns ends the path that made it, and says so"
-    );
+    for caller in [g, main] {
+        let answer = last_answer(&answers, caller);
+        assert_eq!((answer.kind.as_str(), answer.why.as_str()), ("unknown", "partner_read"));
+    }
 }
 
 /// A function that calls itself reads its own return while it is still
@@ -1946,12 +1955,11 @@ fn a_function_that_reads_its_own_unanswered_return_publishes_unknown_partner_rea
     assert_eq!((answer.kind.as_str(), answer.why.as_str()), ("unknown", "partner_read"));
 }
 
-/// An extern has no body to walk; only its declared contract can answer for
-/// it. A call whose arguments the contract refuses (a float in a variadic
-/// position) gives the contract no row to apply to, so nothing witnesses the
-/// extern's return.
+/// The arguments past an extern's declared parameters are part of its domain
+/// too. A float takes no variadic position, so a call that sends one raises
+/// whenever it is made.
 #[test]
-fn an_extern_whose_contract_applies_to_no_row_publishes_unknown_extern_without_contract() {
+fn an_extern_sent_a_value_no_variadic_position_takes_never_returns() {
     let run = run_walk(
         "extern \"C\" defp libc::printf(c_string, ...) :: c_int\ndef main() do libc::printf(\"%f\", 1.5) end\n",
     );
@@ -1960,11 +1968,47 @@ fn an_extern_whose_contract_applies_to_no_row_publishes_unknown_extern_without_c
     assert_eq!(
         run.answers
             .iter()
-            .filter(|answer| answer.kind == "unknown" && answer.why == "extern_without_contract")
+            .filter(|answer| answer.kind == "never_returns" && answer.why == "contract_rejects")
             .count(),
         1,
-        "the extern's one activation answers unknown for want of a contract row: {:#?}",
+        "the extern's one activation says that its contract is the proof: {:#?}",
         run.answers
+    );
+}
+
+/// An extern call whose argument fits the declared domain only in part can
+/// return: some of the values it may be sent are ones the extern takes. The
+/// caller reads the declared result, never "does not return", so the walk goes
+/// on past the call.
+#[test]
+fn a_call_of_an_extern_that_takes_part_of_the_argument_answers_the_declared_result() {
+    let mut run =
+        run_walk("extern \"C\" defp libc::abs(c_int) :: c_int\ndef main(), do: libc::abs(Enum.at([5, :a], 0))\n");
+    let main = run.world.reference_function(ModuleId::GLOBAL, "main", 0);
+
+    let answer = last_answer(&run.answers, main);
+    assert_eq!((answer.kind.as_str(), answer.why.as_str()), ("value", ""));
+}
+
+/// An extern takes nothing outside its declared domain, so a call whose
+/// argument lies wholly outside it raises whenever it is made: it never
+/// returns, and the walk of the extern says that its contract is the proof. Its
+/// caller never returns because the extern does not.
+#[test]
+fn an_extern_whose_contract_takes_none_of_the_argument_never_returns_because_the_contract_rejects_it() {
+    let mut run = run_walk("extern \"C\" defp libc::abs(c_int) :: c_int\ndef main(), do: libc::abs(:a)\n");
+    let abs = run.world.reference_function(ModuleId::GLOBAL, "libc::abs", 1);
+
+    let answer = last_answer(&run.answers, abs);
+    assert_eq!(
+        (answer.kind.as_str(), answer.why.as_str()),
+        ("never_returns", "contract_rejects")
+    );
+    let main = run.world.reference_function(ModuleId::GLOBAL, "main", 0);
+    let answer = last_answer(&run.answers, main);
+    assert_eq!(
+        (answer.kind.as_str(), answer.why.as_str()),
+        ("never_returns", "callee_never_returns")
     );
 }
 
@@ -1987,23 +2031,23 @@ fn joining_path_results_keeps_values_and_unions_them() {
     ];
 
     assert_eq!(
-        join_path_results(&mut world, PathResult::Value(a), PathResult::Value(b)),
+        join_path_results(world.types_mut(), PathResult::Value(a), PathResult::Value(b)),
         PathResult::Value(union),
         "two values join by union"
     );
     assert_eq!(
-        join_path_results(&mut world, PathResult::Value(a), PathResult::Value(a)),
+        join_path_results(world.types_mut(), PathResult::Value(a), PathResult::Value(a)),
         PathResult::Value(a),
         "a value joined with itself is itself"
     );
     for other in valueless {
         assert_eq!(
-            join_path_results(&mut world, PathResult::Value(a), other),
+            join_path_results(world.types_mut(), PathResult::Value(a), other),
             PathResult::Value(a),
             "{other:?} contributes no value"
         );
         assert_eq!(
-            join_path_results(&mut world, other, PathResult::Value(a)),
+            join_path_results(world.types_mut(), other, PathResult::Value(a)),
             PathResult::Value(a),
             "{other:?} contributes no value, whichever side it is on"
         );
@@ -2028,12 +2072,12 @@ fn joining_path_results_without_a_value_keeps_the_most_open_reason() {
     for (weaker_at, weaker) in ordered.iter().enumerate() {
         for stronger in &ordered[weaker_at..] {
             assert_eq!(
-                join_path_results(&mut world, *weaker, *stronger),
+                join_path_results(world.types_mut(), *weaker, *stronger),
                 *stronger,
                 "{stronger:?} outranks {weaker:?}"
             );
             assert_eq!(
-                join_path_results(&mut world, *stronger, *weaker),
+                join_path_results(world.types_mut(), *stronger, *weaker),
                 *stronger,
                 "{stronger:?} outranks {weaker:?}, whichever side it is on"
             );
@@ -2133,7 +2177,7 @@ fn two_observations_of_a_target_are_narrowed_only_when_both_are() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: PathResult::Unknown(UnknownWhy::PartnerRead),
     };
     for (first, second, merged) in [
         (true, true, true),

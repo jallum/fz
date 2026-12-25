@@ -19,9 +19,9 @@ use super::super::executable_facts::{TransportOrigin, collect_value_origins};
 use super::super::identity::{ExecutableKey, ExecutableNeed, FunctionId};
 use super::super::incoming_inputs::{IncomingInputRole, IncomingInputSource, IncomingInputSources, InputSlot};
 use super::super::semantic::{
-    CallSiteSummary, CallableConstructionTargetKey, CallableDemand, CallableFlowEdge, CallableFlowFact,
-    CallableSurface, CallableTarget, ExecutableRuntimeDemand, RuntimeDemand, ShapeDemand, TargetDemandContribution,
-    callee_check, ground_dispatch_surfaces,
+    CallableConstructionTargetKey, CallableDemand, CallableFlowEdge, CallableFlowFact, CallableSurface, CallableTarget,
+    ExecutableRuntimeDemand, RuntimeDemand, SettledCallSite, ShapeDemand, TargetDemandContribution, callee_check,
+    ground_dispatch_surfaces,
 };
 use super::super::types::{Ty, Types};
 use super::super::world::World;
@@ -1212,7 +1212,7 @@ fn callable_flow_edges_for_targets(
     edges
 }
 
-fn local_call_targets(summary: &CallSiteSummary, need: ExecutableNeed) -> impl Iterator<Item = ExecutableKey> + '_ {
+fn local_call_targets(summary: &SettledCallSite, need: ExecutableNeed) -> impl Iterator<Item = ExecutableKey> + '_ {
     summary
         .targets
         .iter()
@@ -1621,7 +1621,7 @@ impl DemandWalk<'_, '_> {
             && facts
                 .callsites
                 .get(&callsite)
-                .is_some_and(CallSiteSummary::may_be_undefined)
+                .is_some_and(SettledCallSite::may_be_undefined)
         {
             let shown = facts.boundary_demand(facts.value_type(module));
             note_live_demand(
@@ -2550,7 +2550,7 @@ fn ground_first_class_callable_surface(facts: &RuntimeDemandFacts<'_>, demand: &
 fn local_target_input_demands<'a>(
     types: &Types,
     facts: &RuntimeDemandFacts<'_>,
-    target: &super::super::semantic::CallTargetSummary,
+    target: &super::super::semantic::SettledTarget,
     need: ExecutableNeed,
     demands: &'a RuntimeDemandFormulaSnapshot,
 ) -> Cow<'a, [RuntimeDemand]> {
@@ -2721,7 +2721,7 @@ fn closure_callee_demand(
     types: &Types,
     facts: &RuntimeDemandFacts<'_>,
     args: &[CallArg],
-    summary: Option<&CallSiteSummary>,
+    summary: Option<&SettledCallSite>,
     check: CalleeCheck,
     need: ExecutableNeed,
 ) -> CallableDemand {

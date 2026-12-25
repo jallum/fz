@@ -24,7 +24,7 @@ use super::body::{
     LoweredTail, OpenConstructor, OutcomeArgument, SubjectOriginRoot, SubjectOwner, ValueId,
 };
 use super::identity::ActivationKey;
-use super::semantic::{ActivationAnalysis, CallSiteKey};
+use super::semantic::{ActivationAnalysis, CallSiteKey, PathResult};
 use super::types::Ty;
 use super::world::World;
 
@@ -43,7 +43,8 @@ pub(crate) struct TypedTerm {
 pub(crate) struct CallEquation {
     pub(crate) callee: String,
     pub(crate) arguments: Vec<TypedTerm>,
-    pub(crate) answer: Option<Ty>,
+    /// `None` while the call names no callee.
+    pub(crate) answer: Option<PathResult>,
 }
 
 /// What one analysis of one activation stood on: the rows it read, the type
@@ -61,8 +62,9 @@ pub(crate) struct ActivationEquations {
     pub(crate) calls: Vec<CallEquation>,
     /// What each reached returning tail hands back.
     pub(crate) answers: Vec<TypedTerm>,
-    /// The activation's standing return: the join of every answer so far.
-    pub(crate) return_ty: Option<Ty>,
+    /// The activation's standing return: the join of every answer so far, or
+    /// why there is none.
+    pub(crate) return_answer: Option<PathResult>,
 }
 
 impl ActivationEquations {
@@ -84,7 +86,7 @@ impl ActivationEquations {
             built: reader.built(),
             calls: reader.calls(),
             answers: reader.answers(),
-            return_ty: world.activation_return_evidence(activation),
+            return_answer: world.activation_return_evidence(activation),
         })
     }
 
@@ -94,6 +96,14 @@ impl ActivationEquations {
     pub(crate) fn render(&self, world: &World) -> Vec<String> {
         let ty = |ty: &Option<Ty>| match ty {
             Some(ty) => world.types().display(ty),
+            None => "-".to_string(),
+        };
+        let answered = |answer: &Option<PathResult>| match answer {
+            Some(PathResult::Value(ty)) => world.types().display(ty),
+            Some(answer) => {
+                let (kind, why) = answer.kind();
+                format!("- ({kind}: {why})")
+            }
             None => "-".to_string(),
         };
         let typed = |typed: &TypedTerm| format!("{} : {}", typed.term, ty(&typed.ty));
@@ -110,11 +120,11 @@ impl ActivationEquations {
                 "call {}({}) -> {}",
                 call.callee,
                 arguments.join(", "),
-                ty(&call.answer)
+                answered(&call.answer)
             ));
         }
         lines.extend(self.answers.iter().map(|answer| format!("answer {}", typed(answer))));
-        lines.push(format!("return {}", ty(&self.return_ty)));
+        lines.push(format!("return {}", answered(&self.return_answer)));
         lines
     }
 }
@@ -181,7 +191,7 @@ impl Reader<'_> {
         CallEquation {
             callee: self.terms.callee(tail),
             arguments: args.iter().map(|arg| self.typed(arg.value)).collect(),
-            answer: self.world.callsite_summary(&key).and_then(|summary| summary.return_ty),
+            answer: self.world.callsite_summary(&key).map(|summary| summary.return_ty),
         }
     }
 

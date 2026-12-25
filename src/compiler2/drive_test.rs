@@ -13,12 +13,13 @@ use crate::compiler2::artifact::{NativeBodyOrigin, NativeCallableBoundaryId, Nat
 use crate::compiler2::body::OutcomeEdge;
 use crate::compiler2::drive::DependencyKey;
 use crate::compiler2::pull::{ProductKey, TransportCarrier};
+use crate::compiler2::semantic::UnknownWhy;
 use crate::compiler2::{
     AbiValueRepr, ActivationKey, BackendBody, BackendEntryOrigin, BackendProgram, BackendStep, BackendValueLayout,
     CallSiteId, CallSiteKey, CallSiteSummary, CallTarget, CallableValueKind, ControlEntryOrigin, ExecutableKey,
-    FactKey, FunctionId, FunctionRef, LoweredBody, LoweredStep, LoweredTail, ModuleId, Namespace, QuotedSourceHeap,
-    QuotedSourceMetadata, RuntimeDemand, SelectedCallee, Ty, TypeName, TypeVarId, Types, ValueId, World,
-    parse_quoted_program,
+    FactKey, FunctionId, FunctionRef, LoweredBody, LoweredStep, LoweredTail, ModuleId, Namespace, PathResult,
+    QuotedSourceHeap, QuotedSourceMetadata, RuntimeDemand, SelectedCallee, Ty, TypeName, TypeVarId, Types, ValueId,
+    World, parse_quoted_program,
 };
 use crate::diag::{Diagnostic, codes};
 use crate::dispatch_matrix::pattern::{LastResort, PatternDispatchPlan, PatternGuardDispatch, PatternGuardExpr};
@@ -23869,7 +23870,13 @@ fn compiler2_recursive_first_round_reads_absence_not_the_empty_type() {
         .collect();
     assert!(!self_calls.is_empty(), "the self-callsite should publish summaries");
     assert!(
-        self_calls.last().expect("self calls").summary.return_ty.is_some(),
+        self_calls
+            .last()
+            .expect("self calls")
+            .summary
+            .return_ty
+            .value()
+            .is_some(),
         "the ascent should land on real return evidence",
     );
     let recursive_result_records = callsites
@@ -23884,13 +23891,13 @@ fn compiler2_recursive_first_round_reads_absence_not_the_empty_type() {
         })
         .collect::<Vec<_>>();
 
-    // Mid-ascent, not-yet-derived callee returns surface as ABSENT evidence
-    // (return_ty None) — the honest snapshot the engine now records.
+    // Mid-ascent, a callee whose return is not derived yet is recorded as a
+    // callee with no value yet, neither as a type nor as one that never returns.
     assert!(
         recursive_result_records
             .iter()
-            .any(|record| record.summary.return_ty.is_none()),
-        "some round must record absent return evidence for the source calls that target count/1",
+            .any(|record| record.summary.return_ty == PathResult::Unknown(UnknownWhy::PartnerRead)),
+        "some round must record that count/1 had no value yet",
     );
 
     // The two lies are gone at the recursive source callsite. Kernel helper
@@ -23899,7 +23906,7 @@ fn compiler2_recursive_first_round_reads_absence_not_the_empty_type() {
     let any = world.types_mut().any();
     for record in recursive_result_records {
         for target in &record.summary.targets {
-            if let Some(ty) = target.return_ty {
+            if let PathResult::Value(ty) = target.return_ty {
                 assert!(
                     !world.types().is_empty(&ty),
                     "the empty type must never stand in for absent evidence: {:?}",
@@ -23916,11 +23923,11 @@ fn compiler2_recursive_first_round_reads_absence_not_the_empty_type() {
 }
 
 #[test]
-fn compiler2_never_returning_function_settles_with_empty_evidence() {
+fn compiler2_never_returning_function_settles_as_proven_to_have_no_base_case() {
     // def forever(), do: forever() — the least fixpoint of its return is
     // bottom. The drive must quiesce (absent evidence is the join identity,
-    // so the activation stops waking itself), and the settled evidence stays
-    // empty: at the fixpoint, "no evidence" IS the fact "never returns".
+    // so the activation stops waking itself), and the caller of the settled
+    // cycle reads the proof that nothing in it ever returns.
     let tel = ConfiguredTelemetry::new();
     let functions = FunctionCapture::new();
     functions.install(&tel);
@@ -23938,24 +23945,25 @@ fn compiler2_never_returning_function_settles_with_empty_evidence() {
         "a never-returning program still quiesces",
     );
 
-    // The two reachable activations both have bottom returns: analysis reaches
-    // them (main/0 calls forever/0, forever/0 calls itself) but neither ever
-    // produces a value, so their settled return evidence stays absent — at the
-    // fixpoint "no evidence" IS the fact "never returns".
+    // Analysis reaches both activations (main/0 calls forever/0, forever/0
+    // calls itself) and neither has a value. forever/0 only passes on what it
+    // reads of itself, and main/0 what it reads of forever/0, so what they
+    // store is open, and what is concluded of either, once nothing is left to
+    // derive, is that it has no base case.
     let main_id = function_id(&functions, "main", 0);
     let forever_id = function_id(&functions, "forever", 0);
     let main_activation = ActivationKey::from_inputs(root, main_id, &[], world.types_mut());
     let forever_activation = ActivationKey::from_inputs(root, forever_id, &[], world.types_mut());
-    assert_eq!(
-        world.activation_return(&main_activation),
-        None,
-        "settled evidence for the never-returning main/0 activation stays empty",
-    );
-    assert_eq!(
-        world.activation_return(&forever_activation),
-        None,
-        "settled evidence for the never-returning forever/0 activation stays empty",
-    );
+    for activation in [main_activation, forever_activation] {
+        assert_eq!(
+            world.activation_return(&activation),
+            Some(PathResult::Unknown(UnknownWhy::PartnerRead)),
+        );
+        assert_eq!(
+            world.conclude_return(&tel, &activation),
+            Ok(super::world::ConcludedReturn::NoBaseCase),
+        );
+    }
 }
 
 #[test]
@@ -24156,6 +24164,7 @@ fn compiler2_kernel_send_returns_its_message_typed_by_the_caller() {
         let observed = compiler
             .world()
             .activation_return(key)
+            .and_then(PathResult::value)
             .unwrap_or_else(|| panic!("{label} should have settled return evidence"));
         assert!(
             compiler.world().types().is_equivalent(&observed, &int),
@@ -24191,6 +24200,7 @@ fn compiler2_extern_resource_return_is_its_contract_applied_to_the_row() {
     let observed = compiler
         .world()
         .activation_return(&main_key)
+        .and_then(PathResult::value)
         .expect("main/0 should have settled return evidence");
     assert!(
         compiler.world().types().is_equivalent(&observed, &expected),
@@ -24228,6 +24238,7 @@ fn compiler2_extern_return_binds_to_each_activations_own_row() {
     let ascending_return = compiler
         .world()
         .activation_return(&ascending_key)
+        .and_then(PathResult::value)
         .expect("ascending/0 should have settled return evidence");
     assert!(
         compiler.world().types().is_equivalent(&ascending_return, &float),
@@ -24238,6 +24249,7 @@ fn compiler2_extern_return_binds_to_each_activations_own_row() {
     let descending_return = compiler
         .world()
         .activation_return(&descending_key)
+        .and_then(PathResult::value)
         .expect("descending/0 should have settled return evidence");
     assert!(
         compiler.world().types().is_equivalent(&descending_return, &int),
@@ -26725,6 +26737,7 @@ fn compiler2_two_seeds_of_different_element_types_keep_their_returns_apart() {
         .map(|executable| {
             world
                 .activation_return(&executable.key.activation)
+                .and_then(PathResult::value)
                 .expect("every go/2 activation settles a return")
         })
         .collect();
@@ -29094,7 +29107,7 @@ fn a_return_that_gains_one_atom_a_round_climbs_to_the_last_atom_of_the_chain() {
         .borrow()
         .iter()
         .filter(|activation| super::canon::function_label(world, activation.function) == "next/1")
-        .filter_map(|activation| world.activation_return_evidence(activation))
+        .filter_map(|activation| world.activation_return_evidence(activation)?.value())
         .map(|ty| {
             world
                 .types()
@@ -29806,6 +29819,7 @@ def main(), do: drive(:entry, {:ok, ""})
             .expect("the caller reached deliver")
             .summary
             .return_ty
+            .value()
             .expect("deliver returned")
     };
     let from_string = received(settled.function("escaped", 2));

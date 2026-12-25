@@ -1,0 +1,18 @@
+#---
+# purpose: the code after an extern call that takes only some of the values its argument can be is analyzed, so a fault in it is reported beside the call's own refusal
+# expect: diagnostic
+#---
+
+# `Enum.at/2` answers `5`, `:a` or `nil`. `libc::abs/1` takes the `5`, so the
+# call can return, and the second call is reached.
+
+extern "C" defp libc::abs(c_int) :: c_int
+
+defmodule Main do
+  def main() do
+    libc::abs(Enum.at([5, :a], 0))
+    libc::abs("five")
+  end
+end
+
+Main.main()

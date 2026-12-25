@@ -37,14 +37,15 @@ use super::super::pull::{
 use super::super::semantic::CallSiteKey;
 use super::super::semantic::ExecutableRuntimeDemand;
 use super::super::semantic::callee_check;
-use super::super::semantic::{ActivationAnalysis, CallSiteSummary, CallTargetSummary, SelectedCallee};
+use super::super::semantic::{ActivationAnalysis, SelectedCallee, SettledCallSite, SettledTarget};
 #[cfg(test)]
 use super::super::transport::ShapeDescr;
 use super::super::transport::{ExecutableSymbol, TransportPosition};
 use super::super::types::{Ty, Types};
-use super::super::world::World;
+use super::super::world::{ConcludedReturn, World};
 use super::transport::{ClosureCallForm, closure_call_form, whole_value_layout};
 use crate::fz_ir::CalleeCheck;
+use crate::telemetry::TelemetryExt as _;
 use fz_engine::FactUse;
 use fz_engine::FatalError;
 use fz_engine::SemanticOrd;
@@ -78,9 +79,6 @@ pub(crate) fn produce_materialized_executable_product(
 
     let executable_facts = executable_facts.expect("executable-facts wait should have been satisfied");
     let analysis = executable_facts.analysis();
-    let return_ty = world
-        .project_activation_return(&executable.activation)
-        .unwrap_or_else(|| world.types_mut().none());
     let extern_wire = executable_facts.extern_wire().cloned();
     let pruned = executable_facts.pruned_body();
     let body = &pruned.body;
@@ -97,6 +95,17 @@ pub(crate) fn produce_materialized_executable_product(
             Ok(layouts) => layouts,
             Err(waits) => return PullOutcome::Waiting(waits),
         };
+    let concluded = match world.conclude_return(tel, &executable.activation) {
+        Ok(concluded) => concluded,
+        Err(unanswered) => {
+            emit_job_diagnostic(tel, world.unanswered_return(&executable.activation, &unanswered));
+            return PullOutcome::Failed;
+        }
+    };
+    let return_ty = match concluded {
+        ConcludedReturn::Value(ty) => ty,
+        ConcludedReturn::NeverReturns(_) | ConcludedReturn::NoBaseCase => world.types_mut().none(),
+    };
 
     // A call this program cannot lower has already said why through a
     // diagnostic; the root stops on that diagnostic rather than unwinding here.
@@ -134,6 +143,7 @@ pub(crate) fn produce_materialized_executable_product(
         extern_wire,
         call_edges,
     });
+    tel.raw_event2(&["fz", "compiler2", "return_type", "concluded"], executable, &concluded);
     PullOutcome::Produced(ProductValue::MaterializedExecutable(materialized))
 }
 
@@ -795,7 +805,7 @@ fn materialize_call_edges(
     transport_plan: &TransportLayouts,
     executable: &ExecutableKey,
     analysis: &ActivationAnalysis,
-    summaries: &HashMap<CallSiteId, CallSiteSummary>,
+    summaries: &HashMap<CallSiteId, SettledCallSite>,
     callsite_needs: &HashMap<CallSiteId, ExecutableNeed>,
     body: &LoweredBody,
     original_entry_ids: &[ControlEntryId],
@@ -883,7 +893,7 @@ fn materialize_direct_call_edge(
     transport_plan: &TransportLayouts,
     executable: &ExecutableKey,
     analysis: &ActivationAnalysis,
-    summaries: &HashMap<CallSiteId, CallSiteSummary>,
+    summaries: &HashMap<CallSiteId, SettledCallSite>,
     need: ExecutableNeed,
     callsite: CallSiteId,
     dest: &ControlDestination,
@@ -964,7 +974,7 @@ fn materialize_direct_call_edge(
             extern_marshals: direct.extern_marshals,
         });
     }
-    let return_ty = summary.settled_return(world.types_mut());
+    let return_ty = summary.return_ty;
     Ok(Some(MaterializedCallEdge::Named {
         target: CallEdge::Dispatch(Box::new(DispatchCallEdge::new(dispatch.plan, arms))),
         return_ty,
@@ -989,7 +999,7 @@ fn materialize_closure_call_edge(
     transport_plan: &TransportLayouts,
     executable: &ExecutableKey,
     analysis: &ActivationAnalysis,
-    summaries: &HashMap<CallSiteId, CallSiteSummary>,
+    summaries: &HashMap<CallSiteId, SettledCallSite>,
     callee_layout: TransportLayout,
     check: CalleeCheck,
     need: ExecutableNeed,
@@ -1010,8 +1020,7 @@ fn materialize_closure_call_edge(
         // it as the dead call it is — every `ClosureCall` tail needs a return
         // flow, and `NoReturn` is the name for one that never returns. Emitting
         // no edge at all instead leaves native lowering with a `Deliver`
-        // destination and nothing to deliver (fz-f98.18). An `Unresolved` edge
-        // (fz-kdt.69.2) reaches this same answer.
+        // destination and nothing to deliver.
         ClosureCallForm::Dead => {
             let never = world.types_mut().none();
             Ok(MaterializedCallEdge::Closure {
@@ -1083,11 +1092,11 @@ fn public_indirect_return_ty(
     tel: &impl crate::telemetry::Telemetry,
     root_id: RootId,
     analysis: &ActivationAnalysis,
-    summary: Option<&CallSiteSummary>,
+    summary: Option<&SettledCallSite>,
     callsite: CallSiteId,
     result_value: ValueId,
 ) -> Result<Ty, FatalError> {
-    let settled_return = summary.map(|summary| summary.settled_return(world.types_mut()));
+    let settled_return = summary.map(|summary| summary.return_ty);
     if let Some(return_ty) = settled_return.filter(|return_ty| world.types().is_empty(return_ty)) {
         return Ok(return_ty);
     }
@@ -1130,12 +1139,12 @@ fn lower_materialized_call_target(
     dest: &ControlDestination,
     original_entry_ids: &[ControlEntryId],
     body: &LoweredBody,
-    target: CallTargetSummary,
+    target: SettledTarget,
 ) -> Result<(DirectCallEdge<ExecutableKey>, Ty), FatalError> {
-    let return_ty = target.settled_return(world.types_mut());
+    let return_ty = target.return_ty;
     let (callee, extern_marshals) = match target.callee {
         SelectedCallee::Function(function) => {
-            let activation = target.activation.clone().ok_or_else(|| {
+            let activation = target.activation.ok_or_else(|| {
                 incomplete_semantic_plan(
                     tel,
                     root_id,

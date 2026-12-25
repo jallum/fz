@@ -20,7 +20,7 @@ use super::body::{
 };
 use super::entry_walk::{EnterResult, Entered, EntryWalk, ResumeResult, Resumed, walk_entries};
 use super::identity::{ExecutableKey, ExecutableNeed, FieldRecipe, FunctionId};
-use super::semantic::{CallSiteSummary, TUPLE_LANE_BUDGET};
+use super::semantic::{SettledCallSite, TUPLE_LANE_BUDGET};
 use super::types::Ty;
 use super::world::World;
 use crate::fz_ir::OwnershipMode;
@@ -29,7 +29,7 @@ use crate::fz_ir::OwnershipMode;
 /// callee can be given a destination.
 pub(super) struct NeedContext<'w> {
     world: &'w World,
-    callsites: &'w HashMap<CallSiteId, CallSiteSummary>,
+    callsites: &'w HashMap<CallSiteId, SettledCallSite>,
     /// The function whose calls are being asked.
     caller: FunctionId,
     /// The type every list is a subtype of.
@@ -39,7 +39,7 @@ pub(super) struct NeedContext<'w> {
 impl<'w> NeedContext<'w> {
     pub(super) fn new(
         world: &'w World,
-        callsites: &'w HashMap<CallSiteId, CallSiteSummary>,
+        callsites: &'w HashMap<CallSiteId, SettledCallSite>,
         caller: FunctionId,
         any_list: Ty,
     ) -> Self {
@@ -139,7 +139,9 @@ impl<'w> NeedContext<'w> {
 
     /// Whether every callee of `callsite` can write its result into the field
     /// `recipe` names: the call names its callees, none is an extern or a
-    /// provider boundary, and a list tail is only ever given a list.
+    /// provider boundary, the call returns, and a list tail is only ever given
+    /// a list. A call that never returns has nothing to write, and the
+    /// constructor waiting for it is never built.
     fn admits(&self, callsite: CallSiteId, direct: bool, recipe: FieldRecipe) -> bool {
         let Some(summary) = self.callsites.get(&callsite) else {
             return false;
@@ -151,12 +153,12 @@ impl<'w> NeedContext<'w> {
                     .as_ref()
                     .is_some_and(|activation| !self.world.function_body_shape(activation.function).is_extern())
             });
-        let returns_what_fits = match recipe {
-            FieldRecipe::ListTail => summary
-                .return_ty
-                .is_some_and(|ty| self.world.types().is_subtype(&ty, &self.any_list)),
-            FieldRecipe::TupleField { .. } | FieldRecipe::StructField { .. } => true,
-        };
+        let types = self.world.types();
+        let returns_what_fits = !types.is_empty(&summary.return_ty)
+            && match recipe {
+                FieldRecipe::ListTail => types.is_subtype(&summary.return_ty, &self.any_list),
+                FieldRecipe::TupleField { .. } | FieldRecipe::StructField { .. } => true,
+            };
         direct && names_callees && returns_what_fits
     }
 
