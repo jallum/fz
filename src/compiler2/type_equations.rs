@@ -100,6 +100,9 @@ impl ActivationEquations {
         };
         let answered = |answer: &Option<PathResult>| match answer {
             Some(PathResult::Value(ty)) => world.types().display(ty),
+            Some(PathResult::ValueSoFar(ty, why)) => {
+                format!("{} so far ({})", world.types().display(ty), why.name())
+            }
             Some(answer) => {
                 let (kind, why) = answer.kind();
                 format!("- ({kind}: {why})")

@@ -2424,6 +2424,7 @@ fn executable_facts_are_one_world_owned_scheduler_fact_with_exact_semantic_reads
         );
         let mut expected_reads = HashSet::from_iter([
             FactUse::settled(FactKey::ActivationAnalyzed(executable.activation.clone())),
+            FactUse::settled(FactKey::ReturnType(executable.activation.clone())),
             FactUse::settled(FactKey::EntryDispatch(executable.activation.function)),
         ]);
         // An extern has no lowered body -- its wire ABI comes from its
@@ -23932,7 +23933,7 @@ fn compiler2_recursive_first_round_reads_absence_not_the_empty_type() {
             .expect("self calls")
             .summary
             .return_ty
-            .value()
+            .value_so_far()
             .is_some(),
         "the ascent should land on real return evidence",
     );
@@ -24221,7 +24222,7 @@ fn compiler2_kernel_send_returns_its_message_typed_by_the_caller() {
         let observed = compiler
             .world()
             .activation_return(key)
-            .and_then(PathResult::value)
+            .and_then(PathResult::value_so_far)
             .unwrap_or_else(|| panic!("{label} should have settled return evidence"));
         assert!(
             compiler.world().types().is_equivalent(&observed, &int),
@@ -24257,7 +24258,7 @@ fn compiler2_extern_resource_return_is_its_contract_applied_to_the_row() {
     let observed = compiler
         .world()
         .activation_return(&main_key)
-        .and_then(PathResult::value)
+        .and_then(PathResult::value_so_far)
         .expect("main/0 should have settled return evidence");
     assert!(
         compiler.world().types().is_equivalent(&observed, &expected),
@@ -24295,7 +24296,7 @@ fn compiler2_extern_return_binds_to_each_activations_own_row() {
     let ascending_return = compiler
         .world()
         .activation_return(&ascending_key)
-        .and_then(PathResult::value)
+        .and_then(PathResult::value_so_far)
         .expect("ascending/0 should have settled return evidence");
     assert!(
         compiler.world().types().is_equivalent(&ascending_return, &float),
@@ -24306,7 +24307,7 @@ fn compiler2_extern_return_binds_to_each_activations_own_row() {
     let descending_return = compiler
         .world()
         .activation_return(&descending_key)
-        .and_then(PathResult::value)
+        .and_then(PathResult::value_so_far)
         .expect("descending/0 should have settled return evidence");
     assert!(
         compiler.world().types().is_equivalent(&descending_return, &int),
@@ -26794,7 +26795,7 @@ fn compiler2_two_seeds_of_different_element_types_keep_their_returns_apart() {
         .map(|executable| {
             world
                 .activation_return(&executable.key.activation)
-                .and_then(PathResult::value)
+                .and_then(PathResult::value_so_far)
                 .expect("every go/2 activation settles a return")
         })
         .collect();
@@ -29164,7 +29165,7 @@ fn a_return_that_gains_one_atom_a_round_climbs_to_the_last_atom_of_the_chain() {
         .borrow()
         .iter()
         .filter(|activation| super::canon::function_label(world, activation.function) == "next/1")
-        .filter_map(|activation| world.activation_return_evidence(activation)?.value())
+        .filter_map(|activation| world.activation_return_evidence(activation)?.value_so_far())
         .map(|ty| {
             world
                 .types()
@@ -29876,7 +29877,7 @@ def main(), do: drive(:entry, {:ok, ""})
             .expect("the caller reached deliver")
             .summary
             .return_ty
-            .value()
+            .value_so_far()
             .expect("deliver returned")
     };
     let from_string = received(settled.function("escaped", 2));

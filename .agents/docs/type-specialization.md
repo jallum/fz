@@ -102,7 +102,7 @@ the cross-activation fixpoint lives entirely in the fact graph: a call reads its
 callee's `ReturnType` fact through `World::answer_use` (`prepare_function_call`).
 A partner — the caller itself, or a callee already waiting on the caller —
 reads it current and re-runs on every widen, the two forming one fixpoint. Any
-other callee is read once it concludes; until then the call is `CallReturn::Awaited`,
+other callee is read once it concludes; until then the call is `Unknown(Awaited)`,
 the caller's own return withholds instead of publishing from an incomplete walk,
 and the caller re-runs once, when the wait resolves, not once per intermediate
 revision.
@@ -141,7 +141,7 @@ BinaryOp       binop_ty(op, l, r)                 arithmetic -> int/float, cmp -
 UnaryOp        unop_ty(op, x)
 DirectCall /   resolve_*_call -> callee activation + its ReturnType via
 ClosureCall      answer_use (current if partner, concluded otherwise, else
-                 CallReturn::Awaited; closure target read from the callee
+                 Unknown(Awaited); closure target read from the callee
                  value's closure-lit type)
 MapIndex /     any()                              not value-tracked
 NamedFunctionRef
@@ -181,7 +181,7 @@ A ground argument is keyed as observed, `any` included, so a callee called with
 carrying type variables is instantiated from the callee's `@spec`
 (`instantiate_open_inputs`, see [`specs`](specs.md)). A partner reads it current and re-runs and
 re-unions on every later widen. Any other callee is read once concluded; until then the call
-returns `CallReturn::Awaited`, the value it would have delivered is marked
+returns `Unknown(Awaited)`, the value it would have delivered is marked
 unknown, and that mark propagates through every value computed from it
 (`SemanticValues::any_unknown`) to the activation's own return: an unknown
 reaching a reachable path absorbs the whole return, so the run publishes no
@@ -569,8 +569,8 @@ fib(0,0,1), fib(1,0,1), fib(10,0,1), fib(20,0,1)
 
 Three states stay distinct, and conflating them poisons the fixpoint:
 
-- **Not known** — the callee's return is stored as `PathResult::Unknown` or
-  `Awaited`, with the reason. It never becomes a type: a path that reads it
+- **Not known** — the callee's return is stored as `PathResult::Unknown`, with
+  the reason. It never becomes a type: a path that reads it
   answers `Unknown` itself, while the caller's subscription to
   the `ReturnType` fact — current if it is a partner, otherwise a wait that
   re-wakes it once the callee concludes — re-runs it when evidence arrives. A

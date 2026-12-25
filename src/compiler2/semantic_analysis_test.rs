@@ -180,7 +180,7 @@ def main(), do: Peek.first(Shadow.List.new(1, 2))
     let main_activation = super::identity::ActivationKey::from_inputs(root, main_function, &[], world.types_mut());
     let main_return = world
         .activation_return(&main_activation)
-        .and_then(PathResult::value)
+        .and_then(PathResult::value_so_far)
         .expect("main/0 should have a settled return type before backend packaging");
     assert!(
         world.types().is_integer(&main_return),
@@ -264,7 +264,7 @@ def main(x), do: Peek.first(x)
     let main_activation = super::identity::ActivationKey::from_inputs(root, main_function, &[any], world.types_mut());
     let drive1_return = world
         .activation_return(&main_activation)
-        .and_then(PathResult::value)
+        .and_then(PathResult::value_so_far)
         .expect("drive 1: main resolves — the any receiver matches the nominal impl target");
     let drive1_map_overlap = world.types_mut().intersect(drive1_return, map_probe);
     assert!(
@@ -300,7 +300,7 @@ def probe(), do: Boxy.ident(1)
 
     let drive2_return = world
         .activation_return(&main_activation)
-        .and_then(PathResult::value)
+        .and_then(PathResult::value_so_far)
         .expect("drive 2: main still resolves after Boxy is defined");
     let drive2_map_overlap = world.types_mut().intersect(drive2_return, map_probe);
     assert!(
@@ -357,7 +357,7 @@ fn main_return_display(source: String, arity: usize) -> Option<String> {
     let main_function = world.root_function(root);
     let args = vec![any; arity];
     let main_activation = super::identity::ActivationKey::from_inputs(root, main_function, &args, world.types_mut());
-    let returned = world.activation_return(&main_activation)?.value()?;
+    let returned = world.activation_return(&main_activation)?.value_so_far()?;
     Some(world.types().display(&returned))
 }
 
@@ -484,7 +484,7 @@ def main(), do: apply(wrap(fn (x, y) -> x + y end), 1, 2)
     let main_activation = super::identity::ActivationKey::from_inputs(root, main_function, &[], world.types_mut());
     let main_return = world
         .activation_return(&main_activation)
-        .and_then(PathResult::value)
+        .and_then(PathResult::value_so_far)
         .expect("main/0 should have a settled return type before backend packaging");
     assert!(
         world.types().is_integer(&main_return),
@@ -619,7 +619,7 @@ def main(), do: Seat.drive(:entry, {:box})
         "the two calls must share an activation"
     );
     for (call, (input, expected)) in [nil_call, list_call].into_iter().zip(expected) {
-        let actual = call.return_ty.value().expect("the call should have an answer");
+        let actual = call.return_ty.value_so_far().expect("the call should have an answer");
         assert!(
             types.is_equivalent(&actual, &expected),
             "args/2 called with {} should answer {}, got {}",
@@ -735,7 +735,7 @@ end
     let main_activation = super::identity::ActivationKey::from_inputs(root, main_function, &[], world.types_mut());
     let main_return = world
         .activation_return(&main_activation)
-        .and_then(PathResult::value)
+        .and_then(PathResult::value_so_far)
         .expect("main/0 should have a settled return type before backend packaging");
     let displayed = world.types().display(&main_return);
     assert!(

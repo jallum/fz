@@ -5,7 +5,7 @@ use crate::compiler2::drive::{ExecutionContext, ProductAddress};
 use crate::compiler2::drive_harness::metadata_str;
 use crate::compiler2::identity::{ExecutableNeed, RootId};
 use crate::compiler2::product_drive::drive_retained_product;
-use crate::compiler2::pull::{ProductKey, ProductSessions};
+use crate::compiler2::pull::{ProductKey, ProductScope, ProductSessions};
 use crate::compiler2::semantic::ReturnEvidence;
 use crate::compiler2::{ExecutableKey, ModuleId, jobs};
 use crate::telemetry::{Capture, ConfiguredTelemetry};
@@ -49,13 +49,40 @@ impl Settled {
     /// Builds the program, which settles every fact its code is made from.
     /// Whether it could.
     fn build(&mut self) -> bool {
-        let mut sessions = ProductSessions::default();
+        self.build_into(&mut ProductSessions::default())
+    }
+
+    fn build_into(&mut self, sessions: &mut ProductSessions) -> bool {
         let program = ProductAddress::of(ProductKey::RootBackendProduct(self.root), self.root);
-        drive_retained_product(&mut self.world, &self.tel, &mut sessions, program).is_ok()
+        drive_retained_product(&mut self.world, &self.tel, sessions, program).is_ok()
+    }
+
+    /// Builds the program and names the executables its code was made of.
+    fn build_executables(&mut self) -> HashSet<ExecutableKey> {
+        let mut sessions = ProductSessions::default();
+        assert!(self.build_into(&mut sessions), "the program compiles");
+        let session = sessions
+            .get(ProductScope::Root(self.root))
+            .expect("the root built its products");
+        session
+            .memo()
+            .materialized_executables()
+            .map(|(executable, _)| executable.clone())
+            .collect()
     }
 
     fn run(&mut self, job: &Job) -> Result<crate::compiler2::drive::JobEffects, fz_engine::FatalError> {
         jobs::run(&mut ExecutionContext::new(&mut self.world, &self.tel), job)
+    }
+
+    fn derive_facts(
+        &mut self,
+        activation: ActivationKey,
+    ) -> Result<crate::compiler2::drive::JobEffects, fz_engine::FatalError> {
+        self.run(&Job::DeriveExecutableFacts(ExecutableKey {
+            activation,
+            need: ExecutableNeed::Value,
+        }))
     }
 
     /// What the code made from now on concludes of the return of each executable.
@@ -67,6 +94,17 @@ impl Settled {
             move |_, _, _, executable, answer| heard.borrow_mut().push((executable.clone(), *answer)),
         );
         concluded
+    }
+
+    /// The activations proven, from now on, to have no open path that ends.
+    fn hear_proofs(&self) -> Heard<ActivationKey> {
+        let proven = Heard::default();
+        let heard = Rc::clone(&proven);
+        self.tel.attach_raw_event1::<Vec<ActivationKey>, _>(
+            &["fz", "compiler2", "return_type", "no_base_case"],
+            move |_, _, _, members| heard.borrow_mut().extend(members.iter().cloned()),
+        );
+        proven
     }
 
     /// The analysis of `key` publishes that it could not type its input.
@@ -127,12 +165,7 @@ fn a_loop_is_proven_once_however_many_calls_ask() {
         "  case length([1, 2]) do\n    0 -> left(1)\n    1 -> right(1)\n    _ -> {spin(1), turn(2)}\n  end\n",
         "end\n",
     ));
-    let proven: Heard<ActivationKey> = Heard::default();
-    let heard = Rc::clone(&proven);
-    settled.tel.attach_raw_event1::<Vec<ActivationKey>, _>(
-        &["fz", "compiler2", "return_type", "no_base_case"],
-        move |_, _, _, members| heard.borrow_mut().extend(members.iter().cloned()),
-    );
+    let proven = settled.hear_proofs();
 
     assert!(settled.build(), "a program of endless loops compiles");
 
@@ -143,6 +176,65 @@ fn a_loop_is_proven_once_however_many_calls_ask() {
     }
 }
 
+/// `choose/1` answers `:ok` for 0 and hands everything else to `spin/1`.
+const VALUE_BESIDE_A_LOOP: &str = concat!(
+    "def spin(x), do: spin(x)\n",
+    "def choose(0), do: :ok\n",
+    "def choose(x), do: spin(x)\n",
+    "def outer(x), do: choose(x)\n",
+    "def main(), do: outer(length([1, 2]))\n",
+);
+
+/// The value one path gives is the whole return only when every other path is
+/// proven never to give one. A path into a loop with no way out is; a path into
+/// a function that never learned its answer is not, and the value beside it
+/// must not hide that.
+#[test]
+fn a_value_beside_a_path_nobody_knows_is_not_the_whole_return() {
+    let mut settled = Settled::of(VALUE_BESIDE_A_LOOP);
+    let (spin, choose) = (settled.activation("spin", 1), settled.activation("choose", 1));
+    let ok = settled.world.types_mut().atom_lit("ok");
+    assert_eq!(
+        settled.world.conclude_return(&settled.tel, &choose),
+        Ok(ConcludedReturn::Value(ok))
+    );
+
+    settled.publish_unknown(&spin);
+
+    let concluded = settled.world.conclude_return(&settled.tel, &choose);
+    assert!(
+        matches!(&concluded, Err(unanswered) if unanswered.activation.as_ref() == Some(&spin)),
+        "the return of choose/1 stands on what spin/1 never learned: {concluded:?}"
+    );
+}
+
+/// Settled code that calls a function takes what the call answers for all it
+/// can answer, so a callee with a value and an open path beside it stops the
+/// compile of its caller.
+#[test]
+fn a_call_whose_callee_has_a_value_and_an_open_path_is_not_compiled() {
+    let mut settled = Settled::of(VALUE_BESIDE_A_LOOP);
+    let (spin, outer) = (settled.activation("spin", 1), settled.activation("outer", 1));
+    assert!(
+        settled.build(),
+        "a path into an endless loop compiles beside one that answers"
+    );
+    let diagnostics = Capture::new();
+    diagnostics.install(&settled.tel, &["fz", "diag"]);
+    settled.publish_unknown(&spin);
+
+    let stopped = settled.derive_facts(outer);
+
+    assert!(
+        stopped.is_err(),
+        "no code is made of a call that is only partly answered"
+    );
+    assert_incomplete_plan(
+        &diagnostics,
+        &["`outer/1`", "`spin/1` called with (int)", "unknown: clause_input_short"],
+    );
+}
+
 /// What a return was concluded to be is said where the code is made of it:
 /// once for each executable, not each time its producer has to wait.
 #[test]
@@ -151,12 +243,13 @@ fn the_conclusion_about_a_return_is_said_once_for_each_executable() {
         Settled::of("def sum([]), do: 0\ndef sum([h | t]), do: h + sum(t)\ndef main(), do: sum([1, 2])\n");
     let concluded = settled.hear_conclusions();
 
-    assert!(settled.build());
+    let executables = settled.build_executables();
 
-    let concluded = concluded.borrow();
-    let executables: HashSet<_> = concluded.iter().map(|(executable, _)| executable.clone()).collect();
     assert!(executables.len() > 1, "main/0 and sum/1 are both made");
+    let concluded = concluded.borrow();
     assert_eq!(concluded.len(), executables.len());
+    let named: HashSet<_> = concluded.iter().map(|(executable, _)| executable.clone()).collect();
+    assert_eq!(named, executables);
 }
 
 /// One function of the loop that never learned its answer leaves the whole
@@ -196,6 +289,32 @@ fn a_caller_of_a_loop_does_not_keep_a_proof_the_loop_no_longer_gives() {
             answer: Some(PathResult::Unknown(UnknownWhy::ClauseInputShort)),
         })
     );
+}
+
+/// A proof follows the calls the last analysis of each function made. An
+/// analysis that finishes again made its calls anew, so the proof is drawn anew
+/// too, whatever that analysis found.
+#[test]
+fn a_proof_does_not_outlive_the_calls_it_followed() {
+    let mut settled = Settled::of(MUTUAL_LOOP);
+    let (spin, turn) = (settled.activation("spin", 1), settled.activation("turn", 1));
+    assert!(settled.build(), "an endless loop compiles");
+    settled.world.activations.forget_no_base_case();
+    let proven = settled.hear_proofs();
+    let times_proven = |key: &ActivationKey| proven.borrow().iter().filter(|member| *member == key).count();
+    assert_eq!(settled.world.conclude_return(&settled.tel, &spin), NO_BASE_CASE);
+    assert_eq!(settled.world.conclude_return(&settled.tel, &spin), NO_BASE_CASE);
+    assert_eq!(times_proven(&spin), 1, "nothing ran in between");
+
+    let analysis = Job::AnalyzeActivation(turn);
+    let effects = crate::compiler2::drive::JobEffects {
+        outputs: settled.world.job_outputs(&analysis),
+        ..Default::default()
+    };
+    settled.world.complete_job(analysis, effects);
+
+    assert_eq!(settled.world.conclude_return(&settled.tel, &spin), NO_BASE_CASE);
+    assert_eq!(times_proven(&spin), 2, "turn/1 was analysed again");
 }
 
 /// `again/1` calls `once/1` and then itself, and `once/1` may answer `:ok`.
@@ -263,10 +382,7 @@ fn an_unknown_return_that_reaches_settled_code_stops_the_compile_and_names_who_a
         .run(&Job::AnalyzeActivation(main.clone()))
         .expect("main is analysed again");
 
-    let stopped = settled.run(&Job::DeriveExecutableFacts(ExecutableKey {
-        activation: main,
-        need: ExecutableNeed::Value,
-    }));
+    let stopped = settled.derive_facts(main);
 
     assert!(stopped.is_err(), "no code is made of a call nobody can answer for");
     assert_incomplete_plan(
@@ -275,8 +391,9 @@ fn an_unknown_return_that_reaches_settled_code_stops_the_compile_and_names_who_a
     );
 }
 
-/// The type a function's own code hands back is held to the same rule as the
-/// type of a call. The unknown is again published by hand.
+/// The facts that code and layouts are made from hold a return somebody
+/// concluded, so a function whose own return nobody knows has none, and no
+/// layout or code is made of it. The unknown is again published by hand.
 #[test]
 fn a_function_that_never_learned_its_own_return_is_not_compiled() {
     let mut settled = Settled::of("def spin(x), do: spin(x)\ndef main(), do: spin(0)\n");
@@ -285,16 +402,10 @@ fn a_function_that_never_learned_its_own_return_is_not_compiled() {
     let diagnostics = Capture::new();
     diagnostics.install(&settled.tel, &["fz", "diag"]);
     settled.publish_unknown(&spin);
-    let concluded = settled.hear_conclusions();
 
-    assert!(!settled.build(), "no code is made of a return nobody knows");
-    assert!(
-        concluded
-            .borrow()
-            .iter()
-            .all(|(executable, _)| executable.activation != spin),
-        "nothing is concluded of a return nobody knows"
-    );
+    let stopped = settled.derive_facts(spin);
+
+    assert!(stopped.is_err(), "no code is made of a return nobody knows");
     assert_incomplete_plan(
         &diagnostics,
         &[

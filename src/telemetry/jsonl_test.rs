@@ -773,6 +773,7 @@ fn an_unresolved_callsite_edge_renders_as_itself() {
 
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let ok = world.types_mut().atom_lit("ok");
     let root = world.submit_root(None, "main".to_string(), 0, crate::compiler2::ExecutableNeed::Value);
     let caller = world.root_function(root);
     let activation = crate::compiler2::ActivationKey::from_inputs(root, caller, &[], world.types_mut());
@@ -784,7 +785,10 @@ fn an_unresolved_callsite_edge_renders_as_itself() {
         activation,
         callsite: crate::compiler2::CallSiteId::from_u32(1),
     };
-    world.define_callsite_summary(unresolved.clone(), CallSiteResolution::Unresolved(PathResult::Awaited));
+    world.define_callsite_summary(
+        unresolved.clone(),
+        CallSiteResolution::Unresolved(PathResult::Unknown(UnknownWhy::Awaited)),
+    );
     world.define_callsite_summary(
         resolved.clone(),
         CallSiteResolution::Resolved(CallSiteSummary {
@@ -802,6 +806,13 @@ fn an_unresolved_callsite_edge_renders_as_itself() {
             }],
             return_ty: PathResult::Unknown(UnknownWhy::PartnerRead),
         }),
+    );
+
+    let mut out = String::new();
+    write_answer(&mut out, &world, PathResult::ValueSoFar(ok, UnknownWhy::PartnerRead));
+    assert_eq!(
+        out, r#""return":":ok","return_kind":"value_so_far","return_why":"partner_read""#,
+        "a value that may not be all says so"
     );
 
     let mut out = String::new();
