@@ -11,11 +11,15 @@
     {
       "text": "Deletion experiment (develop 17922aabc; fz-probes/fold-proposal/heads/NOTES.md, arm-D.patch; unaudited): deleting the row's head-forgetting accepts m3B and six of the seven alternates with Elixir's output, no wrong output, 10 of 25 compared programs get narrower rows. But 5 programs that finish on develop stop finishing (fixture 01979, g22, generated 163/278/350): 278 climbs one head per round under one key; the other four stick inside one AnalyzeActivation job. So the forgetting does a termination job and the plain deletion is not the fix. 13 tests red, each named by what it pins in the notes.",
       "timestamp": "2026-12-24T22:51:50Z"
+    },
+    {
+      "text": "Audit of the deletion experiment (fz-probes/fold-proposal/heads/audit/AUDIT.md, develop 17922aabc): the kill stands, causes corrected. With rows keeping their heads: fixture 01979 and g22 hang inside the fold's equation solving; generated 163/350 hang in one job after dispatch; generated 278's row shrinks forever from a coarse fold answer that is not a fixed point of the step (expected T = [] or [T | S], S = [:z] or %{k: S} or {:z, int, S}). The four type-changed red tests are correct and narrower on the arm. So the head-forgetting hides fold faults by mixing; this ticket's fix depends on the fold's replacement (fz-9zq.93). Also: fz-9zq.106 occurs on unpatched develop in generated seed 150.",
+      "timestamp": "2026-12-25T01:57:24Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "A valid program is refused because the stored input row drops a list's head: the clause that never matches reaches an extern whose spec fails",
   "type": "bug",
-  "updated_at": "2026-12-24T22:51:50Z"
+  "updated_at": "2026-12-25T01:57:24Z"
 }
