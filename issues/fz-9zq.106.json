@@ -27,11 +27,15 @@
     {
       "text": "From bugs-and-cleanup .111 paper (2026-12-25): r3 (3-clause function, a mode change and a reset beside a push: overflows in ~5 s on develop 17922aabc; Elixir prints {\"g\", [[]]}) is a sibling-row ascent of the same family (two rows kept apart by a mode column; the fold stays silent/does not stop the ascent); witness fz-9zq.111 (corpus seed 206). Check whether r3 is .106's mechanism (fold asked against the column union) and say so.",
       "timestamp": "2026-12-25T16:33:10Z"
+    },
+    {
+      "text": "From json, on the Coordinator's question (is fz-9zq.111's r3 this mechanism?): SAME SHAPE, NOT SHOWN BY TRACE. r3 has exactly .106's stated condition: one clause changes the mode column and resets s, another pushes onto s, so a sibling column keeps two rows apart while one of them climbs (it is my growth/audit/repro/r1.fz with [s | s] for {:x, s}). What I have not done on r3 is print the fold's question and answer to show it is asked of the column union and stays silent; the paper reports two clash_folded events early, so say 'yes' only after that print. One data point (develop 17922aabc): unpatched develop overflows its stack on r3; my scratch arm S3 (fz-probes/fold-proposal/step, a placeholder solved per row instead of the fold; killed on other programs and not a fix) compiles r3 and prints Elixir's {\"g\", [[]]}.",
+      "timestamp": "2026-12-25T16:33:40Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A function that offers itself a type holding its own row, beside a second row, is analysed without end",
   "type": "bug",
-  "updated_at": "2026-12-25T16:33:10Z"
+  "updated_at": "2026-12-25T16:33:40Z"
 }
