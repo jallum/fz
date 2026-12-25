@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-25T04:02:41Z",
+  "description": "From bugs-and-cleanup's fz-9zq.110 paper (2026-12-24; develop 17922aabc; fz-probes/9zq110/). Part A of .110: settle walks questions about its own nodes and forgets every answer when its root ends (settled_node: 'every question walked rather than remembered: the node ids are about to be taken back'): dmin340 asks ~7.08M per root over 27,568 distinct questions. EXPERIMENT (probe build): keep the answers about the settle's nodes until the settle ends, then drop them before truncate reuses the ids: dmin340 ENDS (exit 0, prints 1 = Elixir; ~7.1M asks total). REMOVAL: the 'walked rather than remembered' path in settled_node and the forgetting at root end for questions about those nodes. SOUNDNESS CONDITIONS to prove before commit (not assumed): only FINAL answers are kept (an answer made under an assumption that later failed must not survive; the counters 'answers discarded after a failed assumption' name them); nothing keeps a key whose node ids are reused after truncate; both profiles. DONE WHEN: dmin340 as a fixture printing 1 (red first; if it cannot fit the drive limit locally, the red is an asks counter pinned); the removal named; counts (asks, distinct questions, jobs/derivations/reads on the distiller before/after: no rise); full gate; the two harder shapes (dmin738/652) stay on .110/.73 untouched; no cap. Owner: bugs-and-cleanup. Board searched earlier under .110: nothing equal.",
+  "id": "fz-9zq.110.1",
+  "labels": [],
+  "parent": "fz-9zq.110",
+  "priority": 1,
+  "status": "open",
+  "title": "Settle keeps its answers about the graph's own nodes until the settle ends",
+  "type": "bug",
+  "updated_at": "2026-12-25T04:02:41Z"
+}
