@@ -1808,8 +1808,11 @@ mod tests {
         );
     }
 
+    /// A round that found no value takes none away and gives no reader a reason
+    /// to read again. What it could not answer is still open beside the value
+    /// that stands, until a round that answers everything.
     #[test]
-    fn activation_return_bottom_is_the_join_identity() {
+    fn a_round_without_a_value_leaves_the_standing_one_open() {
         let tel = ConfiguredTelemetry::new();
         let mut world = World::new();
         let mut activations = ActivationMap::new();
@@ -1832,6 +1835,11 @@ mod tests {
         ));
         assert_eq!(
             activations.get(&key).and_then(|slot| slot.return_answer()),
+            Some(PathResult::ValueSoFar(int, UnknownWhy::PartnerRead))
+        );
+        assert!(!activations.define_return(world.types_mut(), &key, PathResult::Value(int), false));
+        assert_eq!(
+            activations.get(&key).and_then(|slot| slot.return_answer()),
             Some(PathResult::Value(int))
         );
     }
@@ -1848,7 +1856,7 @@ mod tests {
         let open = [
             PathResult::Unknown(UnknownWhy::PartnerRead),
             PathResult::Unknown(UnknownWhy::CalleeTypeOpen),
-            PathResult::Awaited,
+            PathResult::Unknown(UnknownWhy::Awaited),
             PathResult::NeverReturns(NoReturnWhy::ContractRejects),
         ];
 
@@ -1933,7 +1941,7 @@ mod tests {
         );
         let published = activations
             .get(&key)
-            .and_then(|slot| slot.return_answer()?.value())
+            .and_then(|slot| slot.return_answer()?.value_so_far())
             .expect("published return");
         assert_eq!(
             world.types().lit_arrow_shapes(&published),
@@ -1978,7 +1986,7 @@ mod tests {
         );
         let published = activations
             .get(&key)
-            .and_then(|slot| slot.return_answer()?.value())
+            .and_then(|slot| slot.return_answer()?.value_so_far())
             .expect("published return");
         assert_eq!(
             world.types().free_var_ids(&published),
@@ -2028,7 +2036,7 @@ mod tests {
         assert!(activations.define_return(world.types_mut(), &key, PathResult::Value(int), false));
         let joined = activations
             .get(&key)
-            .and_then(|slot| slot.return_answer()?.value())
+            .and_then(|slot| slot.return_answer()?.value_so_far())
             .expect("joined return");
         assert!(
             world.types_mut().callable_value_clauses(&joined).is_some(),
@@ -2467,11 +2475,18 @@ mod callsite_resolution_tests {
         assert!(map.define(
             &mut types,
             key.clone(),
-            CallSiteResolution::Unresolved(PathResult::Awaited)
+            CallSiteResolution::Unresolved(PathResult::Unknown(UnknownWhy::Awaited))
         ));
-        assert_eq!(map.resolved(&key), Some(&summary(PathResult::Awaited)));
+        assert_eq!(
+            map.resolved(&key),
+            Some(&summary(PathResult::Unknown(UnknownWhy::Awaited)))
+        );
         assert!(
-            !map.define(&mut types, key, CallSiteResolution::Unresolved(PathResult::Awaited)),
+            !map.define(
+                &mut types,
+                key,
+                CallSiteResolution::Unresolved(PathResult::Unknown(UnknownWhy::Awaited))
+            ),
             "the same answer again is quiet"
         );
     }

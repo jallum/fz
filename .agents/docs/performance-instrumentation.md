@@ -71,8 +71,9 @@ counts the events per activation.
 produced, once for each, with the `ExecutableKey` and what its return was
 concluded to be (`ConcludedReturn`: a value, a proof the activation stored, or a
 call cycle with no base case). A producer that waits or fails says nothing.
-`fz.compiler2.return_type.no_base_case` fires for each proof that a call cycle
-has no way out, with the activations the proof newly covers. It names one of them
+`fz.compiler2.return_type.no_base_case` fires for each proof that open paths end
+in call cycles with no way out, with the activations the proof newly covers; one
+of them may have a value from another path. It names one of them
 again only when some analysis ran, or was queued to run, in between. Neither is in the public `--log-telemetry`
 stream.
 `fz.compiler2.type.clash_folded` fires where a type that repeated itself was
@@ -241,8 +242,8 @@ to reading every tail for each entry it lowers.
 
 `fz.compiler2.semantic.walk` also carries the activation it walked (`function_id`,
 `root_id`, `arrow`) and the answer the run concluded with: `return_kind`
-(`value`, `unknown`, `awaited` or `never_returns`), `return_why` (the reason for
-`unknown` and `never_returns`, empty otherwise; see *What a path through the
+(`value`, `value_so_far`, `unknown`, `awaited` or `never_returns`), `return_why`
+(the reason for `value_so_far`, `unknown` and `never_returns`, empty otherwise; see *What a path through the
 walk answers* in [semantic fixpoint](semantic-fixpoint.md)) and `return_withheld`
 (true when the run reached an unknown value and so publishes no `ReturnType`
 claim). The event is not in the public `--log-telemetry` stream; a test reads it

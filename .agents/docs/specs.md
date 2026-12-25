@@ -169,7 +169,7 @@ Compiler2 owns the active contract path:
     function known only by its arity, `(none -> any)`, or only as a `fun`,
     gives `ap((a -> b), a)` no instantiation, yet the call stands. Such a clause counts as
     matched, publishes no result (the call's type is the callee body's observed
-    return, `any` at a provider boundary) and refines no argument. An extern
+    return) and refines no argument. An extern
     has no body behind its declaration, so for it a "no" to `match_arrow` still
     refuses. A declared `(integer -> integer)` function applied to `:atom`
     through `ap` therefore compiles and fails at run time.

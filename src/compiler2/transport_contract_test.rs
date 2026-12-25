@@ -3025,7 +3025,7 @@ def main(), do: make_pairer()
             (function_ref.is_generated() && function_ref.arity == 1)
                 .then(|| world.activation_return(&executable.activation))
                 .flatten()
-                .and_then(crate::compiler2::PathResult::value)
+                .and_then(crate::compiler2::PathResult::value_so_far)
         })
         .map(|ty| world.types().runtime_type_predicate(&ty))
         .collect::<Vec<_>>();

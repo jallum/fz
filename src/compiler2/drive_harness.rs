@@ -887,7 +887,10 @@ impl ReturnTypeCapture {
         telemetry.attach_raw_event2::<crate::compiler2::World, ActivationKey, _>(
             &["fz", "compiler2", "return_type", "defined"],
             move |_, _, _, world, activation| {
-                let Some(PathResult::Value(return_ty)) = world.activation_return_evidence(activation) else {
+                let Some(return_ty) = world
+                    .activation_return_evidence(activation)
+                    .and_then(PathResult::value_so_far)
+                else {
                     return;
                 };
                 defs.borrow_mut().push(ReturnTypeRecord {

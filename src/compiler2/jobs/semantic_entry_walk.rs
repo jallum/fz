@@ -230,9 +230,9 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
             return Ok(self.reached_without(callsite, UnknownWhy::DirectCallOperand));
         };
         let (emission, call_return) = if call_inputs_unknown(values, callee.module_value(), args) {
-            let call_return = CallReturn::awaited(self.walk.uses);
+            let call_return = awaited(self.walk.uses);
             self.calls
-                .push(reached_but_unresolved(self.activation, callsite, call_return.path()));
+                .push(reached_but_unresolved(self.activation, callsite, call_return));
             (None, call_return)
         } else {
             match callee {
@@ -302,9 +302,9 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
             return Ok(self.reached_without(callsite, UnknownWhy::ClosureCallOperand));
         };
         let (emission, call_return) = if call_inputs_unknown(values, Some(callee), args) {
-            let call_return = CallReturn::awaited(self.walk.uses);
+            let call_return = awaited(self.walk.uses);
             self.calls
-                .push(reached_but_unresolved(self.activation, callsite, call_return.path()));
+                .push(reached_but_unresolved(self.activation, callsite, call_return));
             (None, call_return)
         } else {
             resolve_closure_call(
@@ -343,26 +343,47 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         Resumed::Answered(answer)
     }
 
-    /// Delivers a resolved call's [`CallReturn`] into the walk that reached it.
+    /// Hands what a call answers to the walk that reached it. A value goes on
+    /// to the rest of the path. Where the call may also answer something nobody
+    /// knows, what the path answers from that value is open for the same reason.
     fn deliver_call_return(
         &mut self,
         dest: &ControlDestination,
         value: ValueId,
-        call_return: CallReturn,
+        call_return: PathResult,
         values: &SemanticValues,
     ) -> Next<'a> {
-        let delivered_ty = match call_return {
-            CallReturn::Known(ty) => ty,
-            CallReturn::Awaited => {
+        match call_return {
+            PathResult::Value(ty) => self.deliver_call_value(dest, value, ty, false, values),
+            PathResult::Unknown(UnknownWhy::Awaited) => {
                 self.walk.mark_unknown();
-                any_ty(self.world)
+                let any = any_ty(self.world);
+                self.deliver_call_value(dest, value, any, true, values)
             }
-            CallReturn::Unknown(why) => return Resumed::Answered(PathResult::Unknown(why)),
-            CallReturn::NeverReturns(why) => return Resumed::Answered(PathResult::NeverReturns(why)),
-        };
+            PathResult::ValueSoFar(ty, why) => {
+                let with = PathResult::Unknown(why);
+                match self.deliver_call_value(dest, value, ty, false, values) {
+                    Resumed::Answered(answer) => {
+                        Resumed::Answered(join_path_results(self.world.types_mut(), with, answer))
+                    }
+                    Resumed::Enter(_, next) => Resumed::Enter(Waiting::Join { with }, next),
+                }
+            }
+            PathResult::Unknown(_) | PathResult::NeverReturns(_) => Resumed::Answered(call_return),
+        }
+    }
+
+    fn deliver_call_value(
+        &mut self,
+        dest: &ControlDestination,
+        value: ValueId,
+        ty: Ty,
+        awaited: bool,
+        values: &SemanticValues,
+    ) -> Next<'a> {
         let mut delivered = values.clone();
-        delivered.insert(value, delivered_ty);
-        if matches!(call_return, CallReturn::Awaited) {
+        delivered.insert(value, ty);
+        if awaited {
             delivered.mark_unknown(value);
         }
         merge_value_types(self.world, self.value_types, &delivered);
@@ -417,7 +438,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
             // stops here rather than guessing a branch the real value might
             // not take.
             self.walk.mark_unknown();
-            return Err(PathResult::Awaited);
+            return Err(PathResult::Unknown(UnknownWhy::Awaited));
         }
         let pins = pinned_tys(&values, pinned);
         let reachability = calculate_dispatch_reachability(self.world.types_mut(), &dispatch.plan, &input_tys, &pins);

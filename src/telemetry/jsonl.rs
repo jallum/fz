@@ -1600,15 +1600,19 @@ fn write_types(out: &mut String, world: &crate::compiler2::World, types: &[crate
     out.push(']');
 }
 
-/// What a return or a call answers: its type, or `null` with why there is
-/// none.
+/// What a return or a call answers: its type or `null`, and, unless that type
+/// is all it answers, why.
 fn write_answer(out: &mut String, world: &crate::compiler2::World, answer: crate::compiler2::PathResult) {
     out.push_str("\"return\":");
-    if let Some(ty) = answer.value() {
-        return write_str_lit(out, &world.types().display(&ty));
+    match answer.value_so_far() {
+        Some(ty) => write_str_lit(out, &world.types().display(&ty)),
+        None => out.push_str("null"),
+    }
+    if let crate::compiler2::PathResult::Value(_) = answer {
+        return;
     }
     let (kind, why) = answer.kind();
-    out.push_str("null,\"return_kind\":");
+    out.push_str(",\"return_kind\":");
     write_str_lit(out, kind);
     out.push_str(",\"return_why\":");
     write_str_lit(out, why);

@@ -1201,8 +1201,8 @@ because its arrow received a different arena handle.
 `ExecutableFacts(E)` and `RuntimeDemand(E)` are direct facts.
 `DeriveExecutableFacts(E)`
 publishes its World-owned immutable value after settled reads of
-`ActivationAnalyzed(E.activation)`, `LoweredBody(E.function)`,
-`EntryDispatch(E.function)`. `DeriveRuntimeDemand(E)` waits for that fact's first settled value,
+`ActivationAnalyzed(E.activation)`, `ReturnType(E.activation)`,
+`LoweredBody(E.function)`, `EntryDispatch(E.function)`. `DeriveRuntimeDemand(E)` waits for that fact's first settled value,
 then subscribes to its Current content, its exact caller-owned input cell, and
 the `RuntimeDemandInputs(target)` sub-facts named by direct or first-class
 callable edges. `CallableConstructionTarget(owner, value, surface)` supplies an

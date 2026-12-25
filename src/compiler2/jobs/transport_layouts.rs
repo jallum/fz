@@ -156,7 +156,7 @@ impl<'w> NamingWalk<'w> {
         let (world, inputs) = (self.world, self.inputs);
         let mut recipe = inputs.position_recipe(world, position);
         let demand = position_demand(&inputs.facts, &inputs.runtime, position);
-        if !inputs.asks_the_cut(world, position, &recipe, &demand) {
+        if !inputs.asks_the_cut(position, &recipe, &demand) {
             return;
         }
         let mut captures = Vec::new();
@@ -417,18 +417,11 @@ impl LayoutInputs {
     }
 
     /// Whether deriving the layout at `position` runs its recipe through the
-    /// cut: a return with no type yet and a position nothing is demanded of
-    /// are bottom without it.
-    fn asks_the_cut(
-        &self,
-        world: &World,
-        position: &TransportPosition,
-        recipe: &TransportRecipe,
-        demand: &RuntimeDemand,
-    ) -> bool {
-        let typed = !position_aliases_caller_return(&self.facts, position)
-            || (world.has_fact(&FactKey::ReturnType(self.executable.activation.clone()))
-                && world.has_activation_return(&self.executable.activation));
+    /// cut: a return that never gives a value and a position nothing is
+    /// demanded of are bottom without it.
+    fn asks_the_cut(&self, position: &TransportPosition, recipe: &TransportRecipe, demand: &RuntimeDemand) -> bool {
+        let typed =
+            !position_aliases_caller_return(&self.facts, position) || self.facts.concluded_return().value().is_some();
         typed && !demands_nothing(demand, recipe)
     }
 
@@ -588,16 +581,15 @@ impl<'i> ExecutableLayouts<'i> {
         Some(layout)
     }
 
-    /// Whether the fact a position's type stands on has settled.
+    /// Whether the fact a position's type stands on has settled. The joined
+    /// input evidence is one of its own; every other type is among the
+    /// executable's facts.
     fn position_fact_settled(&mut self, world: &World, position: &TransportPosition) -> bool {
+        let TransportPosition::ExecutableInput { .. } = position else {
+            return true;
+        };
         let activation = self.inputs.executable.activation.clone();
-        match position {
-            TransportPosition::ExecutableInput { .. } => self.settled(world, FactKey::ActivationInputs(activation)),
-            _ if position_aliases_caller_return(&self.inputs.facts, position) => {
-                self.settled(world, FactKey::ReturnType(activation))
-            }
-            _ => true,
-        }
+        self.settled(world, FactKey::ActivationInputs(activation))
     }
 
     fn evaluate(&mut self, world: &mut World, position: &TransportPosition) -> Option<TransportLayout> {

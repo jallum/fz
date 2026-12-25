@@ -42,7 +42,7 @@ use super::super::semantic::{ActivationAnalysis, SelectedCallee, SettledCallSite
 use super::super::transport::ShapeDescr;
 use super::super::transport::{ExecutableSymbol, TransportPosition};
 use super::super::types::{Ty, Types};
-use super::super::world::{ConcludedReturn, World};
+use super::super::world::World;
 use super::transport::{ClosureCallForm, closure_call_form, whole_value_layout};
 use crate::fz_ir::CalleeCheck;
 use crate::telemetry::TelemetryExt as _;
@@ -63,6 +63,9 @@ pub(crate) fn produce_materialized_executable_product(
             executable.clone(),
         ))));
     }
+    // The return itself is read from the facts. Its fact is asked for so that a
+    // drain settles this activation's analysis: the facts wait for that, and
+    // their job, not started yet, has no standing wait to ask it with.
     let return_fact = FactKey::ReturnType(executable.activation.clone());
     if !context.read_fact(world, FactUse::settled(return_fact.clone())) {
         waits.push(PullWait::Fact(FactUse::settled(return_fact)));
@@ -95,17 +98,8 @@ pub(crate) fn produce_materialized_executable_product(
             Ok(layouts) => layouts,
             Err(waits) => return PullOutcome::Waiting(waits),
         };
-    let concluded = match world.conclude_return(tel, &executable.activation) {
-        Ok(concluded) => concluded,
-        Err(unanswered) => {
-            emit_job_diagnostic(tel, world.unanswered_return(&executable.activation, &unanswered));
-            return PullOutcome::Failed;
-        }
-    };
-    let return_ty = match concluded {
-        ConcludedReturn::Value(ty) => ty,
-        ConcludedReturn::NeverReturns(_) | ConcludedReturn::NoBaseCase => world.types_mut().none(),
-    };
+    let concluded = executable_facts.concluded_return();
+    let return_ty = concluded.value().unwrap_or_else(|| world.types_mut().none());
 
     // A call this program cannot lower has already said why through a
     // diagnostic; the root stops on that diagnostic rather than unwinding here.

@@ -336,7 +336,7 @@ end
     let main_activation = world.activation_key(root, main, &[]);
     let returned = world
         .activation_return_evidence(&main_activation)
-        .and_then(PathResult::value)
+        .and_then(PathResult::value_so_far)
         .expect("main should settle to a return type");
 
     let tag = world.types_mut().tuple_field_type(&returned, 0);
@@ -1364,7 +1364,7 @@ fn an_unresolved_callsite_supersedes_nothing() {
     let mut fixture = SupersessionFixture::new();
     fixture.previously(1, &fixture.old.clone());
     fixture.previously_resolved(&[1]);
-    let now = unresolved_call(fixture.callsite(1), PathResult::Awaited);
+    let now = unresolved_call(fixture.callsite(1), PathResult::Unknown(UnknownWhy::Awaited));
 
     assert_eq!(fixture.superseded(&[now]), Vec::<ActivationKey>::new());
 }
@@ -1587,7 +1587,7 @@ fn answer_of(world: &mut World, starts: &JobStarts, name: &str) -> Ty {
     let activation = activations.into_iter().next().expect("one activation");
     world
         .activation_return_evidence(&activation)
-        .and_then(PathResult::value)
+        .and_then(PathResult::value_so_far)
         .unwrap_or_else(|| panic!("{name}/0 settled an answer"))
 }
 
@@ -1722,7 +1722,7 @@ fn a_callback_caller_tracks_the_return_across_edits_without_reading_the_body() {
             let key = world.activation_key(root, main, &[]);
             let ty = world
                 .activation_return_evidence(&key)
-                .and_then(PathResult::value)
+                .and_then(PathResult::value_so_far)
                 .expect("main returns the callback result");
             Some(world.types().display(&ty))
         }
@@ -1955,6 +1955,26 @@ fn a_function_that_reads_its_own_unanswered_return_publishes_unknown_partner_rea
     assert_eq!((answer.kind.as_str(), answer.why.as_str()), ("unknown", "partner_read"));
 }
 
+/// `choose/1` has a value for 0 and hands everything else to a callee without
+/// one. What it publishes is the value so far, and why it may not be all.
+#[test]
+fn a_function_with_one_open_path_publishes_its_value_and_the_reason() {
+    let (mut world, answers) = walk_answers(concat!(
+        "def spin(x), do: spin(x)\n",
+        "def choose(0), do: :ok\n",
+        "def choose(x), do: spin(x)\n",
+        "def main(), do: choose(length([1, 2]))\n",
+    ));
+    let choose = world.reference_function(ModuleId::GLOBAL, "choose", 1);
+
+    let answer = last_answer(&answers, choose);
+    assert_eq!(
+        (answer.kind.as_str(), answer.why.as_str()),
+        ("value_so_far", "partner_read")
+    );
+    assert!(!answer.withheld, "a value so far is a return its readers can use");
+}
+
 /// The arguments past an extern's declared parameters are part of its domain
 /// too. A float takes no variadic position, so a call that sends one raises
 /// whenever it is made.
@@ -2016,41 +2036,30 @@ fn ty_union(world: &mut World, a: Ty, b: Ty) -> Ty {
     world.types_mut().union(a, b)
 }
 
-/// A value is the only answer a join keeps: it unions with another value and
-/// outlasts every answer that has none.
+/// Two values join by union. What a value joins with says whether it is all
+/// there is: beside a path that provably does not return it still is, beside
+/// one nobody knows the answer of it is only the value so far.
 #[test]
-fn joining_path_results_keeps_values_and_unions_them() {
+fn a_value_joined_with_an_open_path_is_only_the_value_so_far() {
     let mut world = World::new();
     let a = world.types_mut().atom_lit("a");
     let b = world.types_mut().atom_lit("b");
     let union = ty_union(&mut world, a, b);
-    let valueless = [
-        PathResult::Awaited,
-        PathResult::Unknown(UnknownWhy::PartnerRead),
-        PathResult::NO_PATH,
+    let open = |ty, why| PathResult::ValueSoFar(ty, why);
+    let (read, awaited) = (UnknownWhy::PartnerRead, UnknownWhy::Awaited);
+    let joins = [
+        (PathResult::Value(a), PathResult::Value(b), PathResult::Value(union)),
+        (PathResult::Value(a), PathResult::Value(a), PathResult::Value(a)),
+        (PathResult::Value(a), PathResult::NO_PATH, PathResult::Value(a)),
+        (PathResult::Value(a), PathResult::Unknown(read), open(a, read)),
+        (PathResult::Value(b), open(a, read), open(union, read)),
+        (PathResult::Unknown(awaited), open(a, read), open(a, awaited)),
+        (PathResult::NO_PATH, open(a, read), open(a, read)),
     ];
 
-    assert_eq!(
-        join_path_results(world.types_mut(), PathResult::Value(a), PathResult::Value(b)),
-        PathResult::Value(union),
-        "two values join by union"
-    );
-    assert_eq!(
-        join_path_results(world.types_mut(), PathResult::Value(a), PathResult::Value(a)),
-        PathResult::Value(a),
-        "a value joined with itself is itself"
-    );
-    for other in valueless {
-        assert_eq!(
-            join_path_results(world.types_mut(), PathResult::Value(a), other),
-            PathResult::Value(a),
-            "{other:?} contributes no value"
-        );
-        assert_eq!(
-            join_path_results(world.types_mut(), other, PathResult::Value(a)),
-            PathResult::Value(a),
-            "{other:?} contributes no value, whichever side it is on"
-        );
+    for (left, right, joined) in joins {
+        assert_eq!(join_path_results(world.types_mut(), left, right), joined);
+        assert_eq!(join_path_results(world.types_mut(), right, left), joined);
     }
 }
 
@@ -2066,7 +2075,7 @@ fn joining_path_results_without_a_value_keeps_the_most_open_reason() {
         PathResult::NeverReturns(NoReturnWhy::CalleeNeverReturns),
         PathResult::Unknown(UnknownWhy::ClauseInputShort),
         PathResult::Unknown(UnknownWhy::ExternWithoutContract),
-        PathResult::Awaited,
+        PathResult::Unknown(UnknownWhy::Awaited),
     ];
 
     for (weaker_at, weaker) in ordered.iter().enumerate() {

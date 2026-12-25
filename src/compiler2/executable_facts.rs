@@ -31,12 +31,15 @@ use super::semantic::{
 };
 use super::types::{ClosureTarget, Ty, Types};
 use super::value_sources::ValueSources;
-use super::world::{Unanswered, World};
+use super::world::{ConcludedReturn, Unanswered, World};
 
 #[cfg_attr(test, derive(Clone))]
 #[derive(Debug, PartialEq)]
 pub(crate) struct ExecutableFacts {
     pub(super) analysis: ActivationAnalysis,
+    /// What a call of this activation returns, concluded before these facts
+    /// are made. Layouts and code read it here, where nothing is open.
+    pub(super) concluded_return: ConcludedReturn,
     pub(super) body: LoweredBody,
     /// The wire ABI this executable's function resolved on its contract,
     /// once it names an extern. `None` for an ordinary function, whose
@@ -132,6 +135,10 @@ pub(crate) struct LocalCallableProducer {
 impl ExecutableFacts {
     pub(crate) fn analysis(&self) -> &ActivationAnalysis {
         &self.analysis
+    }
+
+    pub(crate) fn concluded_return(&self) -> ConcludedReturn {
+        self.concluded_return
     }
 
     pub(crate) fn body(&self) -> &LoweredBody {
@@ -334,6 +341,18 @@ impl RuntimeDemandTypeBuilder {
     }
 }
 
+/// The return of a settled activation. A return still open once everything has
+/// settled is an error, exactly as it is at a call ([`settled_callsites`]).
+pub(crate) fn settled_return(
+    world: &mut World,
+    tel: &impl crate::telemetry::Telemetry,
+    activation: &ActivationKey,
+) -> Result<ConcludedReturn, FatalError> {
+    world
+        .conclude_return(tel, activation)
+        .map_err(|unanswered| emit_job_diagnostic(tel, world.unanswered_return(activation, &unanswered)))
+}
+
 /// The summaries of every call site of a settled activation analysis, each
 /// with its return known. A call whose return is still open once everything
 /// has settled is a program the compiler does not understand, so it is an
@@ -434,6 +453,7 @@ pub(crate) fn project_executable_facts(
     tel: &impl crate::telemetry::Telemetry,
     executable: &ExecutableKey,
     mut analysis: ActivationAnalysis,
+    concluded_return: ConcludedReturn,
     callsites: HashMap<CallSiteId, SettledCallSite>,
 ) -> Rc<ExecutableFacts> {
     let activation = &executable.activation;
@@ -532,6 +552,7 @@ pub(crate) fn project_executable_facts(
     let demand_types = demand_builder.inputs;
     Rc::new(ExecutableFacts {
         analysis,
+        concluded_return,
         body,
         extern_wire,
         entry_dispatch,

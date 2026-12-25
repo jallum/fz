@@ -1,14 +1,13 @@
 //! What a return nobody is still working on says to its readers.
 //!
-//! An activation that has no value for its return stores why. Most reasons
-//! speak for themselves: a proof that it never returns, or something the walk
-//! never learned. One does not. An activation that only passes on what a
-//! callee returns stores that the callee had no value, and so does the callee
-//! when the two call each other. Such a cycle is settled here, by looking at
-//! all of it at once: when none of the functions it reaches is still being
-//! derived, none has a value, and none is waiting for anything but another of
-//! them, their answers can no longer change. No call into the cycle ever
-//! returns.
+//! An activation whose return is open stores why, beside whatever value it has
+//! so far. Most reasons speak for themselves: the walk never learned
+//! something. One does not. An activation that passes on what a callee returns
+//! stores that the callee had no value, and so does the callee when the two
+//! call each other. Such a cycle is settled here, by looking at all of it at
+//! once: when none of the functions it reaches is still being derived, and none
+//! is open for anything but another of them, their answers can no longer
+//! change. No call into the cycle ever returns more than it did.
 
 use super::super::body::CallSiteId;
 use super::super::semantic::{
@@ -22,6 +21,8 @@ use crate::telemetry::{Telemetry, TelemetryExt as _};
 /// The return of an activation nobody is still deriving.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ConcludedReturn {
+    /// Every call that returns gives a value of this type. Paths that end in a
+    /// call cycle nobody can leave may stand beside the ones that gave it.
     Value(Ty),
     /// The activation proved that no call of it returns.
     NeverReturns(NoReturnWhy),
@@ -32,7 +33,17 @@ pub(crate) enum ConcludedReturn {
     NoBaseCase,
 }
 
-/// What keeps a missing return from being a proof that there is none.
+impl ConcludedReturn {
+    /// The type of the value, when any call returns one.
+    pub(crate) fn value(self) -> Option<Ty> {
+        match self {
+            ConcludedReturn::Value(ty) => Some(ty),
+            ConcludedReturn::NeverReturns(_) | ConcludedReturn::NoBaseCase => None,
+        }
+    }
+}
+
+/// What keeps a return from being all there is to know.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Unanswered {
     /// The activation that holds the reason; `None` when the call that asked
@@ -49,27 +60,29 @@ impl World {
         tel: &impl Telemetry,
         key: &ActivationKey,
     ) -> Result<ConcludedReturn, Unanswered> {
-        match self.project_activation_return(key) {
-            Some(PathResult::Value(ty)) => Ok(ConcludedReturn::Value(ty)),
-            Some(PathResult::NeverReturns(why)) => Ok(ConcludedReturn::NeverReturns(why)),
-            Some(PathResult::Unknown(_) | PathResult::Awaited) | None => {
-                let members = self.prove_no_base_case(vec![key.clone()])?;
-                self.keep_proof(tel, members);
-                Ok(ConcludedReturn::NoBaseCase)
-            }
+        let answer = self.project_activation_return(key);
+        if let Some(PathResult::NeverReturns(why)) = answer {
+            return Ok(ConcludedReturn::NeverReturns(why));
         }
+        if answer.is_none_or(|answer| answer.open().is_some()) {
+            let members = self.prove_open_paths_end(vec![key.clone()])?;
+            self.keep_proof(tel, members);
+        }
+        let value = answer.and_then(PathResult::value_so_far);
+        Ok(value.map_or(ConcludedReturn::NoBaseCase, ConcludedReturn::Value))
     }
 
-    /// Follows the returns `asked` pass on, looking for one that is open for a
-    /// reason of its own. Finding none proves that nothing reached can ever
-    /// answer a value: every activation reached passes on only what others
-    /// return, and each of those paths ends at one that never returns or comes
-    /// back around. The proof is about each of them alike, so it answers with
-    /// all it newly covers.
+    /// Proves that no open path of the `asked` ever answers more, by following
+    /// the returns those paths pass on and looking for one that is open for a
+    /// reason of its own. Finding none, every open path reached passes on only
+    /// what others return, and ends at one that has said all it will or comes
+    /// back around. The proof is about each activation alike, so it answers
+    /// with all it newly covers.
     ///
-    /// An activation with a value ends the search too. A reader of that value
-    /// has already used it, and its own answer says what came of it.
-    fn prove_no_base_case(&self, asked: Vec<ActivationKey>) -> Result<Vec<ActivationKey>, Unanswered> {
+    /// A value beside an open path changes nothing here. Whoever read that
+    /// value has used it, and its own answer says what came of it; the open
+    /// path may still hold another.
+    fn prove_open_paths_end(&self, asked: Vec<ActivationKey>) -> Result<Vec<ActivationKey>, Unanswered> {
         let mut pending = asked;
         let mut seen = HashSet::default();
         let mut members = Vec::new();
@@ -77,29 +90,40 @@ impl World {
             if self.has_no_base_case(&key) || !seen.insert(key.clone()) {
                 continue;
             }
-            let concluded = self
-                .work_graph
-                .facts()
-                .is_locally_settled(&DependencyKey::Fact(FactKey::ReturnType(key.clone())));
-            if concluded && self.has_activation_return(&key) {
-                continue;
-            }
-            let answer = concluded.then(|| self.activations.get(&key)?.why_no_value()).flatten();
-            match answer {
-                Some(PathResult::Value(_) | PathResult::NeverReturns(_)) => {}
-                Some(PathResult::Unknown(UnknownWhy::PartnerRead)) => {
+            match self.settled_open_reason(&key)? {
+                None => {}
+                Some(UnknownWhy::PartnerRead) => {
                     pending.extend(self.returns_read_by(&key));
                     members.push(key);
                 }
-                Some(PathResult::Unknown(_) | PathResult::Awaited) | None => {
+                Some(why) => {
                     return Err(Unanswered {
                         activation: Some(key),
-                        answer,
+                        answer: Some(PathResult::Unknown(why)),
                     });
                 }
             }
         }
         Ok(members)
+    }
+
+    /// Why the return of `key` is open, `None` when nothing of it is. An
+    /// activation still being derived, or never analysed, has not said.
+    fn settled_open_reason(&self, key: &ActivationKey) -> Result<Option<UnknownWhy>, Unanswered> {
+        self.activations
+            .get(key)
+            .filter(|slot| {
+                slot.has_answered()
+                    && self
+                        .work_graph
+                        .facts()
+                        .is_locally_settled(&DependencyKey::Fact(FactKey::ReturnType(key.clone())))
+            })
+            .map(|slot| slot.return_open())
+            .ok_or_else(|| Unanswered {
+                activation: Some(key.clone()),
+                answer: None,
+            })
     }
 
     /// Whether an earlier proof covers `key`. A settled return is one nothing
@@ -122,7 +146,7 @@ impl World {
         self.work_graph
             .reads(&Job::AnalyzeActivation(key.clone()))
             .filter_map(|read| match read.fact().fact()? {
-                FactKey::ReturnType(callee) => Some(callee.clone()),
+                FactKey::ReturnType(callee) | FactKey::ReturnForInputs(callee, _) => Some(callee.clone()),
                 _ => None,
             })
             .collect()
@@ -158,54 +182,53 @@ impl World {
         Ok(target.with_return(return_ty))
     }
 
-    /// The type of a settled answer that `callees` gave. An answer that only
-    /// says its callees had none holds what they hold now.
+    /// The type of a settled answer that `callees` gave, `none` where it is
+    /// proven that there is no value. The value a callee handed over says
+    /// nothing of the callee's own open paths, so each callee is asked too.
     pub(crate) fn settle_answer(
         &mut self,
         tel: &impl Telemetry,
         answer: PathResult,
         callees: &[ActivationKey],
     ) -> Result<Ty, Unanswered> {
-        if let PathResult::Value(ty) = answer {
-            return Ok(ty);
-        }
-        let members = self.prove_never_returns(answer, callees)?;
+        let members = self.prove_answer_whole(answer, callees)?;
         self.keep_proof(tel, members);
-        Ok(self.types.none())
+        Ok(answer.value_so_far().unwrap_or_else(|| self.types.none()))
     }
 
-    /// Proves that `answer`, which `callees` gave and which is no value, says
-    /// that there is none. What it newly proved of a call cycle on the way.
-    fn prove_never_returns(
+    /// Proves that `answer`, which `callees` gave, is all that will be
+    /// answered. What it newly proved of a call cycle on the way.
+    fn prove_answer_whole(
         &self,
         answer: PathResult,
         callees: &[ActivationKey],
     ) -> Result<Vec<ActivationKey>, Unanswered> {
         match answer {
-            PathResult::NeverReturns(_) => Ok(Vec::new()),
             PathResult::Unknown(UnknownWhy::PartnerRead) if !callees.is_empty() => {
                 // A callee with a value is one this call was never told of.
-                match callees.iter().find(|callee| self.has_activation_return(callee)) {
-                    Some(callee) => Err(Unanswered {
+                if let Some(callee) = callees.iter().find(|callee| self.has_activation_return(callee)) {
+                    return Err(Unanswered {
                         activation: Some(callee.clone()),
                         answer: self.activation_return(callee),
-                    }),
-                    None => self.prove_no_base_case(callees.to_vec()),
+                    });
                 }
             }
-            PathResult::Value(_) | PathResult::Unknown(_) | PathResult::Awaited => Err(Unanswered {
-                activation: None,
-                answer: Some(answer),
-            }),
+            PathResult::ValueSoFar(_, UnknownWhy::PartnerRead) if !callees.is_empty() => {}
+            PathResult::Unknown(_) | PathResult::ValueSoFar(..) => {
+                return Err(Unanswered {
+                    activation: None,
+                    answer: Some(answer),
+                });
+            }
+            PathResult::Value(_) | PathResult::NeverReturns(_) => {}
         }
+        self.prove_open_paths_end(callees.to_vec())
     }
 
     /// The return of `key` for a person to read.
     pub(crate) fn return_text(&self, key: &ActivationKey) -> String {
-        match self.activation_return(key) {
-            Some(PathResult::Value(ty)) => self.types.display(&ty),
-            _ => no_value_text(self.prove_no_base_case(vec![key.clone()]).err()),
-        }
+        let value = self.activation_return(key).and_then(PathResult::value_so_far);
+        self.answered_text(value, self.prove_open_paths_end(vec![key.clone()]).err())
     }
 
     /// What `callees` answered a call, for a person to read.
@@ -214,14 +237,23 @@ impl World {
         answer: PathResult,
         callees: impl IntoIterator<Item = &'a CallTargetSummary>,
     ) -> String {
-        if let PathResult::Value(ty) = answer {
-            return self.types.display(&ty);
-        }
         let callees: Vec<_> = callees
             .into_iter()
             .filter_map(|target| target.activation.clone())
             .collect();
-        no_value_text(self.prove_never_returns(answer, &callees).err())
+        self.answered_text(answer.value_so_far(), self.prove_answer_whole(answer, &callees).err())
+    }
+
+    /// `none` is a proven answer and a type alone is a whole one, so an answer
+    /// that is open never prints as either.
+    fn answered_text(&self, value: Option<Ty>, unanswered: Option<Unanswered>) -> String {
+        let value = value.map(|ty| self.types.display(&ty));
+        match (value, unanswered.map(|unanswered| unanswered.reason())) {
+            (Some(value), None) => value,
+            (None, None) => "none".to_string(),
+            (Some(value), Some(reason)) => format!("{value} so far, the rest unknown ({reason})"),
+            (None, Some(reason)) => format!("unknown ({reason})"),
+        }
     }
 
     /// The error of compiling `caller` while the return of its call at
@@ -282,20 +314,12 @@ impl World {
     }
 }
 
-/// `none` is a proven answer, so an answer nobody knows never prints as it.
-fn no_value_text(unanswered: Option<Unanswered>) -> String {
-    match unanswered {
-        None => "none".to_string(),
-        Some(unanswered) => format!("unknown ({})", unanswered.reason()),
-    }
-}
-
 impl Unanswered {
     fn reason(&self) -> String {
         let Some(answer) = self.answer else {
             return "still being derived".to_string();
         };
-        match answer.kind() {
+        match answer.open().map_or(answer, PathResult::Unknown).kind() {
             (kind, "") => kind.to_string(),
             (kind, why) => format!("{kind}: {why}"),
         }

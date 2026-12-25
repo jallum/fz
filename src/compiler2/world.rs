@@ -724,6 +724,11 @@ impl World {
         effects: JobEffects,
         external: &impl ExternalDependencyStates<DependencyKey>,
     ) -> JobCompletion {
+        // A kept proof about a return followed the calls the last analyses made.
+        // This run replaces the ones of its activation.
+        if matches!(job, Job::AnalyzeActivation(_)) {
+            self.activations.forget_no_base_case();
+        }
         // The answers this run reached on the way to its own conclusion. Each
         // carries the ground it stood on at that point, so a walk that blocks
         // later leaves them standing and a reader of one never inherits the
@@ -1228,12 +1233,13 @@ impl World {
             .iter()
             .find(|(guard, _)| **guard == inputs)
             .or_else(|| rows.iter().find(|(guard, _)| covered(guard)));
-        if let Some((guard, PathResult::Value(answer))) = selected
-            && !slot.covers_whole_return(&self.types, *answer)
+        if let Some((guard, answer)) = selected
+            && let Some(answer) = answer.value_so_far()
+            && !slot.covers_whole_return(&self.types, answer)
         {
             let fact = FactKey::ReturnForInputs(key.clone(), std::rc::Rc::clone(guard));
             if self.has_fact(&fact) {
-                return (fact, Some(*answer));
+                return (fact, Some(answer));
             }
         }
         (whole_fact, None)

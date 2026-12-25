@@ -229,13 +229,13 @@ publish a fact or consult `World`.
 
 `AnalyzeActivation(a)` follows `a`'s reachable clauses, infers value and return
 types, and publishes semantic outputs. Each path answers a `PathResult`: a
-value, or the reason it has none (see *What a path through the walk answers*).
+value, a value so far, or the reason it has none (see *What a path through the walk answers*).
 
 A pending callee is different: `prepare_function_call` asks `World::answer_use`
 how to read the callee's `ReturnType`. A partner — the caller itself, or a
 callee already waiting on the caller — is read current, so mutual recursion
 cannot deadlock. Any other callee is read once it concludes; until then the
-call is `CallReturn::Awaited`, a wait on the callee's own completion, and the
+call is `Unknown(Awaited)`, a wait on the callee's own completion, and the
 value it would have delivered is marked unknown (`SemanticValues::mark_unknown`).
 An awaited value is not a missing one: it still carries a provisional type (so later steps
 can keep walking and reach every other independent call site in the same run),
@@ -243,7 +243,7 @@ but it marks every value computed from it unknown in turn, and a callsite
 whose argument or callee is unknown publishes its edge unresolved rather than
 naming a target. Reaching an unknown on any path this activation's return
 depends on withholds the whole return (`reached_unknown`, below) — unlike
-`PathResult::Unknown`, which ends the one path that produced it.
+an `Unknown` for any other reason, which ends the one path that produced it.
 Availability is enforced per READ (`value_ty` returns `Option<Ty>`; a step
 with an absent operand defines nothing), not per entry: an entry's capture
 list is the transitive free-value closure of its children, so gating a whole
@@ -264,7 +264,7 @@ GROUNDNESS. Collapsing any pair of them is a known defect class.
   at a callee slot is a specialization for an argument no caller can ever supply
   (fz-hwn.23), so its call is unreachable and the Kleene reading of a call that
   never happens is `none`. That is evidence, not absence.
-- **Not known — `Unknown` or `Awaited`, subscription retained.** The call has
+- **Not known — `Unknown`, subscription retained.** The call has
   no evidence *yet*.
   Two callees look unresolvable and are not: one that names a concrete closure
   target whose analysis is merely pending this round, and one whose type still
@@ -353,8 +353,10 @@ caller's own return while the surrounding keying step itself never needs a
 prerequisite ladder of its own: `require_callee_prerequisites` already
 secures everything the key is built from, in one pass, before either
 function runs. A provider boundary names no compiler2 activation, so it asks
-for the contract alone; the boundary test is contract-independent and runs
-before the ask.
+for no keying fact. It is a function whose module has no source in the program,
+and only source declares a contract, so no contract refines or rejects a call
+of it, and its answer is the earned `any` (`plan_direct_call` asserts that it
+declares none).
 
 A call's key is its arguments' types run through the callee's demand
 ([`type-specialization`](type-specialization.md)), with one exception: a call
@@ -475,7 +477,7 @@ use this one path.
 itself never schedules the callee directly: publishing `Activation(callee_key)`
 is unconditional, for every callee a reached callsite names, whatever
 `prepare_function_call` learns about its `ReturnType` (a partner's current
-read, a concluded one, or a wait that leaves the call `CallReturn::Awaited`).
+read, a concluded one, or a wait that leaves the call `Unknown(Awaited)`).
 Discovering a callee and reading its return are two different questions, so
 nothing about discovering a callee blocks on its analysis, and the frontier is
 the ignition path for that caller-discovered callee's first analysis pass. A
@@ -538,10 +540,10 @@ for replacing a standing callsite summary.
 value by union (which preserves closure identities). It reports `changed=false`
 for equal joins (equal ids: a recursive return joined with evidence it already
 holds keeps its id, see [`type-world`](type-world.md)). A round without a value
-replaces the standing reason, since the newest round knows best why there is
-none; it never replaces a value. A reader has to read again when the value
-moves, or when a proof that the activation never returns is withdrawn
-(`PathResult::superseded_by`); another reason for having no value moves no
+never takes the standing one away. Whether the return is open, and why, is what
+the newest round says, since a round walks every path. A reader has to read
+again when the value moves, or when a proof that the activation never returns is
+withdrawn (`PathResult::superseded_by`); another reason for being open moves no
 revision. Only a rebased publisher replaces — within an epoch the return can only
 ascend, which is what makes the iteration converge on every schedule. Before the
 join stores, the clash rule folds a type that repeats itself at the slot where
@@ -552,7 +554,7 @@ constructor in itself. A ladder nothing folds is climbed rung by rung to its
 end: no count of ascents refuses a program (fixtures `02420`-`02422` climb 17,
 40 and 20 rungs, one atom or one tuple constructor a rung). `CallSiteSummary` and its
 `CallTargetSummary`s carry `return_ty: PathResult`, so a mid-ascent record says
-why it has no value yet.
+why it has no value yet, or why its value may not be all.
 
 `CallSiteTargets(a, callsite)` is the membership signal: each edge carries only
 callee identity plus the selected activation key, so surface/return type ascents
@@ -576,8 +578,11 @@ The product path consumes settled facts directly. For one executable `E`,
 `MaterializedExecutable(E)` waits on settled `ExecutableFacts(E)`, settled
 `ReturnType(E.activation)`, `RuntimeDemand(E)`, the
 transport positions required by the local body. The shared fact already carries
-the analysis, lowered body, entry dispatch, and exact callsite summaries, so
-materialization neither rereads nor reconstructs that projection.
+the analysis, the concluded return, lowered body, entry dispatch, and exact
+callsite summaries, so materialization neither rereads nor reconstructs that
+projection. It takes nothing from `ReturnType`: asking for it makes a drain
+settle the analysis that `DeriveExecutableFacts(E)`, not yet started, is gated
+on.
 
 The root product waits on `RootEntry(root)` and, unless the entry activation
 is self-keyed (no type variables, already its own convergence class),
@@ -717,14 +722,15 @@ or the continued absence of one, simply stands until a run reaches every path.
 
 The third line is why the empty claim cannot simply be withheld until a value
 arrives: a function that never returns settles without one, and the reason
-stored in its place says so. `produce_materialized_executable_product`
-(`jobs/artifact.rs`) waits on the settled fact and asks `World::conclude_return`
-what it says; the transport jobs read
-the same settled fact at three positions and, finding no value, take the
-bottom layout (`jobs/transport_layouts.rs`: `ExecutableReturn` and a
+stored in its place says so. `DeriveExecutableFacts` waits on the settled fact,
+asks `World::conclude_return` what it says, and keeps the answer as
+`ExecutableFacts::concluded_return`. The artifact producer and the transport
+jobs read it there; the transport jobs do at three positions and, finding no
+value, take the bottom layout (`jobs/transport_layouts.rs`: `ExecutableReturn` and a
 tail call's `ReturnPayload` take `bottom_transport_layout`; the callable-owner path in
-`jobs/transport.rs` treats them as unreachable). A return nobody knows gets no
-further than the artifact producer, which refuses it. An absent fact could never carry that: nothing
+`jobs/transport.rs` treats them as unreachable). `ConcludedReturn` has no
+unknown, and no facts are made for a return nobody knows, so no layout can
+mistake one for a return that never comes. An absent fact could never carry that: nothing
 claims it, so it can never settle.
 
 ## What a path through the walk answers
@@ -740,9 +746,9 @@ compiler's own stack.
 
 | Answer | Meaning |
 | --- | --- |
-| `Value(ty)` | the path returns `ty` |
+| `Value(ty)` | every path that returns gives a `ty` |
+| `ValueSoFar(ty, why)` | some paths gave `ty`, and at least one has no answer yet |
 | `Unknown(why)` | no value yet; a fact the walk needs is absent and may arrive |
-| `Awaited` | a dispatch's input content is still unknown, so the walk stopped there and the run withholds its return |
 | `NeverReturns(why)` | the path provably does not return |
 
 The reasons:
@@ -754,7 +760,9 @@ The reasons:
   nobody knows, and holds the reason itself); `CalleeTypeOpen` (the callee's type still has
   variables, so no target can be named); `ExternWithoutContract` (an extern,
   which has no body, may take the arguments it was sent, but its declaration
-  names no result for them).
+  names no result for them); `Awaited` (a wait is registered that will wake this
+  run: a callee has not concluded, or a dispatch's input content is still
+  unknown, and the run withholds its return).
 - `NoReturnWhy`: `Unreachable` (the lowered body says control never gets
   here); `NoImpl` (a protocol call no implementation provides); `NoTargets` (a
   resolved callee list that came out empty); `ContractRejects` (an extern whose
@@ -765,17 +773,32 @@ The reasons:
   clause of the body reached, a dispatch or receive with no reachable arm, and
   the empty fold (the seed of every join).
 
-`join_path_results` joins two paths. A value joins another value by union and
-outranks every answer that has none. With no value on either side the more open
-answer wins: `Awaited`, then `Unknown`, then `NeverReturns`, so a join never
-claims "never returns" while some path may still answer; within one kind the
-later-declared reason wins. `CallReturn` carries the same four answers for a
-call's callee, and `join_call_return` joins several targets of one call through
-the same rule, with `Awaited` dominating.
+`join_path_results` joins two paths. Their values join by union. The join is
+open while either side is, for the later-declared of the two reasons, and it is
+`NeverReturns` only when both sides are:
+
+```text
+Value(1)           with  NeverReturns(_)        ->  Value(1)
+Value(1)           with  Unknown(PartnerRead)   ->  ValueSoFar(1, PartnerRead)
+NeverReturns(_)    with  Unknown(PartnerRead)   ->  Unknown(PartnerRead)
+```
+
+So a join never claims "never returns", nor "this is all it returns", while some
+path may still answer. `join_call_return` joins several targets of one call by
+the same rule, except that a target still awaited leaves the whole call awaited.
+
+What an open answer allows depends on who reads it. The walk, and every reader
+in the middle of the climb, goes on with `PathResult::value_so_far`. A call that
+answers `ValueSoFar` hands its value to the rest of the path, and what the path
+answers is open for the call's reason (`deliver_call_return`). A partner's value
+is read without the partner's own reason (`partner_return`): a caller's answer is
+open where one of the caller's own paths is. Settled code reads neither; it asks
+for the proof below.
 
 `ReturnType`, a call site's return and each of its targets' returns store the
 `PathResult` itself, so whoever reads one learns whether a value is missing
-because nobody knows it or because there provably is none.
+because nobody knows it or because there provably is none, and whether a value
+is all of it.
 
 ## A call cycle with no way out never returns
 
@@ -790,20 +813,29 @@ def pong(n), do: ping(n + 1)
 Each one reads the other mid-climb, finds no value, and stores
 `Unknown(PartnerRead)`. Neither run can tell a loop from a partner that answers
 later. `World::conclude_return` (`world/return_proof.rs`) answers for the whole
-cycle, when a reader finds the return concluded. It follows the `ReturnType`
-reads of `ping`'s last analysis, and those of every callee reached that also
-only passes on what it reads:
+cycle, when a reader finds the return concluded. It follows the returns that
+`ping`'s last analysis read, and those that every callee reached with an open
+path read in turn:
 
 | An activation reached | What it means for the proof |
 | --- | --- |
-| never returns | that path ends |
-| has a value | that path ends: the reader has already used the value, and its own answer says what came of it |
-| `Unknown(PartnerRead)` | follow what it read; one already seen is the cycle coming back around |
-| any other `Unknown`, or `Awaited` | no proof: this activation holds the reason |
+| `Value` or `NeverReturns` | that path ends: nothing of the answer is open |
+| open with `PartnerRead`, beside a value or not | follow what it read; one already seen is the cycle coming back around |
+| open for any other reason | no proof: this activation holds the reason |
 | not settled | no proof: it may still move |
 
-When nothing is left open the return never comes, and the answer is
-`ConcludedReturn::NoBaseCase`. Otherwise it is `Unanswered`, which names the
+When nothing else is open, no open path ever answers more. A return with a value
+so far is then exactly that value, `ConcludedReturn::Value`; one without is
+`ConcludedReturn::NoBaseCase`:
+
+```fz
+def spin(x), do: spin(x)
+def choose(0), do: :ok
+def choose(x), do: spin(x)
+```
+
+`choose/1` stores `ValueSoFar(:ok, PartnerRead)`. `spin/1` is proven to end
+nowhere, so `choose/1` returns `:ok` whenever it returns. Otherwise the answer is `Unanswered`, which names the
 activation that holds the reason and the reason.
 
 No stored answer holds the conclusion. The members of the cycle keep the
@@ -818,10 +850,11 @@ A proof is about every member of the cycle alike, and about each caller that
 only passes the cycle on, while a settled program asks at every call that leads
 there. So `ActivationMap::no_base_case` keeps the activations a proof covered,
 beside the answers it was drawn from, and later questions about any of them read
-it. The proof stands on the answer and the calls of every activation it reached,
-and all of those change through `ActivationMap`: defining an answer or an
+it. The proof stands on the answer and the calls of every activation it reached.
+The answers change through `ActivationMap`, where defining an answer or an
 analysis, resetting a return and retiring an activation each drop every kept
-proof. A kept proof is read only while the asked return is settled, so none is
+proof. The calls change when an `AnalyzeActivation` completes, whatever it found,
+so `World::complete_job` drops them there. A kept proof is read only while the asked return is settled, so none is
 read while a function behind it is queued to run again. Each proof is announced
 once as `fz.compiler2.return_type.no_base_case`, with the activations it newly
 covers. The artifact producer reports what it concluded of each executable it
@@ -831,7 +864,9 @@ makes as `fz.compiler2.return_type.concluded`.
 
 `settled_callsites` (`executable_facts.rs`) turns each `CallSiteSummary` into a
 `SettledCallSite`, whose returns are plain types. A value is its type, a proven
-never-returns is `none`, and there is no third case: anything else is the error
+never-returns is `none`, and there is no third case. A callee's value was handed
+over without the callee's own reasons for being open, so each callee is asked for
+the proof as well (`World::settle_answer`). Anything still open is the error
 `artifact/incomplete-semantic-plan`, which names the caller, the activation whose
 return is open and the reason. A caller of `spin/1` whose return was never
 learned reads:
@@ -847,8 +882,7 @@ never reads an unknown return, and its tests publish the unknown by hand
 
 `ActivationAnalysis::unanswered_callsites` lists the call sites that name no
 target and answer nothing, so they meet the same check.
-`produce_materialized_executable_product` asks the same of the activation's own
-return.
+`settled_return` asks the same of the activation's own return.
 
 `none` is a subtype of every type, so a reader that asks whether a settled
 return fits somewhere asks first whether the call returns at all.
