@@ -525,3 +525,40 @@ fn two_frames_are_judged_disjoint_pair_by_pair_without_building_their_meet() {
         "two reads per pair of cells and one per cell, saw {reads} for {pairs} pairs"
     );
 }
+
+/// `X = [] | ([:c | Y] \ []) | ([:b | X] \ [:b])` and
+/// `Y = [] | [:c | Y] | [:a | :b | Y]`, each body written over the members.
+fn heads_narrower_than_elements(t: &mut Types, x: Ty, y: Ty) -> Vec<Ty> {
+    let (nil, a, b, c) = (t.empty_list(), t.atom_lit("a"), t.atom_lit("b"), t.atom_lit("c"));
+    let a_or_b = t.union(a, b);
+    let c_y = t.cons_cell(c, y);
+    let c_y_not_nil = t.difference(c_y, nil);
+    let b_x = t.cons_cell(b, x);
+    let b_nil = t.cons_cell(b, nil);
+    let b_x_not_b = t.difference(b_x, b_nil);
+    let ab_y = t.cons_cell(a_or_b, y);
+    let x_body = [nil, c_y_not_nil, b_x_not_b]
+        .into_iter()
+        .fold(t.none(), |u, alt| t.union(u, alt));
+    let y_body = [nil, c_y, ab_y].into_iter().fold(t.none(), |u, alt| t.union(u, alt));
+    vec![x_body, y_body]
+}
+
+/// Asking whether `X` written again over the solved members is the member
+/// meets cells whose first cell is narrower than the rest, so the walk meets
+/// the heads with the elements, once for each time it reaches that clause.
+#[test]
+fn the_meet_of_a_clauses_heads_with_its_elements_is_built_once() {
+    let mut t = Types::new();
+    let solved = t.recursive(2, |t, me| heads_narrower_than_elements(t, me[0], me[1]));
+    let again = heads_narrower_than_elements(&mut t, solved[0], solved[1]);
+    assert!(t.is_equivalent(&again[0], &solved[0]), "X written again is another set");
+    let meets = &t.interner.meets;
+    let sets = meets.sets_built.borrow().len();
+    assert!(sets > 0, "no set of types was met, so this case shows nothing");
+    assert_eq!(
+        meets.builds.get(),
+        sets,
+        "a meet was built again for a set of types already met"
+    );
+}
