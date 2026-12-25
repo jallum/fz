@@ -935,7 +935,6 @@ impl Types {
             });
             graph.push(d);
         }
-        self.interner.recursion.end_settle();
         self.interner.truncate(base as usize);
         graph
     }
