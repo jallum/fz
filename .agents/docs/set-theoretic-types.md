@@ -1165,16 +1165,20 @@ has to stop where it started.
   be decided again. If A closes true using C, B now depends on C.
   Each conditional slot waits on its deepest assumption, which closes first.
   Discharging the last assumption makes the answer decided for the rest of
-  the root. Closing the root clears every slot, and moves the decided answers
-  about finished descriptors to a second table (`Questions::finished`) that
-  lasts as long as the types do. A descriptor is finished when no cluster is
-  being committed and none of its children is a node of an equation still
-  being solved (`TyCtx::parts_are_finished`); what it denotes no longer
-  changes, so neither do the answers about it. A question that misses its
-  root-local slot is answered from that table before it is opened. Each
-  descriptor the table mentions is held once (`Questions::operands`). Kernel
-  tests compare root verdicts with a walk that keeps nothing and recheck
-  decided hits in isolation.
+  the root. Closing the root clears every slot and keeps each decided answer
+  for as long as it stays true (`TyCtx::answer_lifetime`). An answer about
+  finished descriptors (no cluster is being committed and no child is a node
+  of an equation still being solved) goes to `Questions::lasting`, which
+  lasts as long as the types do. An answer that names a node of the equations
+  being settled goes to `Questions::settling` until the settle ends
+  (`Recursion::end_settle`, just before the node ids are taken back): settling
+  rewrites a node only into the same set, so the answer holds until then. An
+  answer during a commit is not kept past its root. An answer that rested on
+  an assumption when its root closed is never kept. A question that misses
+  its root-local slot is answered from those tables before it is opened. Each
+  descriptor they mention is held once (`Questions::operands`). Kernel tests
+  compare root verdicts with a walk that keeps nothing and recheck decided
+  hits in isolation (`settle_questions_test.rs` for a settle's answers).
 - **Constructions.** A set operation on a recursive operand, and the interning
   of a descriptor that reaches one, run through `Types::recursive_operation`:
   each construction reserves a binder name. A re-entry gets the interned

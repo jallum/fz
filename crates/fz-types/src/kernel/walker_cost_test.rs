@@ -164,10 +164,11 @@ fn a_shared_element_difference_is_proved_again_outside_its_recursive_assumption(
     let cx = t.ctx();
     let difference = cx.descr(&a).diff(cx.descr(&int));
     let decide = || cx.element_differences.is_empty(cx, &Coord::Interned(a), int);
-    assert!(
-        cx.recursion
-            .assume(recursive::Question::Empty(&difference), || false, decide)
-    );
+    assert!(cx.recursion.assume(
+        recursive::Question::Empty(&difference),
+        || recursive::AnswerLifetime::Root,
+        decide
+    ));
     assert!(!decide());
 }
 

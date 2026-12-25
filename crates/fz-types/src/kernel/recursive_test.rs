@@ -871,8 +871,8 @@ fn a_solved_list_type_is_what_the_constructors_build_from_it() {
 }
 
 /// A question whose answer is kept no longer than its own root proof.
-fn unfinished() -> bool {
-    false
+fn unfinished() -> AnswerLifetime {
+    AnswerLifetime::Root
 }
 
 fn question(t: &Types, ty: Ty) -> Question<&Descr> {
