@@ -562,11 +562,17 @@ pub(super) struct TyCtx<'a> {
 }
 
 impl<'a> TyCtx<'a> {
-    /// Whether every part of `d` is finished: no cluster is being committed,
-    /// and no child is a node of an equation still being solved. What such a
-    /// descriptor denotes no longer changes.
-    fn parts_are_finished(&self, d: &Descr) -> bool {
-        self.recursion.committing.is_empty() && d.children().all(|(child, _)| !self.attrs(&child).unsettled())
+    /// How long an answer about `d` stays true. Every part is finished when
+    /// no cluster is being committed and no child is a node of an equation
+    /// still being solved: what such a descriptor denotes no longer changes.
+    fn answer_lifetime(&self, d: &Descr) -> recursive::AnswerLifetime {
+        if !self.recursion.committing.is_empty() {
+            recursive::AnswerLifetime::Root
+        } else if d.children().any(|(child, _)| self.attrs(&child).unsettled()) {
+            recursive::AnswerLifetime::Settle
+        } else {
+            recursive::AnswerLifetime::Lasting
+        }
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -1115,7 +1121,7 @@ impl Types {
 
     fn normal_form_depends_on_spelling_alone(&self, d: &Descr) -> bool {
         let cx = self.ctx();
-        !cx.recursion.construction_in_flight() && cx.parts_are_finished(d)
+        !cx.recursion.construction_in_flight() && cx.answer_lifetime(d) == recursive::AnswerLifetime::Lasting
     }
 
     fn normalize_and_insert(&mut self, d: Descr) -> Ty {

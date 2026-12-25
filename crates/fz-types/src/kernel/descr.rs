@@ -805,7 +805,7 @@ impl Descr {
         }
         cx.recursion.assume(
             Question::Empty(self),
-            || cx.parts_are_finished(self),
+            || cx.answer_lifetime(self),
             || self.is_empty_walked(cx),
         )
     }
@@ -837,7 +837,7 @@ impl Descr {
         }
         cx.recursion.assume(
             Question::Subtype(self, other),
-            || cx.parts_are_finished(self) && cx.parts_are_finished(other),
+            || cx.answer_lifetime(self).max(cx.answer_lifetime(other)),
             || self.is_subtype_walked(cx, other),
         )
     }
@@ -870,7 +870,7 @@ impl Descr {
         }
         cx.recursion.assume(
             Question::Disjoint(self, other),
-            || cx.parts_are_finished(self) && cx.parts_are_finished(other),
+            || cx.answer_lifetime(self).max(cx.answer_lifetime(other)),
             || self.is_disjoint_walked(cx, other),
         )
     }

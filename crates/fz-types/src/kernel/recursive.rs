@@ -193,6 +193,22 @@ struct ProofFrame {
     dependents: Vec<QuestionId>,
 }
 
+/// How long a decided answer stays true: as long as what its descriptors
+/// name keeps denoting the same set. Ordered from longest to shortest, so the
+/// answer to a question about two descriptors holds for the shorter of theirs.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum AnswerLifetime {
+    /// Every part is finished: what it denotes never changes.
+    Lasting,
+    /// A part is a node of the equations being settled. Settling rewrites a
+    /// node only into the same set, and the node's id is taken back when the
+    /// settle ends.
+    Settle,
+    /// A part is a member being committed, whose descriptor is still being
+    /// put in normal form.
+    Root,
+}
+
 /// The questions asked since the root question began, and the answers that
 /// outlive it.
 #[derive(Default)]
@@ -201,9 +217,11 @@ struct Questions {
     hasher: crate::fast_hash::RandomState,
     entries: Vec<QuestionEntry>,
     frames: Vec<ProofFrame>,
-    /// Decided answers about finished descriptors. What such a descriptor
-    /// denotes no longer changes, so its answers are kept past their root.
-    finished: hashbrown::HashTable<FinishedAnswer>,
+    /// Decided answers about finished descriptors, kept past their root.
+    lasting: hashbrown::HashTable<KeptAnswer>,
+    /// Decided answers about the nodes of the equations being settled, kept
+    /// past their root until the settle ends and the node ids are taken back.
+    settling: hashbrown::HashTable<KeptAnswer>,
     /// Every descriptor a kept answer is about, held once however many
     /// answers are about it.
     operands: HashSet<Rc<Descr>>,
@@ -222,37 +240,57 @@ struct Questions {
     /// How many kept answers were checked, and how many of those differed.
     #[cfg(test)]
     checked: (u64, u64),
+    #[cfg(test)]
+    settle_answers: SettleAnswers,
+}
+
+/// What became of the answers about a settle's nodes.
+#[cfg(test)]
+#[derive(Clone, Copy, Default, Debug)]
+pub(super) struct SettleAnswers {
+    /// Decided answers kept past their root for the rest of the settle.
+    pub(super) kept: u64,
+    /// Answers about the nodes discarded because an assumption they rested
+    /// on closed false. When a root ends no frame is open, so every answer
+    /// that is not decided is one of these.
+    pub(super) discarded: u64,
+    /// Questions answered by a kept answer instead of being decided again.
+    pub(super) reused: u64,
 }
 
 impl Questions {
     /// Reuse a standing answer or open the question at its root-local slot.
     /// A caller inherits the outstanding assumptions of the answer it uses.
-    /// `finished` says whether the question is about finished descriptors; it
-    /// is asked only of a question met for the first time.
-    fn ask(&mut self, question: Question<&Descr>, finished: impl FnOnce() -> bool) -> Reply {
+    /// `lifetime` says how long a decided answer to the question stays true;
+    /// it is asked only of a question met for the first time.
+    fn ask(&mut self, question: Question<&Descr>, lifetime: impl FnOnce() -> AnswerLifetime) -> Reply {
         #[cfg(test)]
         {
             self.asked += 1;
         }
         let hash = self.hasher.hash_one(question);
         let keeps = !self.forgetful();
-        let entries = &mut self.entries;
-        let id = match self.keys.find(hash, |id| entries[id.0].key.borrowed() == question) {
-            Some(id) => *id,
+        let open = self
+            .keys
+            .find(hash, |id| self.entries[id.0].key.borrowed() == question)
+            .copied();
+        let id = match open {
+            Some(id) => id,
             None => {
-                if keeps && let Some(answer) = self.finished.find(hash, |answer| answer.key.borrowed() == question) {
-                    return Reply::Kept(answer.verdict);
+                if keeps && let Some(verdict) = self.kept(hash, question) {
+                    return Reply::Kept(verdict);
                 }
                 #[cfg(test)]
                 {
                     self.owned_keys += 1;
                 }
+                let entries = &mut self.entries;
                 let id = QuestionId(entries.len());
                 entries.push(QuestionEntry {
                     hash,
                     key: question.map(Descr::clone),
                     standing: None,
-                    finished: keeps && finished(),
+                    lifetime: if keeps { lifetime() } else { AnswerLifetime::Root },
                 });
                 self.keys.insert_unique(hash, id, |id| entries[id.0].hash);
                 id
@@ -309,27 +347,66 @@ impl Questions {
         }
     }
 
-    /// The root proof is over. Its decided answers about finished descriptors
-    /// are kept; every other answer is forgotten with it.
+    /// The root proof is over. Its decided answers are kept for their
+    /// lifetime; every other answer is forgotten with it.
     fn end_root(&mut self) {
         let Self {
             keys,
             entries,
-            finished,
+            lasting,
+            settling,
             operands,
+            #[cfg(test)]
+            settle_answers,
             ..
         } = self;
         keys.clear();
         for entry in entries.drain(..) {
-            if let (true, Some(Standing::Decided(verdict))) = (entry.finished, entry.standing) {
-                let answer = FinishedAnswer {
-                    hash: entry.hash,
-                    key: entry.key.map(|descr| held_once(operands, descr)),
-                    verdict,
-                };
-                finished.insert_unique(entry.hash, answer, |answer| answer.hash);
+            let Some(Standing::Decided(verdict)) = entry.standing else {
+                #[cfg(test)]
+                if entry.lifetime == AnswerLifetime::Settle {
+                    settle_answers.discarded += 1;
+                }
+                continue;
+            };
+            #[cfg(test)]
+            if entry.lifetime == AnswerLifetime::Settle {
+                settle_answers.kept += 1;
             }
+            let kept = match entry.lifetime {
+                AnswerLifetime::Lasting => &mut *lasting,
+                AnswerLifetime::Settle => &mut *settling,
+                AnswerLifetime::Root => continue,
+            };
+            let answer = KeptAnswer {
+                hash: entry.hash,
+                key: entry.key.map(|descr| held_once(operands, descr)),
+                verdict,
+            };
+            kept.insert_unique(entry.hash, answer, |answer| answer.hash);
         }
+    }
+
+    /// The answer kept past its root for `question`, if any.
+    fn kept(&mut self, hash: u64, question: Question<&Descr>) -> Option<bool> {
+        let same = |answer: &KeptAnswer| answer.key.borrowed() == question;
+        if let Some(answer) = self.lasting.find(hash, same) {
+            return Some(answer.verdict);
+        }
+        let verdict = self.settling.find(hash, same)?.verdict;
+        #[cfg(test)]
+        {
+            self.settle_answers.reused += 1;
+        }
+        Some(verdict)
+    }
+
+    /// The settle is over and its node ids are about to be taken back: every
+    /// answer about them goes, with the descriptors only they held.
+    fn end_settle(&mut self) {
+        debug_assert!(self.frames.is_empty(), "a settle ends between root questions");
+        self.settling.clear();
+        self.operands.retain(|held| Rc::strong_count(held) > 1);
     }
 
     fn keep(&mut self, id: QuestionId, verdict: bool, assumptions: Assumptions) {
@@ -366,11 +443,11 @@ struct QuestionEntry {
     hash: u64,
     key: Question<Descr>,
     standing: Option<Standing>,
-    /// Whether the question is about finished descriptors.
-    finished: bool,
+    /// How long a decided answer stays true.
+    lifetime: AnswerLifetime,
 }
 
-struct FinishedAnswer {
+struct KeptAnswer {
     hash: u64,
     key: Question<Rc<Descr>>,
     verdict: bool,
@@ -438,17 +515,23 @@ impl Recursion {
         !self.open.is_empty()
     }
 
+    /// The settle is over: forget what was kept about its nodes.
+    pub(super) fn end_settle(&self) {
+        self.questions.borrow_mut().end_settle();
+    }
+
     /// Decide `question`, assuming it holds wherever deciding it arrives back
-    /// at it. An answer is kept until the outermost question closes. Where
-    /// `finished` holds, the question is about finished descriptors, and its
-    /// answer is kept for as long as they exist.
+    /// at it. An answer is kept until the outermost question closes. An answer
+    /// that rests on no assumption is then kept for its `lifetime`: for as
+    /// long as finished descriptors exist, or until the settle whose nodes it
+    /// names ends.
     pub(super) fn assume(
         &self,
         question: Question<&Descr>,
-        finished: impl FnOnce() -> bool,
+        lifetime: impl FnOnce() -> AnswerLifetime,
         decide: impl FnOnce() -> bool,
     ) -> bool {
-        let reply = self.questions.borrow_mut().ask(question, finished);
+        let reply = self.questions.borrow_mut().ask(question, lifetime);
         match reply {
             Reply::Assumed => true,
             Reply::Conditional(verdict) => verdict,
@@ -478,7 +561,7 @@ impl Recursion {
             ..Questions::default()
         };
         let outer = std::mem::replace(&mut *self.questions.borrow_mut(), fresh);
-        let again = self.assume(question, || false, decide);
+        let again = self.assume(question, || AnswerLifetime::Root, decide);
         let fresh = std::mem::replace(&mut *self.questions.borrow_mut(), outer);
         let mut questions = self.questions.borrow_mut();
         let _ = fresh;
@@ -491,6 +574,16 @@ impl Recursion {
     /// nothing assumed, and the two compared.
     pub(super) fn check_kept_answers(&self) {
         self.questions.borrow_mut().checking = true;
+    }
+
+    /// What became of the answers about settles' nodes since the world began.
+    pub(super) fn settle_answers(&self) -> SettleAnswers {
+        self.questions.borrow().settle_answers
+    }
+
+    /// How many answers about a settle's nodes are still held.
+    pub(super) fn settle_answers_held(&self) -> usize {
+        self.questions.borrow().settling.len()
     }
 
     /// How many questions have been asked since the world began.
@@ -842,13 +935,13 @@ impl Types {
             });
             graph.push(d);
         }
+        self.interner.recursion.end_settle();
         self.interner.truncate(base as usize);
         graph
     }
 
     /// One node with its empty clauses dropped and its covered clauses
-    /// absorbed, every question walked rather than remembered: the node ids
-    /// are about to be taken back.
+    /// absorbed.
     fn settled_node(&self, ty: Ty) -> Descr {
         let cx = self.ctx();
         let none = self.core.none;
