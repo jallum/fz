@@ -1178,9 +1178,10 @@ has to stop where it started.
   an assumption when its root closed is never kept. A question that misses
   its root-local slot is answered from those tables before it is opened. Each
   descriptor they mention is held once (`Questions::operands`). The emptiness
-  walk of a list clause meets the cell types of its positive cells; a meet is
-  a function of its sorted set of interned types, so `emptiness::Meets` builds
-  each once and keeps it for the same lifetime an answer about those types
+  walk of a list clause meets the cell types of its positive cells, and meets
+  their first cells with their cells (the meet of the union of the two sets,
+  `Evidence::meet_with`); a meet is a function of its sorted set of interned
+  types, so `emptiness::Meets` builds each once and keeps it for the same lifetime an answer about those types
   gets (`TyCtx::types_lifetime`), and `Interner::truncate` forgets the meets
   over the ids it takes back. A type met again leaves the set, and its meet,
   as they were. Kernel tests
