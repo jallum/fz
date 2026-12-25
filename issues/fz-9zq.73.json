@@ -27,11 +27,15 @@
     {
       "text": "From JSON closure audit (2026-12-24; develop 17922aabc): a PLAIN system of seven equations over tuples and atoms does not return in 160 s; the fold hangs on the same shape (seed :e, step {:a, {:e, X}} | {:b, {:c, {:e, X}}}, arms offered separately). Probably this family, not proven.",
       "timestamp": "2026-12-24T15:47:28Z"
+    },
+    {
+      "text": "From bugs-and-cleanup .110 paper (2026-12-24): dmin340/738/652 (three 7-line spec-only programs) are this ticket's family reached through the SETTLE walk (runtime_reading -\u003e solve_equations -\u003e settle): see fz-9zq.110 and its child for settle-scoped answers. dmin738 = within-root split enumeration; dmin652 = fresh-question depth.",
+      "timestamp": "2026-12-25T04:02:40Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] One emptiness check over a few dozen recursive types asks 20,000 sub-questions and can overflow the stack",
   "type": "bug",
-  "updated_at": "2026-12-24T15:47:28Z"
+  "updated_at": "2026-12-25T04:02:40Z"
 }
