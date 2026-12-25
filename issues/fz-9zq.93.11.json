@@ -15,11 +15,15 @@
     {
       "text": "Audit of the deletion experiment (fz-probes/fold-proposal/heads/audit/AUDIT.md, develop 17922aabc): the kill stands, causes corrected. With rows keeping their heads: fixture 01979 and g22 hang inside the fold's equation solving; generated 163/350 hang in one job after dispatch; generated 278's row shrinks forever from a coarse fold answer that is not a fixed point of the step (expected T = [] or [T | S], S = [:z] or %{k: S} or {:z, int, S}). The four type-changed red tests are correct and narrower on the arm. So the head-forgetting hides fold faults by mixing; this ticket's fix depends on the fold's replacement (fz-9zq.93). Also: fz-9zq.106 occurs on unpatched develop in generated seed 150.",
       "timestamp": "2026-12-25T01:57:24Z"
+    },
+    {
+      "text": "AUDIT from JSON (2026-12-24; fold-proposal/heads/audit/AUDIT.md; develop 17922aabc): deleting the row's head-forgetting FIXES m3B and TIGHTENS types (four red tests' new types are correct and narrower against Elixir) but five programs that finish on develop stop finishing: fixture 01979 and g22 hang inside the fold's equation solving; generated 278's row shrinks forever from a fold answer that is not a fixed point of the step; 163/350 hang in one job (operation not identified). So the head-forgetting HIDES fold faults by mixing cases; this ticket has no fix apart from the fold's replacement: JSON keeps it with fz-9zq.93, not as a separate change. (Counts as evidence that the fold design is the blocker: no PR from here.)",
+      "timestamp": "2026-12-25T01:57:34Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "A valid program is refused because the stored input row drops a list's head: the clause that never matches reaches an extern whose spec fails",
   "type": "bug",
-  "updated_at": "2026-12-25T01:57:24Z"
+  "updated_at": "2026-12-25T01:57:34Z"
 }
