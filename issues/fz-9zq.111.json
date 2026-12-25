@@ -7,9 +7,15 @@
   "id": "fz-9zq.111",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "PAPER from bugs-and-cleanup (2026-12-25; fz-probes/9zq111/PAPER.md; develop 17922aabc): NOT the panic message (overflows with the ids-only message; no formatting frames). Live-process sample: walk of a deep, finite list type: ~1,000 frames list_clause_empty -\u003e cut_reach -\u003e is_empty_walked, ~660 ClauseOrder::cmp_descr; is_empty_walked called directly: deep, not folded. FAMILY: fold ascent: 64 MB stack hits the 15 s drive limit after 3,967 jobs (2,577 AnalyzeActivation of M.f/3 woken by changed_revision_wake; two clash_folded cycle events early, ascent goes on after); 8 MB stack overflows first; a bigger stack = a 'capped' corpus row. SMALLEST (r3; Elixir prints {\"g\", [[]]}): def f(\u003c\u003c\"a\", r::bits\u003e\u003e, _m, _s), do: f(r, \"g\", []); def f(\u003c\u003c\"b\", r::bits\u003e\u003e, m, s), do: f(r, m, [s | s]); def f(\u003c\u003c\u003e\u003e, m, s), do: {m, s}; IO.inspect(M.f(\"bbab\", {:d, 1}, [])): overflows ~5 s; needs BOTH the mode change and the reset of s (push alone, push+reset, push+mode change each end \u003c 0.1 s with Elixir's value). Seed 206 itself failed on clean develop; r3 run on the probe tree only. DECISION (coordinator): the fix belongs to the fold (fz-9zq.93), never a cap: .111 is held under the fold work as a WITNESS: accepted when r3 prints {\"g\", [[]]} and the standing corpus's crashed count falls by one; r3 is the red fixture. Open (fold paper): why do the two cycle folds not stop the ascent once s is reset beside a second mode? needs per-round input types, which no event carries.",
+      "timestamp": "2026-12-25T16:33:09Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A valid generated program (standing corpus seed 206) overflows the compiler's stack on develop",
   "type": "bug",
-  "updated_at": "2026-12-25T16:29:41Z"
+  "updated_at": "2026-12-25T16:33:09Z"
 }
