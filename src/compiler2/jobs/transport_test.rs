@@ -7,7 +7,7 @@ use crate::compiler2::drive_harness::{Drive, Settled};
 use crate::compiler2::dump::DumpStage;
 use crate::compiler2::identity::{ExecutableNeed, ModuleId, RootId};
 use crate::compiler2::pull::TransportLayout;
-use crate::compiler2::semantic::{CallSiteSummary, CallTargetSummary, SelectedCallee};
+use crate::compiler2::semantic::{SelectedCallee, SettledCallSite, SettledTarget};
 use crate::compiler2::transport::{
     CallableDescr, LaneDescr, ShapeDescr, TransportCarrier, TransportClass, TransportPosition,
 };
@@ -16,15 +16,15 @@ use crate::fz_ir::CalleeCheck;
 
 /// A target that takes `captures` values beyond the arity its source was
 /// written with, and a callsite summary naming exactly that target.
-fn one_target(world: &mut World, name: &str, surface_arity: usize, captures: usize) -> (FunctionId, CallSiteSummary) {
+fn one_target(world: &mut World, name: &str, surface_arity: usize, captures: usize) -> (FunctionId, SettledCallSite) {
     let int = world.types_mut().int();
     let function = world.reference_function(ModuleId::GLOBAL, name, surface_arity);
     let inputs = vec![int; surface_arity + captures];
     let activation = ActivationKey::from_inputs(RootId::for_test(1), function, &inputs, world.types_mut());
     assert_eq!(world.activation_capture_count(&activation), captures);
-    let summary = CallSiteSummary {
+    let summary = SettledCallSite {
         last_resort: None,
-        targets: vec![CallTargetSummary {
+        targets: vec![SettledTarget {
             selector: None,
             narrowed: false,
             callee: SelectedCallee::Function(function),
@@ -33,9 +33,9 @@ fn one_target(world: &mut World, name: &str, surface_arity: usize, captures: usi
             activation_inputs: None,
             extern_params: None,
             extern_projects: None,
-            return_ty: Some(int),
+            return_ty: int,
         }],
-        return_ty: Some(int),
+        return_ty: int,
     };
     (function, summary)
 }

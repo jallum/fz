@@ -569,18 +569,17 @@ fib(0,0,1), fib(1,0,1), fib(10,0,1), fib(20,0,1)
 
 Three states stay distinct, and conflating them poisons the fixpoint:
 
-- **Not computed yet** — the callee's return EVIDENCE is absent
-  (`world.activation_return` yields `None`). Absence never becomes a type: the
-  walk's path results are `Option<Ty>` and an evidence-less path contributes
-  the join identity (`jobs/semantic.rs`), while the caller's subscription to
+- **Not known** — the callee's return is stored as `PathResult::Unknown` or
+  `Awaited`, with the reason. It never becomes a type: a path that reads it
+  answers `Unknown` itself, while the caller's subscription to
   the `ReturnType` fact — current if it is a partner, otherwise a wait that
-  re-wakes it once the callee concludes — re-runs it when evidence arrives. At
-  the settled
-  fixpoint, still-absent evidence IS the fact "provably never returns" and
-  only there converts to `none` (`CallTargetSummary::settled_return`,
-  the materializer).
-- **`none`** — a settled empty type: the value set is uninhabited (a callee that
-  always diverges, or a call with an empty argument type). It stays `none`.
+  re-wakes it once the callee concludes — re-runs it when evidence arrives. A
+  return still not known once everything has settled is a compile error (see
+  [`semantic-fixpoint`](semantic-fixpoint.md), *Settled code reads a proof or a
+  value*).
+- **`none`** — a proven empty type: the value set is uninhabited (a callee that
+  provably never returns, or a call with an empty argument type). It stays
+  `none`.
 - **`any`** — a real top fact (an untracked value, a named-ref call), not a stand-in
   for missing proof.
 

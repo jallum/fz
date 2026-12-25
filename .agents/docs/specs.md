@@ -299,11 +299,15 @@ Compiler2 owns the active contract path:
 - An extern activation's return evidence is its `FunctionContract` applied to
   the activation's row, set directly rather than refined against a body
   observation: an extern has no body to observe, so its declaration is the
-  only witness of what it returns. When the contract cannot answer for that
-  row (`Underconstrained`, or the row falls outside its domain and is not
-  itself a fatal violation) the evidence stays not-yet-known and the
-  activation waits, rather than seeding a placeholder that outlives its own
-  refinement (`compiler2/jobs/semantic.rs`; see
+  only witness of what it returns. A value outside the declared domain makes
+  the call raise, so a row that may fit in part returns what the declaration
+  says for the part that fits, and a row no part of which can fit never returns
+  (`NoReturnWhy::ContractRejects`). `libc::abs/1`, declared over integers, answers
+  `int` for `5 | :a` and never returns for `:a`; both are spec violations at
+  their call. Where the row may fit but the declaration names no result
+  (`Underconstrained`), the return is `Unknown(ExternWithoutContract)`, rather
+  than a placeholder that outlives its own
+  refinement (`extern_row_return`, `compiler2/jobs/semantic.rs`; see
   [`semantic-authorities`](semantic-authorities.md), "what does an activation
   return"). `LoweredExtern` carries only the physical wire ABI; the wire's
   param and result types are read from the same `FunctionContract` fact. An

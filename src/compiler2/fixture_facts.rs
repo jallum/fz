@@ -116,10 +116,7 @@ fn canonical_call_edge_fact(
                 .iter()
                 .map(|ty| stable_type_text(world, world.types().display(ty)))
                 .collect(),
-            return_ty: target
-                .return_ty
-                .map(|ty| stable_type_text(world, world.types().display(&ty)))
-                .unwrap_or_else(|| "none".to_string()),
+            return_ty: stable_type_text(world, world.answer_text(target.return_ty, [target])),
         })
         .collect::<Vec<_>>();
     targets.sort_by(|left, right| {
@@ -130,10 +127,7 @@ fn canonical_call_edge_fact(
         callsite: span_label(callsite.span()),
         dispatch,
         targets,
-        return_ty: summary
-            .return_ty
-            .map(|ty| stable_type_text(world, world.types().display(&ty)))
-            .unwrap_or_else(|| "none".to_string()),
+        return_ty: stable_type_text(world, world.answer_text(summary.return_ty, &summary.targets)),
     }
 }
 

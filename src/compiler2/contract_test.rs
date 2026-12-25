@@ -1392,7 +1392,7 @@ fn a_union_overlapping_an_integer_function_domain_is_answered_on_the_overlap() {
 }
 
 #[test]
-fn an_extern_refuses_a_union_that_spills_outside_its_domain() {
+fn an_extern_refuses_a_union_that_spills_outside_its_domain_and_answers_for_the_part_it_takes() {
     let mut types = Types::new();
     let int = types.int();
     let contract = integer_contract(&mut types).with_extern_wire(one_integer_wire());
@@ -1405,7 +1405,10 @@ fn an_extern_refuses_a_union_that_spills_outside_its_domain() {
         !applied.satisfied,
         "an extern is a raw machine call with no clause tests, so a value outside its domain would reach the wire"
     );
-    assert!(applied.result.is_none());
+    let result = applied
+        .result
+        .expect("the integer part of the union is a call that returns");
+    assert!(types.is_equivalent(&result, &int), "got {}", types.display(&result));
 }
 
 fn make_resource_contract(types: &mut Types) -> FunctionContract {

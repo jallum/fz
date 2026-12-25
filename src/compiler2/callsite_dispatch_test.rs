@@ -153,6 +153,7 @@ fn input_ordinal(plan: &PatternDispatchPlan<Ty>, subject: SubjectId) -> usize {
 fn multi_target_summary_builds_receiver_type_dispatch_rows() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let list_impl = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "list_impl", 1);
     let range_impl = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "range_impl", 1);
     let any = world.types_mut().any();
@@ -163,10 +164,10 @@ fn multi_target_summary_builds_receiver_type_dispatch_rows() {
         .nominal_protocol_target(crate::modules::identity::ModuleName::from_segments(vec![
             "Range".into(),
         ]));
-    let summary = CallSiteSummary {
+    let summary = SettledCallSite {
         last_resort: None,
         targets: vec![
-            CallTargetSummary {
+            SettledTarget {
                 selector: None,
                 narrowed: false,
                 callee: SelectedCallee::Function(list_impl),
@@ -175,9 +176,9 @@ fn multi_target_summary_builds_receiver_type_dispatch_rows() {
                 activation_inputs: None,
                 extern_params: None,
                 extern_projects: None,
-                return_ty: None,
+                return_ty: returned,
             },
-            CallTargetSummary {
+            SettledTarget {
                 selector: None,
                 narrowed: false,
                 callee: SelectedCallee::Function(range_impl),
@@ -186,10 +187,10 @@ fn multi_target_summary_builds_receiver_type_dispatch_rows() {
                 activation_inputs: None,
                 extern_params: None,
                 extern_projects: None,
-                return_ty: None,
+                return_ty: returned,
             },
         ],
-        return_ty: None,
+        return_ty: returned,
     };
 
     let CallRoute::Dispatch(dispatch) = call_route(world.types_mut(), &summary).expect("dispatch should compile")
@@ -247,11 +248,12 @@ fn multi_target_summary_builds_receiver_type_dispatch_rows() {
 fn single_target_summary_stays_direct() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let function = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "impl", 1);
     let any = world.types_mut().any();
-    let summary = CallSiteSummary {
+    let summary = SettledCallSite {
         last_resort: None,
-        targets: vec![CallTargetSummary {
+        targets: vec![SettledTarget {
             selector: None,
             narrowed: false,
             callee: SelectedCallee::Function(function),
@@ -260,9 +262,9 @@ fn single_target_summary_stays_direct() {
             activation_inputs: None,
             extern_params: None,
             extern_projects: None,
-            return_ty: None,
+            return_ty: returned,
         }],
-        return_ty: None,
+        return_ty: returned,
     };
 
     assert!(
@@ -281,9 +283,10 @@ fn single_target_summary_stays_direct() {
 fn a_one_target_call_that_can_miss_tests_its_receiver_and_raises_at_a_miss() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let function = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "impl", 1);
     let int = world.types_mut().int();
-    let target = CallTargetSummary {
+    let target = SettledTarget {
         narrowed: false,
         callee: SelectedCallee::Function(function),
         selector: None,
@@ -292,12 +295,12 @@ fn a_one_target_call_that_can_miss_tests_its_receiver_and_raises_at_a_miss() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
-    let summary = |last_resort| CallSiteSummary {
+    let summary = |last_resort| SettledCallSite {
         last_resort,
         targets: vec![target.clone()],
-        return_ty: None,
+        return_ty: returned,
     };
     let can_miss = summary(Some(LastResort::protocol_undefined("Elixir.P".to_string())));
     assert!(can_miss.is_decision());
@@ -355,6 +358,7 @@ fn a_one_target_call_that_can_miss_tests_its_receiver_and_raises_at_a_miss() {
 fn a_narrower_twin_the_seat_would_not_put_first_is_no_destination() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let int = world.types_mut().int();
     let list = world.types_mut().list(int);
     let pair = world.types_mut().tuple(&[list, int]);
@@ -364,7 +368,7 @@ fn a_narrower_twin_the_seat_would_not_put_first_is_no_destination() {
     let halt = world.types_mut().tuple(&[halt_atom, pair]);
     let command = world.types_mut().union(cont, halt);
     let step = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "reduce_while_step", 2);
-    let target = |state| CallTargetSummary {
+    let target = |state| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(step),
@@ -373,14 +377,14 @@ fn a_narrower_twin_the_seat_would_not_put_first_is_no_destination() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
 
     for arrival in [vec![target(command), target(cont)], vec![target(cont), target(command)]] {
-        let summary = CallSiteSummary {
+        let summary = SettledCallSite {
             last_resort: None,
             targets: arrival.clone(),
-            return_ty: None,
+            return_ty: returned,
         };
         let destinations = call_route(world.types_mut(), &summary).expect("destinations should compile");
         assert_eq!(
@@ -403,6 +407,7 @@ fn a_narrower_twin_the_seat_would_not_put_first_is_no_destination() {
 fn a_wider_domain_on_another_function_is_no_stand_in() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let int = world.types_mut().int();
     let list = world.types_mut().list(int);
     let pair = world.types_mut().tuple(&[list, int]);
@@ -413,7 +418,7 @@ fn a_wider_domain_on_another_function_is_no_stand_in() {
     let command = world.types_mut().union(cont, halt);
     let wide_fn = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "wide_impl", 2);
     let narrow_fn = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "narrow_impl", 2);
-    let target = |function, state| CallTargetSummary {
+    let target = |function, state| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(function),
@@ -422,12 +427,12 @@ fn a_wider_domain_on_another_function_is_no_stand_in() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
-    let summary = CallSiteSummary {
+    let summary = SettledCallSite {
         last_resort: None,
         targets: vec![target(wide_fn, command), target(narrow_fn, cont)],
-        return_ty: None,
+        return_ty: returned,
     };
 
     let CallRoute::Dispatch(dispatch) = call_route(world.types_mut(), &summary).expect("destinations should compile")
@@ -460,6 +465,7 @@ fn a_wider_domain_on_another_function_is_no_stand_in() {
 fn a_map_content_no_test_can_read_leaves_only_the_wider_arm() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let int = world.types_mut().int();
     let float = world.types_mut().float();
     let ints_floats = world.types_mut().union(int, float);
@@ -467,7 +473,7 @@ fn a_map_content_no_test_can_read_leaves_only_the_wider_arm() {
     let narrow_map = world.types_mut().map(&[(key.clone(), int)]);
     let wide_map = world.types_mut().map(&[(key, ints_floats)]);
     let read = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "read_a", 1);
-    let target = |input| CallTargetSummary {
+    let target = |input| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(read),
@@ -476,7 +482,7 @@ fn a_map_content_no_test_can_read_leaves_only_the_wider_arm() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
     let narrow = target(narrow_map);
     let wide = target(wide_map);
@@ -490,10 +496,10 @@ fn a_map_content_no_test_can_read_leaves_only_the_wider_arm() {
 
     for order in [[&narrow, &wide], [&wide, &narrow]] {
         let arrival = order.into_iter().cloned().collect::<Vec<_>>();
-        let summary = CallSiteSummary {
+        let summary = SettledCallSite {
             last_resort: None,
             targets: arrival.clone(),
-            return_ty: None,
+            return_ty: returned,
         };
         let destinations = call_route(world.types_mut(), &summary).expect("destinations should compile");
         assert_eq!(
@@ -512,6 +518,7 @@ fn a_map_content_no_test_can_read_leaves_only_the_wider_arm() {
 fn common_callback_contract_covers_a_widened_map_input() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let (callback, narrow_map, wide_map) = {
         let types = world.types_mut();
         let callback = types.closure_lit(ClosureTarget(24), Vec::new(), 1);
@@ -522,7 +529,7 @@ fn common_callback_contract_covers_a_widened_map_input() {
         (callback, narrow_map, wide_map)
     };
     let classify = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "classify", 1);
-    let mut target = |map| CallTargetSummary {
+    let mut target = |map| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(classify),
@@ -531,15 +538,15 @@ fn common_callback_contract_covers_a_widened_map_input() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
     let narrow = target(narrow_map);
     let wide = target(wide_map);
     for arrival in [vec![narrow.clone(), wide.clone()], vec![wide.clone(), narrow]] {
-        let summary = CallSiteSummary {
+        let summary = SettledCallSite {
             last_resort: None,
             targets: arrival,
-            return_ty: None,
+            return_ty: returned,
         };
         assert_eq!(
             call_route(world.types_mut(), &summary).expect("map callback dispatch should compile"),
@@ -569,11 +576,12 @@ fn common_callback_contract_covers_a_widened_map_input() {
 fn a_narrower_arm_on_a_separating_axis_survives_and_is_seated_first() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let int = world.types_mut().int();
     let float = world.types_mut().float();
     let ints_floats = world.types_mut().union(int, float);
     let bump = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "bump", 1);
-    let target = |input| CallTargetSummary {
+    let target = |input| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(bump),
@@ -582,16 +590,16 @@ fn a_narrower_arm_on_a_separating_axis_survives_and_is_seated_first() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
     let narrow = target(int);
     let wide = target(ints_floats);
 
     for arrival in [vec![narrow.clone(), wide.clone()], vec![wide.clone(), narrow.clone()]] {
-        let summary = CallSiteSummary {
+        let summary = SettledCallSite {
             last_resort: None,
             targets: arrival.clone(),
-            return_ty: None,
+            return_ty: returned,
         };
         let CallRoute::Dispatch(dispatch) =
             call_route(world.types_mut(), &summary).expect("destinations should compile")
@@ -640,6 +648,7 @@ fn a_narrower_arm_on_a_separating_axis_survives_and_is_seated_first() {
 fn a_narrow_surface_carrying_the_wider_test_is_not_dropped_for_it() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let int = world.types_mut().int();
     let ok_atom = world.types_mut().atom_lit("ok");
     let ints_oks = world.types_mut().union(int, ok_atom);
@@ -649,7 +658,7 @@ fn a_narrow_surface_carrying_the_wider_test_is_not_dropped_for_it() {
     let empty_list = world.types_mut().empty_list();
     let narrow_list = world.types_mut().union(empty_list, carved);
     let step = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "reduce_while_step", 1);
-    let target = |list| CallTargetSummary {
+    let target = |list| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(step),
@@ -658,7 +667,7 @@ fn a_narrow_surface_carrying_the_wider_test_is_not_dropped_for_it() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
     let narrow = target(narrow_list);
     let wide = target(wide_list);
@@ -677,10 +686,10 @@ fn a_narrow_surface_carrying_the_wider_test_is_not_dropped_for_it() {
     );
 
     for arrival in [vec![narrow.clone(), wide.clone()], vec![wide.clone(), narrow.clone()]] {
-        let summary = CallSiteSummary {
+        let summary = SettledCallSite {
             last_resort: None,
             targets: arrival.clone(),
-            return_ty: None,
+            return_ty: returned,
         };
         let CallRoute::Dispatch(dispatch) =
             call_route(world.types_mut(), &summary).expect("destinations should compile")
@@ -735,6 +744,7 @@ fn a_narrow_surface_carrying_the_wider_test_is_not_dropped_for_it() {
 fn a_drop_that_dissolves_a_question_group_reseats_the_survivor_it_pinned() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let int = world.types_mut().int();
     let float = world.types_mut().float();
     let ints_floats = world.types_mut().union(int, float);
@@ -746,7 +756,7 @@ fn a_drop_that_dissolves_a_question_group_reseats_the_survivor_it_pinned() {
     let atoms_a_c = world.types_mut().union(atom_a, atom_c);
     let two = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "impl_two", 2);
     let zero = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "impl_zero", 2);
-    let target = |callee, map, atom| CallTargetSummary {
+    let target = |callee, map, atom| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(callee),
@@ -755,7 +765,7 @@ fn a_drop_that_dissolves_a_question_group_reseats_the_survivor_it_pinned() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
     let narrow = target(two, narrow_map, atom_a);
     let sibling = target(zero, wide_map, atom_a);
@@ -781,10 +791,10 @@ fn a_drop_that_dissolves_a_question_group_reseats_the_survivor_it_pinned() {
              the seat puts W first and S receives nothing",
     );
 
-    let summary = CallSiteSummary {
+    let summary = SettledCallSite {
         last_resort: None,
         targets: arrival,
-        return_ty: None,
+        return_ty: returned,
     };
     let CallRoute::Dispatch(dispatch) = call_route(world.types_mut(), &summary).expect("destinations should compile")
     else {
@@ -822,6 +832,7 @@ fn a_drop_that_dissolves_a_question_group_reseats_the_survivor_it_pinned() {
 fn a_closure_literal_tells_two_indistinguishable_states_apart() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let int = world.types_mut().int();
     let cont_atom = world.types_mut().atom_lit("cont");
     let halt_atom = world.types_mut().atom_lit("halt");
@@ -831,7 +842,7 @@ fn a_closure_literal_tells_two_indistinguishable_states_apart() {
     let halting_reducer = world.types_mut().closure_lit(ClosureTarget(66), Vec::new(), 2);
     let plain_reducer = world.types_mut().closure_lit(ClosureTarget(68), Vec::new(), 2);
     let step = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "reduce_step", 2);
-    let target = |state, reducer| CallTargetSummary {
+    let target = |state, reducer| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(step),
@@ -840,12 +851,12 @@ fn a_closure_literal_tells_two_indistinguishable_states_apart() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
-    let summary = CallSiteSummary {
+    let summary = SettledCallSite {
         last_resort: None,
         targets: vec![target(command, halting_reducer), target(cont, plain_reducer)],
-        return_ty: None,
+        return_ty: returned,
     };
 
     let CallRoute::Dispatch(dispatch) = call_route(world.types_mut(), &summary).expect("destinations should compile")
@@ -892,6 +903,7 @@ fn a_closure_literal_tells_two_indistinguishable_states_apart() {
 fn a_closure_nested_in_a_tuple_is_named_by_the_test() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     world
         .types_mut()
         .define_test_callable(ClosureTarget(66), "boxed_one", 1);
@@ -904,7 +916,7 @@ fn a_closure_nested_in_a_tuple_is_named_by_the_test() {
     let boxed_one = world.types_mut().tuple(&[tag, one]);
     let boxed_other = world.types_mut().tuple(&[tag, other]);
     let apply = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "apply_boxed", 1);
-    let target = |boxed| CallTargetSummary {
+    let target = |boxed| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(apply),
@@ -913,7 +925,7 @@ fn a_closure_nested_in_a_tuple_is_named_by_the_test() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
 
     let questions = target_questions(world.types_mut(), &[target(boxed_one), target(boxed_other)]);
@@ -929,10 +941,10 @@ fn a_closure_nested_in_a_tuple_is_named_by_the_test() {
 
     let CallRoute::Dispatch(dispatch) = call_route(
         world.types_mut(),
-        &CallSiteSummary {
+        &SettledCallSite {
             last_resort: None,
             targets: vec![target(boxed_one), target(boxed_other)],
-            return_ty: None,
+            return_ty: returned,
         },
     )
     .expect("destinations should compile") else {
@@ -955,6 +967,7 @@ fn a_closure_nested_in_a_tuple_is_named_by_the_test() {
 fn a_nested_callables_captures_are_a_question() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     world
         .types_mut()
         .define_test_callable(ClosureTarget(66), "capturing_callable", 1);
@@ -966,7 +979,7 @@ fn a_nested_callables_captures_are_a_question() {
     let boxed_int = world.types_mut().tuple(&[tag, over_int]);
     let boxed_float = world.types_mut().tuple(&[tag, over_float]);
     let apply = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "apply_boxed", 1);
-    let target = |boxed| CallTargetSummary {
+    let target = |boxed| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(apply),
@@ -975,7 +988,7 @@ fn a_nested_callables_captures_are_a_question() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
 
     assert_ne!(boxed_int, boxed_float, "the lattice keeps the two capture types apart");
@@ -992,10 +1005,10 @@ fn a_nested_callables_captures_are_a_question() {
 
     let CallRoute::Dispatch(dispatch) = call_route(
         world.types_mut(),
-        &CallSiteSummary {
+        &SettledCallSite {
             last_resort: None,
             targets: vec![target(boxed_int), target(boxed_float)],
-            return_ty: None,
+            return_ty: returned,
         },
     )
     .expect("destinations should compile") else {
@@ -1016,6 +1029,7 @@ fn a_nested_callables_captures_are_a_question() {
 fn arms_that_differ_only_in_their_lambda_are_told_apart_by_it() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     world
         .types_mut()
         .define_test_callable(ClosureTarget(66), "multiply_by_two", 2);
@@ -1026,7 +1040,7 @@ fn arms_that_differ_only_in_their_lambda_are_told_apart_by_it() {
     let one_reducer = world.types_mut().closure_lit(ClosureTarget(66), Vec::new(), 2);
     let other_reducer = world.types_mut().closure_lit(ClosureTarget(68), Vec::new(), 2);
     let apply = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "apply_twice", 2);
-    let target = |reducer| CallTargetSummary {
+    let target = |reducer| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(apply),
@@ -1035,12 +1049,12 @@ fn arms_that_differ_only_in_their_lambda_are_told_apart_by_it() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
-    let summary = CallSiteSummary {
+    let summary = SettledCallSite {
         last_resort: None,
         targets: vec![target(one_reducer), target(other_reducer)],
-        return_ty: None,
+        return_ty: returned,
     };
 
     let CallRoute::Dispatch(dispatch) = call_route(world.types_mut(), &summary).expect("destinations should compile")
@@ -1076,10 +1090,11 @@ fn arms_that_differ_only_in_their_lambda_are_told_apart_by_it() {
 fn a_narrower_arm_the_runtime_can_still_recognize_stays() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let any = world.types_mut().any();
     let timeout = world.types_mut().atom_lit("timeout");
     let bump = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "bump", 1);
-    let target = |input| CallTargetSummary {
+    let target = |input| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(bump),
@@ -1088,12 +1103,12 @@ fn a_narrower_arm_the_runtime_can_still_recognize_stays() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
-    let summary = CallSiteSummary {
+    let summary = SettledCallSite {
         last_resort: None,
         targets: vec![target(any), target(timeout)],
-        return_ty: None,
+        return_ty: returned,
     };
 
     let CallRoute::Dispatch(dispatch) = call_route(world.types_mut(), &summary).expect("destinations should compile")
@@ -1144,6 +1159,7 @@ fn a_narrower_arm_the_runtime_can_still_recognize_stays() {
 fn distinguishable_arms_are_seated_by_what_they_say_not_by_when_they_arrived() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let int = world.types_mut().int();
     let list = world.types_mut().list(int);
     let cont_atom = world.types_mut().atom_lit("cont");
@@ -1159,7 +1175,7 @@ fn distinguishable_arms_are_seated_by_what_they_say_not_by_when_they_arrived() {
     let some_all = world.types_mut().union(all_one, all_two);
     let wide_reducer = world.types_mut().union(some_all, empty);
     let step = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "reduce_while_step", 3);
-    let target = |state, reducer| CallTargetSummary {
+    let target = |state, reducer| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(step),
@@ -1168,16 +1184,16 @@ fn distinguishable_arms_are_seated_by_what_they_say_not_by_when_they_arrived() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
     let narrow = target(halt_false, empty);
     let wide = target(wide_state, wide_reducer);
 
     for arrival in [vec![wide.clone(), narrow.clone()], vec![narrow.clone(), wide.clone()]] {
-        let summary = CallSiteSummary {
+        let summary = SettledCallSite {
             last_resort: None,
             targets: arrival.clone(),
-            return_ty: None,
+            return_ty: returned,
         };
         let CallRoute::Dispatch(dispatch) =
             call_route(world.types_mut(), &summary).expect("destinations should compile")
@@ -1214,6 +1230,7 @@ fn distinguishable_arms_are_seated_by_what_they_say_not_by_when_they_arrived() {
 fn an_arm_whose_test_admits_more_is_seated_after_the_arms_it_would_swallow() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let int = world.types_mut().int();
     let ok_atom = world.types_mut().atom_lit("ok");
     let true_atom = world.types_mut().atom_lit("true");
@@ -1230,7 +1247,7 @@ fn an_arm_whose_test_admits_more_is_seated_after_the_arms_it_would_swallow() {
     let two_or_empty = world.types_mut().union(all_two, empty);
     let any_of_three = world.types_mut().union(all_one, two_or_empty);
     let step = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "reduce_while_step", 3);
-    let target = |list, reducer| CallTargetSummary {
+    let target = |list, reducer| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(step),
@@ -1239,15 +1256,15 @@ fn an_arm_whose_test_admits_more_is_seated_after_the_arms_it_would_swallow() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
     let bools_arm = target(bool_list, all_one);
     let mixed_arm = target(mixed_list, all_one);
     let widest_arm = target(int_list, any_of_three);
-    let summary = CallSiteSummary {
+    let summary = SettledCallSite {
         last_resort: None,
         targets: vec![bools_arm.clone(), mixed_arm.clone(), widest_arm.clone()],
-        return_ty: None,
+        return_ty: returned,
     };
 
     let CallRoute::Dispatch(dispatch) = call_route(world.types_mut(), &summary).expect("destinations should compile")
@@ -1289,6 +1306,7 @@ fn an_arm_whose_test_admits_more_is_seated_after_the_arms_it_would_swallow() {
 fn arms_over_disjoint_element_types_cannot_take_each_others_values() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let int = world.types_mut().int();
     let ok_atom = world.types_mut().atom_lit("ok");
     let true_atom = world.types_mut().atom_lit("true");
@@ -1298,7 +1316,7 @@ fn arms_over_disjoint_element_types_cannot_take_each_others_values() {
     let empty = world.types_mut().closure_lit(ClosureTarget(2), Vec::new(), 2);
     let either = world.types_mut().union(all_one, empty);
     let step = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "reduce_while_step", 3);
-    let target = |list, reducer| CallTargetSummary {
+    let target = |list, reducer| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(step),
@@ -1307,7 +1325,7 @@ fn arms_over_disjoint_element_types_cannot_take_each_others_values() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
     let atoms_arm = target(atom_list, either);
     let ints_arm = target(int_list, all_one);
@@ -1321,10 +1339,10 @@ fn arms_over_disjoint_element_types_cannot_take_each_others_values() {
 
     for order in [[&atoms_arm, &ints_arm], [&ints_arm, &atoms_arm]] {
         let arrival = order.into_iter().cloned().collect::<Vec<_>>();
-        let summary = CallSiteSummary {
+        let summary = SettledCallSite {
             last_resort: None,
             targets: arrival.clone(),
-            return_ty: None,
+            return_ty: returned,
         };
         let CallRoute::Dispatch(dispatch) =
             call_route(world.types_mut(), &summary).expect("destinations should compile")
@@ -1542,6 +1560,7 @@ fn a_separated_pair_of_tests_is_a_disjoint_pair_of_surfaces() {
 fn arms_no_value_can_reach_both_of_are_not_a_seat_question() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let int = world.types_mut().int();
     let tail_atom = world.types_mut().atom_lit("tail");
     let tail_list = world.types_mut().list(tail_atom);
@@ -1550,7 +1569,7 @@ fn arms_no_value_can_reach_both_of_are_not_a_seat_question() {
     let mixed_list = world.types_mut().list(int_or_tail);
     let either_list = world.types_mut().union(int_list, mixed_list);
     let member = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "reduce_while_step", 2);
-    let target = |head, list| CallTargetSummary {
+    let target = |head, list| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(member),
@@ -1559,7 +1578,7 @@ fn arms_no_value_can_reach_both_of_are_not_a_seat_question() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
     let tails_arm = target(tail_atom, tail_list);
     let ints_arm = target(int, either_list);
@@ -1604,10 +1623,10 @@ fn arms_no_value_can_reach_both_of_are_not_a_seat_question() {
     };
     for arrival in [[&tails_arm, &ints_arm], [&ints_arm, &tails_arm]] {
         let targets = arrival.into_iter().cloned().collect::<Vec<_>>();
-        let summary = CallSiteSummary {
+        let summary = SettledCallSite {
             last_resort: None,
             targets: targets.clone(),
-            return_ty: None,
+            return_ty: returned,
         };
         let CallRoute::Dispatch(dispatch) =
             call_route(world.types_mut(), &summary).expect("destinations should compile")
@@ -1660,6 +1679,7 @@ fn arms_no_value_can_reach_both_of_are_not_a_seat_question() {
 fn a_separated_run_a_meaning_bearing_pair_blocks_is_not_sorted_through() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let int = world.types_mut().int();
     let ok = world.types_mut().atom_lit("ok");
     let tail = world.types_mut().atom_lit("tail");
@@ -1674,7 +1694,7 @@ fn a_separated_run_a_meaning_bearing_pair_blocks_is_not_sorted_through() {
     let b = world.types_mut().tuple(&[q, int_list]);
     let c = world.types_mut().tuple(&[p, tail_list]);
     let callee = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "step", 1);
-    let target = |tagged| CallTargetSummary {
+    let target = |tagged| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(callee),
@@ -1683,7 +1703,7 @@ fn a_separated_run_a_meaning_bearing_pair_blocks_is_not_sorted_through() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
     let (arm_a, arm_b, arm_c) = (target(a), target(b), target(c));
     let arms = [arm_a.clone(), arm_b.clone(), arm_c.clone()];
@@ -1707,11 +1727,11 @@ fn a_separated_run_a_meaning_bearing_pair_blocks_is_not_sorted_through() {
         );
     }
 
-    let seated = |world: &mut World, arrival: &[CallTargetSummary]| {
-        let summary = CallSiteSummary {
+    let seated = |world: &mut World, arrival: &[SettledTarget]| {
+        let summary = SettledCallSite {
             last_resort: None,
             targets: arrival.to_vec(),
-            return_ty: None,
+            return_ty: returned,
         };
         let CallRoute::Dispatch(dispatch) =
             call_route(world.types_mut(), &summary).expect("destinations should compile")
@@ -1723,7 +1743,7 @@ fn a_separated_run_a_meaning_bearing_pair_blocks_is_not_sorted_through() {
     let forwards = seated(&mut world, &[arm_a.clone(), arm_b.clone(), arm_c.clone()]);
     let backwards = seated(&mut world, &[arm_c.clone(), arm_b, arm_a.clone()]);
 
-    let position = |order: &[CallTargetSummary], arm: &CallTargetSummary| {
+    let position = |order: &[SettledTarget], arm: &SettledTarget| {
         order
             .iter()
             .position(|target| target == arm)
@@ -1760,6 +1780,7 @@ fn a_separated_run_a_meaning_bearing_pair_blocks_is_not_sorted_through() {
 fn two_arms_that_say_the_same_thing_are_one_group_and_never_a_tie() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let int = world.types_mut().int();
     let ok = world.types_mut().atom_lit("ok");
     let int_or_ok = world.types_mut().union(int, ok);
@@ -1767,7 +1788,7 @@ fn two_arms_that_say_the_same_thing_are_one_group_and_never_a_tie() {
     let separate = world.types_mut().list(ok);
     let left_fn = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "left_impl", 1);
     let right_fn = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "right_impl", 1);
-    let target = |function, surface| CallTargetSummary {
+    let target = |function, surface| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(function),
@@ -1776,7 +1797,7 @@ fn two_arms_that_say_the_same_thing_are_one_group_and_never_a_tie() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
     let arms = [
         target(left_fn, shared),
@@ -1840,6 +1861,7 @@ fn two_arms_that_say_the_same_thing_are_one_group_and_never_a_tie() {
 fn an_untested_position_is_not_a_separation() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let callee = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "impl", 2);
     let (ok, ok_or_tail, carved) = {
         let types = world.types_mut();
@@ -1857,7 +1879,7 @@ fn an_untested_position_is_not_a_separation() {
         !world.types().is_empty(&carved),
         "the shared surface must be REALIZABLE, or the arms would be dead for an honest reason",
     );
-    let target = |head, second| CallTargetSummary {
+    let target = |head, second| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(callee),
@@ -1866,7 +1888,7 @@ fn an_untested_position_is_not_a_separation() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
     let narrow = target(ok, carved);
     let wide = target(ok_or_tail, carved);
@@ -1904,10 +1926,10 @@ fn an_untested_position_is_not_a_separation() {
         "the seat puts the narrow arm FIRST, so the drop may not take it: dropping it would send \
              `(:ok, pair)` to the wide body, which no arrival of these two arms does",
     );
-    let summary = CallSiteSummary {
+    let summary = SettledCallSite {
         last_resort: None,
         targets: arms.to_vec(),
-        return_ty: None,
+        return_ty: returned,
     };
     let CallRoute::Dispatch(dispatch) = call_route(world.types_mut(), &summary).expect("destinations should compile")
     else {
@@ -1961,6 +1983,7 @@ fn an_untested_position_is_not_a_separation() {
 fn a_list_head_drops_the_covered_arm_and_leaves_the_inseparable_pair_as_it_arrived() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let int = world.types_mut().int();
     let ok_atom = world.types_mut().atom_lit("ok");
     let true_atom = world.types_mut().atom_lit("true");
@@ -1973,7 +1996,7 @@ fn a_list_head_drops_the_covered_arm_and_leaves_the_inseparable_pair_as_it_arriv
     let int_list = world.types_mut().list(int);
     let reducer = world.types_mut().closure_lit(ClosureTarget(1), Vec::new(), 2);
     let step = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "reduce_while_cont", 3);
-    let target = |list| CallTargetSummary {
+    let target = |list| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(step),
@@ -1982,10 +2005,10 @@ fn a_list_head_drops_the_covered_arm_and_leaves_the_inseparable_pair_as_it_arriv
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
     let arms = [target(bool_list), target(mixed_list), target(int_list)];
-    let name = |target: &CallTargetSummary| {
+    let name = |target: &SettledTarget| {
         if target.surface_inputs[0] == bool_list {
             "A"
         } else if target.surface_inputs[0] == mixed_list {
@@ -2009,10 +2032,10 @@ fn a_list_head_drops_the_covered_arm_and_leaves_the_inseparable_pair_as_it_arriv
         _ => 2,
     };
     for arrived in arrivals {
-        let summary = CallSiteSummary {
+        let summary = SettledCallSite {
             last_resort: None,
             targets: arrived.iter().map(|which| arms[slot(which)].clone()).collect(),
-            return_ty: None,
+            return_ty: returned,
         };
         let CallRoute::Dispatch(dispatch) =
             call_route(world.types_mut(), &summary).expect("destinations should compile")
@@ -2061,6 +2084,7 @@ fn a_list_head_drops_the_covered_arm_and_leaves_the_inseparable_pair_as_it_arriv
 fn an_arm_whose_head_overlaps_a_wider_one_is_no_destination_beside_it() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let int = world.types_mut().int();
     let ok_atom = world.types_mut().atom_lit("ok");
     let true_atom = world.types_mut().atom_lit("true");
@@ -2069,7 +2093,7 @@ fn an_arm_whose_head_overlaps_a_wider_one_is_no_destination_beside_it() {
     let int_ok_list = world.types_mut().list(ints_oks);
     let reducer = world.types_mut().closure_lit(ClosureTarget(1), Vec::new(), 2);
     let step = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "reduce_while_step", 3);
-    let target = |list| CallTargetSummary {
+    let target = |list| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(step),
@@ -2078,17 +2102,17 @@ fn an_arm_whose_head_overlaps_a_wider_one_is_no_destination_beside_it() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
     let narrow = target(int_list);
     let wide = target(int_ok_list);
 
     for order in [[&narrow, &wide], [&wide, &narrow]] {
         let arrival = order.into_iter().cloned().collect::<Vec<_>>();
-        let summary = CallSiteSummary {
+        let summary = SettledCallSite {
             last_resort: None,
             targets: arrival.clone(),
-            return_ty: None,
+            return_ty: returned,
         };
         let destinations = call_route(world.types_mut(), &summary).expect("destinations should compile");
         assert_eq!(
@@ -2128,6 +2152,7 @@ fn an_arm_whose_head_overlaps_a_wider_one_is_no_destination_beside_it() {
 fn runtime_indistinguishable_arms_keep_the_order_they_arrived_in() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let int = world.types_mut().int();
     let float = world.types_mut().float();
     let key = crate::ground_value::MapKey::Atom("a".to_string());
@@ -2135,7 +2160,7 @@ fn runtime_indistinguishable_arms_keep_the_order_they_arrived_in() {
     let over_float = world.types_mut().map(&[(key, float)]);
     let first_fn = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "int_impl", 1);
     let second_fn = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "float_impl", 1);
-    let target = |function, reducer| CallTargetSummary {
+    let target = |function, reducer| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(function),
@@ -2144,7 +2169,7 @@ fn runtime_indistinguishable_arms_keep_the_order_they_arrived_in() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
     let ints = target(first_fn, over_int);
     let atoms = target(second_fn, over_float);
@@ -2160,10 +2185,10 @@ fn runtime_indistinguishable_arms_keep_the_order_they_arrived_in() {
 
     for order in [[&ints, &atoms], [&atoms, &ints]] {
         let arrival = order.into_iter().cloned().collect::<Vec<_>>();
-        let summary = CallSiteSummary {
+        let summary = SettledCallSite {
             last_resort: None,
             targets: arrival.clone(),
-            return_ty: None,
+            return_ty: returned,
         };
         let CallRoute::Dispatch(dispatch) =
             call_route(world.types_mut(), &summary).expect("destinations should compile")
@@ -2181,14 +2206,15 @@ fn runtime_indistinguishable_arms_keep_the_order_they_arrived_in() {
 fn callsite_summary_dispatches_on_the_surface_argument_that_distinguishes_targets() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let int = world.types_mut().int();
     let cont = world.types_mut().atom();
     let halt = world.types_mut().tuple(&[int]);
     let function = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "step", 2);
-    let summary = CallSiteSummary {
+    let summary = SettledCallSite {
         last_resort: None,
         targets: vec![
-            CallTargetSummary {
+            SettledTarget {
                 selector: None,
                 narrowed: false,
                 callee: SelectedCallee::Function(function),
@@ -2197,9 +2223,9 @@ fn callsite_summary_dispatches_on_the_surface_argument_that_distinguishes_target
                 activation_inputs: None,
                 extern_params: None,
                 extern_projects: None,
-                return_ty: None,
+                return_ty: returned,
             },
-            CallTargetSummary {
+            SettledTarget {
                 selector: None,
                 narrowed: false,
                 callee: SelectedCallee::Function(function),
@@ -2208,10 +2234,10 @@ fn callsite_summary_dispatches_on_the_surface_argument_that_distinguishes_target
                 activation_inputs: None,
                 extern_params: None,
                 extern_projects: None,
-                return_ty: None,
+                return_ty: returned,
             },
         ],
-        return_ty: None,
+        return_ty: returned,
     };
 
     let CallRoute::Dispatch(dispatch) = call_route(world.types_mut(), &summary).expect("dispatch should compile")
@@ -2238,12 +2264,13 @@ fn callsite_summary_dispatches_on_the_surface_argument_that_distinguishes_target
 fn a_call_on_a_module_value_is_chosen_by_the_module_ahead_of_its_arguments() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let int = world.types_mut().int();
     let mut target = |module: &str| {
         let owner = world.reference_module(crate::modules::identity::ModuleName::from_segments(vec![
             module.to_string(),
         ]));
-        CallTargetSummary {
+        SettledTarget {
             selector: Some(world.types_mut().atom_lit(&format!("Elixir.{module}"))),
             narrowed: false,
             callee: SelectedCallee::Function(world.reference_function(owner, "exception", 1)),
@@ -2252,12 +2279,12 @@ fn a_call_on_a_module_value_is_chosen_by_the_module_ahead_of_its_arguments() {
             activation_inputs: None,
             extern_params: None,
             extern_projects: None,
-            return_ty: None,
+            return_ty: returned,
         }
     };
-    let summary = CallSiteSummary {
+    let summary = SettledCallSite {
         targets: vec![target("Overdrawn"), target("Frozen")],
-        return_ty: None,
+        return_ty: returned,
         last_resort: None,
     };
 
@@ -2296,6 +2323,7 @@ fn a_miss_is_one_more_destination_selected_by_every_value_no_module_claims() {
 
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let int = world.types_mut().int();
     let none = world.types_mut().none();
     let owner = world.reference_module(crate::modules::identity::ModuleName::from_segments(vec![
@@ -2304,7 +2332,7 @@ fn a_miss_is_one_more_destination_selected_by_every_value_no_module_claims() {
     let square = world.types_mut().atom_lit("Elixir.Square");
     let any = world.types_mut().any();
     let every_other_value = world.types_mut().difference(any, square);
-    let hit = CallTargetSummary {
+    let hit = SettledTarget {
         selector: Some(square),
         narrowed: false,
         callee: SelectedCallee::Function(world.reference_function(owner, "area", 1)),
@@ -2313,9 +2341,9 @@ fn a_miss_is_one_more_destination_selected_by_every_value_no_module_claims() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
-    let miss = |selector| CallTargetSummary {
+    let miss = |selector| SettledTarget {
         selector: Some(selector),
         narrowed: false,
         callee: SelectedCallee::Undefined(std::rc::Rc::new(UndefinedFunction {
@@ -2328,12 +2356,12 @@ fn a_miss_is_one_more_destination_selected_by_every_value_no_module_claims() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: Some(none),
+        return_ty: none,
     };
 
-    let summary = CallSiteSummary {
+    let summary = SettledCallSite {
         targets: vec![hit, miss(every_other_value)],
-        return_ty: None,
+        return_ty: returned,
         last_resort: None,
     };
     let CallRoute::Dispatch(dispatch) = call_route(world.types_mut(), &summary).expect("dispatch should compile")
@@ -2350,9 +2378,9 @@ fn a_miss_is_one_more_destination_selected_by_every_value_no_module_claims() {
         "the argument is the same either way, so the choice does not read it"
     );
 
-    let only_a_miss = CallSiteSummary {
+    let only_a_miss = SettledCallSite {
         targets: vec![miss(any)],
-        return_ty: Some(none),
+        return_ty: none,
         last_resort: None,
     };
     assert!(
@@ -2371,9 +2399,9 @@ fn a_miss_is_one_more_destination_selected_by_every_value_no_module_claims() {
 fn a_call_with_no_target_and_a_last_resort_passes_the_receiver_it_raises_for() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
-    let summary = CallSiteSummary {
+    let summary = SettledCallSite {
         targets: Vec::new(),
-        return_ty: Some(world.types_mut().none()),
+        return_ty: world.types_mut().none(),
         last_resort: Some(LastResort::protocol_undefined("Enumerable".to_string())),
     };
 
@@ -2755,6 +2783,7 @@ fn a_seed_moves_an_arrival_order_the_group_reversal_cannot() {
 
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let int = world.types_mut().int();
     let ok = world.types_mut().atom_lit("ok");
     let tail = world.types_mut().atom_lit("tail");
@@ -2765,7 +2794,7 @@ fn a_seed_moves_an_arrival_order_the_group_reversal_cannot() {
     let beta = world.types_mut().list(int_or_tail);
     let gamma = world.types_mut().list(ok_or_tail);
     let tag = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "tag_impl", 1);
-    let target = |atom| CallTargetSummary {
+    let target = |atom| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(tag),
@@ -2774,7 +2803,7 @@ fn a_seed_moves_an_arrival_order_the_group_reversal_cannot() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
     let arrived = vec![target(alpha), target(beta), target(gamma)];
     {
@@ -2791,10 +2820,10 @@ fn a_seed_moves_an_arrival_order_the_group_reversal_cannot() {
             );
         }
     }
-    let summary = CallSiteSummary {
+    let summary = SettledCallSite {
         last_resort: None,
         targets: arrived.clone(),
-        return_ty: None,
+        return_ty: returned,
     };
     let seated = |world: &mut World| {
         let CallRoute::Dispatch(dispatch) =
@@ -2868,10 +2897,11 @@ fn no_setting_asks_for_anything_but_the_settled_order() {
 
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let int = world.types_mut().int();
     let atom = world.types_mut().atom_lit("ok");
     let callee = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "impl", 1);
-    let target = |ty| CallTargetSummary {
+    let target = |ty| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(callee),
@@ -2880,7 +2910,7 @@ fn no_setting_asks_for_anything_but_the_settled_order() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
     let targets = vec![target(int), target(atom)];
 
@@ -2988,6 +3018,7 @@ fn a_setting_names_a_surface_and_a_perturbation() {
 fn a_tie_break_folded_into_the_seat_loses_a_covering_seat() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let int = world.types_mut().int();
     let bb = world.types_mut().atom_lit("bb");
     let ok = world.types_mut().atom_lit("ok");
@@ -3002,7 +3033,7 @@ fn a_tie_break_folded_into_the_seat_loses_a_covering_seat() {
     let r_ty = world.types_mut().tuple(&[ok_list, s]);
     let p_ty = world.types_mut().tuple(&[bb_list, t]);
     let callee = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "step", 1);
-    let target = |ty| CallTargetSummary {
+    let target = |ty| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(callee),
@@ -3011,7 +3042,7 @@ fn a_tie_break_folded_into_the_seat_loses_a_covering_seat() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
     // arrival [P, Q, R]
     let arms = [target(p_ty), target(q_ty), target(r_ty)];
@@ -3128,6 +3159,7 @@ fn a_tie_break_folded_into_the_seat_loses_a_covering_seat() {
 fn a_covering_pair_blocks_the_repair_and_leaves_the_arrival_showing() {
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let int = world.types_mut().int();
     let bb = world.types_mut().atom_lit("bb");
     let ok = world.types_mut().atom_lit("ok");
@@ -3146,7 +3178,7 @@ fn a_covering_pair_blocks_the_repair_and_leaves_the_arrival_showing() {
     let p_fn = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "p_impl", 1);
     let q_fn = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "q_impl", 1);
     let r_fn = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "r_impl", 1);
-    let target = |function, ty| CallTargetSummary {
+    let target = |function, ty| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(function),
@@ -3155,13 +3187,13 @@ fn a_covering_pair_blocks_the_repair_and_leaves_the_arrival_showing() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
-    let seated = |world: &mut World, arrival: &[CallTargetSummary]| {
-        let summary = CallSiteSummary {
+    let seated = |world: &mut World, arrival: &[SettledTarget]| {
+        let summary = SettledCallSite {
             last_resort: None,
             targets: arrival.to_vec(),
-            return_ty: None,
+            return_ty: returned,
         };
         let CallRoute::Dispatch(dispatch) =
             call_route(world.types_mut(), &summary).expect("destinations should compile")
@@ -3173,7 +3205,7 @@ fn a_covering_pair_blocks_the_repair_and_leaves_the_arrival_showing() {
     let (p, q, r) = (target(p_fn, p_ty), target(q_fn, q_ty), target(r_fn, r_ty));
     let forwards = seated(&mut world, &[p.clone(), q.clone(), r.clone()]);
     let backwards = seated(&mut world, &[q.clone(), r.clone(), p]);
-    let at = |order: &[CallTargetSummary], arm: &CallTargetSummary| {
+    let at = |order: &[SettledTarget], arm: &SettledTarget| {
         order
             .iter()
             .position(|target| target == arm)
@@ -3212,11 +3244,12 @@ fn three_disjoint_atom_arms_settle_to_one_order_from_every_arrival() {
 
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
+    let returned = world.types_mut().any();
     let alpha = world.types_mut().atom_lit("alpha");
     let beta = world.types_mut().atom_lit("beta");
     let gamma = world.types_mut().atom_lit("gamma");
     let tag = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "tag_impl", 1);
-    let target = |atom| CallTargetSummary {
+    let target = |atom| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(tag),
@@ -3225,7 +3258,7 @@ fn three_disjoint_atom_arms_settle_to_one_order_from_every_arrival() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
     let arrived = vec![target(alpha), target(beta), target(gamma)];
     {
@@ -3240,10 +3273,10 @@ fn three_disjoint_atom_arms_settle_to_one_order_from_every_arrival() {
             );
         }
     }
-    let summary = CallSiteSummary {
+    let summary = SettledCallSite {
         last_resort: None,
         targets: arrived,
-        return_ty: None,
+        return_ty: returned,
     };
     let seated = |world: &mut World| {
         let CallRoute::Dispatch(dispatch) =
@@ -3352,13 +3385,14 @@ fn list_inputs_that_differ_only_in_length_are_both_destinations() {
     let mut world = World::new();
     let types = world.types_mut();
     let int = types.int();
+    let returned = types.any();
     let empty = types.empty_list();
     let one_cell = types.cons_cell(int, empty);
     let tail = types.non_empty_list(int);
     let two_or_more = types.cons_cell(int, tail);
     assert!(types.is_disjoint(&one_cell, &two_or_more));
     let reverse = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "reverse", 1);
-    let target = |input| CallTargetSummary {
+    let target = |input| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(reverse),
@@ -3367,16 +3401,16 @@ fn list_inputs_that_differ_only_in_length_are_both_destinations() {
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
     for arrival in [
         vec![target(one_cell), target(two_or_more)],
         vec![target(two_or_more), target(one_cell)],
     ] {
-        let summary = CallSiteSummary {
+        let summary = SettledCallSite {
             last_resort: None,
             targets: arrival,
-            return_ty: None,
+            return_ty: returned,
         };
         let route = call_route(world.types_mut(), &summary).expect("destinations should compile");
         let CallRoute::Dispatch(dispatch) = route else {

@@ -1,0 +1,32 @@
+#---
+# purpose: a function that builds a list, a tuple or a struct around a call to itself, and has no clause that ends the calls, compiles, and raises when its input runs out
+# oracle: self
+# oracle.stamp: e7bdcde3139a673a
+#---
+
+defmodule Cell do
+  defstruct value: nil, rest: nil
+end
+
+defmodule Main do
+  def list_of([head | tail]), do: [head | list_of(tail)]
+  def tuple_of({head, tail}), do: {head, tuple_of(tail)}
+  def struct_of({head, tail}), do: %Cell{value: head, rest: struct_of(tail)}
+
+  def main() do
+    IO.puts(attempt(fn -> list_of([1, 2]) end))
+    IO.puts(attempt(fn -> tuple_of({1, {2, 3}}) end))
+    IO.puts(attempt(fn -> struct_of({1, {2, 3}}) end))
+  end
+
+  defp attempt(fun) do
+    try do
+      fun.()
+      "returned"
+    rescue
+      _error in FunctionClauseError -> "no clause takes what is left"
+    end
+  end
+end
+
+Main.main()
