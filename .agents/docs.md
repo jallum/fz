@@ -25,6 +25,7 @@ Read:
 - [telemetry](docs/telemetry.md) — compile-time telemetry internals plus the emission contract, trace harness, and test-observability guidance.
 - [performance instrumentation](docs/performance-instrumentation.md) — finding where compile time goes and why work started: the `--log-telemetry` / `--emit=stats` switches, causal job/product/work-start records, and reading settle counts against per-settle cost.
 - [machine floor](docs/machine-floor.md) — `tools/floor`: instructions per iteration for a run-time operation on fz and the BEAM, beside the hand-written arm64 it should compile to; one command, `tools/floor/report.sh`.
+- [standing corpus](docs/standing-corpus.md) — `tools/corpus`: 400 generated valid programs judged against Elixir; two counts (unfinished within the cap, not Elixir's output) that fold work must lower and never raise; one command, `corpus.py run`.
 - [runtime telemetry](docs/runtime-telemetry.md) — the runtime events (exit, `send.probe`, `run_ended`) and semantic output sink contracts, and how tests observe a run without poking process internals.
 - [parser syntax](docs/parser-syntax.md) — source front-door boundary: `src/parser` is lexer-only; compiler2 parses tokens to quoted source in `compiler2/frontdoor.rs`.
 - [dispatch matrix](docs/dispatch-matrix.md) — the shared `DispatchMatrix`/`DispatchGraph` model behind function heads, `case`, receive, guard helpers, and protocol dispatch.

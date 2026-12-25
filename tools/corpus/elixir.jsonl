@@ -1,0 +1,400 @@
+{"seed": 1, "program_sha256": "82fb11a03f759c037d1ef427fe9ad9ffbb0d8dce176be6ac1aafaec847b7e44d", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, {:e}}\n"}
+{"seed": 2, "program_sha256": "0a93ddb0e15d117636e6abbe7b0695d5114ebc0169909a482849d5e61b3d4c14", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, {:x, [x: [:a, :a | {:x, {:x, [x: [[:a]]]}}]]}}\n"}
+{"seed": 3, "program_sha256": "9a80d92b9fd9268ac11fa572be6ad37e8ac5547a3c8007d03cfabb2071387573", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, {:e}}\n"}
+{"seed": 4, "program_sha256": "d09f2617659535a4aa7b53340af763f866d376118fe84f950d6ba1eb01c248b2", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], [{:e}, :w]}\n"}
+{"seed": 5, "program_sha256": "0183406696ffe80361be3124d01cada6759b18f2f2976610e0f020c0d1206796", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, 0, :nil_, {:e}}\n"}
+{"seed": 6, "program_sha256": "5bb2a3117966b00fd4d74705e5d853a8cd3a26d8b280a055025df5ea279fad20", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, [:z], [[[:nil_ | :nil_], :nil_ | :nil_], [:nil_ | :nil_], :nil_ | :nil_],\n [7, 7, 7, :a | {:z, 7, :nil_}]}\n"}
+{"seed": 7, "program_sha256": "5cc7cd13e90bb0d980a1c3dd78f2a5a0ef1aad66176c639d6487b3e9e69e19e8", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", [[:nil_]], {\"g\", {\"g\", {\"g\", :nil_}}}}\n"}
+{"seed": 8, "program_sha256": "a45dc447dfce3252507aa95a52046f0a28ee8239bfcb609c93b166f434990f6a", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7,\n %{\n   k: {:x,\n    {%{\n       k: [\n         7 |\n         {:x, {[7 | {:x, {:nil_, :v}, :nil_}], :v},\n          [7 | {:x, {:nil_, :v}, :nil_}]}\n       ]\n     }, :v},\n    %{\n      k: [\n        7 |\n        {:x, {[7 | {:x, {:nil_, :v}, :nil_}], :v},\n         [7 | {:x, {:nil_, :v}, :nil_}]}\n      ]\n    }}\n }}\n"}
+{"seed": 9, "program_sha256": "c6b99e31887003d495c4b8685d3945de084c7096a54ab5efbb653de35a9e6bff", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, :nil_, [:nil_, :nil_]}\n"}
+{"seed": 10, "program_sha256": "ab638af6c9230083a6645bbf446713f5196b0dce02108ed4643fadf7132b5ab8", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], 0, %{k: []}, %{k: %{k: []}}}\n"}
+{"seed": 11, "program_sha256": "dd650e3d710c3199542450447c3d77e45c5165630d551669ea3aeac60a97ab2b", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, [], {:z, {:d, 1}, []}}\n"}
+{"seed": 12, "program_sha256": "c0a40aea394999cf0104d24d3c6146b07e3ac9cb41d3fd4d88cc5bfe0c37cad6", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, :nil_, [:z]}\n"}
+{"seed": 13, "program_sha256": "04d215fa30cfecad011117e2a45121d2c972486fcc91b7e45b4c8f7862451a8b", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", [], []}\n"}
+{"seed": 14, "program_sha256": "d75dde033f497f143213031e532e0fd344568073cc4abcb2e545e4b7ebf9f8e2", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", {:y, [:z]}}\n"}
+{"seed": 15, "program_sha256": "f8b904d14431662d3fc4e755a36515d0bc4a49a12ec46a55a3cb6b01ffe81073", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, []}\n"}
+{"seed": 16, "program_sha256": "26dd338eeecad64f1389bce0eb674befc07f103c9a865e6cd31ddfa71512ad5b", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, {:x, {:nil_, :v}, {:e}}, {:x, [y: :nil_]}}\n"}
+{"seed": 17, "program_sha256": "9f2d28f97cfff86819de2fc3bf3f5a4424196beb4d8142f8d55e4832e3becee8", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [:z], {:x, {[:z], :v}, :nil_}, :nil_}\n"}
+{"seed": 18, "program_sha256": "979441f9fc7b737a4e65020f4485fbfe17673ffff44b076bc9cd601f759e8d5c", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, {[], :q}}\n"}
+{"seed": 19, "program_sha256": "04ee7de8d88ec61d9a8d63079483205031db8d4329bca231eaf8211b8b2fc46d", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1],\n {:z, [1],\n  {:w, {:z, [1], [[[{:z, [1], [[[[[[[[[[[[[:z]]]]]]]]]]]]]}]]]},\n   {:z, [1], [[[{:z, [1], [[[[[[[[[[[[[:z]]]]]]]]]]]]]}]]]}}}}\n"}
+{"seed": 20, "program_sha256": "e0639f93a5bdc89e6a84467b6889c08b8ba6f79acf64d920e0448e43a4273c6c", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, 0}\n"}
+{"seed": 21, "program_sha256": "ae6b0a459939cf8599f59a402494209f67f8debd5769cadc4853d336a844686f", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", {:z, 1, [[], []]}}\n"}
+{"seed": 22, "program_sha256": "c9556f3a73c43a85a395848fe3ae74a657794084da7c61e1304ff6502c1917d1", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, {:x, {:e}}}\n"}
+{"seed": 23, "program_sha256": "6ace96334b92aa19e53c1a1f56e3c3f69ca13791bc6f6f142a47b6722c35b7a1", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, {:y, {:y, [:z]}}, {:z, {:d, 1}, {:e}}}\n"}
+{"seed": 24, "program_sha256": "a377a0053f33be555f57fe9c85005ce3b23e1aaae3e6940a06aa60db01eb15c4", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, [], []}\n"}
+{"seed": 25, "program_sha256": "0461e11c548b60605fed57b416c7ceeb6db95b6033a7500d61084d5cf622b908", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, {:z, 7, [:z]}, [{:x, [{:e}]}, :w]}\n"}
+{"seed": 26, "program_sha256": "4b969e24ac6d3ae2059757f69c17c1eb86ba3d5c422215a50832d74578ddad22", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, 0}\n"}
+{"seed": 27, "program_sha256": "4c3fd585c8a21b5ad9bd1e483dc6d54c22e34d4b11eafeb0c5778f4011ec6f44", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, :nil_, [:z]}\n"}
+{"seed": 28, "program_sha256": "704461565aeeeac054e29bf98429e046285a9fe5216bafa9f011134ca34676f6", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, {:w, {:w, [], []}, {:w, [], []}}}\n"}
+{"seed": 29, "program_sha256": "63cb82ef0314a1fe41b01854b75611b3e5bcf19ad9f069e17ce9edb60b649187", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, 0, {{:d, 1}, [:z]}, [:a | :nil_]}\n"}
+{"seed": 30, "program_sha256": "16c37dc98024090b1a37209da3619208b8ce50a99d4526d85faa597aa0173805", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, {:w, [:z], [:z]}, [[[:z], :w], :w], [:z]}\n"}
+{"seed": 31, "program_sha256": "8d5ecea9c89dab0a67515fd398ce89001c9825b359cab4f1ada7c862b254aac0", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], :nil_}\n"}
+{"seed": 32, "program_sha256": "9a93a80568dc31795aa5d113922e3e51303d533fee948793a955f4edd5b62981", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], {:y, {:y, {:y, {:y, {:x, {:y, []}}}}}}}\n"}
+{"seed": 33, "program_sha256": "bba4d01b10b9b7fc860868fbe70c52fc9dc933ab86d1a324dafd9dec274fbd9e", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, {:x, {:y, {:z, 7, [[%{k: [:z]}, {:e}], {:e}]}}},\n {:w, {:x, [[[[:a | 0] | {:e}] | {:e}]]}, {:x, [[[[:a | 0] | {:e}] | {:e}]]}},\n {:x, [[7 | {:e}]]}}\n"}
+{"seed": 34, "program_sha256": "e6597b40a0200ed65f44948bde782f680aa45f161a0f6f09fc4baa5bc506ee88", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, {:z, {1}, {{:nil_, :nil_}, {:nil_, :nil_}}}, {:e}, [:z]}\n"}
+{"seed": 35, "program_sha256": "1d010c09596bffa865bc679ee8ca6f188685516f2be5e64588ba2bc4e72c538e", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], {[1], {{[1], [[:z], [:z]]}, {[1], [[:z], [:z]]}}},\n [{[1], [:z]}, {[1], [:z]}],\n {:x, {:y, {[1], {{[1], [[:z], [:z]]}, {[1], [[:z], [:z]]}}}}}}\n"}
+{"seed": 36, "program_sha256": "48357941b1d692f4badddadacb410b19a23702e825d92487bb03a19c5724880e", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, [:z], :nil_}\n"}
+{"seed": 37, "program_sha256": "3b45b7f6a8adcf706f243d27c624aa6e65e33259244dd44c3a1332ee39d745e9", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", {:x, {:x, {:x, {{:x, {:x, {{:x, {:e}}, :v}, 0}}, :v}, 0}}},\n {:x, {:x, {:x, {{:x, {:x, {{:x, {:e}}, :v}, 0}}, :v}, 0}}}, [\"g\", \"g\", 0, :w]}\n"}
+{"seed": 38, "program_sha256": "de0e2341bea9d5aac70830ccfdf42325679b7e639526f7f8c30cf90127db164f", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [:z], :nil_}\n"}
+{"seed": 39, "program_sha256": "9b097bbcf030b3bdf6bc68e6c5c40d2aa55ff5b39c0f2e487c56a98de832eb21", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"},\n {:x,\n  {:y,\n   {:x, {:y, {:x, {:y, {:x, {{:x, {{:x, {[], :v}, []}, :v}, []}, :v}, []}}}}}}}}\n"}
+{"seed": 40, "program_sha256": "d0f9d44d5c3b0ec1a267a8affefa40f8d1611fdc4f685279cc1cc4bc1e7b69c0", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [], []}\n"}
+{"seed": 41, "program_sha256": "757f8d2b664c2130f283507f3859fdfe6d512d011086ecec4d6d4037c2f8bed3", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, {:w, [:z], 0}, {:z, {\"s\"}, 0}}\n"}
+{"seed": 42, "program_sha256": "5842e5decedda63e4492a841e8355bcbcf476365ed31e7309b95cb33227d3ee1", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, []}\n"}
+{"seed": 43, "program_sha256": "b70e75f51ed7030a4e1255750f60f5759c4b969ce96bbda830bce5f70aa3cbec", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], :nil_}\n"}
+{"seed": 44, "program_sha256": "dd3548eb3a15b7375ca09f8bd7dc81e34fcb653eed042941f11306f784a278c8", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], [], [:z]}\n"}
+{"seed": 45, "program_sha256": "3c3593e7204b26eb7f3c8d4b950b31706c15bcaeab4904d76f302c2a5fc54fab", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [[:z] | :nil_], {:z, :b, :nil_}}\n"}
+{"seed": 46, "program_sha256": "cadd6e06581c69182670ff0f930e3ba55469262484b634730f4bb2d6d81e9c7b", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, 0}\n"}
+{"seed": 47, "program_sha256": "400b5959835ccc2515a46e9329552e82c9f870c550503efa1c5e620447fce2c5", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, [:a | {:e}], {:x, [{:e}]}}\n"}
+{"seed": 48, "program_sha256": "5f5ba653eabc39069daa56fb16df9fa6c717311bac8bef2f79fcd41ed7657436", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, 0, [:z], 0}\n"}
+{"seed": 49, "program_sha256": "17aa646576939f042a98858aa57a43caf0701177101d3a661b88c212e4e70d34", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, [{1} | 0]}\n"}
+{"seed": 50, "program_sha256": "47f434d9237f5fdf240ed8d8518174f285c5f0ab42c9f1a276a2dc7965a1ee9f", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, [:a | {:e}], {:x, [x: [[:z]]]}}\n"}
+{"seed": 51, "program_sha256": "cda77ea4e45331abc7997398add57e5a2df15cc25ac78ae68ed8ae7680d0eaa4", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, [[], :w]}\n"}
+{"seed": 52, "program_sha256": "9384497b687147dd92b753bb7286df9c93fcf1015341eab03673d9e0e18779d4", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], %{k: {:x, {:x, {:x, {:x, {:x, {:e}}}}}}},\n {:x, {:x, {:x, {:x, {:x, {:x, {:e}}}}}}}}\n"}
+{"seed": 53, "program_sha256": "9aecb44fe4268ebb847c45f8f15fe1240c14e977fde312cb70b6556338b443c8", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, {:e}, 0, {:e}}\n"}
+{"seed": 54, "program_sha256": "f7f59b2e52da36ea6d9337a6fb796dc60b806b4da7c33e90565a8ab54de7f4bf", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], []}\n"}
+{"seed": 55, "program_sha256": "ab2f89af894b9d6c1a88537c47042d7e8bbefa1ab20de48392dfa502ecea304a", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", %{k: [:z]}}\n"}
+{"seed": 56, "program_sha256": "fe2058b83ac36dea814b5c3937ca821057af918e46d7403b84af2f0d63af752e", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", [\"g\" | {\"g\", [:z]}], [:z], 0}\n"}
+{"seed": 57, "program_sha256": "1c27591fce300a4c850ed06e6c606ef891519a46cf23f70d2bcee7d5c45347a6", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, {:x, [{{\"s\"}, {{\"s\"}, [1, 1, 1, 1, 1 | {:x, [[:z]]}]}}]}}\n"}
+{"seed": 58, "program_sha256": "6ccd3f4b1d95d91b3b9abf3c0055c1fa5bcbb9c27139c4800495df0db6881b26", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", {{:w, :nil_, []}, {:w, :nil_, []}}, {:w, {:w, :nil_, []}, []},\n [[[], :nil_]]}\n"}
+{"seed": 59, "program_sha256": "1c2bf8937263ccf10a3d50069b235df7f1ccb3c73f8c2d79bcea1f472e6ce826", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1},\n {:z, {1},\n  [{1} | {:z, {1}, [{1} | {:z, {1}, [[[[[[], []], []], []], []], []]}]}]}}\n"}
+{"seed": 60, "program_sha256": "938b17d81b19790ec0eaf3c009a614923b2de93a6f44611dce4c71552fbcb3a3", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], [[{:e} | {:e}] | {:e}], [{:e} | {:e}]}\n"}
+{"seed": 61, "program_sha256": "1e4d1f06d0690031ff1b0fa65aa480830faf68375f390cd07087ceda88517a5e", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, [[:z], :z], {:x, [:z]}}\n"}
+{"seed": 62, "program_sha256": "eac8177835a40274262c78df645649742b950859d4b43607271eb7771b983671", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, {7, {:e}}, {:e}, [:z]}\n"}
+{"seed": 63, "program_sha256": "d508aa6b137f29cb4a3c52678688525a442167b2ac0b444e0e0bba773e86ae23", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, {:e}, :nil_}\n"}
+{"seed": 64, "program_sha256": "67ffab914c5bd7e0a80b898a427f18de107d469ece9d5700536f0efc18fc3f13", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1},\n {:z, {:d, 1},\n  {:w, {:w, {:x, [:nil_]}, {:x, [:nil_]}}, {:w, {:x, [:nil_]}, {:x, [:nil_]}}}},\n {:y,\n  [\n    [{{[[], []], :q}, :q}, {{[[], []], :q}, :q}],\n    [{{[[], []], :q}, :q}, {{[[], []], :q}, :q}]\n  ]}}\n"}
+{"seed": 65, "program_sha256": "d058152327510a6e97fa40c265698ed710e100049a68a0d55f28882cc5125fcd", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, {:e}, {:e}}\n"}
+{"seed": 66, "program_sha256": "ca47ae8f7cc014b95ce002726f0deafd31ffdf0598dcd3d05ee1781def0bcc71", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, {:z, {\"s\"}, [:z]}}\n"}
+{"seed": 67, "program_sha256": "d53b02181583e913fd18d32c01addc221f8e10d555c31d72520041b4e240d9f6", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], {:e}}\n"}
+{"seed": 68, "program_sha256": "d911b9cfb159f17a3a4bfe08c32abb2f8392c0c1d35fdb02ffaf25249bef1025", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], {:z, [1], {:z, [1], {:e}}}, [:z]}\n"}
+{"seed": 69, "program_sha256": "d4b1c3662fadc1322f6602d0ce1c205153be1f40eee44cdd09683bc666ee350b", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, {:x, {:y, %{k: [:a | %{k: 0}]}}}}\n"}
+{"seed": 70, "program_sha256": "58cba53bf83d1a39d17266e49ee1b5e8562b3cf996dea82ff83b099cd97cc273", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], [[[:z], :w], [:z], :w]}\n"}
+{"seed": 71, "program_sha256": "d5ed42e0ff309463c0ec33e09bf346431d50191f6bd1a34e8e00cd64d83d977d", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, {:w, {:w, [], []}, {:w, [], []}}, [{:w, [], []}]}\n"}
+{"seed": 72, "program_sha256": "0342d7682a0836158f01ce0af42fdbbd2e5cecbbc1b5e4893d2dcca7e4c8e932", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], {:w, [:a | 0], [:a | 0]}}\n"}
+{"seed": 73, "program_sha256": "20a884a092084374ff0de4c9bb8a3207eeada1bbe26d5e9ed9ccc9240627806f", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, [], {:e}}\n"}
+{"seed": 74, "program_sha256": "dc87c7effa2fc9ace38ee56550e499e5e110ba7468636ce8a63ebc0a7fd1c530", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", {:z, \"g\", {:z, \"g\", {{1}, [:z]}}},\n [{:z, \"g\", {{1}, [:z]}} | {[], {:x, []}}], {:y, {:x, {:x, []}}}}\n"}
+{"seed": 75, "program_sha256": "22abe0e250a5e228ab878e76788b4a3d117c8d83217c91e7a000bab70dfb6c64", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, {:e}, [:z]}\n"}
+{"seed": 76, "program_sha256": "dee84692c60730946943c121bdc2328b4515a45bd33c626a2b05e144d6f4529c", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, {:e}, {:y, []}}\n"}
+{"seed": 77, "program_sha256": "2100e16941448290f4ad41f413e838c6e14abdad13cce086da0e4ae6db158db3", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, %{k: :nil_}, [:z]}\n"}
+{"seed": 78, "program_sha256": "cfc4869bc356300c4d088d5f029df3f5dbc65c8c57b12cfc8aadf65bd6a4d43e", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", [[:z], [:z]]}\n"}
+{"seed": 79, "program_sha256": "7248ea18f77bab2338aebf2941a7de091d503224a7af25265a3e344d318e2242", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, []}\n"}
+{"seed": 80, "program_sha256": "22a8415aa69153048ab9278a9d06141d4266ed2e86ff0cd3ef1c7330aebb35bb", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], {:e}, {:y, [[[:z], :z], [:z], :z]}}\n"}
+{"seed": 81, "program_sha256": "5513d8c544db5f32946449c9bdb1a3ee6815c6c3a11086d05bcc569ff9e89201", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, {:e}, :nil_, []}\n"}
+{"seed": 82, "program_sha256": "a8cec52b43008263929f70515aad2764848d6e23e2725b4ba02701c88b608c11", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", [:z]}\n"}
+{"seed": 83, "program_sha256": "fd5e63bde7f37b9180967eaf818bd4490a3bf6815b14e56ce11c8b37057e0c2b", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, [:nil_ | :nil_], {{1}, []}}\n"}
+{"seed": 84, "program_sha256": "745bdcdf865a80880baf9b9191de98360fecc40a4f53fa64286fcf0645ac0902", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, {:x, {:y, {:x, {:y, {:x, {:y, 0}}}}}}, [:a, :a, :a | {:x, {:y, [[0]]}}]}\n"}
+{"seed": 85, "program_sha256": "f18cb35ba1c2a1eaf56bba85bbc0df5ce53b6afef6fd3554280a52e585edd32b", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, {{\"s\"}, {:y, []}}}\n"}
+{"seed": 86, "program_sha256": "97ce71ac46da687592b149aa2b9fc4115b17797e79126dc6607a88ce3de37cd3", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], 0}\n"}
+{"seed": 87, "program_sha256": "916d5f31e3ff2a9901e69a8bae29a9fd516999a957b58c56c378829f7d7b8d23", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"},\n {{{{{[:z], :q}, {[:z], :q}}, {{[:z], :q}, {[:z], :q}}},\n   {{{[:z], :q}, {[:z], :q}}, {{[:z], :q}, {[:z], :q}}}}, :q}}\n"}
+{"seed": 88, "program_sha256": "67a9edbd81e080d73bea4b181ccab595f3f7bc7f0499831f96abfb7c6e400841", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, :nil_, 0}\n"}
+{"seed": 89, "program_sha256": "c02d7f6b48d92d066d4c0753fe2f7a239b4d497fe2b2ebeac1f6e1375bcdb1eb", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, [[]]}\n"}
+{"seed": 90, "program_sha256": "d09eb54feea2d8e4eb15aefedace5cf2d415f0a57d3fa49fe450cc09fc01df9f", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], {:y, {:y, {:y, 0}}}}\n"}
+{"seed": 91, "program_sha256": "f825bc2ad9d43362a64d4b26d30f33159642ddb8ba465ed4945921228437d616", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b,\n {:x,\n  [\n    {{{{:x, [x: {:x, {:b, {{:e}, {:e}}}}]}, :q}, :q},\n     {{{:x, [x: {:x, {:b, {{:e}, {:e}}}}]}, :q}, :q}}\n  ]}}\n"}
+{"seed": 92, "program_sha256": "6357371190cf31f30132079ef85fc859ae258426da217b5cefa3429c1032b32e", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, {7, {:e}}, [{:e}, {:e}]}\n"}
+{"seed": 93, "program_sha256": "2b036ddceace820cbe9a934e55362d398e109bc17a5197764cc699e4d9f5929b", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, [], []}\n"}
+{"seed": 94, "program_sha256": "f5288937b32cf6706d7652e715470592a392575ee055807b69ab1fe2cd606fe6", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, [:z], [:z], {:e}}\n"}
+{"seed": 95, "program_sha256": "84269202235a5e5fc961a220f88c037233cc157c0894d473b1f8f5a71d3ebec0", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, [], :nil_, 0}\n"}
+{"seed": 96, "program_sha256": "df101ce7452f69484bf87b02e79ee389ebf0826d6a580ba703a3b1644873dde6", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, [:z], :nil_}\n"}
+{"seed": 97, "program_sha256": "13d73963e328a0b68a1010d1f056b30a7e5f6ee20cceb43f3469b2ed8b839278", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, :nil_}\n"}
+{"seed": 98, "program_sha256": "6e8e31de68a7156e6377493e7b87ee67920f3470c0bf54e7a7f31042c831910b", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], :nil_, {:e}}\n"}
+{"seed": 99, "program_sha256": "ff17f7acef906b3da43198059e9098bc7bcdca372ba2bc725ed9832cd43deac4", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, [], []}\n"}
+{"seed": 100, "program_sha256": "f4e40f896ccb36e417b815fc5c9e3bdc31bcd62a79ef05cbc057c56f8638d8fc", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, [:z]}\n"}
+{"seed": 101, "program_sha256": "fa2712d4f98c8293259c351c123da5705a1ab7dbd903988c74d21273521a4687", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], {:y, :nil_}, {:x, {:y, {:x, {:y, 0}}}}, {:z, [:c], []}}\n"}
+{"seed": 102, "program_sha256": "3698ec332fab32970ba009f35e291a4f85c4587430ae3ee0c38673fd01317b64", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, 0}\n"}
+{"seed": 103, "program_sha256": "a957f25c0cc83167dc1fd4fb5f4d542b66c58fc91316d875f0e22e5ad73144f7", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, :nil_, {:y, :nil_}}\n"}
+{"seed": 104, "program_sha256": "37c3d8808ed14d90e0cb1199073e1bd0581dc96a28b04548dafab3e70b01e829", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], [:z]}\n"}
+{"seed": 105, "program_sha256": "056fedbc8e5a5c1973f332210f6213fc2fb9ad5f4cbc9998414bb89e61228b3c", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [:b, :b, :b, {\"s\"} | 0], 0, [0, :z]}\n"}
+{"seed": 106, "program_sha256": "b6ba226e6cdba47eb303874b68bcefaf16700babedae968daf8771126fe97f2e", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, [{[{{[[:z], :w], :q}, :q}, :w], :q}, :w], {:x, [:nil_]}}\n"}
+{"seed": 107, "program_sha256": "9390462d9063c7fa271710b511ecae36a3ae3e9e9ee5aac8d7702e3129b74ab8", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, {{{7, {:e}}, :q}, :q}}\n"}
+{"seed": 108, "program_sha256": "05c8663cd517b01329f5be3584574b284f5935f2401c71f6c47e0179fc0a0689", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", [:z]}\n"}
+{"seed": 109, "program_sha256": "f928b0226fefd04466322dbc107139ce79fc878da93cdbdbf7465ed246c23c90", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], [[{0, :q}]], {:x, [x: [:nil_]]}}\n"}
+{"seed": 110, "program_sha256": "05d599bdc8d31b7d577563c1c7b9ee4ef5333a73d9fc356104ccef452c23ff9f", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], [[:c], :a, :z], [0 | 0]}\n"}
+{"seed": 111, "program_sha256": "1793ce81c2b46afeb71b84e1a8b5795db1931cf9442c67555e44b2f8a8091186", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, %{k: {:e}}}\n"}
+{"seed": 112, "program_sha256": "d7909415023df574f7f719e4a2efd037646f34d40bb776c9f1ae6591ccb2003f", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], [[[]]], {:x, [x: [x: {:x, {:x, [:z]}}]]}}\n"}
+{"seed": 113, "program_sha256": "8b0af25888ba8c05a4f1ee11cf1f0ca048404792f137ff0a43ed93198d51433f", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, {{{[:z], :q}, :q}, :q}}\n"}
+{"seed": 114, "program_sha256": "c3a4515b8b9a4a07cf207c77f2127873962dceb5a58640d95d6e317e67194c5e", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], []}\n"}
+{"seed": 115, "program_sha256": "81f21e1045cbff1a14d655440e1a2256816765d23af38de0afce77352c4ff859", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, %{k: [[{\"s\"} | {:x, {:x, {:x, [{\"s\"} | {{\"s\"}, [:z]}]}}}]]},\n {{\"s\"}, [[{\"s\"} | {:x, {:x, {:x, [{\"s\"} | {{\"s\"}, [:z]}]}}}]]}}\n"}
+{"seed": 116, "program_sha256": "9d86a8001c49b2fa24f395e139173a5e8e543c4d869ad7b260fb5b615eda55a1", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", {[{{:e}, {:e}}], {{:e}, {:e}}}, [%{k: []}, :w], [\"g\" | %{k: []}]}\n"}
+{"seed": 117, "program_sha256": "649501d4de146aa00735b4fc9db2561ad32ef904499a8f9bfe990a8d7b6eb6d8", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, {:e}}\n"}
+{"seed": 118, "program_sha256": "df4f765f8a0e263d76fbf994282f312428297a5e862ef97b9f81abd6af82ea69", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", [:z]}\n"}
+{"seed": 119, "program_sha256": "7dab457931c5c81111f5c42ce66e809c1bbafce1511aa6fc7dc40ffcb555aa78", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, %{k: %{k: :nil_}}, {:x, [x: [{:e}]]}}\n"}
+{"seed": 120, "program_sha256": "107b72ccf996f8bb1da809a47b13446b8250c916ad79968e3fe5b37710de1e89", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", {:x, [0]}, {:x, 0}, %{k: [{:e}, :w]}}\n"}
+{"seed": 121, "program_sha256": "522b6200484819980aab5d2f79837ce558b75e9440b2e2d1e1a18f31dacdb79f", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", []}\n"}
+{"seed": 122, "program_sha256": "7767029d4fc39ce399ec51f4eb54913645e968e411b21521224a056cd7670382", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, %{k: %{k: {{{:e}, :q}, :q}}}, {:y, {:y, []}}, {:x, [y: {:e}]}}\n"}
+{"seed": 123, "program_sha256": "c38f0ebc0a1605a33361cb21105198263d98c96f6cecc8c8238bda77142ae9e3", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, [:z]}\n"}
+{"seed": 124, "program_sha256": "a00d49c0b8062cecd75d2c1a72b28c3dc05d33b1a692df3d845e1c744a59eece", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, {:x, {:y, {:e}}}, [:z]}\n"}
+{"seed": 125, "program_sha256": "f1b3e52ac677c820b825e612668d3d6f5d6713db5aa03e6fecfe6e15b3ca2fa8", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], [{[1], []}]}\n"}
+{"seed": 126, "program_sha256": "58b5f67ae85f7eddaad2c3fba1edcb9d3d503af88f07f2aa0926fba902194711", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, {:x, {:y, {:x, {:y, {:x, {:y, {:x, {:y, {:x, {:y, []}}}}}}}}}}, [{:e}],\n {:x,\n  {{:x,\n    {{:x,\n      {{:x,\n        {{:w,\n          {:w,\n           {:w, {:w, {:x, {{:e}, :v}, {:e}}, {:x, {{:e}, :v}, {:e}}},\n            {:x, {{:e}, :v}, {:e}}}, {:x, {{:e}, :v}, {:e}}},\n          {:x, {{:e}, :v}, {:e}}}, :v},\n        {:w,\n         {:w,\n          {:w, {:w, {:x, {{:e}, :v}, {:e}}, {:x, {{:e}, :v}, {:e}}},\n           {:x, {{:e}, :v}, {:e}}}, {:x, {{:e}, :v}, {:e}}},\n         {:x, {{:e}, :v}, {:e}}}}, :v},\n      {:x,\n       {{:w,\n         {:w,\n          {:w, {:w, {:x, {{:e}, :v}, {:e}}, {:x, {{:e}, :v}, {:e}}},\n           {:x, {{:e}, :v}, {:e}}}, {:x, {{:e}, :v}, {:e}}},\n         {:x, {{:e}, :v}, {:e}}}, :v},\n       {:w, {:w, {:w, {:w, {:x, {{...}, ...}, ...}, ...}, ...}, ...}, ...}}},\n     ...}, ...}, ...}, ...}}\n"}
+{"seed": 127, "program_sha256": "3e452c71de4fa787ea4bc44986ebb08ac74ef8f40fe34841aa5be0a525ba2569", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1},\n {:x, {:y, {:y, {:x, {:x, {:y, {:y, {:y, {:y, {:y, {:y, {:x, [:z]}}}}}}}}}}}}}\n"}
+{"seed": 128, "program_sha256": "e34ac1e6d9835ecf5c735f621e0a568c3abf80469af67b9b909e8743faf1dc6e", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, [[], :w]}\n"}
+{"seed": 129, "program_sha256": "9abb6fb6ed3c8fa29c3a71968e8c158c3f8247c29da2739af71351b97b4b8f88", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], [], [:z], []}\n"}
+{"seed": 130, "program_sha256": "b8faba186e1bc4e6bff42b4072bfcba9b09bb9917acebfde24eaca72d350dc50", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], {:e}, {:x, :nil_}, [:z]}\n"}
+{"seed": 131, "program_sha256": "3f25fec70cb3251e565e9c075381b1d4fcd843a64badbbad436860a890aedc5c", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [{1, {1, :nil_}} | :nil_], {:z, :b, :nil_}}\n"}
+{"seed": 132, "program_sha256": "8a3e27516d2c4cdd49f0d4ffb4e239f27875b751d00d03c9583ccd7d270e2826", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, [], :nil_}\n"}
+{"seed": 133, "program_sha256": "4d1b9d2a63df53c298b96b5b1cbe28e89623085182c8a391038b85fd949b8280", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [:z], 0}\n"}
+{"seed": 134, "program_sha256": "fde58a9a5d4e9f7f40823c26f1a0ac22311cba8914271b35016b231b328daaef", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, [[[[[[[{:e}, :w], :w], :w], :w], :w], :w], :w],\n {:z, {1}, {:z, {1}, {:z, {1}, {:z, {1}, :nil_}}}}}\n"}
+{"seed": 135, "program_sha256": "e19ee7773ab9a5b79c62c41116e088e0794c44c74f5754deea60995fa91994c3", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", :nil_, {:e}}\n"}
+{"seed": 136, "program_sha256": "6d44b4c9dcf915abacfa4b2579fa04eacf3e0d865ad257327e1f97f182cbafcf", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, [{:x, {[:a, []], :q}} | {:x, {[:a, []], :q}}], {:x, [[]]},\n [{7, {[:a, []], :q}}]}\n"}
+{"seed": 137, "program_sha256": "bd868de9c3f925414bc0ec9e6a493b2e05ab545a415d4f0e9a5d09443f54ab70", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, %{k: []}}\n"}
+{"seed": 138, "program_sha256": "62a5ab52a5165d6c2be9e60f89600f1c3718d0ccb4a3ab7a42a44cfc1c0ec118", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", [[0, 0], [0, 0]]}\n"}
+{"seed": 139, "program_sha256": "d39a9ca09c9315a9c7857997b7d0a6c5d93a5a33093379b1c82876599b1da126", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, [:z]}\n"}
+{"seed": 140, "program_sha256": "58adce8ee9a57ace59a76bb2a38de40ef226676ccc4b417ba0831d3d6caff5fd", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1},\n %{k: [{:z, {:d, 1}, [{:z, {:d, 1}, %{k: {:z, {:d, 1}, 0}}}, :w]}, :w]}}\n"}
+{"seed": 141, "program_sha256": "3ded76a09df6b8f0f5ddf14f0ba11198628d1ee2c4b64a0305984a457d9879e8", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, {:x, {:y, [{\"s\"} | {:x, {:y, :nil_}}]}}, {:e},\n {:x, {:y, {:x, {:x, {:y, :nil_}}}}}}\n"}
+{"seed": 142, "program_sha256": "602daa169e47d71c640a40cf21dc0d5dcbc7f6d79f1684a87a8342529c347cb1", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], :nil_, [:z], :nil_}\n"}
+{"seed": 143, "program_sha256": "d246812e7ed42ff5a2035d1d92bdb203c1f9f15303d1f64e54ea797bc402a546", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1},\n {:x, {{:x, {{:x, {[], :v}, []}, :v}, {:x, {[], :v}, []}}, :v},\n  {:x, {{:x, {[], :v}, []}, :v}, {:x, {[], :v}, []}}}}\n"}
+{"seed": 144, "program_sha256": "934a964aa69823630722cb0eca20100fd20a3add39be64a7c18585a0895737c1", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, [], {:e}}\n"}
+{"seed": 145, "program_sha256": "b9e3eb98741ca66b980c7fe56733cdfd16df196f5bc91afd6fffc8a996bec371", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, %{k: %{k: [:z]}}, [[{:e}, [:z]], %{k: [:z]}]}\n"}
+{"seed": 146, "program_sha256": "5e1fcfee853af2dd510789ef267e13c7cc2d4c35df0ffb222e57738384d20042", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", :nil_}\n"}
+{"seed": 147, "program_sha256": "17810f6722428a47fb654514e144da72d948e96d1593eefd2f8ead935883f9c2", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], [:a | {:y, [:a | 0]}], [:a | {:e}], %{k: %{k: []}}}\n"}
+{"seed": 148, "program_sha256": "18c048a8826e6eecf0f7ac4c5a8cf2520d377ba995b3fa7f4b25b948b9887df6", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [:z], [:z]}\n"}
+{"seed": 149, "program_sha256": "a89ea0f6a622f2e0c4ab417cefcd9369f16a4cab6213bb74359b73d278833a01", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], {[], :q}}\n"}
+{"seed": 150, "program_sha256": "531e107b36e9e03687dccbdb9e01adc936727d6a43bd9cc9e6b536630ea552a3", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], [], []}\n"}
+{"seed": 151, "program_sha256": "84685d657df5f0d5dd9e8e2efa7da984b8f5f0bc56f21da9f255676e878507d4", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [:z], 0}\n"}
+{"seed": 152, "program_sha256": "a3fc7313044ccf62e797d9c416534b8cb19920f66f03fdc0fb3a60be3c67822d", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, :nil_, 0}\n"}
+{"seed": 153, "program_sha256": "08a28498547f8c19e23ac37281064bdc3493edd191ff2ce13f214a065a44afc3", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [[0 | {:e}]], {:z, :b, 0}}\n"}
+{"seed": 154, "program_sha256": "704cf69da97a2a91f7ce104d73fa2685cfee075b817ef4f59e3e98ba514abcca", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, 0}\n"}
+{"seed": 155, "program_sha256": "3fe2b216d99b3a1fdeb39013e504f275c408eb7aef35e9087dd388512836efae", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], {[1], {:e}}, {:x, [0]}, {:e}}\n"}
+{"seed": 156, "program_sha256": "e1b9d2c655f8a9e091c7ca5d6bdc0c12d816e6a7a643125e098890f4aca66125", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, {:x, {:x, []}}, {[], []}}\n"}
+{"seed": 157, "program_sha256": "17c990e371397eb002e2aafc2ca5677505523a6dfe8238b4654a9981012190e5", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, [{1}, :z], {:w, [:z], [:z]}, {[], [:z]}}\n"}
+{"seed": 158, "program_sha256": "baaaf36c7798f377b6015f939d9c66554e7af60f16d331f88955613726d5bcfa", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, {:y, {:x, [y: 0]}}}\n"}
+{"seed": 159, "program_sha256": "23b320725cd1ad423b488710248a4da9d0efea444ecd0afa7ff2c56852ad1f6b", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, {:x, {:y, 0}}, %{k: []}}\n"}
+{"seed": 160, "program_sha256": "44d7fe28a591036245a2410e3c998c27622ff261dd2c64d0d09077ccc397015e", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, [:z]}\n"}
+{"seed": 161, "program_sha256": "5e2b0fc9b37126a7347e669d02f7798a41ff4eecf63a99e765e4a3a0988fcfa2", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, 0, {:e},\n {:x, {:z, :b, {:z, :b, {:z, :b, {:z, :b, {:z, :b, {:x, {:e}}}}}}}}}\n"}
+{"seed": 162, "program_sha256": "87942474c0f8b945e51d0cf84fe73b9c715e724228d903a3c8c57c03716e3089", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], %{k: {:e}}}\n"}
+{"seed": 163, "program_sha256": "ea817b3b260ae0ead45cc51e5309456def9daf1fc4e896e9e70b1d05825d3888", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], [:z], [], [:z]}\n"}
+{"seed": 164, "program_sha256": "49ff5634d50248a6f0e013090a63b0f6215e6c1ccf9d2a437cd9b5c676224a4a", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], 0}\n"}
+{"seed": 165, "program_sha256": "39db729ec313ba3e893d88e9ba0b1463ee68e7464538d98b5e07194a9014ac36", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, {:e}}\n"}
+{"seed": 166, "program_sha256": "ce2312789b2bb55d914b77305c976dc4e4ab974ae35ef88c737b411fad2d3396", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [[[{:e}]], [{:e}]]}\n"}
+{"seed": 167, "program_sha256": "2813647d493d416c4d631ca4da8c309064e17ee3f7c75140ba8025827447f5d9", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], {:z, [:c], {:x, [[:c] | {:z, [:c], [[:c], :z]}]}}}\n"}
+{"seed": 168, "program_sha256": "7ac7a2a325a09ddb03fbf5263bd09e59ab5e727dcf06229e91fdadfc762343a9", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], 0}\n"}
+{"seed": 169, "program_sha256": "7ae112c8dd934d8051ec88e89057da20b649ac617aaacbe9868a834675c5a531", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, [:z], 0}\n"}
+{"seed": 170, "program_sha256": "1aec9b8c8c87cff28e996f5c83c8be31d33058ff0a1bd76f42783bc52ca051fd", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, {:z, {1}, {:x, {:x, [:z]}}}, {:y, {:y, [:z]}}}\n"}
+{"seed": 171, "program_sha256": "0cbacab05eacf46a0d77d187546cadaa7c09cc7df75f11b512a20daec4ccfac1", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, [], [:z], [:z]}\n"}
+{"seed": 172, "program_sha256": "636476b325a1fb5d1fe4223238756336c84360abd9e63f563b2735a2a84bc432", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, {{:y, {:y, {:y, {:y, :nil_}}}}, :q}, {:y, :nil_}}\n"}
+{"seed": 173, "program_sha256": "b2a549258acd53d2acf07337326930955d2fd17d4461e282a65a16f08a331b50", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, {:nil_, {:y, [:z]}}, {:y, {7, {:y, [:z]}}}}\n"}
+{"seed": 174, "program_sha256": "9f0b633f272db541c020ed6c558c18a8989efaf651cae98f0c6f9278395498d3", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, {:b, []}}\n"}
+{"seed": 175, "program_sha256": "cc832bbc7a05b503d5e039895e8e0d49b08f44d65d421073443bbc407a0c2d00", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", 0, 0}\n"}
+{"seed": 176, "program_sha256": "22fe5f3f77565856218d0651e69debe7c127e995c59ff5f204d72c2b7a1c0d8d", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, :nil_}\n"}
+{"seed": 177, "program_sha256": "5f8e3738da23ada0da0ea7f6022431c8d4b459fbadf2583e8f463bd4c2aaf13b", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, [:a | {:w, [:a | :nil_], [:a | :nil_]}]}\n"}
+{"seed": 178, "program_sha256": "64cd8ea92a1a76eb0d2c6342dc534f61be7f8360df47fbfca366694e7e387366", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [:z]}\n"}
+{"seed": 179, "program_sha256": "d6f0a9f7c7294428d50c7ce2deb0c013928a19c7f833379d4fd7399bd537895e", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, 0}\n"}
+{"seed": 180, "program_sha256": "e0469c0b10dcdcfcb5c45c23ef3fa06a66553ca0d22ab765a3d614ca3cb1c776", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, [:z]}\n"}
+{"seed": 181, "program_sha256": "73840333ed340038d294a7d4dc0c89cc60c0e675f9a8b1289a766ff3e605dc51", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [:z], [], [:z]}\n"}
+{"seed": 182, "program_sha256": "722633fecd9da7f9e0cfd49822421665baebe94ce7937cf1f5f90394d7a021ac", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, [:z], [:z]}\n"}
+{"seed": 183, "program_sha256": "04c2ca92264051182564d80f785be214c295f4eba9c6b6cb1c38edebc7d94836", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [:z]}\n"}
+{"seed": 184, "program_sha256": "60d097857ffd2d44d744b485f594560076dee232d3acee87486939a5bc843d50", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], [[:z], {:x, {[:z], :v}, [:z]}], {:x, {[:z], :v}, [:z]}}\n"}
+{"seed": 185, "program_sha256": "9966ce6a71d77f1aa3c7e562a49752e1bb504141c2b020f42fec71c3f409012e", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], %{k: {:w, 0, 0}}}\n"}
+{"seed": 186, "program_sha256": "1e477394cbc66cf975a22bdaef9eeb42f9ff034a6b0930015daf481e57a0af4a", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], {:nil_, :q}, [{1} | :nil_]}\n"}
+{"seed": 187, "program_sha256": "2a38e3ddc3846a1d92560d2e7abb5d89a51384c9ea38288c43f716a9247aaa8d", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, 0, []}\n"}
+{"seed": 188, "program_sha256": "6fcb5b1e20e6e194cbcc0d73e587ba6b9c31cf1d7d20325e6c0a9fc0114c432e", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], {:y, {:x, {{:y, [:z]}, :v}, {:y, [:z]}}}}\n"}
+{"seed": 189, "program_sha256": "545ac9640e57ab0e072df97e86dcf1aae79eae0f1ccb471d8df133585110c68c", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, {:nil_, :nil_}, {:e}}\n"}
+{"seed": 190, "program_sha256": "4934c5dfd6d77ef43077bd82d80fa3ec01e0f58155213a549fe499a4a130e863", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", [{:x, {:x, {:x, []}}}, :w]}\n"}
+{"seed": 191, "program_sha256": "293b7a6c0ccd247e2933d065ddb311f19322e304ceb890ee56ee226527058e14", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, %{k: {:e}}, %{k: [{:x, [{{{:e}, :q}, :q}]}, :w]}, [{:x, [{:e}]}, :w]}\n"}
+{"seed": 192, "program_sha256": "e2afc4e17e290b16749bb0d1add9c2114740bb0bb212382950d76a3243a7eb32", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, {:e}, {:x, {:y, {:w, [:z], {:e}}}}}\n"}
+{"seed": 193, "program_sha256": "d282770aad46dfd4fad6678278ccd1eaf8bcdd3b1fab45a43f3ff34324413f23", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, 0, [], [:a, :b, :b, :b | 0]}\n"}
+{"seed": 194, "program_sha256": "d15c3eabc960dfeeb8372272c413a7dde1451444258c077646fd706600ffdfbb", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], {:e}, {:e}, {:e}}\n"}
+{"seed": 195, "program_sha256": "b09bc18c511f15925ff66d67c86ddb1fa72d060d043dfc5466bd7fc18c27d58c", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, {{:e}, [:z]}, :nil_, [:z]}\n"}
+{"seed": 196, "program_sha256": "4767fc339d72fa39e5bca1d4da2991a9a335da251d4b3122b547f05b9ab2a66b", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], {:z, [:c], :nil_}, {:x, {:y, {:x, [x: {:y, [:z]}]}}}, [:nil_, :w]}\n"}
+{"seed": 197, "program_sha256": "2486ba11251f8de70f2484d80ba4d68c5405ee590e090581419c086caed774df", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, :nil_, [], 0}\n"}
+{"seed": 198, "program_sha256": "727ae1225186233a27227c83918ac7e9b4497f015d6cf3865c56dd6932e704d9", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, {:e}}\n"}
+{"seed": 199, "program_sha256": "2a7c5fd3ccae06b8c820d296f26436e5e84cfb110597988be0f07bc026efd703", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, {:x, {:e}}, {7, :nil_}}\n"}
+{"seed": 200, "program_sha256": "9aad258a638246011cbc7092ce7079f78e1f4876154f7e84f6bc29e09f91d1e2", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, {:y, {:z, {1}, 0}}}\n"}
+{"seed": 201, "program_sha256": "39e76c3d665b0397dbc68d2c378c951186914102cb0ea47f325fa97ce14a9660", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, [:z]}\n"}
+{"seed": 202, "program_sha256": "a008c5bccfa8ce5a0e1626ce0c90d3f6dc9a02650db9a1d603b76932934929c1", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, {:x, {:y, :nil_}},\n [:nil_, [{:w, {{\"s\"}, :nil_}, {{\"s\"}, :nil_}}, [[{:w, :nil_, :nil_} | :nil_]]]]}\n"}
+{"seed": 203, "program_sha256": "4b3f4972f12da261ba923d13dcfdb680ea19a0e336c2289db20ecd8ad56b513e", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, [:a, :a]}\n"}
+{"seed": 204, "program_sha256": "bdd3468f22ce41c6d9179c5736b5b2d1747833835aa5539cf4880a1d3b11993c", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, [{\"s\"}, {\"s\"}, {\"s\"}, {\"s\"}, {\"s\"} | {:e}],\n [{{{{:e}, :q}, :q}, :q}, {\"s\"}, {\"s\"}, {\"s\"}, {\"s\"} | {:e}]}\n"}
+{"seed": 205, "program_sha256": "ecbf32b5a36128ad440f0a6745877dbb757e283fc2f23d7ee6d89ffe45ac39f9", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", {[], :q}, 0}\n"}
+{"seed": 206, "program_sha256": "7c5fa58b2bf1839b179c4b240cd994bfdac9a9eb827698a5b0ef140c85e415ed", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", [[[]], []]}\n"}
+{"seed": 207, "program_sha256": "f5b4df69bdc4744cf9157b1b0e7473299c3c3541b80f6bfb1967f98a908ac7ec", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [:z], {:y, {:y, {:y, []}}}, {:b, {:y, {:y, []}}}}\n"}
+{"seed": 208, "program_sha256": "886078a1fd16086f57347fd4813fa49ae3086b788b09619c7ab8da22d0aeeee5", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, {[[{:y, [[:z]]}, :w]], :q}, [:z]}\n"}
+{"seed": 209, "program_sha256": "3cdff820ef6f8d0965376a7fc1ed017f7c23d0f2e0aa5178db5ea99552622cc8", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, [:z], :nil_, []}\n"}
+{"seed": 210, "program_sha256": "83f0caf1cbd6da043c3958c76323fe029565c068de3d92b28c4ebf95ca862385", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, {:x, {:y, [:nil_, :w]}}, {:y, [:z]}}\n"}
+{"seed": 211, "program_sha256": "65d1239c0f1f66859f651909e3bc67d2fa44e77857fe3643a6c8fc1b198e5d0c", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, 0, 0, [:z]}\n"}
+{"seed": 212, "program_sha256": "1b1119964fadc7f709a6d0db9023132052ce3eb381a12a81466a3bb19c762173", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, 0, []}\n"}
+{"seed": 213, "program_sha256": "b2037598e6f43b2c1c4094f5b8efecc4db384c229340d942d5747f2eb2c02045", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, {:e}}\n"}
+{"seed": 214, "program_sha256": "2b8b2a2372907c4404bc55113f139801513a367fbc2a16fe270dba911b04fb5b", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", [:a | 0], %{k: {:e}}, {:y, []}}\n"}
+{"seed": 215, "program_sha256": "d3f7cac2d65325435864e1b83c3c1acfc36e6ddbec5c85ce7f953dada63e8b8e", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, []}\n"}
+{"seed": 216, "program_sha256": "5f4ee0ceb72af700c5665dfb64e921310641975ece8b7c72fac8ee58020636d6", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], [%{k: %{k: :nil_}}, %{k: %{k: :nil_}}]}\n"}
+{"seed": 217, "program_sha256": "90c2ba4575b94208f33d4e5492a9ec348da616273fccc48164594b9aa20f318e", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], {{{{{[], :q}, :q}, :q}, :q}, :q}, [{{{{{[], :q}, :q}, :q}, :q}, :q}, :w]}\n"}
+{"seed": 218, "program_sha256": "ea05ca20c5e581e0e554af9d49fd7e5feb47af5e29db58f1f513bc37a0f3a868", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, {{\"s\"}, [:a | {:x, {:y, %{k: {:x, {:y, {:x, {:y, %{k: [:z]}}}}}}}}]},\n {:x, {:y, %{k: {:x, {:y, %{k: {:x, {:y, {:x, {:y, %{k: [:z]}}}}}}}}}}}}\n"}
+{"seed": 219, "program_sha256": "1ead14086f0abe7a53d20b980582da09fed529d76cbadc244f0f02a3ef52953a", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], :nil_, [:z]}\n"}
+{"seed": 220, "program_sha256": "487b5f6b4fbc9b1a4dc0fb6898d81f3f7a4e59f74c88112c2157a1d92b0ab7f6", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [:a, :a, :a, :a, :a, :a | {:e}]}\n"}
+{"seed": 221, "program_sha256": "ded87bdfe42579a3c1a23188073908b619aad67102416e4395d01f8e8baedc03", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], []}\n"}
+{"seed": 222, "program_sha256": "d967abce7780171daf928cc214868d2cf930cb0e397d8476b029d4929894b151", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, :nil_}\n"}
+{"seed": 223, "program_sha256": "fb91f51c8ea8a737e0943510ff4a7f4662a4e312846906dc81e059f1a6409c49", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], 0, 0}\n"}
+{"seed": 224, "program_sha256": "bd9dc491319f4201148a505c8c7df26d243f6cc34d25a76eb4b99e00fd9c4d9a", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, [{:z, {1}, 0}]}\n"}
+{"seed": 225, "program_sha256": "3790e6ddd009cd6750567e7a6cf3c7fa54cd1cf333f92762fc1319ec637a56e7", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"},\n [\n   [\n     [[[[:z], :z], [:z], :z], [[:z], :z], [:z], :z],\n     [[[:z], :z], [:z], :z],\n     [[:z], :z],\n     [:z],\n     :z\n   ],\n   [[[[:z], :z], [:z], :z], [[:z], :z], [:z], :z],\n   [[[:z], :z], [:z], :z],\n   [[:z], :z],\n   [:z],\n   :z\n ]}\n"}
+{"seed": 226, "program_sha256": "9b96d42bf295effd606b57890fb9107a0acf60880d608a7b9d04500054f68082", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, {:x, {{:x, {:y, [:z]}}, :v}, {:x, {:y, [:z]}}}, {:x, {:y, [:z]}}}\n"}
+{"seed": 227, "program_sha256": "5b937c5c6c2b5692e80dfd7b927936ee9644567a33e6b729390fa1769e7bdc35", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], {:w, {:e}, {:e}}, {:x, {:y, {:e}}}}\n"}
+{"seed": 228, "program_sha256": "442b2904a8c1fb345870a5cd97c299442c16f4ab408ec93739123f9d0745c954", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1],\n [\n   [[[[0, 0], [0, 0]], [[0, 0], [0, 0]]], [[[0, 0], [0, 0]], [[0, 0], [0, 0]]]],\n   [[[[0, 0], [0, 0]], [[0, 0], [0, 0]]], [[[0, 0], [0, 0]], [[0, 0], [0, 0]]]]\n ]}\n"}
+{"seed": 229, "program_sha256": "561cf8e9e49f16b3654a6cf2a88e3cd4ccbe1432d4d17dbccdc3fcce350cf7e2", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, {:e}, {:x, [x: [x: [x: [x: [[:z]]]]]]}, []}\n"}
+{"seed": 230, "program_sha256": "b87ad738ed7e6a2badbabe112c3efb5e3291adcfcba49c6d85775bad94dd1c58", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], {:z, [:c], [:a | {:x, {:y, {:x, {:y, :nil_}}}}]}}\n"}
+{"seed": 231, "program_sha256": "346fca0d4c0923161361dd160d37ce5b26464ec80eba785279d12aeea327576b", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], {:z, [1], {:x, [[:z]]}}}\n"}
+{"seed": 232, "program_sha256": "417a38bb4b6b1f32d55b6c2cefa07e635fdd66197acc0981dce99145fd6f1a11", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, {:x, [:nil_]}, {:y, :nil_}}\n"}
+{"seed": 233, "program_sha256": "78d56d8345eb814820ab3bd187b9678c795eb60b1457c6fc6d8b09bd4f6fe8cf", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, [d: 1]}\n"}
+{"seed": 234, "program_sha256": "3f1d6ec29f3bd741f513d0c5499913caa280e1f719f76b58437019757064c793", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, %{k: {:e}}, {:e}}\n"}
+{"seed": 235, "program_sha256": "b3f7d7cacb4def5256327ea6ddf8757e993ba948befbbd08d96a84e206326e25", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, :nil_, :nil_}\n"}
+{"seed": 236, "program_sha256": "8aca2f4136e3ea3d765d49b4a435b384193176f696b89c94c3ab899e285b3735", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], 0, [:z]}\n"}
+{"seed": 237, "program_sha256": "d2cb7ec493a7dbb423748be12bf6e27ef05469d1f58af262292c860b26a2699f", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, [], 0, {:e}}\n"}
+{"seed": 238, "program_sha256": "1a45de76616aa6d02d3c84b05b993e9713a04674e44b6d0788dbf8f874938a3f", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", {{{:nil_, :q}, :q}, :q}, %{k: {{:nil_, :q}, :q}}}\n"}
+{"seed": 239, "program_sha256": "536d28238fac64103523b88c7b21999f77d8fdfb20e07afec39926563e9c96b7", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [:nil_]}\n"}
+{"seed": 240, "program_sha256": "27dfb6126c0d48065a7b5d83cdadcfeb5f4eb30ce3e9938f4e34f8bb6ae7e46d", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, 0, 0, 0}\n"}
+{"seed": 241, "program_sha256": "6dfb03f69179730b2f9a987c826c6fe5122689edff6e148324abcb5b1549b4f2", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], :nil_, [], 0}\n"}
+{"seed": 242, "program_sha256": "f04253165041c7b41a51899a53efcf1069d16417246f4ad794bbd3a164001950", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, 0, {:e}}\n"}
+{"seed": 243, "program_sha256": "37c045ad887c813b4968f7a59b776d922dae531521b4bcc8b2a109a768fa3eb5", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, 0, [:z], []}\n"}
+{"seed": 244, "program_sha256": "a11a39bf4a80b9a249eb4b1497abf3fab45cfc960817f16675e9ca8f03047790", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, [], [:z]}\n"}
+{"seed": 245, "program_sha256": "f0b1b32e9a15bcb7468be6511a06467cd29717fcaf16e7ca81d1c71153ce290d", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, [:z]}\n"}
+{"seed": 246, "program_sha256": "5b636a036c396f24f44d3f76c1bcbce6c4c18beefcc4d4f994c2ddcc45a581b6", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], []}\n"}
+{"seed": 247, "program_sha256": "f97104fad7aaa7b9c425f042f8feb3ec8e85c5a2cdfe7ea6af5424aac229c5bc", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, :nil_, 0}\n"}
+{"seed": 248, "program_sha256": "1b431af8ac3631e5fe20001b28b203e65d58da2774c5be9b8c595ab2e89c7e1d", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", [:z], [:z]}\n"}
+{"seed": 249, "program_sha256": "92ab1dd06112b65a9ff89f8b89ba487b12ad0b1698e4cf492ca11a574e7e504e", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, [], :nil_}\n"}
+{"seed": 250, "program_sha256": "a21052ac8d319d7de04defc5a269056482b7f73256fae284ed0c058f7095ea22", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", [[:a | :nil_], :a | 0], [[:a | 0], :w]}\n"}
+{"seed": 251, "program_sha256": "4d341427dcfd9800a92966d2c11c20fed5a742996f77a058482f848b24621c00", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], :nil_, :nil_}\n"}
+{"seed": 252, "program_sha256": "e07eb6a4f155c4fca315c2fdbeaf479db8c6f9b33ad73d00f67067f577e058a8", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], [:a], [], %{k: [[:z], :w]}}\n"}
+{"seed": 253, "program_sha256": "2d148847fdeab050ef32f4730924374f637253d5574c141457bf290feb6228e2", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", :nil_, {:e}, :nil_}\n"}
+{"seed": 254, "program_sha256": "b5bc8aaa1bdb6287f777f4e4b721cac5330b1be2e0a35c52fedb604a752239c3", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [], :nil_}\n"}
+{"seed": 255, "program_sha256": "849ce6c80ee07f91376d4f01d980dddcbf02beee4193ea9a4311a952dd46d69f", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, []}\n"}
+{"seed": 256, "program_sha256": "cb2b67a373d22e60231158fd707b689c38a8fd8305254e96d2a9d04c6bf255d6", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, {:nil_, :q}, {:y, :nil_}}\n"}
+{"seed": 257, "program_sha256": "42368faacfac046b90809614061621297db4c30288fabbabb3357ecca6f8ef91", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, 0, []}\n"}
+{"seed": 258, "program_sha256": "190f97d0945aa58c99e2964463c113bc4b2aa8584c32b6a05b48609984822ea7", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, []}\n"}
+{"seed": 259, "program_sha256": "a5058f6ef8ebca379c320952b3ed84ea40deba75a687043b35655ebccd09a4e5", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, [%{k: %{k: {:e}}} | %{k: %{k: {:e}}}]}\n"}
+{"seed": 260, "program_sha256": "9a582e2078694236a32db569e4a2016528f283c0961b72531a86694dd6eab7d3", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1},\n {:w, {:w, [{:d, 1} | {:w, 0, 0}], [{:d, 1} | {:w, 0, 0}]},\n  {:w, [{:d, 1} | {:w, 0, 0}], [{:d, 1} | {:w, 0, 0}]}}}\n"}
+{"seed": 261, "program_sha256": "e28aebfa02d455ca7786f503a3b1f154bbb8d20363c54187c19cbea4084decd3", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [{:x, {:b, {:x, [:b | {:b, [:b | {:x, 0}]}]}}}, :w],\n [:b | {:x, {:b, {:x, [:b | {:b, [:b | {:x, 0}]}]}}}]}\n"}
+{"seed": 262, "program_sha256": "6aa3c29bff0041c3ee111350d45cefb5f78a5b4c53af17c697eeee724eaf9d84", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", [], [[]]}\n"}
+{"seed": 263, "program_sha256": "ae062e73610f9b531ffdf0927d26e1e504a896cf11330746ebb6c0c3ccc1fa22", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [], {:e}}\n"}
+{"seed": 264, "program_sha256": "25d1fccf05f2611c4fb6075c248afa46d501505eb4101c91f35d7bb0a5f29be8", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], {[:z], [:z]}, [[], :z], [:nil_]}\n"}
+{"seed": 265, "program_sha256": "2df2a13650c88403de91c3bd46f3a9f418d8d0254df2985e2abed96340c231e3", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c],\n %{\n   k: {:x, {{:x, {{:x, {[], :v}, []}, :v}, {:x, {[], :v}, []}}, :v},\n    {:x, {{:x, {[], :v}, []}, :v}, {:x, {[], :v}, []}}}\n }, {{:d, 1}, {{:d, 1}, {{:d, 1}, {{:d, 1}, []}}}}}\n"}
+{"seed": 266, "program_sha256": "56410f400a7f2b113d62fb34d8d3a8743bc8c54de3b3629b5bfdfb724fc8b891", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1],\n [\n   {{[[[{{[], []}, {[], []}}, :w], :w], :w],\n     [[[{{[], []}, {[], []}}, :w], :w], :w]},\n    {[[[{{[], []}, {[], []}}, :w], :w], :w],\n     [[[{{[], []}, {[], []}}, :w], :w], :w]}},\n   :w\n ]}\n"}
+{"seed": 267, "program_sha256": "11220e40bc04cb340f8bc84b353389c9877f1c8fbc917f224d93f656f11dcbb2", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, :nil_}\n"}
+{"seed": 268, "program_sha256": "cafa020427211e20ee0337b5c0a5dd94f16728f4a8a1c5c21f9a992ba62fca2f", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], {:x, {:nil_, :v}, [:a]}, {:x, [[:a]]}, [0 | 0]}\n"}
+{"seed": 269, "program_sha256": "8e2ea09eb9a3b1629684caa58a95f0c9e44b214398342e382c1a6bb5943f0872", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, 0}\n"}
+{"seed": 270, "program_sha256": "ffb8ad221dac281d2a066eec39b13d7b6788550af633611dc5d3625c4698f1d8", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", [:z]}\n"}
+{"seed": 271, "program_sha256": "2534b8940f3fba6be38e97c84e3b1ae6727b5ba83857d8b9ac7b843c4808a15a", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, [[:z], :z], {{\"s\"}, 0}}\n"}
+{"seed": 272, "program_sha256": "90c9d246284992e84239f8de726491585276792ffa618a0e2fcca638f35e5c5f", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], [:z], {[:c], [:z]}}\n"}
+{"seed": 273, "program_sha256": "7621ed100f45fa8922444d23b1363867cc9184f6fc7fdd90ef18616a9a5d18e2", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", {:x, {:y, 0}}}\n"}
+{"seed": 274, "program_sha256": "4ce00229c722ee8ac98eeed804c22712e47a890f7bd1b0c9304d7b203bc803eb", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, :nil_}\n"}
+{"seed": 275, "program_sha256": "deb479febd472719930b88ead10e5a3b48fb0a51531071494284e1e1f80296d7", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [:z]}\n"}
+{"seed": 276, "program_sha256": "d36dfc052053bc79dafd024ea70b6f3dd4be7f1e7343900c106fddda09d34d7f", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, [:z], [:z]}\n"}
+{"seed": 277, "program_sha256": "0c88487fc8b63436afc74613e085f3c47796901f97b9778ea1cf04618b360371", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], [:nil_]}\n"}
+{"seed": 278, "program_sha256": "010ed5c0bc3115ad58e091c6c870073b0d6c54cf7d7337dc712099a635e9e0fd", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], [:z], []}\n"}
+{"seed": 279, "program_sha256": "39b0dc5c5c8ae652e4c2094667b95440e2eaa310ca585cee53d6466a145b3f6b", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, [{:y, [[], :w]}, :w],\n [{1} | {:x, {{1}, {{1}, [{1} | {{1}, {{1}, [:z]}}]}}}]}\n"}
+{"seed": 280, "program_sha256": "d448daf90b8936eb6a89bdc31e220cd951812ca7aadd095b9dca7dfc9ac0bddc", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", 0, [:z]}\n"}
+{"seed": 281, "program_sha256": "70157fb41d49b6750aefa3373eefbdf4ae4cb91d664e95cf5212b77242331ee4", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], {[:c], {:e}}}\n"}
+{"seed": 282, "program_sha256": "7e7f664630b02671dc7347bbb498212c234fe5eb25ffeb1d1a1b702827c9a47d", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, :nil_}\n"}
+{"seed": 283, "program_sha256": "1aa9cc6c6c6e04adb01bada8542162c012df320e63d5f2e236ba039f68295dc8", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7,\n {:y,\n  {:y,\n   {[[[{:e}, {:e}], [{:e}, {:e}]], [[{:e}, {:e}], [{:e}, {:e}]]],\n    [[[{:e}, {:e}], [{:e}, {:e}]], [[{:e}, {:e}], [{:e}, {:e}]]]}}}}\n"}
+{"seed": 284, "program_sha256": "f4a0a434a3be8d7d8d65b5a5e4fe4cb95e4d2b952ee907fbcfb74eb96eda82c8", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, [:z]}\n"}
+{"seed": 285, "program_sha256": "80a7203a13131decca8ac43f293675c861235fd1c0daff1911c71e1925d31c76", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, {:e}, {:e}, [:z]}\n"}
+{"seed": 286, "program_sha256": "ad5608a6bc68e2f98721e592ed8aad575c450d2d6c8ac2ab69fc580f8fc484b3", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], %{k: :nil_}, :nil_}\n"}
+{"seed": 287, "program_sha256": "c2a9a6200c7162c9ba42e9b8f6376ff5d12aefa1a36a2b1548c73bcb9474d6ba", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", [{:e}, :w], [{:e}, :w], {:e}}\n"}
+{"seed": 288, "program_sha256": "5d39d4e5ccb98b6465c212f479de4786c192e30599d1f985017e2fffa9c1b716", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, {:e}, :nil_}\n"}
+{"seed": 289, "program_sha256": "1872683d9b36d4431b79fa0c80540fd22a2634823b87691d9d9a29e55d08de43", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], :nil_, :nil_}\n"}
+{"seed": 290, "program_sha256": "bfcada20bf1a9aa2e05cddbb97042d0a4628cd748c2bbe504a7deaf001a9a489", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, {:w, [], []}, [[]], {:x, {:y, :nil_}}}\n"}
+{"seed": 291, "program_sha256": "bd48d2b2951ce9cb378fc9bb3fef0090a60d521c70f62bb781f70f6aea60e7fc", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", {:y, %{k: {:y, 0}}}, {[\"g\" | {:y, 0}], :q}}\n"}
+{"seed": 292, "program_sha256": "bb8e59806e66533f101147b1529bea4cdbfa15dd5f1b69fb8303a2d62ca5ca9e", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], []}\n"}
+{"seed": 293, "program_sha256": "f0c23cab8782498f3c726760b83babfd470a450b7c13511076608b41295f38aa", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], {:e}, :nil_}\n"}
+{"seed": 294, "program_sha256": "21db601fa5c04b0e6b529b98f83e438c89500fbc8a7d1742e8fdaabb39629379", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, [:nil_, :w]}\n"}
+{"seed": 295, "program_sha256": "08b2a24dfd941fd30d75992b802a51dcb7537af98f81617cc8cf0a630c4f4e68", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, {:x, {:nil_, :v}, :nil_}, {:x, {:nil_, :v}, :nil_}}\n"}
+{"seed": 296, "program_sha256": "f78f1c9c6203c65cc95d8eacf0501a3d84e9dfbcf6d069781d1be089d3daae9c", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], [:a | :nil_]}\n"}
+{"seed": 297, "program_sha256": "828cfa6fbb5487ad2742ed5bdbf52b4a83775e9c80e3c67cb2146d8eeccd9097", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, {:w, {:w, {:w, [:z], :nil_}, {{1}, :nil_}}, {{1}, {{1}, :nil_}}},\n {:x, [x: [x: [:nil_]]]}, {{1}, {{1}, {{1}, :nil_}}}}\n"}
+{"seed": 298, "program_sha256": "dbdb4e6a5989c460714a05eb85ba81eba44e4bac155a6ffe01e92bbf2395f01b", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], {[1], {:e}}}\n"}
+{"seed": 299, "program_sha256": "4370205ec95040606dd23496b12c91e32039bac45a140ab80c90a10723cc2191", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, [[[x: [[0]], x: [[0]]]], [[x: [[0]], x: [[0]]]]],\n {{{[{0, :q}, [0]], :q}, :q}, :q}}\n"}
+{"seed": 300, "program_sha256": "e90aba32fa49f7c5c595995e43c446b0067d88ad8e5833bc66d957322daf2754", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, {[:z], {:e}}, {:w, {:e}, [:z]}, [{:e}]}\n"}
+{"seed": 301, "program_sha256": "9598cfff091a6c7662a57a9bed1b044f8515d2a4efa5247f26bf3e9d773f0af2", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", [{:x, {[[:nil_] | :nil_], :v}, [[:nil_] | :nil_]}],\n {{[:nil_], [:nil_]}, {[:nil_], [:nil_]}}}\n"}
+{"seed": 302, "program_sha256": "5216399f0afdfd1340be3838d85d0ea51109f0c598ee18568a1e6102b7f1e17c", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, %{k: {:x, {:y, []}}}, [], {:z, {\"s\"}, {:x, {:y, []}}}}\n"}
+{"seed": 303, "program_sha256": "f362f3738af9916e35f98afd6df84e024a1a17cc9c903b30f5c7e3ea4c0471f9", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, 0}\n"}
+{"seed": 304, "program_sha256": "7fab97492943210956923e00a80e9993c6a818679828111d8cf8191a6079e716", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, {{:e}, :q}}\n"}
+{"seed": 305, "program_sha256": "e4c350ed1386f3cc60ff3921e0c972c5aa8d2c1974ab976897cf674b87b639de", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, []}\n"}
+{"seed": 306, "program_sha256": "b072987feed27243f4673957efa1e43ed313c2d6b74c04d0a85b71130a773fff", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, [], [7 | 0]}\n"}
+{"seed": 307, "program_sha256": "f1c3b547f7ee6b5f37a9a2d351e2196be0b79c00b25008ee9f6bc01fdf58cfd9", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], {:e}, [:z], :nil_}\n"}
+{"seed": 308, "program_sha256": "998522dfd1d1a696a9db177b8dfbdcf3f5cb8288ceb56a65b39d4c3faf451e4a", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [:z]}\n"}
+{"seed": 309, "program_sha256": "8572cec3a5cd1ce34df683b3761874d5c018237f736de0dfc439e5ae00f9f13d", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, {7, {:x, {:y, {7, []}}}}}\n"}
+{"seed": 310, "program_sha256": "268e82a01f425700351d8ca374fdf075d0b9129510616ef4fd30ee52c74dca40", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", [:z], [], [:z]}\n"}
+{"seed": 311, "program_sha256": "27358f2ac4294aaa11d80a2c72dd72cfdea4f9bd810b93364323d9436fb954b5", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, [], [:z]}\n"}
+{"seed": 312, "program_sha256": "237c214d81e0fbab2cc6cbb1bf644c0a5df9f87b2613b8c5ad5efa509fbaf2d0", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, []}\n"}
+{"seed": 313, "program_sha256": "bf54ff1824533de4e5594b8ccde86ce75d220284c1b346d7b12045a8f78e9d84", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], {[:a | {:nil_, [[[[[]]]]]}], {:x, {:y, [[[[[[]]]]]]}}},\n [x: {:y, [[[[[[]]]]]]}], {{[[[[[[]]]]]], :q}, {:x, {:y, [[[[[[]]]]]]}}}}\n"}
+{"seed": 314, "program_sha256": "c4bba16bfb63f81b25217a6d8b1e85dd150bf27116912452cc5d52bd83077e3b", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [[[[]], :w], [[]], :w]}\n"}
+{"seed": 315, "program_sha256": "4190cec961522c100708aa6691051ca2487bb3470db2a99addd59f51604a40fa", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [:nil_, :nil_], {:y, :nil_}}\n"}
+{"seed": 316, "program_sha256": "e1282d65db77e7d4246761974c1ab8842cbe9c8a62192d1a732186b8126cfd07", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, [:nil_, :w]}\n"}
+{"seed": 317, "program_sha256": "ad8f8b5fa7d452b3d3cdd0e1c4657448b5c917a878bdf4307d89c04c1b38cc9e", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, {:x, [[[{1} | {:x, [[]]}], [{1} | {:x, [[]]}]]]},\n {:x, [[[{1} | {:x, [[]]}], [{1} | {:x, [[]]}]]]}}\n"}
+{"seed": 318, "program_sha256": "ee80d5a2dc68705f7973b6dc26db1e27c5de5fe98153a69737f72c0790a41b5e", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], 0}\n"}
+{"seed": 319, "program_sha256": "794b172576ba7a801ecce8402b25dabfd37b2d6ae168bf78ecd269bc87c84a8e", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, {:x, {:y, :nil_}}}\n"}
+{"seed": 320, "program_sha256": "9ce0ada7e0bce3cc95522364e91881a01bcbc4bd4d0f7aebd7c528b3a2671b04", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, [:z], :nil_}\n"}
+{"seed": 321, "program_sha256": "96c168ea9ea754d67dd7564f139ff3c7c02c874041753470855df2f7db4d09ac", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], {:x, {:y, {:x, {:y, [:z]}}}}, {:z, [:c], {{:z, [:c], {[], :q}}, :q}}}\n"}
+{"seed": 322, "program_sha256": "5e0163c62afc141eb55e8a2fd550127727c05d7041073d9a2aba4d60777cc7c2", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], {:z, [1], [:z]}, {[:a | {[[1], [1], :z], :q}], :q}}\n"}
+{"seed": 323, "program_sha256": "6fb4088b5b7a12b9651af145a93d6b7263b7bc8a96fbf24e7fbc0b656c7a180a", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, {:x, 0}}\n"}
+{"seed": 324, "program_sha256": "7f19119490071b369a908ea775d51854c3845e38880447a17e5f874ef516a68c", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, 0, {:e}, [:z]}\n"}
+{"seed": 325, "program_sha256": "b62ee3d88cb22d92c5995c9cd7c239cceffff70380ebbc2dabb312fa258a6956", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", [:nil_ | :nil_], {:x, [%{k: %{k: %{k: %{k: %{k: %{k: [:z]}}}}}}]},\n %{k: %{k: %{k: %{k: %{k: %{k: %{k: [:z]}}}}}}}}\n"}
+{"seed": 326, "program_sha256": "0672f92225534c01150c5457f6496cd46cd6e452cf37665829d2f4c7cf8210de", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], :nil_}\n"}
+{"seed": 327, "program_sha256": "adebeb1e14343b5d64c9359af5020a606b1f72e76666eccad1bc900923fc0ea6", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], []}\n"}
+{"seed": 328, "program_sha256": "fa20fbf702d8a75f7d91846ecbb5bcf8b1046fe91404bd8372b44d3bd3e389e4", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], {:e}, {:e}, {:e}}\n"}
+{"seed": 329, "program_sha256": "a2cfb4c62de7786c7c10cab66247f8f6e3da7c56664306edbb4769c78d369e08", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], {:x, {:y, [:z]}}, [:z]}\n"}
+{"seed": 330, "program_sha256": "ab65eb7703f4f0d1dd017b494c08d4b32e1da46acb8095af43513060256bf964", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], {[[0, 0], [0, 0]], :q}, {:x, {:y, [:nil_, :w]}}, {[[0, 0], [0, 0]], :q}}\n"}
+{"seed": 331, "program_sha256": "b69ca15a309aba1953f789461a4f78b63983d4540b0e11c5ca0bf04e54ef8c50", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, :nil_, {:z, 7, {:x, [[1, 1, 1, 1, {:e}, :w]]}}}\n"}
+{"seed": 332, "program_sha256": "5ab48fda425c4ee9d63bd5e71cadba070de5cc833b3443c39c895efc363c4857", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], 0}\n"}
+{"seed": 333, "program_sha256": "351cd77e15721f3402a25efac839236ad74ac24477c89ea3913518fa7617a46f", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, %{k: [:z]}, {:x, [:z]}, 0}\n"}
+{"seed": 334, "program_sha256": "81a5ff609a4b9beb7bdef9df4a870ffcade3aaffa7e1899a8cb2a7dd657a89d8", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", {:w, [:z], [:z]}}\n"}
+{"seed": 335, "program_sha256": "9e53b50e17798bcc57a64e3885deead01915429ba95162c69ce83a5c495f0d93", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1},\n {:x, {:y, [[x: {:y, {:e}}, x: {:y, {:e}}], [x: {:y, {:e}}, x: {:y, {:e}}]]}}}\n"}
+{"seed": 336, "program_sha256": "0c8b8b435aeecf702fbe6a7eab5e39ea301dda1614c64aed9850abdd343ddb7a", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, {:y, [:z]}}\n"}
+{"seed": 337, "program_sha256": "dfc353b94bc3c84790aa643d639fba2cf92d1013e5de4bc571a6c84cdfba51cf", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, 0}\n"}
+{"seed": 338, "program_sha256": "3c24b1e275c5810bfeb3fb592d0f2870fa20955e4814d3006561645690843536", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], [0, 0]}\n"}
+{"seed": 339, "program_sha256": "5087f08138206d21baa04e2e2b5e98509b83fc8f8d41182bc845267708effcd0", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, {:x, {:y, 0}}}\n"}
+{"seed": 340, "program_sha256": "b0d286fc147541d331485c9a240952532db1bc703d6ef45c9f81879c2348c46b", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, [:a, :z], [[]]}\n"}
+{"seed": 341, "program_sha256": "6322fba4e84e2e806561ec4fcea6530b6fcf7c99f5c41664b6c44dd9e146321e", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, [7 | :nil_], [[[[[:z], :w], :w], :w], :nil_],\n {:x, {[[[[:z], :w], :w], :w], :v}, :nil_}}\n"}
+{"seed": 342, "program_sha256": "af4da8daa59e0b8237aa262cf6bcea3e95f36753faf0084a24709d2cb4332ca1", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, :nil_}\n"}
+{"seed": 343, "program_sha256": "d1447373936b3673df3fddc3dc520e306bd3a2c06e7f5af8e85eb4ccb922c9b9", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], 0}\n"}
+{"seed": 344, "program_sha256": "3df7bb9087be72e9fcea29fdc2aca703482abb62d2dbfb5400a528dcf5431012", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, 0, [:z]}\n"}
+{"seed": 345, "program_sha256": "bc61917a40361282aa2444fd8f57223a50bb952943756dae95f43a48b29e6dad", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], {[:c], {[:c], :nil_}}, {:x, {:y, {:x, {:y, {[:c], [:nil_ | :nil_]}}}}}}\n"}
+{"seed": 346, "program_sha256": "b04072fcd7511ebe2ebdceca1be6d4d04765123ca329430abd87bdaa3dbe0c6f", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, [0 | 0], 0, 0}\n"}
+{"seed": 347, "program_sha256": "be034a5989603cf026db445558b888e1cd20afde56a495f1762340fc1a32ce41", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, [{\"s\"} | {:z, {\"s\"}, [:z]}], {:z, {\"s\"}, [:z]}}\n"}
+{"seed": 348, "program_sha256": "20998900bd16f9e5db5f8a3753305353a508f3c1e4dbb16dc30cf3a4ead27767", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, {:e}, {[:c], {{\"s\"}, {{\"s\"}, {{\"s\"}, [:z]}}}}}\n"}
+{"seed": 349, "program_sha256": "8c82455c609e253a0fe4abb4d65334e943c4ce440c0eea4b4fcd4b27343d6ffd", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", {{:x, [[:z]]}, {:x, [[:z]]}}, [y: 0, y: 0]}\n"}
+{"seed": 350, "program_sha256": "6a61e1543d21a21bd5dbc99dc511663b18aa1f32f3529a0e3ff921d1cd3ac8a4", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], [:a, 7, 7, :z], [[1], :z]}\n"}
+{"seed": 351, "program_sha256": "0a28444e55a1086d82a82570727f672e253eb6d09cc75733f90ef238d7ebe521", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], [:z], [:z], 0}\n"}
+{"seed": 352, "program_sha256": "372fa294591619bbc18a2326e52442615a9f650434fe4537e5fa1df211c3c888", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", [:z], []}\n"}
+{"seed": 353, "program_sha256": "c89d49e53878beb49409a7047be8d1a8215e403fcf1a5dd3767cf79ea7d07822", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], {[[1] | :nil_], :q}}\n"}
+{"seed": 354, "program_sha256": "ab5d7642a522485e86de67c6a40c6ca4a5a8e9bccef844dad3f9b84677de8374", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, {:z, \"g\", {:x, {:y, {:x, {:y, {:x, {:y, {:x, {:nil_, :v}, :nil_}}}}}}}}}\n"}
+{"seed": 355, "program_sha256": "6ad7988c20d563c47aa404c79af92b36d1ba73943c16a5f32005d5c32e359ce2", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, {:x, [:nil_, :w]}}\n"}
+{"seed": 356, "program_sha256": "52a9428e22b608dff801565920faeee1899bb7f8247d2a7050fc8614362d997d", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], {:e}}\n"}
+{"seed": 357, "program_sha256": "9829e384d08306ed7474137b322f7fc3d504ba8ee299aef7372c889f408ddaed", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, [:z]}\n"}
+{"seed": 358, "program_sha256": "66e7239b497739414f3dcca5c0e0e2b13f33de4623ad0ef57e5fab21b7245814", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", [:z]}\n"}
+{"seed": 359, "program_sha256": "eace647d0197b7e10309d92828afd8df0ca5cf4590b11066ef4f5517d3a15ee5", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], {:x, {:y, {:e}}}}\n"}
+{"seed": 360, "program_sha256": "30a851ebda7231213f05e1ab5a71dcdf48f6f34243f5948fa8da54d078697527", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, []}\n"}
+{"seed": 361, "program_sha256": "a3f1bca945e9db0272ad4b55d8d7be3c99644334cb0ab29d01b1869f4ec59eee", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c],\n {{{:x, {:y, {:e}}}, {:x, {:y, {:e}}}}, {{:x, {:y, {:e}}}, {:x, {:y, {:e}}}}},\n {:y, {{{:y, {{:x, {:y, {:e}}}, :q}}, :q}, :q}},\n {:x, {:y, {:x, {:y, {:x, {:y, {:x, {:e}}}}}}}}}\n"}
+{"seed": 362, "program_sha256": "98b31c72d467cbd130b55746870205846851b33387a276c14597c776df439271", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, {:x, [:z]}, [[[0 | 0], 0 | 0], [0 | 0], 0 | 0], [{:d, 1} | 0]}\n"}
+{"seed": 363, "program_sha256": "8d9df73a74808b5141aabbcc08bd38e1df2b2f69a8d1290b87484a00c5b66da2", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, {:x, [[:a | {:x, [b: {{:nil_, :nil_}, {:nil_, :nil_}}]}]]}}\n"}
+{"seed": 364, "program_sha256": "b4785b189c470b251abcbb662f01070b51e53d606db72ffd25fd752c74bfedcd", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], :nil_}\n"}
+{"seed": 365, "program_sha256": "9f7d3b0760ddf1cb4ce3f960eab952381c2ff2cc42c40e31365e60122314d53d", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], {{[1], []}, :q}, {{[1], []}, :q}}\n"}
+{"seed": 366, "program_sha256": "dac59a45c12a2f02cba098e9cb68336e4dbfad1483b82ba29f106be7a92e91b3", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], [{:e} | {:e}]}\n"}
+{"seed": 367, "program_sha256": "4c044feaaf0992a0e58681a08354efc1615e8f926bf39adc46206c7b295afa48", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b,\n [\n   {:w,\n    [\n      [\n        {{{:nil_, :nil_}, {:nil_, :nil_}}, {{:nil_, :nil_}, {:nil_, :nil_}}} |\n        {{{:nil_, :nil_}, {:nil_, :nil_}}, {{:nil_, :nil_}, {:nil_, :nil_}}}\n      ],\n      {{{:nil_, :nil_}, {:nil_, :nil_}}, {{:nil_, :nil_}, {:nil_, :nil_}}} |\n      {{{:nil_, :nil_}, {:nil_, :nil_}}, {{:nil_, :nil_}, {:nil_, :nil_}}}\n    ],\n    [\n      [\n        {{{:nil_, :nil_}, {:nil_, :nil_}}, {{:nil_, :nil_}, {:nil_, :nil_}}} |\n        {{{:nil_, :nil_}, {:nil_, :nil_}}, {{:nil_, :nil_}, {:nil_, :nil_}}}\n      ],\n      {{{:nil_, :nil_}, {:nil_, :nil_}}, {{:nil_, :nil_}, {:nil_, :nil_}}} |\n      {{{:nil_, :nil_}, {:nil_, :nil_}}, {{:nil_, :nil_}, {:nil_, :nil_}}}\n    ]} |\n   {:w,\n    [\n      [\n        {{{:nil_, :nil_}, {:nil_, :nil_}}, {{:nil_, :nil_}, {:nil_, :nil_}}} |\n        {{{:nil_, :nil_}, {:nil_, :nil_}}, {{:nil_, :nil_}, {:nil_, :nil_}}}\n      ],\n      {{{:nil_, :nil_}, {:nil_, :nil_}}, {{:nil_, :nil_}, {:nil_, :nil_}}} |\n      {{{:nil_, :nil_}, {:nil_, :nil_}}, {{:nil_, :nil_}, {:nil_, :nil_}}}\n    ],\n    [\n      [\n        {{{:nil_, :nil_}, {:nil_, :nil_}}, {{:nil_, :nil_}, {:nil_, :nil_}}} |\n        {{{:nil_, :nil_}, {:nil_, :nil_}}, {{:nil_, :nil_}, {:nil_, :nil_}}}\n      ],\n      {{{:nil_, :nil_}, {:nil_, :nil_}}, {{:nil_, :nil_}, {:nil_, :nil_}}} |\n      {{{:nil_, :nil_}, {:nil_, :nil_}}, {{:nil_, :nil_}, {:nil_, :nil_}}}\n    ]}\n ]}\n"}
+{"seed": 368, "program_sha256": "0a6c949fba56ee733817f3b10c75ac163f382e3d2985a85df0e24400ee66d86a", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"},\n {{[{:e} | {:e}], [[{:e} | {:e}], [{:e} | {:e}]]},\n  {[[{:e} | {:e}], [{:e} | {:e}]], :q}},\n {{[[{:e} | {:e}], [{:e} | {:e}]], :q}, :q}}\n"}
+{"seed": 369, "program_sha256": "68c75d6a893e13cb27152c42fb69177a7e9d17cd6e6dbcaf057423768295f7af", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, {:x, [[:a | :nil_]]}, {:z, {1}, %{k: {:e}}}}\n"}
+{"seed": 370, "program_sha256": "5cf7c9e548e3b09f57763afeb4e6d8f854d725501113c8c16a4d77f5dc768b49", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", {\"g\", [:z]}}\n"}
+{"seed": 371, "program_sha256": "e7823f7117e5adf1bff4175572945e8d365dc51aeea1f8086e68c1c6dd20a934", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, [:z], [:z]}\n"}
+{"seed": 372, "program_sha256": "32e66e1949d392b7b650f99db196645fbf23f39513ebcadd627d1697cfb0db37", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, []}\n"}
+{"seed": 373, "program_sha256": "a5b56169dd267d8a5db15c15cac27efbe6da9e2b1011ba44980cb7962c7f52d7", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, {:x, {:y, []}}}\n"}
+{"seed": 374, "program_sha256": "df030e273ca904e65cde9bcd55b7b33db1b6c2acf00e0221b4f6ae3958ed09c0", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, [0], [{{\"s\"}, 0}, [0]]}\n"}
+{"seed": 375, "program_sha256": "2e57093fbe22bd8e4aba0d0ef04b86ce5cc68d8e7f817c79936920983cf73f45", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], [[1], [1], :a]}\n"}
+{"seed": 376, "program_sha256": "9b1ee15c1ef82b636ecc90dd17261b6075d40ca041ec3f82c5855d81ce1c6f2e", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], :nil_, {:e}}\n"}
+{"seed": 377, "program_sha256": "c92376838dee46bcad95d4f059f01b59f86b121ffa86f1b3b299470294f6cb36", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, :nil_}\n"}
+{"seed": 378, "program_sha256": "148403e4e661b6137fbdad738857ae90eecccd57a685919f8e2807315eb48f61", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", {:x, {{:x, {[], :v}, []}, :v}, {:x, {[], :v}, []}}}\n"}
+{"seed": 379, "program_sha256": "b02a8aea235604484ad8a12dc5fcbd0bcef391a5ddb42ced495d44bec7322427", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], [{[1], [[{\"g\", 0}, :w], :w]}, :w]}\n"}
+{"seed": 380, "program_sha256": "71e4937eeb1a906ac5817e37b221900a5f2f885f1043f4e1bcdfed477dd6c740", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], []}\n"}
+{"seed": 381, "program_sha256": "94a63fff1ff4a21074ad86e102fbefa6e3f5bf37f51dc4b8a28497ef5c0c0cca", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [], 0}\n"}
+{"seed": 382, "program_sha256": "6fe5290c0c8e064936b65d8295a78b5f5710e51c429b61254c04911175eb0aed", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], 0}\n"}
+{"seed": 383, "program_sha256": "1dabbb7e9b99fd82e7ccf07bcd44f8c4320aaf6dcda21ace40edefca58c9e127", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], [:z], [:z], []}\n"}
+{"seed": 384, "program_sha256": "3c9c562297c335301318e8e02e72cb5163400ef4e04891ba4d5eda321c2303c1", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", [:z], []}\n"}
+{"seed": 385, "program_sha256": "78fd9f137bede405678044ed37ae4809baee3a10518c8011bb0024ef6de87ea6", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, {:e}}\n"}
+{"seed": 386, "program_sha256": "ced2f3641ec8baf84e4dd9977e002f0e152a018e4f325342df63803c524d05b8", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1}, {:e}, {:y, 0}, 0}\n"}
+{"seed": 387, "program_sha256": "18cf80d13fe88a84119aba9617293081ed823659f146cb53ed43da00d29b0462", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, [], []}\n"}
+{"seed": 388, "program_sha256": "501a5a29456cb9df69a0f83046bad607aa59d4c5255de064526492ef2266b7d5", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, [[[{:w, :nil_, :nil_}, :w], [{:e}]], {:x, [{:e}]}], {:x, {:x, [{:e}]}}}\n"}
+{"seed": 389, "program_sha256": "7a1a9cc95fbed8eef72324c3ec39fe7d1eadb1f10890d8c40da4dfad4a8d2026", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", [], {:e}}\n"}
+{"seed": 390, "program_sha256": "e50e4872cdbf948230e76add715dc225f3e7e35d54932c48aa570cd18503f096", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, [], [:z], [:z]}\n"}
+{"seed": 391, "program_sha256": "a29dbc9deacef1def4edfa8d4ad60dfa230fc91bb3e51e3a87c8e2587ea2e2b4", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", {{:y, {:x, {:y, {\"g\", {\"g\", []}}}}}, :q},\n {{\"g\", {:y, {\"g\", {\"g\", []}}}}, :q}}\n"}
+{"seed": 392, "program_sha256": "fdccd176f77c1fb13c543191a8d0264d722dccb0873e706fd343be0a702e17ff", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{\"g\", {{:e}, :q}, %{k: []}, [[:z]]}\n"}
+{"seed": 393, "program_sha256": "2688bb8360604189390d4039b89e623188807edaf861ff92c169a35a415c29f3", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{1}, {:e}, 0}\n"}
+{"seed": 394, "program_sha256": "106dbbb96c3cc56886e2ceb6ecd8189c8455dac373af774fbbb495b0389d928e", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[1], {:z, [1], [:a | {:z, [1], []}]}}\n"}
+{"seed": 395, "program_sha256": "5e179c5ce01d697559086cbf6db77ab753180d261b14d96a635081984cc285b3", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, 0, 0}\n"}
+{"seed": 396, "program_sha256": "6c6e6bcbad2ce8c2f6e71e79ab3609eec97c66e4735aa0d62f63755bc4d610f9", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{\"s\"}, [:z]}\n"}
+{"seed": 397, "program_sha256": "3f472d9d49e5ea96b4e1a5cd9825aac6501423c55a7a7f9a2048a44315a21f31", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{7, [:a | {:x, {:y, {:x, [[:a | {:x, [x: [x: {:y, :nil_}]]}]]}}}]}\n"}
+{"seed": 398, "program_sha256": "ed2b77119b06a09d4eb1a82c526b7e2fd785e1c54ce3c633b50328427e9d46b7", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{:b, [], []}\n"}
+{"seed": 399, "program_sha256": "d346f3720a387185d39530913695ab86c6b90eddd7089fbcde0c70d8c1292542", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{{:d, 1},\n [\n   {:d, 1} |\n   {:w, [[{:d, 1} | {:w, {:w, [[]], [[]]}, {:w, [[]], [[]]}}]],\n    [[{:d, 1} | {:w, {:w, [[]], [[]]}, {:w, [[]], [[]]}}]]}\n ]}\n"}
+{"seed": 400, "program_sha256": "f4a284f88ef7cd1d4a4dd9c17fdc4788d5b7b071817f9aaae457881543c13261", "elixir": "1.20.4-otp-29", "exit": 0, "stdout": "{[:c], {:x, {:z, [:c], {:x, {:y, {:y, {:y, {:e}}}}}}},\n {:y, [y: {:y, {:y, {:e}}}, y: {:y, {:y, {:e}}}]}}\n"}
