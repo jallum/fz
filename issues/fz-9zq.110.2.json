@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-25T17:13:08Z",
+  "description": "From bugs-and-cleanup's provenance probe (2026-12-25; fz-probes/9zq110/PAPER-738-652.md; develop 17922aabc + #1685). Meets are rebuilt ~2,000 times per type-set in the emptiness walk: dmin738 3.2M builds over 1,427 type-sets; dmin652 4.1M over 2,013; dmin340 6.1M over 10,181: 99.9% repeats (the covers/intersect_clauses time in the profile). PRECEDENT: ElementDifferences builds once per (Ty,Ty). CHANGE: build each meet of interned types once per type-set. REMOVAL: the per-call Coord::Built intersection in Evidence::meet; ElementDifferences' restriction to interned operands. PREDICTION (counts): builds 3.2M -\u003e ~1.4k (dmin738), 4.1M -\u003e ~2k (dmin652), asks UNCHANGED; the distiller's counts unchanged (it asks no recursion question). It does NOT by itself end dmin738/dmin652 (fan-out ~500 sub-questions per walk; dmin652 depth 1,743 nested open questions): those stay on .110/.73. DONE WHEN: red = a pinned builds counter on a small recursive system (builds == type-sets met); builds fall as predicted; answers identical (the exact evaluator on the random-systems sweep: 0 differ; the 3,000-system census unchanged); both profiles; gate; pins listed (falls only); no cap/guard; the memo lives where its ids are valid (truncate/reuse: name how it cannot outlive its ids: see .110.1's answer_lifetime). Board searched under .110 (limit 30): nothing equal. Owner: bugs-and-cleanup.",
+  "id": "fz-9zq.110.2",
+  "labels": [],
+  "parent": "fz-9zq.110",
+  "priority": 2,
+  "status": "open",
+  "title": "The emptiness walk builds each meet of interned types once per type-set",
+  "type": "bug",
+  "updated_at": "2026-12-25T17:13:08Z"
+}
