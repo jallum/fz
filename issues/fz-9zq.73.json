@@ -31,11 +31,15 @@
     {
       "text": "From bugs-and-cleanup .110 paper (2026-12-24): dmin340/738/652 (three 7-line spec-only programs) are this ticket's family reached through the SETTLE walk (runtime_reading -\u003e solve_equations -\u003e settle): see fz-9zq.110 and its child for settle-scoped answers. dmin738 = within-root split enumeration; dmin652 = fresh-question depth.",
       "timestamp": "2026-12-25T04:02:40Z"
+    },
+    {
+      "text": "PAPER from bugs-and-cleanup (2026-12-25; fz-probes/9zq110/PAPER-738-652.md; develop 17922aabc + #1685 in a probe tree; nothing built): SHARED CAUSE: the emptiness walk meets the cell types of positive list cells by BUILDING descriptors (positive_fragment -\u003e Evidence::meet -\u003e Descr::intersect: DNF product plus quadratic absorption) and keys questions on those built products; in a dmin738 sample dnf::covers and intersect_clauses top the stack; keys carry a mean of 475 list signatures per distinct question (dmin738) and up to 35k (dmin652) for programs of two or three types. dmin652: no question repeats; distinct questions 70k -\u003e 143k and nesting depth 4,864 -\u003e 8,318 between 1M and 2M asks; largest key 15.6k -\u003e 35k signatures; the walk never returns to an open question so it never assumes; the stack depth is this. dmin738: question set bounded (1,657 distinct) but after the first million asks every walk is a re-walk after a discard: the same 291 questions up to 67 times each, ~800 sub-questions per walk over large keys. EXPERIMENT E1 'a false verdict is final': REFUTED as the fix (cuts dmin738 re-walks 1,124 -\u003e 185 per million asks but dmin738 still does not end; dmin340 7.1M -\u003e 4.6M asks) and UNSOUND as written (the protocol allows non-monotone decisions; the negation protocol test goes red; positive_fragment emptiness.rs:199 uses a negated emptiness answer, can be made monotone by always keeping met): E1 is a SECOND step after decisions are monotone by construction. PROPOSAL for .73: CANONICAL QUESTION KEYS: a meet names the SET of interned types met and subtracted, not a built product; one level of unfolding computed from those ids (ElementDifferences already does this for raw differences, keyed (Ty, Ty)). No cap, no guard. NOT YET KNOWN: how many distinct id-sets lie under the built keys (needs a provenance probe on Coord::Built).",
+      "timestamp": "2026-12-25T17:02:37Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] One emptiness check over a few dozen recursive types asks 20,000 sub-questions and can overflow the stack",
   "type": "bug",
-  "updated_at": "2026-12-25T04:02:40Z"
+  "updated_at": "2026-12-25T17:02:37Z"
 }
