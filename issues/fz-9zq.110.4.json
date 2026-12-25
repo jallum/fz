@@ -15,11 +15,15 @@
     {
       "text": "STEP TWO RESULT from bugs-and-cleanup (2026-12-25; PAPER-c2-forms.md; probe tree 0b2fc4ef2 + run-time switch; no commit): with C1, line 264 STILL dominates (dmin738 99.1%% of covers at 60 s, 99.9%% at 550 s: does not end; dmin652 82.5%%/82.1%%, does not end; dmin340 ends, asks identical 371,139, covers 1.89M -\u003e 334k). OUTPUTS: B1 (elem \u003c= met) and B2 (elem \u003c= heads) match A everywhere checked: standing corpus 400 programs exit+stdout sha identical for each; census 3,001 identical; fz-types lib 731/0 and matrix 5,655/0 under each (reach: 44 corpus programs ~318k calls; census/lib 2 seeds, 3 calls). SETTLED ANSWERS (roots = questions with no proof open; marked when the proof reaches the head arm; each root decided fresh twice (A, B2) and compared with the run's verdict): 44 corpus programs, 30 s cap, run on A: 3,369 marked roots in 38 programs: run = fresh A = fresh B2 for all 3,369, 0 differ; run on B2: 3,364 roots, 0 differ. So mid-proof conditional answers differ but EVERY SETTLED ROOT VERDICT is the same under A and B2 and the same as decided from nothing (roots still open at the cap not counted). PINS: none moves under B1/B2 (reach too rare to say more). COST: B1 and B2 do NOT make dmin738/dmin652 end within 300 s (dmin340 prints 1 under both); line 264's difference products go away but what is_subtype's sub-questions spend instead is unmeasured.",
       "timestamp": "2026-12-25T18:57:29Z"
+    },
+    {
+      "text": "STEP (3) RESULT from bugs-and-cleanup (2026-12-25; PAPER-c2-forms.md section 'Step (3)'; probe tree 0b2fc4ef2 + cost-under-b-probe.patch; counts only, no time; 64 MB): B2 only MOVES the cost; not an order-of-magnitude cut. dmin340 (ends): A = B2 (372,817 asks, 334,701 covers, nearly all from kept meets; line 264 already negligible after C1). Distiller identical (0 asks, 24,026 covers). dmin738 60 s: A 5.36M asks/1.76G covers vs B2 79.7M asks/21.2M covers; 300 s: A 36.0M/9.59G vs B2 377M/32.4M: covers ~300x down but ASKS 10-15x up (is_subtype's sub-questions); still does not end. dmin652 60 s: A 9.5M/1.37G vs B2 44.5M/1.16G; 300 s: A 48.1M/6.94G vs B2 223M/5.65G; under B2 the cost moves to the ElementDifferences build and cut_head's head_or_elem minus cut.head (emptiness.rs:284 and :319 at 47db3a5df). 44 reaching corpus programs, 30 s cap: 16 finish under both: covers 1.165G vs 1.110G (-5%), asks 24.4M vs 23.6M; 22 capped: covers 12.95G vs 11.77G (-9%), asks 53.5M vs 59.7M; largest drops seed 350 3.49M -\u003e 1.48M, seed 388 102M -\u003e 68M. COORDINATOR RECOMMENDATION: C2 DROPPED, no build (the routing rule: an order of magnitude or it is dropped). This ticket stays OPEN until the user confirms the drop (a dropped done-when clause needs the user's word); safety evidence (settled roots equal) kept in the paper.",
+      "timestamp": "2026-12-25T19:27:51Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "positive_fragment tests elem \u003c= head with is_subtype, not an emptiness walk over a built difference (emptiness.rs:264)",
   "type": "bug",
-  "updated_at": "2026-12-25T18:57:29Z"
+  "updated_at": "2026-12-25T19:27:51Z"
 }
