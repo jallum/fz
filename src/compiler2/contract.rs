@@ -127,6 +127,9 @@ pub struct FunctionContract {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppliedFunctionContract {
     pub matched_arrows: Vec<Vec<Ty>>,
+    /// The joined result of the clauses that admitted the row. An extern's
+    /// clause answers here for any row it overlaps, admitted or not: part of
+    /// the row is what it takes, and the result says what that part returns.
     pub result: Option<Ty>,
     pub satisfied: bool,
     pub enforceable: bool,
@@ -227,22 +230,31 @@ impl FunctionContract {
                     // A failure to instantiate the clause's type variables is
                     // "not proven safe": the clause answers no result and
                     // refines nothing. An extern has no body to answer for it,
-                    // so it still refuses.
+                    // so it still refuses, and only a declared result without
+                    // a variable is known.
                     ArrowMatch::Invalid if self.extern_wire.is_none() => {
                         matched_any = true;
                         enforceable_matched |= clause_enforceable;
                         continue;
                     }
-                    ArrowMatch::Invalid => continue,
+                    ArrowMatch::Invalid => {
+                        if !types.has_vars(&clause_result) {
+                            join_result(types, &mut result, clause_result);
+                        }
+                        continue;
+                    }
                 };
-            if !Self::admits_instantiated_clause(types, arg_tys, &matched_params, self.extern_wire.is_some()) {
-                continue;
+            let admitted =
+                Self::admits_instantiated_clause(types, arg_tys, &matched_params, self.extern_wire.is_some());
+            // A refused row still overlaps the clause, and an extern has only
+            // its declaration to say what the part it takes returns.
+            if (admitted || self.extern_wire.is_some())
+                && let Some(matched) = matched_result
+            {
+                join_result(types, &mut result, matched);
             }
-            if let Some(matched) = matched_result {
-                result = Some(match result {
-                    Some(current) => types.union(current, matched),
-                    None => matched,
-                });
+            if !admitted {
+                continue;
             }
             matched_arrows.push(clause.structural_params(types, matched_params, &row));
             matched_any = true;
@@ -275,6 +287,13 @@ impl FunctionContract {
             .map(|clause| clause.matched_domain_display(types, row_len))
             .collect()
     }
+}
+
+fn join_result(types: &mut Types, result: &mut Option<Ty>, clause: Ty) {
+    *result = Some(match *result {
+        Some(current) => types.union(current, clause),
+        None => clause,
+    });
 }
 
 impl ContractArrow {

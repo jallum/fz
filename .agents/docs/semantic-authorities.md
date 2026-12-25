@@ -501,9 +501,13 @@ function's return evidence comes from observing its clauses and refining that
 observation against `FunctionContract::apply`'s answer for the row
 (`refine_call_return`). An EXTERN has no body to observe, so its return
 evidence is its `FunctionContract` applied to its own row, set directly —
-never refined against an observation that does not exist. Not-yet-known
-evidence is `None`, the bottom of the join; it is never the type `none`, which
-is a real, earned answer. `LoweredExtern` carries only the physical wire ABI;
+never refined against an observation that does not exist (`extern_row_return`;
+see [`specs`](specs.md)). A return without a value is stored as a `PathResult`
+that says why: `Unknown` where nobody knows it, `NeverReturns` where it is
+proven never to come. Neither is the type `none`, which settled code reads only
+for the proof. What a concluded return says is `World::conclude_return`
+(`compiler2/world/return_proof.rs`), which also draws the one proof no single
+activation can: a call cycle with no way out. `LoweredExtern` carries only the physical wire ABI;
 its wire derivation reads the same `FunctionContract` fact the return does, so
 the declaration is resolved once.
 

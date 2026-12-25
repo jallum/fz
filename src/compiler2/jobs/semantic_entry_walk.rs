@@ -139,7 +139,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                 let scope = entry_scope(self.entries, else_entry, &values, None, &[]);
                 Resumed::Enter(Waiting::Join { with: answer }, (else_entry, scope))
             }
-            Waiting::Join { with } => Resumed::Answered(join_path_results(self.world, with, answer)),
+            Waiting::Join { with } => Resumed::Answered(join_path_results(self.world.types_mut(), with, answer)),
             Waiting::Arms(mut arms) => {
                 arms.absorb(self.world, self.walk, answer);
                 self.advance_arms(arms)
@@ -227,12 +227,13 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
             .map(|arg| value_ty(values, arg.value))
             .collect::<Option<Vec<_>>>()
         else {
-            self.calls.push(reached_but_unresolved(self.activation, callsite));
-            return Ok(Resumed::Answered(PathResult::Unknown(UnknownWhy::DirectCallOperand)));
+            return Ok(self.reached_without(callsite, UnknownWhy::DirectCallOperand));
         };
         let (emission, call_return) = if call_inputs_unknown(values, callee.module_value(), args) {
-            self.calls.push(reached_but_unresolved(self.activation, callsite));
-            (None, CallReturn::awaited(self.walk.uses))
+            let call_return = CallReturn::awaited(self.walk.uses);
+            self.calls
+                .push(reached_but_unresolved(self.activation, callsite, call_return.path()));
+            (None, call_return)
         } else {
             match callee {
                 DirectCallee::Function(callee) => resolve_direct_call(
@@ -246,8 +247,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                 )?,
                 DirectCallee::ModuleValue { module, function } => {
                     let Some(module_ty) = value_ty(values, *module) else {
-                        self.calls.push(reached_but_unresolved(self.activation, callsite));
-                        return Ok(Resumed::Answered(PathResult::Unknown(UnknownWhy::ModuleValueOperand)));
+                        return Ok(self.reached_without(callsite, UnknownWhy::ModuleValueOperand));
                     };
                     resolve_module_value_call(
                         self.world,
@@ -299,12 +299,13 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                 .map(|arg| value_ty(values, arg.value))
                 .collect::<Option<Vec<_>>>(),
         ) else {
-            self.calls.push(reached_but_unresolved(self.activation, callsite));
-            return Ok(Resumed::Answered(PathResult::Unknown(UnknownWhy::ClosureCallOperand)));
+            return Ok(self.reached_without(callsite, UnknownWhy::ClosureCallOperand));
         };
         let (emission, call_return) = if call_inputs_unknown(values, Some(callee), args) {
-            self.calls.push(reached_but_unresolved(self.activation, callsite));
-            (None, CallReturn::awaited(self.walk.uses))
+            let call_return = CallReturn::awaited(self.walk.uses);
+            self.calls
+                .push(reached_but_unresolved(self.activation, callsite, call_return.path()));
+            (None, call_return)
         } else {
             resolve_closure_call(
                 self.world,
@@ -332,6 +333,14 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
             self.calls.push(emission);
         }
         Ok(self.deliver_call_return(dest, value, call_return, values))
+    }
+
+    /// Ends the path at a call one of whose operands has no type in scope.
+    fn reached_without(&mut self, callsite: CallSiteId, why: UnknownWhy) -> Next<'a> {
+        let answer = PathResult::Unknown(why);
+        self.calls
+            .push(reached_but_unresolved(self.activation, callsite, answer));
+        Resumed::Answered(answer)
     }
 
     /// Delivers a resolved call's [`CallReturn`] into the walk that reached it.
@@ -479,7 +488,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                 }
                 None => {
                     let (_, paths) = arms.arm.take().expect("the arm being walked");
-                    arms.merged = join_path_results(self.world, arms.merged, paths.finish(self.walk));
+                    arms.merged = join_path_results(self.world.types_mut(), arms.merged, paths.finish(self.walk));
                 }
             }
         }
@@ -660,7 +669,7 @@ impl TryArms {
                     joined: answer,
                 });
             }
-            Some(raised) => raised.joined = join_path_results(world, raised.joined, answer),
+            Some(raised) => raised.joined = join_path_results(world.types_mut(), raised.joined, answer),
         }
     }
 }
@@ -708,10 +717,10 @@ impl Paths {
         let claims = walk.claims.selected.split_off(self.mark);
         if claims.is_empty() {
             self.survivors += 1;
-            self.joined = join_path_results(world, self.joined, answer);
+            self.joined = join_path_results(world.types_mut(), self.joined, answer);
         } else {
             self.refusals.extend(claims);
-            self.refused_joined = join_path_results(world, self.refused_joined, answer);
+            self.refused_joined = join_path_results(world.types_mut(), self.refused_joined, answer);
         }
     }
 

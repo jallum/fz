@@ -10,13 +10,13 @@ use crate::dispatch_matrix::pattern::{
 use crate::runtime_type_predicate::RuntimeTypePredicate;
 use crate::source::Span;
 
-use super::semantic::{CallSiteSummary, CallTargetSummary, CallableFlowEdge};
+use super::semantic::{CallableFlowEdge, SettledCallSite, SettledTarget};
 use super::types::{Ty, Types};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CallSiteDispatch {
     pub(crate) plan: Rc<PatternDispatchPlan<Ty>>,
-    pub(crate) targets: Vec<CallTargetSummary>,
+    pub(crate) targets: Vec<SettledTarget>,
 }
 
 /// What a callsite's settled targets amount to once the runtime's power to
@@ -26,7 +26,7 @@ pub(crate) enum CallDestinations {
     /// The callsite named no target it could reach.
     None,
     /// One destination: an ordinary direct call, never a one-armed dispatch.
-    Direct(CallTargetSummary),
+    Direct(SettledTarget),
     /// Several the runtime can tell apart: a dispatch over all of them.
     Dispatch(Box<CallSiteDispatch>),
 }
@@ -46,7 +46,7 @@ pub(crate) enum CallDestinations {
 /// is about to reorder, the drop asks it of an arm and its stand-in.
 pub(crate) fn call_destinations(
     types: &mut Types,
-    summary: &CallSiteSummary,
+    summary: &SettledCallSite,
 ) -> Result<CallDestinations, PatternDispatchError> {
     if !summary.is_decision() {
         return Ok(sole_destination(summary.targets.first().cloned()));
@@ -71,7 +71,7 @@ pub(crate) fn call_destinations(
 }
 
 /// A callsite with no choice left to make.
-fn sole_destination(target: Option<CallTargetSummary>) -> CallDestinations {
+fn sole_destination(target: Option<SettledTarget>) -> CallDestinations {
     match target {
         Some(target) => CallDestinations::Direct(target),
         None => CallDestinations::None,
@@ -85,7 +85,7 @@ fn sole_destination(target: Option<CallTargetSummary>) -> CallDestinations {
 /// AN ALTERNATIVE IS A SURFACE AND A CALLEE, and nothing else. The drop and
 /// the seat read a semantic surface per input and ask whether two alternatives
 /// name one callee; whatever the caller hangs off that -- a
-/// [`CallTargetSummary`] at a callsite, a [`CallableFlowEdge`] in a
+/// [`SettledTarget`] at a callsite, a [`CallableFlowEdge`] in a
 /// construction wrapper's member list -- is the caller's business and it
 /// re-associates by the index this returns. That is why there is ONE routing
 /// rule and not one per plan kind (fz-kdt.179): member selection is a dispatch
@@ -740,7 +740,7 @@ fn permuted<T>(items: Vec<T>, order: &[usize]) -> Vec<T> {
 ///
 /// The same-callee conjunct is load-bearing: a multi-target callsite normally
 /// names one target per SELECTED CALLEE -- that is what protocol dispatch is
-/// (`jobs/semantic.rs` settles one `CallTargetSummary` per viable impl) -- and
+/// (`jobs/semantic.rs` settles one `SettledTarget` per viable impl) -- and
 /// a wider domain sitting on ANOTHER function's body is no stand-in at all.
 ///
 /// Strictness is what makes the relation a strict partial order: it is
@@ -794,7 +794,7 @@ fn stands_in_for(
 /// layout, though a capture's literals go, since one layout holds them all --
 /// and `RuntimeTypePredicate` is coarser again: `{:cont, pair}` and
 /// `{:cont | :halt, pair}` both project to "a 2-tuple".
-pub(crate) fn question_groups(types: &mut Types, targets: &[CallTargetSummary]) -> Vec<Vec<usize>> {
+pub(crate) fn question_groups(types: &mut Types, targets: &[SettledTarget]) -> Vec<Vec<usize>> {
     grouped_by_question(&target_questions(types, targets))
 }
 
@@ -804,14 +804,14 @@ pub(crate) fn question_groups(types: &mut Types, targets: &[CallTargetSummary]) 
 /// [`routable_alternatives`] does not call this -- it holds the observable
 /// surfaces already and passes them straight to [`runtime_questions`]. This is
 /// the door for a caller that has only targets.
-fn target_questions(types: &mut Types, targets: &[CallTargetSummary]) -> Vec<Vec<RuntimeTypePredicate>> {
+fn target_questions(types: &mut Types, targets: &[SettledTarget]) -> Vec<Vec<RuntimeTypePredicate>> {
     let observable = observable_inputs(types, &target_surfaces(targets));
     runtime_questions(types, &observable)
 }
 
 /// The semantic surface each target offers, which is all
 /// [`routable_alternatives`] reads of a target.
-fn target_surfaces(targets: &[CallTargetSummary]) -> Vec<Vec<Ty>> {
+fn target_surfaces(targets: &[SettledTarget]) -> Vec<Vec<Ty>> {
     targets
         .iter()
         .map(|target| target.selector.iter().chain(&target.surface_inputs).copied().collect())
@@ -821,7 +821,7 @@ fn target_surfaces(targets: &[CallTargetSummary]) -> Vec<Vec<Ty>> {
 /// Whether two of a callsite's targets sit on one callee -- the conjunct
 /// [`stands_in_for`] asks of every alternative set, answered here off the
 /// selected callee a callsite settled per viable impl.
-fn same_callee(targets: &[CallTargetSummary]) -> impl Fn(usize, usize) -> bool + '_ {
+fn same_callee(targets: &[SettledTarget]) -> impl Fn(usize, usize) -> bool + '_ {
     move |left, right| targets[left].callee == targets[right].callee
 }
 
@@ -1124,7 +1124,7 @@ fn unroutable_alternatives(
 /// than the one it came with (fz-kdt.131); and the separated pairs the
 /// canonical repair could not reach past a non-separated neighbour, which is
 /// the limit of fz-kdt.194 rather than a class of its own.
-fn arrival_order<'a>(types: &mut Types, targets: &'a [CallTargetSummary]) -> Cow<'a, [CallTargetSummary]> {
+fn arrival_order<'a>(types: &mut Types, targets: &'a [SettledTarget]) -> Cow<'a, [SettledTarget]> {
     match dispatch_stress::arms() {
         dispatch_stress::Perturbation::Settled => Cow::Borrowed(targets),
         dispatch_stress::Perturbation::Reversed => {
@@ -1205,7 +1205,7 @@ fn arrival_order<'a>(types: &mut Types, targets: &'a [CallTargetSummary]) -> Cow
 pub(crate) mod dispatch_stress {
     use std::cell::Cell;
 
-    use super::{CallTargetSummary, CallableFlowEdge, Types, permuted, question_groups};
+    use super::{CallableFlowEdge, SettledTarget, Types, permuted, question_groups};
 
     /// Names the environment variable that turns a perturbation on for a whole
     /// process, so a fixture can be swept through the real `fz2` binary as well
@@ -1334,10 +1334,7 @@ pub(crate) mod dispatch_stress {
 
     /// The same targets, with the members of each group that asks one runtime
     /// question mirrored across the slots that group already occupies.
-    pub(crate) fn reverse_indistinguishable_groups(
-        types: &mut Types,
-        targets: &[CallTargetSummary],
-    ) -> Vec<CallTargetSummary> {
+    pub(crate) fn reverse_indistinguishable_groups(types: &mut Types, targets: &[SettledTarget]) -> Vec<SettledTarget> {
         let mut reversed = targets.to_vec();
         for group in question_groups(types, targets) {
             for (slot, source) in group.iter().zip(group.iter().rev()) {

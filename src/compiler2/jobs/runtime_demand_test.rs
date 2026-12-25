@@ -155,6 +155,7 @@ fn step_facts() -> (ExecutableKey, ExecutableFacts) {
             answering_clauses: Vec::new(),
             reachable_entries: Vec::new(),
             unreachable_call_tails: Vec::new(),
+            unanswered_callsites: Vec::new(),
             callsites: Vec::new(),
             value_types: ValueMap::for_values(FIXTURE_VALUES),
         },
@@ -211,11 +212,11 @@ fn propagate_tuple_step_demand(
 fn a_call_on_a_module_value_asks_its_choice_of_the_module_and_not_of_a_shared_argument() {
     use crate::compiler2::body::CallSiteId;
     use crate::compiler2::executable_facts::callsite_dispatch_demands;
-    use crate::compiler2::semantic::{CallSiteSummary, CallTargetSummary, SelectedCallee};
+    use crate::compiler2::semantic::{SelectedCallee, SettledCallSite, SettledTarget};
 
     let mut types = Types::new();
-    let int = types.int();
-    let mut target = |function: u32, module: &str| CallTargetSummary {
+    let (int, returned) = (types.int(), types.any());
+    let mut target = |function: u32, module: &str| SettledTarget {
         selector: Some(types.atom_lit(module)),
         narrowed: false,
         callee: SelectedCallee::Function(FunctionId::from_coordinate(function)),
@@ -224,14 +225,14 @@ fn a_call_on_a_module_value_asks_its_choice_of_the_module_and_not_of_a_shared_ar
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: returned,
     };
     let callsite = CallSiteId::from_u32(0);
     let summaries = HashMap::from_iter([(
         callsite,
-        CallSiteSummary {
+        SettledCallSite {
             targets: vec![target(1, "Elixir.Overdrawn"), target(2, "Elixir.Frozen")],
-            return_ty: None,
+            return_ty: returned,
             last_resort: None,
         },
     )]);
@@ -258,12 +259,12 @@ fn a_call_on_a_module_value_asks_its_choice_of_the_module_and_not_of_a_shared_ar
 fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads() {
     use crate::compiler2::body::{CallArg, CallInputMode, CallSiteId};
     use crate::compiler2::executable_facts::callsite_dispatch_demands;
-    use crate::compiler2::semantic::{CallSiteSummary, CallTargetSummary, RuntimeDemandTypeProjection, SelectedCallee};
+    use crate::compiler2::semantic::{RuntimeDemandTypeProjection, SelectedCallee, SettledCallSite, SettledTarget};
     use std::rc::Rc;
 
     let mut types = Types::new();
     let (any, int, atom, float) = (types.any(), types.int(), types.atom(), types.float());
-    let target = |function: u32, second: crate::compiler2::types::Ty| CallTargetSummary {
+    let target = |function: u32, second: crate::compiler2::types::Ty| SettledTarget {
         selector: None,
         narrowed: false,
         callee: SelectedCallee::Function(FunctionId::from_coordinate(function)),
@@ -272,15 +273,15 @@ fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads()
         activation_inputs: None,
         extern_params: None,
         extern_projects: None,
-        return_ty: None,
+        return_ty: any,
     };
     let callsite = CallSiteId::from_u32(0);
     let summaries = HashMap::from_iter([(
         callsite,
-        CallSiteSummary {
+        SettledCallSite {
             last_resort: None,
             targets: vec![target(1, int), target(2, atom)],
-            return_ty: None,
+            return_ty: any,
         },
     )]);
     let dispatch_demand = callsite_dispatch_demands(&mut types, &summaries);
@@ -323,6 +324,7 @@ fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads()
             answering_clauses: Vec::new(),
             reachable_entries: Vec::new(),
             unreachable_call_tails: Vec::new(),
+            unanswered_callsites: Vec::new(),
             callsites: Vec::new(),
             value_types,
         },
@@ -397,6 +399,7 @@ mod tests {
                 answering_clauses: Vec::new(),
                 reachable_entries: Vec::new(),
                 unreachable_call_tails: Vec::new(),
+                unanswered_callsites: Vec::new(),
                 callsites: Vec::new(),
                 value_types: ValueMap::for_values(FIXTURE_VALUES),
             },

@@ -179,7 +179,10 @@ authority that already owns the decision, normally `&World`. The event does not
 also extract a `FunctionRef`, source, body, dispatch plan, activation result, or
 program from that authority. A handler that needs one copies or renders it
 during the callback. The JSONL backend derives semantic activation inputs,
-return evidence, and call summaries from `World` plus their keys.
+returns, and call summaries from `World` plus their keys. A return or call
+without a value renders as `"return":null` beside the `return_kind` and
+`return_why` of the stored `PathResult`, and an unresolved callsite carries the
+same fields beside `"unresolved":true`.
 
 Signals must be nonredundant. An id belongs either as a direct scalar or as the
 key used to query an authority, never both under alternate names. Raw emitters

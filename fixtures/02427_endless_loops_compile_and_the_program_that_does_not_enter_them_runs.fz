@@ -1,0 +1,22 @@
+#---
+# purpose: a program holding a loop of one function and a loop of two, neither of which can return, compiles, and prints what the branches that do return answer
+# oracle: self
+# oracle.stamp: 54c12253243cf176
+#---
+
+defmodule Main do
+  def spin(n), do: spin(n + 1)
+
+  def ping(n), do: pong({n})
+  def pong({n}), do: ping(n + 1)
+
+  def choose("spin"), do: spin(0)
+  def choose("ping"), do: ping(0)
+  def choose(other), do: {:returned, other}
+
+  def main() do
+    Enum.each(["a", "b"], fn word -> IO.inspect(choose(word)) end)
+  end
+end
+
+Main.main()

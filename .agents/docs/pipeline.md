@@ -1148,8 +1148,8 @@ the callee repeats into the field's recipe. Inside the call cycle the site is
 the evidence: the callsite asked for `Into`. Outside it, the callee's
 `ExecutableFacts` are the evidence, and the caller's `ExecutableFacts` job waits
 on them (`out_of_cycle_callee_facts`); that wait cannot cycle because the callee
-is not in the caller's cycle. A tail call inside an `Into` body passes the
-destination on.
+is not in the caller's cycle. A call that never returns is asked to fill
+nothing. A tail call inside an `Into` body passes the destination on.
 
 A destination travels in `ArgRepr::Destination` and is held in a body frame
 as `FrameLane::Destination`, so the collector rebases it wherever it is saved.
