@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-25T16:29:41Z",
+  "description": "From bugs-and-cleanup (mail 1798216143, 2026-12-25; fz-9zq.93.10, PR #1686): seed 206 of the standing corpus (tools/corpus/gen.py seeds 1-400, Elixir 1.20.4 runs it) overflows the stack on develop 17922aabc (debug fz2). NOT explained; no ticket names it. Neighbours: seed 199 = fz-9zq.108 (kernel panic), seed 242 = fact-wait budget, fz-9zq.65 (decoder array-frame pop: one dies of stack overflow), fz-9zq.110 (spec over mutually recursive @types), fz-9zq.105 (cycle panic that overflows while formatting): check whether it is a panic-message overflow (sharing::height) before anything else: the probe is the message printed as ids only. A compiler stack overflow on valid input is a compiler fault, never a limit to raise. DONE WHEN: paper first (reproduce on clean develop worktree; the overflowing frames' sample; which family: formatting/depth/recursion in a pass), red fixture, fix at the cause, no depth cap/guard, the standing corpus's 'crashed' count falls by one. Board searched (stack overflow, seed 206, fact-wait; limit 30): nothing names seed 206. Owner: unassigned (bugs-and-cleanup free after #1686).",
+  "id": "fz-9zq.111",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "A valid generated program (standing corpus seed 206) overflows the compiler's stack on develop",
+  "type": "bug",
+  "updated_at": "2026-12-25T16:29:41Z"
+}
