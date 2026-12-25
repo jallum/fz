@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-25T17:40:35Z",
+  "description": "From bugs-and-cleanup part (2) paper (fz-probes/9zq110/PAPER-fanout.md; on 47db3a5df/#1687). C2: emptiness.rs:264 builds elem.diff(\u0026met) only to ask whether it is empty (dnf_neg 100.5M pairs in dmin738; absorption cuts to 16.9M by making 547.5M covers checks). It is set-algebraically elem \u003c= head and Descr::is_subtype answers that without a product. PREDICTION (counts): 104.3M pairs (dmin738) and 91.9M (dmin652) fall to 0; with line 260 these two lines are 99.8%% of dmin738's covers checks. NOT yet tested: the two forms agree. STEP ONE (read-only): a kernel test over the two forms + the random-systems census; if they differ anywhere, say where (that is a finding). The question pins MOVE (Subtype asks replace the emptiness walk): any RISE goes to the user; list every moved pin. DONE WHEN: the equivalence shown first; red = a pinned pairs counter; the diff built-for-emptiness removed; census identical; distiller identical; gate; both profiles. Owner: bugs-and-cleanup (after C1).",
+  "id": "fz-9zq.110.4",
+  "labels": [],
+  "parent": "fz-9zq.110",
+  "priority": 2,
+  "status": "open",
+  "title": "positive_fragment tests elem \u003c= head with is_subtype, not an emptiness walk over a built difference (emptiness.rs:264)",
+  "type": "bug",
+  "updated_at": "2026-12-25T17:40:35Z"
+}
