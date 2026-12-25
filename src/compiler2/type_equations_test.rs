@@ -49,7 +49,7 @@ use std::rc::Rc;
 use crate::compiler2::types::{Ty, Types};
 use crate::compiler2::{
     ActivationEquations, ActivationKey, CodeSubmission, Compiler2, DependencyKey, ExecutableNeed, FactKey, Job,
-    JobCompletion, RootSubmission, World,
+    JobCompletion, PathResult, RootSubmission, World,
 };
 use crate::telemetry::ConfiguredTelemetry;
 
@@ -302,7 +302,7 @@ impl Compiled {
 /// builds it. The term `return` is the return.
 fn built_in<'a>(equations: &'a ActivationEquations, term: &'a str) -> Box<dyn Iterator<Item = Ty> + 'a> {
     match term {
-        "return" => Box::new(equations.return_ty.into_iter()),
+        "return" => Box::new(equations.return_answer.and_then(PathResult::value).into_iter()),
         term => Box::new(
             equations
                 .reads
@@ -750,7 +750,7 @@ fn a_frame_stack_is_asked_no_more_than_its_equations_need() {
             if world.function_ref(activation.function).name() != "continue" {
                 return;
             }
-            let current = world.activation_return_evidence(activation);
+            let current = world.activation_return_evidence(activation).and_then(PathResult::value);
             let prior = previous.borrow_mut().insert(activation.clone(), current).flatten();
             let moved = match (prior, current) {
                 (Some(prior), Some(current)) => !world.types().is_equivalent(&prior, &current),

@@ -14,8 +14,8 @@ use super::super::pull::{
     ProductKey, ProductReadContext, ProductValue, PullOutcome, PullWait, TransportCarrier, TransportLayout,
 };
 use super::super::semantic::{
-    CallSiteSummary, CallTargetSummary, CallableDemand, CallableFlowFact, CallableSurface, CallableTarget,
-    ExecutableRuntimeDemand, RuntimeDemand, SelectedCallee, ShapeDemand, TUPLE_LANE_BUDGET,
+    CallableDemand, CallableFlowFact, CallableSurface, CallableTarget, ExecutableRuntimeDemand, PathResult,
+    RuntimeDemand, SelectedCallee, SettledCallSite, SettledTarget, ShapeDemand, TUPLE_LANE_BUDGET,
 };
 use super::super::transport::{
     BoundaryDescr, BoundaryFacts, BoundaryId, CallableConstructionCapture, CallableConstructionFact,
@@ -563,10 +563,12 @@ pub(super) fn position_ty(
         // word the wrapper hands back. Deriving the delivered case from the
         // caller's OWN return instead compiled the two halves of one calling
         // convention against different lane counts.
-        TransportPosition::ExecutableReturn { .. } => world.project_activation_return(&executable.activation),
-        TransportPosition::ReturnPayload { .. } if position_aliases_caller_return(facts, position) => {
-            world.project_activation_return(&executable.activation)
-        }
+        TransportPosition::ExecutableReturn { .. } => world
+            .project_activation_return(&executable.activation)
+            .and_then(PathResult::value),
+        TransportPosition::ReturnPayload { .. } if position_aliases_caller_return(facts, position) => world
+            .project_activation_return(&executable.activation)
+            .and_then(PathResult::value),
         TransportPosition::ReturnPayload { callsite, .. } => {
             let (value, _) = callsite_result(facts.body(), *callsite)?;
             Some(value_ty(world, &value))
@@ -924,7 +926,7 @@ fn callee_supplies_target_captures(world: &mut World, callee: TransportLayout, t
 pub(super) fn closure_call_form(
     world: &mut World,
     callee_layout: TransportLayout,
-    summary: Option<&CallSiteSummary>,
+    summary: Option<&SettledCallSite>,
     need: ExecutableNeed,
     check: CalleeCheck,
 ) -> ClosureCallForm {
@@ -932,7 +934,7 @@ pub(super) fn closure_call_form(
     // of the target, however the summary names it: the value decides.
     let direct = summary
         .filter(|_| !check.can_fail())
-        .and_then(CallSiteSummary::single_owned_target)
+        .and_then(SettledCallSite::single_owned_target)
         .filter(|(_, activation)| callee_supplies_target_captures(world, callee_layout, activation));
     if let Some((target, activation)) = direct {
         let (target, activation) = (target.clone(), activation.clone());
@@ -965,7 +967,7 @@ pub(super) fn closure_call_form(
 pub(super) enum ClosureCallForm {
     Direct {
         edge: ClosureCallEdge,
-        target: Box<CallTargetSummary>,
+        target: Box<SettledTarget>,
     },
     Seam {
         check: CalleeCheck,
@@ -1403,7 +1405,7 @@ pub(super) fn demanded_capture_positions(demand: &RuntimeDemand, out: &mut Vec<T
 }
 
 /// The executable a closure callsite could ground its return against:
-/// `CallSiteSummary::single_owned_target` paired with the need this callsite
+/// `SettledCallSite::single_owned_target` paired with the need this callsite
 /// asks of it. Whether the grounding APPLIES is decided at recipe evaluation by
 /// `callee_supplies_target_captures` — the same predicate `closure_call_form`
 /// mints a direct edge from — so claim and call share one authority. The claim

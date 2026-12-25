@@ -9,6 +9,8 @@ use crate::fast_hash::{HashMap, HashSet};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
+use fz_engine::FatalError;
+
 use crate::dispatch_matrix::demand::DispatchDemand;
 
 use super::artifact::ExecutableDispatch;
@@ -18,18 +20,18 @@ use super::body::{
 };
 use super::callsite_dispatch::{CallDestinations, call_destinations};
 use super::callsite_needs::{NeedContext, callsite_needs};
-use super::drive::FactKey;
+use super::drive::{FactKey, emit_job_diagnostic};
 use super::identity::{ActivationKey, KeySlot};
 use super::identity::{ExecutableKey, ExecutableNeed, FunctionId};
 use super::into_body::{DerivedTys, derive_into_body};
 use super::pruned_body::{PrunedBodyMemo, PrunedLoweredBody};
 use super::semantic::{
-    ActivationAnalysis, CallSiteKey, CallSiteSummary, CallableActivationInput, CallableDemand, CallableSurface, Lanes,
-    RuntimeDemand, RuntimeDemandTypeInputs, RuntimeDemandTypeProjection, ShapeDemand,
+    ActivationAnalysis, CallSiteKey, CallableActivationInput, CallableDemand, CallableSurface, Lanes, RuntimeDemand,
+    RuntimeDemandTypeInputs, RuntimeDemandTypeProjection, SettledCallSite, ShapeDemand,
 };
 use super::types::{ClosureTarget, Ty, Types};
 use super::value_sources::ValueSources;
-use super::world::World;
+use super::world::{Unanswered, World};
 
 #[cfg_attr(test, derive(Clone))]
 #[derive(Debug, PartialEq)]
@@ -44,7 +46,7 @@ pub(crate) struct ExecutableFacts {
     /// What each multi-destination callsite's own choice between its
     /// destinations reads of its arguments.
     pub(super) callsite_dispatch_demand: HashMap<CallSiteId, CallsiteDispatchDemand>,
-    pub(super) callsites: HashMap<CallSiteId, CallSiteSummary>,
+    pub(super) callsites: HashMap<CallSiteId, SettledCallSite>,
     pub(super) callsite_needs: HashMap<CallSiteId, ExecutableNeed>,
     pub(super) delivered_value_joins: ValueMap<DeliveredValueJoin>,
     pub(super) value_sources: ValueSources,
@@ -80,7 +82,7 @@ pub(crate) struct RuntimeDemandFacts<'a> {
     /// What each multi-destination callsite's own choice between its
     /// destinations reads of its arguments.
     pub(crate) callsite_dispatch_demand: &'a HashMap<CallSiteId, CallsiteDispatchDemand>,
-    pub(crate) callsites: &'a HashMap<CallSiteId, CallSiteSummary>,
+    pub(crate) callsites: &'a HashMap<CallSiteId, SettledCallSite>,
     pub(crate) callsite_needs: &'a HashMap<CallSiteId, ExecutableNeed>,
     pub(crate) delivered_value_joins: &'a ValueMap<DeliveredValueJoin>,
     pub(crate) value_sources: &'a ValueSources,
@@ -140,7 +142,7 @@ impl ExecutableFacts {
         self.extern_wire.as_ref()
     }
 
-    pub(crate) fn callsites(&self) -> &HashMap<CallSiteId, CallSiteSummary> {
+    pub(crate) fn callsites(&self) -> &HashMap<CallSiteId, SettledCallSite> {
         &self.callsites
     }
 
@@ -332,45 +334,69 @@ impl RuntimeDemandTypeBuilder {
     }
 }
 
-/// The summaries of every call site of a settled activation analysis.
+/// The summaries of every call site of a settled activation analysis, each
+/// with its return known. A call whose return is still open once everything
+/// has settled is a program the compiler does not understand, so it is an
+/// error rather than a type.
 pub(crate) fn settled_callsites(
-    world: &World,
+    world: &mut World,
+    tel: &impl crate::telemetry::Telemetry,
     activation: &ActivationKey,
     analysis: &ActivationAnalysis,
-) -> HashMap<CallSiteId, CallSiteSummary> {
+) -> Result<HashMap<CallSiteId, SettledCallSite>, FatalError> {
+    let key = |callsite: CallSiteId| CallSiteKey {
+        activation: activation.clone(),
+        callsite,
+    };
+    for &callsite in &analysis.unanswered_callsites {
+        let answer = world
+            .callsite_resolution(&key(callsite))
+            .expect("a callsite the analysis reached has an answer")
+            .answer();
+        settled_or_error(world, tel, activation, callsite, |world| {
+            world.settle_answer(tel, answer, &[])
+        })?;
+    }
     analysis
         .callsites
         .iter()
-        .map(|callsite| {
-            let key = CallSiteKey {
-                activation: activation.clone(),
-                callsite: *callsite,
-            };
-            (
-                *callsite,
-                world
-                    .callsite_summary(&key)
-                    .expect("settled callsite summary fact should have a summary")
-                    .clone(),
-            )
+        .map(|&callsite| {
+            let summary = world
+                .callsite_summary(&key(callsite))
+                .expect("settled callsite summary fact should have a summary")
+                .clone();
+            let settled = settled_or_error(world, tel, activation, callsite, |world| {
+                world.settle_callsite(tel, summary)
+            })?;
+            Ok((callsite, settled))
         })
         .collect()
+}
+
+fn settled_or_error<T>(
+    world: &mut World,
+    tel: &impl crate::telemetry::Telemetry,
+    activation: &ActivationKey,
+    callsite: CallSiteId,
+    settle: impl FnOnce(&mut World) -> Result<T, Unanswered>,
+) -> Result<T, FatalError> {
+    settle(world)
+        .map_err(|unanswered| emit_job_diagnostic(tel, world.unanswered_call(activation, callsite, &unanswered)))
 }
 
 /// The static reaches the need walk reads: those of the callees it may ask to fill a field.
 pub(crate) fn field_filling_reaches(
     world: &mut World,
     executable: &ExecutableKey,
-    analysis: &ActivationAnalysis,
+    callsites: &HashMap<CallSiteId, SettledCallSite>,
 ) -> Vec<FactKey> {
-    let activation = &executable.activation;
-    if world.function_body_shape(activation.function).is_extern() {
+    let function = executable.activation.function;
+    if world.function_body_shape(function).is_extern() {
         return Vec::new();
     }
-    let callsites = settled_callsites(world, activation, analysis);
-    let body = world.lowered_body(activation.function);
+    let body = world.lowered_body(function);
     let any_list = world.types_mut().any_list();
-    let context = NeedContext::new(world, &callsites, activation.function, any_list);
+    let context = NeedContext::new(world, callsites, function, any_list);
     let mut callees = context.field_filling_callees(&body, executable.need);
     callees.sort_unstable();
     callees.dedup();
@@ -382,16 +408,15 @@ pub(crate) fn field_filling_reaches(
 pub(crate) fn out_of_cycle_callee_facts(
     world: &mut World,
     executable: &ExecutableKey,
-    analysis: &ActivationAnalysis,
+    callsites: &HashMap<CallSiteId, SettledCallSite>,
 ) -> Vec<FactKey> {
-    let activation = &executable.activation;
-    if world.function_body_shape(activation.function).is_extern() {
+    let function = executable.activation.function;
+    if world.function_body_shape(function).is_extern() {
         return Vec::new();
     }
-    let callsites = settled_callsites(world, activation, analysis);
-    let body = world.lowered_body(activation.function);
+    let body = world.lowered_body(function);
     let any_list = world.types_mut().any_list();
-    let context = NeedContext::new(world, &callsites, activation.function, any_list);
+    let context = NeedContext::new(world, callsites, function, any_list);
     let mut keys: Vec<ExecutableKey> = Vec::new();
     for key in context.out_of_cycle_callees(&body) {
         if !keys.contains(&key) {
@@ -409,6 +434,7 @@ pub(crate) fn project_executable_facts(
     tel: &impl crate::telemetry::Telemetry,
     executable: &ExecutableKey,
     mut analysis: ActivationAnalysis,
+    callsites: HashMap<CallSiteId, SettledCallSite>,
 ) -> Rc<ExecutableFacts> {
     let activation = &executable.activation;
     // An extern has no lowered body -- its wire ABI lives on its contract
@@ -425,7 +451,6 @@ pub(crate) fn project_executable_facts(
         body.adopt_unreachable_call_tails(&analysis.unreachable_call_tails);
         (body, None)
     };
-    let callsites = settled_callsites(world, activation, &analysis);
     complete_settled_call_result_types(world, &body, &callsites, &mut analysis);
     // An extern has no fz control flow to walk: every one of these facts
     // about clauses and entries is empty by construction, rather than
@@ -541,17 +566,15 @@ fn folded_capture_types(
     })
 }
 
-/// Close the one semantic distinction that disappears at this boundary.
+/// Types the results of the calls that never return.
 ///
-/// During chaotic iteration, an absent call return means "no evidence yet",
-/// so activation analysis must not manufacture a type for the result. Every
-/// callsite summary read here is settled, however: an absent return now means
-/// the callee provably never returns. Record that result as the empty type so
-/// structurally retained delivered-resume entries still have a truthful ABI.
+/// The walk ends a path at such a call, so it gives the result no type. The
+/// entries that would have received it stay in the body, and `none` is the
+/// type of what they are delivered.
 fn complete_settled_call_result_types(
     world: &mut World,
     body: &LoweredBody,
-    callsites: &HashMap<CallSiteId, CallSiteSummary>,
+    callsites: &HashMap<CallSiteId, SettledCallSite>,
     analysis: &mut ActivationAnalysis,
 ) {
     let LoweredBody::Clauses { entries, .. } = body;
@@ -570,7 +593,7 @@ fn complete_settled_call_result_types(
         };
         if callsites
             .get(&callsite)
-            .is_some_and(|summary| summary.return_ty.is_none())
+            .is_some_and(|summary| world.types().is_empty(&summary.return_ty))
         {
             analysis.value_types.entry(value).or_insert(none);
         }
@@ -583,7 +606,7 @@ fn complete_settled_call_result_types(
 /// the same plan and reports that failure as the program's diagnostic.
 pub(crate) fn callsite_dispatch_demands(
     types: &mut Types,
-    callsites: &HashMap<CallSiteId, CallSiteSummary>,
+    callsites: &HashMap<CallSiteId, SettledCallSite>,
 ) -> HashMap<CallSiteId, CallsiteDispatchDemand> {
     callsites
         .iter()
@@ -639,7 +662,7 @@ fn prepare_runtime_demand_type_inputs(
     analysis: &ActivationAnalysis,
     body: &LoweredBody,
     callsite_dispatch_demand: &HashMap<CallSiteId, CallsiteDispatchDemand>,
-    callsites: &HashMap<CallSiteId, CallSiteSummary>,
+    callsites: &HashMap<CallSiteId, SettledCallSite>,
 ) -> RuntimeDemandTypeBuilder {
     let any = world.types_mut().any();
     let mut builder = RuntimeDemandTypeBuilder::new(any);

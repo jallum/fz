@@ -767,7 +767,9 @@ fn file_backend_flushes_when_telemetry_owner_drops() {
 /// the fact simply was not there and the projection wrote nothing at all.
 #[test]
 fn an_unresolved_callsite_edge_renders_as_itself() {
-    use crate::compiler2::{CallSiteResolution, CallSiteSummary, CallTargetSummary, SelectedCallee, World};
+    use crate::compiler2::{
+        CallSiteResolution, CallSiteSummary, CallTargetSummary, PathResult, SelectedCallee, UnknownWhy, World,
+    };
 
     let _tel = ConfiguredTelemetry::new();
     let mut world = World::new();
@@ -782,7 +784,7 @@ fn an_unresolved_callsite_edge_renders_as_itself() {
         activation,
         callsite: crate::compiler2::CallSiteId::from_u32(1),
     };
-    world.define_callsite_summary(unresolved.clone(), CallSiteResolution::Unresolved);
+    world.define_callsite_summary(unresolved.clone(), CallSiteResolution::Unresolved(PathResult::Awaited));
     world.define_callsite_summary(
         resolved.clone(),
         CallSiteResolution::Resolved(CallSiteSummary {
@@ -796,9 +798,9 @@ fn an_unresolved_callsite_edge_renders_as_itself() {
                 activation_inputs: None,
                 extern_params: None,
                 extern_projects: None,
-                return_ty: None,
+                return_ty: PathResult::Unknown(UnknownWhy::PartnerRead),
             }],
-            return_ty: None,
+            return_ty: PathResult::Unknown(UnknownWhy::PartnerRead),
         }),
     );
 
@@ -808,7 +810,10 @@ fn an_unresolved_callsite_edge_renders_as_itself() {
         &world,
         world.callsite_resolution(&unresolved).expect("a reached callsite"),
     );
-    assert_eq!(out, "{\"unresolved\":true}");
+    assert_eq!(
+        out,
+        r#"{"unresolved":true,"return":null,"return_kind":"awaited","return_why":""}"#
+    );
 
     let mut out = String::new();
     write_callsite_resolution(
@@ -817,8 +822,8 @@ fn an_unresolved_callsite_edge_renders_as_itself() {
         world.callsite_resolution(&resolved).expect("a resolved callsite"),
     );
     assert!(
-        out.starts_with("{\"return\":null,\"targets\":[{\"callee\":"),
-        "a resolved edge keeps the shape it always had: {out}"
+        out.starts_with(r#"{"return":null,"return_kind":"unknown","return_why":"partner_read","targets":[{"callee":"#),
+        "a resolved edge says why its call has no value: {out}"
     );
 }
 

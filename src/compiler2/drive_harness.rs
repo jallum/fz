@@ -41,7 +41,7 @@ use super::dump::DumpStage;
 use super::pull::{ProductKey, ProductSettlement, ProductValue};
 use super::{
     ActivationKey, BackendProgram, CallSiteKey, CallSiteSummary, CodeSubmission, Compiler2, ExecutableNeed, FactKey,
-    FunctionId, FunctionRef, Job, LoweredBody, ModuleId, RootId, RootSubmission, Ty, World,
+    FunctionId, FunctionRef, Job, LoweredBody, ModuleId, PathResult, RootId, RootSubmission, Ty, World,
 };
 use crate::dispatch_matrix::pattern::{PatternDispatchPlan, PatternGuardDispatch};
 use crate::exec::runtime::DbgCapture;
@@ -887,7 +887,7 @@ impl ReturnTypeCapture {
         telemetry.attach_raw_event2::<crate::compiler2::World, ActivationKey, _>(
             &["fz", "compiler2", "return_type", "defined"],
             move |_, _, _, world, activation| {
-                let Some(return_ty) = world.activation_return_evidence(activation) else {
+                let Some(PathResult::Value(return_ty)) = world.activation_return_evidence(activation) else {
                     return;
                 };
                 defs.borrow_mut().push(ReturnTypeRecord {
@@ -929,12 +929,11 @@ impl ReturnTypeCapture {
             .collect()
     }
 
-    /// The distinct activation keys under `root_id` that ever earned a settled
-    /// (`Some`) return through `return_type.defined`. Intersecting this with the
-    /// `activation_analysis.defined` keys keeps only converged activations —
-    /// mid-convergence intermediates that never settle a return drop out — a
-    /// telemetry-only stand-in for `world.activation_return(..).is_some()` where
-    /// the test drives through `Compiler2` and has no direct `World` handle.
+    /// The distinct activation keys under `root_id` whose return ever had a
+    /// value, by `return_type.defined`; [`ReturnTypeCapture::install`] keeps no
+    /// other answer. Intersecting this with the `activation_analysis.defined`
+    /// keys drops the mid-convergence activations that never got one. It serves
+    /// a test that drives through `Compiler2` and has no `World` to ask.
     pub(crate) fn settled_activations(&self, root_id: crate::compiler2::RootId) -> HashSet<ActivationKey> {
         self.defs
             .borrow()

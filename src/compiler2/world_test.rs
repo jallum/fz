@@ -1286,7 +1286,8 @@ fn a_fresh_recursive_input_cannot_support_itself_after_its_seed_withdraws() {
             input
         });
         publish(&mut world, recursive, echo);
-        super::drive::ExecutionContext::new(&mut world, &NullTelemetry).define_activation_return(&key, Some(echo));
+        super::drive::ExecutionContext::new(&mut world, &NullTelemetry)
+            .define_activation_return(&key, super::semantic::PathResult::Value(echo));
         assert_eq!(
             world.activation_input_alternatives(&key).unwrap().rows().len(),
             2 + usize::from(surviving_seed == Some("live")),
@@ -1303,7 +1304,7 @@ fn a_fresh_recursive_input_cannot_support_itself_after_its_seed_withdraws() {
 
         assert_eq!(
             world.activation_return_evidence(&key),
-            Some(echo),
+            Some(super::semantic::PathResult::Value(echo)),
             "a fresh withdrawal preserves the published return during re-analysis",
         );
         if surviving == Some(withdrawn) {
@@ -1344,7 +1345,8 @@ fn an_overlapping_fresh_restart_does_not_hide_a_retained_return_reset() {
         (second, first, b, a)
     };
     let echo = world.types_mut().atom_lit("echo");
-    super::drive::ExecutionContext::new(&mut world, &NullTelemetry).define_activation_return(&retained, Some(echo));
+    super::drive::ExecutionContext::new(&mut world, &NullTelemetry)
+        .define_activation_return(&retained, super::semantic::PathResult::Value(echo));
     world.complete_job(
         Job::AnalyzeActivation(retained.clone()),
         JobEffects {
@@ -1353,7 +1355,8 @@ fn an_overlapping_fresh_restart_does_not_hide_a_retained_return_reset() {
         },
     );
     world.submit_code(Some("additional.fz".into()), "def additional(), do: 1".into());
-    super::drive::ExecutionContext::new(&mut world, &NullTelemetry).define_activation_return(&fresh, Some(echo));
+    super::drive::ExecutionContext::new(&mut world, &NullTelemetry)
+        .define_activation_return(&fresh, super::semantic::PathResult::Value(echo));
 
     let publisher = Job::AnalyzeActivation(world.activation_key(root, publisher, &[]));
     world.complete_job(
@@ -1383,7 +1386,10 @@ fn an_overlapping_fresh_restart_does_not_hide_a_retained_return_reset() {
         },
     );
 
-    assert_eq!(world.activation_return_evidence(&fresh), Some(echo));
+    assert_eq!(
+        world.activation_return_evidence(&fresh),
+        Some(super::semantic::PathResult::Value(echo))
+    );
     assert_eq!(
         world.activation_return_evidence(&retained),
         None,
@@ -1978,7 +1984,10 @@ fn compiler2_protocol_impl_discovered_after_first_pass_rewakes_the_callsite() {
     let function = world.reference_function(ModuleId::GLOBAL, "main", 0);
     let main_key = world.activation_key(root, function, &[]);
     assert!(
-        world.activation_return(&main_key).is_none(),
+        matches!(
+            world.activation_return(&main_key),
+            Some(super::semantic::PathResult::NeverReturns(_))
+        ),
         "no `defimpl` exists yet: main's call to Integerish.id cannot resolve a return type",
     );
 
@@ -1996,7 +2005,10 @@ fn compiler2_protocol_impl_discovered_after_first_pass_rewakes_the_callsite() {
     );
 
     assert!(
-        world.activation_return(&main_key).is_some(),
+        matches!(
+            world.activation_return(&main_key),
+            Some(super::semantic::PathResult::Value(_))
+        ),
         "the callsite's standing subscription on ProtocolImplProviders(Integerish) should have re-woken \
          main's analysis once the `defimpl` was discovered, resolving its return type",
     );
@@ -2452,7 +2464,7 @@ fn resolving_a_published_unresolved_edge_wakes_its_readers() {
     let analyze = Job::AnalyzeActivation(caller_key);
     let reader = Job::AnalyzeActivation(reader_key);
 
-    let publish = |world: &mut World, resolution: super::semantic::CallSiteResolution<super::CallSiteSummary>| {
+    let publish = |world: &mut World, resolution: super::CallSiteAnswer| {
         let changed =
             world.define_callsite_targets(callsite.clone(), super::semantic::CallSiteTargets::of(&resolution));
         let completion = world.complete_job(
@@ -2466,7 +2478,10 @@ fn resolving_a_published_unresolved_edge_wakes_its_readers() {
         (changed, completion)
     };
 
-    let (first, _) = publish(&mut world, super::semantic::CallSiteResolution::Unresolved);
+    let (first, _) = publish(
+        &mut world,
+        super::semantic::CallSiteResolution::Unresolved(super::semantic::PathResult::Awaited),
+    );
     assert!(first, "a reached callsite's first edge is a content change");
     world.complete_job(
         reader.clone(),
@@ -2476,7 +2491,10 @@ fn resolving_a_published_unresolved_edge_wakes_its_readers() {
         },
     );
 
-    let (repeat, quiet) = publish(&mut world, super::semantic::CallSiteResolution::Unresolved);
+    let (repeat, quiet) = publish(
+        &mut world,
+        super::semantic::CallSiteResolution::Unresolved(super::semantic::PathResult::Awaited),
+    );
     assert!(!repeat, "re-emitting the same unresolved edge must move no revision");
     assert!(
         !quiet.step.wakes.iter().any(|wake| wake.job == reader),
@@ -2495,9 +2513,9 @@ fn resolving_a_published_unresolved_edge_wakes_its_readers() {
             activation_inputs: None,
             extern_params: None,
             extern_projects: None,
-            return_ty: None,
+            return_ty: super::semantic::PathResult::Awaited,
         }],
-        return_ty: None,
+        return_ty: super::semantic::PathResult::Awaited,
     });
     let (grew, wake) = publish(&mut world, resolved);
     assert!(grew, "unresolved -> resolved is a content change");

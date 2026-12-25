@@ -35,9 +35,9 @@ use super::super::module_interface::{InterfaceRequester, ReferencingCall};
 use super::super::namespace::NamespaceSymbol;
 use super::super::protocol::ProtocolCallbackImpl;
 use super::super::semantic::{
-    ActivationAnalysis, ActivationInput, Alternative, CallSiteKey, CallSiteResolution, CallSiteSummary,
-    CallSiteTargets, CallTargetSummary, CallVerdicts, Refusal, Refused, Rejection, ReturnEvidence, SelectedCallee,
-    TrimmedPlans, UndefinedFunction, Verdict,
+    ActivationAnalysis, ActivationInput, Alternative, CallSiteAnswer, CallSiteKey, CallSiteResolution, CallSiteSummary,
+    CallSiteTargets, CallTargetSummary, CallVerdicts, NoReturnWhy, PathResult, Refusal, Refused, Rejection,
+    ReturnEvidence, SelectedCallee, TrimmedPlans, UndefinedFunction, UnknownWhy, Verdict, join_path_results,
 };
 use super::super::semantic::{callee_check, callee_takes_no_call_of_arity};
 use super::super::types::{ClosureTarget, KeyAt, MapKey, MapTypeEntry, MapTypeKey, Ty, Types};
@@ -360,23 +360,18 @@ type ValueTypes = ValueMap<Ty>;
 type RefinedCallSurface = (Vec<Ty>, Option<AppliedFunctionContract>, Option<Refused>);
 /// One reached call: what it resolved to, the activation demand it
 /// contributes, and its return.
-type ResolvedCall = (
-    CallSiteResolution<CallSiteSummary>,
-    Vec<ActivationContribution>,
-    CallReturn,
-);
+type ResolvedCall = (CallSiteAnswer, Vec<ActivationContribution>, CallReturn);
 
 /// A call the walk REACHED. It exists for every live call on a reached path;
 /// a call proven dead never happens and so has no emission at all.
 #[derive(Debug, Clone)]
 struct CallEmission {
     key: CallSiteKey,
-    resolution: CallSiteResolution<CallSiteSummary>,
+    resolution: CallSiteAnswer,
     activations: Vec<ActivationContribution>,
-    /// What a row that names no target answers (a callee nothing can narrow, a
-    /// declared arrow). The row has no summary of its own, so its answer joins
-    /// the callsite's one return when the rows merge.
-    unnamed_return: Option<Ty>,
+    /// Some row answers a value without naming a target: a callee nothing can
+    /// narrow, a declared arrow.
+    answers_unnamed: bool,
     /// Each target this call reached, with the verdict its callee's contract
     /// gave it. Present only for a resolved call.
     reached: Vec<Alternative>,
@@ -398,13 +393,12 @@ impl CallEmission {
                 verdict: alternative.verdict.standing(selected),
             })
             .collect();
-        let answers_unnamed = self.unnamed_return.is_some();
         let rejects = alternatives
             .iter()
             .any(|alternative| matches!(alternative.verdict, Verdict::Rejected(_)));
-        (rejects || answers_unnamed).then_some(CallVerdicts {
+        (rejects || self.answers_unnamed).then_some(CallVerdicts {
             alternatives,
-            answers_unnamed,
+            answers_unnamed: self.answers_unnamed,
         })
     }
 }
@@ -688,19 +682,11 @@ fn walk_activation(
     let mut walks = EntryWalkTable::new();
     // The activation's return evidence. A path with no value yet is
     // `Unknown`, `Awaited` or `NeverReturns`, never the type `none`, which
-    // remains a provable fact (a body all of whose paths halt). The stored
-    // fact keeps a value or nothing (`PathResult::evidence`); at the fixpoint
-    // the two coincide, mid-climb only readers of settled facts may conflate
-    // them, and the settled gate keeps everyone else out.
-    let mut return_evidence = if is_extern {
-        PathResult::Unknown(UnknownWhy::ExternWithoutContract)
-    } else {
-        PathResult::NO_PATH
-    };
+    // remains a provable fact (a body all of whose paths halt).
+    let mut return_evidence = PathResult::NO_PATH;
     // An extern has no body to walk: this block never runs for it, and its
-    // return evidence comes entirely from the contract loop that follows --
-    // the declaration is its only witness, so that evidence is set directly
-    // rather than refined against a walked observation that does not exist.
+    // return evidence comes entirely from the loop over its rows that
+    // follows, where its declaration answers for each.
     let lowered_body = (!is_extern).then(|| world.lowered_body(function));
     let mut value_types = ValueMap::for_values(lowered_body.as_ref().map_or(0, |body| body.value_count()));
     if let Some(LoweredBody::Clauses { clauses, entries, .. }) = lowered_body.as_deref() {
@@ -754,19 +740,19 @@ fn walk_activation(
                         (clause.entry, values),
                     )
                 })?;
-                if clause_return.evidence().is_some_and(|ty| !world.types().is_empty(&ty)) {
+                if clause_return.value().is_some_and(|ty| !world.types().is_empty(&ty)) {
                     answering_clauses.push(clause_id);
                 }
-                row_return = join_path_results(world, row_return, clause_return);
+                row_return = join_path_results(world.types_mut(), row_return, clause_return);
             }
             if guarded {
-                guarded_returns.push((Rc::clone(inputs), row_return.evidence()));
+                guarded_returns.push((Rc::clone(inputs), row_return));
                 // The walk event needs the kind, not the union of positive types.
-                if return_evidence.evidence().is_none() {
-                    return_evidence = join_path_results(world, return_evidence, row_return);
+                if return_evidence.value().is_none() {
+                    return_evidence = join_path_results(world.types_mut(), return_evidence, row_return);
                 }
             } else {
-                return_evidence = join_path_results(world, return_evidence, row_return);
+                return_evidence = join_path_results(world.types_mut(), return_evidence, row_return);
             }
         }
         judge_map_bases(
@@ -779,26 +765,19 @@ fn walk_activation(
     answering_clauses.sort_unstable();
     answering_clauses.dedup();
     for (index, columns) in input_rows.iter().enumerate() {
-        if let Some(contract_return_ty) = activation_contract_return(world, function, columns, walk.uses) {
-            if guarded {
-                let answer = &mut guarded_returns[index].1;
-                *answer = answer.map(|ty| refine_observed_return(world, ty, Some(contract_return_ty)));
-                continue;
-            }
-            return_evidence = if is_extern {
-                // An extern's declaration is its only witness: the contract
-                // applied to this row IS the return, not a refinement of a
-                // walked body that does not exist. Distinct rows join by
-                // union, the same rule the clause arm above uses.
-                join_path_results(world, return_evidence, PathResult::Value(contract_return_ty))
-            } else {
-                match return_evidence {
-                    PathResult::Value(ty) => {
-                        PathResult::Value(refine_observed_return(world, ty, Some(contract_return_ty)))
-                    }
-                    PathResult::Unknown(_) | PathResult::Awaited | PathResult::NeverReturns(_) => return_evidence,
-                }
-            };
+        if is_extern {
+            let row_return = extern_row_return(world, function, columns, walk.uses);
+            return_evidence = join_path_results(world.types_mut(), return_evidence, row_return);
+            continue;
+        }
+        let contract = activation_contract_return(world, function, columns, walk.uses);
+        let answer = if guarded {
+            &mut guarded_returns[index].1
+        } else {
+            &mut return_evidence
+        };
+        if let PathResult::Value(observed) = answer {
+            *observed = refine_observed_return(world, *observed, contract);
         }
     }
 
@@ -900,7 +879,7 @@ fn walk_activation(
         let evidence = if guarded {
             ReturnEvidence::Guarded(guarded_returns)
         } else {
-            ReturnEvidence::Whole(return_evidence.evidence())
+            ReturnEvidence::Whole(return_evidence)
         };
         for (fact, moved) in
             super::super::drive::ExecutionContext::new(world, tel).publish_activation_return(activation, evidence)
@@ -952,13 +931,16 @@ fn walk_activation(
             },
             unreachable_call_tails: Vec::new(),
 
-            // The callsites this analysis RESOLVED. An unresolved edge names
-            // no targets, so the products keyed off this list -- materialized
-            // call edges, runtime demand, the canonical call-edge snapshot --
-            // see exactly what they always saw.
             callsites: analysis_calls
                 .iter()
                 .filter_map(|call| call.resolution.resolved().map(|_| call.key.callsite))
+                .collect(),
+            unanswered_callsites: analysis_calls
+                .iter()
+                .filter(
+                    |call| matches!(&call.resolution, CallSiteResolution::Unresolved(answer) if !answer.is_answered()),
+                )
+                .map(|call| call.key.callsite)
                 .collect(),
             value_types,
         },
@@ -1156,7 +1138,7 @@ impl CallResolution<'_> {
     }
 
     /// The call's reached targets, for the emission of a resolved call.
-    fn take_reached(&mut self, resolution: &CallSiteResolution<CallSiteSummary>) -> Vec<Alternative> {
+    fn take_reached(&mut self, resolution: &CallSiteAnswer) -> Vec<Alternative> {
         let reached = std::mem::take(&mut self.reached);
         if resolution.is_unresolved() {
             Vec::new()
@@ -1420,151 +1402,12 @@ fn map_read_ty(world: &mut World, base: &Ty, key: &KeyAt) -> Ty {
     types.union(value, nil)
 }
 
-/// Join two stored return facts. `None` (no value) is the identity; values
-/// join by union, which preserves closure identities. The walk's own paths
-/// join through [`join_path_results`], which also keeps the reason a path has
-/// no value.
-fn join_evidence(world: &mut World, a: Option<Ty>, b: Option<Ty>) -> Option<Ty> {
-    match (a, b) {
-        (None, x) | (x, None) => x,
-        (Some(a), Some(b)) if a == b => Some(a),
-        (Some(a), Some(b)) => Some(world.types_mut().union(a, b)),
-    }
-}
-
-/// Why a path has no value yet. Every reason is the absence of a fact the walk
-/// needs, so the path may still answer once that fact arrives.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum UnknownWhy {
-    /// The clause's joined input evidence has fewer columns than its params.
-    ClauseInputShort,
-    /// A direct call's argument has no type in scope.
-    DirectCallOperand,
-    /// A module-value call's module has no type in scope.
-    ModuleValueOperand,
-    /// A closure call's callee or argument has no type in scope.
-    ClosureCallOperand,
-    /// A dispatch input has no type in scope.
-    DispatchOperand,
-    /// A delivered value has no type in scope.
-    DeliveredValue,
-    /// The callee is a partner in this climb and has not yet produced a value.
-    PartnerRead,
-    /// The callee's type still has variables, so no target can be named.
-    CalleeTypeOpen,
-    /// An extern, which has no body to walk, whose declared contract applied
-    /// to none of its input rows, so nothing yet witnesses its return.
-    ExternWithoutContract,
-}
-
-/// Why a path provably does not return.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum NoReturnWhy {
-    /// No path contributed: no clause of the body was reached, a dispatch or
-    /// receive had no reachable arm, or the join folded no results (the seed of
-    /// every fold). It is the weakest reason and the identity of the join.
-    NoPath,
-    /// A callee list that came out empty: no target to return from.
-    NoTargets,
-    /// The lowered body says control never gets here.
-    Unreachable,
-    /// A protocol call no implementation provides the callback for.
-    NoImpl,
-    /// A callee whose concluded answer produced no value.
-    CalleeNeverReturns,
-}
-
-/// What a path through the walk answers, with the reason when it answers no
-/// value. [`Self::Value`] is evidence; the other variants contribute no value
-/// to a join but keep apart why, which stored facts (`Option<Ty>`) cannot.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PathResult {
-    /// No evidence yet; more facts may produce some.
-    Unknown(UnknownWhy),
-    /// A wait is registered that will wake this run.
-    Awaited,
-    /// The path provably does not return.
-    NeverReturns(NoReturnWhy),
-    Value(Ty),
-}
-
-impl PathResult {
-    /// The join of no paths.
-    const NO_PATH: Self = PathResult::NeverReturns(NoReturnWhy::NoPath);
-
-    /// What the stored facts keep of a path: a value or nothing.
-    fn evidence(self) -> Option<Ty> {
-        match self {
-            PathResult::Value(ty) => Some(ty),
-            PathResult::Unknown(_) | PathResult::Awaited | PathResult::NeverReturns(_) => None,
-        }
-    }
-
-    /// The telemetry name of the answer's kind.
-    fn kind(self) -> (&'static str, &'static str) {
-        match self {
-            PathResult::Value(_) => ("value", ""),
-            PathResult::Awaited => ("awaited", ""),
-            PathResult::Unknown(why) => (
-                "unknown",
-                match why {
-                    UnknownWhy::ClauseInputShort => "clause_input_short",
-                    UnknownWhy::DirectCallOperand => "direct_call_operand",
-                    UnknownWhy::ModuleValueOperand => "module_value_operand",
-                    UnknownWhy::ClosureCallOperand => "closure_call_operand",
-                    UnknownWhy::DispatchOperand => "dispatch_operand",
-                    UnknownWhy::DeliveredValue => "delivered_value",
-                    UnknownWhy::PartnerRead => "partner_read",
-                    UnknownWhy::CalleeTypeOpen => "callee_type_open",
-                    UnknownWhy::ExternWithoutContract => "extern_without_contract",
-                },
-            ),
-            PathResult::NeverReturns(why) => (
-                "never_returns",
-                match why {
-                    NoReturnWhy::NoPath => "no_path",
-                    NoReturnWhy::NoTargets => "no_targets",
-                    NoReturnWhy::Unreachable => "unreachable",
-                    NoReturnWhy::NoImpl => "no_impl",
-                    NoReturnWhy::CalleeNeverReturns => "callee_never_returns",
-                },
-            ),
-        }
-    }
-}
-
-/// Join two path results. A value is evidence and joins by union; every other
-/// answer contributes no value, but the join keeps the strongest reason when
-/// no side has a value: Awaited > Unknown > NeverReturns, so a join never
-/// claims "never returns" while some path may still answer. Within a kind the
-/// later-declared reason wins.
-fn join_path_results(world: &mut World, a: PathResult, b: PathResult) -> PathResult {
-    match (a, b) {
-        (PathResult::Value(a), PathResult::Value(b)) if a == b => PathResult::Value(a),
-        (PathResult::Value(a), PathResult::Value(b)) => PathResult::Value(world.types_mut().union(a, b)),
-        (PathResult::Value(ty), PathResult::Awaited)
-        | (PathResult::Value(ty), PathResult::Unknown(_))
-        | (PathResult::Value(ty), PathResult::NeverReturns(_))
-        | (PathResult::Awaited, PathResult::Value(ty))
-        | (PathResult::Unknown(_), PathResult::Value(ty))
-        | (PathResult::NeverReturns(_), PathResult::Value(ty)) => PathResult::Value(ty),
-        (PathResult::Awaited, PathResult::Awaited)
-        | (PathResult::Awaited, PathResult::Unknown(_))
-        | (PathResult::Awaited, PathResult::NeverReturns(_))
-        | (PathResult::Unknown(_), PathResult::Awaited)
-        | (PathResult::NeverReturns(_), PathResult::Awaited) => PathResult::Awaited,
-        (PathResult::Unknown(a), PathResult::Unknown(b)) => PathResult::Unknown(a.max(b)),
-        (PathResult::Unknown(why), PathResult::NeverReturns(_))
-        | (PathResult::NeverReturns(_), PathResult::Unknown(why)) => PathResult::Unknown(why),
-        (PathResult::NeverReturns(a), PathResult::NeverReturns(b)) => PathResult::NeverReturns(a.max(b)),
-    }
-}
-
 /// What a called function's return currently is, for the caller resolving
 /// the call. [`World::answer_use`] decides which a given read becomes: a
-/// partner's current answer or a concluded one is `Known` when it has a value,
-/// and otherwise says why it has none (`Unknown` mid-climb, `NeverReturns`
-/// once concluded); anything still waited for is `Awaited`.
+/// partner's current answer or a concluded one is `Known` when it has a value.
+/// A concluded callee that proved it never returns is `NeverReturns`, and any
+/// other answer without a value is `Unknown`, concluded or not. Anything still
+/// waited for is `Awaited`.
 ///
 /// `Unknown` and `NeverReturns` end the path. `Awaited` does not: the caller
 /// marks the delivered value unknown and keeps walking past it, so a later,
@@ -1580,10 +1423,6 @@ enum CallReturn {
 }
 
 impl CallReturn {
-    fn evidence(self) -> Option<Ty> {
-        self.path().evidence()
-    }
-
     fn path(self) -> PathResult {
         match self {
             CallReturn::Known(ty) => PathResult::Value(ty),
@@ -1811,16 +1650,15 @@ fn field_past_every_arity(types: &Types, tuple: &Ty, index: i64, span: Span) -> 
 }
 
 /// Join two targets of the same call (several protocol targets, or several
-/// closure clauses). A target with no value is the identity, exactly like
-/// `join_evidence`, and keeps its reason (see [`join_path_results`]);
-/// `Awaited` dominates, because the call's true return depends on every
-/// target's, and one target left unanswered leaves the whole call unanswered
-/// too.
+/// closure clauses). A target with no value is the identity and keeps its
+/// reason (see [`join_path_results`]); `Awaited` dominates, because the call's
+/// true return depends on every target's, and one target left unanswered leaves
+/// the whole call unanswered too.
 fn join_call_return(world: &mut World, a: CallReturn, b: CallReturn) -> CallReturn {
     match (a, b) {
         (CallReturn::Awaited, _) | (_, CallReturn::Awaited) => CallReturn::Awaited,
         (a @ (CallReturn::Known(_) | CallReturn::Unknown(_) | CallReturn::NeverReturns(_)), b) => {
-            CallReturn::of_path(join_path_results(world, a.path(), b.path()))
+            CallReturn::of_path(join_path_results(world.types_mut(), a.path(), b.path()))
         }
     }
 }
@@ -1901,17 +1739,34 @@ fn entry_scope(
 /// The walk reached this callsite and could not even build its call: an
 /// operand on the path has no evidence yet. The edge still publishes — that
 /// is the law that lets an omitted edge mean "no longer reached".
-fn reached_but_unresolved(activation: &ActivationKey, callsite: CallSiteId) -> CallEmission {
-    CallEmission {
-        key: CallSiteKey {
+fn reached_but_unresolved(activation: &ActivationKey, callsite: CallSiteId, answer: PathResult) -> CallEmission {
+    unresolved_call(
+        CallSiteKey {
             activation: activation.clone(),
             callsite,
         },
-        resolution: CallSiteResolution::Unresolved,
+        answer,
+    )
+}
+
+/// A reached call that names no target, beside what it answers.
+fn unresolved_call(key: CallSiteKey, answer: PathResult) -> CallEmission {
+    CallEmission {
+        key,
+        resolution: CallSiteResolution::Unresolved(answer),
         activations: Vec::new(),
-        unnamed_return: None,
+        answers_unnamed: answer.value().is_some(),
         reached: Vec::new(),
     }
+}
+
+/// A callee that names no target, with the return its call hands on.
+fn unresolved_callee(call_return: CallReturn) -> ResolvedCall {
+    (
+        CallSiteResolution::Unresolved(call_return.path()),
+        Vec::new(),
+        call_return,
+    )
 }
 
 fn resolve_direct_call(
@@ -1943,7 +1798,7 @@ fn resolve_direct_call(
             },
             resolution,
             activations,
-            unnamed_return: None,
+            answers_unnamed: false,
             reached,
         }),
         call_return,
@@ -1970,21 +1825,14 @@ fn resolve_module_value_call(
     if callee_has_no_inhabitants(world.types(), module_ty) || arg_types.iter().any(|arg| world.types().is_empty(arg)) {
         return Ok((None, CallReturn::Known(none_ty(world))));
     }
-    let emission = |resolution, activations, reached| CallEmission {
-        key: CallSiteKey {
-            activation: caller.clone(),
-            callsite,
-        },
-        resolution,
-        activations,
-        unnamed_return: None,
-        reached,
+    let key = CallSiteKey {
+        activation: caller.clone(),
+        callsite,
     };
+    let unresolved =
+        |call_return: CallReturn| Ok((Some(unresolved_call(key.clone(), call_return.path())), call_return));
     if world.types().has_vars(&module_ty) {
-        return Ok((
-            Some(emission(CallSiteResolution::Unresolved, Vec::new(), Vec::new())),
-            CallReturn::Unknown(UnknownWhy::CalleeTypeOpen),
-        ));
+        return unresolved(CallReturn::Unknown(UnknownWhy::CalleeTypeOpen));
     }
     let receiver = module_value_receiver(
         world,
@@ -1996,20 +1844,14 @@ fn resolve_module_value_call(
         call.uses,
     )?;
     let Some(receiver) = receiver else {
-        return Ok((
-            Some(emission(CallSiteResolution::Unresolved, Vec::new(), Vec::new())),
-            CallReturn::awaited(call.uses),
-        ));
+        return unresolved(CallReturn::awaited(call.uses));
     };
     let origin = CallOrigin {
         caller: caller.function,
         span: callsite.span(),
     };
     if !every_module_callee_ready(world, &receiver.callees, origin, call.uses) {
-        return Ok((
-            Some(emission(CallSiteResolution::Unresolved, Vec::new(), Vec::new())),
-            CallReturn::awaited(call.uses),
-        ));
+        return unresolved(CallReturn::awaited(call.uses));
     }
     // Every callee is keyed before any is prepared: preparing one waits on
     // its return, and a call that then turns out unready would leave that
@@ -2031,13 +1873,10 @@ fn resolve_module_value_call(
         planned.push((selector, callee, plan));
     }
     if let Some(unready) = planned.iter().find_map(|(_, _, plan)| match plan {
-        Some(DirectCallPlan::Done((CallSiteResolution::Unresolved, _, awaited))) => Some(*awaited),
+        Some(DirectCallPlan::Done((CallSiteResolution::Unresolved(_), _, awaited))) => Some(*awaited),
         _ => None,
     }) {
-        return Ok((
-            Some(emission(CallSiteResolution::Unresolved, Vec::new(), Vec::new())),
-            unready,
-        ));
+        return unresolved(unready);
     }
     let mut targets = Vec::new();
     let mut activations = Vec::new();
@@ -2049,10 +1888,7 @@ fn resolve_module_value_call(
             Some(DirectCallPlan::Keyed(keyed)) => prepare_keyed_call(world, call, caller, keyed),
         };
         let CallSiteResolution::Resolved(summary) = resolution else {
-            return Ok((
-                Some(emission(CallSiteResolution::Unresolved, Vec::new(), Vec::new())),
-                callee_return,
-            ));
+            return unresolved(callee_return);
         };
         targets.extend(summary.targets.into_iter().map(|target| CallTargetSummary {
             selector: Some(selector),
@@ -2074,18 +1910,26 @@ fn resolve_module_value_call(
                 arg_types,
                 None,
                 None,
-                Some(never),
+                PathResult::Value(never),
             )
         });
     }
-    let return_ty = call_return.evidence();
     let resolution = CallSiteResolution::Resolved(CallSiteSummary {
         targets,
-        return_ty,
+        return_ty: call_return.path(),
         last_resort: None,
     });
     let reached = call.take_reached(&resolution);
-    Ok((Some(emission(resolution, activations, reached)), call_return))
+    Ok((
+        Some(CallEmission {
+            key,
+            resolution,
+            activations,
+            answers_unnamed: false,
+            reached,
+        }),
+        call_return,
+    ))
 }
 
 /// What the receiver of `m.f(a)` can be: the modules that have `f`, each
@@ -2348,30 +2192,33 @@ fn coalesce_call_emissions(world: &mut World, calls: Vec<CallEmission>) -> Resul
     Ok(coalesced)
 }
 
-/// One callsite reached down several rows or arms is ONE edge. The
-/// resolutions join on the same lattice the store uses: `Unresolved` is
-/// bottom, so an arm that resolved nothing never erases an arm that did.
-/// A row that names no target joins its answer into the merged return, so the
-/// summary agrees with the value type the same rows produce.
+/// One callsite reached down several rows or arms is ONE edge. An arm that
+/// named no target never erases the targets of an arm that did. What the arms
+/// answer joins as any paths join, whether or not they named a target, so the
+/// summary agrees with the value type the same rows produce, and an arm nobody
+/// can answer for yet leaves the reason standing beside the others.
 /// Activation contributions retain the original walked rows; the joined
 /// transport surface is not another call and supplies no new input evidence.
 fn merge_call_emission(world: &mut World, current: &mut CallEmission, observed: CallEmission) -> Result<(), WalkStop> {
-    current.unnamed_return = join_evidence(world, current.unnamed_return, observed.unnamed_return);
-    merge_reached(&mut current.reached, observed.reached);
-    match (&mut current.resolution, observed.resolution) {
-        (CallSiteResolution::Resolved(current_summary), CallSiteResolution::Resolved(observed_summary)) => {
-            merge_call_targets(world, &mut current_summary.targets, observed_summary.targets)?;
-            current_summary.return_ty = join_evidence(world, current_summary.return_ty, observed_summary.return_ty);
-        }
-        (CallSiteResolution::Unresolved, observed @ CallSiteResolution::Resolved(_)) => {
-            current.resolution = observed;
-        }
-        (_, CallSiteResolution::Unresolved) => {}
-    }
+    current.answers_unnamed |= observed.answers_unnamed;
     current.activations.extend(observed.activations);
-    if let CallSiteResolution::Resolved(summary) = &mut current.resolution {
-        summary.return_ty = join_evidence(world, summary.return_ty, current.unnamed_return);
-    }
+    merge_reached(&mut current.reached, observed.reached);
+    let answered = match observed.resolution {
+        CallSiteResolution::Unresolved(answer) => answer,
+        CallSiteResolution::Resolved(mut observed) => match &mut current.resolution {
+            CallSiteResolution::Resolved(current) => {
+                merge_call_targets(world, &mut current.targets, observed.targets)?;
+                observed.return_ty
+            }
+            CallSiteResolution::Unresolved(standing) => {
+                let answer = std::mem::replace(&mut observed.return_ty, *standing);
+                current.resolution = CallSiteResolution::Resolved(observed);
+                answer
+            }
+        },
+    };
+    let standing = current.resolution.answer_mut();
+    *standing = join_path_results(world.types_mut(), *standing, answered);
     Ok(())
 }
 
@@ -2448,11 +2295,7 @@ fn plan_direct_call(
         span: call_span,
     };
     if wait_for_unresolved_function_module(world, function, origin, call.uses) {
-        return Ok(DirectCallPlan::Done((
-            CallSiteResolution::Unresolved,
-            Vec::new(),
-            CallReturn::awaited(call.uses),
-        )));
+        return Ok(DirectCallPlan::Done(unresolved_callee(CallReturn::awaited(call.uses))));
     }
     let Some(shape) = require_direct_call_prerequisites(world, function, call.uses) else {
         // The callee's contract or body is not ready yet, but its keying
@@ -2465,20 +2308,12 @@ fn plan_direct_call(
         if !world.function_is_provider_boundary(function) {
             let _ = world.require_call_key_facts(caller.root, function, &input_types, call.uses);
         }
-        return Ok(DirectCallPlan::Done((
-            CallSiteResolution::Unresolved,
-            Vec::new(),
-            CallReturn::awaited(call.uses),
-        )));
+        return Ok(DirectCallPlan::Done(unresolved_callee(CallReturn::awaited(call.uses))));
     };
     let input_types = if shape == CalleeShape::Activation {
         let Some(inputs) = refine_inspected_list_arguments(world, caller, function, Cow::Owned(input_types), call)
         else {
-            return Ok(DirectCallPlan::Done((
-                CallSiteResolution::Unresolved,
-                Vec::new(),
-                CallReturn::awaited(call.uses),
-            )));
+            return Ok(DirectCallPlan::Done(unresolved_callee(CallReturn::awaited(call.uses))));
         };
         inputs.into_owned()
     } else {
@@ -2501,9 +2336,9 @@ fn plan_direct_call(
                     input_types,
                     None,
                     None,
-                    Some(return_ty),
+                    PathResult::Value(return_ty),
                 )],
-                return_ty: Some(return_ty),
+                return_ty: PathResult::Value(return_ty),
                 last_resort: None,
             }),
             Vec::new(),
@@ -2511,11 +2346,7 @@ fn plan_direct_call(
         )));
     }
     if !world.require_call_key_facts(caller.root, function, &input_types, call.uses) {
-        return Ok(DirectCallPlan::Done((
-            CallSiteResolution::Unresolved,
-            Vec::new(),
-            CallReturn::awaited(call.uses),
-        )));
+        return Ok(DirectCallPlan::Done(unresolved_callee(CallReturn::awaited(call.uses))));
     }
     Ok(DirectCallPlan::Keyed(KeyedCall {
         function,
@@ -2540,7 +2371,7 @@ fn prepare_keyed_call(
     let (activation, observed_return) = prepare_function_call(world, call.uses, caller, function, &input_types);
     call.reach(&SelectedCallee::Function(function), Some(&activation), rejection);
     let call_return = refine_call_return(world, observed_return, contract_return_ty);
-    let return_ty = call_return.evidence();
+    let return_ty = call_return.path();
     (
         CallSiteResolution::Resolved(CallSiteSummary {
             targets: vec![CallTargetSummary {
@@ -2640,11 +2471,7 @@ fn resolve_protocol_call(
     let protocol_fact = FactKey::ModuleDefined(protocol);
     if world.module_defined_revision(protocol).is_none() {
         wait_for_protocol_module(world, tel, protocol, call.uses);
-        return Ok((
-            CallSiteResolution::Unresolved,
-            Vec::new(),
-            CallReturn::awaited(call.uses),
-        ));
+        return Ok(unresolved_callee(CallReturn::awaited(call.uses)));
     }
     call.uses.read(protocol_fact);
     let dispatch_fact = FactKey::ProtocolDispatch(protocol);
@@ -2660,22 +2487,14 @@ fn resolve_protocol_call(
         // (unreachable in practice) rather than provably dead by construction,
         // so it stays a bare wait instead of an assert/panic.
         call.uses.wait(dispatch_fact);
-        return Ok((
-            CallSiteResolution::Unresolved,
-            Vec::new(),
-            CallReturn::awaited(call.uses),
-        ));
+        return Ok(unresolved_callee(CallReturn::awaited(call.uses)));
     }
     call.uses.read(dispatch_fact);
 
     let receiver_ty = input_types.first().cloned().unwrap_or_else(|| any_ty(world));
 
     if demand_overlapping_impl_providers(world, protocol, receiver_ty, call.uses) {
-        return Ok((
-            CallSiteResolution::Unresolved,
-            Vec::new(),
-            CallReturn::awaited(call.uses),
-        ));
+        return Ok(unresolved_callee(CallReturn::awaited(call.uses)));
     }
 
     let mut matches = Vec::new();
@@ -2705,15 +2524,16 @@ fn resolve_protocol_call(
 
     if matches.is_empty() {
         let last_resort = protocol_miss(world, protocol, receiver_ty, covered);
-        let resolution = match last_resort {
-            Some(last_resort) => CallSiteResolution::Resolved(CallSiteSummary {
-                targets: Vec::new(),
-                return_ty: None,
-                last_resort: Some(last_resort),
-            }),
-            None => CallSiteResolution::Unresolved,
+        let call_return = CallReturn::NeverReturns(NoReturnWhy::NoImpl);
+        let Some(last_resort) = last_resort else {
+            return Ok(unresolved_callee(call_return));
         };
-        return Ok((resolution, Vec::new(), CallReturn::NeverReturns(NoReturnWhy::NoImpl)));
+        let resolution = CallSiteResolution::Resolved(CallSiteSummary {
+            targets: Vec::new(),
+            return_ty: call_return.path(),
+            last_resort: Some(last_resort),
+        });
+        return Ok((resolution, Vec::new(), call_return));
     }
 
     let matches = merge_protocol_matches_by_function(world, matches);
@@ -2731,11 +2551,7 @@ fn resolve_protocol_call(
             let held = refine_protocol_target_inputs(world, &input_types, *overlap);
             let _ = world.require_call_key_facts(caller.root, selected.function, &held, call.uses);
         }
-        return Ok((
-            CallSiteResolution::Unresolved,
-            Vec::new(),
-            CallReturn::awaited(call.uses),
-        ));
+        return Ok(unresolved_callee(CallReturn::awaited(call.uses)));
     }
 
     // Every target's keying facts are checked BEFORE any target is resolved:
@@ -2765,11 +2581,7 @@ fn resolve_protocol_call(
         });
     }
     if !keyed {
-        return Ok((
-            CallSiteResolution::Unresolved,
-            Vec::new(),
-            CallReturn::awaited(call.uses),
-        ));
+        return Ok(unresolved_callee(CallReturn::awaited(call.uses)));
     }
 
     // Every target is ready, so resolving one here cannot strand another's
@@ -2797,12 +2609,12 @@ fn resolve_protocol_call(
                 refined_inputs.clone(),
                 Some(activation.clone()),
                 Some(refined_inputs.clone()),
-                target_return.evidence(),
+                target_return.path(),
             )
         });
         activations.push(ActivationContribution::new(activation, refined_inputs));
     }
-    let return_ty = call_return.evidence();
+    let return_ty = call_return.path();
     Ok((
         CallSiteResolution::Resolved(CallSiteSummary {
             targets,
@@ -2942,30 +2754,9 @@ fn resolve_closure_call(
         // one thing the fact's absence still says (fz-kdt.69.2).
         return Ok((None, CallReturn::Known(none_ty(world))));
     }
-    let unresolved = |call_return| {
-        Ok((
-            Some(CallEmission {
-                key: key.clone(),
-                resolution: CallSiteResolution::Unresolved,
-                activations: Vec::new(),
-                unnamed_return: None,
-                reached: Vec::new(),
-            }),
-            call_return,
-        ))
-    };
-    let answers_without_target = |returned: Ty| {
-        Ok((
-            Some(CallEmission {
-                key: key.clone(),
-                resolution: CallSiteResolution::Unresolved,
-                activations: Vec::new(),
-                unnamed_return: Some(returned),
-                reached: Vec::new(),
-            }),
-            CallReturn::Known(returned),
-        ))
-    };
+    let unresolved =
+        |call_return: CallReturn| Ok((Some(unresolved_call(key.clone(), call_return.path())), call_return));
+    let answers_without_target = |returned: Ty| unresolved(CallReturn::Known(returned));
     if callee_takes_no_call_of_arity(world.types(), callee_ty, arg_types.len()) {
         return answers_without_target(none_ty(world));
     }
@@ -3036,7 +2827,7 @@ fn resolve_closure_call(
                     arg_types.clone(),
                     target.activation,
                     target.activation_inputs,
-                    clause_return.evidence(),
+                    clause_return.path(),
                 );
                 if !selected_targets.contains(&rebuilt_target) {
                     selected_targets.push(rebuilt_target);
@@ -3069,7 +2860,7 @@ fn resolve_closure_call(
     };
     let resolution = CallSiteResolution::Resolved(CallSiteSummary {
         targets: selected_targets,
-        return_ty: call_return.evidence(),
+        return_ty: call_return.path(),
         last_resort: None,
     });
     let reached = call.take_reached(&resolution);
@@ -3078,7 +2869,7 @@ fn resolve_closure_call(
             key,
             resolution,
             activations,
-            unnamed_return: None,
+            answers_unnamed: false,
             reached,
         }),
         call_return,
@@ -3294,6 +3085,49 @@ fn activation_contract_return(
     })
 }
 
+/// What an extern returns for one row of input types. An extern has no body to
+/// walk, so its declaration answers for it, and a value outside the declared
+/// domain makes the call raise:
+///
+/// - Where part of the row may fit, the call can return, and what it returns
+///   is the declared result.
+/// - Where no part of it can, however its unknown columns turn out, the call
+///   never returns.
+/// - Where a column holds no value at all, no call is ever made with the row.
+fn extern_row_return(
+    world: &mut World,
+    function: FunctionId,
+    input_types: &[Ty],
+    uses: &mut UseCollector,
+) -> PathResult {
+    if !require_function_contract(world, function, uses) {
+        return PathResult::Awaited;
+    }
+    if world.types().has_empty_argument(input_types) {
+        return PathResult::NO_PATH;
+    }
+    let reads = surface_reads(world, function);
+    let (contract, types) = world
+        .function_contract_and_types_mut(function)
+        .expect("an extern's contract is present once it is required");
+    let mut applied = contract.apply(types, input_types);
+    if applied.result.is_none()
+        && let Some(known) = widen_unknown_columns(types, input_types)
+    {
+        applied = contract.apply(types, &known);
+    }
+    if !applied.overlapped {
+        return PathResult::NeverReturns(NoReturnWhy::ContractRejects);
+    }
+    match applied.result {
+        Some(declared) => PathResult::Value(match reads {
+            Some(reads) => reads_return(types, reads, input_types, declared),
+            None => declared,
+        }),
+        None => PathResult::Unknown(UnknownWhy::ExternWithoutContract),
+    }
+}
+
 /// What a `reads:` extern returns for one row of input types: the part of
 /// argument 0 its tail names, met with its declared return.
 fn reads_return(types: &mut Types, reads: ExternReads, input_types: &[Ty], declared: Ty) -> Ty {
@@ -3497,15 +3331,36 @@ fn prepare_function_call(
 ) -> (ActivationKey, CallReturn) {
     let activation = call_key(world, caller, function, arg_types);
     let (fact, projected) = world.call_return_projection(&activation, arg_types);
-    let absent = match uses.answer(world, fact) {
-        AnswerUse::Partner(_) => CallReturn::Unknown(UnknownWhy::PartnerRead),
-        AnswerUse::Concluded(_) => CallReturn::NeverReturns(NoReturnWhy::CalleeNeverReturns),
-        AnswerUse::Wait(_) => return (activation, CallReturn::awaited(uses)),
+    let answer = uses.answer(world, fact);
+    let call_return = match (answer, projected) {
+        (AnswerUse::Wait(_), _) => CallReturn::awaited(uses),
+        (AnswerUse::Partner(_) | AnswerUse::Concluded(_), Some(row)) => CallReturn::Known(row),
+        (AnswerUse::Partner(_), None) => partner_return(world, &activation),
+        (AnswerUse::Concluded(_), None) => concluded_callee_return(world, &activation),
     };
-    let call_return = projected
-        .or_else(|| world.project_activation_return(&activation))
-        .map_or(absent, CallReturn::Known);
     (activation, call_return)
+}
+
+/// What a partner in the same climb answers so far. A partner without a value
+/// may still get one, whatever it last said, so only a value is taken from it.
+fn partner_return(world: &mut World, callee: &ActivationKey) -> CallReturn {
+    world
+        .project_activation_return(callee)
+        .and_then(PathResult::value)
+        .map_or(CallReturn::Unknown(UnknownWhy::PartnerRead), CallReturn::Known)
+}
+
+/// What a callee no longer being derived answers. It never returns only where
+/// it says so itself. Any other callee without a value stays unknown to its
+/// caller and holds the reason. That includes a member of an endless loop:
+/// only [`World::conclude_return`], which looks at the whole loop, can say that
+/// it never returns.
+fn concluded_callee_return(world: &mut World, callee: &ActivationKey) -> CallReturn {
+    match world.project_activation_return(callee) {
+        Some(PathResult::Value(ty)) => CallReturn::Known(ty),
+        Some(PathResult::NeverReturns(_)) => CallReturn::NeverReturns(NoReturnWhy::CalleeNeverReturns),
+        Some(PathResult::Unknown(_) | PathResult::Awaited) | None => CallReturn::Unknown(UnknownWhy::PartnerRead),
+    }
 }
 
 /// The activation a call is keyed as: its arguments' key, except at the slots
@@ -3661,7 +3516,8 @@ fn merge_call_targets(
                 &mut current_target.activation_inputs,
                 observed_target.activation_inputs.as_deref(),
             );
-            current_target.return_ty = join_evidence(world, current_target.return_ty, observed_target.return_ty);
+            current_target.return_ty =
+                join_path_results(world.types_mut(), current_target.return_ty, observed_target.return_ty);
             current_target.narrowed &= observed_target.narrowed;
             continue;
         }
@@ -3729,7 +3585,7 @@ fn call_target_summary(
     surface_inputs: Vec<Ty>,
     activation: Option<ActivationKey>,
     activation_inputs: Option<Vec<Ty>>,
-    return_ty: Option<Ty>,
+    return_ty: PathResult,
 ) -> CallTargetSummary {
     let extern_params = match callee {
         SelectedCallee::Function(function) => callee_extern_params(world, function),

@@ -120,9 +120,10 @@ pub use reach::{CallChain, ReachSeed};
 pub use scope::ScopeSnapshot;
 pub(crate) use semantic::CallableConstructionTargetKey;
 pub use semantic::{
-    ActivationAnalysis, ActivationMap, ActivationSlot, CallSiteKey, CallSiteMap, CallSiteResolution, CallSiteSummary,
-    CallTargetSummary, CallableDemand, CallableFlowFact, CallableSurface, ContributionMap, ContributionReplace,
-    EntryReachability, ExecutableRuntimeDemand, RuntimeDemand, SelectedCallee, ShapeDemand, UndefinedFunction,
+    ActivationAnalysis, ActivationMap, ActivationSlot, CallSiteAnswer, CallSiteKey, CallSiteMap, CallSiteResolution,
+    CallSiteSummary, CallTargetSummary, CallableDemand, CallableFlowFact, CallableSurface, ContributionMap,
+    ContributionReplace, EntryReachability, ExecutableRuntimeDemand, NoReturnWhy, PathResult, RuntimeDemand,
+    SelectedCallee, ShapeDemand, UndefinedFunction, UnknownWhy,
 };
 pub use source::{
     Horizon, QuotedAstNode, QuotedSourceBuilder, QuotedSourceCursor, QuotedSourceError, QuotedSourceHeap,
