@@ -23,11 +23,15 @@
     {
       "text": "PAPER from bugs-and-cleanup part (2) (2026-12-25; fz-probes/9zq110/PAPER-fanout.md + clause-count-probe.patch + clause-counts-dmin{340,738,652}.txt; on 47db3a5df = #1687): after (1) the kept meets are small (dmin738: 47.5k clause pairs, 2.3M covers checks). The remaining cost is the head fragment in positive_fragment, TWO LINES: emptiness.rs:260 builds head_meet ∩ elem_meet on every walk, not kept (dmin738: 7,015 calls, 1.95M pairs, up to 2,187 = 3^7 clauses out; absorption removes 3%%); emptiness.rs:264 builds elem.diff(\u0026met) only to test whether it is empty (negating met's clauses dnf_neg: 100.5M pairs in dmin738; absorption cuts to 16.9M but by making 547.5M covers checks). The two lines make 99.8%% of dmin738's 1.29G covers checks and 86%% of dmin652's 538M. Clause counts: a kept meet of n types with k list clauses each has up to k^n clauses (729 = 3^6 in dmin738); absorption leaves 94-97%%: that is the fan-out. CANDIDATES (each its own ticket): C1: line 260's meet is a meet of one set (heads U elems): the same Meets memo can serve it: calls fall to the number of distinct such sets. C2: line 264 is set-algebraically elem \u003c= head: Descr::is_subtype answers without building a product: predicted 104.3M pairs (dmin738) and 91.9M (dmin652) fall to 0; question pins move (Subtype asks replace the emptiness walk): any RISE goes to the user; not yet tested (kernel test of the two forms + census). Not touched by either: the k^n clauses themselves (whether most are empty not yet measured: separate probe).",
       "timestamp": "2026-12-25T17:40:33Z"
+    },
+    {
+      "text": "k^n PROBE: INCONCLUSIVE (bugs-and-cleanup, 2026-12-25; fz-probes/9zq110/PAPER-kn.md + kn-probe.patch; on 0b2fc4ef2): deciding every clause of a kept meet costs more than the question is worth (dmin340 0.5 s -\u003e \u003e300 s: the run's own is_empty stops at the first inhabited clause; the probe decides every clause by a deep cut_reach walk). 300 s cap: dmin340 29 meets, dmin738 10, dmin652 19 measured: all small (\u003c= 8 clauses), all inside open proofs (conditional answers); none of the 729/2,187-clause meets reached. Earlier variants failed (fresh decisions overflow 8 MB; fresh outside the memo did not end in 120 s; fresh into the memo pre-built 11,218 of the run's meets). Sample only: 58 small meets, 90 of 167 clauses (54%%) decided empty, all conditionally. A cheaper lower bound NOT built (count positive_fragment returning None); would be its own paper. COORDINATOR: NOT queued. STATE of .110: dmin340 ends (110.1-110.3, #1685/#1687/#1688 green); dmin738 (k^n products, head arm) and dmin652 (DEPTH: 1,743 nested open questions) remain long: user's design (explicit stack or smaller frames); C2 (.110.4) dropped on measure, awaiting the user's confirmation.",
+      "timestamp": "2026-12-25T19:46:27Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A @spec over two mutually recursive @types never returns, or overflows the stack",
   "type": "bug",
-  "updated_at": "2026-12-25T17:40:33Z"
+  "updated_at": "2026-12-25T19:46:27Z"
 }
