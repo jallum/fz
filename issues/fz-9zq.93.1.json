@@ -24,11 +24,15 @@
     {
       "text": "Frame change (user, 2026-12-24): cases are never mixed; the dispatch matrix is extended to types. Rows rules R6/R6b/R6c struck (G-9..G-12). Trace: fz-probes/fold-proposal/TRACE-MATRIX.md. Candidates under check: CANDIDATE-C.md (model running), CANDIDATE-M.md (matrix walk writes the equations; predictions written, not yet run).",
       "timestamp": "2026-12-24T18:31:48Z"
+    },
+    {
+      "text": "Compiler trials (scratch, develop 17922aabc; fz-probes/fold-proposal/given, step; ledger G-22..G-27). AUDITED: given the right recursive type the engine settles with zero folds (plain recursion: the fold's answer is the only fault). Recording the step with a kernel binder derives the exact equation for r1 and family at a cost independent of depth, but as an increment on the column fold it fails: two columns growing together, a field rebuilt from a matched tuple, a growing map value, and 5 of 66 corpus programs. Confirmed in unpatched code: an offer does not carry the row that produced it (known at jobs/semantic.rs:707, dropped at :750/:805/:2371; ActivationInput has no row field).",
+      "timestamp": "2026-12-25T07:59:33Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Row candidate R4 survives its machine check and audit",
   "type": "task",
-  "updated_at": "2026-12-24T18:31:48Z"
+  "updated_at": "2026-12-25T07:59:33Z"
 }
