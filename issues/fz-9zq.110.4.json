@@ -7,9 +7,15 @@
   "id": "fz-9zq.110.4",
   "labels": [],
   "parent": "fz-9zq.110",
+  "comments": [
+    {
+      "text": "STEP ONE RESULT from bugs-and-cleanup (2026-12-25; fz-probes/9zq110/PAPER-c2-forms.md; on C1's head 0b2fc4ef2; read-only): the three forms (A today elem.diff(met).is_empty; B1 elem \u003c= met; B2 elem \u003c= heads) are EQUAL AS SETS: kernel test over descriptor_pool (195 descriptors incl. brands): all 38,025 pairs agree, no proof open. AT THE SITE across the 400 standing-corpus programs: 44 programs reach the arm \u003e= 100 times (~318k calls); 8,711 calls DISAGREE in 14 programs (seeds 29 38 57 59 64 102 193 208 250 285 331 337 350 392); same type sets get different answers on different calls; B1 and B2 also disagree with each other. Re-run with each disagreement also decided fresh (empty question table): 195 disagreements in the sample, ALL with open proof frames (\u003e 0); decided fresh all three forms agree on every one; in context each form sometimes differs from its own fresh answer (A in 42 of 195: A = fresh in 153, B1 64, B2 48). Reading: as set questions equal, but inside an open recursive proof each spelling opens different sub-questions which meet different assumptions: swapping A for B changes the CONDITIONAL answers seen mid-proof. Not shown: whether any settled answer/output changes (needs the build + census/corpus; question pins move). ROUTING (coordinator): do NOT build C2 yet.",
+      "timestamp": "2026-12-25T18:16:10Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "positive_fragment tests elem \u003c= head with is_subtype, not an emptiness walk over a built difference (emptiness.rs:264)",
   "type": "bug",
-  "updated_at": "2026-12-25T17:40:35Z"
+  "updated_at": "2026-12-25T18:16:10Z"
 }
