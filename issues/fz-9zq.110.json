@@ -7,9 +7,15 @@
   "id": "fz-9zq.110",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "PAPER from bugs-and-cleanup (2026-12-24; develop 17922aabc; fz-probes/9zq110/; nothing built): dmin340 and dmin738 still running at 60 s; dmin652 overflows (exit 134). WHERE: FunctionContract::apply -\u003e runtime_reading -\u003e solve_equations -\u003e settle -\u003e settled_node -\u003e absorb_axis -\u003e is_subtype_walked -\u003e list_clause_empty -\u003e cut_reach/surviving_terminators -\u003e map_line split -\u003e list_clause_empty; settle runs twice per solve (83/41/470 nodes). THREE SHAPES, ONE FAMILY (= fz-9zq.73: finite but combinatorial): (A) dmin340 LONG not infinite: ~7.08M asks per root over 27,568 distinct questions, every answer FORGOTTEN when its root ends (settled_node: 'every question walked rather than remembered: the node ids are about to be taken back'); EXPERIMENT (probe build): keep answers about the settle's nodes until the settle ends, drop before truncate: dmin340 ENDS exit 0 prints 1 (= Elixir), ~7.1M asks total. (B) dmin738: blowup within ONE root (~1,900 distinct questions, depth ~240, split enumeration inside each decision; keeping answers did not help). (C) dmin652: DEPTH (fresh questions at every level; overflow at depth ~1,700 with default stack; 64 MB stack reaches depth 8,000, 137,700 distinct questions at 120 s still rising). NOT the interning-protocol window (.107/.108): no ids minted, no re-entry; but protocol (b) puts normal-form judgements INTO settle, so settle-scoped answers are the first piece either way. Fix direction: (1) settle-scoped answers (removes 'walked rather than remembered' and the forget-at-root-end for settle nodes) -\u003e ticket; (2) (B) and (C) need .73's own fix: canonical question keys so split branches meet the same questions + the depth: not measured; NO cap or depth guard.",
+      "timestamp": "2026-12-25T04:02:39Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A @spec over two mutually recursive @types never returns, or overflows the stack",
   "type": "bug",
-  "updated_at": "2026-12-25T03:40:08Z"
+  "updated_at": "2026-12-25T04:02:39Z"
 }
