@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-25T03:40:08Z",
+  "description": "From JSON (propose 1798169990, 2026-12-24; develop 17922aabc, unpatched; found and reduced by an independent audit: /Users/j5n/Workspace/fz-probes/fold-proposal/given/audit/AUDIT.md). Smallest (fz-probes/fold-proposal/given/audit/programs/dmin340.fz, 7 lines): @type a :: binary | nonempty_improper_list(a, b) | []; @type b :: binary | nonempty_improper_list(maybe_improper_list(b, a), %{k: b}); @spec f(a) :: integer; def f(_), do: 1; IO.inspect(P.f([])) -\u003e killed at 20 s; Elixir prints 1. Also dmin738.fz (killed at 58 s) and dmin652.fz (stack overflow), same directory. WHERE: runtime_reading of the declared parameter -\u003e solve_equations -\u003e settle (an emptiness walk). NOT checked: infinite or only very long. RELATED: fz-9zq.73 (one emptiness check over a few dozen recursive types asks 20,000 sub-questions and can overflow the stack; same walk?), fz-9zq.107 (the same re-entry assertion fires when exact list cells are built from a written type in JSON's scratch arm (panic-oa.fz); NOT reached from surface @types on unpatched develop (9 spellings, 2,526 random systems); the inference route not tested). It blocks testing any design on the decoder with exact types (matters to fz-9zq.93). DONE WHEN: dmin340/738/652 compile and print 1 within the drive limit; the cause named (infinite vs long: count the settle walk's steps as a telemetry counter, pin it); red first; fix at the cause, no cap; removals named. Board searched (mutually, runtime_reading; limit 30): nothing equal. Owner: bugs-and-cleanup (paper first: reproduce, count the walk, say whether it is .73's family).",
+  "id": "fz-9zq.110",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "A @spec over two mutually recursive @types never returns, or overflows the stack",
+  "type": "bug",
+  "updated_at": "2026-12-25T03:40:08Z"
+}
