@@ -62,10 +62,19 @@ the full movement report, its blocked waits, and its read set. This is what an
 investigation reads: which formula ran, on what evidence, and what it moved.
 
 **Return ascents** — `fz.compiler2.return_type.defined` fires on every round
-that moves an activation's return evidence. It names the activation
+that moves an activation's return: its value moved, or a proof that it never
+returns was withdrawn. It names the activation
 (`root_id`/`function_id`/`arrow`) and projects the evidence standing after the
 round. The compiler keeps no counter of the rounds: a handler that wants one
 counts the events per activation.
+`fz.compiler2.return_type.concluded` fires where a `MaterializedExecutable` is
+produced, once for each, with the `ExecutableKey` and what its return was
+concluded to be (`ConcludedReturn`: a value, a proof the activation stored, or a
+call cycle with no base case). A producer that waits or fails says nothing.
+`fz.compiler2.return_type.no_base_case` fires for each proof that a call cycle
+has no way out, with the activations the proof newly covers. It names one of them
+again only when some analysis ran, or was queued to run, in between. Neither is in the public `--log-telemetry`
+stream.
 `fz.compiler2.type.clash_folded` fires where a type that repeated itself was
 folded instead of climbing. No count of ascents stops a compile: a climb that
 gains an atom or a constructor each round runs to its end, and the number of

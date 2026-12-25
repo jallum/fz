@@ -8,6 +8,9 @@
 
 mod map_warnings;
 mod refusal_proof;
+mod return_proof;
+
+pub(crate) use return_proof::{ConcludedReturn, Unanswered};
 
 use crate::fast_hash::{HashMap, HashSet};
 use std::any::Any;
@@ -66,9 +69,10 @@ use super::runtime::{self, RuntimeModuleCode};
 use super::scope::ScopeSnapshot;
 use super::semantic::{
     ActivationAnalysis, ActivationInput, ActivationInputAlternatives, ActivationInputMap, ActivationInputRow,
-    ActivationMap, CallSiteKey, CallSiteMap, CallSiteResolution, CallSiteSummary, CallSiteTargets, CallSiteTargetsMap,
-    CallableConstructionTargetKey, ContributionMap, ContributionReplace, ExecutableRuntimeDemand, JoinContribution,
-    RuntimeDemand, RuntimeDemandInputMap, RuntimeDemandTypeProjection, TargetDemandContribution,
+    ActivationMap, ActivationSlot, CallSiteAnswer, CallSiteKey, CallSiteMap, CallSiteMembership, CallSiteResolution,
+    CallSiteSummary, CallSiteTargets, CallSiteTargetsMap, CallableConstructionTargetKey, ContributionMap,
+    ContributionReplace, ExecutableRuntimeDemand, JoinContribution, PathResult, RuntimeDemand, RuntimeDemandInputMap,
+    RuntimeDemandTypeProjection, TargetDemandContribution,
 };
 use super::source::{QuotedSourceBuilder, QuotedSourceError, QuotedSourceRoot};
 use super::source_publish::first_clause_span;
@@ -1185,23 +1189,21 @@ impl World {
         self.activations.get(key).and_then(|slot| slot.analysis())
     }
 
-    /// The activation's current return EVIDENCE. `None` means the claim is
-    /// retracted or no path has produced a value yet — the ascent's bottom,
-    /// never the type `none`. Behind the settled gate, a still-`None` read
-    /// is the fixpoint fact "provably never returns" (Kleene), and only
-    /// there may consumers convert it to the empty type.
-    pub fn activation_return(&self, key: &ActivationKey) -> Option<Ty> {
+    /// What the activation last answered: a value, or why it has none. `None`
+    /// means nothing is published. Whether a missing value is a proof that
+    /// there is none is for `World::conclude_return` to say.
+    pub fn activation_return(&self, key: &ActivationKey) -> Option<PathResult> {
         self.fact_revision(&FactKey::ReturnType(key.clone()))?;
-        self.activations.get(key).and_then(|slot| slot.return_ty().cloned())
+        self.activations.get(key).and_then(ActivationSlot::return_answer)
     }
 
-    pub(crate) fn project_activation_return(&mut self, key: &ActivationKey) -> Option<Ty> {
+    pub(crate) fn project_activation_return(&mut self, key: &ActivationKey) -> Option<PathResult> {
         self.fact_revision(&FactKey::ReturnType(key.clone()))?;
         self.activations.project_return(&mut self.types, key, true)
     }
 
     pub(crate) fn has_activation_return(&self, key: &ActivationKey) -> bool {
-        self.activations.get(key).is_some_and(|slot| slot.has_return_evidence())
+        self.activations.get(key).is_some_and(|slot| slot.has_return_value())
     }
 
     pub(crate) fn call_return_projection(&mut self, key: &ActivationKey, inputs: &[Ty]) -> (FactKey, Option<Ty>) {
@@ -1226,7 +1228,7 @@ impl World {
             .iter()
             .find(|(guard, _)| **guard == inputs)
             .or_else(|| rows.iter().find(|(guard, _)| covered(guard)));
-        if let Some((guard, Some(answer))) = selected
+        if let Some((guard, PathResult::Value(answer))) = selected
             && !slot.covers_whole_return(&self.types, *answer)
         {
             let fact = FactKey::ReturnForInputs(key.clone(), std::rc::Rc::clone(guard));
@@ -1284,10 +1286,10 @@ impl World {
         forwarded
     }
 
-    pub(crate) fn activation_return_evidence(&self, key: &ActivationKey) -> Option<Ty> {
+    pub(crate) fn activation_return_evidence(&self, key: &ActivationKey) -> Option<PathResult> {
         #[cfg(test)]
         self.telemetry_query_count.set(self.telemetry_query_count.get() + 1);
-        self.activations.get(key).and_then(|slot| slot.return_ty().copied())
+        self.activations.get(key).and_then(ActivationSlot::return_answer)
     }
 
     fn conclude_activation_input_contributions(
@@ -1519,13 +1521,13 @@ impl World {
     }
 
     /// The callsite's published answer itself, unresolved state included.
-    pub fn callsite_resolution(&self, key: &CallSiteKey) -> Option<&CallSiteResolution<CallSiteSummary>> {
+    pub fn callsite_resolution(&self, key: &CallSiteKey) -> Option<&CallSiteAnswer> {
         #[cfg(test)]
         self.telemetry_query_count.set(self.telemetry_query_count.get() + 1);
         self.callsites.get(key)
     }
 
-    pub fn define_callsite_targets(&mut self, key: CallSiteKey, targets: CallSiteResolution<CallSiteTargets>) -> bool {
+    pub fn define_callsite_targets(&mut self, key: CallSiteKey, targets: CallSiteMembership) -> bool {
         self.callsite_targets.define(key, targets)
     }
 
@@ -4931,18 +4933,14 @@ impl World {
         self.activations.define_analysis(key, analysis)
     }
 
-    fn define_activation_return(&mut self, key: &ActivationKey, evidence: Option<Ty>) -> bool {
+    fn define_activation_return(&mut self, key: &ActivationKey, evidence: PathResult) -> bool {
         let rebased = self.work_graph.rebased(&Job::AnalyzeActivation(key.clone()));
         let changed = self.activations.define_return(&mut self.types, key, evidence, rebased);
         self.report_clash_folds(ClashSite::Return, key.function);
         changed
     }
 
-    pub fn define_callsite_summary(
-        &mut self,
-        key: CallSiteKey,
-        mut resolution: CallSiteResolution<CallSiteSummary>,
-    ) -> bool {
+    pub fn define_callsite_summary(&mut self, key: CallSiteKey, mut resolution: CallSiteAnswer) -> bool {
         if let CallSiteResolution::Resolved(summary) = &mut resolution {
             for target in &mut summary.targets {
                 self.types.address_inputs(&mut target.surface_inputs);
@@ -5587,17 +5585,13 @@ impl<T: Telemetry> ExecutionContext<'_, T> {
     }
 
     #[cfg(test)]
-    pub fn define_activation_return(&mut self, key: &ActivationKey, evidence: Option<Ty>) -> bool {
+    pub fn define_activation_return(&mut self, key: &ActivationKey, evidence: PathResult) -> bool {
         self.publish_activation_return(key, super::semantic::ReturnEvidence::Whole(evidence))
             .into_iter()
             .any(|(fact, changed)| matches!(fact, FactKey::ReturnType(_)) && changed)
     }
 
-    pub fn define_callsite_summary(
-        &mut self,
-        key: CallSiteKey,
-        resolution: CallSiteResolution<CallSiteSummary>,
-    ) -> bool {
+    pub fn define_callsite_summary(&mut self, key: CallSiteKey, resolution: CallSiteAnswer) -> bool {
         let changed = self.world.define_callsite_summary(key.clone(), resolution);
         if changed {
             self.emit_world_key(&["fz", "compiler2", "callsite", "defined"], &key);

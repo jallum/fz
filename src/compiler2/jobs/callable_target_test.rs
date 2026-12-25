@@ -184,6 +184,7 @@ fn owner_fact_redefinition_replaces_the_target_through_its_producer() {
         .callable_origin(key.value)
         .expect("target owner callable producer")
         .clone();
+    let callsites = owner_facts.callsites().clone();
     let mut replacement_analysis = owner_facts.analysis;
     let atom = world.types_mut().atom();
     replacement_analysis.value_types.insert(producer.captures[0], atom);
@@ -192,6 +193,7 @@ fn owner_fact_redefinition_replaces_the_target_through_its_producer() {
         &tel,
         &key.owner,
         replacement_analysis,
+        callsites,
     );
     assert!(world.define_executable_facts(key.owner.clone(), replacement_facts));
     let owner_fact = FactKey::ExecutableFacts(key.owner.clone());

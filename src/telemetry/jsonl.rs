@@ -1581,9 +1581,11 @@ fn write_compiler2_semantic(out: &mut String, ev: &Event<'_, '_, '_>) {
     };
     match ev.name {
         ["fz", "compiler2", "return_type", "defined"] => {
-            out.push_str(",\"semantic\":{\"return\":");
-            write_optional_type(out, world, world.activation_return_evidence(activation));
-            out.push('}');
+            if let Some(answer) = world.activation_return_evidence(activation) {
+                out.push_str(",\"semantic\":{");
+                write_answer(out, world, answer);
+                out.push('}');
+            }
         }
         ["fz", "compiler2", "activation_analysis", "defined"] => {
             if let Some(analysis) = world.activation_analysis(activation) {
@@ -1635,23 +1637,40 @@ fn write_types(out: &mut String, world: &crate::compiler2::World, types: &[crate
     out.push(']');
 }
 
-fn write_optional_type(out: &mut String, world: &crate::compiler2::World, ty: Option<crate::compiler2::Ty>) {
-    match ty {
-        Some(ty) => write_str_lit(out, &world.types().display(&ty)),
-        None => out.push_str("null"),
+/// What a return or a call answers: its type, or `null` with why there is
+/// none.
+fn write_answer(out: &mut String, world: &crate::compiler2::World, answer: crate::compiler2::PathResult) {
+    out.push_str("\"return\":");
+    if let Some(ty) = answer.value() {
+        return write_str_lit(out, &world.types().display(&ty));
     }
+    let (kind, why) = answer.kind();
+    out.push_str("null,\"return_kind\":");
+    write_str_lit(out, kind);
+    out.push_str(",\"return_why\":");
+    write_str_lit(out, why);
+}
+
+fn write_settled_return(out: &mut String, world: &crate::compiler2::World, returned: crate::compiler2::Ty) {
+    out.push_str("\"return\":");
+    write_str_lit(out, &world.types().display(&returned));
 }
 
 /// A reached callsite's published answer. The unresolved state renders as
-/// itself -- it is a value, not a gap in the stream (fz-kdt.69.2).
+/// itself -- it is a value, not a gap in the stream -- with what the call
+/// answers though no target is named.
 fn write_callsite_resolution(
     out: &mut String,
     world: &crate::compiler2::World,
-    resolution: &crate::compiler2::CallSiteResolution<crate::compiler2::CallSiteSummary>,
+    resolution: &crate::compiler2::CallSiteAnswer,
 ) {
-    match resolution.resolved() {
-        None => out.push_str("{\"unresolved\":true}"),
-        Some(summary) => write_callsite_summary(out, world, summary),
+    match resolution {
+        crate::compiler2::CallSiteResolution::Unresolved(answer) => {
+            out.push_str("{\"unresolved\":true,");
+            write_answer(out, world, *answer);
+            out.push('}');
+        }
+        crate::compiler2::CallSiteResolution::Resolved(summary) => write_callsite_summary(out, world, summary),
     }
 }
 
@@ -1660,17 +1679,20 @@ fn write_callsite_summary(
     world: &crate::compiler2::World,
     summary: &crate::compiler2::CallSiteSummary,
 ) {
-    out.push_str("{\"return\":");
-    write_optional_type(out, world, summary.return_ty);
+    out.push('{');
+    write_answer(out, world, summary.return_ty);
     out.push_str(",\"targets\":");
-    write_call_targets(out, world, &summary.targets);
+    write_call_targets(out, world, &summary.targets, write_answer);
     out.push('}');
 }
 
-fn write_call_targets(
+/// `write_return` writes what these targets hold of their returns: what a walk
+/// was answered, or the type a settled target has.
+fn write_call_targets<R: Copy>(
     out: &mut String,
     world: &crate::compiler2::World,
-    targets: &[crate::compiler2::CallTargetSummary],
+    targets: &[crate::compiler2::CallTargetSummary<R>],
+    write_return: fn(&mut String, &crate::compiler2::World, R),
 ) {
     out.push('[');
     for (index, target) in targets.iter().enumerate() {
@@ -1708,8 +1730,8 @@ fn write_call_targets(
         out.push_str(if target.narrowed { "true" } else { "false" });
         out.push_str(",\"inputs\":");
         write_types(out, world, &target.surface_inputs);
-        out.push_str(",\"return\":");
-        write_optional_type(out, world, target.return_ty);
+        out.push(',');
+        write_return(out, world, target.return_ty);
         out.push('}');
     }
     out.push(']');
@@ -1732,13 +1754,13 @@ fn write_callsite_routed(
         CallRoute::None => out.push_str("\"none\",\"destinations\":[]"),
         CallRoute::Direct(target) => {
             out.push_str("\"direct\",\"destinations\":");
-            write_call_targets(out, world, std::slice::from_ref(target));
+            write_call_targets(out, world, std::slice::from_ref(target), write_settled_return);
         }
         CallRoute::Dispatch(dispatch) => {
             out.push_str("\"dispatch\",\"tests\":");
             push_u64(out, dispatch.plan.graph.test_count() as u64);
             out.push_str(",\"destinations\":");
-            write_call_targets(out, world, &dispatch.targets);
+            write_call_targets(out, world, &dispatch.targets, write_settled_return);
         }
     }
     out.push('}');
