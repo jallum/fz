@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-25T17:40:34Z",
+  "description": "From bugs-and-cleanup part (2) paper (fz-probes/9zq110/PAPER-fanout.md; on 47db3a5df/#1687). C1: emptiness.rs:260 builds head_meet ∩ elem_meet on every walk and keeps nothing (dmin738: 7,015 calls, 1.95M pairs, up to 2,187 clauses out). It is a meet of ONE set (heads U elems): serve it from the Meets memo of fz-9zq.110.2. PREDICTION (counts): calls build once per distinct such set; dmin738's 1.95M pairs fall by the repeat share; answers identical (random-systems census 3,001: exit+stdout sha identical); the distiller's counts identical; pins fall only. DONE WHEN: red = a pinned counter (builds of this meet == distinct sets) on a small recursive system; the per-walk build removed; both profiles; gate. Stacks on #1687 (base = the lower branch). Owner: bugs-and-cleanup.",
+  "id": "fz-9zq.110.3",
+  "labels": [],
+  "parent": "fz-9zq.110",
+  "priority": 2,
+  "status": "open",
+  "title": "positive_fragment's head meet is served by the meets memo (emptiness.rs:260)",
+  "type": "bug",
+  "updated_at": "2026-12-25T17:40:34Z"
+}
