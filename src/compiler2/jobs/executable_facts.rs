@@ -2,7 +2,7 @@
 
 use super::super::drive::{FactKey, JobEffects, settled_uses};
 use super::super::executable_facts::{
-    field_filling_reaches, out_of_cycle_callee_facts, project_executable_facts, settled_callsites,
+    field_filling_reaches, out_of_cycle_callee_facts, project_executable_facts, settled_callsites, settled_return,
 };
 use super::super::identity::ExecutableKey;
 use super::super::world::World;
@@ -36,7 +36,11 @@ pub(super) fn derive_executable_facts(
         .expect("settled activation analysis fact should have analysis")
         .clone();
     let analyzed = FactKey::ActivationAnalyzed(activation.clone());
-    let mut prerequisites = vec![analyzed, FactKey::EntryDispatch(activation.function)];
+    let mut prerequisites = vec![
+        analyzed,
+        FactKey::ReturnType(activation.clone()),
+        FactKey::EntryDispatch(activation.function),
+    ];
     if !world.function_body_shape(activation.function).is_extern() {
         // An extern has no lowered body; its wire ABI comes from its
         // contract, which the activation analysis this job already waited
@@ -56,6 +60,7 @@ pub(super) fn derive_executable_facts(
         });
     }
 
+    let concluded_return = settled_return(world, tel, activation)?;
     let callsites = settled_callsites(world, tel, activation, &analysis)?;
     let reaches = field_filling_reaches(world, executable, &callsites);
     let unsettled: Vec<_> = reaches
@@ -86,7 +91,7 @@ pub(super) fn derive_executable_facts(
     }
     prerequisites.extend(callee_facts);
 
-    let facts = project_executable_facts(world, tel, executable, analysis, callsites);
+    let facts = project_executable_facts(world, tel, executable, analysis, concluded_return, callsites);
     let fact = FactKey::ExecutableFacts(executable.clone());
     let changed = world.define_executable_facts(executable.clone(), facts);
     Ok(JobEffects {

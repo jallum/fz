@@ -14,8 +14,8 @@ use super::super::pull::{
     ProductKey, ProductReadContext, ProductValue, PullOutcome, PullWait, TransportCarrier, TransportLayout,
 };
 use super::super::semantic::{
-    CallableDemand, CallableFlowFact, CallableSurface, CallableTarget, ExecutableRuntimeDemand, PathResult,
-    RuntimeDemand, SelectedCallee, SettledCallSite, SettledTarget, ShapeDemand, TUPLE_LANE_BUDGET,
+    CallableDemand, CallableFlowFact, CallableSurface, CallableTarget, ExecutableRuntimeDemand, RuntimeDemand,
+    SelectedCallee, SettledCallSite, SettledTarget, ShapeDemand, TUPLE_LANE_BUDGET,
 };
 use super::super::transport::{
     BoundaryDescr, BoundaryFacts, BoundaryId, CallableConstructionCapture, CallableConstructionFact,
@@ -303,8 +303,10 @@ fn produce_generic_callable_owner(
             boundary_facts: HashMap::default(),
         })));
     }
-    if let Some(fact) = generic_owner_ty_fact(executable, position) {
-        let fact = FactUse::settled(fact);
+    // The type of an input is read out of the joined evidence; every other
+    // position's type is among the executable's facts.
+    if let TransportPosition::ExecutableInput { .. } = position {
+        let fact = FactUse::settled(FactKey::ActivationInputs(executable.activation.clone()));
         if !context.read_fact(world, fact.clone()) {
             return PullOutcome::wait_on_fact(fact);
         }
@@ -482,23 +484,6 @@ fn project_owner_answer(
     }
 }
 
-/// The settled fact a generic callable-owner position reads its analyzed type
-/// out of, if any. The owner's own job settles it here; a group member's job
-/// already settled its own, so the group resolution reads members' types
-/// without re-subscribing.
-fn generic_owner_ty_fact(executable: &ExecutableKey, position: &TransportPosition) -> Option<FactKey> {
-    match position {
-        TransportPosition::ExecutableInput { .. } => Some(FactKey::ActivationInputs(executable.activation.clone())),
-        TransportPosition::ExecutableReturn { .. } | TransportPosition::ReturnPayload { .. } => {
-            Some(FactKey::ReturnType(executable.activation.clone()))
-        }
-        TransportPosition::Value { .. }
-        | TransportPosition::CallArg { .. }
-        | TransportPosition::EntryCapture { .. }
-        | TransportPosition::ResumePayload { .. } => None,
-    }
-}
-
 /// The column type of an executable's input, read from the joined input
 /// evidence when it exists and from the activation key otherwise. The input
 /// an executable takes beyond its activation's is a destination. `None` where
@@ -517,8 +502,8 @@ pub(super) fn joined_input_ty(world: &mut World, executable: &ExecutableKey, ind
 }
 
 /// The analyzed type a position's layout is derived for, or `None` when the
-/// position has none to speak of: a return whose activation has no return type
-/// yet, an entry capture the entry does not have. Layout derivation and the
+/// position has none to speak of: the return of an activation that never
+/// returns, an entry capture the entry does not have. Layout derivation and the
 /// callable-construction owners read the type from here, so a position's owner
 /// is described by the same type its layout was derived from.
 pub(super) fn position_ty(
@@ -563,12 +548,10 @@ pub(super) fn position_ty(
         // word the wrapper hands back. Deriving the delivered case from the
         // caller's OWN return instead compiled the two halves of one calling
         // convention against different lane counts.
-        TransportPosition::ExecutableReturn { .. } => world
-            .project_activation_return(&executable.activation)
-            .and_then(PathResult::value),
-        TransportPosition::ReturnPayload { .. } if position_aliases_caller_return(facts, position) => world
-            .project_activation_return(&executable.activation)
-            .and_then(PathResult::value),
+        TransportPosition::ExecutableReturn { .. } => facts.concluded_return().value(),
+        TransportPosition::ReturnPayload { .. } if position_aliases_caller_return(facts, position) => {
+            facts.concluded_return().value()
+        }
         TransportPosition::ReturnPayload { callsite, .. } => {
             let (value, _) = callsite_result(facts.body(), *callsite)?;
             Some(value_ty(world, &value))

@@ -16,6 +16,7 @@ use crate::compiler2::semantic::{
 };
 use crate::compiler2::types::Types;
 use crate::compiler2::value_sources::ValueSources;
+use crate::compiler2::world::ConcludedReturn;
 
 /// A field-demand vector is a prefix, and a prefix can be longer than the
 /// tuple in front of it: one value's type spans several arities, and a clause
@@ -148,6 +149,7 @@ fn step_facts() -> (ExecutableKey, ExecutableFacts) {
         need: ExecutableNeed::Value,
     };
     let facts = ExecutableFacts {
+        concluded_return: ConcludedReturn::NoBaseCase,
         analysis: ActivationAnalysis {
             trimmed: Default::default(),
             input_rows: Vec::new(),
@@ -317,6 +319,7 @@ fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads()
         need: ExecutableNeed::Value,
     };
     let facts = ExecutableFacts {
+        concluded_return: ConcludedReturn::NoBaseCase,
         analysis: ActivationAnalysis {
             trimmed: Default::default(),
             input_rows: Vec::new(),
@@ -372,6 +375,7 @@ mod tests {
     use crate::compiler2::body::ControlEntryOrigin;
     use crate::compiler2::types::Types;
     use crate::compiler2::value_sources::ValueSources;
+    use crate::compiler2::world::ConcludedReturn;
     use crate::source::Span;
 
     #[test]
@@ -392,6 +396,7 @@ mod tests {
         let int_surface = CallableSurface::new(vec![int], &mut types);
         let atom_surface = CallableSurface::new(vec![atom], &mut types);
         let facts = ExecutableFacts {
+            concluded_return: ConcludedReturn::NoBaseCase,
             analysis: ActivationAnalysis {
                 trimmed: Default::default(),
                 input_rows: Vec::new(),

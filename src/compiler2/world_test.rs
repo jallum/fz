@@ -2480,7 +2480,9 @@ fn resolving_a_published_unresolved_edge_wakes_its_readers() {
 
     let (first, _) = publish(
         &mut world,
-        super::semantic::CallSiteResolution::Unresolved(super::semantic::PathResult::Awaited),
+        super::semantic::CallSiteResolution::Unresolved(super::semantic::PathResult::Unknown(
+            super::semantic::UnknownWhy::Awaited,
+        )),
     );
     assert!(first, "a reached callsite's first edge is a content change");
     world.complete_job(
@@ -2493,7 +2495,9 @@ fn resolving_a_published_unresolved_edge_wakes_its_readers() {
 
     let (repeat, quiet) = publish(
         &mut world,
-        super::semantic::CallSiteResolution::Unresolved(super::semantic::PathResult::Awaited),
+        super::semantic::CallSiteResolution::Unresolved(super::semantic::PathResult::Unknown(
+            super::semantic::UnknownWhy::Awaited,
+        )),
     );
     assert!(!repeat, "re-emitting the same unresolved edge must move no revision");
     assert!(
@@ -2513,9 +2517,9 @@ fn resolving_a_published_unresolved_edge_wakes_its_readers() {
             activation_inputs: None,
             extern_params: None,
             extern_projects: None,
-            return_ty: super::semantic::PathResult::Awaited,
+            return_ty: super::semantic::PathResult::Unknown(super::semantic::UnknownWhy::Awaited),
         }],
-        return_ty: super::semantic::PathResult::Awaited,
+        return_ty: super::semantic::PathResult::Unknown(super::semantic::UnknownWhy::Awaited),
     });
     let (grew, wake) = publish(&mut world, resolved);
     assert!(grew, "unresolved -> resolved is a content change");

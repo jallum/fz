@@ -3,6 +3,7 @@ use crate::compiler2::semantic::{
     CallSiteResolution, CallSiteSummary, CallTargetSummary, EntryReachability, NoReturnWhy, PathResult, SelectedCallee,
 };
 use crate::compiler2::transport::{LaneId, TransportCarrier};
+use crate::compiler2::world::ConcludedReturn;
 use crate::compiler2::{ActivationKey, FunctionId};
 use crate::fz_ir::{ExternAbi, ExternTy};
 use crate::telemetry::ConfiguredTelemetry;
@@ -539,6 +540,7 @@ fn an_explicitly_proven_dead_tail_does_not_need_a_backend_target() {
             &telemetry,
             &executable,
             analysis,
+            ConcludedReturn::NoBaseCase,
             HashMap::default(),
         );
         let pruned = facts.pruned_body();
