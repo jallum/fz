@@ -19,11 +19,15 @@
     {
       "text": "AUDIT from JSON (2026-12-24; fold-proposal/heads/audit/AUDIT.md; develop 17922aabc): deleting the row's head-forgetting FIXES m3B and TIGHTENS types (four red tests' new types are correct and narrower against Elixir) but five programs that finish on develop stop finishing: fixture 01979 and g22 hang inside the fold's equation solving; generated 278's row shrinks forever from a fold answer that is not a fixed point of the step; 163/350 hang in one job (operation not identified). So the head-forgetting HIDES fold faults by mixing cases; this ticket has no fix apart from the fold's replacement: JSON keeps it with fz-9zq.93, not as a separate change. (Counts as evidence that the fold design is the blocker: no PR from here.)",
       "timestamp": "2026-12-25T01:57:34Z"
+    },
+    {
+      "text": "FINDING from JSON (2026-12-26; UNAUDITED; develop 17922aabc + head-forgetting deletion + counters; fz-probes/fold-proposal/taint/rerun-D/NOTES.md): three programs that stop finishing when the stored row keeps its list heads (g22, generated seeds 163 and 350) are all inside ONE kernel question: 'is this tuple clause covered' in settle (absorb_axis \u003e is_subtype \u003e list_clause_pieces/is_empty, 1,300-2,500 frames deep) on operands with NO type variables, every counted unknown-substitution flat. 163: minting a call key (widen_literals); 350: a union of two clause returns (returns after 20-40 s); g22: the fold of a published return. A ground kernel COST fault, not the fold's design, not rule-15 taint: the head-forgetting at world.rs:1477 is partly hiding this cost. 278 does not finish by design (head column deepens each round); 01979 undetermined (4,047 equation systems solved, 5 distinct). NEIGHBOURS: fz-9zq.71, fz-9zq.62.77.15 (merged), fz-9zq.66; and the fz-9zq.110 family (settle emptiness walk: #1685/#1687/#1688).",
+      "timestamp": "2026-12-26T22:59:34Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "A valid program is refused because the stored input row drops a list's head: the clause that never matches reaches an extern whose spec fails",
   "type": "bug",
-  "updated_at": "2026-12-25T01:57:34Z"
+  "updated_at": "2026-12-26T22:59:34Z"
 }
