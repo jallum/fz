@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-26T22:32:09Z",
+  "description": "From JSON (propose 1798324302, 2026-12-26; found building fz-9zq.93.12's second commit 839bee23b, local, on 1a9fe52e5; audit /Users/j5n/Workspace/fz-probes/fold-proposal/unknown-return/commit-audit/AUDIT-4.md item 6). FACT: src/compiler2/jobs/artifact.rs:66-72 waits on settled ReturnType and takes NO data from it. It exists only because run in product_drive/agenda.rs calls settle_waits BEFORE task.demand; park_on_gates (drive.rs:952) parks DeriveExecutableFacts on settled ActivationAnalyzed, returns 0 because that producer already ran, and the drive gives up without settling the new wait. REPRO (builder's): delete the wait =\u003e every program stops with internal/unresolved-wait. The one-line agenda fix (settle again after such a demand) moves the pinned count at work_start_reason_test.rs:257 from 1220 to 1221 (total stays 2776); the builder reverted it: a pin RISE is the user's to allow. The wait is SCAFFOLDING and this ticket is its removal. DONE WHEN: the data-less wait removed; the drive settles a wait created by a demand after the round's settle (the one cause); every program still compiles (matrix, workspace); the pin at work_start_reason_test.rs:257 and every moved count named: the 1220 -\u003e 1221 RISE goes to the user BEFORE commit (unless the removal also removes the wake it adds: measure); telemetry shows the settle-after-demand event; docs. Related: fz-9zq.62.77.6 (settling waits at quiescence), fz-sc8.129 (closed; the same park-on-gate path), fz-jxo.2 (the 1,211 -\u003e 1,220 pin rise the user ruled on 00420). Board searched (settle_waits, unresolved-wait, data-less; limit 30): nothing open equal. Owner: unassigned (JSON proposed; static-reach knows the drive: fz-jxo family).",
+  "id": "fz-jxo.8",
+  "labels": [],
+  "parent": "fz-jxo",
+  "priority": 2,
+  "status": "open",
+  "title": "The drive settles a wait that a demand creates after the round's settle; the artifact producer's data-less wait on a settled ReturnType goes",
+  "type": "bug",
+  "updated_at": "2026-12-26T22:32:09Z"
+}
