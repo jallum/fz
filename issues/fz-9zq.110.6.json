@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-26T23:42:27Z",
+  "description": "Scaffolding-removal ticket (price of fz-9zq.110.5): that PR keys summary cells as Factor::SummaryTails{elem, last} because a read-only TyCtx walk cannot intern; the tails are a function of those two interned types so the key is exact, but it is a SECOND KEY KIND (the kernel's other memos key on a Ty or a fixed tuple of Tys: ElementDifferences (Ty, Ty), TyMemo\u003cTy\u003e, activation_key_arrows (Ty, bool, bool)). REMOVAL: the SummaryTails key kind, by making ConsSig carry its tails as an interned Ty at construction (a data-model change to ListSig: data-model up). DEPENDS on / overlaps: fz-9zq.91 (a list is one stored form: tuple-axis carve; ConsSig changes shape: do this INSIDE .91's design, not before it) and the interning-protocol decision (.107/.108/.105: protocol (b) puts normal-form judgements on nodes). DONE WHEN: no SummaryTails; the meet of a summary clause's tails served by the same Meets table keyed on interned Tys; counts identical; both profiles; gate. Board searched under .110 and .91: nothing equal. Owner: unassigned; hold behind .91.",
+  "id": "fz-9zq.110.6",
+  "labels": [],
+  "parent": "fz-9zq.110",
+  "priority": 3,
+  "status": "open",
+  "title": "A list signature carries its tails as an interned type, so the SummaryTails key goes",
+  "type": "task",
+  "updated_at": "2026-12-26T23:42:27Z"
+}
