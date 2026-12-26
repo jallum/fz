@@ -23,11 +23,15 @@
     {
       "text": "FINDING from JSON (2026-12-26; UNAUDITED; develop 17922aabc + head-forgetting deletion + counters; fz-probes/fold-proposal/taint/rerun-D/NOTES.md): three programs that stop finishing when the stored row keeps its list heads (g22, generated seeds 163 and 350) are all inside ONE kernel question: 'is this tuple clause covered' in settle (absorb_axis \u003e is_subtype \u003e list_clause_pieces/is_empty, 1,300-2,500 frames deep) on operands with NO type variables, every counted unknown-substitution flat. 163: minting a call key (widen_literals); 350: a union of two clause returns (returns after 20-40 s); g22: the fold of a published return. A ground kernel COST fault, not the fold's design, not rule-15 taint: the head-forgetting at world.rs:1477 is partly hiding this cost. 278 does not finish by design (head column deepens each round); 01979 undetermined (4,047 equation systems solved, 5 distinct). NEIGHBOURS: fz-9zq.71, fz-9zq.62.77.15 (merged), fz-9zq.66; and the fz-9zq.110 family (settle emptiness walk: #1685/#1687/#1688).",
       "timestamp": "2026-12-26T22:59:34Z"
+    },
+    {
+      "text": "CROSS-CHECK from bugs-and-cleanup (2026-12-26; /Users/j5n/Workspace/fz-probes/9zq110/PAPER-93-11-check.md; arm-D on develop 17922aabc vs on the .110 stack head 0b2fc4ef2 (#1685/#1687/#1688); whole-process probe; drive limit raised to 295 s in the probe trees only; 300 s cap, 64 MB; counts): seed 163: dev does not end; stack ENDS in 12.6 s with Elixir's output {[:c], [:z], [], [:z]} (inside the unchanged 15 s limit): asks 5.51M -\u003e 1.14M, covers 9.06G (dev at cap) -\u003e 251M. seed 350: dev does not end; stack ENDS in 30.7 s with Elixir's output {[1], [:a, 7, 7, :z], [[1], :z]}: asks 160M -\u003e 8.97M, covers 1.50G -\u003e 691M. g22: ends on NEITHER: same cost on both arms (25.7M vs 24.8M asks, 15.0G vs 15.1G covers), 97.1%% at split.rs:322 in list_clause_pieces: tails = tails.intersect(\u0026cell_tails(cx, cons)): the meet of a clause's positive cells' tails, rebuilt each call: the same question positive_fragment answers, asked by a SECOND implementation the .110 memo does not serve (cell_tails builds a Descr, not an interned type). So 163 and 350 lose their blockers through exactly #1687 and #1688; g22 needs list_clause_pieces to share the one meet.",
+      "timestamp": "2026-12-26T23:13:28Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "A valid program is refused because the stored input row drops a list's head: the clause that never matches reaches an extern whose spec fails",
   "type": "bug",
-  "updated_at": "2026-12-26T22:59:34Z"
+  "updated_at": "2026-12-26T23:13:28Z"
 }
