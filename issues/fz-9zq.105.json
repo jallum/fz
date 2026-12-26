@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-24T03:53:14Z",
@@ -22,8 +22,8 @@
     }
   ],
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "The committing normal form builds a non-member that names a member (assert_cycles_stay_in_cluster): 62 of 3,000 random systems, 39 of them overflow the stack printing the panic",
   "type": "bug",
-  "updated_at": "2026-12-24T16:17:04Z"
+  "updated_at": "2026-12-26T23:19:13Z"
 }
