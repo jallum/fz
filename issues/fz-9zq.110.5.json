@@ -7,9 +7,15 @@
   "id": "fz-9zq.110.5",
   "labels": [],
   "parent": "fz-9zq.110",
+  "comments": [
+    {
+      "text": "STEP ONE RESULT from bugs-and-cleanup (2026-12-26; PAPER-110-5-step1.md; probe tails-site-probe.patch; arm-D on 0b2fc4ef2; counts): g22, 120 s, does not end: 6,290,462 calls over 138,384 distinct sets = 45.5 builds per set, from list_clause_empty; 99.2%% of the clauses have an exact tail; the projection callers (list_heads/tails/endings) make 994 calls; 163 and 350 hardly reach the site (56 projection calls each). EQUIVALENCE: on summary clauses (81 pairs, no []): list_clause_pieces and positive_fragment agree on emptiness 81/81 and the intersection of cell_tails = the cell tails of the fragment's elem/last meets 81/81; with [] in the positives 30 of 324 differ: only clause_holds_empty answering first, not the meet. CORRECTION to this ticket's framing: list_clause_empty routes every clause with an exact tail to list_clause_pieces and positive_fragment never answers those: on the hot path list_clause_pieces is the ONLY emptiness implementation; what is duplicated is the MEET (intersection over interned tail/head Tys, rebuilt 45x per set), exactly what emptiness::Meets (#1687) answers once per set. RETITLED accordingly. STEP TWO (coordinator, 2026-12-26): list_clause_pieces takes its positive heads and tails meets from the one Meets table; red first: a pinned builds count on a g22-shaped clause set (exact tails, repeated); stacked on #1688; REMOVAL: the hand-rolled intersection loop at split.rs:315-323; include interning the summary cells' cons(E, L) U L (0.8%% of g22's calls) so the loop goes WHOLE.",
+      "timestamp": "2026-12-26T23:19:50Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "list_clause_pieces takes its heads and tails meets from the one Meets table (split.rs:315-323)",
   "type": "bug",
-  "updated_at": "2026-12-26T23:19:49Z"
+  "updated_at": "2026-12-26T23:19:50Z"
 }
