@@ -9,7 +9,7 @@
   "parent": "fz-9zq.110",
   "priority": 2,
   "status": "open",
-  "title": "list_clause_pieces asks its tails meet of the one memoised implementation, not a second one (split.rs:322)",
+  "title": "list_clause_pieces takes its heads and tails meets from the one Meets table (split.rs:315-323)",
   "type": "bug",
-  "updated_at": "2026-12-26T23:13:29Z"
+  "updated_at": "2026-12-26T23:19:49Z"
 }
