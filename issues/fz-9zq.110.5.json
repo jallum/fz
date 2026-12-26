@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-26T23:13:29Z",
+  "description": "From bugs-and-cleanup's .93.11 cross-check (2026-12-26; PAPER-93-11-check.md; arm-D on 0b2fc4ef2). g22 (head-forgetting deleted) ends on neither develop nor the .110 stack: same cost (25.7M vs 24.8M asks; 15.0G vs 15.1G covers checks); 97.1%% of covers at split.rs:322 in list_clause_pieces: tails = tails.intersect(\u0026cell_tails(cx, cons)). That is the meet of a clause's positive cells' tails, REBUILT on every call: the same question positive_fragment answers (the Meets memo of fz-9zq.110.2/.3), asked by a SECOND implementation the memo does not serve: cell_tails builds a Descr (cons(E, L) U L), not an interned type, so the set-keyed memo does not apply as it stands. ONE QUESTION, ONE IMPLEMENTATION (project rule): count the implementations first; fold the second into the first; the REMOVAL is the second implementation (or the per-call intersect). PREDICTION (counts): with arm-D, g22's covers checks at split.rs:322 fall by the repeat share (builds per distinct type-set, as .110.2: 99.9%% repeats there); answers identical (3,001-system census; the standing corpus 400 exit+stdout; g22's output = the hand oracle). STEP ONE (paper/read-only): are the two meets the same value for the same operands (equivalence by test over descriptor_pool) and what is the build count per distinct set at split.rs:322; step two: the fold, red first (a pinned builds counter), stacked on #1688. Does NOT depend on arm-D: the ticket lands on develop's own code; arm-D is the probe that reveals it. Board searched under .110 and .93.11: nothing equal. Owner: bugs-and-cleanup.",
+  "id": "fz-9zq.110.5",
+  "labels": [],
+  "parent": "fz-9zq.110",
+  "priority": 2,
+  "status": "open",
+  "title": "list_clause_pieces asks its tails meet of the one memoised implementation, not a second one (split.rs:322)",
+  "type": "bug",
+  "updated_at": "2026-12-26T23:13:29Z"
+}
