@@ -7,7 +7,7 @@ use std::ops::ControlFlow;
 use super::conj::Conj;
 use super::descr::Descr;
 use super::sigs::{ArrowSig, ClosureLit, ConsSig, ListSig, ResourceSig, TupleSig};
-use super::split::{Coordinate, Pieces, clause_pieces, inhabited_pieces};
+use super::split::{Coordinate, Pieces, clause_pieces, inhabited_pieces, summary_tails};
 use super::{Coord, Ty, TyCtx};
 use std::rc::Rc;
 
@@ -66,20 +66,73 @@ enum Evidence {
     /// The meet of `types`, a sorted set of interned types.
     Inhabited {
         met: Met,
-        types: Vec<Ty>,
+        types: Vec<Factor>,
     },
 }
 
-/// The meet of a set of types: the type itself when the set has one, else
-/// the meet `Meets` keeps for the set.
+/// The meet of a set of factors: the type itself when the set is one type,
+/// else the meet `Meets` keeps for the set.
 #[derive(Clone)]
-enum Met {
+pub(super) enum Met {
     One(Ty),
     Kept(Rc<Descr>),
 }
 
+/// One factor of a meet: an interned type, or what follows the first cell of
+/// a summary cell, which is a function of its elements and terminator.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(test, derive(Debug))]
+pub(super) enum Factor {
+    Type(Ty),
+    SummaryTails { elem: Ty, last: Ty },
+}
+
+impl Factor {
+    /// What follows a cell's first cell.
+    pub(super) fn tails_of(cell: ConsSig) -> Self {
+        match cell.tail {
+            Some(tail) => Self::Type(tail),
+            None => Self::SummaryTails {
+                elem: cell.elem,
+                last: cell.last,
+            },
+        }
+    }
+
+    fn descr(self, cx: TyCtx<'_>) -> Cow<'_, Descr> {
+        match self {
+            Self::Type(ty) => Cow::Borrowed(cx.descr(&ty)),
+            Self::SummaryTails { elem, last } => Cow::Owned(summary_tails(cx, elem, last)),
+        }
+    }
+
+    fn types(self) -> impl Iterator<Item = Ty> {
+        let (first, second) = match self {
+            Self::Type(ty) => (ty, None),
+            Self::SummaryTails { elem, last } => (elem, Some(last)),
+        };
+        std::iter::once(first).chain(second)
+    }
+}
+
 impl Met {
-    fn descr<'s>(&'s self, cx: TyCtx<'s>) -> &'s Descr {
+    /// The meet of `factors`, built once for each set of them.
+    pub(super) fn of(cx: TyCtx<'_>, mut factors: Vec<Factor>) -> Self {
+        factors.sort_unstable();
+        factors.dedup();
+        if let [Factor::Type(ty)] = factors.as_slice() {
+            return Self::One(*ty);
+        }
+        Self::Kept(cx.meets.met(cx, &factors, || {
+            factors
+                .iter()
+                .map(|factor| factor.descr(cx))
+                .reduce(|met, factor| Cow::Owned(met.intersect(&factor)))
+                .map_or_else(Descr::any, Cow::into_owned)
+        }))
+    }
+
+    pub(super) fn descr<'s>(&'s self, cx: TyCtx<'s>) -> &'s Descr {
         match self {
             Self::One(ty) => cx.descr(ty),
             Self::Kept(d) => d,
@@ -101,12 +154,12 @@ impl Evidence {
     fn meet(self, cx: TyCtx<'_>, ty: Ty) -> Self {
         match self {
             Self::Empty => Self::Empty,
-            Self::Unconstrained => Self::inhabited(cx, Met::One(ty), vec![ty]),
+            Self::Unconstrained => Self::inhabited(cx, Met::One(ty), vec![Factor::Type(ty)]),
             Self::Inhabited { met, mut types } => {
-                let Err(at) = types.binary_search(&ty) else {
+                let Err(at) = types.binary_search(&Factor::Type(ty)) else {
                     return Self::Inhabited { met, types };
                 };
-                types.insert(at, ty);
+                types.insert(at, Factor::Type(ty));
                 let met = cx.meets.met(cx, &types, || met.descr(cx).intersect(cx.descr(&ty)));
                 Self::inhabited(cx, Met::Kept(met), types)
             }
@@ -127,7 +180,7 @@ impl Evidence {
                     types: their_types,
                 },
             ) => {
-                let mut union: Vec<Ty> = types.iter().chain(their_types).copied().collect();
+                let mut union: Vec<Factor> = types.iter().chain(their_types).copied().collect();
                 union.sort_unstable();
                 union.dedup();
                 let met = cx.meets.met(cx, &union, || met.descr(cx).intersect(theirs.descr(cx)));
@@ -136,7 +189,7 @@ impl Evidence {
         }
     }
 
-    fn inhabited(cx: TyCtx<'_>, met: Met, types: Vec<Ty>) -> Self {
+    fn inhabited(cx: TyCtx<'_>, met: Met, types: Vec<Factor>) -> Self {
         if met.descr(cx).is_empty(cx) {
             Self::Empty
         } else {
@@ -155,29 +208,28 @@ impl Evidence {
     }
 }
 
-/// The meets of sets of interned types that list clauses' positive cells ask
-/// for. A meet is a function of its set, so each is built once and kept for as
+/// The meets of sets of factors that list clauses' positive cells ask for.
+/// A meet is a function of its set, so each is built once and kept for as
 /// long as what its types denote stays the same (`TyCtx::types_lifetime`):
 /// for good when every type is finished, until the settle ends when one is a
 /// node being settled, and not at all while a cluster is being committed.
 #[derive(Default)]
 pub(super) struct Meets {
-    lasting: super::RefCell<super::HashMap<Vec<Ty>, Rc<Descr>>>,
-    settling: super::RefCell<super::HashMap<Vec<Ty>, Rc<Descr>>>,
+    lasting: super::RefCell<super::HashMap<Vec<Factor>, Rc<Descr>>>,
+    settling: super::RefCell<super::HashMap<Vec<Factor>, Rc<Descr>>>,
+    /// How many meets were built to be kept, and for which sets.
     #[cfg(test)]
     pub(super) builds: std::cell::Cell<usize>,
     #[cfg(test)]
-    pub(super) sets_built: super::RefCell<super::HashSet<Vec<Ty>>>,
+    pub(super) sets_built: super::RefCell<super::HashSet<Vec<Factor>>>,
 }
 
 impl Meets {
-    fn met(&self, cx: TyCtx<'_>, types: &[Ty], build: impl FnOnce() -> Descr) -> Rc<Descr> {
-        let table = match cx.types_lifetime(types.iter().copied()) {
+    fn met(&self, cx: TyCtx<'_>, types: &[Factor], build: impl FnOnce() -> Descr) -> Rc<Descr> {
+        let table = match cx.types_lifetime(types.iter().flat_map(|factor| factor.types())) {
             super::recursive::AnswerLifetime::Lasting => &self.lasting,
             super::recursive::AnswerLifetime::Settle => &self.settling,
             super::recursive::AnswerLifetime::Root => {
-                #[cfg(test)]
-                self.count_build(types);
                 return Rc::new(build());
             }
         };
@@ -192,7 +244,7 @@ impl Meets {
     }
 
     #[cfg(test)]
-    fn count_build(&self, types: &[Ty]) {
+    fn count_build(&self, types: &[Factor]) {
         self.builds.set(self.builds.get() + 1);
         self.sets_built.borrow_mut().insert(types.to_vec());
     }

@@ -1180,11 +1180,15 @@ has to stop where it started.
   descriptor they mention is held once (`Questions::operands`). The emptiness
   walk of a list clause meets the cell types of its positive cells, and meets
   their first cells with their cells (the meet of the union of the two sets,
-  `Evidence::meet_with`); a meet is a function of its sorted set of interned
-  types, so `emptiness::Meets` builds each once and keeps it for the same lifetime an answer about those types
-  gets (`TyCtx::types_lifetime`), and `Interner::truncate` forgets the meets
-  over the ids it takes back. A type met again leaves the set, and its meet,
-  as they were. Kernel tests
+  `Evidence::meet_with`). A clause with an exact tail is decided by its
+  pieces (`split::list_clause_pieces`), which meet the first cells of its
+  positive cells and what follows them; for a summary cell that is a
+  function of its cells and terminator (`emptiness::Factor::SummaryTails`).
+  A meet is a function of its sorted set of factors, so `emptiness::Meets`
+  builds each once (`Met::of`) and keeps it for the same lifetime an answer
+  about those types gets (`TyCtx::types_lifetime`), and `Interner::truncate`
+  forgets the meets over the ids it takes back. A type met again leaves the
+  set, and its meet, as they were. Kernel tests
   compare root verdicts with a walk that keeps nothing and recheck decided
   hits in isolation (`settle_questions_test.rs` for a settle's answers).
 - **Constructions.** A set operation on a recursive operand, and the interning

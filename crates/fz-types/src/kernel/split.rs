@@ -14,10 +14,11 @@ mod equality;
 
 use std::ops::{ControlFlow, Range};
 
-use super::TyCtx;
 use super::conj::Conj;
 use super::descr::Descr;
+use super::emptiness::{Factor, Met};
 use super::sigs::{ConsSig, ListSig, TupleSig};
+use super::{Ty, TyCtx};
 
 /// One axis of a rectangle: a set of values with the operations the walk needs.
 pub(super) trait Coordinate: Sized {
@@ -283,7 +284,13 @@ pub(super) fn cell_tails(cx: TyCtx<'_>, cons: ConsSig) -> Descr {
     if let Some(tail) = cons.tail {
         return cx.descr(&tail).clone();
     }
-    Descr::non_empty_list_of(cons.elem, cons.last).union(cx, cx.descr(&cons.last))
+    summary_tails(cx, cons.elem, cons.last)
+}
+
+/// What follows the first cell of a list whose cells lie in `elem` and which
+/// ends in `last`.
+pub(super) fn summary_tails(cx: TyCtx<'_>, elem: Ty, last: Ty) -> Descr {
+    Descr::non_empty_list_of(elem, last).union(cx, cx.descr(&last))
 }
 
 const HEAD: usize = 0;
@@ -312,19 +319,17 @@ pub(super) fn list_clause_pieces<V: Pieces<Descr>>(
         }
         return inhabited_pieces(cx, &[cx.descr(&cons.head), cx.descr(&tail)], &cuts, visitor);
     }
-    let mut heads = Descr::any();
-    let mut tails = Descr::any();
-    for positive in &clause.pos {
-        let Some(cons) = positive.cons else {
-            return ControlFlow::Continue(());
-        };
-        heads = heads.intersect(cx.descr(&cons.head));
-        tails = tails.intersect(&cell_tails(cx, cons));
+    if clause.pos.iter().any(|positive| positive.cons.is_none()) {
+        return ControlFlow::Continue(());
     }
+    let cells = || clause.pos.iter().filter_map(|positive| positive.cons);
+    let heads = Met::of(cx, cells().map(|cell| Factor::Type(cell.head)).collect());
+    let tails = Met::of(cx, cells().map(Factor::tails_of).collect());
+    let (heads, tails) = (heads.descr(cx), tails.descr(cx));
     if heads.is_empty(cx) || tails.is_empty(cx) {
         return ControlFlow::Continue(());
     }
-    inhabited_pieces(cx, &[&heads, &tails], &cuts, visitor)
+    inhabited_pieces(cx, &[heads, tails], &cuts, visitor)
 }
 
 fn list_clause_coordinate(cx: TyCtx<'_>, clause: &Conj<ListSig>, coordinate: usize) -> Descr {
