@@ -7,9 +7,15 @@
   "id": "fz-9zq.113",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "REGRESSION CHECK from bugs-and-cleanup (2026-12-26; data /Users/j5n/Workspace/fz-probes/9zq113/f5-{17922aabc,0b2fc4ef2}.tsv): JSON's F5 test (audit541.rs appended to recursive_census_test.rs) run seed by seed (ONE=s, 64 MB stack, own process each) on 17922aabc (the commit below #1685) and on 0b2fc4ef2 (#1688's head): IDENTICAL on every one of the 3,000 seeds: 2,961 run, 39 overflow on BOTH (the same 39); 13,167 types asked, 0 lossy unions, 7 element answers too narrow on BOTH (seeds 631 812 1008 1315 1323 2213 2502, 1 per seed, same counts); 0 seeds differ in any field. NOT a regression of the .110 stack: develop's own bug, present before #1685. A whole-range run in one process aborts on a stack overflow on both trees. Next: Bugs takes this ticket read-only (root cause of seed 1315).",
+      "timestamp": "2026-12-27T01:27:17Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "list_element_type answers a type that omits an element the list holds (recursive census seed 1315)",
   "type": "bug",
-  "updated_at": "2026-12-27T01:25:09Z"
+  "updated_at": "2026-12-27T01:27:17Z"
 }
