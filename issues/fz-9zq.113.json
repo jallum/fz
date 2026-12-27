@@ -11,11 +11,15 @@
     {
       "text": "REGRESSION CHECK from bugs-and-cleanup (2026-12-26; data /Users/j5n/Workspace/fz-probes/9zq113/f5-{17922aabc,0b2fc4ef2}.tsv): JSON's F5 test (audit541.rs appended to recursive_census_test.rs) run seed by seed (ONE=s, 64 MB stack, own process each) on 17922aabc (the commit below #1685) and on 0b2fc4ef2 (#1688's head): IDENTICAL on every one of the 3,000 seeds: 2,961 run, 39 overflow on BOTH (the same 39); 13,167 types asked, 0 lossy unions, 7 element answers too narrow on BOTH (seeds 631 812 1008 1315 1323 2213 2502, 1 per seed, same counts); 0 seeds differ in any field. NOT a regression of the .110 stack: develop's own bug, present before #1685. A whole-range run in one process aborts on a stack overflow on both trees. Next: Bugs takes this ticket read-only (root cause of seed 1315).",
       "timestamp": "2026-12-27T01:27:17Z"
+    },
+    {
+      "text": "CAUSE TRACED by bugs-and-cleanup (2026-12-26; /Users/j5n/Workspace/fz-probes/9zq113/PAPER.md): the SAME cause as fz-9zq.102 (my 'a different cause' was wrong: JSON's wording, unchecked). Recursion::unfold_folded (recursive.rs:726-750) re-folds cells through the solved binders only for 'a clause that is one plain sig'; a cell built inside the solve over a binder stores elem = head, last = binder; seed 1315's cells keep that stale elem and list_element_type trusts it (X2 answers :a|:b missing :c; X1 answers :a|:c missing :b). Too-narrow element answers over seeds 1..3000 (F5, seed by seed): develop 7; develop + fold-every-positive 0; #1684 head fb207415e 0; lossy unions 0 on all three; worlds 2,927 -\u003e 2,928 on both fixes; the same 39 seeds overflow on every tree. #1684 IS the fix. PLAN: seed 1315 added as a fourth system in #1684's test; this ticket closes only after #1684 merges + a develop CI run containing it is green (read done-when then). No new build.",
+      "timestamp": "2026-12-27T01:30:15Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "list_element_type answers a type that omits an element the list holds (recursive census seed 1315)",
   "type": "bug",
-  "updated_at": "2026-12-27T01:27:17Z"
+  "updated_at": "2026-12-27T01:30:15Z"
 }
