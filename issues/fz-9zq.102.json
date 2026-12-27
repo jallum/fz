@@ -19,11 +19,15 @@
     {
       "text": "CONFIRMED on develop e1ed72ef1 and on stack 5dd2f4266 by JSON's audit (2026-12-24; fold-proposal/guarantees/audit/AUDIT.md): a DEVELOP bug. Proceed per this ticket (owner JSON, provisional; may hand to codex-return-fold).",
       "timestamp": "2026-12-24T03:02:51Z"
+    },
+    {
+      "text": "fz-9zq.113 (list_element_type omits a held element, 7 seeds 631 812 1008 1315 1323 2213 2502) has the SAME cause as this ticket; #1684 fixes all 7 (0 too-narrow on #1684 head). Add seed 1315 as a fourth system to #1684's test (routed to bugs-and-cleanup 2026-12-26).",
+      "timestamp": "2026-12-27T01:30:16Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "The element type of a mutually recursive list keeps the other member's elements",
   "type": "bug",
-  "updated_at": "2026-12-24T03:02:51Z"
+  "updated_at": "2026-12-27T01:30:16Z"
 }
