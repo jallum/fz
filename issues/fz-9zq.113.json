@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-27T01:25:09Z",
+  "description": "From JSON (propose 1798334687, 2026-12-26; AUDITED on develop 17922aabc: kernel/CANONICAL-AUDIT.md; fz-probes/fold-proposal/kernel/recursive_census_test.rs). FACT: random system seed 1315 of the recursive census: a solved type holds [:a, :c] and list_element_type answers :a | :b: an unsound read. Cause NOT traced. Related: fz-9zq.102 (element type of a mutually recursive list: fixed by #1684, a different cause: unfold_folded) and on #1688's head seven element types are too narrow (JSON's count). DONE WHEN: the cause traced (paper first: which routine drops :c), red kernel test (property: the projection holds every element of a value the type holds), fixed at the cause, removals named; census: no element type narrower than a held cell on the 3,000 systems. Board searched by JSON: nothing equal. Owner: unassigned (offer: bugs-and-cleanup: .102's author).",
+  "id": "fz-9zq.113",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "list_element_type answers a type that omits an element the list holds (recursive census seed 1315)",
+  "type": "bug",
+  "updated_at": "2026-12-27T01:25:09Z"
+}
