@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-27T01:25:08Z",
+  "description": "From JSON (propose 1798334687, 2026-12-26; AUDITED on develop 17922aabc: fz-probes/fold-proposal/kernel/CANONICAL-AUDIT.md; tests kernel/canonical-audit-raw/). FACT: with no recursion and no variables, Ty ids built through the public constructors differ by union order; is_subtype holds both ways and enumeration is equal. Smallest repro, four pairs over atoms a,b,c: union in order {a,a},{a,c},{b,a},{b,b} gives {:a,:a|:c} | {:a|:b,:a} | {:b,:b}; in order {a,a},{a,c},{b,b},{b,a} gives {:a,:a|:c} | {:b,:a|:b}. 249 of the 511 sets over three atoms split, up to 17 ids for one set; wrapping in a tuple or list keeps two ids. CAUSE: axis::fuse_tuple_rects fuses the first fusible pair it meets (next_fusible_pair, axis.rs:919) and runs before clause sorting (mod.rs:1129/1132); sorting first is not enough because each union starts from already-fused operands. IMPACT (by reading, not measured in a compile): define_return (src/compiler2/semantic.rs:1838) tests prior != next by id, and union(p, n) with n strictly inside p changed p's id in 11,832 of 72,786 kernel pairs, so an unchanged return can be reported as changed; ActivationKey hashes a Ty. User's standing words (relayed): 'if canonical ids don't hold, they're not canonical and a bug lies within their construction.' NO FIX PROPOSED: unique forms exist (group first coordinates by equal rest-set, recursively) but are exponential at worst; a scratch candidate giving one id per class of mutual containment makes the 249 split sets 0 and costs one fixture (02425) its 20 s limit. DONE WHEN: a red kernel test (the four-pair repro; all 511 sets over three atoms: one id per set); the cause fixed at construction (no id-comparison guard downstream); removals named; counts (ids, distiller jobs/derivations/reads); no fixture pushed over its limit (02425 stays inside 20 s, or the cost is named for the user); pins fall only. RELATED: fz-9zq.97 (one set one id for recursive members), .95, .88, .91. Board searched by JSON (canonical, one id, list_element_type): nothing equal. Owner: unassigned (JSON working it out under the user's word of today).",
+  "id": "fz-9zq.112",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "One closed set of tuples has one id whatever order its union was built in",
+  "type": "bug",
+  "updated_at": "2026-12-27T01:25:08Z"
+}
