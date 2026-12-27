@@ -31,11 +31,15 @@
     {
       "text": "From JSON (2026-12-24, paper audit fold-proposal/paper-audit/AUDIT.md): (1) corpus baseline is 154 of 400 (not 113): see .93.10. (2) The 148-program Elixir table took fz's verdicts at d528e919a; six of its 30 'valid, refused by fz' are ABI/marshalling refusals, not typing. (3) Floor model R0 (one unknown per parameter and return, no rows) refuses 48 valid programs fz accepts on 17922aabc: each is a tie (model/out0/verdicts.tsv). (4) The proposal core fold-proposal/PROPOSAL-CORE.md is corrected and now carries a section of evidence AGAINST its own design (rows are still open).",
       "timestamp": "2026-12-24T16:16:22Z"
+    },
+    {
+      "text": "WITNESS from JSON (2026-12-26; fz-probes/fold-proposal/swap/swap2.fz, swap3.fz; run on develop 17922aabc; Elixir 1.20.4 prints true): def up(0,x,y), do: up(1,{x,y},{y,x}); def up(1,x,y), do: {x,y}; pick([]) = up(0,:v,:w); pick([_|_]) = up(0,1,:w); r = M.pick(System.argv()); IO.inspect(is_tuple(r)) exceeds the 15 s drive limit after 160 jobs; the three-wide form ({x,y,x},{y,x,y}) after 2,625 jobs. Recursion two calls deep ending on literal 0/1. Audit samples: time in clash folding (free_var_ids, mentions, cmp_descr). The fold's fault in its smallest form so far (smaller than .106's nine lines and .111's r3). Accept criterion for the fold: both finish with true.",
+      "timestamp": "2026-12-27T02:38:41Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A fold's climb has a measure that falls, or the program is widened: which non-ending climbs are order, lineage, or growth",
   "type": "task",
-  "updated_at": "2026-12-24T16:16:22Z"
+  "updated_at": "2026-12-27T02:38:41Z"
 }
