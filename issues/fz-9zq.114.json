@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T16:50:17Z",
+  "description": "From JSON's ID CHECK (2026-12-29; fz-probes/fold-proposal/integration/ID-CHECK.md; raw id-check/; independent subagent; the user's standing rule: types are compared by id; equal sets under different ids is a kernel bug). FACT: {:error, :eof} less {any, any, any} gets a NEW id for the same set (tuples of different arity are disjoint: the subtraction is a no-op). Seen on develop 5e26b9ada: fixture 02261 has id-only return changes (25 id-only publications, 9 duplicate keys; 1 job of 600 in 02261). RED: a kernel test: the subtraction returns the same id; fixture 02261 shows no id-only return change (telemetry). ACCEPT as written; cause named; removal named. Board searched (another arity; less tuples): nothing equal. Related: fz-9zq.112 (one closed set of tuples, one id whatever order), the d_kind line (fz-naf.10.11.5). Owner: unassigned (offered to json).",
+  "id": "fz-9zq.114",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "A tuple less tuples of another arity is itself, with the same id",
+  "type": "bug",
+  "updated_at": "2026-12-29T16:50:17Z"
+}
