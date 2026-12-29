@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-xfu.4"
+  ],
   "created": "2026-12-29T15:25:26Z",
   "description": "Rule 4 of fz-xfu. The walk of an extern starts from Unknown(ExternWithoutContract) and joins the declared result in (jobs/semantic.rs:788-800); for a declaration of none (fz_panic, fz_end_uncaught) the join swallows the unknown into Value(none) (join_path_results, 1545): 7,635 matrix walks. A C call whose argument the spec refuses is also recorded as ExternWithoutContract (UnknownWhy set at 696), though every extern declares a contract; it is then read as never-returns because nothing else is stored (00605, 01265, 02403, 00253).\n\nChange: an extern's walk result is its declared result; a refused row is NeverReturns(Refused). No unknown is joined with a value on these paths.\n\nRemoves: the extern arm's unknown start; ExternWithoutContract if nothing else writes it.\n\nRed first: the walk event for fz_panic says value none with no unknown joined (probe: absorbed=false); 00605's refused call reports never_returns/refused.\n\nDone when: red tests pass; the probe's dead-path-absorbs-unknown count is 0 on the matrix; full gate green in both profiles.",
   "id": "fz-xfu.3",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "An extern's return is its declaration, and a refused C argument never returns",
   "type": "task",
-  "updated_at": "2026-12-29T15:25:26Z"
+  "updated_at": "2026-12-29T15:25:37Z"
 }

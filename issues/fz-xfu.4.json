@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-xfu.2"
+    "fz-xfu.2",
+    "fz-xfu.3"
   ],
   "blocks": [],
   "created": "2026-12-29T15:25:27Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "A stored return is an outcome, and only the settle concludes that a cycle never returns",
   "type": "task",
-  "updated_at": "2026-12-29T15:25:35Z"
+  "updated_at": "2026-12-29T15:25:37Z"
 }
