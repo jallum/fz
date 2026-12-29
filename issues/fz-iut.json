@@ -8,9 +8,10 @@
   "description": "From elixir-parity's narrowing audit (2026-12-29; /Users/j5n/Workspace/fz-parity-shelf/outcomes/narrowing-audit/{ELIXIR_INVENTORY.md,FZ_AUDIT.md}; probe /Users/j5n/Workspace/fz-probes/narrowing/cond_truthy.fz). fz's cond enters a branch only on the literal true (compile_bool_true_dispatch, jobs/body.rs:3646); Elixir enters on any truthy value (anything but false and nil). cond do x -\u003e 'truthy'; true -\u003e 'fallback' end with x = 1 prints 'truthy' in Elixir 1.20.4 and 'fallback' in fz2: a SILENT wrong answer. ACCEPT: fixture cond_truthy as a fixture with Elixir's golden (red first; run/interp/build); fz2 prints truthy; ALSO the cases 0, '', [] (truthy in Elixir), nil and false (falsy): one fixture row set; the compile-time rule: where fz can PROVE the value false/nil or truthy, no dispatch (as Elixir would warn; raise only where Elixir does); cause named; removal: compile_bool_true_dispatch's literal-true special case if nothing else reads it. Board searched (cond, truthy): fz-sc8.37 (\u0026\u0026, || and ! with Elixir's meaning, closed) is adjacent; nothing open equal. Owner: offered to elixir-parity.",
   "id": "fz-iut",
   "labels": [],
+  "parent": "fz-ugf",
   "priority": 1,
   "status": "open",
   "title": "cond enters a branch on any truthy value, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-29T16:52:49Z"
+  "updated_at": "2026-12-29T16:53:03Z"
 }
