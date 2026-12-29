@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T15:25:31Z",
+  "description": "Rule 7 of fz-xfu, and the guard. After the other tickets, run census.py and give each remaining Option\u003cTy\u003e / Option\u003cDescr\u003e / Option\u003cVec\u003cTy\u003e\u003e in src/compiler2 a named type for its meaning (for example clash_fold's 'no change' is fz-9zq.95). Kernel interning caches (lookup/find, a cache miss) stay Option.\n\nThen add a workspace test that runs the census over src/compiler2 and fails on any Option over a type, and on any unwrap_or/map_or/None arm that reaches for none or any, outside a short allowlist in which each entry states what its None means.\n\nDone when: the test is in the gate at zero unlisted uses; the allowlist is short and every entry is justified.",
+  "id": "fz-xfu.7",
+  "labels": [],
+  "parent": "fz-xfu",
+  "priority": 1,
+  "status": "open",
+  "title": "Every remaining Option over a type says what its None means, and a test keeps it so",
+  "type": "task",
+  "updated_at": "2026-12-29T15:25:31Z"
+}
