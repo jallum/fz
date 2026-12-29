@@ -11,11 +11,15 @@
     {
       "text": "dc5b58e01. A literal 1 asks for no callees. Removing the materializer ReturnType read alone will strand the first executable on ActivationAnalyzed after the producer ran. Settle the gate recorded by that demand and it should finish. Predict same jobs on 00420 (2775), one start shifts to a revision wake (1219→1220), reduced materializer reads, no measurable compile latency change above 1% on distiller. Compare 01817, 02490 and 00420. Remove all schedule-only reads, their compensating tests and any temporary probes. Keep real return proof in DeriveExecutableFacts.",
       "timestamp": "2026-12-29T22:00:25Z"
+    },
+    {
+      "text": "PREREG before timing 18dbb785929fac1f564dc190a250264a Tue Dec 29 22:09:53 UTC 2026\ndc5b58e01. A literal 1 asks for no callees. Removing the materializer ReturnType read alone will strand the first executable on ActivationAnalyzed after the producer ran. Settle the gate recorded by that demand and it should finish. Predict same jobs on 00420 (2775), one start shifts to a revision wake (1219→1220), reduced materializer reads, no measurable compile latency change above 1% on distiller. Compare 01817, 02490 and 00420. Remove all schedule-only reads, their compensating tests and any temporary probes. Keep real return proof in DeriveExecutableFacts.\nLocal counts already observed on CLI (gate to wake, totals unchanged); full gate pending. Bench prediction before timing: within ±1% paired median compiler cycles change vs copy on distill, 00420, tiny and 01817. Default release, dc5b58e01 and diff d15b03eba76986586ef75881b791ea61 plus byte copy. One runtime path, identical archives required. 1 untimed smoke per arm per input before slot. Timed slot 1 excluded warmup, 36 paired rounds per input, all six orders six times; zero extra rounds, no sample rejections. Cycles lead, instructions diagnostic. One output path and equal md5 per program required. Kill on lock failure, mismatched output, nonzero exit or missing counters. Slot void if any copy/control paired median 95% sign interval exceeds ±1%. Report median and range per arm; effects must clear own spread to claim speedup. Exact two-sided sign test, conservative binomial intervals. No speed claim from noisy data.",
+      "timestamp": "2026-12-29T22:09:53Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The drive settles a wait that a demand creates after the round's settle; the artifact producer's data-less wait on a settled ReturnType goes",
   "type": "bug",
-  "updated_at": "2026-12-29T22:00:25Z"
+  "updated_at": "2026-12-29T22:09:53Z"
 }
