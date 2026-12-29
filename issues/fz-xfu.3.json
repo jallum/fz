@@ -9,9 +9,15 @@
   "id": "fz-xfu.3",
   "labels": [],
   "parent": "fz-xfu",
+  "comments": [
+    {
+      "text": "Verified on the epic branch at 47cdabfcd (contains #1689/#1690/#1696), probe ported as fz-probes/none-unknown/probe/apply-93.py, fixture matrix 5,664 passed probed. Done-when: dead path absorbs an unknown = 0 activations (was 7,635 in 1,333 programs); every refused C call reports never_returns/contract_rejects (18 activations in 4 programs; 0 report extern_without_contract, was 21; extern_row: the 18 partial=false rows match them one to one, no row is partial=true without a return). Not a .3 clause, passed to .4: published unknown(partner_read) not withheld rose 37 -\u003e 231 activations (34 programs), and concluded reads of an absent return whose activation last walked unknown 53 -\u003e 942. Close waits on the three PRs merging and develop green; re-run if they change.",
+      "timestamp": "2026-12-29T17:09:54Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "An extern's return is its declaration: verified after fz-9zq.93.12",
   "type": "task",
-  "updated_at": "2026-12-29T16:13:50Z"
+  "updated_at": "2026-12-29T17:09:54Z"
 }
