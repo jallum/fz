@@ -11,9 +11,15 @@
   "id": "fz-9zq.80",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "REMOVAL OWED (coordinator 2026-12-29): fz-4f0 (Bugs and Cleanup) lands refold_cells in Types::replace_members as the narrow fix for the same fault (29 lossy unions on g22) because it is the site the census caught and Elixir Parity builds on it. The invariant belongs in the child map (this ticket's ChildMap::cell via fz-9zq.79's map_children): when this lands, refold_cells is DELETED in the same commit and fz-4f0's clash_test red + types_test guard stay as the guard. If JSON's cell form (fz-9zq.91 plan) supersedes .79/.80, refold_cells goes with whichever lands the invariant.",
+      "timestamp": "2026-12-29T21:28:57Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] A fold join loses values: a renamed cell tail leaves its summary stale",
   "type": "bug",
-  "updated_at": "2026-12-23T19:12:10Z"
+  "updated_at": "2026-12-29T21:28:57Z"
 }
