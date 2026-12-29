@@ -7,9 +7,15 @@
   "id": "fz-sc8.329",
   "labels": [],
   "parent": "fz-sc8",
+  "comments": [
+    {
+      "text": "OWNER + ORDER (coordinator 2026-12-29, from elixir-parity finding 1798580672): still reproduces on develop dc5b58e01 (clean debug build; fz-probes/ugf5/lost_field.fz: struct head %S{} then case s do %{a: _} -\u003e 'has a'; _ -\u003e 'no a' end, called with Map.delete(%S{}, :a): Elixir 1.20.4 prints 'no a'; fz prints 'has a' on interp, run AND build: all three agree on the wrong answer; variants: no struct head correct; head kept with pinned key %{^k =\u003e _} correct). Trigger: the struct head's refinement + a literal key (Stated). Elixir's RUNTIME %S{} tests only __struct__; its checker types %S{} closed with every field (warns, does not change the result). By the user's rule 'prove at compile time, else deliver Elixir's result in all cases', a struct head must not prove its declared fields: that is this ticket's done-when. OWNER: elixir-parity takes it as fz-ugf.5's FIRST step, its own commit in #1704 (a correctness fix lands alone), before fz-ugf.5 rewrites the same map-key proof (Stated/StatedOfPlainMaps -\u003e exact over the maps it covers).",
+      "timestamp": "2026-12-29T21:44:54Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A struct head admits a map that lost a field, and the head still types the field as present",
   "type": "bug",
-  "updated_at": "2026-11-29T01:10:42Z"
+  "updated_at": "2026-12-29T21:44:54Z"
 }
