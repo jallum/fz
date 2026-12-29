@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T18:55:57Z",
+  "description": "From elixir-parity (propose 1798570518, 2026-12-29; board searched entries_walked, trivial_value_clause, under-approximat, reachable_clauses: nothing equal; nearest fz-sc8.81, a different question). Runtime demand's entries_walked leaves a clause's own entry out, so the three walks (semantic, executable facts, runtime demand) cannot be compared 1:1 (pick/1 reads 2/2/1 in fixture probe fz-probes/cond-miss/probe.fz). Counter-definition change, no work change. PINS RISE by one per clause (e.g. a_chain_of_ten_thousand_calls... 9999 -\u003e 10000): a pin RISE: needs the user's word with the justification (counter definition, no work change) BEFORE the commit. Done when: all three walks report entries on the same definition (stated in telemetry.md), a test reads the three counts of one program and they are equal, the pins that move by exactly +1 per clause are listed in the request. Owner: elixir-parity; lands in #1704 near the end of fz-ugf.",
+  "id": "fz-ugf.15",
+  "labels": [],
+  "parent": "fz-ugf",
+  "priority": 2,
+  "status": "open",
+  "title": "Runtime demand's entries_walked counts a clause's own entry like the other walks",
+  "type": "task",
+  "updated_at": "2026-12-29T18:55:57Z"
+}
