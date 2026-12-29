@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-26T22:32:09Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-jxo",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "The drive settles a wait that a demand creates after the round's settle; the artifact producer's data-less wait on a settled ReturnType goes",
   "type": "bug",
-  "updated_at": "2026-12-26T22:32:09Z"
+  "updated_at": "2026-12-29T22:00:22Z"
 }
