@@ -363,6 +363,41 @@ end
     );
 }
 
+#[test]
+fn direct_and_closure_results_keep_their_own_types_until_both_are_read() {
+    let tel = ConfiguredTelemetry::new();
+    let mut world = World::new();
+    world.submit_code(
+        Some("delivery.fz".into()),
+        r#"
+def first(), do: :first
+def main() do
+  tag = first()
+  id = fn x -> x end
+  n = id.(42)
+  {tag, n}
+end
+"#
+        .into(),
+    );
+    let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
+    assert!(matches!(
+        ExecutionContext::new(&mut world, &tel).drive(),
+        DriveOutcome::Resolved
+    ));
+    let main = world.reference_function(ModuleId::GLOBAL, "main", 0);
+    let activation = world.activation_key(root, main, &[]);
+    let returned = world
+        .activation_return_evidence(&activation)
+        .expect("both calls answer");
+    let tag = world.types_mut().tuple_field_type(&returned, 0);
+    let number = world.types_mut().tuple_field_type(&returned, 1);
+    let first = world.types_mut().atom_lit("first");
+    let int = world.types_mut().int();
+    assert!(world.types().is_equivalent(&tag, &first));
+    assert!(world.types().is_equivalent(&number, &int));
+}
+
 /// The first pass sends all the calls. The second reads their concluded
 /// returns together, however many independent callees there are.
 #[test]

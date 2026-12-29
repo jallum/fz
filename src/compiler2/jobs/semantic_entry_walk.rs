@@ -165,14 +165,20 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                 callee,
                 args,
                 dest,
-            } => self.direct_call(*value, *callsite, callee, args, dest, &values),
+            } => {
+                let result = self.direct_call(*callsite, callee, args, &values)?;
+                Ok(self.deliver_call_return(dest, *value, result, values))
+            }
             LoweredTail::ClosureCall {
                 value,
                 callsite,
                 callee,
                 args,
                 dest,
-            } => self.closure_call(*value, *callsite, *callee, args, dest, &values),
+            } => {
+                let result = self.closure_call(*callsite, *callee, args, &values)?;
+                Ok(self.deliver_call_return(dest, *value, result, values))
+            }
             LoweredTail::If {
                 then_entry, else_entry, ..
             } => {
@@ -215,20 +221,18 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
 
     fn direct_call(
         &mut self,
-        value: ValueId,
         callsite: CallSiteId,
         callee: &DirectCallee,
         args: &[CallArg],
-        dest: &ControlDestination,
         values: &SemanticValues,
-    ) -> Result<Next<'a>, WalkStop> {
+    ) -> Result<CallReturn, WalkStop> {
         let Some(arg_types) = args
             .iter()
             .map(|arg| value_ty(values, arg.value))
             .collect::<Option<Vec<_>>>()
         else {
             self.calls.push(reached_but_unresolved(self.activation, callsite));
-            return Ok(Resumed::Answered(PathResult::Unknown(UnknownWhy::DirectCallOperand)));
+            return Ok(CallReturn::Unknown(UnknownWhy::DirectCallOperand));
         };
         let (emission, call_return) = if call_inputs_unknown(values, callee.module_value(), args) {
             self.calls.push(reached_but_unresolved(self.activation, callsite));
@@ -247,7 +251,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                 DirectCallee::ModuleValue { module, function } => {
                     let Some(module_ty) = value_ty(values, *module) else {
                         self.calls.push(reached_but_unresolved(self.activation, callsite));
-                        return Ok(Resumed::Answered(PathResult::Unknown(UnknownWhy::ModuleValueOperand)));
+                        return Ok(CallReturn::Unknown(UnknownWhy::ModuleValueOperand));
                     };
                     resolve_module_value_call(
                         self.world,
@@ -281,18 +285,16 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
             emission.passed_as(&passed);
             self.calls.push(emission);
         }
-        Ok(self.deliver_call_return(dest, value, call_return, values))
+        Ok(call_return)
     }
 
     fn closure_call(
         &mut self,
-        value: ValueId,
         callsite: CallSiteId,
         callee: ValueId,
         args: &[CallArg],
-        dest: &ControlDestination,
         values: &SemanticValues,
-    ) -> Result<Next<'a>, WalkStop> {
+    ) -> Result<CallReturn, WalkStop> {
         let (Some(callee_ty), Some(arg_types)) = (
             value_ty(values, callee),
             args.iter()
@@ -300,7 +302,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                 .collect::<Option<Vec<_>>>(),
         ) else {
             self.calls.push(reached_but_unresolved(self.activation, callsite));
-            return Ok(Resumed::Answered(PathResult::Unknown(UnknownWhy::ClosureCallOperand)));
+            return Ok(CallReturn::Unknown(UnknownWhy::ClosureCallOperand));
         };
         let (emission, call_return) = if call_inputs_unknown(values, Some(callee), args) {
             self.calls.push(reached_but_unresolved(self.activation, callsite));
@@ -331,7 +333,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
             emission.passed_as(&passed);
             self.calls.push(emission);
         }
-        Ok(self.deliver_call_return(dest, value, call_return, values))
+        Ok(call_return)
     }
 
     /// Delivers a resolved call's [`CallReturn`] into the walk that reached it.
@@ -340,24 +342,20 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         dest: &ControlDestination,
         value: ValueId,
         call_return: CallReturn,
-        values: &SemanticValues,
+        mut values: SemanticValues,
     ) -> Next<'a> {
-        let delivered_ty = match call_return {
-            CallReturn::Known(ty) => ty,
-            CallReturn::Awaited => {
-                self.walk.mark_unknown();
-                any_ty(self.world)
+        match call_return {
+            CallReturn::Known(ty) => {
+                values.insert(value, ty);
+                merge_value_type(self.world, self.value_types, value, ty);
             }
-            CallReturn::Unknown(why) => return Resumed::Answered(PathResult::Unknown(why)),
-            CallReturn::NeverReturns(why) => return Resumed::Answered(PathResult::NeverReturns(why)),
-        };
-        let mut delivered = values.clone();
-        delivered.insert(value, delivered_ty);
-        if matches!(call_return, CallReturn::Awaited) {
-            delivered.mark_unknown(value);
+            CallReturn::Awaited => {
+                values.insert(value, any_ty(self.world));
+                values.mark_unknown(value);
+            }
+            CallReturn::Unknown(_) | CallReturn::NeverReturns(_) => return Resumed::Answered(call_return.path()),
         }
-        merge_value_types(self.world, self.value_types, &delivered);
-        self.deliver_value(dest, value, &delivered)
+        self.deliver_value(dest, value, &values)
     }
 
     fn deliver_value(&mut self, dest: &ControlDestination, value: ValueId, values: &SemanticValues) -> Next<'a> {
