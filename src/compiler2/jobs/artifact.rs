@@ -22,8 +22,8 @@ use super::super::artifact::{
     MaterializedExecutable, PositionedCallableConstructionOwner, TransportLayouts, same_physical_layout,
 };
 use super::super::body::{
-    CallArg, CallSiteId, CaptureOwner, ControlDestination, ControlEntryId, ControlEntryOrigin, DirectCallee,
-    LoweredBody, LoweredExtern, LoweredStep, LoweredTail, ValueId, ValueRole,
+    CallArg, CallSiteId, CaptureOwner, ControlDestination, ControlEntryId, ControlEntryOrigin, LoweredBody,
+    LoweredExtern, LoweredStep, LoweredTail, ValueId, ValueRole,
 };
 use super::super::callsite_dispatch::{CallRoute, call_destinations};
 use super::super::drive::{FactKey, emit_job_diagnostic};
@@ -801,10 +801,8 @@ fn materialize_call_edges(
     let LoweredBody::Clauses { entries, .. } = body;
     for entry in entries {
         match &entry.tail {
-            LoweredTail::DirectCall {
-                callsite, callee, dest, ..
-            } => {
-                let Some(edge) = materialize_direct_call_edge(
+            LoweredTail::DirectCall { callsite, dest, .. } => {
+                let edge = materialize_direct_call_edge(
                     world,
                     tel,
                     root_id,
@@ -817,17 +815,7 @@ fn materialize_call_edges(
                     dest,
                     original_entry_ids,
                     body,
-                )?
-                else {
-                    return Err(match callee {
-                        DirectCallee::Function(callee) => call_reaches_no_target(world, tel, *callee),
-                        DirectCallee::ModuleValue { .. } => incomplete_semantic_plan(
-                            tel,
-                            root_id,
-                            "a call on a module value settled no function to call",
-                        ),
-                    });
-                };
+                )?;
                 call_edges.insert(*callsite, edge);
             }
             LoweredTail::ClosureCall {
@@ -886,22 +874,13 @@ fn materialize_direct_call_edge(
     dest: &ControlDestination,
     original_entry_ids: &[ControlEntryId],
     body: &LoweredBody,
-) -> Result<Option<MaterializedCallEdge>, FatalError> {
-    // One door: a callsite that named no targets -- never reached, proven
-    // dead, or reached and still unresolved -- materializes no edge.
-    //
-    // In TAIL position the caller treats that as fatal and names the callee
-    // (`call_reaches_no_target`). That rests on the third case above --
-    // "reached and still unresolved" -- not occurring by the time edges are
-    // materialized. (The `has_fact` pre-test that used to stand here asked a
-    // DIFFERENT question: the ledger's, where the store below is lowering's
-    // authority and is never pruned. The two diverge only in the
-    // ledger-withdrawn/store-stale state, so the store answers alone:
-    // fz-kdt.69.2. fz-kdt.69.3 makes the ledger authoritative over exactly
-    // this divergence; revisit then.)
-    let Some(summary) = summaries.get(&callsite) else {
-        return Ok(None);
-    };
+) -> Result<MaterializedCallEdge, FatalError> {
+    // Every direct call of a pruned body is reached and routes somewhere: the
+    // executable's facts refused the program otherwise
+    // (`refuse_calls_reaching_nothing`).
+    let summary = summaries
+        .get(&callsite)
+        .expect("a reached direct call has a settled summary; its facts refused it otherwise");
     // The callsite's DESTINATIONS, not its settled targets: a target the
     // runtime could never route to is no destination at all (fz-kdt.104), and
     // a callsite left with one of them is a direct call.
@@ -925,7 +904,7 @@ fn materialize_direct_call_edge(
         &destinations,
     );
     let dispatch = match destinations.route {
-        CallRoute::None => return Ok(None),
+        CallRoute::None => unreachable!("a reached direct call routes somewhere; its facts refused it otherwise"),
         CallRoute::Direct(target) => {
             let (direct, return_ty) = lower_materialized_call_target(
                 world,
@@ -941,10 +920,10 @@ fn materialize_direct_call_edge(
                 body,
                 target,
             )?;
-            return Ok(Some(MaterializedCallEdge::Named {
+            return Ok(MaterializedCallEdge::Named {
                 target: CallEdge::Direct(direct),
                 return_ty,
-            }));
+            });
         }
         CallRoute::Dispatch(dispatch) => dispatch,
     };
@@ -971,10 +950,10 @@ fn materialize_direct_call_edge(
         });
     }
     let return_ty = summary.return_ty;
-    Ok(Some(MaterializedCallEdge::Named {
+    Ok(MaterializedCallEdge::Named {
         target: CallEdge::Dispatch(Box::new(DispatchCallEdge::new(dispatch.plan, arms))),
         return_ty,
-    }))
+    })
 }
 
 /// What the call of `callee` with `arg_count` arguments tests, from the type
@@ -1706,38 +1685,6 @@ pub(super) fn abi_layout_contract(world: &mut World, layout: TransportLayout) ->
         .collect()
 }
 
-/// A tail-position direct call whose callsite settled on no reachable target.
-///
-/// A protocol call whose receiver no implementation takes is not this: it is a
-/// callsite that raises `Protocol.UndefinedError`. What reaches here is a call
-/// whose receiver an implementation takes but that implementation does not
-/// define the callback.
-fn call_reaches_no_target(
-    world: &World,
-    tel: &impl crate::telemetry::Telemetry,
-    callee: super::super::identity::FunctionId,
-) -> FatalError {
-    // The callee's REFERENCE, not its definition: a protocol function is
-    // declared without a body, so it never reaches `Defined` and asking for its
-    // definition panics -- which is how the first attempt at this diagnostic
-    // traded one crash for another.
-    let callee = world.function_ref(callee);
-    let qualified = world.module_name(callee.module).map_or_else(
-        || callee.display_name(),
-        |module| format!("{module}.{}", callee.display_name()),
-    );
-    let diagnostic = Diagnostic::error(
-        codes::ARTIFACT_INCOMPLETE_SEMANTIC_PLAN,
-        format!(
-            "`{qualified}/{}` has no implementation for the value it is called with; \
-             the implementations that take its receiver do not define it",
-            callee.arity
-        ),
-        Span::DUMMY,
-    );
-    emit_job_diagnostic(tel, diagnostic)
-}
-
 /// A variadic argument carries an integer or a pointer and nothing else.
 ///
 /// The call a backend generates for a variadic function lists its variadic
@@ -1754,7 +1701,7 @@ fn refuse_float_variadic_marshal(tel: &impl crate::telemetry::Telemetry, span: S
     )
 }
 
-fn incomplete_semantic_plan(
+pub(super) fn incomplete_semantic_plan(
     tel: &impl crate::telemetry::Telemetry,
     root_id: RootId,
     message: impl Into<String>,

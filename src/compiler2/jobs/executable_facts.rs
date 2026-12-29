@@ -1,11 +1,18 @@
 //! Scheduler producer for the World-owned `ExecutableFacts(E)` direct fact.
 
+use super::super::body::{DirectCallee, LoweredBody, LoweredTail};
+use super::super::callsite_dispatch::{CallRoute, call_route};
+use super::super::drive::emit_job_diagnostic;
 use super::super::drive::{FactKey, JobEffects, settled_uses};
+use super::super::executable_facts::ExecutableFacts;
 use super::super::executable_facts::{
     field_filling_inputs, project_executable_facts, settled_callsites, settled_return,
 };
 use super::super::identity::ExecutableKey;
 use super::super::world::World;
+use super::artifact::incomplete_semantic_plan;
+use crate::diag::{Diagnostic, codes};
+use crate::source::Span;
 use fz_engine::FatalError;
 
 pub(super) fn derive_executable_facts_gates(world: &World, executable: &ExecutableKey) -> Vec<FactKey> {
@@ -78,6 +85,7 @@ pub(super) fn derive_executable_facts(
     prerequisites.extend(field_inputs);
 
     let facts = project_executable_facts(world, tel, executable, analysis, concluded_return, callsites);
+    refuse_calls_reaching_nothing(world, tel, executable, &facts)?;
     let fact = FactKey::ExecutableFacts(executable.clone());
     let changed = world.define_executable_facts(executable.clone(), facts);
     Ok(JobEffects {
@@ -86,4 +94,69 @@ pub(super) fn derive_executable_facts(
         changed: changed.then_some(fact).into_iter().collect(),
         ..JobEffects::default()
     })
+}
+
+/// Refuses a program that reaches a direct call with nowhere to go. The call
+/// is reached, so control arrives there and has no function to enter: a fault
+/// proven here, before any layout is derived for the executable.
+pub(super) fn refuse_calls_reaching_nothing(
+    world: &mut World,
+    tel: &impl crate::telemetry::Telemetry,
+    executable: &ExecutableKey,
+    facts: &ExecutableFacts,
+) -> Result<(), FatalError> {
+    let LoweredBody::Clauses { entries, .. } = &facts.pruned_body().body;
+    for entry in entries {
+        let LoweredTail::DirectCall { callsite, callee, .. } = &entry.tail else {
+            continue;
+        };
+        let routes_nowhere = match facts.callsites().get(callsite) {
+            None => true,
+            Some(summary) => matches!(call_route(world.types_mut(), summary), Ok(CallRoute::None)),
+        };
+        if !routes_nowhere {
+            continue;
+        }
+        return Err(match callee {
+            DirectCallee::Function(callee) => call_reaches_no_target(world, tel, *callee),
+            DirectCallee::ModuleValue { .. } => incomplete_semantic_plan(
+                tel,
+                executable.activation.root,
+                "a call on a module value settled no function to call",
+            ),
+        });
+    }
+    Ok(())
+}
+
+/// A direct call whose callsite settled on no reachable target.
+///
+/// A protocol call whose receiver no implementation takes is not this: it is a
+/// callsite that raises `Protocol.UndefinedError`. What reaches here is a call
+/// whose receiver an implementation takes but that implementation does not
+/// define the callback.
+fn call_reaches_no_target(
+    world: &World,
+    tel: &impl crate::telemetry::Telemetry,
+    callee: super::super::identity::FunctionId,
+) -> FatalError {
+    // The callee's REFERENCE, not its definition: a protocol function is
+    // declared without a body, so it never reaches `Defined` and asking for its
+    // definition panics -- which is how the first attempt at this diagnostic
+    // traded one crash for another.
+    let callee = world.function_ref(callee);
+    let qualified = world.module_name(callee.module).map_or_else(
+        || callee.display_name(),
+        |module| format!("{module}.{}", callee.display_name()),
+    );
+    let diagnostic = Diagnostic::error(
+        codes::ARTIFACT_INCOMPLETE_SEMANTIC_PLAN,
+        format!(
+            "`{qualified}/{}` has no implementation for the value it is called with; \
+             the implementations that take its receiver do not define it",
+            callee.arity
+        ),
+        Span::DUMMY,
+    );
+    emit_job_diagnostic(tel, diagnostic)
 }

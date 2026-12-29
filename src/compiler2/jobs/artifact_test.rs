@@ -543,6 +543,11 @@ fn an_explicitly_proven_dead_tail_does_not_need_a_backend_target() {
             ConcludedReturn::NoBaseCase,
             HashMap::default(),
         );
+        if let Err(refused) =
+            super::super::executable_facts::refuse_calls_reaching_nothing(world, &telemetry, &executable, &facts)
+        {
+            return (facts, Err(refused));
+        }
         let pruned = facts.pruned_body();
         let edges = materialize_call_edges(
             world,
@@ -560,7 +565,10 @@ fn an_explicitly_proven_dead_tail_does_not_need_a_backend_target() {
     };
     let (live, edges) = lower_edges(world, analysis(false));
     assert!(live.pruned_body().body.callsite_tail(callsite).is_some());
-    assert!(edges.is_err(), "an unproven missing target is still diagnosed");
+    assert!(
+        edges.is_err(),
+        "an unproven missing target is refused with the executable's facts, before any edge is built"
+    );
 
     let (proven, edges) = lower_edges(world, analysis(true));
     assert!(edges.unwrap().unwrap().is_empty());
