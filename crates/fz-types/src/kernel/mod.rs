@@ -5060,8 +5060,11 @@ impl Types {
         })
     }
 
+    /// The arrows of `a`'s function axis, each a clause a call may reach. An
+    /// arrow whose parameters are empty is every function of its arity
+    /// ([`Types::fun_of_arity`]), so it is a clause like any other.
     pub fn callable_clauses(&self, a: &Ty) -> Option<Vec<CallableClause<Ty>>> {
-        callable_clauses(self.ctx(), self.descr(a))
+        callable_clauses(self.descr(a))
     }
 
     /// Whether every value of `a` is a function: nothing of it is outside the
@@ -5814,7 +5817,7 @@ fn map_known_keys(d: &Descr) -> Vec<MapKey> {
     keys.into_iter().collect()
 }
 
-fn callable_clauses(cx: TyCtx<'_>, d: &Descr) -> Option<Vec<CallableClause<Ty>>> {
+fn callable_clauses(d: &Descr) -> Option<Vec<CallableClause<Ty>>> {
     if d.funcs.is_empty() || d.funcs.iter().any(|c| !c.neg.is_empty() || c.pos.is_empty()) {
         return None;
     }
@@ -5833,7 +5836,6 @@ fn callable_clauses(cx: TyCtx<'_>, d: &Descr) -> Option<Vec<CallableClause<Ty>>>
                     })
                 }),
             })
-            .filter(|clause| clause.args.iter().all(|arg| !cx.descr(arg).is_empty(cx)))
             .collect(),
     )
 }

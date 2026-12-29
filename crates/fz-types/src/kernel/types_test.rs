@@ -6745,3 +6745,19 @@ fn list_row_fusion_preserves_ground_arrows_in_their_cell_positions() {
         "matching list projections do not preserve which cell has which arrow contract",
     );
 }
+
+/// `is_function(g, 1)` narrows a value to every one-argument function, which
+/// is spelled `none -> any`. Beside a closure literal it is a callable of its
+/// own: a call through the union may reach a function no literal names, so a
+/// reader must see that arrow, not only the literal's.
+#[test]
+fn every_function_of_an_arity_is_a_callable_clause_beside_a_closure_literal() {
+    let mut t = Types::new();
+    let every_unary = t.fun_of_arity(1);
+    let literal = t.closure_lit(ClosureTarget(7), vec![], 1);
+    let either = t.union(every_unary, literal);
+    let clauses = t.callable_clauses(&either).unwrap_or_default();
+    let unnamed = clauses.iter().filter(|clause| clause.closure.is_none()).count();
+    let named = clauses.iter().filter(|clause| clause.closure.is_some()).count();
+    assert_eq!((unnamed, named), (1, 1), "{} reads as {clauses:?}", t.display(&either));
+}

@@ -1,0 +1,27 @@
+#---
+# purpose: a received one-argument function beside a closure literal runs and its float answer is what the call answers
+# oracle: self
+# oracle.stamp: ed5526589ddd6891
+#---
+
+defmodule Main do
+  def recv() do
+    receive do
+      g when is_function(g, 1) -> g
+    end
+  end
+
+  def main() do
+    send(self(), fn x -> x * 1.5 end)
+
+    g =
+      case length([1]) do
+        0 -> fn x -> x + 1 end
+        _ -> recv()
+      end
+
+    IO.inspect(g.(5))
+  end
+end
+
+Main.main()
