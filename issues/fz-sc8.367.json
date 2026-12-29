@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-iut"
+  ],
   "blocks": [],
   "closed_at": "2026-11-30T02:25:40Z",
   "close_reason": "Folded into fz-sc8.355 (one piece of work: behaviour and means). #1188 closed unmerged.",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "An if lowers through the decision matrix; LoweredTail::If and the if's analysis-only branch test are deleted",
   "type": "task",
-  "updated_at": "2026-12-03T23:10:45Z"
+  "updated_at": "2026-12-29T16:52:49Z"
 }
