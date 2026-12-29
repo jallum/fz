@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-xfu.6"
+  ],
   "created": "2026-12-29T15:25:28Z",
   "description": "Research for rule 5 of fz-xfu; no code lands. Code generation reads value_types.get(..).unwrap_or(any) in transport, layouts, artifact, native, runtime demand, executable facts and dispatch; these fire in every program (REPORT group 4: e.g. artifact entry parameter 5,155 hits / 406 programs, runtime-demand surface input 33,975 / 317, dispatch root 1,940 / 116). One cause is named: in 00009 (def main(), do: 42) the four parameters of __entry__/0's exception handler have no type because nothing raises, yet the handler survives pruning, and codegen boxes them as any.\n\nWork: with probe/probe.patch (apply*.py), name, for each fallback site, the values that miss and why (unreached and not pruned; never typed by the walk; a lookup with the wrong key; ...). Each cause becomes a red test for the next ticket. Record in fz-probes/none-unknown/.\n\nDone when: every fallback site's misses are attributed to named causes with a reduced program each, and the red tests for the value-types ticket are written down.",
   "id": "fz-xfu.5",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Name every value of a pruned body that has no type",
   "type": "task",
-  "updated_at": "2026-12-29T15:25:28Z"
+  "updated_at": "2026-12-29T15:25:38Z"
 }

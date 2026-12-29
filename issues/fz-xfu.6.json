@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-xfu.5"
+  ],
   "blocks": [],
   "created": "2026-12-29T15:25:29Z",
   "description": "Rule 5 of fz-xfu. The published value types and the pruned body disagree: codegen meets values with no type and invents any (boxed layouts, any demand columns, a has_empty_argument guard that can never fire). An entry nothing reaches is either pruned, or its values are typed none by the analysis, explicitly; every other value of the pruned body has a type. Readers index; a missing type is a loud fault. Decided where pruned_body and value_types are built, so the two agree.\n\nRemoves: the unwrap_or(any) fallbacks at transport.rs:536/554/1569/1666, transport_layouts.rs:700, artifact.rs:1584, native.rs:3437, runtime_demand.rs:2463/2735, executable_facts.rs:620/692, dispatch_reachability.rs:105/830, and the merge pad (semantic.rs:376). Sites with 0 matrix hits become loud first, each measured by the matrix.\n\nRed first: the tests written by the research ticket (e.g. 00009's handler parameters are none or the handler is pruned).\n\nDone when: red tests pass; the probe's missing-type fallback counts are 0; types only tighten (a loosened type is a regression); full gate green in both profiles; bench cycles measured for any step that changes layouts.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Every value of a pruned body has a type",
   "type": "task",
-  "updated_at": "2026-12-29T15:25:29Z"
+  "updated_at": "2026-12-29T15:25:38Z"
 }
