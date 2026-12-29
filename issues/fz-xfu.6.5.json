@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T21:41:44Z",
+  "description": "From remediation's fz-xfu.5 REPORT.md (fz-probes/none-unknown/xfu5/REPORT.md), split of fz-xfu.6 by the coordinator on remediation's proposal 1798580479 (2026-12-29); one commit each, on the fz-xfu PR. Red first with the matching test from the report; paper-first note before building (removal ledger, per-site predictions to 0, pins expected to move; falls free, rises the user's). Types only tighten. Gate --workspace + matrix; bench cycles for any step that changes layouts. CAUSE 5 (fixture 00243): there is no root-less constructor; only clause-head dispatch sets roots today. Removes the dispatch_reachability.rs:830 roots.get fallback (dispatch_root 1,940 hits). Done when: the red test for cause 5 passes; the site reaches 0 hits; the fallback is gone.",
+  "id": "fz-xfu.6.5",
+  "labels": [],
+  "parent": "fz-xfu.6",
+  "priority": 1,
+  "status": "open",
+  "title": "A native DispatchState is constructed with its roots",
+  "type": "task",
+  "updated_at": "2026-12-29T21:41:44Z"
+}
