@@ -19,11 +19,15 @@
     {
       "text": "Draft https://github.com/jallum/fz/pull/1707 adb566ed3 on c0f9f3033. 10,932 passed, 1 ignored including 5,676/5,676 matrix. Local lint docs audit, oracle, temp, poison, loom, python green. HTML and evidence in ../fz-probes/codex-static-reach/evidence/protocol-wait/index.html.",
       "timestamp": "2026-12-29T18:55:31Z"
+    },
+    {
+      "text": "GitHub CI lint and test green on adb566ed3 https://github.com/jallum/fz/actions/runs/52590745891. Clean worktree and local build artifacts removed.",
+      "timestamp": "2026-12-29T19:23:43Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "A protocol whose implementations call the protocol again compiles and runs as in Elixir (internal/unresolved-wait)",
   "type": "bug",
-  "updated_at": "2026-12-29T18:55:31Z"
+  "updated_at": "2026-12-29T19:23:43Z"
 }
