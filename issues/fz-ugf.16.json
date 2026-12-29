@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T18:55:59Z",
+  "description": "From elixir-parity (propose 1798570518, 2026-12-29; board searched: nothing equal). pick/1's nil arm stays an Unreachable entry in the pruned body and native lowering homes it as a block. Repro: drive_test::every_walk_enters_only_the_arms_a_trimmed_case_can_reach (fz-ugf.14) and the backend dump. Done when: pruning drops the entry of every arm the trimmed plan cannot win (one authority: ControlDispatch::successors() / can_win, the one fz-ugf.14 builds), the backend dump for the probe has no block for it, backend inventory/pins fall only; the removal named (the Unreachable-entry homing path). Owner: elixir-parity; lands in #1704 after fz-ugf.14.",
+  "id": "fz-ugf.16",
+  "labels": [],
+  "parent": "fz-ugf",
+  "priority": 2,
+  "status": "open",
+  "title": "A pruned body keeps no entry for an arm its plan cannot win",
+  "type": "bug",
+  "updated_at": "2026-12-29T18:55:59Z"
+}
