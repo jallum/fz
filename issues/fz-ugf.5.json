@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-ugf.1"
+  ],
   "blocks": [],
   "created": "2026-12-29T16:52:23Z",
   "description": "PLAN.md 2.4; audit C2, C3, G11a. NEEDS THE USER'S DECISION FIRST: does a struct type prove its declared field present? (fz's doc: a struct that lost the field is still of the struct type; read Elixir's rule from ELIXIR_INVENTORY.md and put both before the user.) Today a literal atom key is Stated and a pinned atom key with the same type is StatedOfPlainMaps; Stated's doc disagrees with apply_proof's use. Probe struct_key.fz (struct with :a deleted, matched %{a: _}) agrees with Elixir today: not a defect. Then MapKeyPresent is exact over the decided maps; both kinds removed.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A map-key question is exact over the maps it covers; Stated and StatedOfPlainMaps go",
   "type": "task",
-  "updated_at": "2026-12-29T16:52:23Z"
+  "updated_at": "2026-12-29T16:52:35Z"
 }
