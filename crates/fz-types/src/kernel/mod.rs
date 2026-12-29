@@ -3902,14 +3902,6 @@ impl Types {
         args.iter().any(|arg| self.is_empty(arg))
     }
 
-    /// Whether `a` denotes every value, however it is written: a closure
-    /// literal beside `fun` keeps its own clause, so `any` can arrive spelled
-    /// `fun ∨ closure ∨ …` without looking full.
-    pub fn is_top(&self, a: &Ty) -> bool {
-        let cx = self.ctx();
-        self.descr(a).is_equiv(cx, &Descr::any())
-    }
-
     pub fn is_subtype(&self, a: &Ty, b: &Ty) -> bool {
         if a == b {
             return true;
@@ -5436,11 +5428,6 @@ impl SharedTypes for Types {
 
     fn is_empty(&self, a: &Self::Ty) -> bool {
         Types::is_empty(self, a)
-    }
-
-    #[cfg(test)]
-    fn is_top(&self, a: &Self::Ty) -> bool {
-        Types::is_top(self, a)
     }
 
     fn is_subtype(&self, a: &Self::Ty, b: &Self::Ty) -> bool {

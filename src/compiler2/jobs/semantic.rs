@@ -2903,13 +2903,13 @@ fn callee_has_no_inhabitants(types: &Types, callee_ty: Ty) -> bool {
 /// slot grounds, so the callsite ends up holding two disagreeing facts — a
 /// precisely-resolved `CallSiteSummary` and an `any` value type (fz-f98.17).
 ///
-/// A callee that denotes every value is ground in the sense that matters, even
-/// when a closure literal carrying variables is written beside it: `any ∨ λ`
-/// is `any`, nothing grounding the literal can narrow it, and `any` is never
-/// retracted. The head of `[fun | funs]` over an unconstrained `funs` is that
-/// type, since the tail's own elements are elements of the list.
+/// A closure literal's own argument and result variables are not such a slot
+/// ([`Types::has_open_vars`]): nothing ever instantiates them. A callee that
+/// may be a function no clause names, with a literal written beside it, is
+/// ground: `any ∨ λ`, or any value but `:keep` ∨ λ, may be any function, and
+/// nothing grounding the literal can narrow it.
 fn callee_is_a_dynamic_edge(world: &World, callee_ty: Ty) -> bool {
-    !world.types().has_vars(&callee_ty) || world.types().is_top(&callee_ty)
+    !world.types().has_open_vars(&callee_ty)
 }
 
 /// The join of `returns` when it carries no type variable; a variable return

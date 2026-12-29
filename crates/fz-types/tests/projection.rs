@@ -280,13 +280,13 @@ fn what_a_negative_only_clause_leaves_is_read_at_the_requested_arity() {
     let pairs = types.tuple_projections(&rest, 2);
     let not_a = types.difference(any, a);
     assert!(types.is_equivalent(&pairs[0], &not_a), "pairs not starting with :a");
-    assert!(types.is_top(&pairs[1]));
+    assert!(types.is_equivalent(&pairs[1], &any));
     // Tuples of another arity are untouched, so with no arity named the first
     // field can hold anything.
     let first = types.tuple_field_type(&rest, 0);
-    assert!(types.is_top(&first));
+    assert!(types.is_equivalent(&first, &any));
     let anywhere = types.tuple_any_field_type(&rest);
-    assert!(types.is_top(&anywhere));
+    assert!(types.is_equivalent(&anywhere, &any));
 }
 
 #[test]
