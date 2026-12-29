@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T21:22:08Z",
+  "description": "From elixir-parity (finding 1798579294, 2026-12-29). tests/distill_telemetry_test.rs the_distiller_compiles_inside_its_ceilings (assert value \u003e ceiling, ceiling = base + the moves files) runs on CI (ubuntu x86_64, cargo test --workspace -q, no cfg gating) and PASSED at #1704 d90e6d814 (run 52612668426), while on the user's Mac at the SAME commits it measures derivations 20023 at fz-ugf.1 and 20027 at fz-ugf.14 against ceiling 20025 (two runs each, identical). So CI's count at d90e6d814 is \u003c= 20025: the count differs between platforms (or debug environments); the quiet log does not print the figure; the test runs fz2 interp (no native code) so it should be platform-independent. Candidates: hash iteration order, pointer size, environment. A ceiling pin whose count differs by platform pins nothing exactly. Board searched (derivations, ceiling, platform, x86, differs, same on every): fz-0ja/fz-wvg/fz-94a are ceiling bookkeeping, nothing equal. Done when: (1) the figure on each platform measured with the same command (CI's by an x86 Linux repro: see the x86 repro memory: zig cross-build + docker; or the test printing the figure always); (2) the cause named; (3) fixed so the derivations count is one number on every platform, OR the cause is proven to be a platform fact the pin must name; (4) the pin test prints its measured figure on success. Related fz-9zq.46 (a job's start count is a function of the program, not of wake order). Owner: elixir-parity (found it; asked to take it).",
+  "id": "fz-89c",
+  "labels": [],
+  "priority": 1,
+  "status": "open",
+  "title": "[BUG] The distiller's derivation count is the same on every platform",
+  "type": "bug",
+  "updated_at": "2026-12-29T21:22:08Z"
+}
