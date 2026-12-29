@@ -33,11 +33,15 @@
     {
       "text": "CORRECTION (remediation 2026-12-29): the hand solution's '44' in earlier notes is the accumulator length in printed characters, not an analysis number. HANDOFF COMPLETE: remediation holds no work on this ticket; pointers sent to elixir-parity; kernel-fold.patch (kernel-only test showing the inferred mechanism in isolation) is a ready red; keep-cells shows removing the flattening is not a fix.",
       "timestamp": "2026-12-29T20:25:21Z"
+    },
+    {
+      "text": "RE-SCOPED BY EVIDENCE (coordinator 2026-12-29): elixir-parity's four design rounds show this ticket's cause is the .121 family plus the list_ty flattening (.33.2): both now BLOCK this ticket (dependencies added); the design record is on fz-9zq.62.121. The user's 'i don't want to defer. we should fix the issue here and now' was said BEFORE this evidence; fz-ugf.3 stays parked behind this ticket; the user is told the cost (the sound fold alone buys ~5% of FRAMES; the flattening is the big part).",
+      "timestamp": "2026-12-29T22:58:54Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The seven-function frame-stack program compiles in work proportional to its source",
   "type": "bug",
-  "updated_at": "2026-12-29T22:58:51Z"
+  "updated_at": "2026-12-29T22:58:54Z"
 }
