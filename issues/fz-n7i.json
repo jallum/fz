@@ -6,9 +6,15 @@
   "description": "From JSON (propose 1798583892, 2026-12-29; fz-probes/fold-proposal/cell-form/build/AUDIT-97.md and build/audit97_test.rs). X = int | {X} | ({X} - {int}) solves to int, LOSING {int} (also {{int}} ...): a value the equation holds is missing from the type: soundness class. Present on develop dc5b58e01 and on the fz-9zq.97 branch alike; found by the audit's value oracle. Board searched (recursive equation, equation, generated, stack overflow, less): nothing equal (related fz-9zq.105: random systems that panic or overflow). Done when: red = that equation: the solved type contains {1} (also {{1}}); the cause named; a sweep over generated equations with subtraction keeps every value the oracle says it holds; pins fall only; gate --workspace + matrix. Owner: json.",
   "id": "fz-n7i",
   "labels": [],
+  "comments": [
+    {
+      "text": "CAUSE (json 1798587284, 2026-12-29; notes fz-probes/fold-proposal/cell-form/build/NOTES-2.md, n7i-experiment.patch, n7i-red_test.rs): when a union is interned, absorb_one_axis (kernel/mod.rs:1643) asks whether {x} is inside {x} - {int}; the UNSOLVED name x is read as an atom disjoint from int, so the answer is yes and {x} is dropped before the equation is solved (an ordinary type variable loses values the same way). Second site: strictly_wider_tuple_operand / recursive_union_standing_operand (mod.rs:3790, 3829). Throwaway experiment guarding the first site only (absorb only what holds for every value of the name): wrong-set systems 15 -\u003e 2 of 2,000 pairs, 4 -\u003e 0 of 1,000 twins, none new; BUT panics 17 -\u003e 61 and 5 -\u003e 20 (not read yet) and five kernel tests fail on the debug audit (mod.rs:898), which asks the same question. SAME ROOT as fz-9zq.89 (a meet over an unsolved name: X = int | (list+(X) \u0026 list+(int)) solves to int) and fz-9zq.81 (subtracting a type variable decided early: 366 of 13,112 instantiations too wide), plus Bugs' comment on .89: all are 'a question whose answer depends on an unknown is answered as if the unknown were a known, disjoint atom'. No fix committed; the decision (option b: exact for every value of the name, or wait) is the user's, put to them by json.",
+      "timestamp": "2026-12-29T23:34:57Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] A recursive equation with a tuple less a tuple keeps the values the subtraction leaves",
   "type": "bug",
-  "updated_at": "2026-12-29T22:51:15Z"
+  "updated_at": "2026-12-29T23:34:57Z"
 }
