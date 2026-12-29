@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T18:56:01Z",
+  "description": "From elixir-parity (propose 1798570518, 2026-12-29; board searched: nothing equal). src/compiler2/jobs/runtime_demand.rs trivial_value_clause_ids (line ~760, used ~1342) widens the walked clause set beyond reachable_clauses: a COMPENSATION whose comment says codegen lowers every structural clause and reachability can under-approximate a clause as dead (a recursive base case, an over-narrowed list slot) and crash. Two faults behind it: (1) codegen lowers clauses reachability calls dead; (2) an unsound dead verdict. 'No crutches': remove the compensation. METHOD (delete-and-measure first): delete the widening, run the full matrix, find the crashing fixture(s); then fix (1) and/or (2) at their cause, with a red test per crashing case, and remove the widening and the code/tests built to live with it. Done when: runtime demand walks exactly reachable_clauses (one notion of clause-level reachability); trivial_value_clause_ids and its comment are gone; every fixture that crashed without it is green by fixing its cause, named. Rules: pins fall only. Relation to fz-ugf.14: clause-level reachability is a separate authority from the trimmed plan's arms; does NOT block fz-ugf.14 but lands in #1704 at the end of fz-ugf. Owner: elixir-parity.",
+  "id": "fz-ugf.17",
+  "labels": [],
+  "parent": "fz-ugf",
+  "priority": 2,
+  "status": "open",
+  "title": "Runtime demand walks exactly the reachable clauses (trivial_value_clause_ids is a compensation)",
+  "type": "bug",
+  "updated_at": "2026-12-29T18:56:01Z"
+}
