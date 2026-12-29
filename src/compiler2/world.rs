@@ -2198,22 +2198,36 @@ impl World {
     /// Records that a raise of `kind` in `root`'s program can hand a handler
     /// `raised`, and that a value can name an exception's module: a raised
     /// exception is asked for its message through it. The facts this is news
-    /// to join `changed`.
+    /// to join `changed`. A shape a handler is already handed is not kept: it
+    /// would change nothing a handler reads.
     pub(crate) fn note_raisable(&mut self, root: RootId, kind: RaiseKind, raised: Raised, changed: &mut Vec<FactKey>) {
-        if let Raised::Exception(module) = raised
+        if let Raised::Exception { module, .. } = raised
             && self.note_nameable_module(module)
         {
             changed.push(FactKey::NameableModules);
+        }
+        if self.handler_is_handed(root, kind, raised) {
+            return;
         }
         if self.raisable.entry(root).or_default().note(kind, raised) {
             changed.push(FactKey::Raisable(root));
         }
     }
 
+    /// Whether a handler of `kind` in `root`'s program is already handed
+    /// every value of `raised`'s shape.
+    fn handler_is_handed(&mut self, root: RootId, kind: RaiseKind, raised: Raised) -> bool {
+        let Raised::Exception { shape, .. } = raised else {
+            return false;
+        };
+        self.raisable_ty(root, kind)
+            .is_some_and(|handed| self.types.is_subtype(&shape, &handed))
+    }
+
     /// The type of what a raise of `kind` hands a handler in `root`'s
-    /// program: a struct of each exception module that program can raise, its
-    /// fields left open, and `any` once some raise hands over another value.
-    /// `None` while the program raises nothing of that kind.
+    /// program: the union of every shape of exception that program can raise,
+    /// and `any` once some raise hands over another value. `None` while the
+    /// program raises nothing of that kind.
     pub(crate) fn raisable_ty(&mut self, root: RootId, kind: RaiseKind) -> Option<Ty> {
         let of_kind = self.raisable.get(&root)?.of(kind);
         if of_kind.is_empty() {
@@ -2222,16 +2236,18 @@ impl World {
         if of_kind.anything_else() {
             return Some(self.types.any());
         }
-        let exceptions = of_kind.exceptions().collect::<Vec<_>>();
+        let shapes = of_kind.shapes().collect::<Vec<_>>();
         let none = self.types.none();
-        Some(exceptions.into_iter().fold(none, |so_far, module| {
-            let exception = self.exception_ty(module);
-            self.types.union(so_far, exception)
-        }))
+        Some(
+            shapes
+                .into_iter()
+                .fold(none, |so_far, shape| self.types.union(so_far, shape)),
+        )
     }
 
-    /// What a value of `ty` is when raised: an exception of each module it
-    /// lists when it is surely one of them, and otherwise anything.
+    /// What a value of `ty` is when raised: an exception shape for each
+    /// struct alternative it lists when it is surely an exception, and
+    /// otherwise anything.
     pub(crate) fn raised_by(&mut self, ty: &Ty) -> Vec<Raised> {
         let Some(listed) = self.types.listed_structs(ty) else {
             return vec![Raised::Anything];
@@ -2245,11 +2261,46 @@ impl World {
             let exception = self.exception_ty(*module);
             self.types.union(so_far, exception)
         });
-        if self.types.is_subtype(ty, &exceptions) {
-            modules.into_iter().map(Raised::Exception).collect()
-        } else {
-            vec![Raised::Anything]
+        if !self.types.is_subtype(ty, &exceptions) {
+            return vec![Raised::Anything];
         }
+        modules
+            .into_iter()
+            .map(|module| {
+                let exception = self.exception_ty(module);
+                let of_module = self.types.intersect(*ty, exception);
+                let shape = self.proven_exception_ty(module, &of_module);
+                Raised::Exception { module, shape }
+            })
+            .collect()
+    }
+
+    /// An exception the runtime builds of `module` from its declaration: every
+    /// declared field is present, and none is typed.
+    pub(crate) fn declared_exception(&mut self, module: ModuleId) -> Raised {
+        let is_exception = self.types.bool_lit(true);
+        let shape = self.struct_record_ty(module, vec![(EXCEPTION_FIELD.to_string(), is_exception)]);
+        Raised::Exception { module, shape }
+    }
+
+    /// A struct of `module` that says it is an exception, with each key
+    /// `value` proves present held as `any`. A field can hold another
+    /// exception, so no field's type is kept.
+    fn proven_exception_ty(&mut self, module: ModuleId, value: &Ty) -> Ty {
+        let any = self.types.any();
+        let is_exception = self.types.bool_lit(true);
+        let mut names = Vec::new();
+        let mut tys = Vec::new();
+        for key in self.types.map_known_keys(value) {
+            let MapKey::Atom(name) = key else { continue };
+            let present = self.types.map(&[(MapKey::Atom(name.clone()), any)]);
+            if name == "__struct__" || !self.types.is_subtype(value, &present) {
+                continue;
+            }
+            tys.push(if name == EXCEPTION_FIELD { is_exception } else { any });
+            names.push(name);
+        }
+        self.struct_value_ty(module, &names, &tys)
     }
 
     /// A struct of `module` that says it is an exception, its other fields
@@ -3903,6 +3954,15 @@ impl World {
             .map(|name| by_name.get(name).copied().unwrap_or(any))
             .collect();
         struct_value_ty(&self.modules, &mut self.types, module, &schema.fields, &tys)
+    }
+
+    /// The type a pattern `%Module{..}` tests: `__struct__` is the module, and
+    /// each field the pattern writes is present. A pattern tests no other
+    /// field, so a map that lost one still passes it.
+    pub(crate) fn struct_pattern_ty(&mut self, module: ModuleId, written: &[String]) -> Ty {
+        let any = self.types.any();
+        let tys = vec![any; written.len()];
+        struct_value_ty(&self.modules, &mut self.types, module, written, &tys)
     }
 
     /// The module a written name means in scope `head`. This is the one

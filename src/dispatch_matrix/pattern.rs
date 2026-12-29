@@ -336,7 +336,14 @@ pub(crate) enum PatternSubjectRef {
 }
 
 pub(crate) trait PatternResolver<TypeHandle> {
-    fn struct_type(&mut self, module: &crate::ast::ModuleTarget, span: Span) -> Result<TypeHandle, SourcePatternError>;
+    /// The type a struct pattern tests: the module's `__struct__` and the
+    /// `written` fields the pattern names. A pattern proves only what it tests.
+    fn struct_type(
+        &mut self,
+        module: &crate::ast::ModuleTarget,
+        written: &[String],
+        span: Span,
+    ) -> Result<TypeHandle, SourcePatternError>;
 
     /// The type of every atom, which `Pattern::AnyAtom` tests for.
     fn atom_type(&mut self) -> Result<TypeHandle, SourcePatternError>;
@@ -509,6 +516,7 @@ where
     fn struct_type(
         &mut self,
         module: &crate::ast::ModuleTarget,
+        _written: &[String],
         _span: Span,
     ) -> Result<TypeHandle, SourcePatternError> {
         Err(SourcePatternError::UnresolvedStruct(module.clone()))
@@ -1338,7 +1346,8 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
                 }
             }
             Pattern::Struct { module, fields } => {
-                let ty = resolver.struct_type(module, span)?;
+                let written: Vec<String> = fields.iter().map(|(field, _)| field.clone()).collect();
+                let ty = resolver.struct_type(module, &written, span)?;
                 let source = self.subject_id(subject)?;
                 let mut question = RegionQuestion::type_region(source, ty);
                 let mut projected_fields = Vec::with_capacity(fields.len());

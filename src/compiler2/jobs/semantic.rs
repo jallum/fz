@@ -1132,7 +1132,10 @@ fn raises_of(
         .into_iter()
         .map(|atom| {
             let name = ModuleName::from_atom_name(&atom).expect("an exception's atom names a module");
-            (RaiseKind::Error, Raised::Exception(world.reference_module(name)))
+            {
+                let module = world.reference_module(name);
+                (RaiseKind::Error, world.declared_exception(module))
+            }
         })
         .collect::<Vec<_>>();
     if let Some(kind) = delivers {
