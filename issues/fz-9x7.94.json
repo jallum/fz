@@ -11,11 +11,15 @@
     {
       "text": "RESULT (gc, slot zero-isb 2026-12-29 17:51-17:54 EST; fz-probes/9x7-94/RESULT-isb.md md5 5d2fb33b57a85cabdb69811fb4f2722d; prereg md5 7c56d601...; trees base 43016a2d2, r1319 07f706d2a + isb-probe.py): VALID: noise/basep0 -0.06% (-0.41..+0.45); control r1319p0/basep0 +2.56% (+2.09..+2.99); pI = r1319I/baseI +0.93% (+0.16..+1.61), pI/p = 0.36: by the registered rule BARRIER CUTS IT (expectation DOES NOT missed); registered caveat decides the reading: the barrier's own cost is baseI/basep0 +2.04% (+0.96..+3.06, resolved) and r1319I/r1319p0 -0.21% (-0.78..+0.54, not resolved): the cut is made by slowing base alone; instructions agree within 0.02%. READING: #1319 does not add a boundary cost; develop gains ~2% from something carried across the quantum boundary that a pipeline barrier destroys (overlap of quantum-end work with the next quantum's first loads: not caches, predictors or prefetchers); something in #1319's boundary already serialises. NEXT (proposed by gc, prereg first): probe 'notrim' (#1319's process.region.trim() at every quantum end; region.rs:650 drop_after).",
       "timestamp": "2026-12-29T22:55:19Z"
+    },
+    {
+      "text": "RESULT zero-notrim (gc, slot 3 2026-12-29 18:18-18:20 EST; prereg md5 7c09e884618b499f82e6e93a837672fb; RESULT-notrim.md; arms basep0/noise 4792edf6 (43016a2d2), r1319p0 792ce643 (07f706d2a), r1319T 7d74761e (07f706d2a minus the quantum-end trim; archive ae919787); 150 paired rounds, load 1.31-1.87): VALID noise/basep0 -0.35% (-0.75..+0.16); control r1319p0/basep0 +2.18% (+1.75..+2.89); t = r1319T/basep0 +1.06% (+0.59..+1.40); r1319T/r1319p0 -1.44% (-1.85..-0.78), a resolved fall; instructions per unit 5,844,426 / 5,845,201 / 5,844,104. VERDICT by the registered rule: PARTIAL (not THE TRIM: t's top +1.40 \u003e +1.0; not ELSEWHERE: t does not overlap p and the fall resolves); share removed 1 - t/p = 0.52; gc's expectation (THE TRIM) missed by half. READING: the quantum-end trim is about half of #1319's depth-0 cost; the other half (+1.06%) lies elsewhere in #1319's boundary or frame work. Not tested: whether barriers on r1319T now cost it what they cost develop.",
+      "timestamp": "2026-12-29T23:21:58Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A loop with no waiting frame costs no more under the continuation region than it did before it",
   "type": "bug",
-  "updated_at": "2026-12-29T22:55:19Z"
+  "updated_at": "2026-12-29T23:21:58Z"
 }
