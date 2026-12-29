@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T16:52:28Z",
+  "description": "PLAN.md 3.5; audit G9, G15. length/1 gets projects:, so length(l) == 0 proves []. is_map_key/2 in a guard yields MapKeyPresent (map half after the map-key ticket).",
+  "id": "fz-ugf.10",
+  "labels": [],
+  "parent": "fz-ugf",
+  "priority": 3,
+  "status": "open",
+  "title": "length/1 and is_map_key/2 prove what they test",
+  "type": "task",
+  "updated_at": "2026-12-29T16:52:28Z"
+}
