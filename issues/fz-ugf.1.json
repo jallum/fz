@@ -18,9 +18,15 @@
   "id": "fz-ugf.1",
   "labels": [],
   "parent": "fz-ugf",
+  "comments": [
+    {
+      "text": "ADDED FOLD (coordinator 2026-12-29, from remediation 1798588017, fz-xfu.6.7 WIP): remediation's one rule 'a region test that the subject Var's own type settles is not asked' (native region lowering: TupleArity, Arity, MapKind, lane_form test; Static(false) when runtime_type_predicate(held) does not overlap, Static(true) when contained_in; the ruled-out successor is never lowered) folds scalar_lane_answer and value_may_be_list into ONE settle function built on runtime_type_predicate's overlaps/contained_in. Lands with fz-xfu.6.7. THIS TICKET then folds that one function (plus hold_as_proven) into RegionProof{hit,miss}: the settle is 'held disjoint from hit =\u003e false; held inside hit =\u003e true', a consumer of the relation. Two exact-type test results not to diverge: elixir-parity reads the landed function before building .1.",
+      "timestamp": "2026-12-29T23:47:42Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "Region::proves gives a question's hit and miss types; the seven answers to that question fold into it",
   "type": "task",
-  "updated_at": "2026-12-29T17:45:00Z"
+  "updated_at": "2026-12-29T23:47:42Z"
 }
