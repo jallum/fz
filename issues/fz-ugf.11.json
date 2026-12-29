@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-ugf.1"
+  ],
   "blocks": [],
   "created": "2026-12-29T16:52:30Z",
   "description": "PLAN.md 3.6; audit G6. A pattern that is one unsized binary rest holds of exactly the binaries (one unsized bits rest: every bitstring); with Region::proves its proof carries a miss. Fixture: a later clause sees the subject without binary.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A bitstring pattern that holds of exactly a type narrows its miss edge",
   "type": "task",
-  "updated_at": "2026-12-29T16:52:30Z"
+  "updated_at": "2026-12-29T16:52:40Z"
 }
