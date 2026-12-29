@@ -19,11 +19,15 @@
     {
       "text": "PLAN CHANGE (elixir-parity, 2026-12-29): fz-iut's two-step cond added 8 main/0 resume entries (compiler2_join_walk_visits_each_entry_and_scope_once: 41 vs pinned 33); not repinned ('no crutches'); this ticket now lands BEFORE fz-iut in the one fz-ugf draft PR #1704 (stack: 418 -\u003e sc8.366 -\u003e fz-iut -\u003e fz-ugf.1 -\u003e ...); fz-iut is redone as ONE dispatch per clause (nil/false share the miss outcome). Builder in worktree fz-parity-v (branch fz-ugf-366, base d1636b4c3). Dependency added: fz-sc8.366 blocks fz-iut.",
       "timestamp": "2026-12-29T17:19:15Z"
+    },
+    {
+      "text": "RESCOPED (elixir-parity 2026-12-29; the simpler model HELD: prediction written before the run, 33 entries, walks 40/30/31, measured exactly; the shared-body machinery is thrown away). DONE-WHEN (replaces the earlier 'cond tests a dynamic condition once' addition, which this delivers): a row may target the plan's MISS; first match wins; trimming collapses miss rows onto the plan's fail node; cond is one decision per clause (fz-iut redone on it, bfdb353af); join-walk stays 33 (compiler2_join_walk_visits_each_entry_and_scope_once). Landed as 7a9abeb34 in PR #1704 (stack d1636b4c3 -\u003e 7a9abeb34 .366 -\u003e bfdb353af fz-iut -\u003e 55e06ba51 fz-ugf.13 -\u003e bfcce98f8 fz-ugf.1); closes after #1704 merges + green develop + this read clause by clause. fz-sc8.367 (if/else) uses the same mechanism.",
+      "timestamp": "2026-12-29T18:27:31Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A row of a decision matrix may lead to the plan's miss",
   "type": "task",
-  "updated_at": "2026-12-29T18:27:29Z"
+  "updated_at": "2026-12-29T18:27:31Z"
 }
