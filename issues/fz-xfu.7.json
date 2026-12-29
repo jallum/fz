@@ -2,7 +2,8 @@
   "assignee": "",
   "blocked_by": [
     "fz-xfu.1",
-    "fz-xfu.4"
+    "fz-xfu.4",
+    "fz-xfu.6"
   ],
   "blocks": [],
   "created": "2026-12-29T15:25:31Z",
@@ -14,5 +15,5 @@
   "status": "open",
   "title": "Every remaining Option over a type says what its None means, and a test keeps it so",
   "type": "task",
-  "updated_at": "2026-12-29T15:25:40Z"
+  "updated_at": "2026-12-29T15:25:41Z"
 }
