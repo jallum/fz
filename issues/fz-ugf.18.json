@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T19:05:56Z",
+  "description": "From elixir-parity (propose 1798571135, 2026-12-29; board searched FRAMES_ANALYSES, frame stack, rest of a binary, widening, rest::bits). One part of fz-ugf.3's paper answer was DROPPED by the builder: typing an unsized 'rest::bits' after a whole-byte prefix of a KNOWN binary as 'binary'. With it, a_frame_stack_is_asked_no_more_than_its_equations_need: functions on extra rows 6 -\u003e 1 (a fall) but FRAMES_ANALYSES 155 -\u003e 232 (+77): with p0 always binary the rows join and the stack type grows ~6 more laps before widening folds it. Not shown required by fz-ugf.3 (so not raised there). That program is open fz-9zq.62.77.21 ('The seven-function frame-stack program compiles in work proportional to its source'): a tighter input costing more laps is that ticket's fault. STATUS OF THE OMISSION: a deferral of part of an accepted paper answer: needs the user's authorization BEFORE fz-ugf.3 is pushed without it (elixir-parity asks them; I have NOT authorized it). Done when: the rest types binary; FRAMES_ANALYSES does not rise (a_frame_stack_is_asked_no_more_than_its_equations_need); a fixture pins Elixir. Blocked by fz-9zq.62.77.21. Owner: elixir-parity.",
+  "id": "fz-ugf.18",
+  "labels": [],
+  "parent": "fz-ugf",
+  "priority": 2,
+  "status": "open",
+  "title": "A rest after whole bytes of a known binary is typed binary",
+  "type": "task",
+  "updated_at": "2026-12-29T19:05:56Z"
+}
