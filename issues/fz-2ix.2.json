@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-2ix.1"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-2ix.3"
+  ],
   "created": "2026-12-29T22:04:00Z",
   "description": "Proposal: /Users/j5n/Workspace/fz-probes/crate-split/PROPOSAL.md (gc, census at develop e1ed72ef1; the user's words relayed by gc: 'does it make sense to push the GC/memory code out into its own crate? maybe alongside the type kernel?' then 'correction: fz-engine?' then, after the answer (yes, as SIBLINGS in crates/, not merged into fz-engine or fz-types; staged; value layout first): 'proceed.'). Board searched by the coordinator (crate, fz-memory, fz-value, own crate, heap/): nothing equal. SIGNAL for every stage (pure moves: each must balance): fixture_matrix green; instruction counts per workload unchanged; bench cycles on the standard set (sum, map, spawn, quicksort, UnderD 0 and 40,000 frames) not resolved against develop; a resolved move means the split changed inlining: stopped and explained before landing, never waived. Risk: cross-crate inlining (today fz-runtime codegen-units = 1 + thin LTO gives the collector its inlining; trace.rs inlines forwarding at each load; hot paths need #[inline] or generics). Measured as well: clean build time of fz-runtime and incremental rebuild after touching gc/ (local, stated as local). Any shim (re-exports kept so callers compile) gets its own removal ticket, closed before stage 4 lands. Docs: .agents/docs.md crate map, any-value.md and runtime-telemetry.md where they name paths, AGENTS.md if it lists crates, guides/memory.html. Not in scope: collector behaviour, value layout, fz-9x7.94. One ticket, one commit, one PR. Owner: gc. STAGE 2. Move map_view, map_trie, map_boundary, map_entries, map_from_pairs, map_update, struct_reading, schema, deep_copy, ref_io out of heap/ into a sibling module, and imp.rs's map, schema and struct code (111 mentions in 2,021 lines) with them (gc/ already imports none of them). Done when: heap/ holds memory management only and needs only fz-value plus a narrow interface for what it takes from Node; signal above balances; docs updated; REMOVES imp.rs's map/schema/struct code from heap/.",
   "id": "fz-2ix.2",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "heap/ holds memory management only; value operations are a sibling module",
   "type": "task",
-  "updated_at": "2026-12-29T22:04:05Z"
+  "updated_at": "2026-12-29T22:04:06Z"
 }

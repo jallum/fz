@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-2ix.2"
+  ],
   "blocks": [],
   "created": "2026-12-29T22:04:02Z",
   "description": "Proposal: /Users/j5n/Workspace/fz-probes/crate-split/PROPOSAL.md (gc, census at develop e1ed72ef1; the user's words relayed by gc: 'does it make sense to push the GC/memory code out into its own crate? maybe alongside the type kernel?' then 'correction: fz-engine?' then, after the answer (yes, as SIBLINGS in crates/, not merged into fz-engine or fz-types; staged; value layout first): 'proceed.'). Board searched by the coordinator (crate, fz-memory, fz-value, own crate, heap/): nothing equal. SIGNAL for every stage (pure moves: each must balance): fixture_matrix green; instruction counts per workload unchanged; bench cycles on the standard set (sum, map, spawn, quicksort, UnderD 0 and 40,000 frames) not resolved against develop; a resolved move means the split changed inlining: stopped and explained before landing, never waived. Risk: cross-crate inlining (today fz-runtime codegen-units = 1 + thin LTO gives the collector its inlining; trace.rs inlines forwarding at each load; hot paths need #[inline] or generics). Measured as well: clean build time of fz-runtime and incremental rebuild after touching gc/ (local, stated as local). Any shim (re-exports kept so callers compile) gets its own removal ticket, closed before stage 4 lands. Docs: .agents/docs.md crate map, any-value.md and runtime-telemetry.md where they name paths, AGENTS.md if it lists crates, guides/memory.html. Not in scope: collector behaviour, value layout, fz-9x7.94. One ticket, one commit, one PR. Owner: gc. STAGE 3. The heap uses process::Node for the atom-key hash, struct schemas and allocation-site counts (it holds an Rc\u003cNode\u003e); resource and term_hash likewise. Those reads become a trait or small struct the heap owns, so the memory side no longer names process::Node. Done when: the memory side names no process::Node, resource or term_hash item; signal balances; REMOVES heap's process::Node import and the pub(crate) reach from heap into process, term and resource; any shim has its own removal ticket.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "The heap reads what it needs from Node through a seam it owns",
   "type": "task",
-  "updated_at": "2026-12-29T22:04:02Z"
+  "updated_at": "2026-12-29T22:04:06Z"
 }
