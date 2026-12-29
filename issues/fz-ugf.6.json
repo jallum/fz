@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T16:52:24Z",
+  "description": "PLAN.md 0.3 + 2.5; audit C10. Four producers wrap Region::Type in runtime_type_test_envelope (type_predicate.rs, jobs/dispatch.rs, jobs/body.rs, callsite_dispatch.rs); the struct pattern and %name{} pass raw types to an exact question. FIRST: a probe for a wrong answer from a raw type on the miss edge; if one exists, it is reported as a P1 bug, red first. Then RegionQuestion::type_region takes an envelope-typed handle; the four call-site wraps are removed.",
+  "id": "fz-ugf.6",
+  "labels": [],
+  "parent": "fz-ugf",
+  "priority": 2,
+  "status": "open",
+  "title": "An exact type question carries the run-time test's envelope by construction",
+  "type": "task",
+  "updated_at": "2026-12-29T16:52:24Z"
+}
