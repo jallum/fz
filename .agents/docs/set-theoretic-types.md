@@ -1142,13 +1142,20 @@ has to stop where it started.
   clauses, and merges nodes that unfold alike by partition refinement. Each
   strongly connected group that remains is a cluster, keyed by its bodies with
   members renamed to canonical binders in an order computed from the bodies.
-  Resolving aliases can expose tuple alternatives with identical siblings.
-  If factoring their closed coordinate gives two members the same body, the
-  solver partitions again before assigning either member a type id.
+  Putting the members in normal form can change what they say. Members that
+  then say the same become one (`merge_members`): one of them is kept, the
+  members that named the others name it instead, and only those are put in
+  normal form again, until no two say the same. What is left is read as
+  equations (`solve_normal_forms`): a member off the cycle is an ordinary type,
+  and a system already solved gives the types it gave before
+  (`Recursion::by_key` holds a system under its normal forms and under the
+  spelling it arrived in). The ids of members that merged, or of a system that
+  turns out to be another one, are never indexed.
   Members are indexed like any other descriptor, so one written-out unfolding
   (`:nil | {int, T, T}`) interns to `T`.
 - **Commit window.** `add_cluster` hands every member an id, puts each
-  member's descriptor in normal form, then indexes the members. Until they are
+  member's descriptor in normal form, solves what those normal forms say if
+  they differ from the key, then indexes the members. Until they are
   indexed the interner cannot see a member behind a second id, so while the
   members normalise (`Recursion::committing`) a rewrite that would intern a
   type naming one of them is not applied: tuple fusion keeps the clauses it
@@ -1178,8 +1185,11 @@ has to stop where it started.
   being settled goes to `Questions::settling` until the settle ends: settling
   rewrites a node only into the same set, so the answer holds until then.
   `Interner::truncate`, the one place ids are taken back, forgets those answers
-  before an id can name another type. An
-  answer during a commit is not kept past its root. An answer that rested on
+  before an id can name another type. An answer during a commit is kept in the
+  same table until the commit ends, since normal form rewrites a member only
+  into the same set and members that merge are one set; a meet built during a
+  commit is a spelling, which can still change, and is not kept. An answer that
+  rested on
   an assumption when its root closed is never kept. A question that misses
   its root-local slot is answered from those tables before it is opened. Each
   descriptor they mention is held once (`Questions::operands`). The emptiness
