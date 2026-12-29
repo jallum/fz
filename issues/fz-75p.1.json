@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-29T16:16:30Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-75p",
   "priority": 0,
-  "status": "open",
+  "status": "in_progress",
   "title": "An arity-n function is never dropped from the callable arrows a call reads (callable_clauses' empty-parameter filter)",
   "type": "bug",
-  "updated_at": "2026-12-29T16:16:30Z"
+  "updated_at": "2026-12-29T16:16:49Z"
 }
