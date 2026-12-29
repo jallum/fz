@@ -7,9 +7,15 @@
   "id": "fz-naf.10.11.5",
   "labels": [],
   "parent": "fz-naf.10.11",
+  "comments": [
+    {
+      "text": "JSON relays the user's word (CLAIMED, 2026-12-29): the d_kind fix lands as ADDED commits on #1663 (red test first, then the fix), reviewed by bugs-and-cleanup; the stack above (#1664-#1668) is rebased only after acceptance. This replaces the ticket's 'fix folded into that commit' accept line.",
+      "timestamp": "2026-12-29T14:40:52Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "Merging list cells that agree on a head or a tail keeps d_kind compiling",
   "type": "bug",
-  "updated_at": "2026-12-29T14:26:27Z"
+  "updated_at": "2026-12-29T14:40:52Z"
 }
