@@ -2675,7 +2675,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 prepared: Vec::new(),
             },
             dispatch: Box::new(ExprDispatch {
-                plan: Rc::new(self.compile_bool_true_dispatch(span, last_resort)?),
+                plan: Rc::new(self.compile_truthiness_dispatch(span, last_resort)?),
                 arm_blocks: vec![ExprOutcome {
                     arguments: Box::default(),
                     block: arm_block,
@@ -2975,7 +2975,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 prepared: Vec::new(),
             },
             dispatch: Box::new(ExprDispatch {
-                plan: Rc::new(self.compile_bool_true_dispatch(span, None)?),
+                plan: Rc::new(self.compile_bool_true_dispatch(span)?),
                 arm_blocks: vec![ExprOutcome {
                     arguments: Box::default(),
                     block: ExprBlock {
@@ -3658,7 +3658,6 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
     fn compile_bool_true_dispatch(
         &mut self,
         span: Span,
-        last_resort: Option<LastResort>,
     ) -> Result<crate::dispatch_matrix::pattern::PatternDispatchPlan<super::super::types::Ty>, FatalError> {
         let rows = SourcePatternRows::lexical(
             1,
@@ -3668,6 +3667,33 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 guard: None,
                 target: RowTarget::Body(0),
             }],
+        );
+        pattern_dispatch_from_source(rows)
+            .map_err(|error| emit_local_dispatch_error(self.telemetry, "map update", span, error))
+    }
+
+    /// A `cond` clause's decision on its condition: `nil` and `false` lead to
+    /// the miss, the rest of the cond or `last_resort` after the last clause,
+    /// and every other value enters body 0. A condition whose type excludes
+    /// `nil` and `false` is entered with no test.
+    fn compile_truthiness_dispatch(
+        &mut self,
+        span: Span,
+        last_resort: Option<LastResort>,
+    ) -> Result<crate::dispatch_matrix::pattern::PatternDispatchPlan<super::super::types::Ty>, FatalError> {
+        let row = |pattern: Pattern, target: RowTarget| PatternRow {
+            patterns: vec![Spanned::new(pattern, span)],
+            preconditions: Vec::new(),
+            guard: None,
+            target,
+        };
+        let rows = SourcePatternRows::lexical(
+            1,
+            vec![
+                row(Pattern::Nil, RowTarget::Miss),
+                row(Pattern::Bool(false), RowTarget::Miss),
+                row(Pattern::Wildcard, RowTarget::Body(0)),
+            ],
         );
         let rows = match last_resort {
             Some(last_resort) => rows.raising(last_resort),

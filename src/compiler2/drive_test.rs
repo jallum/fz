@@ -1052,7 +1052,10 @@ fn compiler2_join_walk_visits_each_entry_and_scope_once() {
         entries.len(),
         // Each construct lowers to its arms and the join they deliver to, and each
         // `or` to a decision whose miss raises in place: one clause entry, 18 arm
-        // entries and 14 delivered resumes.
+        // entries and 14 delivered resumes. A `cond` clause decides its condition's
+        // truthiness in the same decision that enters its body: `nil` and `false`
+        // lead to its miss, the next clause or `CondClauseError` raised in place
+        // after the last, so truthiness adds no entry.
         33,
         "if/case/cond/with chained once each, a check after each, lower main/0 to 33 resume entries"
     );

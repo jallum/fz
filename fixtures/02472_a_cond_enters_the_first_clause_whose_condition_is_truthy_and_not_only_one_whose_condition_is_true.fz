@@ -1,0 +1,31 @@
+#---
+# purpose: "a cond enters the first clause whose condition is truthy, that is, anything but false and nil, so 1, 0, the empty binary and the empty list are truthy and nil and false fall through to the next clause"
+# oracle: self
+# oracle.stamp: 5f3c5e1144c72f81
+# root: main/0
+#---
+defmodule CondRows do
+  def pick(x) do
+    cond do
+      x -> "truthy"
+      true -> "falsy"
+    end
+  end
+
+  def first_truthy(x) do
+    cond do
+      x -> :first
+      :other -> :second
+    end
+  end
+end
+
+defmodule Main do
+  def main() do
+    for v <- [1, 0, "", [], nil, false] do
+      IO.puts("#{inspect(v)} #{CondRows.pick(v)} #{CondRows.first_truthy(v)}")
+    end
+  end
+end
+
+Main.main()
