@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T22:51:15Z",
+  "description": "From JSON (propose 1798583892, 2026-12-29; fz-probes/fold-proposal/cell-form/build/AUDIT-97.md and build/audit97_test.rs). X = int | {X} | ({X} - {int}) solves to int, LOSING {int} (also {{int}} ...): a value the equation holds is missing from the type: soundness class. Present on develop dc5b58e01 and on the fz-9zq.97 branch alike; found by the audit's value oracle. Board searched (recursive equation, equation, generated, stack overflow, less): nothing equal (related fz-9zq.105: random systems that panic or overflow). Done when: red = that equation: the solved type contains {1} (also {{1}}); the cause named; a sweep over generated equations with subtraction keeps every value the oracle says it holds; pins fall only; gate --workspace + matrix. Owner: json.",
+  "id": "fz-n7i",
+  "labels": [],
+  "priority": 1,
+  "status": "open",
+  "title": "[BUG] A recursive equation with a tuple less a tuple keeps the values the subtraction leaves",
+  "type": "bug",
+  "updated_at": "2026-12-29T22:51:15Z"
+}
