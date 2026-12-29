@@ -543,13 +543,13 @@ impl Types {
             let elem = self.list_element_type(pattern);
             self.collect_lower_occurrences(&elem, side, seen, out);
         }
-        if let Some(payload) = self.resource_payload_type(pattern) {
+        if self.has_resource_shape(pattern) {
+            let payload = self.resource_payload_type(pattern);
             self.collect_lower_occurrences(&payload, side, seen, out);
         }
         for slot in self.map_known_slots(pattern) {
-            if let Some(field) = self.map_slot_ty(pattern, &slot) {
-                self.collect_lower_occurrences(&field, side, seen, out);
-            }
+            let field = self.map_slot_ty(pattern, &slot);
+            self.collect_lower_occurrences(&field, side, seen, out);
         }
         if let Some(clauses) = self.callable_clauses(pattern) {
             for clause in clauses {
@@ -773,19 +773,21 @@ impl Types {
         side: BindingSide,
         bounds: &mut MatchBounds,
     ) -> MatchWitness {
-        let Some(pattern_payload) = self.resource_payload_type(pattern) else {
+        if !self.has_resource_shape(pattern) {
             return MatchWitness::Unknown;
-        };
+        }
+        let pattern_payload = self.resource_payload_type(pattern);
         if !self.has_vars(&pattern_payload) {
             return MatchWitness::Unknown;
         }
-        let Some(witness_payload) = self.resource_payload_type(witness) else {
+        if !self.has_resource_shape(witness) {
             return if self.has_vars(witness) || self.witness_escapes_kind(pattern, witness, |d| d.resources.clear()) {
                 MatchWitness::Unknown
             } else {
                 MatchWitness::Invalid
             };
-        };
+        }
+        let witness_payload = self.resource_payload_type(witness);
         self.collect_match_subst(&pattern_payload, &witness_payload, side, bounds)
     }
 
@@ -799,9 +801,7 @@ impl Types {
         let witness_slots = self.map_known_slots(witness);
         let mut outcome = MatchWitness::Unknown;
         for slot in self.map_known_slots(pattern) {
-            let Some(pattern_field) = self.map_slot_ty(pattern, &slot) else {
-                continue;
-            };
+            let pattern_field = self.map_slot_ty(pattern, &slot);
             if !self.has_vars(&pattern_field) {
                 continue;
             }
@@ -811,9 +811,8 @@ impl Types {
                 }
                 continue;
             }
-            if let Some(witness_field) = self.map_slot_ty(witness, &slot) {
-                outcome = outcome.merge(self.collect_match_subst(&pattern_field, &witness_field, side, bounds));
-            }
+            let witness_field = self.map_slot_ty(witness, &slot);
+            outcome = outcome.merge(self.collect_match_subst(&pattern_field, &witness_field, side, bounds));
         }
         outcome
     }

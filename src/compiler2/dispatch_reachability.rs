@@ -663,9 +663,8 @@ impl ReachabilityCalculator<'_> {
             return false;
         };
         let map = project_subject(self.types, self.plan, &state.roots, self.scope_pins, predicate.subject);
-        self.types
-            .value_at(&map, &key_at)
-            .is_some_and(|held| self.types.is_empty(&held))
+        let held = self.types.value_at(&map, &key_at);
+        self.types.is_empty(&held)
     }
 
     fn record_list_shape(
@@ -873,14 +872,13 @@ pub(crate) fn project_subject(
     let source = project_subject(types, plan, roots, scope_pins, projection.source);
     match &projection.kind {
         ProjectionKind::TupleField(index) => types.tuple_field_type(&source, *index as usize),
-        ProjectionKind::StructField(field) => types
-            .value_at(&source, &KeyAt::Exact(MapKey::Atom(field.clone())))
-            .unwrap_or_else(|| types.any()),
+        ProjectionKind::StructField(field) => types.value_at(&source, &KeyAt::Exact(MapKey::Atom(field.clone()))),
         ProjectionKind::ListHead => types.list_head_type(&source),
         ProjectionKind::ListTail => types.list_tail_type(&source),
-        ProjectionKind::MapValue { key } => map_value_key(types, plan, roots, scope_pins, key)
-            .and_then(|key| types.value_at(&source, &key))
-            .unwrap_or_else(|| types.any()),
+        ProjectionKind::MapValue { key } => match map_value_key(types, plan, roots, scope_pins, key) {
+            Some(key) => types.value_at(&source, &key),
+            None => types.any(),
+        },
         ProjectionKind::BitstringField(extraction) => match extraction.spec.kind {
             BitType::Integer | BitType::Utf8 | BitType::Utf16 | BitType::Utf32 => types.int(),
             BitType::Float => types.float(),

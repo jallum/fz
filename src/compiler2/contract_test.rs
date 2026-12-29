@@ -49,10 +49,9 @@ fn function_contract_application_refines_callable_params_from_outer_bindings() {
         types.is_integer(&matched_callable.args[0]),
         "the matched contract callable arg should inherit the payload binding",
     );
+    let payload = types.resource_payload_type(applied.result.as_ref().expect("contract result"));
     assert!(
-        types
-            .resource_payload_type(applied.result.as_ref().expect("contract result"))
-            .is_some_and(|payload| types.is_integer(&payload)),
+        types.is_integer(&payload),
         "the result should refine to resource(integer)",
     );
     let refined_callable = types.intersect(actual_callable, matched[1]);

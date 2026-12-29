@@ -177,6 +177,17 @@ its negatives leave every field unconstrained, so the field is `any`. For
 example, the union of `tuple() \ {:a, any}` and `{:a, :a}` still admits
 `{:b, :c}`.
 
+Every projection is a set operation: it reads what the members of a type that
+have its shape hold, and a type with no such member holds nothing there, so the
+projection is `none`. The heads of `int` are `none`, and so are the fields of
+`int` read as a pair, what `int` holds at `:a`, and the payloads of a type with
+no resource; `none` itself projects to `none` everywhere. A type variable is a
+member of its own, disjoint from lists, tuples, maps and resources, so it adds
+nothing to any projection. Beside a member without the shape, a member with it
+answers alone: the heads of `int | [int]` are `int`. Whether a type has such a
+member at all is a separate question with its own answer (`has_list_shape`,
+`has_resource_shape`, `exact_tuple_arity`), never read off a projection.
+
 A map clause is the same product (`crates/fz-types/src/kernel/map_line.rs`).
 Its positive signatures meet in a `MapLine`: the entry (a type, and whether the
 key may be absent) at each key the line names, and one type per kind of key.
@@ -478,7 +489,7 @@ What that costs is that a reader projecting a positive signature off a list or
 resource clause has to read a contentless clause as the widest signature
 (every list, `resource(any)`) rather than as "no list at all": `Descr::as_pure_list`
 and `Descr::pure_resource` take the caller's interned `any` for exactly that,
-`list_element_type` and `resource_payload_type` already answered `any` there,
+`list_element_type` and `resource_payload_type` answer `any` there,
 and `Types::display` renders each axis top as the widest type a user could
 write.
 
@@ -1022,11 +1033,14 @@ adds `nil`: an exact key reads the field that names it, else the domain of its
 kind; a type key joins the named fields it can equal with the domains of the
 kinds it reaches. A union joins over its members, a map that leaves the key
 unconstrained holds `any` (maps are open), a resource answers its payload for
-the atom `value`, and `None` means no member can hold the key (or the key type
-is no kind of key: `any`, a type variable). A subtracted map narrows an exact
-key through the split above, and a key that must be absent holds `none`.
+the atom `value`, and a type no member of which can hold the key holds `none`
+there. A key whose type names no kind of key (`any`, a type variable) may be any
+value, so it reads every slot. A subtracted map narrows an exact key through
+the split above, and a key that must be absent holds `none`.
 `Types::can_miss(map, key)` says whether some map of the type may lack the key
-after subtraction; an `OfType` key can always miss. A map pattern reads its key as `Exact` when the source wrote an atom or an
+after subtraction, or a resource is asked for a key other than its payload; an
+`OfType` key can always miss. A value that is no map and no resource answers no
+read (the runtime refuses it), so it has nothing to miss. A map pattern reads its key as `Exact` when the source wrote an atom or an
 integer, and as `OfType` when it wrote a binary (`binary`), a float (`float`)
 or a pinned variable (the type the dispatch's input or its enclosing scope holds
 the pin at: `calculate_dispatch_reachability` and `project_subject` take that
@@ -1060,14 +1074,15 @@ no kind of key leaves every domain `any`, so it is the same rule's answer,
 `(any, any)`, beside its named keys; so is a clause with no positive signature.
 A clause reads through the meet of its positives, and a named slot holds what
 survives the clause's negatives. A union lists the slots of each member, so the pairing of a key
-with its own value survives it. `None`
-means the type has no map in it. `Types::read_map(map, reading)` lists one
+with its own value survives it. A type with no map in it holds no slot.
+`Types::read_map(map, reading)` lists one
 `MapReading` of those slots: `Keys` is a list of the union of the key types,
 `Values` a list of the union of the value types, `Entries` a list of the union
 of the `{key, value}` pairs. For `%{required(:a) => integer, binary => float}`
 the entries are `[{:a, int} | {binary, float}]`, not `[{:a | binary, int |
 float}]`. Neither adds anything for absence, and a map that holds no entry reads
-as the empty list.
+as the empty list. A type with no map in it reads as `none`: the read raises, so
+it produces no list at all.
 
 A plain map is a map that names no module: `Types::plain_map` is
 `map_top \ %{__struct__: atom}`. `Types::map_literal_of_entries` intersects it

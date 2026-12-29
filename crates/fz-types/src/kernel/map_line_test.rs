@@ -235,7 +235,7 @@ fn map_walks_are_counted_apart_from_tuple_walks() {
         "the maps holding b at k escape both rows"
     );
     let emptiness = t.interning_work_stats();
-    let read = t.value_at(&rest, &crate::KeyAt::Exact(key("k"))).unwrap();
+    let read = t.value_at(&rest, &crate::KeyAt::Exact(key("k")));
     let projection = t.interning_work_stats();
     assert!(t.is_equivalent(&read, &b));
 
@@ -273,7 +273,7 @@ fn reading_a_key_of_a_map_nothing_is_subtracted_from_takes_no_walk_step() {
     let universe = t.map(&[(key("k"), ab), (key("j"), ab)]);
 
     let before = t.interning_work_stats();
-    let read = t.value_at(&universe, &crate::KeyAt::Exact(key("k"))).unwrap();
+    let read = t.value_at(&universe, &crate::KeyAt::Exact(key("k")));
     let missing = t.can_miss(&universe, &crate::KeyAt::Exact(key("k")));
     let after = t.interning_work_stats();
 
@@ -317,7 +317,7 @@ fn reading_a_key_of_a_map_literals_type_walks_nothing_but_reading_its_struct_mod
     );
 
     let before = t.interning_work_stats();
-    let read = t.value_at(&literal, &crate::KeyAt::Exact(key("k"))).unwrap();
+    let read = t.value_at(&literal, &crate::KeyAt::Exact(key("k")));
     let after = t.interning_work_stats();
     assert!(t.is_equivalent(&read, &ab));
     assert_eq!(
@@ -332,7 +332,7 @@ fn reading_a_key_of_a_map_literals_type_walks_nothing_but_reading_its_struct_mod
     let atom = t.atom();
     let any = t.any();
     let before = t.interning_work_stats();
-    let module = t.value_at(&literal, &crate::KeyAt::Exact(key("__struct__"))).unwrap();
+    let module = t.value_at(&literal, &crate::KeyAt::Exact(key("__struct__")));
     let after = t.interning_work_stats();
     let not_a_module = t.difference(any, atom);
     assert!(t.is_equivalent(&module, &not_a_module));

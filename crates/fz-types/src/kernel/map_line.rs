@@ -279,15 +279,11 @@ pub(super) fn entry_at<'a>(cx: TyCtx<'a>, map: &Ty, key: &MapKey) -> Option<Entr
 }
 
 /// What the maps of `map` hold under a key of `kinds`: the slots such a key may
-/// be, which are the keys it may name and the kinds it covers. `None` when
+/// be, which are the keys it may name and the kinds it covers. `none` when
 /// `map` has no map clause.
-pub(super) fn held_under_kinds(cx: TyCtx<'_>, map: &Ty, kinds: &MapKeyKinds) -> Option<Descr> {
-    let maps = &cx.descr(map).maps;
-    if maps.is_empty() {
-        return None;
-    }
+pub(super) fn held_under_kinds(cx: TyCtx<'_>, map: &Ty, kinds: &MapKeyKinds) -> Descr {
     let mut held = Descr::none();
-    for clause in maps {
+    for clause in &cx.descr(map).maps {
         let line = MapLine(&clause.pos);
         let named = line
             .keys()
@@ -302,23 +298,17 @@ pub(super) fn held_under_kinds(cx: TyCtx<'_>, map: &Ty, kinds: &MapKeyKinds) -> 
             held = held.union(cx, &line.domain(cx, *domain));
         }
     }
-    Some(held)
+    held
 }
 
 /// What the maps of `map` hold in `slot`, as the signatures wrote it: never
-/// widened by absence. `None` when `map` has no map clause.
-pub(super) fn slot_type(cx: TyCtx<'_>, map: &Ty, slot: &MapTypeKey) -> Option<Descr> {
+/// widened by absence. `none` when `map` has no map clause.
+pub(super) fn slot_type(cx: TyCtx<'_>, map: &Ty, slot: &MapTypeKey) -> Descr {
     match slot {
-        MapTypeKey::Literal(key) => entry_at(cx, map, key).map(|entry| entry.ty.into_owned()),
-        MapTypeKey::Domain(domain) => {
-            let maps = &cx.descr(map).maps;
-            if maps.is_empty() {
-                return None;
-            }
-            Some(maps.iter().fold(Descr::none(), |held, clause| {
-                held.union(cx, &MapLine(&clause.pos).domain(cx, *domain))
-            }))
-        }
+        MapTypeKey::Literal(key) => entry_at(cx, map, key).map_or_else(Descr::none, |entry| entry.ty.into_owned()),
+        MapTypeKey::Domain(domain) => cx.descr(map).maps.iter().fold(Descr::none(), |held, clause| {
+            held.union(cx, &MapLine(&clause.pos).domain(cx, *domain))
+        }),
     }
 }
 

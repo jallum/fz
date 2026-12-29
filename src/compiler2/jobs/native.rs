@@ -5908,7 +5908,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     /// element of its list, the value under its key. The `Var` is the subject
     /// of the tests that follow and of every clause that binds it, so it keeps
     /// the type it had before any of them; a clause that learns more binds its
-    /// own `Var`. A projection the subject's type does not narrow is `any`.
+    /// own `Var`. A projection no member of the subject's type has is `none`:
+    /// the tests before it fail first, so the read is never made.
     fn emit_projection(
         &mut self,
         ctx: &mut NativeFnCtx,
@@ -5920,10 +5921,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         let (var, _) = ctx.emit_let(prim);
         let pins = pinned_types(ctx, state);
         let types = self.world.types_mut();
-        let ty = match project_subject(types, plan, &state.roots, &pins, subject) {
-            ty if ty == types.none() => types.any(),
-            ty => ty,
-        };
+        let ty = project_subject(types, plan, &state.roots, &pins, subject);
         ctx.record_value_type(var, ty);
         NativeBoundValue::Runtime(var)
     }

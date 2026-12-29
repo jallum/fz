@@ -256,13 +256,12 @@ impl<C: Coordinate> Pieces<C> for Projection<'_, C> {
 /// arity, and contributes the coordinates of `wanted` that it has. A clause
 /// with no positive holds tuples of every arity, and arities beyond its
 /// negatives leave every coordinate unconstrained: that is `any`.
-pub(super) fn tuple_fields(cx: TyCtx<'_>, d: &Descr, arity: Option<usize>, wanted: Range<usize>) -> Option<Vec<Descr>> {
+pub(super) fn tuple_fields(cx: TyCtx<'_>, d: &Descr, arity: Option<usize>, wanted: Range<usize>) -> Vec<Descr> {
     let mut fields = vec![Descr::none(); wanted.len()];
-    let mut found = false;
     for clause in &d.tuples {
         let Some(clause_arity) = arity.or_else(|| clause.pos.first().map(|p| p.elems.len())) else {
             fields.fill(Descr::any());
-            return Some(fields);
+            return fields;
         };
         let held = wanted.start..wanted.end.min(clause_arity);
         if held.is_empty() || clause.pos.iter().any(|p| p.elems.len() != clause_arity) {
@@ -274,9 +273,8 @@ pub(super) fn tuple_fields(cx: TyCtx<'_>, d: &Descr, arity: Option<usize>, wante
             let slot = &mut fields[i - wanted.start];
             *slot = slot.union(cx, &joined);
         }
-        found = true;
     }
-    found.then_some(fields)
+    fields
 }
 
 /// Removing a list's first cell leaves its terminator or more cells, all in `elem`.
@@ -419,30 +417,25 @@ fn meet_of_lasts(cx: TyCtx<'_>, clause: &Conj<ListSig>) -> Option<Descr> {
     Some(ends)
 }
 
-fn join_list_clauses(cx: TyCtx<'_>, d: &Descr, read: impl Fn(&Conj<ListSig>) -> Descr) -> Option<Descr> {
-    if d.lists.is_empty() {
-        return None;
-    }
-    Some(
-        d.lists
-            .iter()
-            .fold(Descr::none(), |joined, clause| joined.union(cx, &read(clause))),
-    )
+fn join_list_clauses(cx: TyCtx<'_>, d: &Descr, read: impl Fn(&Conj<ListSig>) -> Descr) -> Descr {
+    d.lists
+        .iter()
+        .fold(Descr::none(), |joined, clause| joined.union(cx, &read(clause)))
 }
 
-/// The first cells of `d`'s non-empty lists, or `None` when `d` has no list axis.
-pub(super) fn list_heads(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
+/// The first cells of `d`'s non-empty lists: `none` when `d` has no list axis.
+pub(super) fn list_heads(cx: TyCtx<'_>, d: &Descr) -> Descr {
     join_list_clauses(cx, d, |clause| list_clause_coordinate(cx, clause, HEAD))
 }
 
-/// What follows the first cell of `d`'s non-empty lists, or `None` when `d` has
-/// no list axis.
-pub(super) fn list_tails(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
+/// What follows the first cell of `d`'s non-empty lists: `none` when `d` has no
+/// list axis.
+pub(super) fn list_tails(cx: TyCtx<'_>, d: &Descr) -> Descr {
     join_list_clauses(cx, d, |clause| list_clause_coordinate(cx, clause, TAIL))
 }
 
-/// What `d`'s non-empty lists end in, or `None` when `d` has no list axis.
-pub(super) fn list_endings(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
+/// What `d`'s non-empty lists end in: `none` when `d` has no list axis.
+pub(super) fn list_endings(cx: TyCtx<'_>, d: &Descr) -> Descr {
     join_list_clauses(cx, d, |clause| list_clause_ending(cx, clause))
 }
 

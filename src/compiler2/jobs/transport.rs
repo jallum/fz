@@ -1976,7 +1976,9 @@ fn shape_carries(world: &mut World, shape: ShapeId, ty: Ty) -> bool {
         ShapeDescr::Tuple(fields) => {
             let arity = fields.len();
             world.types().exact_tuple_arity(&ty) == Some(arity)
-                && tuple_field_tys(world, ty, arity)
+                && world
+                    .types_mut()
+                    .tuple_projections(&ty, arity)
                     .into_iter()
                     .enumerate()
                     .all(|(index, field_ty)| {
@@ -2016,7 +2018,7 @@ fn lane_members(world: &mut World, ty: Ty) -> Option<Rc<LaneUnion>> {
         return Some(union);
     }
     if let Some(arity) = world.types().exact_tuple_arity(&ty) {
-        let lanes = tuple_field_tys(world, ty, arity);
+        let lanes = world.types_mut().tuple_projections(&ty, arity);
         let tags = world.types().atom_literals(lanes.first()?);
         let [tag] = tags.as_slice() else {
             return None;
@@ -2617,7 +2619,7 @@ fn count_whole_value_lanes(world: &mut World, ty: Ty) -> usize {
 
 fn exact_tuple_field_tys(world: &mut World, ty: Ty) -> Option<Vec<Ty>> {
     let arity = world.types().exact_tuple_arity(&ty)?;
-    Some(tuple_field_tys(world, ty, arity))
+    Some(world.types_mut().tuple_projections(&ty, arity))
 }
 
 /// The layout of a value that arrives whole, in one lane, whatever its readers
@@ -2631,17 +2633,6 @@ pub(super) fn whole_value_layout(world: &mut World, ty: Ty) -> TransportLayout {
 fn value_lane_shape(world: &mut World, ty: Ty) -> ShapeId {
     let lane = world.intern_value_lane(ty);
     world.intern_shape(ShapeDescr::Lane(lane))
-}
-
-fn tuple_field_tys(world: &mut World, ty: Ty, arity: usize) -> Vec<Ty> {
-    let any = world.types_mut().any();
-    let mut fields = world.types_mut().tuple_projections(&ty, arity);
-    if fields.len() < arity {
-        fields.resize(arity, any);
-    } else if fields.len() > arity {
-        fields.truncate(arity);
-    }
-    fields
 }
 
 fn boundary_runtime_demand(world: &mut World, ty: Ty) -> RuntimeDemand {
