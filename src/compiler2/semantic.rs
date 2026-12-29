@@ -541,6 +541,16 @@ impl CallTargetSummary {
     }
 }
 
+impl<R> CallTargetSummary<R> {
+    /// The type of each input a call hands this target under `need`: what the
+    /// call surface sends, then the inputs the need adds. A call that builds
+    /// `Into` a field adds one, the field's `destination`.
+    pub(crate) fn call_inputs(&self, need: ExecutableNeed, destination: Ty) -> impl Iterator<Item = Ty> + '_ {
+        let added = std::iter::repeat_n(destination, need.extra_inputs());
+        self.surface_inputs.iter().copied().chain(added)
+    }
+}
+
 impl CallSiteSummary {
     /// The same callsite with `ty` of every answer in place of the answer.
     pub(crate) fn settled(self, ty: impl Fn(PathResult) -> Ty) -> SettledCallSite {
@@ -1193,6 +1203,7 @@ pub struct CallableActivationInput {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct RuntimeDemandTypeInputs {
     pub(crate) any: Ty,
+    pub(crate) destination: Ty,
     pub(crate) surfaces: HashMap<Vec<Ty>, CallableSurface>,
 }
 
@@ -1233,9 +1244,10 @@ impl Lanes {
 }
 
 impl RuntimeDemandTypeInputs {
-    pub(crate) fn new(any: Ty) -> Self {
+    pub(crate) fn new(any: Ty, destination: Ty) -> Self {
         Self {
             any,
+            destination,
             surfaces: HashMap::default(),
         }
     }

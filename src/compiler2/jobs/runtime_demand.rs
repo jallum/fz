@@ -2436,21 +2436,18 @@ fn arg_demands_for_summary(
             && target.activation.is_some()
             && target.extern_params.is_none();
         let target_demands = local_target_input_demands(types, facts, target, need, demands);
+        // Two index spaces: the call's own inputs, which the arguments line up
+        // with, and the callee's semantic inputs, which put a closure's
+        // captures before them (`CallInputMode::semantic_index`).
+        let call_inputs = target
+            .call_inputs(need, facts.demand_types.destination)
+            .collect::<Vec<_>>();
         for (index, (arg, slot)) in args.iter().zip(out.iter_mut()).enumerate().take(arity) {
-            let fallback_ty = target
-                .surface_inputs
-                .get(index)
-                .copied()
-                .unwrap_or(facts.demand_types.any);
+            let input_ty = call_inputs[index];
             // A malformed callsite (more closure args than the callee has
             // inputs, or a direct arg past the callee's arity) falls back to
-            // the raw `index` -- the same offset the checked computation
-            // would have produced anyway for `Direct` (it returns `arg_index`
-            // verbatim when in range), and the same offset the old unchecked
-            // `Closure` arithmetic produced once its `saturating_sub`
-            // underflow-clip landed on zero. `target_demands.get(offset)`
-            // below treats an out-of-range offset as a miss regardless, so
-            // this is not a behavior change.
+            // the raw `index`; `target_demands.get(offset)` below treats an
+            // out-of-range offset as a miss.
             let offset = target
                 .activation
                 .as_ref()
@@ -2460,16 +2457,16 @@ fn arg_demands_for_summary(
                 .unwrap_or(index);
             let observed = target_demands
                 .get(offset)
-                .map_or_else(|| Cow::Owned(facts.boundary_demand(fallback_ty)), Cow::Borrowed);
+                .map_or_else(|| Cow::Owned(facts.boundary_demand(input_ty)), Cow::Borrowed);
             if records_direct_arg_surfaces {
-                match facts.callable_surfaces(fallback_ty) {
+                match facts.callable_surfaces(input_ty) {
                     Some(surfaces) => callable_flows.record_direct_surfaces(facts, arg.value, surfaces),
                     None => callable_flows.record_direct_demand(facts, arg.value, &observed),
                 }
             }
-            let mut observed = boundary_value_flow_demand_at(facts, callable_flows, arg.value, observed, fallback_ty);
+            let mut observed = boundary_value_flow_demand_at(facts, callable_flows, arg.value, observed, input_ty);
             if !records_direct_arg_surfaces {
-                ground_first_class_callable_surface(facts, observed.to_mut(), fallback_ty);
+                ground_first_class_callable_surface(facts, observed.to_mut(), input_ty);
             }
             slot.join_assign(&observed);
         }

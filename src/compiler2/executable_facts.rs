@@ -325,9 +325,9 @@ struct RuntimeDemandTypeBuilder {
 }
 
 impl RuntimeDemandTypeBuilder {
-    fn new(any: Ty) -> Self {
+    fn new(any: Ty, destination: Ty) -> Self {
         Self {
-            inputs: RuntimeDemandTypeInputs::new(any),
+            inputs: RuntimeDemandTypeInputs::new(any, destination),
             projections: HashMap::default(),
         }
     }
@@ -504,6 +504,7 @@ pub(crate) fn project_executable_facts(
         &body,
         &callsite_dispatch_demand,
         &callsites,
+        &callsite_needs,
     );
     let capture_count = world.activation_capture_count(&executable.activation);
     let capture_called_with_own_surface = captured_inputs_called_with_own_surface(&body, capture_count);
@@ -640,7 +641,8 @@ pub(crate) fn project_missing_runtime_demand_types(world: &mut World, missing: V
         return;
     }
     let any = world.types_mut().any();
-    let mut builder = RuntimeDemandTypeBuilder::new(any);
+    let destination = world.types_mut().destination();
+    let mut builder = RuntimeDemandTypeBuilder::new(any, destination);
     for ty in missing {
         prepare_type_projection(world, &mut builder, ty);
     }
@@ -653,9 +655,11 @@ fn prepare_runtime_demand_type_inputs(
     body: &LoweredBody,
     callsite_dispatch_demand: &HashMap<CallSiteId, CallsiteDispatchDemand>,
     callsites: &HashMap<CallSiteId, SettledCallSite>,
+    callsite_needs: &HashMap<CallSiteId, ExecutableNeed>,
 ) -> RuntimeDemandTypeBuilder {
     let any = world.types_mut().any();
-    let mut builder = RuntimeDemandTypeBuilder::new(any);
+    let destination = world.types_mut().destination();
+    let mut builder = RuntimeDemandTypeBuilder::new(any, destination);
     let mut tys = analysis.value_types.values().copied().collect::<HashSet<_>>();
     tys.insert(any);
     for slot in 0..executable.activation.input_len(world.types()) {
@@ -691,9 +695,10 @@ fn prepare_runtime_demand_type_inputs(
                 .map(|value| analysis.value_types[&value]),
         );
     }
-    for summary in callsites.values() {
+    for (callsite, summary) in callsites {
+        let need = callsite_needs.get(callsite).copied().unwrap_or(ExecutableNeed::Value);
         for target in &summary.targets {
-            tys.extend(target.surface_inputs.iter().copied());
+            tys.extend(target.call_inputs(need, destination));
             prepare_surface(world, &mut builder, &target.surface_inputs);
         }
     }

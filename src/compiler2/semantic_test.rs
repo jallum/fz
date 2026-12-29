@@ -2562,3 +2562,42 @@ fn a_callee_of_only_closures_of_another_arity_takes_no_call_whether_or_not_its_t
         "a bare variable names no function"
     );
 }
+
+/// A call hands its target what the call surface sends, and a call that builds
+/// `Into` a field hands it one input more: the destination of that field. A
+/// call that returns its value hands nothing more.
+#[test]
+fn a_call_into_a_field_hands_its_target_the_destination_last() {
+    use super::super::identity::{ExecutableNeed, FieldRecipe};
+    use super::super::semantic::{CallTargetSummary, SelectedCallee};
+    let mut world = World::new();
+    let int = world.types_mut().int();
+    let list = world.types_mut().list(int);
+    let destination = world.types_mut().destination();
+    let callee = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "concat", 2);
+    let target = CallTargetSummary {
+        selector: None,
+        narrowed: false,
+        callee: SelectedCallee::Function(callee),
+        surface_inputs: vec![list, list],
+        activation: None,
+        activation_inputs: None,
+        extern_params: None,
+        extern_projects: None,
+        return_ty: list,
+    };
+    assert_eq!(
+        target
+            .call_inputs(ExecutableNeed::Value, destination)
+            .collect::<Vec<_>>(),
+        [list, list],
+        "a call that returns its value hands exactly its surface"
+    );
+    assert_eq!(
+        target
+            .call_inputs(ExecutableNeed::Into(FieldRecipe::ListTail), destination)
+            .collect::<Vec<_>>(),
+        [list, list, destination],
+        "a call that fills a list tail hands the tail's destination after its arguments"
+    );
+}
