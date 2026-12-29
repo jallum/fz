@@ -144,11 +144,15 @@ impl GroundValue {
         }
     }
 
-    /// Projects onto the `{Atom, Int}` shape that map keys need, or `None`
-    /// for every other ground value.
+    /// The one mapping from a literal to the map key it names. `nil`, `true`
+    /// and `false` are atoms, so they key a map as the atoms of those names;
+    /// an integer keys as itself. A float or a binary has no `MapKey`, so it
+    /// is `None`.
     pub fn as_map_key(&self) -> Option<MapKey> {
         match self {
             GroundValue::Atom(name) => Some(MapKey::Atom(name.clone())),
+            GroundValue::Nil => Some(MapKey::Atom("nil".to_string())),
+            GroundValue::Bool(value) => Some(MapKey::Atom(value.to_string())),
             GroundValue::Int(value) => Some(MapKey::Int(*value)),
             _ => None,
         }

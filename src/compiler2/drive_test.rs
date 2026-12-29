@@ -28685,18 +28685,16 @@ fn map_pattern_binding_flows_into_selected_leaf() {
     assert_settles_to(&settled, "main", 0, expected, "{int, :none}");
 }
 
-/// Regression guard: int, float, and string map-pattern keys are valid, but
-/// the lattice cannot resolve them to a prunable map-key singleton, so the
-/// dispatch-reachability walk must keep every clause's key test live instead
-/// of panicking on an unprovable key. main/0 settling at all (no panic) is
-/// the guard; because none of the non-atom keys can be proven present or
-/// absent, every clause leaf plus the catch-all stays live and the return
-/// settles to `any`.
+/// Regression guard: int, float, and string map-pattern keys are valid. The
+/// float and string keys cannot be proven present or absent, so the
+/// dispatch-reachability walk must keep their tests live instead of panicking
+/// on an unprovable key. The int key is a `MapKey`, so the call's map
+/// `%{1 => 10}` provably takes the first clause and `main/0` settles to int.
 #[test]
 fn map_pattern_dispatch_on_nonatom_keys_does_not_panic() {
     let mut settled = Drive::fixture(553).settle();
-    let expected = settled.compiler_mut().types_mut_for_test().any();
-    assert_settles_to(&settled, "main", 0, expected, "any");
+    let expected = settled.compiler_mut().types_mut_for_test().int();
+    assert_settles_to(&settled, "main", 0, expected, "int");
 }
 
 /// A tail-recursive fold threading a captureless closure settles to int.

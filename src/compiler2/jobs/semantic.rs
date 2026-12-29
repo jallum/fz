@@ -15,7 +15,6 @@ use crate::diag::{Diagnostic, codes};
 use crate::dispatch_matrix::pattern::LastResort;
 use crate::dispatch_matrix::{OutcomeId, ProjectedProperty};
 use crate::function_surface::ExternReads;
-use crate::ground_value::GroundValue;
 use crate::literal_term::LiteralTerm;
 use crate::modules::identity::ModuleName;
 use crate::source::Span;
@@ -3687,7 +3686,7 @@ pub(super) fn literal_term_ty(world: &mut World, term: &LiteralTerm) -> Ty {
             for (key, value) in entries {
                 let value = literal_term_ty(world, value);
                 let named = match key {
-                    LiteralTerm::Ground(key) => literal_map_key(key),
+                    LiteralTerm::Ground(key) => key.as_map_key(),
                     _ => None,
                 };
                 match named {
@@ -3939,7 +3938,7 @@ fn lowered_map_key(
     key: &LoweredMapKey,
 ) -> Option<Option<super::super::types::MapKey>> {
     if let Some(literal) = &key.literal {
-        return Some(literal_map_key(literal));
+        return Some(literal.as_map_key());
     }
     let key_ty = value_ty(values, key.value)?;
     Some(map_key_from_ty(world, key_ty))
@@ -3947,18 +3946,6 @@ fn lowered_map_key(
 
 fn map_key_from_ty(world: &World, ty: Ty) -> Option<super::super::types::MapKey> {
     world.types().as_map_key(&ty)
-}
-
-fn literal_map_key(literal: &GroundValue) -> Option<super::super::types::MapKey> {
-    use crate::ground_value::BodyLiteral;
-    match literal
-        .as_body_literal()
-        .expect("literal_map_key only ever sees a lowered-body literal")
-    {
-        BodyLiteral::Int(value) => Some(super::super::types::MapKey::Int(value)),
-        BodyLiteral::Atom(name) => Some(super::super::types::MapKey::Atom(name.to_string())),
-        BodyLiteral::Float(_) | BodyLiteral::Binary(_) | BodyLiteral::Bool(_) | BodyLiteral::Nil => None,
-    }
 }
 
 /// The type of a bitstring built from `fields`, by the bits they add: a binary

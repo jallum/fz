@@ -818,6 +818,44 @@ fn a_nil_map_key_is_the_atom_nil() {
     assert!(reachability.outcomes.len() == 1 && !reachability.fail_reachable);
 }
 
+/// A map type that requires a key holds it, so a pattern that names the key
+/// cannot miss it: `true`, `false` and an integer name keys as `nil` and an
+/// atom do.
+fn a_map_requiring(key: MapKey, types: &mut Types) -> Ty {
+    let (int, plain) = (types.int(), types.plain_map());
+    let literal = types.map(&[(key, int)]);
+    types.intersect(literal, plain)
+}
+
+fn key_pattern_cannot_miss(key: MapKey, pattern: Pattern) -> bool {
+    let mut types = Types::new();
+    let input = a_map_requiring(key, &mut types);
+    let plan = map_pattern(pattern);
+    let reachability = calculate_dispatch_reachability(&mut types, &plan, &[input], &[]);
+    reachability.outcomes.len() == 1 && !reachability.fail_reachable
+}
+
+#[test]
+fn a_true_map_key_is_the_atom_true() {
+    assert!(key_pattern_cannot_miss(
+        MapKey::Atom("true".to_string()),
+        Pattern::Bool(true)
+    ));
+}
+
+#[test]
+fn a_false_map_key_is_the_atom_false() {
+    assert!(key_pattern_cannot_miss(
+        MapKey::Atom("false".to_string()),
+        Pattern::Bool(false)
+    ));
+}
+
+#[test]
+fn an_integer_map_key_is_that_integer() {
+    assert!(key_pattern_cannot_miss(MapKey::Int(1), Pattern::Int(1)));
+}
+
 /// The activation's plan after reachability, for a clause `<<fields...>>` over
 /// one input of type `input`, with a catch-all row behind it.
 fn trimmed_bitstring_plan(

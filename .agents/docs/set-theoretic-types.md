@@ -1047,8 +1047,8 @@ literal atom `Elixir.<Name>` beside the declared fields, so
   which struct the type names.
 
 `Types::value_at(map, key)` is the one answer to "what does this map type hold
-at this key". The key is a `KeyAt`: `Exact(MapKey)` for an atom or integer the
-source wrote, `OfType(ty)` for a key known only by its type (a binary, a float,
+at this key". The key is a `KeyAt`: `Exact(MapKey)` for an atom (`nil`, `true` and `false` among them) or
+integer the source wrote, named by `GroundValue::as_map_key`, `OfType(ty)` for a key known only by its type (a binary, a float,
 a pinned variable's type). It answers the value's type WHEN PRESENT and never
 adds `nil`: an exact key reads the field that names it, else the domain of its
 kind; a type key joins the named fields it can equal with the domains of the

@@ -49,21 +49,25 @@ fn bool_is_not_an_atom() {
     assert_ne!(GroundValue::Bool(false), GroundValue::Atom("false".to_string()));
 }
 
-/// Every non-atom/int ground value is dropped from map-key position
-/// rather than coerced -- the map lattice only ever reasons about the
-/// atom/int subset, so `Nil`, `Bool`, `Binary`, `Utf8Binary`, and
-/// `Float` must all narrow to `None` here, exactly as `literal_map_key`
-/// (compiler2/jobs/semantic.rs) drops the equivalent non-atom/int
-/// literals during lowering.
+/// `nil`, `true` and `false` are atoms, so they key a map as the atoms of
+/// those names, and an integer keys as itself. A float or a binary has no
+/// `MapKey`, so it stays `None`.
 #[test]
-fn as_map_key_projects_atom_and_int_only() {
+fn as_map_key_names_atoms_nil_booleans_and_ints() {
     assert_eq!(
         GroundValue::Atom("ok".to_string()).as_map_key(),
         Some(MapKey::Atom("ok".to_string()))
     );
     assert_eq!(GroundValue::Int(7).as_map_key(), Some(MapKey::Int(7)));
-    assert_eq!(GroundValue::Nil.as_map_key(), None);
-    assert_eq!(GroundValue::Bool(true).as_map_key(), None);
+    assert_eq!(GroundValue::Nil.as_map_key(), Some(MapKey::Atom("nil".to_string())));
+    assert_eq!(
+        GroundValue::Bool(true).as_map_key(),
+        Some(MapKey::Atom("true".to_string()))
+    );
+    assert_eq!(
+        GroundValue::Bool(false).as_map_key(),
+        Some(MapKey::Atom("false".to_string()))
+    );
     assert_eq!(GroundValue::Binary(vec![1]).as_map_key(), None);
     assert_eq!(GroundValue::Utf8Binary(vec![1]).as_map_key(), None);
     assert_eq!(GroundValue::Float(0).as_map_key(), None);

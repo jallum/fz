@@ -1,0 +1,40 @@
+#---
+# purpose: "a value bound under a nil, true, false or integer map key has the type stored there: on a map that stores the key, g_nil, g_true, g_false and g_int are keyed at int (the stored type), not any"
+# oracle: self
+# oracle.stamp: 4523f687d6b36267
+# root: main/0
+# snapshot.call_edges: call_edges
+#---
+defmodule Main do
+  def at_nil(%{nil => v}), do: g_nil(v)
+  def at_nil(_), do: :no
+
+  def at_true(%{true => v}), do: g_true(v)
+  def at_true(_), do: :no
+
+  def at_false(%{false => v}), do: g_false(v)
+  def at_false(_), do: :no
+
+  def at_int(%{7 => v}), do: g_int(v)
+  def at_int(_), do: :no
+
+  def g_nil(v), do: {:got, v}
+  def g_true(v), do: {:got, v}
+  def g_false(v), do: {:got, v}
+  def g_int(v), do: {:got, v}
+
+  def main() do
+    n = length(System.argv())
+
+    for k <- [n, n + 1] do
+      m = %{nil => k, true => k + 10, false => k + 20, 7 => k + 30}
+      IO.inspect(at_nil(m), label: "nil")
+      IO.inspect(at_true(m), label: "true")
+      IO.inspect(at_false(m), label: "false")
+      IO.inspect(at_int(m), label: "int")
+      IO.inspect(at_nil(%{true => k}), label: "nil missing")
+    end
+  end
+end
+
+Main.main()
