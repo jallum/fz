@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T20:42:28Z",
+  "description": "From JSON (fz-9zq.93.12 job-count trace, 2026-12-29, fz-probes/fold-proposal/unknown-return/CLOSE-EVIDENCE.md): on develop 31eb5f753 vs base 1d92153fa the job-count rise is +157 over z01 z05 q03 q05 v04 v_c24; 104 of it (C5) is back-end jobs that run for programs both builds REFUSE (the old build did back-end work before refusing too). Not required: from traces and reading, nothing built. Board searched (refus, back-end, backend, wake, opens): nothing equal. Done when: red = q03 (refused): zero back-end jobs after the refusal is known, observed in telemetry; refusals are reported once analyses settle; the C5 104 jobs go; job-count pins fall only. Owner: unassigned (coordinator will place it).",
+  "id": "fz-r2a",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "[BUG] A program the analysis refuses does no back-end work",
+  "type": "bug",
+  "updated_at": "2026-12-29T20:42:28Z"
+}
