@@ -1809,7 +1809,7 @@ mod tests {
     }
 
     /// A round that found no value takes none away and gives no reader a reason
-    /// to read again. What it could not answer is still open beside the value
+    /// but that it may no longer be all. What it could not answer is still open beside the value
     /// that stands, until a round that answers everything.
     #[test]
     fn a_round_without_a_value_leaves_the_standing_one_open() {
@@ -1827,17 +1827,21 @@ mod tests {
             false
         ));
         assert!(activations.define_return(world.types_mut(), &key, PathResult::Value(int), false));
-        assert!(!activations.define_return(
-            world.types_mut(),
-            &key,
-            PathResult::Unknown(UnknownWhy::PartnerRead),
-            false
-        ));
+        let open = PathResult::Unknown(UnknownWhy::PartnerRead);
+        assert!(activations.define_return(world.types_mut(), &key, open, false));
         assert_eq!(
             activations.get(&key).and_then(|slot| slot.return_answer()),
             Some(PathResult::ValueSoFar(int, UnknownWhy::PartnerRead))
         );
-        assert!(!activations.define_return(world.types_mut(), &key, PathResult::Value(int), false));
+        let still_open = PathResult::Unknown(UnknownWhy::CalleeTypeOpen);
+        assert!(
+            !activations.define_return(world.types_mut(), &key, still_open, false),
+            "another reason for being open is nothing to act on"
+        );
+        assert!(
+            !activations.define_return(world.types_mut(), &key, PathResult::Value(int), false),
+            "a value that turns out to be all there is gives no reader anything new"
+        );
         assert_eq!(
             activations.get(&key).and_then(|slot| slot.return_answer()),
             Some(PathResult::Value(int))
@@ -1845,9 +1849,11 @@ mod tests {
     }
 
     /// A return without a value is stored with the reason, the latest one, and
-    /// a new reason is nothing for a reader to act on.
+    /// a new reason is nothing for a reader to act on. Neither is a proof that
+    /// none will come, since a reader that got no value goes on without one
+    /// either way. A value is.
     #[test]
-    fn activation_return_keeps_why_it_has_no_value_and_only_a_value_moves_it() {
+    fn activation_return_keeps_why_it_has_no_value_and_a_new_reason_does_not_move_it() {
         let tel = ConfiguredTelemetry::new();
         let mut world = World::new();
         let mut activations = ActivationMap::new();
@@ -1857,7 +1863,6 @@ mod tests {
             PathResult::Unknown(UnknownWhy::PartnerRead),
             PathResult::Unknown(UnknownWhy::CalleeTypeOpen),
             PathResult::Unknown(UnknownWhy::Awaited),
-            PathResult::NeverReturns(NoReturnWhy::ContractRejects),
         ];
 
         for answer in open {
@@ -1867,6 +1872,9 @@ mod tests {
             );
             assert_eq!(activations.project_return(world.types_mut(), &key, false), Some(answer));
         }
+        let proof = PathResult::NeverReturns(NoReturnWhy::ContractRejects);
+        assert!(!activations.define_return(world.types_mut(), &key, proof, false));
+        assert_eq!(activations.project_return(world.types_mut(), &key, false), Some(proof));
         assert!(activations.define_return(world.types_mut(), &key, PathResult::Value(int), false));
         assert_eq!(
             activations.project_return(world.types_mut(), &key, false),
@@ -1939,10 +1947,9 @@ mod tests {
             activations.define_return(world.types_mut(), &key, PathResult::Value(wide_list), false),
             "a closure shape change must still publish"
         );
-        let published = activations
-            .get(&key)
-            .and_then(|slot| slot.return_answer()?.value_so_far())
-            .expect("published return");
+        let Some(PathResult::Value(published)) = activations.get(&key).and_then(ActivationSlot::return_answer) else {
+            panic!("the values published are all there is");
+        };
         assert_eq!(
             world.types().lit_arrow_shapes(&published),
             world.types().lit_arrow_shapes(&joined)
@@ -1984,10 +1991,9 @@ mod tests {
             activations.define_return(world.types_mut(), &key, PathResult::Value(ground_list), false),
             "grounding a closure surface must still publish"
         );
-        let published = activations
-            .get(&key)
-            .and_then(|slot| slot.return_answer()?.value_so_far())
-            .expect("published return");
+        let Some(PathResult::Value(published)) = activations.get(&key).and_then(ActivationSlot::return_answer) else {
+            panic!("the values published are all there is");
+        };
         assert_eq!(
             world.types().free_var_ids(&published),
             world.types().free_var_ids(&joined)
@@ -2034,10 +2040,9 @@ mod tests {
 
         assert!(activations.define_return(world.types_mut(), &key, PathResult::Value(closure), false));
         assert!(activations.define_return(world.types_mut(), &key, PathResult::Value(int), false));
-        let joined = activations
-            .get(&key)
-            .and_then(|slot| slot.return_answer()?.value_so_far())
-            .expect("joined return");
+        let Some(PathResult::Value(joined)) = activations.get(&key).and_then(ActivationSlot::return_answer) else {
+            panic!("the values published are all there is");
+        };
         assert!(
             world.types_mut().callable_clauses(&joined).is_some(),
             "the union join must keep the closure identity resolvable",
@@ -2446,47 +2451,61 @@ mod callsite_resolution_tests {
     }
 
     /// A round that can no longer name the call's targets keeps the ones an
-    /// earlier round named, but not what they answered: this round does not
-    /// know it, so a proof it withdrew stands neither for the call nor for a
-    /// target.
+    /// earlier round named. The call takes this round's answer. A target keeps
+    /// the answer it gave, but a callee that was not asked this round may have
+    /// more to say, so a proof it gave is withdrawn.
     #[test]
-    fn an_unresolved_round_keeps_the_targets_and_replaces_the_answer() {
-        let mut types = Types::new();
+    fn an_unresolved_round_answers_for_the_call_and_leaves_each_target_its_own_answer() {
+        let mut world = crate::compiler2::World::new();
+        let callee = {
+            let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
+            let main = world.root_function(root);
+            world.activation_key(root, main, &[])
+        };
+        let types = world.types_mut();
+        let ok = types.atom_lit("ok");
         let mut map = CallSiteMap::new();
-        let key = key(0, &mut types);
-        let summary = |return_ty| CallSiteSummary {
-            targets: vec![CallTargetSummary {
+        let key = key(0, types);
+        let summary = |answers: [PathResult; 3], return_ty| {
+            let [boundary, proof, value] = answers;
+            let target = |seven, activation, return_ty| CallTargetSummary {
                 selector: None,
                 narrowed: false,
-                callee: SelectedCallee::ProviderBoundary(FunctionId::from_coordinate(7)),
+                callee: SelectedCallee::ProviderBoundary(FunctionId::from_coordinate(seven)),
                 surface_inputs: Vec::new(),
-                activation: None,
+                activation,
                 activation_inputs: None,
                 extern_params: None,
                 extern_projects: None,
                 return_ty,
-            }],
-            return_ty,
-            last_resort: None,
+            };
+            CallSiteSummary {
+                targets: vec![
+                    target(7, None, boundary),
+                    target(8, Some(callee.clone()), proof),
+                    target(9, Some(callee.clone()), value),
+                ],
+                return_ty,
+                last_resort: None,
+            }
         };
-        let proof = summary(PathResult::NeverReturns(NoReturnWhy::ContractRejects));
-        map.define(&mut types, key.clone(), CallSiteResolution::Resolved(proof));
-
-        assert!(map.define(
-            &mut types,
-            key.clone(),
-            CallSiteResolution::Unresolved(PathResult::Unknown(UnknownWhy::Awaited))
-        ));
-        assert_eq!(
-            map.resolved(&key),
-            Some(&summary(PathResult::Unknown(UnknownWhy::Awaited)))
+        let (value, proof) = (
+            PathResult::Value(ok),
+            PathResult::NeverReturns(NoReturnWhy::CalleeNeverReturns),
         );
+        let named = CallSiteResolution::Resolved(summary([value, proof, value], value));
+        map.define(types, key.clone(), named);
+
+        let awaited = PathResult::Unknown(UnknownWhy::Awaited);
+        assert!(map.define(types, key.clone(), CallSiteResolution::Unresolved(awaited)));
+        let unasked = [
+            value,
+            PathResult::Unknown(UnknownWhy::PartnerRead),
+            PathResult::ValueSoFar(ok, UnknownWhy::PartnerRead),
+        ];
+        assert_eq!(map.resolved(&key), Some(&summary(unasked, awaited)));
         assert!(
-            !map.define(
-                &mut types,
-                key,
-                CallSiteResolution::Unresolved(PathResult::Unknown(UnknownWhy::Awaited))
-            ),
+            !map.define(types, key, CallSiteResolution::Unresolved(awaited)),
             "the same answer again is quiet"
         );
     }

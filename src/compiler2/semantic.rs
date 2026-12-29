@@ -146,14 +146,10 @@ impl CallVerdicts {
 
 /// Why a path has no value yet. Every reason is the absence of a fact the walk
 /// needs, so the path may still answer once that fact arrives.
-///
-/// The reasons are declared weakest first, and a join of two keeps the later.
-/// [`Self::PartnerRead`] comes first because it says nothing of its own: the
-/// callee it read says why. An answer that is still `PartnerRead` after every
-/// join therefore waits on callees and on nothing else.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnknownWhy {
-    /// The callee's return was read and held no value.
+    /// The return of a callee is itself open, or not there yet. This says
+    /// nothing of its own: the callee holds the reason.
     PartnerRead,
     /// The clause's joined input evidence has fewer columns than its params.
     ClauseInputShort,
@@ -177,6 +173,19 @@ pub enum UnknownWhy {
 }
 
 impl UnknownWhy {
+    /// The one reason kept of two paths that are both open. A wait is kept
+    /// before any other, because it ends with this run made again. `PartnerRead`
+    /// gives way to any other, so an answer that is still open for it waits on
+    /// callees and on nothing else. Of two other reasons either would do, and
+    /// the first is kept.
+    fn joined(self, other: Self) -> Self {
+        match (self, other) {
+            (UnknownWhy::Awaited, _) | (_, UnknownWhy::Awaited) => UnknownWhy::Awaited,
+            (UnknownWhy::PartnerRead, why) | (why, UnknownWhy::PartnerRead) => why,
+            (first, _) => first,
+        }
+    }
+
     pub(crate) fn name(self) -> &'static str {
         match self {
             UnknownWhy::PartnerRead => "partner_read",
@@ -240,11 +249,18 @@ pub enum PathResult {
     Unknown(UnknownWhy),
     /// The path provably does not return.
     NeverReturns(NoReturnWhy),
-    /// Some paths gave this value and at least one has no answer yet, for the
-    /// strongest reason among them. A reader in the middle of the derivation
-    /// may go on with the value. Settled code may not take it for the whole.
+    /// Some paths gave this value and at least one is open, for this reason. A
+    /// reader in the middle of the derivation may go on with the value. Settled
+    /// code may not take it for the whole.
     ValueSoFar(Ty, UnknownWhy),
-    /// Every path that returns gives a value of this type.
+    /// Every path that returns gives a value of this type. A path that ends in
+    /// a call is such a path only when the callee's own return is whole.
+    ///
+    /// This is final only once the return is settled. Until then it is what the
+    /// callees had answered when it was stored, and a caller may have been the
+    /// first to pass a callee some of its inputs. Doing that queues the callee,
+    /// and the caller is not settled until it has answered for them. If its
+    /// return opens, or its value moves, the caller is woken and answers again.
     Value(Ty),
 }
 
@@ -290,53 +306,67 @@ impl PathResult {
     pub(crate) fn kind(self) -> (&'static str, &'static str) {
         match self {
             PathResult::Value(_) => ("value", ""),
-            PathResult::Unknown(UnknownWhy::Awaited) => ("awaited", ""),
             PathResult::Unknown(why) => ("unknown", why.name()),
             PathResult::ValueSoFar(_, why) => ("value_so_far", why.name()),
             PathResult::NeverReturns(why) => ("never_returns", why.name()),
         }
     }
 
-    /// The join of two answers whose values join to `value`: open while either
-    /// is, and a proof that nothing returns only when both are one.
-    fn joined(self, other: Self, value: Option<Ty>) -> Self {
-        let open = self.open().max(other.open());
-        match (value, open) {
-            (Some(ty), open) => PathResult::of_value(ty, open),
-            (None, Some(why)) => PathResult::Unknown(why),
-            (None, None) => match (self, other) {
-                (PathResult::NeverReturns(a), PathResult::NeverReturns(b)) => PathResult::NeverReturns(a.max(b)),
-                _ => unreachable!("an answer that is neither a value nor open is a proof that there is none"),
-            },
+    /// The same answer beside a path that is open for `why`.
+    pub(crate) fn left_open(self, why: UnknownWhy) -> Self {
+        match self {
+            PathResult::Value(ty) => PathResult::ValueSoFar(ty, why),
+            PathResult::ValueSoFar(ty, standing) => PathResult::ValueSoFar(ty, standing.joined(why)),
+            PathResult::Unknown(standing) => PathResult::Unknown(standing.joined(why)),
+            PathResult::NeverReturns(_) => PathResult::Unknown(why),
         }
     }
 
-    /// The join for a reader that asks only whether there is a value and
-    /// whether the whole is known. Two types are not united for it: one stands
-    /// for both.
-    pub(crate) fn joined_kind(self, other: Self) -> Self {
-        self.joined(other, self.value_so_far().or(other.value_so_far()))
+    /// What a function that answered this gives to a call of it. The value goes
+    /// to the caller, and so does the openness: a caller of an open function is
+    /// open too. The reason stays with the function that holds it.
+    pub(crate) fn as_call_return(self) -> Self {
+        match self {
+            PathResult::Value(ty) => PathResult::Value(ty),
+            PathResult::ValueSoFar(ty, _) => PathResult::ValueSoFar(ty, UnknownWhy::PartnerRead),
+            PathResult::Unknown(_) => PathResult::Unknown(UnknownWhy::PartnerRead),
+            PathResult::NeverReturns(_) => PathResult::NeverReturns(NoReturnWhy::CalleeNeverReturns),
+        }
     }
 
-    /// Whether a reader of `self` has to read again now that `next` stands:
-    /// the value moved, or a proof that there is none was withdrawn. Another
-    /// reason for being open changes nothing a reader did with it.
+    /// Whether a reader of `self` has to read again now that `next` stands: the
+    /// value moved, or the answer was closed and is open now, so a reader that
+    /// took it for the whole has to take that back. An answer that closes with
+    /// the same value is nothing to read again: whoever stands on an open one
+    /// asks `World::conclude_return`, which reads the callee as it is by then.
+    /// Neither is another reason for being open.
     fn superseded_by(self, next: Self) -> bool {
-        self.value_so_far() != next.value_so_far()
-            || (matches!(self, PathResult::NeverReturns(_)) && !matches!(next, PathResult::NeverReturns(_)))
+        self.value_so_far() != next.value_so_far() || self.open().is_none() && next.open().is_some()
     }
 }
 
-/// Join two path results: the values by union, and of the reasons for being
-/// open the strongest. A join is whole only when both sides are, so it claims
-/// neither "never returns" nor "this is all it returns" while some path may
-/// still answer. Within a kind the later-declared reason wins.
+/// Join two path results: the values by union, open while either side is. So a
+/// join claims neither "never returns" nor "this is all it returns" while some
+/// path may still answer. Of two proofs that nothing returns, the later-declared
+/// reason is kept.
 pub(crate) fn join_path_results(types: &mut Types, a: PathResult, b: PathResult) -> PathResult {
-    let value = match (a.value_so_far(), b.value_so_far()) {
-        (Some(a), Some(b)) if a != b => Some(types.union(a, b)),
-        (a, b) => a.or(b),
-    };
-    a.joined(b, value)
+    match (a, b) {
+        (PathResult::NeverReturns(a), PathResult::NeverReturns(b)) => PathResult::NeverReturns(a.max(b)),
+        (PathResult::NeverReturns(_), answer) | (answer, PathResult::NeverReturns(_)) => answer,
+        (PathResult::Unknown(why), answer) | (answer, PathResult::Unknown(why)) => answer.left_open(why),
+        (PathResult::Value(a), PathResult::Value(b)) => PathResult::Value(join_values(types, a, b)),
+        (PathResult::ValueSoFar(a, why), PathResult::Value(b))
+        | (PathResult::Value(a), PathResult::ValueSoFar(b, why)) => {
+            PathResult::ValueSoFar(join_values(types, a, b), why)
+        }
+        (PathResult::ValueSoFar(a, why), PathResult::ValueSoFar(b, other)) => {
+            PathResult::ValueSoFar(join_values(types, a, b), why.joined(other))
+        }
+    }
+}
+
+fn join_values(types: &mut Types, a: Ty, b: Ty) -> Ty {
+    if a == b { a } else { types.union(a, b) }
 }
 
 /// What one callsite the semantic walk REACHED knows about its targets.
@@ -388,13 +418,17 @@ impl CallSiteAnswer {
         }
     }
 
-    /// Puts `answer` in place of everything the call answered: its own return,
-    /// and that of each target it named. Whether anything changed.
-    fn replace_answer(&mut self, answer: PathResult) -> bool {
+    /// Takes the answer of a round that named no target. The call answers
+    /// `answer`. The targets an earlier round named stay, each with its own
+    /// return: one that is an activation was not asked this round, so the value
+    /// it gave may no longer be all, and a proof it gave is withdrawn. Whether
+    /// anything changed.
+    fn take_unnamed_answer(&mut self, answer: PathResult) -> bool {
         let mut changed = std::mem::replace(self.answer_mut(), answer) != answer;
         if let Self::Resolved(summary) = self {
-            for target in &mut summary.targets {
-                changed |= std::mem::replace(&mut target.return_ty, answer) != answer;
+            for target in summary.targets.iter_mut().filter(|target| target.activation.is_some()) {
+                let unasked = target.return_ty.left_open(UnknownWhy::PartnerRead);
+                changed |= std::mem::replace(&mut target.return_ty, unasked) != unasked;
             }
         }
         changed
@@ -482,9 +516,15 @@ pub struct CallSiteTargets {
     pub targets: Vec<CallTargetEdge>,
 }
 
-impl<R> CallTargetSummary<R> {
-    /// The same target with `return_ty` in place of the return it holds.
-    pub(crate) fn with_return<S>(self, return_ty: S) -> CallTargetSummary<S> {
+impl CallTargetSummary {
+    /// The activation whose own open return left this target's open.
+    pub(crate) fn open_callee(&self) -> Option<&ActivationKey> {
+        self.activation
+            .as_ref()
+            .filter(|_| self.return_ty.open() == Some(UnknownWhy::PartnerRead))
+    }
+
+    fn settled(self, ty: impl Fn(PathResult) -> Ty) -> SettledTarget {
         CallTargetSummary {
             callee: self.callee,
             selector: self.selector,
@@ -494,10 +534,23 @@ impl<R> CallTargetSummary<R> {
             activation_inputs: self.activation_inputs,
             extern_params: self.extern_params,
             extern_projects: self.extern_projects,
-            return_ty,
+            return_ty: ty(self.return_ty),
         }
     }
+}
 
+impl CallSiteSummary {
+    /// The same callsite with `ty` of every answer in place of the answer.
+    pub(crate) fn settled(self, ty: impl Fn(PathResult) -> Ty) -> SettledCallSite {
+        CallSiteSummary {
+            return_ty: ty(self.return_ty),
+            last_resort: self.last_resort,
+            targets: self.targets.into_iter().map(|target| target.settled(&ty)).collect(),
+        }
+    }
+}
+
+impl<R> CallTargetSummary<R> {
     /// The runtime executable this target demands, if it names one at all.
     ///
     /// A provider boundary names no compiler2 activation, so it has no
@@ -1446,12 +1499,10 @@ pub struct ActivationSlot {
 pub struct ActivationMap {
     submission: Option<SourceOwner>,
     slots: HashMap<ActivationKey, ActivationSlot>,
-    /// The activations whose open paths are proven to end only in call cycles
-    /// nobody can leave. The proof reads the answers and the calls of every
-    /// activation it reached, so it stands until one of them answers again, is
-    /// analysed again, or is retired. Which ones it reached is not kept: any
-    /// such change drops every proof.
-    no_base_case: HashSet<ActivationKey>,
+    /// The activations whose open paths are proven never to answer more. A proof
+    /// covers every activation whose answer and calls it stands on, so it stands
+    /// until one of those is analysed again.
+    proven_closed: HashSet<ActivationKey>,
 }
 
 impl SemanticOrd<Types> for ActivationKey {
@@ -2030,31 +2081,32 @@ impl ActivationMap {
             .is_some_and(|slot| slot.first_submission != self.submission)
     }
 
-    /// Whether a proof still stands that every open path of `key` ends in a
-    /// call cycle nobody can leave.
-    pub(crate) fn has_no_base_case(&self, key: &ActivationKey) -> bool {
-        self.no_base_case.contains(key)
+    /// Whether a proof stands that no open path of `key` ever answers more.
+    pub(crate) fn is_proven_closed(&self, key: &ActivationKey) -> bool {
+        self.proven_closed.contains(key)
     }
 
-    pub(crate) fn keep_no_base_case(&mut self, members: Vec<ActivationKey>) {
-        self.no_base_case.extend(members);
+    pub(crate) fn keep_proof(&mut self, closed: Vec<ActivationKey>) {
+        self.proven_closed.extend(closed);
     }
 
-    /// Drops every proof, because the calls one of them followed changed.
-    pub(crate) fn forget_no_base_case(&mut self) {
-        self.no_base_case.clear();
+    /// The answer and the calls of `key` are replaced. A proof stands on those
+    /// of every activation it covers, and proofs stand on each other, so when
+    /// one covers `key` none is kept.
+    pub(crate) fn withdraw_proofs_about(&mut self, key: &ActivationKey) {
+        if self.is_proven_closed(key) {
+            self.proven_closed.clear();
+        }
     }
 
     /// The slot of `key`, to define what it holds.
     fn slot(&mut self, key: &ActivationKey) -> &mut ActivationSlot {
-        self.forget_no_base_case();
         self.slots
             .entry(key.clone())
             .or_insert_with(|| ActivationSlot::new(self.submission))
     }
 
     pub fn retire(&mut self, key: &ActivationKey) {
-        self.forget_no_base_case();
         self.slots.remove(key);
     }
 
@@ -2063,17 +2115,17 @@ impl ActivationMap {
     /// nothing back, since the next answer replaces it, so it stands: only
     /// against it can that answer be seen to withdraw a proof.
     pub fn reset_return(&mut self, key: &ActivationKey) -> bool {
-        self.forget_no_base_case();
-        self.slots
-            .get_mut(key)
-            .filter(|slot| slot.has_return_value())
-            .map(|slot| {
-                slot.return_base = None;
-                slot.whole_return = None;
-                slot.whole_observed = false;
-                slot.guarded_returns.clear();
-            })
-            .is_some()
+        let Some(slot) = self.slots.get_mut(key) else {
+            return false;
+        };
+        if !slot.has_return_value() {
+            return false;
+        }
+        slot.return_base = None;
+        slot.whole_return = None;
+        slot.whole_observed = false;
+        slot.guarded_returns.clear();
+        true
     }
 
     pub(crate) fn project_return(
@@ -2488,10 +2540,12 @@ impl ActivationSlot {
         self.return_base.is_some() || !self.guarded_returns.is_empty()
     }
 
-    /// Why the published answer may still change, the strongest reason among
-    /// its rows; `None` when all of it stands.
+    /// Why the published answer may still change, over all its rows; `None` when
+    /// all of it stands.
     pub(crate) fn return_open(&self) -> Option<UnknownWhy> {
-        self.return_answers().filter_map(PathResult::open).max()
+        self.return_answers()
+            .filter_map(PathResult::open)
+            .reduce(UnknownWhy::joined)
     }
 
     fn return_answers(&self) -> impl Iterator<Item = PathResult> + '_ {
@@ -2562,7 +2616,7 @@ impl CallSiteMap {
 
     fn define_unresolved(&mut self, key: CallSiteKey, answer: PathResult) -> bool {
         match self.slots.entry(key) {
-            Entry::Occupied(mut slot) => slot.get_mut().replace_answer(answer),
+            Entry::Occupied(mut slot) => slot.get_mut().take_unnamed_answer(answer),
             Entry::Vacant(slot) => {
                 slot.insert(CallSiteResolution::Unresolved(answer));
                 true

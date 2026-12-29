@@ -7,7 +7,7 @@ use crate::compiler2::identity::{ExecutableNeed, RootId};
 use crate::compiler2::product_drive::drive_retained_product;
 use crate::compiler2::pull::{ProductKey, ProductScope, ProductSessions};
 use crate::compiler2::semantic::ReturnEvidence;
-use crate::compiler2::{ExecutableKey, ModuleId, jobs};
+use crate::compiler2::{ExecutableKey, Job, ModuleId, jobs};
 use crate::telemetry::{Capture, ConfiguredTelemetry};
 use fz_engine::DriveOutcome;
 use std::cell::RefCell;
@@ -20,11 +20,19 @@ struct Settled {
     tel: ConfiguredTelemetry,
     world: World,
     root: RootId,
+    /// The activations whose return moved, once for each time it did.
+    answered: Heard<ActivationKey>,
 }
 
 impl Settled {
     fn of(source: &str) -> Self {
         let tel = ConfiguredTelemetry::new();
+        let answered = Heard::default();
+        let heard = Rc::clone(&answered);
+        tel.attach_raw_event2::<World, ActivationKey, _>(
+            &["fz", "compiler2", "return_type", "defined"],
+            move |_, _, _, _, key| heard.borrow_mut().push(key.clone()),
+        );
         let mut world = World::new();
         world.submit_code(Some("return_proof.fz".to_string()), source.to_string());
         let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
@@ -32,7 +40,22 @@ impl Settled {
             ExecutionContext::new(&mut world, &tel).drive(),
             DriveOutcome::Resolved
         ));
-        Self { tel, world, root }
+        Self {
+            tel,
+            world,
+            root,
+            answered,
+        }
+    }
+
+    /// The one activation of `name` that answered, whatever it was called with.
+    fn answering(&mut self, name: &str, arity: usize) -> ActivationKey {
+        let function = self.world.reference_function(ModuleId::GLOBAL, name, arity);
+        let answered = self.answered.borrow();
+        let mut answers = answered.iter().filter(|key| key.function == function);
+        let first = answers.next().unwrap_or_else(|| panic!("{name}/{arity} answers"));
+        assert!(answers.all(|key| key == first), "one activation of {name}/{arity}");
+        first.clone()
     }
 
     /// The one activation of `name` the program analysed.
@@ -75,6 +98,21 @@ impl Settled {
         jobs::run(&mut ExecutionContext::new(&mut self.world, &self.tel), job)
     }
 
+    /// Analyses `key` again as the drive would. With `answer` the analysis
+    /// ends with that return instead of the one it found. The readers it wakes.
+    fn analyse_again(&mut self, key: &ActivationKey, answer: Option<PathResult>) -> Vec<Job> {
+        let job = Job::AnalyzeActivation(key.clone());
+        let mut effects = self.run(&job).expect("the activation is analysed again");
+        if let Some(answer) = answer {
+            let published = ExecutionContext::new(&mut self.world, &self.tel)
+                .publish_activation_return(key, ReturnEvidence::Whole(answer));
+            let moved = published.into_iter().filter_map(|(fact, moved)| moved.then_some(fact));
+            effects.changed.extend(moved);
+        }
+        let completion = self.world.complete_job(job, effects);
+        completion.wakes.iter().map(|wake| wake.job.clone()).collect()
+    }
+
     fn derive_facts(
         &mut self,
         activation: ActivationKey,
@@ -96,12 +134,13 @@ impl Settled {
         concluded
     }
 
-    /// The activations proven, from now on, to have no open path that ends.
+    /// The activations proven, from now on, to have no open path that answers
+    /// more, one entry for each proof.
     fn hear_proofs(&self) -> Heard<ActivationKey> {
         let proven = Heard::default();
         let heard = Rc::clone(&proven);
         self.tel.attach_raw_event1::<Vec<ActivationKey>, _>(
-            &["fz", "compiler2", "return_type", "no_base_case"],
+            &["fz", "compiler2", "return_type", "closed"],
             move |_, _, _, members| heard.borrow_mut().extend(members.iter().cloned()),
         );
         proven
@@ -109,10 +148,7 @@ impl Settled {
 
     /// The analysis of `key` publishes that it could not type its input.
     fn publish_unknown(&mut self, key: &ActivationKey) {
-        ExecutionContext::new(&mut self.world, &self.tel).publish_activation_return(
-            key,
-            ReturnEvidence::Whole(PathResult::Unknown(UnknownWhy::ClauseInputShort)),
-        );
+        self.analyse_again(key, Some(PathResult::Unknown(UnknownWhy::ClauseInputShort)));
     }
 }
 
@@ -184,6 +220,176 @@ const VALUE_BESIDE_A_LOOP: &str = concat!(
     "def outer(x), do: choose(x)\n",
     "def main(), do: outer(length([1, 2]))\n",
 );
+
+/// A stored value says that it is all the function returns. A function that
+/// calls one whose return is open cannot say that, so it stores its value as
+/// the value so far, and what it stores of a call cycle is never whole. The
+/// conclusion is drawn from the stored returns by asking for it.
+#[test]
+fn a_function_that_calls_an_open_one_is_open_until_its_return_is_concluded() {
+    let read = UnknownWhy::PartnerRead;
+    let mut settled = Settled::of(concat!(
+        "def spin(x), do: spin(x)\n",
+        "def choose(0), do: :ok\n",
+        "def choose(x), do: spin(x)\n",
+        "def outer(x), do: choose(x)\n",
+        "def add(0), do: 0\n",
+        "def add(x), do: x + add(x - 1)\n",
+        "def ping(0), do: :ok\n",
+        "def ping(x), do: pong(x - 1)\n",
+        "def pong(0), do: :ok\n",
+        "def pong(x), do: ping(x - 1)\n",
+        "def forever(x) do\n  add(x)\n  forever(x)\nend\n",
+        "def plain(x), do: x\n",
+        "def main() do\n",
+        "  n = length([1, 2])\n",
+        "  case n do\n    0 -> outer(n)\n    1 -> forever(n)\n    _ -> {add(n), ping(n), plain(n)}\n  end\n",
+        "end\n",
+    ));
+    let (ok, int) = (
+        settled.world.types_mut().atom_lit("ok"),
+        settled.world.types_mut().int(),
+    );
+    let (so_far, unknown) = (|ty| PathResult::ValueSoFar(ty, read), PathResult::Unknown(read));
+    let value = |ty| ConcludedReturn::Value(ty);
+    for (name, stored, concluded) in [
+        ("spin", unknown, ConcludedReturn::NoBaseCase),
+        ("choose", so_far(ok), value(ok)),
+        ("outer", so_far(ok), value(ok)),
+        ("add", so_far(int), value(int)),
+        ("ping", so_far(ok), value(ok)),
+        ("pong", so_far(ok), value(ok)),
+        ("forever", unknown, ConcludedReturn::NoBaseCase),
+        ("plain", PathResult::Value(int), value(int)),
+    ] {
+        let activation = settled.activation(name, 1);
+        assert_eq!(
+            settled.world.activation_return(&activation),
+            Some(stored),
+            "{name}/1 stores"
+        );
+        assert_eq!(
+            settled.world.conclude_return(&settled.tel, &activation),
+            Ok(concluded),
+            "{name}/1 concludes"
+        );
+    }
+}
+
+/// `go/2` is called first with a callback that always stops it, and then with
+/// one that makes it call itself.
+const LATE_CALLBACK: &str = concat!(
+    "def run(f, n), do: go(f, n)\n",
+    "def go(f, n) do\n",
+    "  case f.(n) do\n    {:halt, a} -> a\n    {:cont, a} -> go(f, a)\n  end\n",
+    "end\n",
+    "def main() do\n",
+    "  a = run(fn x -> {:halt, x} end, length([1]))\n",
+    "  run(fn x -> if x > 3, do: {:halt, x}, else: {:cont, x + 1} end, a)\n",
+    "end\n",
+);
+
+/// With the first callback alone `go/2` answers whole, and so does `run/2`,
+/// which calls it. With the second, `go/2` reads its own standing answer, which
+/// it is still deriving, so that answer cannot tell it that nothing more comes.
+/// `run/2` took the answer about the first callback for the whole before `go/2`
+/// had seen the second, and has to take that back.
+#[test]
+fn a_function_that_comes_to_call_itself_opens_its_own_return_and_its_callers() {
+    let mut settled = Settled::of(LATE_CALLBACK);
+    let int = settled.world.types_mut().int();
+    for name in ["go", "run"] {
+        let activation = settled.answering(name, 2);
+        assert_eq!(
+            settled.world.activation_return(&activation),
+            Some(PathResult::ValueSoFar(int, UnknownWhy::PartnerRead)),
+            "{name}/2 stores"
+        );
+        assert_eq!(
+            settled.world.conclude_return(&settled.tel, &activation),
+            Ok(ConcludedReturn::Value(int)),
+            "{name}/2 concludes"
+        );
+    }
+}
+
+/// A caller that took its callee's value for all there is reads the callee again
+/// when that stops being so, though the value stands. It has nothing to read
+/// again when the callee's value turns out to be all after all: the caller is
+/// open for its callee, and asking for its conclusion reads the callee as it is.
+#[test]
+fn a_return_that_opens_wakes_its_readers_and_one_that_closes_does_not() {
+    let mut settled =
+        Settled::of("def give(x), do: x\ndef outer(x), do: give(x)\ndef main(), do: outer(length([1]))\n");
+    let (give, outer) = (settled.activation("give", 1), settled.activation("outer", 1));
+    let int = settled.world.types_mut().int();
+    let caller = Job::AnalyzeActivation(outer.clone());
+
+    let opened = PathResult::ValueSoFar(int, UnknownWhy::ClauseInputShort);
+    let woken = settled.analyse_again(&give, Some(opened));
+    assert!(woken.contains(&caller), "the value may no longer be all: {woken:?}");
+    settled.analyse_again(&outer, None);
+    assert!(
+        settled.world.conclude_return(&settled.tel, &outer).is_err(),
+        "outer/1 stands on what give/1 never learned"
+    );
+
+    let woken = settled.analyse_again(&give, None);
+    assert!(
+        !woken.contains(&caller),
+        "the value outer/1 read is unchanged: {woken:?}"
+    );
+    assert_eq!(
+        settled.world.conclude_return(&settled.tel, &outer),
+        Ok(ConcludedReturn::Value(int)),
+        "outer/1 is whole as soon as give/1 is"
+    );
+}
+
+/// While a program is being derived, a caller can take a value for all there is
+/// and be wrong: `run/2` passes `go/2` a callback that makes it loop, and reads
+/// what `go/2` had answered for the callback before. No code may be made of
+/// that. Where the program is settled, a call that counts its callee's return as
+/// whole has a callee whose return is whole.
+#[test]
+fn no_settled_call_takes_an_open_return_for_the_whole() {
+    let mut settled = Settled::of(LATE_CALLBACK);
+    let concluded = settled.hear_conclusions();
+    assert!(settled.build(), "the program compiles");
+    let compiled: HashSet<ActivationKey> = concluded
+        .borrow()
+        .iter()
+        .map(|(executable, _)| executable.activation.clone())
+        .collect();
+    let go = settled.answering("go", 2);
+    let world = &settled.world;
+    let calls: Vec<_> = compiled
+        .iter()
+        .flat_map(|caller| {
+            let analysis = world.activation_analysis(caller).expect("compiled code was analysed");
+            analysis.callsites.iter().filter_map(|&callsite| {
+                world.callsite_summary(&CallSiteKey {
+                    activation: caller.clone(),
+                    callsite,
+                })
+            })
+        })
+        .flat_map(|summary| &summary.targets)
+        .collect();
+    assert!(
+        calls.iter().any(|target| target.activation.as_ref() == Some(&go)),
+        "the calls of go/2 are among those looked at"
+    );
+    for target in calls {
+        let Some(callee) = &target.activation else { continue };
+        let open = |answer: PathResult| answer.open().is_some();
+        assert!(
+            open(target.return_ty) || !world.activation_return(callee).is_some_and(open),
+            "a settled call counts the open return of {} as whole",
+            world.function_ref(callee.function).display_name()
+        );
+    }
+}
 
 /// The value one path gives is the whole return only when every other path is
 /// proven never to give one. A path into a loop with no way out is; a path into
@@ -291,30 +497,33 @@ fn a_caller_of_a_loop_does_not_keep_a_proof_the_loop_no_longer_gives() {
     );
 }
 
-/// A proof follows the calls the last analysis of each function made. An
-/// analysis that finishes again made its calls anew, so the proof is drawn anew
-/// too, whatever that analysis found.
+/// A proof stands on the answers and the calls of the functions it covers. An
+/// analysis of one of them that finishes again made both anew, so the proof is
+/// drawn anew too, whatever that analysis found. An analysis of any other
+/// function leaves it standing.
 #[test]
-fn a_proof_does_not_outlive_the_calls_it_followed() {
-    let mut settled = Settled::of(MUTUAL_LOOP);
+fn a_proof_stands_until_a_function_it_covers_is_analysed_again() {
+    let mut settled = Settled::of(concat!(
+        "def spin(x), do: turn(x)\n",
+        "def turn(x), do: spin(x)\n",
+        "def plain(x), do: x\n",
+        "def main(), do: spin(plain(length([1])))\n",
+    ));
     let (spin, turn) = (settled.activation("spin", 1), settled.activation("turn", 1));
+    let plain = settled.activation("plain", 1);
     assert!(settled.build(), "an endless loop compiles");
-    settled.world.activations.forget_no_base_case();
     let proven = settled.hear_proofs();
-    let times_proven = |key: &ActivationKey| proven.borrow().iter().filter(|member| *member == key).count();
-    assert_eq!(settled.world.conclude_return(&settled.tel, &spin), NO_BASE_CASE);
-    assert_eq!(settled.world.conclude_return(&settled.tel, &spin), NO_BASE_CASE);
-    assert_eq!(times_proven(&spin), 1, "nothing ran in between");
-
-    let analysis = Job::AnalyzeActivation(turn);
-    let effects = crate::compiler2::drive::JobEffects {
-        outputs: settled.world.job_outputs(&analysis),
-        ..Default::default()
+    let proofs_of_spin = |settled: &mut Settled| {
+        assert_eq!(settled.world.conclude_return(&settled.tel, &spin), NO_BASE_CASE);
+        proven.borrow().iter().filter(|member| **member == spin).count()
     };
-    settled.world.complete_job(analysis, effects);
+    assert_eq!(proofs_of_spin(&mut settled), 0, "building the program drew the proof");
 
-    assert_eq!(settled.world.conclude_return(&settled.tel, &spin), NO_BASE_CASE);
-    assert_eq!(times_proven(&spin), 2, "turn/1 was analysed again");
+    settled.analyse_again(&plain, None);
+    assert_eq!(proofs_of_spin(&mut settled), 0, "the proof never looked at plain/1");
+
+    settled.analyse_again(&turn, None);
+    assert_eq!(proofs_of_spin(&mut settled), 1, "turn/1 was analysed again");
 }
 
 /// `again/1` calls `once/1` and then itself, and `once/1` may answer `:ok`.

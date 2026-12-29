@@ -39,7 +39,10 @@ use super::artifact::NativeProgram;
 use super::callsite_dispatch::CallDestinations;
 use super::drive::{DependencyKey, JobEffects};
 use super::dump::DumpStage;
+use super::jobs::WalkOutcome;
 use super::pull::{ProductKey, ProductSettlement, ProductValue};
+use super::semantic::ReturnEvidence;
+use super::world::ConcludedReturn;
 use super::{
     ActivationKey, BackendProgram, CallSiteKey, CallSiteSummary, CodeSubmission, Compiler2, ExecutableNeed, FactKey,
     FunctionId, FunctionRef, Job, LoweredBody, ModuleId, PathResult, RootId, RootSubmission, Ty, World,
@@ -48,7 +51,7 @@ use crate::dispatch_matrix::pattern::{PatternDispatchPlan, PatternGuardDispatch}
 use crate::exec::runtime::DbgCapture;
 use crate::fast_hash::{HashMap, HashSet};
 use crate::modules::identity::ModuleName;
-use crate::telemetry::{ConfiguredTelemetry, Value};
+use crate::telemetry::{Capture, ConfiguredTelemetry, Event, EventKind, Value};
 use fz_engine::{AppliedStep, DriveOutcome};
 use std::cell::RefCell;
 use std::env;
@@ -1481,8 +1484,61 @@ pub(crate) fn settle_only(world: &mut World, tel: &ConfiguredTelemetry, fact: &F
     }
 }
 
+/// The type a settled program concluded that `activation` returns: all of it,
+/// or the test fails naming what is left open.
+pub(crate) fn concluded_value(world: &mut World, activation: &ActivationKey) -> Ty {
+    match world.conclude_return(&ConfiguredTelemetry::new(), activation) {
+        Ok(ConcludedReturn::Value(ty)) => ty,
+        other => panic!("a settled return should have a whole value: {other:?}"),
+    }
+}
+
+/// Records each semantic walk of `tel` in `walks`: the activation it walked, how
+/// many entries it visited, and the kind and the reason of the answer it came to.
+pub(crate) fn capture_semantic_walks(tel: &ConfiguredTelemetry, walks: &Capture) {
+    let recorder = walks.handler();
+    tel.attach_raw_event3::<ActivationKey, ReturnEvidence, WalkOutcome, _>(
+        &["fz", "compiler2", "semantic", "walk"],
+        move |name, span_id, parent_span_id, activation, evidence, &(entries_walked, withheld)| {
+            let (kind, why) = answered_kind(evidence);
+            recorder.handle(&Event {
+                name,
+                kind: EventKind::Event,
+                measurements: &crate::measurements! { entries_walked: entries_walked },
+                metadata: &crate::metadata! {
+                    function_id: u64::from(activation.function.as_u32()),
+                    root_id: u64::from(activation.root.as_u32()),
+                    arrow: u64::from(activation.arrow.as_u32()),
+                    return_kind: kind.to_string(),
+                    return_why: why.to_string(),
+                    return_withheld: withheld,
+                },
+                span_id,
+                parent_span_id,
+            });
+        },
+    );
+}
+
+/// The kind and the reason of a walk's answer. Of a function that answers row by
+/// row, whether any row gave a value and whether any is open.
+fn answered_kind(evidence: &ReturnEvidence) -> (&'static str, &'static str) {
+    let rows = match evidence {
+        ReturnEvidence::Whole(answer) => return answer.kind(),
+        ReturnEvidence::Guarded(rows) => rows,
+    };
+    let answers = || rows.iter().map(|(_, answer)| *answer);
+    let given = answers()
+        .find_map(PathResult::value_so_far)
+        .map_or_else(|| answers().next().unwrap_or(PathResult::NO_PATH), PathResult::Value);
+    answers()
+        .filter_map(PathResult::open)
+        .fold(given, PathResult::left_open)
+        .kind()
+}
+
 /// The `entries_walked` each captured walk event reports.
-pub(crate) fn entries_walked(walks: &crate::telemetry::Capture) -> Vec<u64> {
+pub(crate) fn entries_walked(walks: &Capture) -> Vec<u64> {
     walks
         .events()
         .iter()

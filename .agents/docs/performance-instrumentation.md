@@ -71,10 +71,10 @@ counts the events per activation.
 produced, once for each, with the `ExecutableKey` and what its return was
 concluded to be (`ConcludedReturn`: a value, a proof the activation stored, or a
 call cycle with no base case). A producer that waits or fails says nothing.
-`fz.compiler2.return_type.no_base_case` fires for each proof that open paths end
-in call cycles with no way out, with the activations the proof newly covers; one
-of them may have a value from another path. It names one of them
-again only when some analysis ran, or was queued to run, in between. Neither is in the public `--log-telemetry`
+`fz.compiler2.return_type.closed` fires for each proof that open paths never
+answer more, with the activations the proof newly covers: every function of a
+call cycle, with a way out or without one, and whoever passes one on. It names one of them
+again only when a function a kept proof covers was analysed, or was queued to be, in between. Neither is in the public `--log-telemetry`
 stream.
 `fz.compiler2.type.clash_folded` fires where a type that repeated itself was
 folded instead of climbing. No count of ascents stops a compile: a climb that
@@ -240,14 +240,14 @@ control by one tail alone; summed over a compile, the count grows with the
 entries lowered. A count that grows with the square is lowering that went back
 to reading every tail for each entry it lowers.
 
-`fz.compiler2.semantic.walk` also carries the activation it walked (`function_id`,
-`root_id`, `arrow`) and the answer the run concluded with: `return_kind`
-(`value`, `value_so_far`, `unknown`, `awaited` or `never_returns`), `return_why`
-(the reason for `value_so_far`, `unknown` and `never_returns`, empty otherwise; see *What a path through the
-walk answers* in [semantic fixpoint](semantic-fixpoint.md)) and `return_withheld`
-(true when the run reached an unknown value and so publishes no `ReturnType`
-claim). The event is not in the public `--log-telemetry` stream; a test reads it
-through an in-process `Capture`.
+`fz.compiler2.semantic.walk` is a raw event of three parts: the `ActivationKey`
+walked, the `ReturnEvidence` the run came to (one `PathResult`, or one for each
+row of a function that answers row by row; see *What a path through the walk
+answers* in [semantic fixpoint](semantic-fixpoint.md)), and its `WalkOutcome`:
+the entries walked, and whether the run reached something it has to wait for and
+so publishes no `ReturnType` claim. The event is not in the public
+`--log-telemetry` stream. A test reads it with `capture_semantic_walks`, which
+names the kind and the reason of the answer.
 
 `fz.compiler2.runtime_demand.walk` is emitted once per `DeriveRuntimeDemand` run,
 after the run has also resolved which call results flow into which values, and

@@ -239,7 +239,9 @@ Compiler2 owns the active contract path:
   - A call with an uninhabited column cannot be made; it is never refused and
     answers nothing.
   - Result: the union, over the clauses that matched, of each clause's result
-    on its narrowed row. `(int | float, int)` against `+/2` takes `int` from the
+    on its narrowed row. An extern answers instead with that union over every
+    clause the row overlaps, admitted or not (`overlap_result`): no body can say
+    what the part it takes returns. `(int | float, int)` against `+/2` takes `int` from the
     `(int, int)` clause and `float` from the `(float, int)` clause and answers
     `int | float`; no separate coverage pass exists
     (`fixtures/01618_spec_polymorphic_clause_set_coverage.fz`).

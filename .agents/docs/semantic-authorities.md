@@ -500,12 +500,15 @@ belongs in fz once a table can be data rather than clauses (fz-5xp.68).
 function's return evidence comes from observing its clauses and refining that
 observation against `FunctionContract::apply`'s answer for the row
 (`refine_call_return`). An EXTERN has no body to observe, so its return
-evidence is its `FunctionContract` applied to its own row, set directly —
+evidence is its `FunctionContract` applied to its own row, set directly: the
+joined result of every clause the row overlaps
+(`AppliedFunctionContract::overlap_result`; `result` joins only the clauses that
+admitted the row) —
 never refined against an observation that does not exist (`extern_row_return`;
 see [`specs`](specs.md)). A return without a value is stored as a `PathResult`
 that says why: `Unknown` where nobody knows it, `NeverReturns` where it is
-proven never to come. A value beside a path nobody knows the answer of is stored
-as `ValueSoFar`, with the reason. Neither an unknown nor a proof is the type `none`, which settled code reads only
+proven never to come. A value beside a path that is open, or from a callee that
+is, is stored as `ValueSoFar`, with the reason. Neither an unknown nor a proof is the type `none`, which settled code reads only
 for the proof. What a concluded return says is `World::conclude_return`
 (`compiler2/world/return_proof.rs`), which also draws the one proof no single
 activation can: a call cycle with no way out. `LoweredExtern` carries only the physical wire ABI;

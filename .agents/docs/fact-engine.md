@@ -225,7 +225,7 @@ per rung and publishes nothing on the way — a ladder built inside one job
 body, invisible to the scheduler, which sees only a job that blocked twice.
 Every ask a run can already name belongs in the same pass.
 
-`require_callee_prerequisites` (`jobs/semantic.rs`) is that shape: before a
+`require_callee` (`jobs/semantic.rs`) is that shape: before a
 call surface is refined, the callee's `FunctionContract` (when it declares
 one) and the facts its activation key is built from (`Recursive`,
 `InputDemand`) register in one pass, so a caller holding none of them blocks

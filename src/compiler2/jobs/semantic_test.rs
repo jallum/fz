@@ -1,8 +1,9 @@
 use super::*;
 use crate::compiler2::drive::ExecutionContext;
+use crate::compiler2::drive_harness::{capture_semantic_walks, concluded_value};
 use crate::compiler2::dump::DumpStage;
 use crate::compiler2::types::TypeVarId;
-use crate::compiler2::{CodeSubmission, Compiler2, ExecutableKey, ExecutableNeed, RootSubmission};
+use crate::compiler2::{CodeSubmission, Compiler2, ExecutableKey, ExecutableNeed, RootId, RootSubmission};
 use crate::dispatch_matrix::pattern::PatternDispatchPlan;
 use crate::fast_hash::HashSet;
 use crate::telemetry::ConfiguredTelemetry;
@@ -334,10 +335,7 @@ end
 
     let main = world.reference_function(ModuleId::GLOBAL, "main", 0);
     let main_activation = world.activation_key(root, main, &[]);
-    let returned = world
-        .activation_return_evidence(&main_activation)
-        .and_then(PathResult::value_so_far)
-        .expect("main should settle to a return type");
+    let returned = concluded_value(&mut world, &main_activation);
 
     let tag = world.types_mut().tuple_field_type(&returned, 0);
     let count = world.types_mut().tuple_field_type(&returned, 1);
@@ -388,10 +386,7 @@ end
     ));
     let main = world.reference_function(ModuleId::GLOBAL, "main", 0);
     let activation = world.activation_key(root, main, &[]);
-    let returned = world
-        .activation_return_evidence(&activation)
-        .and_then(PathResult::value_so_far)
-        .expect("both calls answer");
+    let returned = concluded_value(&mut world, &activation);
     let tag = world.types_mut().tuple_field_type(&returned, 0);
     let number = world.types_mut().tuple_field_type(&returned, 1);
     let first = world.types_mut().atom_lit("first");
@@ -469,10 +464,7 @@ end
     let main = world.reference_function(ModuleId::GLOBAL, "main", 0);
     let main_activation = world.activation_key(root, main, &[]);
     let done = world.types_mut().atom_lit("done");
-    assert_eq!(
-        world.activation_return_evidence(&main_activation),
-        Some(PathResult::Value(done))
-    );
+    assert_eq!(concluded_value(&mut world, &main_activation), done);
     assert_eq!(
         starts.count_function(main),
         2,
@@ -549,8 +541,8 @@ def main(), do: ping(5)
     let main_activation = world.activation_key(root, main, &[]);
     let done = world.types_mut().atom_lit("done");
     assert_eq!(
-        world.activation_return_evidence(&main_activation),
-        Some(PathResult::Value(done)),
+        concluded_value(&mut world, &main_activation),
+        done,
         "ping and pong only ever hand off to :done, however many times they call each other",
     );
 }
@@ -1621,10 +1613,7 @@ fn answer_of(world: &mut World, starts: &JobStarts, name: &str) -> Ty {
     let activations = starts.activations(function);
     assert_eq!(activations.len(), 1, "{name}/0 is analysed at one activation");
     let activation = activations.into_iter().next().expect("one activation");
-    world
-        .activation_return_evidence(&activation)
-        .and_then(PathResult::value_so_far)
-        .unwrap_or_else(|| panic!("{name}/0 settled an answer"))
+    concluded_value(world, &activation)
 }
 
 /// A call with a constant index holds the one field it names when the callee
@@ -1756,10 +1745,7 @@ fn a_callback_caller_tracks_the_return_across_edits_without_reading_the_body() {
             let world = compiler.world_mut();
             let main = world.reference_function(ModuleId::GLOBAL, "main", 0);
             let key = world.activation_key(root, main, &[]);
-            let ty = world
-                .activation_return_evidence(&key)
-                .and_then(PathResult::value_so_far)
-                .expect("main returns the callback result");
+            let ty = concluded_value(world, &key);
             Some(world.types().display(&ty))
         }
         DriveOutcome::Fatal { .. } => None,
@@ -1895,6 +1881,7 @@ struct WalkAnswer {
 /// in order, read from the production telemetry event.
 struct WalkRun {
     world: World,
+    root: RootId,
     resolved: bool,
     answers: Vec<WalkAnswer>,
 }
@@ -1902,10 +1889,10 @@ struct WalkRun {
 fn run_walk(source: &str) -> WalkRun {
     let tel = ConfiguredTelemetry::new();
     let capture = crate::telemetry::Capture::new();
-    capture.install(&tel, &["fz", "compiler2", "semantic", "walk"]);
+    capture_semantic_walks(&tel, &capture);
     let mut world = World::new();
     world.submit_code(Some("walk_answers.fz".to_string()), source.to_string());
-    world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
+    let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
     let resolved = matches!(ExecutionContext::new(&mut world, &tel).drive(), DriveOutcome::Resolved);
     let text = |event: &crate::telemetry::capture::OwnedEvent, key: &str| match event.metadata.get(key) {
         Some(crate::telemetry::Value::Str(text)) => text.to_string(),
@@ -1929,6 +1916,7 @@ fn run_walk(source: &str) -> WalkRun {
         .collect();
     WalkRun {
         world,
+        root,
         resolved,
         answers,
     }
@@ -2035,7 +2023,8 @@ fn an_extern_sent_a_value_no_variadic_position_takes_never_returns() {
 /// An extern call whose argument fits the declared domain only in part can
 /// return: some of the values it may be sent are ones the extern takes. The
 /// caller reads the declared result, never "does not return", so the walk goes
-/// on past the call.
+/// on past the call. `Enum.at/2` is a loop, so the caller answers so far, and the
+/// loop ends.
 #[test]
 fn a_call_of_an_extern_that_takes_part_of_the_argument_answers_the_declared_result() {
     let mut run =
@@ -2043,7 +2032,13 @@ fn a_call_of_an_extern_that_takes_part_of_the_argument_answers_the_declared_resu
     let main = run.world.reference_function(ModuleId::GLOBAL, "main", 0);
 
     let answer = last_answer(&run.answers, main);
-    assert_eq!((answer.kind.as_str(), answer.why.as_str()), ("value", ""));
+    assert_eq!(
+        (answer.kind.as_str(), answer.why.as_str()),
+        ("value_so_far", "partner_read")
+    );
+    let main = run.world.activation_key(run.root, main, &[]);
+    let int = run.world.types_mut().int();
+    assert_eq!(concluded_value(&mut run.world, &main), int);
 }
 
 /// An extern takes nothing outside its declared domain, so a call whose
@@ -2099,34 +2094,51 @@ fn a_value_joined_with_an_open_path_is_only_the_value_so_far() {
     }
 }
 
-/// With no value on either side the join keeps the reason that leaves the most
-/// open: a wait that will wake the run beats an unknown that may still answer,
-/// which beats a path that provably does not return. Within one kind the
-/// later-declared reason wins. The join is symmetric.
+/// A join stands for both of its paths. It is a proof that nothing returns only
+/// when both are. A path that still waits keeps the whole waiting, because the
+/// wait ends with the run made again. A path that is open only because its
+/// callee is gives way to one with a reason of its own, so what is left open for
+/// its callees waits on nothing else. Which side a path is on does not matter.
 #[test]
-fn joining_path_results_without_a_value_keeps_the_most_open_reason() {
+fn joined_paths_are_open_for_the_reason_that_has_to_be_seen() {
     let mut world = World::new();
-    let ordered = [
-        PathResult::NeverReturns(NoReturnWhy::NoPath),
-        PathResult::NeverReturns(NoReturnWhy::CalleeNeverReturns),
-        PathResult::Unknown(UnknownWhy::ClauseInputShort),
-        PathResult::Unknown(UnknownWhy::ExternWithoutContract),
-        PathResult::Unknown(UnknownWhy::Awaited),
-    ];
-
-    for (weaker_at, weaker) in ordered.iter().enumerate() {
-        for stronger in &ordered[weaker_at..] {
-            assert_eq!(
-                join_path_results(world.types_mut(), *weaker, *stronger),
-                *stronger,
-                "{stronger:?} outranks {weaker:?}"
-            );
-            assert_eq!(
-                join_path_results(world.types_mut(), *stronger, *weaker),
-                *stronger,
-                "{stronger:?} outranks {weaker:?}, whichever side it is on"
-            );
-        }
+    let (one, two) = (world.types_mut().atom_lit("one"), world.types_mut().atom_lit("two"));
+    let both = world.types_mut().union(one, two);
+    let never = PathResult::NeverReturns(NoReturnWhy::CalleeNeverReturns);
+    let own = UnknownWhy::ClauseInputShort;
+    for (a, b, joined) in [
+        (never, PathResult::NO_PATH, never),
+        (never, PathResult::Unknown(own), PathResult::Unknown(own)),
+        (never, PathResult::Value(one), PathResult::Value(one)),
+        (PathResult::Value(one), PathResult::Value(two), PathResult::Value(both)),
+        (
+            PathResult::Value(one),
+            PathResult::Unknown(own),
+            PathResult::ValueSoFar(one, own),
+        ),
+        (
+            PathResult::Value(one),
+            PathResult::ValueSoFar(two, own),
+            PathResult::ValueSoFar(both, own),
+        ),
+        (
+            PathResult::Unknown(UnknownWhy::PartnerRead),
+            PathResult::Unknown(own),
+            PathResult::Unknown(own),
+        ),
+        (
+            PathResult::Unknown(UnknownWhy::Awaited),
+            PathResult::Unknown(own),
+            PathResult::Unknown(UnknownWhy::Awaited),
+        ),
+        (
+            PathResult::ValueSoFar(one, UnknownWhy::PartnerRead),
+            PathResult::ValueSoFar(two, UnknownWhy::Awaited),
+            PathResult::ValueSoFar(both, UnknownWhy::Awaited),
+        ),
+    ] {
+        assert_eq!(join_path_results(world.types_mut(), a, b), joined, "{a:?} beside {b:?}");
+        assert_eq!(join_path_results(world.types_mut(), b, a), joined, "{b:?} beside {a:?}");
     }
 }
 

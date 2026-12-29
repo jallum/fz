@@ -750,12 +750,13 @@ fn a_frame_stack_is_asked_no_more_than_its_equations_need() {
             if world.function_ref(activation.function).name() != "continue" {
                 return;
             }
-            let current = world
-                .activation_return_evidence(activation)
-                .and_then(PathResult::value_so_far);
+            let current = world.activation_return_evidence(activation);
             let prior = previous.borrow_mut().insert(activation.clone(), current).flatten();
             let moved = match (prior, current) {
-                (Some(prior), Some(current)) => !world.types().is_equivalent(&prior, &current),
+                (Some(PathResult::Value(prior)), Some(PathResult::Value(current)))
+                | (Some(PathResult::ValueSoFar(prior, _)), Some(PathResult::ValueSoFar(current, _))) => {
+                    !world.types().is_equivalent(&prior, &current)
+                }
                 _ => prior != current,
             };
             let fact = DependencyKey::Fact(FactKey::ReturnType(activation.clone()));
