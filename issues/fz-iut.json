@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-sc8.366"
+  ],
   "blocks": [
     "fz-sc8.367"
   ],
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "cond enters a branch on any truthy value, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-29T16:53:03Z"
+  "updated_at": "2026-12-29T17:19:11Z"
 }
