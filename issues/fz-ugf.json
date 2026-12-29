@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T16:52:14Z",
+  "description": "Goal: every fact a pattern or guard proves about a value's type comes from one relation (Region::proves -\u003e {hit, miss}), read by every consumer, matching Elixir 1.20 wherever Elixir narrows; no construct gives a wrong answer. Plan: /Users/j5n/Workspace/fz-parity-shelf/outcomes/narrowing-audit/PLAN.md. Evidence: /Users/j5n/Workspace/fz-parity-shelf/outcomes/narrowing-audit/FZ_AUDIT.md (fz at 730d440d5, read), /Users/j5n/Workspace/fz-parity-shelf/outcomes/narrowing-audit/ELIXIR_INVENTORY.md (Elixir 1.20.4, read and probed); probes /Users/j5n/Workspace/fz-probes/narrowing/. Signal: reduced fixtures with Elixir's golden on interp/run/build (red first for defects); dispatch_reachability_test cases stating each arm's hit and miss types, written by hand from Elixir's rule before reading the implementation; job and CLIF counts as side columns (a moved count is a named behaviour change). Out of scope by design: ordered comparisons (Elixir does not narrow), numeric singletons (lattice; see fz-9zq.36). Related, not duplicates: fz-sc8.367 (if through the matrix; this epic's step 3.2), fz-sc8.355/.366/.370, fz-yh5.19 (general or split; .10 here collapses only same-subject or). Owner: Elixir Parity. Requested by the user 2026-12-29.",
+  "id": "fz-ugf",
+  "labels": [],
+  "priority": 1,
+  "status": "open",
+  "title": "[EPIC] One relation says what a pattern or guard question proves, on its hit and its miss edge",
+  "type": "epic",
+  "updated_at": "2026-12-29T16:52:14Z"
+}
