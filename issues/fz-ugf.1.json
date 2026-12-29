@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-ugf.13"
+  ],
   "blocks": [
     "fz-ugf.10",
     "fz-ugf.11",
@@ -20,5 +22,5 @@
   "status": "open",
   "title": "Region::proves gives a question's hit and miss types; the seven answers to that question fold into it",
   "type": "task",
-  "updated_at": "2026-12-29T16:52:40Z"
+  "updated_at": "2026-12-29T17:45:00Z"
 }
