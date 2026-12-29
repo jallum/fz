@@ -7,9 +7,15 @@
   "id": "fz-jxo.7",
   "labels": [],
   "parent": "fz-jxo",
+  "comments": [
+    {
+      "text": "PREREG md5 fc97adf09bcd178fb6eaa2387d104e7e 2026-12-29T14:37:07Z (hash recorded after slot launch; text in description before builds, unchanged)",
+      "timestamp": "2026-12-29T14:37:07Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Deliver a semantic call result by adding only its binding to the owned scope",
   "type": "task",
-  "updated_at": "2026-12-29T14:27:57Z"
+  "updated_at": "2026-12-29T14:37:07Z"
 }
