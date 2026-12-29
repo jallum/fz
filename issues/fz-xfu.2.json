@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-xfu.4"
+  ],
   "created": "2026-12-29T15:25:25Z",
   "description": "Rule 1 of fz-xfu. SemanticValues (jobs/semantic.rs:85) stores an awaited call's result as a placeholder any in 'types' and lists it in a separate 'unknown' set whose doc says no reader may treat the placeholder as evidence. Readers must remember to check; pinned_tys (jobs/semantic.rs:1405) does not, so an awaited pin reaches dispatch reachability as real any; the MapIndex step stores any for an untyped key (1381); a waiting walk refines its placeholder against specs (27,949 probe hits, e.g. Kernel.panic/1 computing any while fz_panic is awaited).\n\nChange: the map holds Known(Ty) | Unknown. A step with an unknown operand gives an unknown result. A reader gets a Ty only from Known.\n\nRemoves: the 'unknown' set, is_unknown/any_unknown/mark_unknown (22 uses in jobs/semantic.rs and semantic_entry_walk.rs), the placeholder inserts, merge_value_types's skip.\n\nRed first: a pin bound to an awaited call does not reach dispatch reachability as any (observe the reachability inputs in telemetry; add the field if absent). Evidence: REPORT group 1; verdict-walk.tsv.\n\nDone when: the red test passes; no Ty is stored for an unknown value; full gate green in both profiles; the probe's waiting-walk refinement count is 0.",
   "id": "fz-xfu.2",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A walk value is known or unknown, never a placeholder type",
   "type": "task",
-  "updated_at": "2026-12-29T15:25:25Z"
+  "updated_at": "2026-12-29T15:25:35Z"
 }
