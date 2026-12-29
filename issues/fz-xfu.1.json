@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-xfu.7"
+  ],
   "created": "2026-12-29T15:25:24Z",
   "description": "Rule 6 of fz-xfu. The kernel's list projections (list_head_type, list_element_type, list_terminator_type, list_tail_type: kernel/mod.rs:2677-2735), value_at (map_line.rs:276-310, mod.rs:5769) and read_map (mod.rs:2894) answer any when the set has no list or map members, including none itself. tuple_field_type(none) already answers none. A projection is a set operation; a set with no such members projects to none. Whether a type has list or map members at all is a separate question the caller asks.\n\nRemoves: the four 'None =\u003e self.any()' arms; emit_projection's 'none -\u003e any' arm (jobs/native.rs:5949); map_read_ty's any fallback (jobs/semantic.rs:1414) and project_subject's (dispatch_reachability.rs:837/842) where they stand for 'no member holds it'. Readers that relied on any for 'does not narrow' ask the membership question instead.\n\nRed first (kernel _test.rs): list_head_type(none) == none; list_head_type(int) == none; value_at(none, k) == none; value_at(int, k) == none. Probe evidence: 0 matrix hits at the kernel and dispatch sites, 6 at emit_projection (02030), REPORT group 5.\n\nDone when: the red tests pass; the removed arms are gone; census.py's any_built falls; full gate green in both profiles; any pin that moves is explained (types may only tighten).",
   "id": "fz-xfu.1",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Projecting a set gives only what its members hold: the heads of a set with no lists are none",
   "type": "task",
-  "updated_at": "2026-12-29T15:25:24Z"
+  "updated_at": "2026-12-29T15:25:39Z"
 }
