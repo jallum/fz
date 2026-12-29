@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-9zq.62.121"
+    "fz-9zq.62.121",
+    "fz-9zq.62.33.2"
   ],
   "blocks": [
     "fz-ugf.18",
@@ -38,5 +39,5 @@
   "status": "open",
   "title": "The seven-function frame-stack program compiles in work proportional to its source",
   "type": "bug",
-  "updated_at": "2026-12-29T22:58:50Z"
+  "updated_at": "2026-12-29T22:58:51Z"
 }
