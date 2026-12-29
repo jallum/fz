@@ -5382,7 +5382,7 @@ fn drop_unread_outcome_arguments(body: &mut LoweredBody) {
     };
     let mut unread = Vec::new();
     for (owner, entry) in entries.iter().enumerate() {
-        for (index, edge) in entry.tail.outcome_edges().iter().enumerate() {
+        for (index, edge) in entry.tail.outcome_edges().enumerate() {
             unread.extend(
                 unread_in(entries, edge.target, &edge.arguments)
                     .into_iter()
@@ -5395,7 +5395,11 @@ fn drop_unread_outcome_arguments(body: &mut LoweredBody) {
         .map(|clause| unread_in(entries, clause.entry, &clause.arguments))
         .collect::<Vec<_>>();
     for (owner, index, parameter) in unread {
-        let edge = &mut entries[owner].tail.outcome_edges_mut()[index];
+        let edge = entries[owner]
+            .tail
+            .outcome_edges_mut()
+            .nth(index)
+            .expect("an edge that was unread is still there");
         let target = edge.target.as_u32() as usize;
         edge.arguments = std::mem::take(&mut edge.arguments)
             .into_iter()
@@ -5450,7 +5454,6 @@ pub(super) fn child_entries(tail: &LoweredTail) -> impl Iterator<Item = ControlE
         LoweredTail::Unreachable => [None, None],
     };
     tail.outcome_edges()
-        .iter()
         .map(|edge| edge.target)
         .chain(beside_the_outcomes.into_iter().flatten())
 }

@@ -1358,9 +1358,7 @@ impl ProgramCanon<'_> {
 
     fn control_dispatch(&mut self, out: &mut Out, dispatch: &ControlDispatch) {
         let arms: Vec<String> = dispatch
-            .outcomes
-            .iter()
-            .enumerate()
+            .numbered_edges()
             .map(|(index, edge)| self.outcome_edge(index, edge))
             .collect();
         let miss = dispatch

@@ -965,7 +965,10 @@ impl<V> Default for DispatchBindings<V> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ControlDispatch {
     pub(crate) plan: Rc<PatternDispatchPlan<Ty>>,
-    pub(crate) outcomes: Vec<OutcomeEdge>,
+    /// One slot per plan outcome, in the plan's order. An outcome the plan
+    /// cannot win has no edge: nothing runs it, so it names no entry and
+    /// binds no subject.
+    outcomes: Vec<Option<OutcomeEdge>>,
     /// Where a subject that no outcome claims goes. Absent when the plan
     /// raises its last resort instead, or when the trimmed plan it adopted
     /// has no decision that ends with no outcome.
@@ -1000,11 +1003,11 @@ pub(crate) struct OutcomeEdge {
 }
 
 /// The subjects any of `edges` binds into its target.
-pub(crate) fn outcome_argument_subjects(
-    edges: &[OutcomeEdge],
-) -> impl Iterator<Item = crate::dispatch_matrix::SubjectId> + '_ {
+pub(crate) fn outcome_argument_subjects<'a>(
+    edges: impl IntoIterator<Item = &'a OutcomeEdge, IntoIter: 'a>,
+) -> impl Iterator<Item = crate::dispatch_matrix::SubjectId> + 'a {
     edges
-        .iter()
+        .into_iter()
         .flat_map(|edge| edge.arguments.iter().map(|argument| argument.subject))
 }
 
@@ -1045,10 +1048,27 @@ impl ControlDispatch {
         );
         Self {
             plan,
-            outcomes,
+            outcomes: outcomes.into_iter().map(Some).collect(),
             miss_entry,
             map_base: None,
         }
+    }
+
+    /// The edge of every outcome the plan can win, in the plan's order.
+    pub(crate) fn edges(&self) -> impl Iterator<Item = &OutcomeEdge> + '_ {
+        self.outcomes.iter().flatten()
+    }
+
+    /// Each edge with the position of the outcome it answers.
+    pub(crate) fn numbered_edges(&self) -> impl Iterator<Item = (usize, &OutcomeEdge)> + '_ {
+        self.outcomes
+            .iter()
+            .enumerate()
+            .filter_map(|(outcome, edge)| edge.as_ref().map(|edge| (outcome, edge)))
+    }
+
+    pub(crate) fn edges_mut(&mut self) -> impl Iterator<Item = &mut OutcomeEdge> + '_ {
+        self.outcomes.iter_mut().flatten()
     }
 
     pub(crate) fn testing_a_map_base(mut self, map_base: Option<MapBaseSite>) -> Self {
@@ -1056,53 +1076,42 @@ impl ControlDispatch {
         self
     }
 
-    /// Every entry this dispatch can hand control to, as its plan decides:
-    /// the entry of each outcome some decision wins, then the miss when some
-    /// decision wins none. Every walk of a body follows these edges.
-    pub(crate) fn successors(&self) -> impl Iterator<Item = ControlEntryId> + '_ {
-        self.outcomes
-            .iter()
-            .enumerate()
-            .filter(|(outcome, _)| self.plan.can_win(crate::dispatch_matrix::OutcomeId(*outcome as u32)))
-            .map(|(_, edge)| edge.target)
-            .chain(self.miss())
-    }
-
-    /// Where a subject no outcome claims goes, when some decision of the plan
-    /// ends with no outcome.
-    fn miss(&self) -> Option<ControlEntryId> {
-        self.miss_entry.filter(|_| self.plan.can_fail())
-    }
-
-    /// Every entry this dispatch names: the entry of each outcome, whether or
-    /// not its plan can still win it, then the miss. An outcome keeps its
-    /// slot because the plan names outcomes by position.
+    /// Every entry this dispatch can hand control to: the entry of each
+    /// outcome the plan can win, then the miss when some decision wins none.
+    /// Every walk of a body follows these edges.
     pub(crate) fn targets(&self) -> impl Iterator<Item = ControlEntryId> + '_ {
-        self.outcomes.iter().map(|edge| edge.target).chain(self.miss_entry)
+        self.edges().map(|edge| edge.target).chain(self.miss_entry)
     }
 
     pub(crate) fn targets_mut(&mut self) -> impl Iterator<Item = &mut ControlEntryId> {
         self.outcomes
             .iter_mut()
+            .flatten()
             .map(|edge| &mut edge.target)
             .chain(self.miss_entry.as_mut())
     }
 
-    /// Adopt the plan an activation's types leave. A miss that plan cannot
-    /// take is no longer named, so no body keeps an entry for it.
+    /// Adopt the plan an activation's types leave. An outcome or a miss that
+    /// plan cannot take is no longer named, so no body keeps an entry for it.
     pub(crate) fn adopt_trimmed(&mut self, plan: Rc<PatternDispatchPlan<Ty>>) {
+        for (outcome, edge) in self.outcomes.iter_mut().enumerate() {
+            if !plan.can_win(crate::dispatch_matrix::OutcomeId(outcome as u32)) {
+                *edge = None;
+            }
+        }
+        self.miss_entry = self.miss_entry.filter(|_| plan.can_fail());
         self.plan = plan;
-        self.miss_entry = self.miss();
     }
 
     /// The subjects some outcome of this dispatch binds into its target.
     pub(crate) fn argument_subjects(&self) -> impl Iterator<Item = crate::dispatch_matrix::SubjectId> + '_ {
-        outcome_argument_subjects(&self.outcomes)
+        outcome_argument_subjects(self.edges())
     }
 
     pub(crate) fn outcome(&self, outcome: crate::dispatch_matrix::OutcomeId) -> &OutcomeEdge {
         self.outcomes
             .get(outcome.0 as usize)
+            .and_then(Option::as_ref)
             .expect("every winning outcome has one target edge")
     }
 }
@@ -1117,7 +1126,7 @@ impl LoweredTail {
             Self::If {
                 then_entry, else_entry, ..
             } => [*then_entry, *else_entry].get(index).copied(),
-            Self::Dispatch { dispatch, .. } => dispatch.successors().nth(index),
+            Self::Dispatch { dispatch, .. } => dispatch.targets().nth(index),
             Self::Receive(receive) => match receive.outcomes.get(index) {
                 Some(edge) => Some(edge.target),
                 None if index == receive.outcomes.len() => receive.after.as_ref().map(|after| after.entry),
@@ -1128,29 +1137,39 @@ impl LoweredTail {
         }
     }
 
-    pub(crate) fn outcome_edges(&self) -> &[OutcomeEdge] {
-        match self {
-            Self::Dispatch { dispatch, .. } => &dispatch.outcomes,
-            Self::Receive(receive) => &receive.outcomes,
-            _ => &[],
-        }
+    pub(crate) fn outcome_edges(&self) -> impl Iterator<Item = &OutcomeEdge> + '_ {
+        let (dispatch, receive) = match self {
+            Self::Dispatch { dispatch, .. } => (Some(&**dispatch), None),
+            Self::Receive(receive) => (None, Some(receive)),
+            _ => (None, None),
+        };
+        dispatch
+            .into_iter()
+            .flat_map(ControlDispatch::edges)
+            .chain(receive.into_iter().flat_map(|receive| receive.outcomes.iter()))
     }
 
     /// The edges of a `case` decision, whose arms are handed their subjects
     /// laid out by the arm's own demand.
-    pub(crate) fn dispatch_outcome_edges(&self) -> &[OutcomeEdge] {
+    pub(crate) fn dispatch_outcome_edges(&self) -> impl Iterator<Item = &OutcomeEdge> + '_ {
         match self {
-            Self::Dispatch { dispatch, .. } => &dispatch.outcomes,
-            _ => &[],
+            Self::Dispatch { dispatch, .. } => Some(dispatch.edges()),
+            _ => None,
         }
+        .into_iter()
+        .flatten()
     }
 
-    pub(crate) fn outcome_edges_mut(&mut self) -> &mut [OutcomeEdge] {
-        match self {
-            Self::Dispatch { dispatch, .. } => &mut dispatch.outcomes,
-            Self::Receive(receive) => &mut receive.outcomes,
-            _ => &mut [],
-        }
+    pub(crate) fn outcome_edges_mut(&mut self) -> impl Iterator<Item = &mut OutcomeEdge> + '_ {
+        let (dispatch, receive) = match self {
+            Self::Dispatch { dispatch, .. } => (Some(&mut **dispatch), None),
+            Self::Receive(receive) => (None, Some(receive)),
+            _ => (None, None),
+        };
+        dispatch
+            .into_iter()
+            .flat_map(ControlDispatch::edges_mut)
+            .chain(receive.into_iter().flat_map(|receive| receive.outcomes.iter_mut()))
     }
 
     pub(crate) fn dispatch_plan(&self) -> &PatternDispatchPlan<Ty> {
@@ -1207,7 +1226,6 @@ impl LoweredBody {
                 let edge = entries[entry.as_u32() as usize]
                     .tail
                     .outcome_edges()
-                    .iter()
                     .find(|edge| edge.arguments.iter().any(|argument| argument.parameter == parameter))
                     .expect("a parameter has the edge that hands it");
                 (edge.target, &edge.arguments)
@@ -1236,7 +1254,6 @@ impl LoweredBody {
                 &mut entries[entry.as_u32() as usize]
                     .tail
                     .outcome_edges_mut()
-                    .iter_mut()
                     .find(|edge| edge.target == target)
                     .expect("a decision hands the entries it targets")
                     .arguments

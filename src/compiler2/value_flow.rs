@@ -96,7 +96,7 @@ impl ValueFlow {
                     flow.follow_call(facts, types, *callsite, *value, args);
                 }
                 LoweredTail::Dispatch { inputs, dispatch, .. } => {
-                    for argument in dispatch.outcomes.iter().flat_map(|edge| edge.arguments.iter()) {
+                    for argument in dispatch.edges().flat_map(|edge| edge.arguments.iter()) {
                         flow.hand_subject(facts, SubjectOwner::Entry(*id), argument.subject, argument.parameter);
                     }
                     if let Some(last_resort) = &dispatch.plan.last_resort

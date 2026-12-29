@@ -20,7 +20,7 @@
 use super::super::artifact::MaterializedExecutable;
 use super::super::body::{
     ControlEntryId, LoweredBody, LoweredClause, LoweredEntry, LoweredStep, LoweredTail, SubjectOriginRoot,
-    SubjectOwner, ValueId, ValueRole, outcome_argument_subjects, step_used_values, tail_used_values,
+    SubjectOwner, ValueId, ValueRole, step_used_values, tail_used_values,
 };
 use super::super::identity::ExecutableKey;
 use super::super::param_set::ParamSet;
@@ -109,7 +109,7 @@ fn tail_diverges(materialized: &MaterializedExecutable, tail: &LoweredTail, dive
             then_entry, else_entry, ..
         } => entry_diverges(then_entry) && entry_diverges(else_entry),
         LoweredTail::Try { body, handler, .. } => entry_diverges(body) && entry_diverges(handler),
-        LoweredTail::Dispatch { dispatch, .. } => dispatch.successors().all(|entry| entry_diverges(&entry)),
+        LoweredTail::Dispatch { dispatch, .. } => dispatch.targets().all(|entry| entry_diverges(&entry)),
         LoweredTail::DirectCall { callsite, .. } | LoweredTail::ClosureCall { callsite, .. } => materialized
             .call_edges
             .get(callsite)
@@ -185,7 +185,7 @@ impl ParamWalk {
                 bindings,
                 dispatch,
             } => {
-                let binds_a_part = outcome_argument_subjects(&dispatch.outcomes).next().is_some();
+                let binds_a_part = dispatch.argument_subjects().next().is_some();
                 for input in inputs {
                     if binds_a_part || dispatch.map_base.is_some() {
                         self.escape(input);

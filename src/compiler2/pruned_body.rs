@@ -134,6 +134,10 @@ fn collect_reachable_entries(
         }
         LoweredTail::Dispatch { dispatch, .. } => {
             for target in dispatch.targets() {
+                assert!(
+                    reachable_entries.contains(&target),
+                    "a dispatch names only entries its trimmed plan can reach: {target:?} is not one"
+                );
                 collect_reachable_entries(entries, target, reachable_entries, order, out);
             }
         }

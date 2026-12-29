@@ -1173,7 +1173,7 @@ fn collect_return_origins(body: &LoweredBody, analysis: &ActivationAnalysis) -> 
                 then_entry, else_entry, ..
             } => pending.extend([*then_entry, *else_entry]),
             LoweredTail::Dispatch { dispatch, .. } => {
-                pending.extend(dispatch.successors());
+                pending.extend(dispatch.targets());
             }
             LoweredTail::Receive(receive) => {
                 pending.extend(receive.outcomes.iter().map(|edge| edge.target));
