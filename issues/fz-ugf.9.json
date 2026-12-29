@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-ugf.8"
+  ],
   "blocks": [],
   "created": "2026-12-29T16:52:27Z",
   "description": "PLAN.md 3.4; audit G7, C11. When every live side of an or is a type or atom-equality question on the same subject, the disjunction is one Region::Type(union); MAX_ALTERNATIVES stays 1. With the equality ticket, x in [:a, :b] narrows. Related, not duplicate: fz-yh5.19 (general split, one row per disjunct; blocked on fz-9zq.23).",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A guard or over one subject is one type-union question, so x in [:a, :b] narrows",
   "type": "task",
-  "updated_at": "2026-12-29T16:52:27Z"
+  "updated_at": "2026-12-29T16:52:45Z"
 }

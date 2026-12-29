@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-ugf.4"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-ugf.9"
+  ],
   "created": "2026-12-29T16:52:26Z",
   "description": "PLAN.md 3.3; audit G2, C12. x === c, and x == c when c is no number, becomes Region::Equal(Const) in admit_conjunct (one rule); today only == \u003cint\u003e over a projects: call is a question (admit_projection, integers only), so x == :a in a guard proves nothing. Removes admit_projection's integer-only equality shape where the new rule covers it.",
   "id": "fz-ugf.8",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "A guard's strict equality to a constant is an equality question",
   "type": "task",
-  "updated_at": "2026-12-29T16:52:43Z"
+  "updated_at": "2026-12-29T16:52:45Z"
 }
