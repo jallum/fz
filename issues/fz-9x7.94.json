@@ -7,9 +7,15 @@
   "id": "fz-9x7.94",
   "labels": [],
   "parent": "fz-9x7",
+  "comments": [
+    {
+      "text": "RESULT (gc, slot zero-isb 2026-12-29 17:51-17:54 EST; fz-probes/9x7-94/RESULT-isb.md md5 5d2fb33b57a85cabdb69811fb4f2722d; prereg md5 7c56d601...; trees base 43016a2d2, r1319 07f706d2a + isb-probe.py): VALID: noise/basep0 -0.06% (-0.41..+0.45); control r1319p0/basep0 +2.56% (+2.09..+2.99); pI = r1319I/baseI +0.93% (+0.16..+1.61), pI/p = 0.36: by the registered rule BARRIER CUTS IT (expectation DOES NOT missed); registered caveat decides the reading: the barrier's own cost is baseI/basep0 +2.04% (+0.96..+3.06, resolved) and r1319I/r1319p0 -0.21% (-0.78..+0.54, not resolved): the cut is made by slowing base alone; instructions agree within 0.02%. READING: #1319 does not add a boundary cost; develop gains ~2% from something carried across the quantum boundary that a pipeline barrier destroys (overlap of quantum-end work with the next quantum's first loads: not caches, predictors or prefetchers); something in #1319's boundary already serialises. NEXT (proposed by gc, prereg first): probe 'notrim' (#1319's process.region.trim() at every quantum end; region.rs:650 drop_after).",
+      "timestamp": "2026-12-29T22:55:19Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A loop with no waiting frame costs no more under the continuation region than it did before it",
   "type": "bug",
-  "updated_at": "2026-12-23T16:50:15Z"
+  "updated_at": "2026-12-29T22:55:19Z"
 }
