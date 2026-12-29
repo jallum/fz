@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T17:19:54Z",
+  "description": "From readme-claims' final report (2026-12-29; stopped at the user's word): the bench/beam/compare.py fix (raw per-round values, rotated order) must come BEFORE any next bench/beam slot (the BEAM harness order caveat on the standing list: the harness's fixed order biases the comparison). Not started, not filed by them. WORK: compare.py reports the raw per-round values for each arm and rotates the order across rounds (balanced), as the bench-slot method already does for fz arms; paired per-round median with the exact interval, cycles lead. Done when: a dry run on a fake TSV and one real bench slot (host check by the coordinator) show the rotation and the per-round values in the output. Board searched (compare.py; beam + compare/per-round/rotated/harness): nothing equal. Owner: unassigned. Also open from readme-claims: X1/X2 quicksort experiments (branch-free partition; trimmed partition step) await the user; fz-wgn.7 (pid width) awaits the user's choice, fz-wgn.5/.6 follow; epic fz-wgn has no owner.",
+  "id": "fz-jyk",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "bench/beam/compare.py reports raw per-round values in rotated order, before any next bench/beam slot",
+  "type": "task",
+  "updated_at": "2026-12-29T17:19:54Z"
+}
