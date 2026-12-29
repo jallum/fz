@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T14:26:27Z",
+  "description": "From JSON (propose 1798554375, 2026-12-29). FACT: fz-probes/fold-proposal/observe-keys/src/d_kind.fz compiles and runs in under 1 s on develop 5e26b9ada and exceeds the 15 s drive limit with fz-naf.10.11.1's commit applied (integration line 54f5a66a1; also PR head 75ce7c04d alone: #1663); no suite catches it. RED: d_kind.fz as a FIXTURE in the fixture matrix (a compile that stops finishing is caught on every run there; the standing corpus is generated programs judged by count) with Elixir's output as its golden; red on #1663's head, green on develop. ACCEPT: the fixture passes at #1663's head with the fix folded into that commit; #1663's own tests and pins hold; the 66 observe-keys programs match develop at the top of the line. A subagent diagnoses (climb or one long operation; whether the cause is #1663's merge rule or a fault it exposes elsewhere: if elsewhere, say where and do NOT patch #1663 to hide it). #1664-#1668 sit on #1663 and wait. Board searched (d_kind): nothing. Owner: json.",
+  "id": "fz-naf.10.11.5",
+  "labels": [],
+  "parent": "fz-naf.10.11",
+  "priority": 1,
+  "status": "open",
+  "title": "Merging list cells that agree on a head or a tail keeps d_kind compiling",
+  "type": "bug",
+  "updated_at": "2026-12-29T14:26:27Z"
+}
