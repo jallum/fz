@@ -6,9 +6,15 @@
   "description": "Goal: Ty is always a set the compiler has evidence for. 'Not known yet', 'waiting', 'never returns' and 'nothing reaches here' are named states, and Rust's type checker makes every reader handle them: no reader can fall back to none or any from a missing answer. A conflation that gives right answers today is still a defect: the next change can break it (user ruling 2026-12-29: correctness by construction).\n\nEvidence (develop 5e26b9ada): fz-probes/none-unknown/REPORT.md (census of 551 sites, five reviewers, a probe build run over the fixture matrix), DESIGN.md (seven rules, build order, signals), census.py (baseline: option_ty 133, none_built 87, any_built 115), probe/probe.patch and probe/apply*.py (the measures re-run after each step: 53 unknowns read as never-returns, 7,635 dead paths absorbing an unknown, missing-type fallbacks in every program).\n\nRules: (1) a walk value is Known(Ty) or Unknown, no placeholder types; (2) a stored return is an outcome Unknown(why) | NeverReturns(why) | Returns(Ty); (3) only the settle turns a surviving unknown into never-returns (a cycle without a value), any other unknown at drive end is a loud error; (4) an extern's return is its declaration, a refused C argument never returns; (5) value types are total over the pruned body; (6) projections are total set operations (the heads of a set with no lists are none); (7) every remaining Option over a type names its meaning.\n\nRelated: fz-5bq.12.3 (walk half done), fz-9zq.95 (rule 7, kept in its epic, blocks the guard), fz-sc8.295 (pruning), fz-i89 (spec tighter than computed).",
   "id": "fz-xfu",
   "labels": [],
+  "comments": [
+    {
+      "text": "TABLE from Remediation (2026-12-29) vs JSON's fz-9zq.93.12 (#1689 1a9fe52e5, #1690 feb57d448, #1696 3969f66b7): .1 and .2 nothing done: all left; .3 DONE by 93.12 (extern unknown seed removed #1689, NoReturnWhy::ContractRejects, boundary owned by one function #1696): likely close as done-by after the merge + a probe re-run (dead-path-absorbs-unknown = 0); .4 DONE by 93.12 (PathResult stored with ValueSoFar added; evidence() collapse and Option\u003cOption\u003cTy\u003e\u003e gone; World::conclude_return the one authority; settled code errors on unknown; executable facts hold a concluded return) plus one remnant to check (answering_clauses counts an Unknown clause as answering nothing, read by only_reading_clause_answers); .5/.6 partial (6 world.types_mut().any() and 2 demand any fallbacks remain); .7/.8 all. Epic branch fz-xfu/missing-answers sits on #1696's branch; PR draft base fz-9zq.93.12/one-authority-for-whole. JSON's DESIGN.md read: rule 2 gains a FOURTH state ValueSoFar(ty, why) (a value on one path with an unanswered path beside it), rule 3 also closes a cycle WITH a value at the same place, rule 4: a partly fitting extern row is refused (user's ruling 2026-11-29). Rule text amended by these: THE USER'S to confirm.",
+      "timestamp": "2026-12-29T16:13:38Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A missing answer cannot be read as a type",
   "type": "epic",
-  "updated_at": "2026-12-29T15:24:48Z"
+  "updated_at": "2026-12-29T16:13:38Z"
 }
