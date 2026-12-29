@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-29T17:56:47Z",
@@ -7,8 +7,8 @@
   "id": "fz-qw9",
   "labels": [],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "[BUG] tools/tests/test_corpus.py counts each way a compile ends under its own name without depending on host load",
   "type": "bug",
-  "updated_at": "2026-12-29T17:56:47Z"
+  "updated_at": "2026-12-29T18:00:20Z"
 }
