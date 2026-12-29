@@ -7,9 +7,15 @@
   "id": "fz-jxo.9",
   "labels": [],
   "parent": "fz-jxo",
+  "comments": [
+    {
+      "text": "Elixir 1.20.4 (OTP 29) oracle for z14b: the program wrapped as a script (protocol and impls at top level, main in a module, called once; fz-probes/fold-proposal/unknown-return/commit-audit/programs/a6/z14b_elixir.exs) evaluates Walk.walk([1, 2], fn x -\u003e x end) to [1, 2]; dbg prints 'a #=\u003e [1, 2]'. The fixture's golden should be produced by the fixture tooling's own oracle path; this run fixes the value.",
+      "timestamp": "2026-12-29T15:33:44Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A protocol whose implementations call the protocol again compiles and runs as in Elixir (internal/unresolved-wait)",
   "type": "bug",
-  "updated_at": "2026-12-29T15:33:25Z"
+  "updated_at": "2026-12-29T15:33:44Z"
 }
