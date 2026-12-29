@@ -1410,13 +1410,11 @@ fn pinned_tys(values: &SemanticValues, pinned: &[ValueId]) -> Vec<Option<Ty>> {
 }
 
 /// What `base[key]` and `base.key` answer: the value the key holds when
-/// present, beside `nil` when `base` may lack it. `any` when no member of
-/// `base` can hold the key.
+/// present, beside `nil` when `base` may lack it. `none` when no member of
+/// `base` answers the read.
 fn map_read_ty(world: &mut World, base: &Ty, key: &KeyAt) -> Ty {
     let types = world.types_mut();
-    let Some(value) = types.value_at(base, key) else {
-        return types.any();
-    };
+    let value = types.value_at(base, key);
     if !types.can_miss(base, key) {
         return value;
     }
@@ -3085,13 +3083,10 @@ fn reads_return(types: &mut Types, reads: ExternReads, input_types: &[Ty], decla
         return declared;
     };
     let read = match reads {
-        ExternReads::TupleField => Some(types.tuple_any_field_type(argument)),
+        ExternReads::TupleField => types.tuple_any_field_type(argument),
         ExternReads::Map(reading) => types.read_map(argument, reading),
     };
-    match read {
-        Some(read) => types.intersect(declared, read),
-        None => declared,
-    }
+    types.intersect(declared, read)
 }
 
 fn surface_reads(world: &World, function: FunctionId) -> Option<ExternReads> {

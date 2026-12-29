@@ -79,7 +79,7 @@ fn reading_named_map_keys_contains_each_surviving_maps_field_values() {
         |types, left, right| types.map(&[(keys[0].clone(), left), (keys[1].clone(), right)]),
         |types, ty| {
             keys.each_ref()
-                .map(|key| types.value_at(&ty, &KeyAt::Exact(key.clone())).unwrap())
+                .map(|key| types.value_at(&ty, &KeyAt::Exact(key.clone())))
         },
     );
 }
@@ -493,7 +493,7 @@ fn reading_a_key_of_an_open_or_closed_map_minus_rows_holds_exactly_the_surviving
                 .map(|index| coordinates[index])
                 .collect();
             for (slot, name) in ["k", "j"].into_iter().enumerate() {
-                let read = types.value_at(&residual, &KeyAt::Exact(key(name))).unwrap();
+                let read = types.value_at(&residual, &KeyAt::Exact(key(name)));
                 let exact = survivors
                     .iter()
                     .fold(types.none(), |held, pair| types.union(held, pair[slot]));
@@ -546,7 +546,7 @@ fn a_key_that_is_held_or_absent_in_an_open_or_closed_map_minus_rows_misses_exact
                 let holds_somewhere = survivors.iter().any(|combo| combo[slot]);
                 let lacks_somewhere = survivors.iter().any(|combo| !combo[slot]);
                 let expected_value = if holds_somewhere { a } else { none };
-                let read = types.value_at(&residual, &key_at).unwrap_or(none);
+                let read = types.value_at(&residual, &key_at);
                 let can_miss = types.can_miss(&residual, &key_at);
                 let context = format!("{label}, rows {:?} removed, key {name}", removed_rows(removed, 4));
                 tally.reads += 2;
@@ -590,7 +590,7 @@ fn an_open_map_minus_a_closed_map_still_holds_the_closed_maps_value_at_the_key()
     let closed = map_with(&mut types, Shape::Closed, &[("k", Field::Held(a))]);
     let residual = types.difference(open, closed);
     // `%{k: :a, extra: 1}` is open-only, so it survives.
-    let read = types.value_at(&residual, &KeyAt::Exact(key("k"))).unwrap();
+    let read = types.value_at(&residual, &KeyAt::Exact(key("k")));
     assert!(types.is_equivalent(&read, &either), "read {}", types.display(&read));
 }
 
@@ -602,7 +602,7 @@ fn every_map_minus_an_open_map_holds_anything_but_its_value_at_the_key() {
     let everything = types.map_top();
     let with_a = map_with(&mut types, Shape::Open, &[("k", Field::Held(a))]);
     let residual = types.difference(everything, with_a);
-    let read = types.value_at(&residual, &KeyAt::Exact(key("k"))).unwrap();
+    let read = types.value_at(&residual, &KeyAt::Exact(key("k")));
     let not_a = types.difference(any, a);
     assert!(types.is_equivalent(&read, &not_a), "read {}", types.display(&read));
 }
@@ -617,11 +617,11 @@ fn meeting_two_open_maps_reads_each_key_from_its_own_map_and_any_other_key_as_an
     let left = map_with(&mut types, Shape::Open, &[("k", Field::Held(either))]);
     let right = map_with(&mut types, Shape::Open, &[("j", Field::Held(int))]);
     let meet = types.intersect(left, right);
-    let held = |types: &mut Types, name: &str| types.value_at(&meet, &KeyAt::Exact(key(name))).unwrap();
+    let held = |types: &mut Types, name: &str| types.value_at(&meet, &KeyAt::Exact(key(name)));
     let (k, j) = (held(&mut types, "k"), held(&mut types, "j"));
     assert!(types.is_equivalent(&k, &either), "k reads {}", types.display(&k));
     assert!(types.is_equivalent(&j, &int), "j reads {}", types.display(&j));
-    let entries = types.map_entries(&meet).unwrap();
+    let entries = types.map_entries(&meet);
     let shown: Vec<String> = entries
         .iter()
         .map(|(key, value)| format!("{} => {}", types.display(key), types.display(value)))
@@ -666,7 +666,7 @@ fn listing_what_a_closed_map_minus_rows_holds_names_only_the_surviving_values_of
     );
     let rest = types.difference(universe, a_x);
     let residual = types.difference(rest, a_y);
-    let entries = types.map_entries(&residual).unwrap();
+    let entries = types.map_entries(&residual);
     let shown: Vec<String> = entries
         .iter()
         .map(|(key, value)| format!("{} => {}", types.display(key), types.display(value)))
@@ -680,7 +680,7 @@ fn listing_what_a_closed_map_minus_rows_holds_names_only_the_surviving_values_of
                 .any(|(key, value)| types.is_equivalent(key, wanted_key) && types.is_equivalent(value, wanted_value))
         });
     assert!(listed, "listed {shown:?}");
-    let values = types.read_map(&residual, MapReading::Values).unwrap();
+    let values = types.read_map(&residual, MapReading::Values);
     let survivors = types.union(b, right);
     let expected_values = types.list(survivors);
     assert!(
@@ -707,8 +707,8 @@ fn the_slot_of_a_key_in_an_open_map_minus_rows_holds_only_the_surviving_values()
     );
     let rest = types.difference(universe, a_a);
     let residual = types.difference(rest, a_b);
-    let read = types.value_at(&residual, &KeyAt::Exact(key("k"))).unwrap();
-    let slot = types.map_slot_ty(&residual, &MapTypeKey::Literal(key("k"))).unwrap();
+    let read = types.value_at(&residual, &KeyAt::Exact(key("k")));
+    let slot = types.map_slot_ty(&residual, &MapTypeKey::Literal(key("k")));
     assert!(
         types.is_equivalent(&read, &b) && types.is_equivalent(&slot, &b),
         "k reads {} and its slot holds {}; only :b survives",
@@ -718,7 +718,7 @@ fn the_slot_of_a_key_in_an_open_map_minus_rows_holds_only_the_surviving_values()
 }
 
 #[test]
-fn a_map_that_must_lack_a_key_reads_nothing_and_misses_it_unlike_a_type_with_no_map() {
+fn a_map_that_must_lack_a_key_reads_nothing_and_misses_it() {
     let mut types = Types::new();
     let a = types.atom_lit("a");
     let none = types.none();
@@ -728,9 +728,9 @@ fn a_map_that_must_lack_a_key_reads_nothing_and_misses_it_unlike_a_type_with_no_
     let at_k = KeyAt::Exact(key("k"));
     let read = types.value_at(&lacking, &at_k);
     assert!(
-        read.is_some_and(|held| types.is_equivalent(&held, &none)),
-        "a map that lacks k holds nothing there: {:?}",
-        read.map(|held| types.display(&held))
+        types.is_equivalent(&read, &none),
+        "a map that lacks k holds nothing there: {}",
+        types.display(&read)
     );
     assert!(
         types.can_miss(&lacking, &at_k),
@@ -739,8 +739,8 @@ fn a_map_that_must_lack_a_key_reads_nothing_and_misses_it_unlike_a_type_with_no_
     assert!(!types.can_miss(&holding, &at_k));
     assert_eq!(
         types.value_at(&int, &at_k),
-        None,
-        "a type with no map in it holds no key at all"
+        none,
+        "a type with no map in it holds nothing at the key either"
     );
 }
 
@@ -763,9 +763,5 @@ fn optional_a_minus_the_maps_that_hold_the_key_holds_nothing_at_it() {
     let holding = map_with(&mut types, Shape::Open, &[("k", Field::Held(a))]);
     let residual = types.difference(maybe, holding);
     let read = types.value_at(&residual, &KeyAt::Exact(key("k")));
-    assert!(
-        read.is_some_and(|held| types.is_equivalent(&held, &none)),
-        "read {:?}",
-        read.map(|held| types.display(&held))
-    );
+    assert!(types.is_equivalent(&read, &none), "read {}", types.display(&read));
 }

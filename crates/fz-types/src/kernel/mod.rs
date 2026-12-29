@@ -132,6 +132,14 @@ pub struct MapKeyKinds {
 }
 
 impl MapKeyKinds {
+    /// The kinds a key of no fixed kind may be: every one.
+    pub fn every() -> Self {
+        MapKeyKinds {
+            atoms: Vec::new(),
+            domains: MapDomain::ALL.to_vec(),
+        }
+    }
+
     /// Whether a key of these kinds may be `key`.
     fn reaches(&self, key: &MapKey) -> bool {
         self.atoms.contains(key) || self.domains.contains(&MapDomain::of_key(key))
@@ -2294,11 +2302,11 @@ impl Types {
             let (tail_elem, tail_last) = {
                 let cx = self.ctx();
                 let d = cx.descr(&t);
+                if d.lists.is_empty() {
+                    ends.push(t);
+                    continue;
+                }
                 (list_element_type(cx, d), split::list_endings(cx, d))
-            };
-            let (Some(tail_elem), Some(tail_last)) = (tail_elem, tail_last) else {
-                ends.push(t);
-                continue;
             };
             elems.push(self.intern(tail_elem));
             ends.push(self.terminator(t));
@@ -2677,19 +2685,18 @@ impl Types {
     }
 
     /// The type of the first cell of `a`'s non-empty lists: the head
-    /// coordinate of the pair a list is, after every subtraction. Every value
-    /// when `a` has no list axis.
+    /// coordinate of the pair a list is, after every subtraction. `none` when
+    /// no member of `a` is a non-empty list.
     pub fn list_head_type(&mut self, a: &Ty) -> Ty {
         let projected = {
             let cx = self.ctx();
             split::list_heads(cx, cx.descr(a))
         };
-        match projected {
-            Some(d) => self.intern(d),
-            None => self.any(),
-        }
+        self.intern(projected)
     }
 
+    /// The type of every cell of `a`'s non-empty lists. `none` when no member
+    /// of `a` is a non-empty list.
     pub fn list_element_type(&mut self, a: &Ty) -> Ty {
         if let Some(elem) = sole_list_element(self.descr(a)) {
             return elem;
@@ -2698,28 +2705,23 @@ impl Types {
             let cx = self.ctx();
             list_element_type(cx, cx.descr(a))
         };
-        match projected {
-            Some(d) => self.intern(d),
-            None => self.any(),
-        }
+        self.intern(projected)
     }
 
     /// What `a`'s non-empty lists end in: `[]` for proper lists, read off the
-    /// tail coordinate of the pair after every subtraction. Every value when
-    /// `a` has no list axis.
+    /// tail coordinate of the pair after every subtraction. `none` when no
+    /// member of `a` is a non-empty list.
     pub fn list_terminator_type(&mut self, a: &Ty) -> Ty {
         let projected = {
             let cx = self.ctx();
             split::list_endings(cx, cx.descr(a))
         };
-        match projected {
-            Some(d) => self.intern(d),
-            None => self.any(),
-        }
+        self.intern(projected)
     }
 
     /// The tail of a cell of `a`: the rest of the list, or its terminator.
-    /// For a proper `list(T)` that is `list(T)`.
+    /// For a proper `list(T)` that is `list(T)`. `none` when no member of `a`
+    /// is a non-empty list.
     pub fn list_tail_type(&mut self, a: &Ty) -> Ty {
         if let [clause] = self.descr(a).lists.as_slice()
             && let Some(tail) = axis::plain_cons(clause).and_then(|sig| sig.cons?.tail)
@@ -2730,10 +2732,7 @@ impl Types {
             let cx = self.ctx();
             split::list_tails(cx, cx.descr(a))
         };
-        match tails {
-            Some(d) => self.intern(d),
-            None => self.any(),
-        }
+        self.intern(tails)
     }
 
     /// A proper list with a signed exclusion along an explicitly bounded positional spine.
@@ -2780,15 +2779,19 @@ impl Types {
         !self.descr(a).lists.is_empty()
     }
 
-    pub fn resource_payload_type(&mut self, a: &Ty) -> Option<Ty> {
-        if self.descr(a).resources.iter().any(resource_clause_unconstrained) {
-            return Some(self.any());
-        }
+    /// Whether some member of `a` is a resource.
+    pub fn has_resource_shape(&self, a: &Ty) -> bool {
+        !self.descr(a).resources.is_empty()
+    }
+
+    /// What the resources of `a` carry. `none` when no member of `a` is a
+    /// resource.
+    pub fn resource_payload_type(&mut self, a: &Ty) -> Ty {
         let d = {
             let cx = self.ctx();
-            resource_payload_type(cx, cx.descr(a))?
+            resource_payload_type(cx, cx.descr(a))
         };
-        Some(self.intern(d))
+        self.intern(d)
     }
 
     pub fn tuple_projections(&mut self, a: &Ty, arity: usize) -> Vec<Ty> {
@@ -2799,10 +2802,7 @@ impl Types {
             let cx = self.ctx();
             split::tuple_fields(cx, cx.descr(a), Some(arity), 0..arity)
         };
-        match fields {
-            Some(fields) => fields.into_iter().map(|d| self.intern(d)).collect(),
-            None => vec![self.any(); arity],
-        }
+        fields.into_iter().map(|d| self.intern(d)).collect()
     }
 
     /// What field `index` holds in the tuples of `a`: the union over its
@@ -2812,7 +2812,7 @@ impl Types {
             let cx = self.ctx();
             split::tuple_fields(cx, cx.descr(a), None, index..index + 1)
         };
-        let field = field.map_or_else(Descr::none, |mut fields| fields.remove(0));
+        let field = field.into_iter().next().expect("one field asked, one answered");
         self.intern(field)
     }
 
@@ -2828,7 +2828,6 @@ impl Types {
         let cx = self.ctx();
         let any_field = fields
             .into_iter()
-            .flatten()
             .fold(Descr::none(), |out, field| out.union(cx, &field));
         self.intern(any_field)
     }
@@ -2850,21 +2849,22 @@ impl Types {
     /// that type may be: the named fields it can equal, joined with the
     /// domains of the kinds it reaches. A union joins over its members, a
     /// map that leaves the key unconstrained holds `any`, and a resource
-    /// answers its payload for the atom `value`. `None` when no member can
-    /// hold the key, or the key type is no kind of key.
-    pub fn value_at(&mut self, map: &Ty, key: &KeyAt) -> Option<Ty> {
+    /// answers its payload for the atom `value`. `none` when no member can
+    /// hold the key. A key whose type names no kind of key (a type variable,
+    /// `any`) may be any value, so it reads every slot.
+    pub fn value_at(&mut self, map: &Ty, key: &KeyAt) -> Ty {
         let held = match key {
             KeyAt::Exact(key) => {
                 let cx = self.ctx();
-                value_at_exact(cx, map, key)?
+                value_at_exact(cx, map, key)
             }
             KeyAt::OfType(key) => {
-                let kinds = self.map_key_kinds(key)?;
+                let kinds = self.map_key_kinds(key).unwrap_or_else(MapKeyKinds::every);
                 let cx = self.ctx();
-                map_line::held_under_kinds(cx, map, &kinds)?
+                map_line::held_under_kinds(cx, map, &kinds)
             }
         };
-        Some(self.intern(held))
+        self.intern(held)
     }
 
     /// What the maps of `map` can hold, one `(key type, value type)` per slot:
@@ -2874,13 +2874,9 @@ impl Types {
     /// key, with the union of the kinds' value types, so a map that writes no
     /// kind of key (every kind holds `any`) holds anything under any key. A
     /// union lists the slots of each member; a member that is no single
-    /// signature holds anything under any key. `None` when the type has no map
-    /// in it.
-    pub fn map_entries(&mut self, map: &Ty) -> Option<Vec<(Ty, Ty)>> {
+    /// signature holds anything under any key. Empty when no member is a map.
+    pub fn map_entries(&mut self, map: &Ty) -> Vec<(Ty, Ty)> {
         let clauses: Vec<Vec<Slot>> = map_line::slots(self.ctx(), map);
-        if clauses.is_empty() {
-            return None;
-        }
         let mut entries: Vec<(Ty, Ty)> = Vec::new();
         for slot in clauses.into_iter().flatten() {
             let key = self.slot_key_ty(&slot.key);
@@ -2889,15 +2885,18 @@ impl Types {
                 entries.push((key, value));
             }
         }
-        Some(entries)
+        entries
     }
 
     /// The list `reading` names over what `map` can hold: the keys' union,
     /// the values' union, or the union of the `{key, value}` pairs, which
-    /// keeps each key with its own value. `None` when the type has no map in
-    /// it.
-    pub fn read_map(&mut self, map: &Ty, reading: MapReading) -> Option<Ty> {
-        let entries = self.map_entries(map)?;
+    /// keeps each key with its own value. `none` when no member of the type is
+    /// a map: a reading of something that is no map raises.
+    pub fn read_map(&mut self, map: &Ty, reading: MapReading) -> Ty {
+        if self.descr(map).maps.is_empty() {
+            return self.core.none;
+        }
+        let entries = self.map_entries(map);
         let mut held = self.core.none;
         for (key, value) in entries {
             let part = match reading {
@@ -2907,7 +2906,7 @@ impl Types {
             };
             held = self.union(held, part);
         }
-        Some(self.list(held))
+        self.list(held)
     }
 
     /// The type of the keys a slot holds: a named key's own atom, the integers
@@ -2943,8 +2942,10 @@ impl Types {
     }
 
     /// Whether a read of `key` in `map` may find nothing: some map the type
-    /// describes does not require the key. A key known only by its type may
-    /// always be absent, and so may any key of a type with no map in it.
+    /// describes does not require the key, or a resource is asked for a key
+    /// other than its payload. A key known only by its type may always be
+    /// absent. A value that is no map and no resource answers no read at all,
+    /// so it has nothing to miss.
     pub fn can_miss(&self, map: &Ty, key: &KeyAt) -> bool {
         match key {
             KeyAt::OfType(_) => true,
@@ -3024,12 +3025,13 @@ impl Types {
 
     /// The type the maps of `a` hold in `slot`, as the signature wrote it: an
     /// optional field's own type, without the `nil` a read of it may answer.
-    pub fn map_slot_ty(&mut self, a: &Ty, slot: &MapTypeKey) -> Option<Ty> {
+    /// `none` when no member of `a` is a map.
+    pub fn map_slot_ty(&mut self, a: &Ty, slot: &MapTypeKey) -> Ty {
         let held = {
             let cx = self.ctx();
-            map_line::slot_type(cx, a, slot)?
+            map_line::slot_type(cx, a, slot)
         };
-        Some(self.intern(held))
+        self.intern(held)
     }
 
     pub fn refine_widen(&mut self, a: &Ty, b: &Ty) -> Ty {
@@ -5355,7 +5357,7 @@ impl SharedTypes for Types {
         Types::has_list_shape(self, a)
     }
 
-    fn resource_payload_type(&mut self, a: &Self::Ty) -> Option<Self::Ty> {
+    fn resource_payload_type(&mut self, a: &Self::Ty) -> Self::Ty {
         Types::resource_payload_type(self, a)
     }
 
@@ -5677,14 +5679,10 @@ fn meet_of<'a>(mut descrs: impl Iterator<Item = &'a Descr>) -> Option<Cow<'a, De
     Some(descrs.fold(Cow::Borrowed(first), |met, d| Cow::Owned(met.intersect(d))))
 }
 
-/// The element type of a descriptor's list axis, or `None` when it has no list
-/// axis and the projection is every value: within a clause the positives'
-/// elements meet, a clause with no positive leaves the element `any`, and the
-/// clauses join. Negatives do not narrow it.
-fn list_element_type(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
-    if d.lists.is_empty() {
-        return None;
-    }
+/// The element type of a descriptor's list axis, `none` when it has none:
+/// within a clause the positives' elements meet, a clause with no positive
+/// leaves the element `any`, and the clauses join. Negatives do not narrow it.
+fn list_element_type(cx: TyCtx<'_>, d: &Descr) -> Descr {
     let mut joined = Descr::none();
     for conj in &d.lists {
         // A positive that holds only `[]` makes the whole conjunction a
@@ -5696,7 +5694,7 @@ fn list_element_type(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
         let clause = clause.unwrap_or_else(|| Cow::Owned(Descr::any()));
         joined = joined.union(cx, &clause);
     }
-    Some(joined)
+    joined
 }
 
 /// Whether a resource clause constrains no payload: it has no positive
@@ -5705,20 +5703,18 @@ fn resource_clause_unconstrained(conj: &Conj<ResourceSig>) -> bool {
     !conj.neg.is_empty() || conj.pos.is_empty()
 }
 
-fn resource_payload_type(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
-    if d.resources.is_empty() {
-        return None;
-    }
+/// What the resources of `d` carry: `none` when `d` has no resource.
+fn resource_payload_type(cx: TyCtx<'_>, d: &Descr) -> Descr {
     let mut acc = Descr::none();
     for conj in &d.resources {
         if resource_clause_unconstrained(conj) {
-            return Some(Descr::any());
+            return Descr::any();
         }
         let payload = meet_of(conj.pos.iter().map(|sig| cx.descr(&sig.payload)))
             .expect("a constrained resource clause has a positive");
         acc = acc.union(cx, &payload);
     }
-    Some(acc)
+    acc
 }
 
 /// What `map` holds at `key` across every axis a field can come from: a map's
@@ -5726,14 +5722,12 @@ fn resource_payload_type(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
 /// `value` only — a resource's payload. A resource carries no field but
 /// `value`, so any other key skips the resource axis exactly as it would a
 /// type with no resource axis at all.
-fn value_at_exact(cx: TyCtx<'_>, map: &Ty, key: &MapKey) -> Option<Descr> {
-    let fields = map_line::entry_at(cx, map, key).map(|entry| entry.ty.into_owned());
-    let payload = reads_resource_payload(key)
-        .then(|| resource_payload_type(cx, cx.descr(map)))
-        .flatten();
-    match (fields, payload) {
-        (Some(fields), Some(payload)) => Some(fields.union(cx, &payload)),
-        (fields, payload) => fields.or(payload),
+fn value_at_exact(cx: TyCtx<'_>, map: &Ty, key: &MapKey) -> Descr {
+    let fields = map_line::entry_at(cx, map, key).map_or_else(Descr::none, |entry| entry.ty.into_owned());
+    if reads_resource_payload(key) {
+        fields.union(cx, &resource_payload_type(cx, cx.descr(map)))
+    } else {
+        fields
     }
 }
 
@@ -5741,7 +5735,7 @@ fn value_at_exact(cx: TyCtx<'_>, map: &Ty, key: &MapKey) -> Option<Descr> {
 /// holding `value` counting as the only holder of it when no map is there.
 fn can_miss_exact(cx: TyCtx<'_>, map: &Ty, key: &MapKey) -> bool {
     if cx.descr(map).maps.is_empty() {
-        return !(reads_resource_payload(key) && resource_payload_type(cx, cx.descr(map)).is_some());
+        return !cx.descr(map).resources.is_empty() && !reads_resource_payload(key);
     }
     map_line::entry_at(cx, map, key).is_some_and(|entry| entry.absent)
 }

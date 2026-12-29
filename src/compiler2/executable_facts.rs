@@ -858,11 +858,7 @@ fn prepare_runtime_demand_for_type(
 fn prepare_lanes(world: &mut World, builder: &mut RuntimeDemandTypeBuilder, ty: Ty) -> Lanes {
     let lanes = match world.types().exact_tuple_arity(&ty) {
         Some(0) => Lanes::None,
-        Some(arity) => {
-            let mut fields = world.types_mut().tuple_projections(&ty, arity);
-            fields.resize(arity, builder.inputs.any);
-            Lanes::Tuple(fields)
-        }
+        Some(arity) => Lanes::Tuple(world.types_mut().tuple_projections(&ty, arity)),
         None => world
             .types_mut()
             .lane_union(&ty)

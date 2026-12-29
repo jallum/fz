@@ -8,9 +8,6 @@ mod by_copying {
     use super::*;
 
     pub fn list_element_type(cx: TyCtx<'_>, d: &Descr) -> Descr {
-        if d.lists.is_empty() {
-            return Descr::any();
-        }
         let mut elem = Descr::none();
         for conj in &d.lists {
             if conj.pos.iter().any(|sig| sig.cons.is_none()) {
@@ -29,14 +26,11 @@ mod by_copying {
         elem
     }
 
-    pub fn resource_payload_type(cx: TyCtx<'_>, d: &Descr) -> Option<Descr> {
-        if d.resources.is_empty() {
-            return None;
-        }
+    pub fn resource_payload_type(cx: TyCtx<'_>, d: &Descr) -> Descr {
         let mut acc = Descr::none();
         for conj in &d.resources {
             if !conj.neg.is_empty() || conj.pos.is_empty() {
-                return Some(Descr::any());
+                return Descr::any();
             }
             let mut payload: Option<Descr> = None;
             for sig in &conj.pos {
@@ -48,7 +42,7 @@ mod by_copying {
             }
             acc = acc.union(cx, &payload.unwrap_or_else(Descr::any));
         }
-        Some(acc)
+        acc
     }
 
     pub fn tuple_field_type(cx: TyCtx<'_>, d: &Descr, index: usize) -> Descr {
@@ -160,15 +154,11 @@ fn a_projection_reads_the_descriptors_it_unions_in_place_and_answers_as_before()
     let (mut no_axis, mut unconstrained) = (0usize, 0usize);
     for d in &pool {
         let list = by_copying::list_element_type(cx, d);
-        assert_eq!(
-            list_element_type(cx, d).unwrap_or_else(Descr::any),
-            list,
-            "list element of {d:?}"
-        );
+        assert_eq!(list_element_type(cx, d), list, "list element of {d:?}");
         let resource = by_copying::resource_payload_type(cx, d);
         assert_eq!(resource_payload_type(cx, d), resource, "resource payload of {d:?}");
         for index in 0..4 {
-            let split = tuple_fields(cx, d, None, index..index + 1).map_or_else(Descr::none, |mut f| f.remove(0));
+            let split = tuple_fields(cx, d, None, index..index + 1).remove(0);
             let positives = by_copying::tuple_field_type(cx, d, index);
             assert!(
                 split.diff(&positives).is_empty(cx),
@@ -219,12 +209,58 @@ fn the_projection_entry_points_intern_what_the_copying_algorithm_built() {
         let payload = by_copying::resource_payload_type(cx, &d);
         let elem = t.intern(elem);
         assert_eq!(t.list_element_type(&ty), elem);
-        let payload = payload.map(|p| t.intern(p));
+        let payload = t.intern(payload);
         assert_eq!(t.resource_payload_type(&ty), payload);
         for index in 0..4 {
-            let field = tuple_fields(t.ctx(), &d, None, index..index + 1).map_or_else(Descr::none, |mut f| f.remove(0));
+            let field = tuple_fields(t.ctx(), &d, None, index..index + 1).remove(0);
             let field = t.intern(field);
             assert_eq!(t.tuple_field_type(&ty, index), field);
         }
     }
+}
+
+/// A projection reads what the members of a set that have its shape hold. A
+/// set with no such member holds nothing there, so the projection is `none`:
+/// `any` would claim that every value is held. A type variable is one more
+/// member, with no list, tuple, map or resource inside it.
+#[test]
+fn a_set_with_no_member_of_a_shape_projects_to_none_there() {
+    let mut t = Types::new();
+    let none = t.none();
+    let int = t.int();
+    let alpha = t.type_var(crate::types::TypeVarId(0));
+    for ty in [none, int, alpha] {
+        let shown = t.display(&ty);
+        assert_eq!(t.list_head_type(&ty), none, "the heads of {shown}");
+        assert_eq!(t.list_element_type(&ty), none, "the elements of {shown}");
+        assert_eq!(t.list_terminator_type(&ty), none, "the terminators of {shown}");
+        assert_eq!(t.list_tail_type(&ty), none, "the tails of {shown}");
+        assert_eq!(
+            t.tuple_projections(&ty, 2),
+            vec![none, none],
+            "the pair fields of {shown}"
+        );
+        assert_eq!(t.resource_payload_type(&ty), none, "the payloads of {shown}");
+    }
+}
+
+/// A member with the shape answers for itself beside members without it.
+#[test]
+fn a_member_with_the_shape_answers_beside_one_without() {
+    let mut t = Types::new();
+    let int = t.int();
+    let atom = t.atom();
+    let ints = t.list(int);
+    let int_or_ints = t.union(int, ints);
+    assert_eq!(t.list_head_type(&int_or_ints), int);
+    let single = t.tuple(&[atom]);
+    let int_or_single = t.union(int, single);
+    assert_eq!(t.tuple_projections(&int_or_single, 1), vec![atom]);
+    let pair = t.tuple(&[atom, int]);
+    let single_or_pair = t.union(single, pair);
+    assert_eq!(
+        t.tuple_projections(&single_or_pair, 2),
+        vec![atom, int],
+        "only the pairs have two fields"
+    );
 }

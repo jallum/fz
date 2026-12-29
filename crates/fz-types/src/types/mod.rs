@@ -141,19 +141,18 @@ pub trait Types {
     /// identity / visibility) and the underlying axes.
     fn mint_brand(&mut self, inner: Self::Ty, name: &str) -> Self::Ty;
 
-    /// Project `a`'s list-axis element type. Returns `any` if `a` has
-    /// no list axis or the list axis is unconstrained.
+    /// The type of every cell of `a`'s lists: `any` when the list axis is
+    /// unconstrained, `none` when no member of `a` is a non-empty list.
     fn list_element_type(&mut self, a: &Self::Ty) -> Self::Ty;
 
-    /// True iff `a` has a positive list axis. This keeps evidence-producing
-    /// callers from mistaking `list_element_type`'s runtime fallback for proof.
+    /// True iff `a` has a positive list axis.
     fn has_list_shape(&self, a: &Self::Ty) -> bool;
 
-    fn resource_payload_type(&mut self, a: &Self::Ty) -> Option<Self::Ty>;
+    /// What the resources of `a` carry: `none` when no member is a resource.
+    fn resource_payload_type(&mut self, a: &Self::Ty) -> Self::Ty;
 
     /// Project `a`'s tuple-axis components at `arity`. Returns a vector
-    /// of length `arity`; positions with no matching shape default to
-    /// `any`.
+    /// of length `arity`; a position no tuple of that arity has is `none`.
     fn tuple_projections(&mut self, a: &Self::Ty, arity: usize) -> Vec<Self::Ty>;
 
     /// Project field `index` across the feasible tuple clauses of `a`.

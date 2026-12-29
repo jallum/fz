@@ -279,7 +279,7 @@ fn impossible_map_returns_before_the_type_boundary() {
     );
     assert_eq!(
         t.value_at(&overwritten, &KeyAt::Exact(shadowed)),
-        Some(int),
+        int,
         "the last value for a duplicate map key remains its field type"
     );
 }
@@ -320,7 +320,7 @@ fn impossible_struct_returns_before_the_type_boundary() {
     );
     assert_eq!(
         t.value_at(&overwritten, &KeyAt::Exact(shadowed)),
-        Some(int),
+        int,
         "the last value for a duplicate struct field remains its field type"
     );
 }
@@ -1250,7 +1250,7 @@ fn replacing_the_module_of_a_struct_names_the_new_module() {
     );
     assert_eq!(
         t.value_at(&renamed, &KeyAt::Exact(key("x"))),
-        Some(int),
+        int,
         "and keeps its fields"
     );
 
@@ -1345,11 +1345,11 @@ fn a_struct_is_a_map_and_a_map_literal_is_not_a_struct() {
     let joined = t.union(foo, literal);
     let without_literal = t.difference(joined, literal);
     assert!(t.is_equivalent(&without_literal, &foo));
-    assert_eq!(t.value_at(&foo, &KeyAt::Exact(key)), Some(int));
+    assert_eq!(t.value_at(&foo, &KeyAt::Exact(key)), int);
 
     let extra = MapKey::Atom("extra".to_string());
     let refined = t.refine_map_field(&foo, &extra, &int);
-    assert_eq!(t.value_at(&refined, &KeyAt::Exact(extra.clone())), Some(int));
+    assert_eq!(t.value_at(&refined, &KeyAt::Exact(extra.clone())), int);
     assert_eq!(
         t.struct_modules([refined]),
         [module_name("Pkg.Foo")].into_iter().collect(),
@@ -1397,10 +1397,10 @@ fn giving_a_key_a_value_keeps_a_subtracted_shape_that_allows_every_value_there_h
         let j_holds_a = t.map_literal_of_entries(&[entry(&k, true, every_value), entry(&j, false, a)]);
         let j_holds_b = t.difference(line, j_holds_a);
         let with_k = t.refine_map_field(&j_holds_b, &k, &int);
-        assert_eq!(t.value_at(&with_k, &KeyAt::Exact(k.clone())), Some(int));
+        assert_eq!(t.value_at(&with_k, &KeyAt::Exact(k.clone())), int);
         assert_eq!(
             t.value_at(&with_k, &KeyAt::Exact(j.clone())),
-            Some(b),
+            b,
             "the maps whose j holds a stay subtracted"
         );
     }
@@ -1417,7 +1417,7 @@ fn semantic_struct_envelopes_keep_projectable_fields_and_predicate_envelopes_kee
     let nested = t.tuple(&[record]);
     let semantic = t.runtime_envelope(nested);
     let semantic_record = t.tuple_field_type(&semantic, 0);
-    let semantic_fields = t.value_at(&semantic_record, &KeyAt::Exact(key.clone())).unwrap();
+    let semantic_fields = t.value_at(&semantic_record, &KeyAt::Exact(key.clone()));
     assert_eq!(t.tuple_field_type(&semantic_fields, 0), hit);
     let any = t.any();
     assert_eq!(
@@ -1427,7 +1427,7 @@ fn semantic_struct_envelopes_keep_projectable_fields_and_predicate_envelopes_kee
     );
     let predicate = t.runtime_type_test_envelope(nested);
     let predicate_record = t.tuple_field_type(&predicate, 0);
-    assert_eq!(t.value_at(&predicate_record, &KeyAt::Exact(key.clone())), Some(any));
+    assert_eq!(t.value_at(&predicate_record, &KeyAt::Exact(key.clone())), any);
     assert_eq!(
         t.runtime_type_predicate(&semantic),
         t.runtime_type_predicate(&predicate),
@@ -2039,15 +2039,15 @@ macro_rules! seam_helper_conformance_tests {
             }
 
             #[test]
-            fn list_element_type_defaults_to_any_without_list_axis() {
+            fn a_type_with_no_list_in_it_has_no_list_elements() {
                 let mut t = $ctor;
-                let (int, any) = (t.int(), t.any());
+                let int = t.int();
                 let projected = t.list_element_type(&int);
-                assert!(t.is_equivalent(&projected, &any));
+                assert!(t.is_empty(&projected));
             }
 
             #[test]
-            fn has_list_shape_distinguishes_list_axis_from_runtime_projection_fallback() {
+            fn has_list_shape_says_whether_a_list_is_a_member() {
                 let mut t = $ctor;
                 let int = t.int();
                 let list = t.list(int.clone());
@@ -2077,12 +2077,12 @@ macro_rules! seam_helper_conformance_tests {
             }
 
             #[test]
-            fn tuple_projections_fall_back_to_any() {
+            fn a_type_with_no_tuple_in_it_has_no_tuple_fields() {
                 let mut t = $ctor;
-                let (int, any) = (t.int(), t.any());
+                let int = t.int();
                 let comps = t.tuple_projections(&int, 2);
                 assert_eq!(comps.len(), 2);
-                assert!(comps.iter().all(|ty| t.is_equivalent(ty, &any)));
+                assert!(comps.iter().all(|ty| t.is_empty(ty)));
             }
 
             #[test]
@@ -2168,7 +2168,7 @@ macro_rules! seam_helper_conformance_tests {
                 let map = t.map(&[(MapKey::Atom("ok".to_string()), forty_two.clone())]);
                 let field = t
                     .value_at(&map, &KeyAt::Exact(MapKey::Atom("ok".to_string())))
-                    .expect("known field");
+                    ;
                 assert!(t.is_equivalent(&field, &forty_two));
             }
 
@@ -2188,7 +2188,7 @@ macro_rules! seam_helper_conformance_tests {
                 assert!(!miss(&mut t, either, "a"), "both shapes have a");
                 assert!(miss(&mut t, either, "b"), "one shape lacks b");
                 assert!(miss(&mut t, any_map, "a"), "an arbitrary map proves nothing");
-                assert!(miss(&mut t, int, "a"), "a non-map has no keys");
+                assert!(!miss(&mut t, int, "a"), "a non-map answers no read, so it has nothing to miss");
             }
 
             #[test]
@@ -2199,7 +2199,7 @@ macro_rules! seam_helper_conformance_tests {
                 let refined = t.refine_map_field(&map, &MapKey::Atom("n".to_string()), &value);
                 let field = t
                     .value_at(&refined, &KeyAt::Exact(MapKey::Atom("n".to_string())))
-                    .expect("refined field");
+                    ;
                 assert!(t.is_subtype(&value, &field));
                 assert!(!t.is_empty(&field));
             }
@@ -4194,7 +4194,7 @@ mod clause_absorption {
         let every_resource = t.resource(any);
         assert!(t.descr(&every_resource).resources.iter().all(Conj::is_top));
         assert_eq!(t.display(&every_resource), "resource(any)");
-        assert_eq!(t.resource_payload_type(&every_resource), Some(any));
+        assert_eq!(t.resource_payload_type(&every_resource), any);
 
         // A single positive clause on the other two axes is never their top:
         // a positive tuple sig fixes an arity and a positive map sig fixes a
@@ -5594,7 +5594,7 @@ fn a_struct_type_answers_its_module_atom_for_the_struct_key() {
     let module_atom = t.atom_lit("Elixir.Geo.Pt");
     assert_eq!(
         t.value_at(&point, &KeyAt::Exact(module_key.clone())),
-        Some(module_atom),
+        module_atom,
         "the struct's module is the singleton atom an alias in value position has"
     );
     let any_or_nil = {
@@ -5604,7 +5604,7 @@ fn a_struct_type_answers_its_module_atom_for_the_struct_key() {
     };
     assert_eq!(
         t.value_at(&plain, &KeyAt::Exact(module_key)),
-        Some(any_or_nil),
+        any_or_nil,
         "a plain map's absent key stays unconstrained"
     );
 }
@@ -6631,7 +6631,7 @@ fn a_kind_of_key_reads_what_the_map_clauses_wrote() {
             };
             assert_eq!(
                 t.map_slot_ty(&ty, &MapTypeKey::Domain(domain)),
-                Some(expected),
+                expected,
                 "{name}: the {domain:?} kind holds what the clause wrote there"
             );
         }
@@ -6646,7 +6646,7 @@ fn a_kind_of_key_reads_what_the_map_clauses_wrote() {
     let joined = t.union(int, float);
     assert_eq!(
         t.map_slot_ty(&two_clauses, &MapTypeKey::Domain(MapDomain::Atom)),
-        Some(joined),
+        joined,
         "a type of several map clauses still answers the join of what they wrote"
     );
 }
@@ -6690,7 +6690,7 @@ fn a_kind_of_key_holds_the_very_type_its_sole_shape_wrote() {
         for (form, map) in [("alone", shape), ("minus another shape", minus_a_shape)] {
             assert_eq!(
                 t.map_slot_ty(&map, &MapTypeKey::Domain(MapDomain::Atom)),
-                Some(value),
+                value,
                 "{name}, {form}: atom keys hold the id the shape wrote"
             );
         }
