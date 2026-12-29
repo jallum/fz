@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T20:38:39Z",
+  "description": "From JSON (finding 1798576693, 2026-12-29; census oracle on develop 88fb09e97, fz-probes/fold-proposal/cell-form/census/NOTES.md and raw data). In g22's compile (fz-9zq.110.5's program) the kernel's UNION returns a type that does not contain one of its operands, in 29 unions, judged by the kernel's own subtype: so EITHER union OR subtype is wrong there. NOT reduced. Board searched (operands, union contains, does not contain, missing one of its operands): nothing equal. Soundness class: a union that loses a member is a wrong answer under any consumer. Done when: (1) RED: the smallest of the 29 pairs rebuilt through public constructors in a kernel test (types_test.rs) fails today; (2) the cause named: union or subtype (and why only on these pairs); (3) a generated sweep property test: for generated types a, b: is_subtype(a, union(a, b)) and is_subtype(b, union(a, b)) (the property guard; related fz-9zq.115 'union(p,t)=p property guard': check overlap and fold if the same); (4) the census oracle re-run on g22 reports 0 of 29; pins fall only. Owner: bugs-and-cleanup (has fz-9zq.110 and g22; coordinator's decision); JSON hands over the 29 pairs and the oracle; JSON reduces only if Bugs asks.",
+  "id": "fz-4f0",
+  "labels": [],
+  "priority": 1,
+  "status": "open",
+  "title": "[BUG] A union contains both of its operands",
+  "type": "bug",
+  "updated_at": "2026-12-29T20:38:39Z"
+}
