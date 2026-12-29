@@ -26,11 +26,15 @@
     {
       "text": "OWNER CHANGE (coordinator, 2026-12-29): elixir-parity takes this ticket's CAUSE (the late clash fold: clash_fold_join folds one column against its own history, so acc \u003c-\u003e value \u003c-\u003e stack cannot close) inside the fz-ugf stack (#1704), BEFORE fz-ugf.3: the user's word relayed by elixir-parity: 'i don't want to defer. we should fix the issue here and now.' Remediation's dig stays the evidence base (fz-probes/77-21-frames/RESULTS.md, prediction-lineup.md; release at 075e006dd) and elixir-parity's cause-ugf3 finding (fz-probes/cause-ugf3/). Done-when unchanged: 'The seven-function frame-stack program compiles in work proportional to its source'. Paper first; fz-ugf.3 carries the dropped part (rest::bits typed binary) once this lands: fz-ugf.18 folds into fz-ugf.3 and closes with it. Dependency added: .77.21 blocks fz-ugf.3. Overlap: JSON (kernel: d_kind/canonical list-cell redesign) is told.",
       "timestamp": "2026-12-29T20:24:37Z"
+    },
+    {
+      "text": "CORRECTION (remediation 2026-12-29): the hand solution's '44' in earlier notes is the accumulator length in printed characters, not an analysis number. HANDOFF COMPLETE: remediation holds no work on this ticket; pointers sent to elixir-parity; kernel-fold.patch (kernel-only test showing the inferred mechanism in isolation) is a ready red; keep-cells shows removing the flattening is not a fix.",
+      "timestamp": "2026-12-29T20:25:21Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The seven-function frame-stack program compiles in work proportional to its source",
   "type": "bug",
-  "updated_at": "2026-12-29T20:24:37Z"
+  "updated_at": "2026-12-29T20:25:21Z"
 }
