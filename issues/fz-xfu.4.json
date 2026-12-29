@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T15:25:27Z",
+  "description": "Rules 2 and 3 of fz-xfu. PathResult::evidence (jobs/semantic.rs:1496) collapses unknown, awaited and never-returns to one Option\u003cTy\u003e None when stored (define_return / define_guarded_returns / project_whole); readers rebuild the meaning from the fact's state: prepare_function_call's absent (3502), settled_return (semantic.rs:253, 322), executable_facts.rs:573, artifact.rs:83. answering_clauses (757) counts an unknown clause as answering nothing. ActivationSlot::return_ty reads the outer None of whole_return: Option\u003cOption\u003cTy\u003e\u003e ('not worked out since the last write') as 'no evidence', safe only by call order. Probe: 53 concluded reads of an unknown in 10 programs, all true today (cycles with no value; refused C calls).\n\nChange: the store keeps Unknown(why) | NeverReturns(why) | Returns(Ty); 'not worked out' is a state of the slot. When a cycle settles with no value from any member, the settle concludes NeverReturns(CycleWithoutValue), once, with a telemetry event per conclusion. Any other unknown standing at drive end is a loud compiler error.\n\nRemoves: PathResult::evidence and CallReturn::evidence's collapse, join_evidence, join_optional_ty, the Option\u003cOption\u003cTy\u003e\u003e, settled_return's unwrap_or none (x2), the absent reconstruction, the None-\u003enone inserts.\n\nRed first: 01259's Main.nested/2 is concluded cycle_without_value by one event; a unit test that leaves an unknown at drive end gets the error.\n\nDone when: red tests pass; the probe's concluded-unknown count is 0, replaced by named settle events; full gate green in both profiles. Finishes fz-5bq.12.3's stored-fact half.",
+  "id": "fz-xfu.4",
+  "labels": [],
+  "parent": "fz-xfu",
+  "priority": 1,
+  "status": "open",
+  "title": "A stored return is an outcome, and only the settle concludes that a cycle never returns",
+  "type": "task",
+  "updated_at": "2026-12-29T15:25:27Z"
+}
