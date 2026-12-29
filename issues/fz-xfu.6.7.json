@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [
     "fz-xfu.6.4",
@@ -17,8 +17,8 @@
     }
   ],
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "A guard expression has a type",
   "type": "task",
-  "updated_at": "2026-12-29T23:26:08Z"
+  "updated_at": "2026-12-29T23:29:01Z"
 }
