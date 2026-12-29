@@ -12,9 +12,15 @@
   "id": "fz-xfu.4",
   "labels": [],
   "parent": "fz-xfu",
+  "comments": [
+    {
+      "text": "JSON verified the probe's partner_read rises (fz-probes/fold-proposal/unknown-return/PARTNER-READ-COUNTS.md): 37-\u003e231 published unknown(partner_read) all end proven never-returns at settle (cycle with no value 14, raises after an open helper 60, leak 0); 53-\u003e942 concluded reads = 711 callers now reading unknown(partner_read) where develop gave an unproven never-returns + 231 conclude_return calls each with a proof. Intended. Done-when gains: JSON's reason fix on #1696 (a function that raises after a helper that returns is concluded NeverReturns with a reason other than NoBaseCase), and this ticket's check asserts reason names, not counts.",
+      "timestamp": "2026-12-29T17:38:06Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A stored return is an outcome, closed in one place: verified after fz-9zq.93.12",
   "type": "task",
-  "updated_at": "2026-12-29T16:13:52Z"
+  "updated_at": "2026-12-29T17:38:06Z"
 }
