@@ -23,11 +23,15 @@
     {
       "text": "2026-12-29 direct user approval “Approve all four increases” for 00420 non-demand revision starts 1219→1220 and 01817 quiesced starts 1→2, revision runs 373→374, revision requests 416→417.",
       "timestamp": "2026-12-29T22:39:22Z"
+    },
+    {
+      "text": "PR #1708 at 5a879b38f, green CI 52630668415 and local gate (10986 passed, one ignored). User approved all four rises. Worktree removed. Awaiting review and merge.",
+      "timestamp": "2026-12-29T23:15:41Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The drive settles a wait that a demand creates after the round's settle; the artifact producer's data-less wait on a settled ReturnType goes",
   "type": "bug",
-  "updated_at": "2026-12-29T22:48:15Z"
+  "updated_at": "2026-12-29T23:15:41Z"
 }
