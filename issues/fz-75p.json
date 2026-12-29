@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T16:00:17Z",
+  "description": "From bugs-and-cleanup's fz-sm4 read-only work (2026-12-29; develop 5e26b9ada; probe /Users/j5n/Workspace/fz-probes/sm4/fun_or_lit.fz): a SILENT MISCOMPILE. receive do g when is_function(g, 1) -\u003e g end beside fn x -\u003e x + 1 end: fz prints 6; Elixir 1.20.4 prints 25 (the received function ran in Elixir). The callee type is (none -\u003e any) | (a -\u003e b)#229closure: two conjuncts, an unnamed one-argument function OR the literal. Types::callable_clauses (fz-types kernel/mod.rs:5830) flat_maps the positive arrows of every conjunct, so the union is read as if it were the intersection 'the literal seen through a surface'; callable_value_clauses then specializes the literal by the surface and drops the surface; resolve_closure_call names the literal as the only target; lowering makes a DIRECT call to the wrong function. PROPOSED SHAPE (design: paper first): specialize a literal only by the surfaces in its own conjunct; a conjunct with no literal is an unnamed alternative; a call that may reach an unnamed alternative is never direct: it carries the unnamed answer beside its named targets, as a merged row's unnamed answer already does. RED: fun_or_lit.fz as a fixture with Elixir's golden (prints 25). Separate cause and code from fz-sm4. Adjacent: fz-sc8.130, fz-348 (done), fz-sm4. Board searched by bugs-and-cleanup (closure literal, dynamic edge, callable_value_clauses, surface clause, specialize_surface, callee_is_a_dynamic_edge, is_function, wrong closure) and the coordinator: nothing equal. Owner: bugs-and-cleanup after fz-sm4.",
+  "id": "fz-75p",
+  "labels": [],
+  "priority": 0,
+  "status": "open",
+  "title": "A call whose callee may be an unnamed function or a closure literal reaches the right function",
+  "type": "bug",
+  "updated_at": "2026-12-29T16:00:17Z"
+}
