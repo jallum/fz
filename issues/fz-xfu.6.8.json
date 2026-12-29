@@ -1,6 +1,7 @@
 {
   "assignee": "",
   "blocked_by": [
+    "fz-xfu.6.4",
     "fz-xfu.6.7"
   ],
   "blocks": [
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "A projection is typed from the nearest subject whose type is known",
   "type": "task",
-  "updated_at": "2026-12-29T23:21:28Z"
+  "updated_at": "2026-12-29T23:26:06Z"
 }

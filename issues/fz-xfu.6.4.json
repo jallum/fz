@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-xfu.6.7"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-xfu.6.8"
+  ],
   "created": "2026-12-29T21:41:43Z",
   "description": "From remediation's fz-xfu.5 REPORT.md (fz-probes/none-unknown/xfu5/REPORT.md), split of fz-xfu.6 by the coordinator on remediation's proposal 1798580479 (2026-12-29); one commit each, on the fz-xfu PR. Red first with the matching test from the report; paper-first note before building (removal ledger, per-site predictions to 0, pins expected to move; falls free, rises the user's). Types only tighten. Gate --workspace + matrix; bench cycles for any step that changes layouts. CAUSE 4 (fixtures 00418, 00747): emit_let and block-param creation take a Ty. Removes the native.rs block_param (2,304 hits), lane_of (1,794) and tuple_field_count (606) fallbacks and native.rs:3437. Done when: the red test for cause 4 passes; the sites reach 0 hits; the fallbacks are gone.",
   "id": "fz-xfu.6.4",
@@ -13,5 +15,5 @@
   "status": "in_progress",
   "title": "A native Var is born with its type",
   "type": "task",
-  "updated_at": "2026-12-29T23:26:05Z"
+  "updated_at": "2026-12-29T23:26:06Z"
 }
