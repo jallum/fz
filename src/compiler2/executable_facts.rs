@@ -253,7 +253,7 @@ impl RuntimeDemandFacts<'_> {
 
     /// The type a value carries, as the analysis settled it.
     pub(crate) fn value_type(&self, value: ValueId) -> Ty {
-        argument_type(self.value_types, self.demand_types.any, value)
+        self.value_types[&value]
     }
 
     pub(crate) fn dispatch_demand(&self, ty: Ty) -> RuntimeDemand {
@@ -633,10 +633,6 @@ pub(crate) struct CallsiteDispatchDemand {
     pub(crate) args: Box<[DispatchDemand]>,
 }
 
-fn argument_type(value_types: &ValueMap<Ty>, any: Ty, value: ValueId) -> Ty {
-    value_types.get(&value).copied().unwrap_or(any)
-}
-
 /// Memoizes the runtime-demand projection of each of `missing`, the types
 /// [`World::types_missing_runtime_demand_projection`] named.
 pub(crate) fn project_missing_runtime_demand_types(world: &mut World, missing: Vec<Ty>) {
@@ -692,7 +688,7 @@ fn prepare_runtime_demand_type_inputs(
             read_module
                 .into_iter()
                 .chain(read_args)
-                .map(|value| argument_type(&analysis.value_types, any, value)),
+                .map(|value| analysis.value_types[&value]),
         );
     }
     for summary in callsites.values() {

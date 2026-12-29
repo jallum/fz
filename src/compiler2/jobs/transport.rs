@@ -512,19 +512,16 @@ pub(super) fn position_ty(
     facts: &ExecutableFacts,
     position: &TransportPosition,
 ) -> Option<Ty> {
-    let value_ty = |world: &mut World, value: &ValueId| {
-        facts
-            .analysis()
-            .value_types
-            .get(value)
-            .copied()
-            .unwrap_or_else(|| world.types_mut().any())
+    let value_ty = |value: &ValueId| {
+        facts.analysis().value_types.get(value).copied().unwrap_or_else(|| {
+            panic!("{position:?} reads {value:?}, which the analysis of {executable:?} gave no type")
+        })
     };
     match position {
         TransportPosition::ExecutableInput { semantic_index, .. } => {
             joined_input_ty(world, executable, *semantic_index)
         }
-        TransportPosition::Value { value, .. } => Some(value_ty(world, value)),
+        TransportPosition::Value { value, .. } => Some(value_ty(value)),
         TransportPosition::CallArg {
             callsite,
             semantic_index,
@@ -533,11 +530,9 @@ pub(super) fn position_ty(
             let arg = facts
                 .body()
                 .call_args(*callsite)
-                .and_then(|args| args.get(*semantic_index));
-            Some(match arg {
-                Some(arg) => value_ty(world, &arg.value),
-                None => world.types_mut().any(),
-            })
+                .and_then(|args| args.get(*semantic_index))
+                .expect("a call-argument position names an argument of its call");
+            Some(value_ty(&arg.value))
         }
         // The payload is the CALLSITE RESULT's contract. A tail-positioned
         // call's result IS the caller's return, so those alias (the guarded arm below); a delivered
@@ -554,7 +549,7 @@ pub(super) fn position_ty(
         }
         TransportPosition::ReturnPayload { callsite, .. } => {
             let (value, _) = callsite_result(facts.body(), *callsite)?;
-            Some(value_ty(world, &value))
+            Some(value_ty(&value))
         }
         TransportPosition::EntryCapture {
             entry, capture_index, ..

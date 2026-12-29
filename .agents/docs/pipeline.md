@@ -483,6 +483,17 @@ no origin of a reachable value names it: a bracket read whose base cannot be a
 map joins only the `Access.get/3` call's return. Lowering-time readers have no
 analysis yet and read every entry.
 
+The entries control reaches are the walked entries plus the entry of each
+reached clause (`ActivationAnalysis::reached_entries`). Pruning keeps those and,
+as stubs, the unreached entries they name: the stub keeps its inputs, its steps
+are emptied, and its tail is `Unreachable`. Nothing arrives at an entry control
+never enters, so the analysis types each input of an unreached entry `none`
+(`pruned_body::type_unreached_inputs`) as it publishes `value_types`. An input it
+shares with a reached entry, such as a capture, keeps its type there. A value of
+a reached entry that the walk could not answer stays absent: it is unknown, not
+`none`. So readers of a pruned body's inputs index `value_types`, and a missing
+type is a fault, not a value to invent `any` for.
+
 - `ControlEntryOrigin::Clause` is a clause body entry.
 - `ControlEntryOrigin::Branch` is a compiler-made join/arm entry.
 - `ControlEntryOrigin::DeliveredResume { value }` is where a continuation-owned

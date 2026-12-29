@@ -965,6 +965,13 @@ fn walk_activation(
     )) {
         world.note_raisable(activation.root, kind, raised, &mut changed);
     }
+    let mut reachable_entries = walks.answers.keys().copied().collect::<Vec<_>>();
+    reachable_entries.sort_by_key(|entry| entry.as_u32());
+    if let Some(LoweredBody::Clauses { clauses, entries, .. }) = lowered_body.as_deref() {
+        let reached = super::super::semantic::reached_entries(&reachable_entries, &entry_reachability, clauses);
+        let none = world.types_mut().none();
+        super::super::pruned_body::type_unreached_inputs(entries, &reached, none, &mut value_types);
+    }
     let analysis_changed = super::super::drive::ExecutionContext::new(world, tel).define_activation_analysis(
         activation,
         ActivationAnalysis {
@@ -972,11 +979,7 @@ fn walk_activation(
             entry_reachability,
             answering_clauses,
             trimmed,
-            reachable_entries: {
-                let mut entries = walks.answers.keys().copied().collect::<Vec<_>>();
-                entries.sort_by_key(|entry| entry.as_u32());
-                entries
-            },
+            reachable_entries,
             unreachable_call_tails: Vec::new(),
 
             callsites: analysis_calls
