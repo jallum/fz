@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T14:29:29Z",
+  "description": "Done-when clause 2 of fz-sc8.335 that #1127 (ddeaf033a) did NOT satisfy (codex-static-reach audit 2026-12-29): 'a fixture-sized regression guard (k about 24) runs on all three paths'. #1127 has only drive_test.rs:compiler2_walks_grow_in_step_with_a_chain_of_branches_whose_arms_raise_or_call (k = 8 and 16, entries_walked summed over semantic/runtime_demand/executable_facts): no fixture file, no k~24 three-path guard. Clauses 1 (k20 0.2 s, k40 0.15 s per #1127's body), 3 (the drive_test above) and 4 (no pin changes) are satisfied. WORK: add the fixture (tests/fixtures; shapes: if/raise and case/Map.fetch!, k about 24; see fixtures guide .agents/docs/fixtures.md for layout and the README form) so the matrix runs it on all three paths; red on a tree without #1127 (the walk is exponential there: a tree before ddeaf033a times out), green on develop. fz-sc8.335 stays OPEN until this closes (no omitted clause without the user's word). Owner: unassigned (offered to codex-static-reach after fz-jxo.7).",
+  "id": "fz-sc8.335.1",
+  "labels": [],
+  "parent": "fz-sc8.335",
+  "priority": 2,
+  "status": "open",
+  "title": "A fixture of about 24 sequential raising or calling branches compiles on all three paths",
+  "type": "task",
+  "updated_at": "2026-12-29T14:29:29Z"
+}
