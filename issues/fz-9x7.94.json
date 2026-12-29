@@ -23,11 +23,15 @@
     {
       "text": "RESULT zero-early (gc, slot 1/2 2026-12-29 18:29-18:32 EST; prereg md5 64c876cf2b8efa745bccc95ef694c2ea; RESULT-early.md; arms basep0/noise 4792edf6 (43016a2d2), r1319p0 792ce643 (07f706d2a), r1319T 7d74761e, r1319E e033d55f (07f706d2a + callables' drop_after verbatim, archive d62203cb); 150 paired rounds, load 0.27-1.91): VALID noise/basep0 +0.07% (-0.47..+0.38); control r1319p0/basep0 +2.51% (+2.18..+2.84); n = r1319T/r1319p0 -1.44% (-2.11..-0.90) (zero-notrim reproduced); e = r1319E/r1319p0 -0.34% (-0.99..+0.15) NOT resolved; r1319E/r1319T +0.98% (+0.40..+1.58); bench instructions per unit vs r1319p0: T -1,108, E -388. VERDICT: NO GAIN; nothing lands; #1319 untouched. READING: the walk and the two stores are not the cost; what remains per quantum end is the call, top_chunk(), the at.newer()/keep.newer() header loads, or the trim's presence in end_live_quantum's inlined code. NEXT proposed: arm r1319S (trim remembers the chunk base it last kept; returns when top's chunk is unchanged: no header reads).",
       "timestamp": "2026-12-29T23:33:10Z"
+    },
+    {
+      "text": "RESULT zero-skip (gc, 2026-12-29 18:41-18:44 EST, load 1.13-1.45; prereg md5 506dcd46ea1eeb5caa215823ba5a6ae6; RESULT-skip.md; arms basep0/noise 4792edf6, r1319p0 792ce643, r1319T 7d74761e, r1319L fbe23a6d, r1319S fc3742e9; 150 paired rounds): VALID noise/basep0 +0.12% (-0.39..+0.42); control r1319p0/basep0 +3.00% (+2.47..+3.47); T/p0 -1.10% (-1.45..-0.59) (reproduced a third time); L/p0 (layout cost) +0.28% (-0.13..+0.78) unresolved; s' = S/L (skip, layout equal) +0.05% (-0.34..+0.62) unresolved; s0 = S/p0 +0.45% (-0.00..+0.80) unresolved; bench instructions per unit vs p0: T -1,086, S -533, L +31. VERDICT BY THE RULE: PRESENCE; routing as fixed before data: S/L unresolved = NOTHING LANDS. READING: the trim's cost is neither its memory traffic (early return: no gain) nor its header loads (skip: no gain): S drops half the trim's instructions and none of its cycles; what removing the call recovers is its presence on the quantum-end path (end_live_quantum is #[inline(always)]); the layout growth costs nothing resolvable. DESIGN QUESTION for callables (not probed unasked): where the trim belongs instead of every quantum end (e.g. the needs_boundary_gc branch, or push_slow where the chain changes): the trade (pages held between collections vs cycles every quantum) is theirs.",
+      "timestamp": "2026-12-29T23:45:43Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A loop with no waiting frame costs no more under the continuation region than it did before it",
   "type": "bug",
-  "updated_at": "2026-12-29T23:33:10Z"
+  "updated_at": "2026-12-29T23:45:43Z"
 }
