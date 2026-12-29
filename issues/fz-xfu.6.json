@@ -11,9 +11,15 @@
   "id": "fz-xfu.6",
   "labels": [],
   "parent": "fz-xfu",
+  "comments": [
+    {
+      "text": "SCOPE (coordinator 2026-12-29, from fz-xfu.5's REPORT.md): the done-when 'the probe's missing-type fallback counts are 0' covers ALL FIVE causes; the Removes list names sites for causes 1-3 and only native.rs:3437 of 4-5. Causes 4 (native-born Vars untyped: block_param 2,304, lane_of 1,794, tuple_field_count 606) and 5 (native DispatchState::new roots empty: dispatch_root 1,940) are in native.rs beyond that site: the Removes list EXTENDS to those sites (an addition: no clause dropped). Red first: the five red tests in REPORT.md. If one commit for five causes is a 'big job', Remediation asks the coordinator to split into children BEFORE building (one ticket = one commit).",
+      "timestamp": "2026-12-29T21:40:56Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "Every value of a pruned body has a type",
   "type": "task",
-  "updated_at": "2026-12-29T15:25:41Z"
+  "updated_at": "2026-12-29T21:40:56Z"
 }
