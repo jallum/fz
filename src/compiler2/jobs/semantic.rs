@@ -2309,16 +2309,14 @@ fn merge_value_types(world: &mut World, merged: &mut ValueTypes, observed: &Sema
         if observed.is_unknown(value) {
             continue;
         }
-        match merged.get(&value).copied() {
-            Some(current) if current != ty => {
-                let joined = world.types_mut().union(current, ty);
-                merged.insert(value, joined);
-            }
-            Some(_) => {}
-            None => {
-                merged.insert(value, ty);
-            }
-        }
+        merge_value_type(world, merged, value, ty);
+    }
+}
+
+fn merge_value_type(world: &mut World, merged: &mut ValueTypes, value: ValueId, ty: Ty) {
+    let current = merged.entry(value).or_insert(ty);
+    if *current != ty {
+        *current = world.types_mut().union(*current, ty);
     }
 }
 

@@ -736,6 +736,14 @@ to, an `if`'s arms, a decision's or a receive's arms one path at a time, a
 in the walk table. A body's length and its nesting cost heap, never the
 compiler's own stack.
 
+The walk records the known types in an entry’s local scope after applying
+its steps. A direct or closure call borrows that scope to resolve the call.
+Delivery then owns the scope and adds the result. Only that result can add
+evidence to the activation’s type summary. For example, in `{f(), g()}`
+the result of `f()` stays available while `g()` is resolved. Delivering
+`g()` leaves the type of `f()` alone. An awaited result carries an unknown
+mark so its provisional type stays out of the summary.
+
 | Answer | Meaning |
 | --- | --- |
 | `Value(ty)` | the path returns `ty` |
