@@ -133,7 +133,7 @@ fn collect_reachable_entries(
             collect_reachable_entries(entries, *else_entry, reachable_entries, order, out);
         }
         LoweredTail::Dispatch { dispatch, .. } => {
-            for target in dispatch.successors() {
+            for target in dispatch.targets() {
                 collect_reachable_entries(entries, target, reachable_entries, order, out);
             }
         }
@@ -209,7 +209,7 @@ fn reindex_entries(
                 *else_entry = ids[else_entry];
             }
             LoweredTail::Dispatch { dispatch, .. } => {
-                for target in dispatch.successors_mut() {
+                for target in dispatch.targets_mut() {
                     *target = ids[target];
                 }
             }

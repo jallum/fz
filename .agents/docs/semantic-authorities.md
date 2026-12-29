@@ -588,8 +588,22 @@ reports. Type analysis does not walk an unreachable miss.
 `project_executable_facts` puts the trimmed plans into the executable:
 `LoweredBody::adopt_trimmed_plans` replaces each reached `ControlDispatch.plan`
 and sets its `miss_entry` to `None` exactly when the trimmed plan cannot fail,
-and `ExecutableDispatch` wraps the trimmed entry plan. Readers of a case's
-successors walk `ControlDispatch::successors()`. Native lowering and the
+and `ExecutableDispatch` wraps the trimmed entry plan.
+
+The plan is the one authority on which edges of a `case` control can take.
+`ControlDispatch::successors()` yields the entry of each outcome the plan can
+win (`PatternDispatchPlan::can_win`, recorded when its graph is built), then
+the miss when the plan can fail. Every walk of an executable's body follows
+those edges: executable facts' need walk, runtime demand, the return-origin
+walk, `BodyTables::ways_in` and the divergence check. For `pick(1)` over
+`case x do nil -> :none; n -> n end`, the trimmed plan wins only the `n` arm,
+so type analysis, executable facts and runtime demand all enter the clause's
+entry and the `n` arm and never the `nil` arm.
+`ControlDispatch::targets()` names every outcome's entry whether or not the
+plan can still win it, because a plan names its outcomes by position; pruning,
+renumbering and native lowering's entry homes read it, so the pruned body
+keeps an arm the plan cannot win as an entry whose tail is `Unreachable`.
+Native lowering and the
 interpreter lower the plan they are given and nothing else: native reports an
 internal error when a fail is reached with no miss entry, and the interpreter
 reports one naming the entry. A `case` the analysis never reached keeps its

@@ -1002,6 +1002,79 @@ fn compiler2_walks_grow_in_step_with_a_chain_of_branches_whose_arms_raise_or_cal
 /// carries four joins in a row.
 const WALK_CHAIN_SOURCE: &str = "def check(x), do: if x, do: nil, else: panic(\"check failed\")\n\ndef main() do\n  a = if true do 1 else 2 end\n  check(a == 1 or a == 2)\n\n  b = case 1 do\n    1 -> :one\n    _ -> :other\n  end\n  check(b == :one or b == :other)\n\n  c = cond do\n    1 == 2 -> :a\n    true -> :b\n  end\n  check(c == :a or c == :b)\n\n  d = with {:ok, x} <- {:ok, 1}, {:ok, y} <- {:ok, 2} do\n    x + y\n  end\n  check(d == 3)\nend\n";
 
+/// How many entries the last walk of `function` by `walker` (`semantic`,
+/// `runtime_demand` or `executable_facts`) visited. Type analysis re-runs an
+/// activation as callee facts settle; the last walk is the settled one.
+fn last_walk(capture: &Capture, function: FunctionId, walker: &'static str) -> Option<u64> {
+    capture
+        .events()
+        .iter()
+        .filter(|event| event.name == ["fz", "compiler2", walker, "walk"])
+        .filter(|event| {
+            matches!(event.metadata.get("function_id"), Some(Value::U64(id)) if *id == u64::from(function.as_u32()))
+        })
+        .filter_map(|event| match event.measurements.get("entries_walked") {
+            Some(Value::U64(entries_walked)) => Some(*entries_walked),
+            _ => None,
+        })
+        .next_back()
+}
+
+/// A `case` arm its subject's type rules out is an entry no walk enters. In
+/// `pick(1)` the subject is the integer 1, so the trimmed plan of `case x`
+/// wins only the `n` arm: type analysis, executable facts and runtime demand
+/// all walk the clause's entry and the `n` arm, and none walks the `nil` arm.
+#[test]
+fn every_walk_enters_only_the_arms_a_trimmed_case_can_reach() {
+    let tel = ConfiguredTelemetry::new();
+    let capture = Capture::new();
+    capture.install(&tel, &["fz", "compiler2"]);
+    capture_semantic_walks(&tel, &capture);
+    let functions = FunctionCapture::new();
+    functions.install(&tel);
+    let bodies = LoweredBodyCapture::new();
+    bodies.install(&tel);
+    let mut compiler = Compiler2::new(tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some("pick.fz".into()),
+        text: "def pick(x) do\n  case x do\n    nil -> :none\n    n -> n\n  end\nend\ndef main() do\n  pick(1)\nend\n"
+            .to_string(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".to_string(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    demand_backend_product(&mut compiler, root);
+    assert_resolved(compiler.drive(), "pick(1) reaches the backend product");
+
+    let pick = function_id(&functions, "pick", 1);
+    let LoweredBody::Clauses { entries, .. } = lowered_body(&bodies, pick);
+    assert_eq!(
+        entries.len(),
+        3,
+        "pick/1 lowers to its clause's entry and one entry per arm"
+    );
+    assert_eq!(
+        last_walk(&capture, pick, "semantic"),
+        Some(2),
+        "type analysis walks the clause's entry and the `n` arm"
+    );
+    assert_eq!(
+        last_walk(&capture, pick, "executable_facts"),
+        Some(2),
+        "executable facts walks the entries type analysis walks"
+    );
+    // Runtime demand walks a clause's own entry for what it reads and counts
+    // only the entries it enters from there.
+    assert_eq!(
+        last_walk(&capture, pick, "runtime_demand"),
+        Some(1),
+        "runtime demand enters the `n` arm alone"
+    );
+}
+
 /// Every recorder the three entry walkers fill is a lattice join, so a join
 /// reached twice with the same input records nothing new the second time.
 /// This pins how many entries each walker actually visits for
@@ -1032,20 +1105,6 @@ fn compiler2_join_walk_visits_each_entry_and_scope_once() {
     assert_resolved(compiler.drive(), "the join chain reaches the backend product");
 
     let main = function_id(&functions, "main", 0);
-    let entries_walked = |walker_event: &[&'static str]| -> Vec<u64> {
-        capture
-            .events()
-            .iter()
-            .filter(|event| event.name == walker_event)
-            .filter(|event| {
-                matches!(event.metadata.get("function_id"), Some(Value::U64(id)) if *id == u64::from(main.as_u32()))
-            })
-            .filter_map(|event| match event.measurements.get("entries_walked") {
-                Some(Value::U64(entries_walked)) => Some(*entries_walked),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-    };
 
     let LoweredBody::Clauses { entries, .. } = lowered_body(&bodies, main);
     assert_eq!(
@@ -1069,7 +1128,7 @@ fn compiler2_join_walk_visits_each_entry_and_scope_once() {
     // a join reached with more than one delivered value is walked once per
     // value: 40 visits.
     assert_eq!(
-        entries_walked(&["fz", "compiler2", "semantic", "walk"]).last().copied(),
+        last_walk(&capture, main, "semantic"),
         Some(40),
         "type analysis walks only the entries its trimmed plans reach"
     );
@@ -1078,16 +1137,12 @@ fn compiler2_join_walk_visits_each_entry_and_scope_once() {
     // apiece, over the entries the trimmed plans reach. Executable facts walks
     // 31 of the 33 entries and runtime demand 30.
     assert_eq!(
-        entries_walked(&["fz", "compiler2", "runtime_demand", "walk"])
-            .last()
-            .copied(),
+        last_walk(&capture, main, "runtime_demand"),
         Some(30),
         "runtime demand walks 30 reachable entries exactly once each"
     );
     assert_eq!(
-        entries_walked(&["fz", "compiler2", "executable_facts", "walk"])
-            .last()
-            .copied(),
+        last_walk(&capture, main, "executable_facts"),
         Some(31),
         "executable facts walks the 31 entries the trimmed plans reach, once each"
     );
