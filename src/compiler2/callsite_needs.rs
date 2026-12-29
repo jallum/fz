@@ -19,8 +19,8 @@ use super::body::{
     LoweredEntry, LoweredStep, LoweredTail, OpenConstructor, ValueId,
 };
 use super::entry_walk::{EnterResult, Entered, EntryWalk, ResumeResult, Resumed, walk_entries};
-use super::identity::{ExecutableKey, ExecutableNeed, FieldRecipe, FunctionId};
-use super::semantic::{SettledCallSite, TUPLE_LANE_BUDGET};
+use super::identity::{ActivationKey, ExecutableNeed, FieldRecipe, FunctionId};
+use super::semantic::{CallSiteKey, SettledCallSite, TUPLE_LANE_BUDGET};
 use super::types::Ty;
 use super::world::World;
 use crate::fz_ir::OwnershipMode;
@@ -51,101 +51,76 @@ impl<'w> NeedContext<'w> {
         }
     }
 
-    /// The functions called by the calls of `body` that the walk may ask to fill a
-    /// field: a call whose result only fills a constructor's field, and, in an
-    /// executable that itself fills a field, every direct tail call.
-    pub(super) fn field_filling_callees(&self, body: &LoweredBody) -> Vec<FunctionId> {
-        let LoweredBody::Clauses { entries, tables, .. } = body;
-        let mut callees = Vec::new();
-        for entry in entries {
-            let LoweredTail::DirectCall { callsite, dest, .. } = &entry.tail else {
-                continue;
-            };
-            let fills = match dest {
-                ControlDestination::Deliver(target) => self.field_site(entries, tables, *target).is_some(),
-                ControlDestination::Return => false,
-            };
-            if let (true, Some(summary)) = (fills, self.callsites.get(callsite)) {
-                callees.extend(
-                    summary
-                        .targets
-                        .iter()
-                        .filter_map(|target| target.activation.as_ref().map(|activation| activation.function)),
-                );
-            }
-        }
-        callees
-    }
-
-    /// The callee executables whose facts decide whether a field-filling call that
-    /// leaves the caller's cycle can write into its field: the `Value` executable
-    /// of each target of such a call.
-    pub(super) fn out_of_cycle_callees(&self, body: &LoweredBody) -> Vec<ExecutableKey> {
-        let LoweredBody::Clauses { entries, tables, .. } = body;
-        let mut keys = Vec::new();
-        for entry in entries {
-            let LoweredTail::DirectCall { callsite, dest, .. } = &entry.tail else {
-                continue;
-            };
-            let ControlDestination::Deliver(target) = dest else {
-                continue;
-            };
-            if self.field_site(entries, tables, *target).is_none() {
-                continue;
-            }
-            if self.in_call_cycle(*callsite) {
-                continue;
-            }
-            if let Some(summary) = self.callsites.get(callsite) {
-                keys.extend(summary.targets.iter().filter_map(|target| {
-                    target.activation.clone().map(|activation| ExecutableKey {
-                        activation,
-                        need: ExecutableNeed::Value,
-                    })
-                }));
-            }
-        }
-        keys
-    }
-
-    /// Whether every callee of `callsite` already has an `Into(recipe)` executable
-    /// because its own body opens that field around a call to itself.
-    pub(super) fn callee_writes_into(&self, callsite: CallSiteId, recipe: FieldRecipe) -> bool {
-        let Some(summary) = self.callsites.get(&callsite) else {
-            return false;
+    fn field_recipe(&self, body: &LoweredBody, callsite: CallSiteId) -> Option<FieldRecipe> {
+        let LoweredTail::DirectCall {
+            dest: ControlDestination::Deliver(target),
+            ..
+        } = body.callsite_tail(callsite)?
+        else {
+            return None;
         };
-        !summary.targets.is_empty()
-            && summary.targets.iter().all(|target| {
-                let Some(activation) = &target.activation else {
-                    return false;
-                };
-                let key = ExecutableKey {
-                    activation: activation.clone(),
-                    need: ExecutableNeed::Value,
-                };
-                self.world.executable_facts(&key).is_some_and(|facts| {
-                    facts.callsite_needs().iter().any(|(site, need)| {
-                        *need == ExecutableNeed::Into(recipe)
-                            && facts.callsites().get(site).is_some_and(|summary| {
-                                summary
-                                    .targets
-                                    .iter()
-                                    .any(|t| t.activation.as_ref() == Some(activation))
-                            })
-                    })
-                })
+        let LoweredBody::Clauses { entries, tables, .. } = body;
+        self.field_site(entries, tables, *target).map(|site| site.recipe)
+    }
+
+    pub(super) fn field_filling_callees<'a>(
+        &'a self,
+        body: &'a LoweredBody,
+        sites: &'a [CallSiteId],
+    ) -> impl Iterator<Item = &'a ActivationKey> {
+        sites
+            .iter()
+            .filter_map(move |&site| {
+                let recipe = self.field_recipe(body, site)?;
+                let summary = &self.callsites[&site];
+                self.admits(summary, recipe).then_some(summary)
             })
+            .flat_map(|summary| summary.targets.iter().filter_map(|target| target.activation.as_ref()))
     }
 
-    /// Whether every callee of `callsite` can write its result into the field
-    /// `recipe` names: the call names its callees, none is an extern or a
-    /// provider boundary, the call returns, and a list tail is only ever given
-    /// a list. A call that never returns has nothing to write, and the
-    /// constructor waiting for it is never built.
-    fn admits(&self, callsite: CallSiteId, direct: bool, recipe: FieldRecipe) -> bool {
-        let Some(summary) = self.callsites.get(&callsite) else {
-            return false;
-        };
+    /// Protocol dispatch can return to this caller without a static edge.
+    /// Read only the callee's own recursive sites. Its executable can be
+    /// asking this very question about us.
+    fn repeats_into(&self, activation: &ActivationKey, recipe: FieldRecipe) -> bool {
+        let analysis = self
+            .world
+            .activation_analysis(activation)
+            .expect("settled field target");
+        let body = self.world.lowered_body(activation.function);
+        analysis.callsites.iter().any(|&callsite| {
+            if self.field_recipe(&body, callsite) != Some(recipe) {
+                return false;
+            }
+            let key = CallSiteKey {
+                activation: activation.clone(),
+                callsite,
+            };
+            let summary = self.world.callsite_summary(&key).expect("settled callsite");
+            !summary.targets.is_empty()
+                && summary
+                    .targets
+                    .iter()
+                    .all(|target| target.activation.as_ref() == Some(activation))
+                && self
+                    .world
+                    .proven_call_value(summary)
+                    .is_some_and(|ty| self.fits(ty, recipe))
+        })
+    }
+
+    fn writes_into(&self, callsite: CallSiteId, recipe: FieldRecipe) -> bool {
+        self.callsites.get(&callsite).is_some_and(|summary| {
+            self.admits(summary, recipe)
+                && summary.targets.iter().all(|target| {
+                    let callee = target.activation.as_ref().expect("admitted field target");
+                    callee.function == self.caller
+                        || self.world.reach_returns_to(callee.function, self.caller)
+                        || self.repeats_into(callee, recipe)
+                })
+        })
+    }
+
+    fn admits(&self, summary: &SettledCallSite, recipe: FieldRecipe) -> bool {
         let names_callees = !summary.targets.is_empty()
             && summary.targets.iter().all(|target| {
                 target
@@ -153,25 +128,16 @@ impl<'w> NeedContext<'w> {
                     .as_ref()
                     .is_some_and(|activation| !self.world.function_body_shape(activation.function).is_extern())
             });
-        let types = self.world.types();
-        let returns_what_fits = !types.is_empty(&summary.return_ty)
-            && match recipe {
-                FieldRecipe::ListTail => types.is_subtype(&summary.return_ty, &self.any_list),
-                FieldRecipe::TupleField { .. } | FieldRecipe::StructField { .. } => true,
-            };
-        direct && names_callees && returns_what_fits
+        names_callees && self.fits(summary.return_ty, recipe)
     }
 
-    /// Whether every callee of `callsite` is in the caller's own call cycle.
-    pub(super) fn in_call_cycle(&self, callsite: CallSiteId) -> bool {
-        self.callsites.get(&callsite).is_some_and(|summary| {
-            summary.targets.iter().all(|target| {
-                target
-                    .activation
-                    .as_ref()
-                    .is_some_and(|activation| self.world.reach_returns_to(activation.function, self.caller))
-            })
-        })
+    fn fits(&self, ty: Ty, recipe: FieldRecipe) -> bool {
+        let types = self.world.types();
+        !types.is_empty(&ty)
+            && match recipe {
+                FieldRecipe::ListTail => types.is_subtype(&ty, &self.any_list),
+                FieldRecipe::TupleField { .. } | FieldRecipe::StructField { .. } => true,
+            }
     }
 
     fn struct_ordinal(&self, module: super::identity::ModuleId, field: &str) -> Option<u32> {
@@ -443,14 +409,14 @@ impl EntryWalk for Walk<'_, '_> {
             | LoweredTail::ClosureCall {
                 value, callsite, dest, ..
             } => {
+                let direct = matches!(entry.tail, LoweredTail::DirectCall { .. });
                 let wanted = match visit.entered {
-                    0 => match self.call_wanted(*callsite, dest) {
+                    0 => match self.call_wanted(*callsite, dest, direct) {
                         CallWanted::Known(wanted) => wanted,
                         CallWanted::Delivered(target) => return Ok(visit.enter(target)),
                     },
                     _ => answered.flatten(),
                 };
-                let direct = matches!(entry.tail, LoweredTail::DirectCall { .. });
                 let need = self.admitted(*callsite, direct, wanted);
                 record_callsite_need(&mut self.out, *callsite, need);
                 if !matches!(need, ExecutableNeed::Value) {
@@ -492,18 +458,17 @@ impl Walk<'_, '_> {
     /// What the call at `callsite`, which delivers to `dest`, is wanted as:
     /// into the field of the constructor its continuation returns, when the
     /// call can write there; otherwise what its destination wants.
-    fn call_wanted(&self, callsite: CallSiteId, dest: &ControlDestination) -> CallWanted {
+    fn call_wanted(&self, callsite: CallSiteId, dest: &ControlDestination, direct: bool) -> CallWanted {
         match (dest, self.outgoing) {
             (ControlDestination::Return, ExecutableNeed::Into(recipe)) => {
                 CallWanted::Known(Some(ExecutableNeed::Into(recipe)))
             }
-            (ControlDestination::Deliver(target), ExecutableNeed::Value | ExecutableNeed::Into(_)) => {
+            (ControlDestination::Deliver(target), ExecutableNeed::Value | ExecutableNeed::Into(_)) if direct => {
                 match self
                     .context
                     .field_site(self.entries, self.tables, *target)
-                    .filter(|site| {
-                        self.context.in_call_cycle(callsite) || self.context.callee_writes_into(callsite, site.recipe)
-                    }) {
+                    .filter(|site| self.context.writes_into(callsite, site.recipe))
+                {
                     Some(site) => CallWanted::Known(Some(ExecutableNeed::Into(site.recipe))),
                     None => CallWanted::Delivered(*target),
                 }
@@ -516,12 +481,14 @@ impl Walk<'_, '_> {
     /// What the call is asked for: what it is wanted as, when the callee can
     /// return that.
     fn admitted(&self, callsite: CallSiteId, direct: bool, wanted: Option<ExecutableNeed>) -> ExecutableNeed {
-        match wanted {
-            None => ExecutableNeed::Value,
-            Some(ExecutableNeed::Into(recipe)) if !self.context.admits(callsite, direct, recipe) => {
-                ExecutableNeed::Value
-            }
-            Some(need) => need,
+        let Some(ExecutableNeed::Into(recipe)) = wanted else {
+            return wanted.unwrap_or(ExecutableNeed::Value);
+        };
+        let summary = self.context.callsites.get(&callsite);
+        if direct && summary.is_some_and(|summary| self.context.admits(summary, recipe)) {
+            ExecutableNeed::Into(recipe)
+        } else {
+            ExecutableNeed::Value
         }
     }
 }

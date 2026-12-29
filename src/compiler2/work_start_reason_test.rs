@@ -236,7 +236,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
         // discover that fact missing, then wake once the fact lands
         // (`Job::missing_gates`). Each executable lays out its return and its
         // body, and each one that takes inputs its inputs.
-        (2776, 15, 31, 190),
+        (2775, 15, 31, 189),
         "ordinary generic helper work has the exact source/module/executable-fact census"
     );
     // Every applied work step is a run, and every run is charged to exactly
@@ -248,13 +248,11 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
         source_work.borrow().0,
         "the work-start tally charges exactly one reason per applied run",
     );
-    // Sending inputs before lowering shifts 18 starts from blocked
-    // expansion to revision wakes. Thirteen analyses disappear and four
-    // take_while calls need another pass for reversal. That adds nine
-    // wakes while total runs fall from 2,785 to 2,776.
+    // split_pair_finish reads the callee's analysis to decide where to
+    // write the field. Its executable facts need no wake from the callee's.
     assert_eq!(
         starts[WorkStart::ChangedRevisionWake] - demand_wake_starts,
-        1220,
+        1219,
         "ordinary generic helper facts have the exact non-demand changed-revision census",
     );
     assert_eq!(

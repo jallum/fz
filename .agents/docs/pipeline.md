@@ -1143,13 +1143,18 @@ continuation per outer call, however deep the recursion goes. An open
 constructor travels as one reference to itself (`TransportRecipe::WholeValue`),
 because its open field cannot be read out into lanes.
 
-A call that fills a constructor field uses the callee's `Into` body whenever
-the callee repeats into the field's recipe. Inside the call cycle the site is
-the evidence: the callsite asked for `Into`. Outside it, the callee's
-`ExecutableFacts` are the evidence, and the caller's `ExecutableFacts` job waits
-on them (`out_of_cycle_callee_facts`); that wait cannot cycle because the callee
-is not in the caller's cycle. A call that never returns is asked to fill
-nothing. A tail call inside an `Into` body passes the destination on.
+For a call such as `[h | Walk.walk(t)]`, the compiler checks each resolved
+target. A target can fill the open tail when it is the caller itself, when its
+static calls lead back to the caller, or when its own body repeats directly
+into the same field shape. A call that never returns fills no field.
+A tail call inside an `Into` body passes the destination on.
+
+A protocol callback is a leaf in the static graph. Its implementation can
+still call back through the protocol. So absence from `StaticReach` cannot
+prove that waiting on the target's executable is safe. The field decision
+uses the target's settled activation (including its callsite summaries) and
+lowered body to see whether it repeats. Neither executable needs the other's
+`ExecutableFacts` to make that decision.
 
 A destination travels in `ArgRepr::Destination` and is held in a body frame
 as `FrameLane::Destination`, so the collector rebases it wherever it is saved.

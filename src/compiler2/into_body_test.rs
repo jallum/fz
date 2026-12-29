@@ -36,6 +36,12 @@ fn a_recursive_list_tail_call_is_derived_into_the_open_tail() {
     assert!(recipes.contains(&FieldRecipe::ListTail), "{recipes:?}");
 }
 
+#[test]
+fn a_protocol_call_back_to_its_own_implementation_fills_the_open_tail() {
+    let recipes = into_needs(&needs_of_fixture(2490));
+    assert!(recipes.contains(&FieldRecipe::ListTail), "{recipes:?}");
+}
+
 /// A tuple field, like a list tail, is written by the callee.
 #[test]
 fn a_recursive_tuple_field_call_is_derived_into_the_open_field() {

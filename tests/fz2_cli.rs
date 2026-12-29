@@ -2442,23 +2442,22 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
         executable_fact_readiness, formula_totals.readiness_caused,
         "all readiness-caused work in this fixture comes from the direct executable-fact boundary"
     );
-    // `main` fills both fields of its tuple from calls to `Enum.reduce/3`, which
-    // is outside its call cycle, so its executable facts wait once for that
-    // callee's facts: one blocked evaluation, then one content-caused rerun.
+    // main can decide how to build the tuple from reduce's analysis.
+    // It never blocks on reduce's executable facts or wakes to read them.
     assert_eq!(
         formula_totals,
         FormulaWork {
-            evaluations: 628,
+            evaluations: 627,
             runtime_demand_evaluations: 60,
             initial: 495,
-            content_caused: 131,
+            content_caused: 130,
             readiness_caused: 0,
             concluded_caused: 2,
             uncaused: 0,
             changed_outputs: 577,
-            unchanged_outputs: 51,
+            unchanged_outputs: 50,
             already_pending: 4,
-            blocked_completions: 122,
+            blocked_completions: 121,
         },
         "{fixture}: the reactive RuntimeDemand formula work or its causal classification moved"
     );
@@ -2473,15 +2472,14 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             .filter(|(_, count)| *count > 0)
             .collect::<BTreeMap<_, _>>()
     };
-    // `main`'s wait on the out-of-cycle callee's facts queues that callee's facts
-    // and demand jobs as blocked-waiter expansions, where the gate and a
-    // changed-revision wake would otherwise have started them.
+    // Runtime demand asks for reduce's facts through its gate. The facts
+    // wake demand, so neither job needs a blocked-waiter expansion.
     assert_eq!(
         by_reason(ledger.ran),
         BTreeMap::from([
-            ("blocked_waiter_expansion", 79),
+            ("blocked_waiter_expansion", 77),
             ("changed_revision_wake", 373),
-            ("gate_expansion", 175),
+            ("gate_expansion", 176),
             ("ignition", 1),
         ]),
         "{fixture}: the jobs run, by the reason that queued each"
@@ -2498,7 +2496,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     );
     // When main wakes on its lowered body, it can still need a module.
     // That one start counts as both a revision repark and a gate park.
-    // It never runs, and the fixture's total runs fall from 631 to 628.
+    // It never runs.
     assert_eq!(
         by_reason(ledger.reparked),
         BTreeMap::from([("changed_revision_wake", 38)]),
