@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T16:52:15Z",
+  "description": "PLAN.md step 1.1; audit C1, G8. One relation RegionProof{hit: Option\u003cTy\u003e, miss: Option\u003cTy\u003e} beside Region. Folds: predicate_target, target_of/bitstring_target, SourcePatternResolver::complement's type table, the type arms of ground_has_type/decide_at_constant, native hold_as_proven (tuples only), native property_read_by_test's hard-coded map_top, DispatchGraph::proven_tuple_arity (delete if no typeless reader). TargetKind collapses into which of hit/miss is present; apply_proof reads RegionProof. Cannot balance: the seven disagree today (not has no complement for Equal(atom)/List(Cons)/Arity; binary literal str_t vs None). Every moved pin/count is listed in the commit with its reason and pinned by a test stating the new fact. Also: rewrite .agents/docs/pattern-matching.md around RegionProof (line 135 binary-literal claim is stale), rename ReachabilityWalk -\u003e ReachabilityCalculator in docs/comments, delete or name the producer of the unreachable DispatchShape::Utf8Binary arm. Done when: gate green; reachability tests state hit and miss for every Region variant; three-path outputs md5-equal on the matrix.",
+  "id": "fz-ugf.1",
+  "labels": [],
+  "parent": "fz-ugf",
+  "priority": 1,
+  "status": "open",
+  "title": "Region::proves gives a question's hit and miss types; the seven answers to that question fold into it",
+  "type": "task",
+  "updated_at": "2026-12-29T16:52:15Z"
+}
