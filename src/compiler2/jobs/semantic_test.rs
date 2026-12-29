@@ -2423,3 +2423,54 @@ fn list_arguments_wait_only_for_the_dispatch_plan_in_the_selected_clause() {
         .collect();
     assert_eq!(plans, [used], "an integer cannot reach the float clause");
 }
+
+/// Control never enters a handler whose `try` cannot raise, so nothing arrives
+/// at its parameters: the analysis types them `none`, the empty set, rather
+/// than leaving them with no type for each reader to invent one. An entry the
+/// walk reaches keeps the types the walk gave it.
+#[test]
+fn the_inputs_of_an_entry_nothing_reaches_are_none() {
+    let tel = ConfiguredTelemetry::new();
+    let starts = JobStarts::install(&tel);
+    let mut world = World::new();
+    world.submit_code(
+        Some("unreached_handler.fz".to_string()),
+        "def main() do\n  try do\n    42\n  rescue\n    e -> e\n  end\nend\n".to_string(),
+    );
+    world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
+    assert!(matches!(
+        ExecutionContext::new(&mut world, &tel).drive(),
+        DriveOutcome::Resolved
+    ));
+    let none = world.types_mut().none();
+    let function = world.reference_function(ModuleId::GLOBAL, "main", 0);
+    let activation = starts
+        .activations(function)
+        .into_iter()
+        .next()
+        .expect("main/0 is analysed");
+    let analysis = world
+        .activation_analysis(&activation)
+        .expect("main/0 has a settled analysis");
+    let lowered = world.lowered_body(function);
+    let LoweredBody::Clauses { clauses, entries, .. } = &*lowered;
+    let reached = analysis.reached_entries(clauses);
+    let handler_inputs = entries
+        .iter()
+        .enumerate()
+        .filter(|(index, entry)| {
+            entry.origin == crate::compiler2::body::ControlEntryOrigin::Handler
+                && !reached.contains(&crate::compiler2::body::ControlEntryId::from_u32(*index as u32))
+        })
+        .flat_map(|(_, entry)| entry.params.iter().copied())
+        .map(|param| analysis.value_types.get(&param).copied())
+        .collect::<Vec<_>>();
+    assert!(
+        !handler_inputs.is_empty(),
+        "the rescue is a handler entry the walk never reaches"
+    );
+    assert!(
+        handler_inputs.iter().all(|ty| *ty == Some(none)),
+        "every parameter of the unreached handler is none, not missing: {handler_inputs:?}"
+    );
+}

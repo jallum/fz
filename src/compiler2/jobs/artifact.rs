@@ -1559,11 +1559,7 @@ fn build_executable_abi_plan(
             .copied()
             .filter(move |param| handed_whole || entry.physical_params.contains(param))
     }) {
-        let ty = executable
-            .value_types
-            .get(&param)
-            .copied()
-            .unwrap_or_else(|| world.types_mut().any());
+        let ty = executable.value_types[&param];
         if !value_layouts.contains_key(&param) {
             let layout = whole_value_layout(world, ty);
             value_layouts.insert(param, backend_value_layout(world, layout));

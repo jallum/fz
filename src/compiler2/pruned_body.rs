@@ -28,19 +28,40 @@ fn prune_executable_body(facts: &ExecutableFacts) -> PrunedLoweredBody {
         (Vec::new(), Vec::new())
     } else {
         let LoweredBody::Clauses { clauses, .. } = lowered;
-        let mut entries = analysis.reachable_entries.clone();
-        entries.extend(
-            analysis
-                .entry_reachability
-                .clauses()
-                .iter()
-                .map(|clause| clauses[*clause as usize].entry),
-        );
-        entries.sort_by_key(|entry| entry.as_u32());
-        entries.dedup();
-        (analysis.entry_reachability.clauses().to_vec(), entries)
+        (
+            analysis.entry_reachability.clauses().to_vec(),
+            analysis.reached_entries(clauses),
+        )
     };
     prune_lowered_body(lowered, &dispatch_outcomes, &retained_entries)
+}
+
+/// Types `none` every input of an entry outside `reached` that has no type:
+/// control never enters it, so nothing arrives there. An input it shares
+/// with a reached entry, such as a capture, keeps the type it has there.
+pub(crate) fn type_unreached_inputs(
+    entries: &[LoweredEntry],
+    reached: &[ControlEntryId],
+    none: super::types::Ty,
+    value_types: &mut crate::compiler2::ValueMap<super::types::Ty>,
+) {
+    let reached = reached.iter().copied().collect::<HashSet<_>>();
+    let unreached = entries
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !reached.contains(&ControlEntryId::from_u32(*index as u32)))
+        .map(|(_, entry)| entry);
+    for entry in unreached {
+        let inputs = entry
+            .params
+            .iter()
+            .chain(&entry.captures)
+            .copied()
+            .chain(entry.origin.input_value());
+        for input in inputs {
+            value_types.entry(input).or_insert(none);
+        }
+    }
 }
 
 fn prune_lowered_body(

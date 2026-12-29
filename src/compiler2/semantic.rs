@@ -1459,10 +1459,35 @@ pub(crate) struct TrimmedPlans {
 }
 
 impl ActivationAnalysis {
+    /// The entries control reaches: each the walk answered, and the entry of
+    /// each clause the dispatch reaches.
+    pub(crate) fn reached_entries(&self, clauses: &[super::body::LoweredClause]) -> Vec<ControlEntryId> {
+        reached_entries(&self.reachable_entries, &self.entry_reachability, clauses)
+    }
+
     /// Whether some decision of the entry dispatch ends with no clause.
     pub fn fail_reachable(&self) -> bool {
         self.trimmed.entry.as_ref().is_some_and(|plan| plan.can_fail())
     }
+}
+
+/// The entries control reaches, sorted: `walked`, and the entry of each
+/// clause `reachability` reaches.
+pub(crate) fn reached_entries(
+    walked: &[ControlEntryId],
+    reachability: &EntryReachability,
+    clauses: &[super::body::LoweredClause],
+) -> Vec<ControlEntryId> {
+    let mut entries = walked.to_vec();
+    entries.extend(
+        reachability
+            .clauses()
+            .iter()
+            .map(|clause| clauses[*clause as usize].entry),
+    );
+    entries.sort_by_key(|entry| entry.as_u32());
+    entries.dedup();
+    entries
 }
 
 impl TrimmedPlans {
