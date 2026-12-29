@@ -4870,6 +4870,29 @@ fn a_returned_closures_abi_publishes_the_callable_owner_it_waited_for() {
 }
 
 #[test]
+fn materialization_gets_the_return_from_executable_facts_alone() {
+    let tel = ConfiguredTelemetry::new();
+    let mut world = World::new();
+    world.submit_code(Some("literal_return.fz".into()), "def main(), do: 1".into());
+    let root = world.submit_root(None, "main".into(), 0, ExecutableNeed::Value);
+    let driver = pull_root_backend_driver_for_test(&tel, &mut world, root);
+    let session = driver.session();
+    let memo = session.memo();
+    let (main, _) = memo
+        .materialized_executables()
+        .find(|(key, _)| world.function_ref(key.activation.function).is_named("main"))
+        .expect("the literal main materializes");
+    let reads = memo
+        .fact_dependencies(&ProductKey::MaterializedExecutable(main.clone()))
+        .unwrap();
+    assert!(reads.contains_key(&FactUse::settled(FactKey::ExecutableFacts(main.clone()))));
+    assert!(
+        !reads.keys().any(|usage| matches!(usage.fact(), FactKey::ReturnType(_))),
+        "the executable facts already carry the return"
+    );
+}
+
+#[test]
 fn a_literal_abi_gets_its_return_layout_from_materialization() {
     let tel = ConfiguredTelemetry::new();
     let settled = PullTelemetryCapture::install(&tel);

@@ -115,24 +115,24 @@ fn building_a_macro_that_calls_a_helper_runs_one_product_drive() {
     let next = evaluations.get(1).expect("the waiting macro body resumes");
     let position = |event: &serde_json::Value| events.iter().position(|e| std::ptr::eq(e, event)).unwrap();
     let entry = &first["metadata"]["product"];
+    let waits = first["metadata"]["outcome"]["wait_kinds"].as_array().unwrap();
+    assert!(waits.iter().any(|kind| kind == "ExecutableFacts"));
+    assert!(!waits.iter().any(|kind| kind == "ReturnType"));
+    let before_resume = &events[position(first) + 1..position(next)];
     assert!(
-        first["metadata"]["outcome"]["wait_kinds"]
-            .as_array()
-            .unwrap()
+        named(before_resume, &["work_graph", "quiesced"])
             .iter()
-            .any(|k| k == "ReturnType")
-    );
-    assert!(
-        events[position(first) + 1..position(next)]
-            .iter()
-            .any(|e| e["metadata"]["step"]["movements"]
-                .as_array()
-                .is_some_and(|moves| moves.iter().any(|m| m["kind"] == "ReturnType"
-                    && m["root_id"] == entry["root_id"]
-                    && &m["function_id"] == macro_id
-                    && m["arrow"] == entry["arrow"]
-                    && m["settled"] == true))),
-        "the macro body was requested again before its return settled"
+            .flat_map(|event| event["metadata"]["step"]["wakes"].as_array().unwrap())
+            .any(|wake| {
+                let job = &wake["job"];
+                wake["cause"]["kind"] == "ActivationAnalyzed"
+                    && wake["cause"]["use"] == "settled"
+                    && job["kind"] == "DeriveExecutableFacts"
+                    && ["root_id", "function_id", "arrow", "need"]
+                        .iter()
+                        .all(|field| job[*field] == entry[*field])
+            }),
+        "settling the macro's analysis must wake its facts producer before the body resumes"
     );
     assert!(Command::new(&*executable).status().unwrap().success());
 }
