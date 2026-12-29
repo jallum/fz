@@ -7,7 +7,7 @@
 use crate::compiler2::ValueMap;
 use crate::fast_hash::{HashMap, HashSet};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, hash_map::Entry};
+use std::collections::{BTreeMap, hash_map::Entry};
 use std::rc::Rc;
 
 use crate::ast::{BinOp, CallableName, Expr, Pattern, Spanned, UnOp};
@@ -84,12 +84,7 @@ impl From<FatalError> for WalkStop {
 /// delivered value and captures -- matches exactly.
 #[derive(Clone, Default, PartialEq, Eq, Hash)]
 struct SemanticValues {
-    types: BTreeMap<ValueId, Ty>,
-    /// Values whose content is not known on this walk: an awaited call's
-    /// result, or anything built from one. A value in this set still carries
-    /// a placeholder type in `types` so ordinary steps have something to
-    /// compute with, but no reader may treat that placeholder as evidence.
-    unknown: BTreeSet<ValueId>,
+    held: BTreeMap<ValueId, Held>,
     /// Integer constants the source wrote, by value.
     int_constants: BTreeMap<ValueId, i64>,
     /// What a narrowed value admitted before the narrowing, where that differs
@@ -100,20 +95,50 @@ struct SemanticValues {
     row: Rc<[MapReach]>,
 }
 
+/// What a walk holds of one value.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Held {
+    /// The type the walk worked out for it.
+    Known(Ty),
+    /// An awaited call's result, or a value built from one: nobody knows it
+    /// on this walk, so it has no type to read.
+    Unknown,
+}
+
 impl SemanticValues {
+    /// The value's type, when the walk knows it.
     fn get(&self, value: &ValueId) -> Option<&Ty> {
-        self.types.get(value)
+        match self.held.get(value) {
+            Some(Held::Known(ty)) => Some(ty),
+            Some(Held::Unknown) | None => None,
+        }
     }
 
     fn insert(&mut self, value: ValueId, ty: Ty) {
-        self.types.insert(value, ty);
+        self.hold(value, Held::Known(ty));
+    }
+
+    fn insert_unknown(&mut self, value: ValueId) {
+        self.hold(value, Held::Unknown);
+    }
+
+    fn hold(&mut self, value: ValueId, held: Held) {
+        self.held.insert(value, held);
         self.entered.remove(&value);
+    }
+
+    /// Every value the walk knows, with its type.
+    fn known(&self) -> impl Iterator<Item = (ValueId, Ty)> + '_ {
+        self.held.iter().filter_map(|(value, held)| match held {
+            Held::Known(ty) => Some((*value, *ty)),
+            Held::Unknown => None,
+        })
     }
 
     /// Binds an input of the row: typed as `ty`, which a clause head may have
     /// narrowed from what the caller `entered` it as.
     fn bind_input(&mut self, types: &Types, value: ValueId, ty: Ty, entered: MapReach) {
-        self.types.insert(value, ty);
+        self.held.insert(value, Held::Known(ty));
         self.keep_entry(types, value, entered);
     }
 
@@ -121,12 +146,12 @@ impl SemanticValues {
     /// bound with stays what it entered as.
     fn narrow(&mut self, types: &Types, value: ValueId, ty: Ty) {
         let entered = self.entered(types, value);
-        self.types.insert(value, ty);
+        self.held.insert(value, Held::Known(ty));
         self.keep_entry(types, value, entered);
     }
 
     fn keep_entry(&mut self, types: &Types, value: ValueId, entered: MapReach) {
-        let now = self.types.get(&value).map(|ty| MapReach::of(types, ty));
+        let now = self.get(&value).map(|ty| MapReach::of(types, ty));
         if now == Some(entered) {
             self.entered.remove(&value);
         } else {
@@ -139,45 +164,34 @@ impl SemanticValues {
     fn entered(&self, types: &Types, value: ValueId) -> MapReach {
         match self.entered.get(&value) {
             Some(entered) => *entered,
-            None => self
-                .types
-                .get(&value)
-                .map_or(MapReach::NONE, |ty| MapReach::of(types, ty)),
+            None => self.get(&value).map_or(MapReach::NONE, |ty| MapReach::of(types, ty)),
         }
     }
 
     /// Carries `value` from `scope` into this one with what it entered as and
     /// whether its content is known.
     fn inherit(&mut self, from: &Self, value: ValueId) {
-        if let Some(ty) = from.types.get(&value) {
-            self.types.insert(value, *ty);
+        if let Some(held) = from.held.get(&value) {
+            self.held.insert(value, *held);
         }
         if let Some(entered) = from.entered.get(&value) {
             self.entered.insert(value, *entered);
         }
-        if from.is_unknown(value) {
-            self.mark_unknown(value);
-        }
     }
 
-    fn bind_delivery(&mut self, input: ValueId, ty: Ty, unknown: bool) {
+    /// Binds the input a delivery hands an entry to what the deliverer held,
+    /// known or unknown alike.
+    fn bind_delivery(&mut self, input: ValueId, held: Held) {
         self.int_constants.clear();
-        self.insert(input, ty);
-        if unknown {
-            self.mark_unknown(input);
-        }
+        self.hold(input, held);
     }
 
     fn contains_key(&self, value: &ValueId) -> bool {
-        self.types.contains_key(value)
-    }
-
-    fn mark_unknown(&mut self, value: ValueId) {
-        self.unknown.insert(value);
+        self.held.contains_key(value)
     }
 
     fn is_unknown(&self, value: ValueId) -> bool {
-        self.unknown.contains(&value)
+        matches!(self.held.get(&value), Some(Held::Unknown))
     }
 
     fn any_unknown(&self, values: impl IntoIterator<Item = ValueId>) -> bool {
@@ -190,8 +204,7 @@ impl SemanticValues {
     /// on the paths that brought them.
     fn empty_scope(&self) -> Self {
         Self {
-            types: BTreeMap::new(),
-            unknown: BTreeSet::new(),
+            held: BTreeMap::new(),
             int_constants: BTreeMap::new(),
             entered: BTreeMap::new(),
             row: self.row.clone(),
@@ -1214,7 +1227,8 @@ fn apply_steps(
     Ok(())
 }
 
-/// Run one step, then spread "unknown" from its inputs to its outputs.
+/// Run one step. A step that reads an unknown value cannot work out what it
+/// makes, so what it makes is unknown too.
 fn apply_step(
     world: &mut World,
     step: &LoweredStep,
@@ -1224,12 +1238,12 @@ fn apply_step(
 ) -> Result<(), WalkStop> {
     let mut step_saw_unknown = false;
     super::super::body::step_used_values(step, |value| step_saw_unknown |= values.is_unknown(value));
-    apply_step_evidence(world, step, values, activation)?;
-    if step_saw_unknown {
-        walk.mark_unknown();
-        for defined in super::super::body::step_defined_values(step) {
-            values.mark_unknown(defined);
-        }
+    if !step_saw_unknown {
+        return apply_step_evidence(world, step, values, activation);
+    }
+    walk.mark_unknown();
+    for defined in super::super::body::step_defined_values(step) {
+        values.insert_unknown(defined);
     }
     Ok(())
 }
@@ -1381,10 +1395,7 @@ fn apply_step_evidence(
                 Some(key) => KeyAt::Exact(key),
                 None => match value_ty(values, index_key.value) {
                     Some(key_ty) => KeyAt::OfType(key_ty),
-                    None => {
-                        values.insert(*value, any_ty(world));
-                        return Ok(());
-                    }
+                    None => return Ok(()),
                 },
             };
             values.insert(*value, map_read_ty(world, &base_ty, &key));
@@ -1660,9 +1671,8 @@ fn analyze_paths(
     Ok(each.finish(walk))
 }
 
-/// Whether a call's callee or any of its arguments still carries an
-/// awaited call's placeholder rather than a value the call can resolve
-/// against.
+/// Whether a call's callee or any of its arguments is unknown on this walk,
+/// so the call has nothing to resolve against.
 fn call_inputs_unknown(values: &SemanticValues, callee: Option<ValueId>, args: &[CallArg]) -> bool {
     callee.is_some_and(|callee| values.is_unknown(callee)) || values.any_unknown(args.iter().map(|arg| arg.value))
 }
@@ -1676,15 +1686,16 @@ fn entry_scope(
     entries: &[LoweredEntry],
     entry_id: super::super::body::ControlEntryId,
     values: &SemanticValues,
-    delivered: Option<(ValueId, Ty)>,
+    delivered: Option<ValueId>,
     params: &[(ValueId, Ty)],
 ) -> SemanticValues {
     let entry = &entries[entry_id.as_u32() as usize];
     let mut scope = values.empty_scope();
-    if let Some((source, value)) = delivered
+    if let Some(source) = delivered
         && let Some(input) = entry.origin.input_value()
+        && let Some(held) = values.held.get(&source)
     {
-        scope.bind_delivery(input, value, values.is_unknown(source));
+        scope.bind_delivery(input, *held);
     }
     for (param, value) in params {
         scope.insert(*param, *value);
@@ -2103,13 +2114,7 @@ fn emit_atom_names_no_module(atom: &str, function: &str, arity: usize, span: Spa
 /// identities — `refine_widen` merges the arrows into an anonymous clause
 /// and belongs to activation-key canonicalization.
 fn merge_value_types(world: &mut World, merged: &mut ValueTypes, observed: &SemanticValues) {
-    for (&value, &ty) in &observed.types {
-        // An unknown value carries only a placeholder, not evidence: joining
-        // it in would union a stale guess into the published summary, and
-        // that union never retracts once the real type arrives.
-        if observed.is_unknown(value) {
-            continue;
-        }
+    for (value, ty) in observed.known() {
         merge_value_type(world, merged, value, ty);
     }
 }

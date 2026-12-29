@@ -181,9 +181,9 @@ A ground argument is keyed as observed, `any` included, so a callee called with
 carrying type variables is instantiated from the callee's `@spec`
 (`instantiate_open_inputs`, see [`specs`](specs.md)). A partner reads it current and re-runs and
 re-unions on every later widen. Any other callee is read once concluded; until then the call
-returns `Unknown(Awaited)`, the value it would have delivered is marked
-unknown, and that mark propagates through every value computed from it
-(`SemanticValues::any_unknown`) to the activation's own return: an unknown
+returns `Unknown(Awaited)`, the value it would have delivered is held as
+unknown, with no type, and so is every value computed from it
+(`Held::Unknown`), up to the activation's own return: an unknown
 reaching a reachable path absorbs the whole return, so the run publishes no
 `ReturnType`, and the previous claim, if any, stands until a run that
 finishes every path comes back. Every moving part is monotone: return

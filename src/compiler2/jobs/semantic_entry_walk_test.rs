@@ -1,7 +1,9 @@
-use super::{Arrivals, SemanticValues, ValueId, WaysIn, World, any_ty};
-use crate::compiler2::drive_harness::{capture_semantic_walks, entries_walked, on_a_small_stack};
+use super::{Arrivals, Held, SemanticValues, ValueId, WaysIn, World};
+use crate::compiler2::drive_harness::{
+    FunctionCapture, capture_semantic_walks, entries_walked, function_id, on_a_small_stack,
+};
 use crate::compiler2::{CodeSubmission, Compiler2, ExecutableNeed, RootSubmission};
-use crate::telemetry::{Capture, ConfiguredTelemetry};
+use crate::telemetry::{Capture, ConfiguredTelemetry, Value};
 use fz_engine::DriveOutcome;
 
 /// Drives `def f(x)` with `steps` as its body to settled facts on a small
@@ -87,11 +89,111 @@ fn an_awaited_result_stays_unknown_and_literals_belong_to_the_entry_that_wrote_t
     let literal = ValueId::from_u32(1);
     let input = ValueId::from_u32(2);
     let mut values = SemanticValues::default();
-    let placeholder = any_ty(&mut world);
-    values.insert(literal, placeholder);
+    let three = world.types_mut().int_lit(3);
+    values.insert(literal, three);
     values.int_constants.insert(literal, 3);
-    values.bind_delivery(input, placeholder, true);
+    values.bind_delivery(input, Held::Unknown);
     assert!(values.is_unknown(input));
     assert!(values.get(&literal).is_some());
     assert!(!values.int_constants.contains_key(&literal));
+}
+
+/// One semantic walk of a function: the kind and the reason of its answer,
+/// whether it withheld that answer, and how many entries it visited.
+#[derive(Debug)]
+struct WalkSeen {
+    kind: String,
+    why: String,
+    withheld: bool,
+    entries: u64,
+}
+
+/// Every semantic walk of `name/arity`, in order, while `text` is driven to
+/// settled facts from `main/0`.
+fn walks_of(text: &str, name: &str, arity: u64) -> Vec<WalkSeen> {
+    let tel = ConfiguredTelemetry::new();
+    let walks = Capture::new();
+    capture_semantic_walks(&tel, &walks);
+    let functions = FunctionCapture::new();
+    functions.install(&tel);
+    let mut compiler = Compiler2::new(tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some("walks_of.fz".to_string()),
+        text: text.to_string(),
+    });
+    compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".to_string(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    assert!(
+        matches!(compiler.drive(), DriveOutcome::Resolved),
+        "the program settles"
+    );
+    let walked = u64::from(function_id(&functions, name, arity).as_u32());
+    let text_of = |value: Option<&Value<'_>>| match value {
+        Some(Value::Str(text)) => text.to_string(),
+        other => panic!("a walk names its answer: {other:?}"),
+    };
+    walks
+        .events()
+        .iter()
+        .filter(|event| matches!(event.metadata.get("function_id"), Some(Value::U64(id)) if *id == walked))
+        .map(|event| WalkSeen {
+            kind: text_of(event.metadata.get("return_kind")),
+            why: text_of(event.metadata.get("return_why")),
+            withheld: matches!(event.metadata.get("return_withheld"), Some(Value::Bool(true))),
+            entries: match event.measurements.get("entries_walked") {
+                Some(Value::U64(entries)) => *entries,
+                other => panic!("a walk counts its entries: {other:?}"),
+            },
+        })
+        .collect()
+}
+
+/// A pin compares the subject with the pinned value itself. While the call
+/// that binds `m` is still awaited, nobody knows that value, so the walk
+/// cannot say which branch the match takes: it answers that it is waiting,
+/// and never a value worked out from a stand-in for `m`.
+#[test]
+fn a_match_on_a_pin_bound_to_an_awaited_call_waits_for_it() {
+    let walks = walks_of(
+        "def g(n), do: n + 1\n\
+         def f(x) do\n  m = g(x)\n  case x do\n    ^m -> :same\n    _ -> :other\n  end\nend\n\
+         def main(), do: IO.inspect(f(0))\n",
+        "f",
+        1,
+    );
+    assert!(
+        walks.iter().any(|walk| walk.kind == "unknown" && walk.why == "awaited"),
+        "some walk of f reaches the match before g has answered: {walks:?}"
+    );
+    assert!(
+        !walks.iter().any(|walk| walk.kind == "value" && walk.withheld),
+        "no walk of f works out a value while it waits: {walks:?}"
+    );
+}
+
+/// A call that is handed a value nobody knows yet waits, and the walk goes
+/// on past it, so a call further down the body that does not read that value
+/// is still reached. The first walk of `main` therefore visits every entry
+/// the last one does, however many of its calls it waits for.
+#[test]
+fn a_walk_goes_on_past_a_call_handed_an_awaited_value() {
+    let walks = walks_of(
+        "def g(n), do: n + 1\n\
+         def main() do\n  a = g(1)\n  IO.inspect(a)\n  b = g(2)\n  IO.inspect(b)\n  c = g(3)\n  IO.inspect(c)\nend\n",
+        "main",
+        0,
+    );
+    let (first, last) = (
+        walks.first().expect("main is walked"),
+        walks.last().expect("main is walked"),
+    );
+    assert!(first.withheld, "the first walk of main waits for g: {walks:?}");
+    assert_eq!(
+        first.entries, last.entries,
+        "the first walk already reaches every entry: {walks:?}"
+    );
 }
