@@ -163,7 +163,7 @@ pub enum UnknownWhy {
     DispatchOperand,
     /// A delivered value has no type in scope.
     DeliveredValue,
-    /// The callee's type still has variables, so no target can be named.
+    /// The callee's type still has open variables, so no target can be named.
     CalleeTypeOpen,
     /// An extern, which has no body to walk, may take the arguments it was
     /// sent, but its declaration names no result for them.
