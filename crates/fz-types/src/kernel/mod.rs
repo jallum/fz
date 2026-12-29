@@ -4296,7 +4296,7 @@ impl Types {
             callables: if widen_non_structs {
                 CallableShapes::any()
             } else if reading == Reading::Shapes && !descr.funcs.is_empty() {
-                CallableShapes::of_arities(callable_arities(&descr.funcs))
+                CallableShapes::of_arities(callable_arities(&descr.funcs, self.core.none, self.core.any))
             } else {
                 self.runtime_type_predicate_callables(descr, entered)
             },
@@ -4561,7 +4561,7 @@ impl Types {
         let mut shapes = Vec::with_capacity(descr.funcs.len());
         for clause in &descr.funcs {
             let Some(lit) = callable_identity_literal(clause) else {
-                return CallableShapes::of_arities(callable_arities(&descr.funcs));
+                return CallableShapes::of_arities(callable_arities(&descr.funcs, self.core.none, self.core.any));
             };
             shapes.push(CallableShape {
                 target: lit
@@ -4656,8 +4656,8 @@ impl Types {
         if !self.is_pure_callable(actual) || !self.is_pure_callable(expected) {
             return None;
         }
-        let actual = callable_arities(&self.descr(actual).funcs);
-        let expected = callable_arities(&self.descr(expected).funcs);
+        let actual = callable_arities(&self.descr(actual).funcs, self.core.none, self.core.any);
+        let expected = callable_arities(&self.descr(expected).funcs, self.core.none, self.core.any);
         (!actual.overlaps(&expected)).then_some((actual, expected))
     }
 
@@ -6116,14 +6116,31 @@ fn callable_identity_targets(funcs: &[Conj<ArrowSig>]) -> Option<BTreeSet<Closur
 /// How many arguments a function of one of `clauses` takes. A clause's
 /// arrows all take the same number, or no function is in it; a clause with no
 /// arrow of its own, such as `fun` less some arrow, is open to every arity.
-fn callable_arities(clauses: &[Conj<ArrowSig>]) -> FiniteSet<usize> {
+/// A clause that takes away every function of some arity -- the arrow that
+/// takes `none` for each argument and returns anything -- holds no function
+/// of that arity.
+fn callable_arities(clauses: &[Conj<ArrowSig>], none: Ty, any: Ty) -> FiniteSet<usize> {
     clauses
         .iter()
-        .map(|clause| match clause.pos.first() {
-            Some(arrow) => FiniteSet::lit(arrow.args.len()),
-            None => FiniteSet::any(),
+        .map(|clause| {
+            let taken = clause
+                .pos
+                .first()
+                .map_or_else(FiniteSet::any, |arrow| FiniteSet::lit(arrow.args.len()));
+            let removed = clause
+                .neg
+                .iter()
+                .filter(|arrow| is_every_function_of_its_arity(arrow, none, any))
+                .map(|arrow| arrow.args.len());
+            taken.diff(&FiniteSet::finite(removed))
         })
         .fold(FiniteSet::none(), |arities, clause| arities.union(&clause))
+}
+
+/// Whether `arrow` is the one every function of its arity lies in, as
+/// [`any_callable_of_arity`] builds it.
+fn is_every_function_of_its_arity(arrow: &ArrowSig, none: Ty, any: Ty) -> bool {
+    arrow.lit.is_none() && arrow.ret == any && arrow.args.iter().all(|arg| *arg == none)
 }
 
 /// The one runtime-observable literal of an interned callable clause.
@@ -6383,12 +6400,20 @@ fn bound_variables_reading(
 fn callable_identity_clauses(types: &mut Types, funcs: &[Conj<ArrowSig>]) -> Vec<Conj<ArrowSig>> {
     let (ret, none) = (types.any(), types.none());
     if callable_identity_targets(funcs).is_none() {
-        let arities = callable_arities(funcs);
+        let arities = callable_arities(funcs, none, ret);
         return match arities.finite_elems() {
             Some(arities) => arities
                 .map(|arity| Conj::pos_of(any_callable_of_arity(arity, none, ret)))
                 .collect(),
-            None => Descr::fun_top().funcs,
+            None => vec![Conj {
+                pos: Vec::new(),
+                neg: arities
+                    .neg()
+                    .finite_elems()
+                    .expect("the arities a cofinite set leaves out are finite")
+                    .map(|arity| any_callable_of_arity(arity, none, ret))
+                    .collect(),
+            }],
         };
     }
     let mut clauses = Vec::with_capacity(funcs.len());
