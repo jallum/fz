@@ -37,13 +37,6 @@ pub(crate) enum RowTarget {
     /// The plan's miss: the decision ends with no outcome, as when no row
     /// matches, so the construct takes its miss or the plan raises its last
     /// resort. `cond` reads `nil -> miss; false -> miss; _ -> body`.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the cond lowering in the next commit is the first to write a miss row"
-        )
-    )]
     Miss,
 }
 

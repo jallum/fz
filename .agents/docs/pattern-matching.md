@@ -658,8 +658,16 @@ readings of "did this input arrive" cannot disagree quietly.
   consumes, such as `foo(x = 1)`, binds into the enclosing scope and yields the
   value. A pattern whose plan wins at its root, such as a bare name, binds
   directly with no decision.
-- `cond`'s last condition, `and`, `or` and `not` are decisions over a value;
-  exhaustion raises `CondClauseError`, `BadBooleanError` or `ArgumentError`.
+- `and`, `or` and `not` are decisions over a value; exhaustion raises
+  `BadBooleanError` or `ArgumentError`. They are strict: only `true` and `false`
+  are booleans to them.
+- A `cond` clause is one decision over its condition's value
+  (`Lowerer::compile_truthiness_dispatch`), with the rows
+  `nil -> miss; false -> miss; _ -> body`, so it enters its body on any value
+  but `nil` and `false`, as in Elixir. The miss is the rest of the cond, or,
+  after the last clause, `CondClauseError` raised in place. A condition whose
+  type excludes `nil` and `false` is entered with no test, so a literal `true`
+  costs nothing; a boolean is asked only whether it is `false`.
 - `with else` dispatches the unmatched value through the same machinery and
   raises `WithClauseError` when no `else` clause matches.
 
