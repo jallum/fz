@@ -7,9 +7,15 @@
   "id": "fz-9zq.112",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "JSON scratch arm (2026-12-26; kernel/CANONICAL-2-NOTES.md; NOTHING PUSHED): identity by meaning makes the 249 split sets 0 with the fixture matrix 5,655/5,655, but is a net +286 lines over #1688's head and breaks four cost bounds (two linear walks become ~quadratic); the audit found the form machinery is needed for cost, so 'delete the forms' is dead. Still open: a construction that gives one id without the quadratic walks.",
+      "timestamp": "2026-12-29T13:54:35Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "One closed set of tuples has one id whatever order its union was built in",
   "type": "bug",
-  "updated_at": "2026-12-27T01:25:08Z"
+  "updated_at": "2026-12-29T13:54:35Z"
 }
