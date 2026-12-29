@@ -2895,7 +2895,7 @@ fn refine_function_call_surface(
     let declared = declared_row(world, function, &input_types, enforced);
     let rejection = declared.refused.then(|| Refused {
         diagnostic: spec_violation(world, function, &input_types, call_span),
-        partial: declared.partial,
+        partial: declared.is_extern && declared.takes_some,
     });
     let refined_inputs = instantiate_open_inputs(
         world,
@@ -2939,9 +2939,11 @@ struct DeclaredRow {
     /// No clause takes the row, however its unknown columns turn out. Only
     /// asked of an enforced contract.
     refused: bool,
-    /// The function is an extern and takes at least some values of the row. It
-    /// has no body to sort those from the rest at run time.
-    partial: bool,
+    /// The function takes at least some values of the row.
+    takes_some: bool,
+    /// The function has only its declaration: no body answers for it, or sorts
+    /// the values it takes from the rest at run time.
+    is_extern: bool,
 }
 
 /// Applies the contract of `function`, which has to be there, to one row.
@@ -2970,7 +2972,8 @@ fn declared_row(world: &mut World, function: FunctionId, input_types: &[Ty], enf
             applied.result
         },
         refused: refused && !judged.enforceable_satisfied,
-        partial: is_extern && judged.overlapped,
+        takes_some: judged.overlapped,
+        is_extern,
         matched_arrows: applied.matched_arrows,
     }
 }
@@ -3031,7 +3034,7 @@ fn extern_row_return(
         return PathResult::NO_PATH;
     }
     let declared = declared_row(world, function, input_types, false);
-    if !declared.partial {
+    if !declared.takes_some {
         return PathResult::NeverReturns(NoReturnWhy::ContractRejects);
     }
     match declared.returns {
