@@ -57,7 +57,7 @@ fn function_contract_application_refines_callable_params_from_outer_bindings() {
     );
     let refined_callable = types.intersect(actual_callable, matched[1]);
     let callable = types
-        .callable_value_clauses(&refined_callable)
+        .callable_clauses(&refined_callable)
         .expect("matched callable value surface")
         .into_iter()
         .next()
@@ -125,7 +125,7 @@ fn function_contract_application_refines_the_reducer_element_and_leaves_its_unre
 
     let refined_callable = types.intersect(actual_callable, applied.matched_arrows[0][2]);
     let callable = types
-        .callable_value_clauses(&refined_callable)
+        .callable_clauses(&refined_callable)
         .expect("refined reduce callable value surface")
         .into_iter()
         .next()

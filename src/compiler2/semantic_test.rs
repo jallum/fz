@@ -1894,8 +1894,8 @@ mod tests {
             world.types().lit_arrow_shapes(&joined)
         );
         assert_ne!(
-            world.types_mut().callable_value_clauses(&lambda),
-            world.types_mut().callable_value_clauses(&ground)
+            world.types_mut().callable_clauses(&lambda),
+            world.types_mut().callable_clauses(&ground)
         );
 
         assert!(activations.define_return(world.types_mut(), &key, Some(loose_list), false));
@@ -1916,8 +1916,8 @@ mod tests {
             world.types().lit_arrow_shapes(&joined)
         );
         assert_eq!(
-            world.types_mut().callable_value_clauses(&published),
-            world.types_mut().callable_value_clauses(&joined),
+            world.types_mut().callable_clauses(&published),
+            world.types_mut().callable_clauses(&joined),
         );
     }
 
@@ -1958,7 +1958,7 @@ mod tests {
             .and_then(|slot| slot.return_ty())
             .expect("joined return");
         assert!(
-            world.types_mut().callable_value_clauses(&joined).is_some(),
+            world.types_mut().callable_clauses(&joined).is_some(),
             "the union join must keep the closure identity resolvable",
         );
     }

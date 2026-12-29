@@ -2967,11 +2967,11 @@ fn resolve_closure_call(
     if callee_takes_no_call_of_arity(world.types(), callee_ty, arg_types.len()) {
         return answers_without_target(none_ty(world));
     }
-    let Some(clauses) = world.types_mut().callable_value_clauses(&callee_ty) else {
-        if !callee_is_a_dynamic_edge(world, callee_ty) {
-            return unresolved(CallReturn::Unknown(UnknownWhy::CalleeTypeOpen));
-        }
-        return answers_without_target(any_ty(world));
+    let Some(clauses) = world.types_mut().callable_clauses(&callee_ty) else {
+        return match unnamed_answer(world, callee_ty, Vec::new()) {
+            Some(answer) => answers_without_target(answer),
+            None => unresolved(CallReturn::Unknown(UnknownWhy::CalleeTypeOpen)),
+        };
     };
     if clauses.len() > 1 && wait_for_callback_prerequisites(world, caller.root, &clauses, &arg_types, call.uses) {
         return unresolved(CallReturn::awaited(call.uses));
@@ -2986,15 +2986,16 @@ fn resolve_closure_call(
     // `any` from that absence: the cumulative `ReturnType` join would union the
     // stale `any` and never retract it once the target settles to its real type.
     let mut named_concrete_target = false;
-    // A clause with no closure is a bare arrow: a declared surface naming no
-    // target. Its return is the one thing it says about the call.
-    let mut bare_arrow_returns = Vec::new();
+    // A clause with no closure is a function no clause names: the call may
+    // reach it whatever targets the literals name, and its return is the one
+    // thing it says about the call.
+    let mut unnamed_returns = Vec::new();
     for clause in clauses {
         if clause.args.len() != arg_types.len() {
             continue;
         }
         let Some(closure) = clause.closure else {
-            bare_arrow_returns.push(clause.ret);
+            unnamed_returns.push(clause.ret);
             continue;
         };
         named_concrete_target = true;
@@ -3045,25 +3046,25 @@ fn resolve_closure_call(
     }
 
     if selected_targets.is_empty() {
-        // Two ways to reach here without a target, and both are absence of
-        // evidence: a matching closure clause named a concrete target whose
-        // analysis is still pending, or the callee is not known yet at all.
-        // Report the evidence gathered so far and let the reads/waits
-        // registered above re-wake this call; only a genuine dynamic edge
-        // earns `any`.
+        // A matching closure clause named a concrete target whose analysis is
+        // still pending: absence of evidence. Report what was gathered and let
+        // the reads registered above re-wake this call.
         if named_concrete_target {
             return unresolved(call_return);
         }
-        if let Some(declared) = ground_join(world, bare_arrow_returns) {
-            return answers_without_target(declared);
-        }
-        // No closure clause named a target (`named_concrete_target` is
-        // false), so `call_return` is still the empty fold's seed; what the
-        // call lacks is a callee type without variables.
-        if !callee_is_a_dynamic_edge(world, callee_ty) {
+        return match unnamed_answer(world, callee_ty, unnamed_returns) {
+            Some(answer) => answers_without_target(answer),
+            None => unresolved(CallReturn::Unknown(UnknownWhy::CalleeTypeOpen)),
+        };
+    };
+    let unnamed_return = if unnamed_returns.is_empty() {
+        None
+    } else {
+        let Some(answer) = unnamed_answer(world, callee_ty, unnamed_returns) else {
             return unresolved(CallReturn::Unknown(UnknownWhy::CalleeTypeOpen));
-        }
-        return answers_without_target(any_ty(world));
+        };
+        call_return = join_call_return(world, call_return, CallReturn::Known(answer));
+        Some(answer)
     };
     let resolution = CallSiteResolution::Resolved(CallSiteSummary {
         targets: selected_targets,
@@ -3076,11 +3077,18 @@ fn resolve_closure_call(
             key,
             resolution,
             activations,
-            unnamed_return: None,
+            unnamed_return,
             reached,
         }),
         call_return,
     ))
+}
+
+/// What a call answers through the functions no clause names, from their
+/// returns: their join when it is ground, `any` when the callee is a dynamic
+/// edge, and `None` while the callee still has open variables to wait for.
+fn unnamed_answer(world: &mut World, callee_ty: Ty, returns: Vec<Ty>) -> Option<Ty> {
+    ground_join(world, returns).or_else(|| callee_is_a_dynamic_edge(world, callee_ty).then(|| any_ty(world)))
 }
 
 /// The contract half of a callee's prerequisites: a function that declares

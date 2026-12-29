@@ -2956,7 +2956,7 @@ macro_rules! closure_helper_conformance_tests {
             }
 
             #[test]
-            fn callable_value_clauses_apply_surface_to_closure_vars() {
+            fn a_surface_met_with_a_closure_specializes_its_vars() {
                 let mut t = $ctor;
                 let closure = t.fn_ref_lit(ClosureTarget(3), 1);
                 let int = t.int();
@@ -2964,7 +2964,7 @@ macro_rules! closure_helper_conformance_tests {
                 let surface = t.arrow(&[int], nil);
                 let refined = t.intersect(closure, surface);
                 let clauses = t
-                    .callable_value_clauses(&refined)
+                    .callable_clauses(&refined)
                     .expect("refined callable should expose value clauses");
                 assert_eq!(clauses.len(), 1);
                 let clause = &clauses[0];
@@ -2973,38 +2973,32 @@ macro_rules! closure_helper_conformance_tests {
                 assert!(t.is_nil(&clause.ret), "the surface should specialize the closure return");
             }
 
-            /// Construction and read are ONE specialization.
-            ///
-            /// A literal and the surface it is viewed at meet in two places: a
-            /// `Types::intersect` folds the surface into the literal's clause,
-            /// and `callable_value_clauses` views a literal through a surface
-            /// clause standing beside it in a union. Both ask the same question
-            /// -- what does this callable's own arrow look like once the
-            /// surface's witnesses are substituted through it -- so they report
-            /// one shape, and a second implementation of it could drift.
+            /// A meet and a union of a literal and a surface are different
+            /// value sets, and the clauses say so. The meet is the literal AND
+            /// answers to the surface, so its one clause is the literal seen
+            /// through it. The union is the literal OR another function, so the
+            /// literal reads as it was minted and the surface beside it as a
+            /// function of its own.
             #[test]
-            fn meeting_a_surface_and_reading_through_one_report_one_shape() {
+            fn a_surface_met_specializes_a_literal_and_a_surface_beside_it_does_not() {
                 let mut t = $ctor;
                 let closure = t.fn_ref_lit(ClosureTarget(3), 1);
                 let int = t.int();
                 let nil = t.nil();
                 let surface = t.arrow(&[int], nil);
+                let minted = t.callable_clauses(&closure).expect("a literal is callable");
 
                 let met = t.intersect(closure, surface);
-                let met = t.callable_value_clauses(&met).expect("the meet stays callable");
+                let met = t.callable_clauses(&met).expect("the meet stays callable");
+                assert_eq!(met.len(), 1);
+                assert!(met[0].closure.is_some() && t.is_integer(&met[0].args[0]) && t.is_nil(&met[0].ret));
 
                 let beside = t.union(closure, surface);
-                let read = t.callable_value_clauses(&beside).expect("the union stays callable");
-                let read: Vec<_> = read.into_iter().filter(|clause| clause.closure.is_some()).collect();
-
-                assert_eq!(met.len(), 1);
-                assert_eq!(read.len(), 1, "one literal viewed through one surface is one clause");
-                assert_eq!(
-                    (met[0].args.clone(), met[0].ret),
-                    (read[0].args.clone(), read[0].ret),
-                    "the meet and the read specialize the literal the same way",
-                );
-                assert!(t.is_integer(&read[0].args[0]) && t.is_nil(&read[0].ret));
+                let read = t.callable_clauses(&beside).expect("the union stays callable");
+                let (named, unnamed): (Vec<_>, Vec<_>) = read.into_iter().partition(|clause| clause.closure.is_some());
+                assert_eq!(named, minted, "the literal beside a surface is read as minted");
+                assert_eq!(unnamed.len(), 1, "the surface beside a literal is a function of its own");
+                assert!(t.is_integer(&unnamed[0].args[0]) && t.is_nil(&unnamed[0].ret));
             }
 
             #[test]
@@ -3020,7 +3014,7 @@ macro_rules! closure_helper_conformance_tests {
                 let b = t.intersect(fn_ref, two_surface);
                 let widened = t.refine_widen(&a, &b);
                 let clauses = t
-                    .callable_value_clauses(&widened)
+                    .callable_clauses(&widened)
                     .expect("same-target fn-ref widen should stay callable");
                 assert_eq!(clauses.len(), 1);
                 let clause = &clauses[0];

@@ -278,6 +278,16 @@ GROUNDNESS. Collapsing any pair of them is a known defect class.
   join of those arrows' returns when that join is ground. The arrow is the
   declared evidence; it is consulted before the variable test, so a callee
   whose parameters still carry variables is not left absent.
+- **Named and unnamed together — both answers.** Each clause of
+  `callable_clauses` is one callable the callee may be: a closure literal, or
+  a function no clause names. A meet folds a surface into a literal's own
+  arrow at construction, so no clause is a view of another, and a union is
+  never read as a meet: in `(integer -> integer) | λ` the arrow is another
+  function the value may be.
+  A callee with both kinds resolves to the literals' targets AND an unnamed
+  answer (`unnamed_return`) that joins the call's return, and lowering calls
+  it through the seam, since `callee_check` is not `Proven` while an unnamed
+  alternative stands.
 - **A dynamic edge — earned `any`.** The narrow case: a callee type that is
   GROUND and carries *no* matching closure-shaped clause and no declared arrow
   with a ground return, so at runtime it really could be anything.

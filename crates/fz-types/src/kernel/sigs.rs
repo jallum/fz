@@ -599,16 +599,14 @@ impl MergeSig for ArrowSig {
 /// to them.
 ///
 /// A closure literal is minted carrying the surface vars its lambda owns, and
-/// every caller meets it with the surface its callsite states. The two meet in
-/// two places -- at CONSTRUCTION, where a positive meet folds a lit-free arrow
-/// into a literal's clause, and on READ, where `Types::callable_value_clauses`
-/// views a literal through a surface clause standing beside it -- and this is
-/// the whole computation both times, so neither can report a different shape
-/// for one literal at one surface.
+/// every caller meets it with the surface its callsite states. They meet in
+/// one place, at CONSTRUCTION, where a positive meet folds a lit-free arrow
+/// into the literal's own arrow, so a reader of the type finds the literal
+/// already seen through the surface and never computes it again.
 ///
 /// Positions past the shorter side are not substituted through; every caller
 /// has already required the two arities to agree.
-pub(super) fn specialize_surface(types: &mut Types, callable: (&[Ty], Ty), surface: (&[Ty], Ty)) -> (Vec<Ty>, Ty) {
+fn specialize_surface(types: &mut Types, callable: (&[Ty], Ty), surface: (&[Ty], Ty)) -> (Vec<Ty>, Ty) {
     let (params, result) = callable;
     let (witness_params, witness_result) = surface;
     let mut sigma = Sigma::default();
