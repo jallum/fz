@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T20:42:32Z",
+  "description": "From JSON (fz-9zq.93.12 job-count trace, CLOSE-EVIDENCE.md): C2 (2 jobs): when a return opens, the opening also wakes the function itself, which already reads its own answer as open; not required (traces and reading; nothing built). C1 (a return that opens wakes its CALLERS) is required and stays. C4 (Kernel.to_string/1 re-analysed when a protocol implementation arrives later, 2 jobs) is a note for whichever ticket owns late protocol implementations. Done when: red = the minimal program where the function's own wake is observed in telemetry; the wake goes; callers still wake (C1 test stays green); counts fall only. Owner: unassigned.",
+  "id": "fz-pki",
+  "labels": [],
+  "priority": 3,
+  "status": "open",
+  "title": "[BUG] A return that opens does not wake the function that published it",
+  "type": "bug",
+  "updated_at": "2026-12-29T20:42:32Z"
+}
