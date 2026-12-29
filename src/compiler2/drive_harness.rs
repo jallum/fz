@@ -35,11 +35,11 @@
 //! (`function`, `module`, `lowered_body`, `backend_program`, ...) plus the
 //! raw capture accessors for a test that needs to walk every record.
 
+use super::WalkOutcome;
 use super::artifact::NativeProgram;
 use super::callsite_dispatch::CallDestinations;
 use super::drive::{DependencyKey, JobEffects};
 use super::dump::DumpStage;
-use super::jobs::WalkOutcome;
 use super::pull::{ProductKey, ProductSettlement, ProductValue};
 use super::semantic::ReturnEvidence;
 use super::world::ConcludedReturn;
@@ -1499,19 +1499,19 @@ pub(crate) fn capture_semantic_walks(tel: &ConfiguredTelemetry, walks: &Capture)
     let recorder = walks.handler();
     tel.attach_raw_event3::<ActivationKey, ReturnEvidence, WalkOutcome, _>(
         &["fz", "compiler2", "semantic", "walk"],
-        move |name, span_id, parent_span_id, activation, evidence, &(entries_walked, withheld)| {
+        move |name, span_id, parent_span_id, activation, evidence, walked| {
             let (kind, why) = answered_kind(evidence);
             recorder.handle(&Event {
                 name,
                 kind: EventKind::Event,
-                measurements: &crate::measurements! { entries_walked: entries_walked },
+                measurements: &crate::measurements! { entries_walked: walked.entries_walked },
                 metadata: &crate::metadata! {
                     function_id: u64::from(activation.function.as_u32()),
                     root_id: u64::from(activation.root.as_u32()),
                     arrow: u64::from(activation.arrow.as_u32()),
                     return_kind: kind.to_string(),
                     return_why: why.to_string(),
-                    return_withheld: withheld,
+                    return_withheld: walked.withheld,
                 },
                 span_id,
                 parent_span_id,

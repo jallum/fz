@@ -878,7 +878,10 @@ fn walk_activation(
         ReturnEvidence::Whole(return_evidence)
     };
     let withheld = walk.withholds_return();
-    let walked: WalkOutcome = (walks.entries_walked, withheld);
+    let walked = WalkOutcome {
+        entries_walked: walks.entries_walked,
+        withheld,
+    };
     // Raised before the publish takes the evidence, which the event only lends.
     tel.raw_event3(&["fz", "compiler2", "semantic", "walk"], activation, &evidence, &walked);
     if !withheld {
@@ -1065,14 +1068,18 @@ fn raises_of(
     raises
 }
 
-/// What one walk of an activation did, beside the answer it came to.
-///
-/// First, how many distinct (entry, scope) pairs it visited. A join reached
-/// again with a scope the walk table already answered costs nothing further, so
-/// this grows with the entries the body contains rather than with the number of
-/// paths that reach them. Second, whether it reached something it has to wait
-/// for, so that its answer is not published.
-pub(crate) type WalkOutcome = (u64, bool);
+/// What one walk of an activation did, beside the answer it came to. The event
+/// `fz.compiler2.semantic.walk` lends it to its handlers.
+pub struct WalkOutcome {
+    /// How many distinct (entry, scope) pairs it visited. A join reached again
+    /// with a scope the walk table already answered costs nothing further, so
+    /// this grows with the entries the body contains rather than with the number
+    /// of paths that reach them.
+    pub entries_walked: u64,
+    /// Whether it reached something it has to wait for, so that its answer is
+    /// not published.
+    pub withheld: bool,
+}
 
 /// Every fact use the body walk has made, and whether it has crossed an
 /// awaited call on any path. An unknown absorbs the return: once
@@ -2885,11 +2892,10 @@ fn refine_function_call_surface(
         return (input_types, None, None);
     }
     let enforced = function_contract_is_enforced(world, function, caller_owner);
-    let is_extern = world.function_definition(function).1.extern_abi.is_some();
     let declared = declared_row(world, function, &input_types, enforced);
     let rejection = declared.refused.then(|| Refused {
         diagnostic: spec_violation(world, function, &input_types, call_span),
-        partial: is_extern && declared.overlapped,
+        partial: declared.partial,
     });
     let refined_inputs = instantiate_open_inputs(
         world,
@@ -2925,15 +2931,17 @@ fn function_contract_is_enforced(world: &World, function: FunctionId, caller_own
 struct DeclaredRow {
     /// The instantiated parameters of each clause that admitted the row.
     matched_arrows: Vec<Vec<Ty>>,
-    /// What the contract says the row returns: for an extern, which has only its
-    /// declaration to answer for it, the result of every clause the row
-    /// overlaps, and for any other function that of the clauses that admit it.
+    /// What a call with the row returns by the clauses that answer for it,
+    /// nothing where none does. Every clause that takes some of the row answers
+    /// for an extern, which has only its declaration. A function with a body
+    /// answers for itself where its clauses do not admit the whole row.
     returns: Option<Ty>,
     /// No clause takes the row, however its unknown columns turn out. Only
     /// asked of an enforced contract.
     refused: bool,
-    /// Some values of the row are ones the function takes.
-    overlapped: bool,
+    /// The function is an extern and takes at least some values of the row. It
+    /// has no body to sort those from the rest at run time.
+    partial: bool,
 }
 
 /// Applies the contract of `function`, which has to be there, to one row.
@@ -2962,7 +2970,7 @@ fn declared_row(world: &mut World, function: FunctionId, input_types: &[Ty], enf
             applied.result
         },
         refused: refused && !judged.enforceable_satisfied,
-        overlapped: judged.overlapped,
+        partial: is_extern && judged.overlapped,
         matched_arrows: applied.matched_arrows,
     }
 }
@@ -3023,7 +3031,7 @@ fn extern_row_return(
         return PathResult::NO_PATH;
     }
     let declared = declared_row(world, function, input_types, false);
-    if !declared.overlapped {
+    if !declared.partial {
         return PathResult::NeverReturns(NoReturnWhy::ContractRejects);
     }
     match declared.returns {

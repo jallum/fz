@@ -2098,7 +2098,8 @@ fn a_value_joined_with_an_open_path_is_only_the_value_so_far() {
 /// when both are. A path that still waits keeps the whole waiting, because the
 /// wait ends with the run made again. A path that is open only because its
 /// callee is gives way to one with a reason of its own, so what is left open for
-/// its callees waits on nothing else. Which side a path is on does not matter.
+/// its callees waits on nothing else. Of two reasons of their own the same one is
+/// kept every time. Which side a path is on does not matter.
 #[test]
 fn joined_paths_are_open_for_the_reason_that_has_to_be_seen() {
     let mut world = World::new();
@@ -2135,6 +2136,16 @@ fn joined_paths_are_open_for_the_reason_that_has_to_be_seen() {
             PathResult::ValueSoFar(one, UnknownWhy::PartnerRead),
             PathResult::ValueSoFar(two, UnknownWhy::Awaited),
             PathResult::ValueSoFar(both, UnknownWhy::Awaited),
+        ),
+        (
+            PathResult::Unknown(own),
+            PathResult::Unknown(UnknownWhy::CalleeTypeOpen),
+            PathResult::Unknown(UnknownWhy::CalleeTypeOpen),
+        ),
+        (
+            PathResult::ValueSoFar(one, own),
+            PathResult::ValueSoFar(two, UnknownWhy::CalleeTypeOpen),
+            PathResult::ValueSoFar(both, UnknownWhy::CalleeTypeOpen),
         ),
     ] {
         assert_eq!(join_path_results(world.types_mut(), a, b), joined, "{a:?} beside {b:?}");

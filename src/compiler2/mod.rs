@@ -108,6 +108,7 @@ pub use identity::{
     FunctionSource, FunctionState, KeySlot, ModuleId, ModuleMap, ModuleSource, ModuleSourceKind, ModuleState,
     NotedTypeDecl, RootEntry, RootId, RootKind, RootMap, SuppliedSlots, TypeName,
 };
+pub use jobs::WalkOutcome;
 pub(crate) use keying::InputDemand;
 pub use module_interface::{
     InterfaceCallableKind, InterfaceExpectation, InterfaceRequester, ModuleInterface, ModuleInterfaceCallable,

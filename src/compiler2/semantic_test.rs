@@ -1808,9 +1808,9 @@ mod tests {
         );
     }
 
-    /// A round that found no value takes none away and gives no reader a reason
-    /// but that it may no longer be all. What it could not answer is still open beside the value
-    /// that stands, until a round that answers everything.
+    /// A round that found no value takes none away. The value that stands may no
+    /// longer be all, and that is the one thing a reader has to act on. The
+    /// return stays open beside its value until a round answers everything.
     #[test]
     fn a_round_without_a_value_leaves_the_standing_one_open() {
         let tel = ConfiguredTelemetry::new();
