@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T17:44:59Z",
+  "description": "From elixir-parity (found by the fz-ugf.1 builder, 2026-12-29). callable_arities (crates/fz-types/src/kernel/mod.rs ~6108) reads arities only from a clause's first positive arrow; a clause with no positive arrow answers 'any arity', ignoring its negative arrows. So the runtime predicate of 'function and not fun_of_arity(2)' passes every function, including arity-2 ones. Effect: 'not is_function(f, 2)' cannot become a type question (its complement is not testable), so it stays an opaque guard and narrows nothing (plan's G8 for Arity). Board searched (callable_arities, negative arrow, is_function, fun_of_arity): nothing equal; nearest fz-75p.1 (callable_clauses' empty-parameter filter: a different function). Done when: (1) the runtime predicate of a function type with negative arity arrows excludes exactly those arities (unit tests in kernel types_test.rs); (2) fz-ugf.1 then complements Arity; (3) a fixture pins 'when not is_function(f, 2)' on 3 paths with Elixir's golden. Placement: lands in #1704 as its own commit right BEFORE fz-ugf.1 (blocks it). Overlap: Bugs (fz-75p.2, #1702) edits kernel/mod.rs in other functions (sigs, unnamed_answer); elixir-parity mails them.",
+  "id": "fz-ugf.13",
+  "labels": [],
+  "parent": "fz-ugf",
+  "priority": 1,
+  "status": "open",
+  "title": "[BUG] A function type that excludes one arity is tested at run time as excluding it",
+  "type": "bug",
+  "updated_at": "2026-12-29T17:44:59Z"
+}
