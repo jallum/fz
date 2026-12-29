@@ -9,9 +9,15 @@
   "id": "fz-xfu.5",
   "labels": [],
   "parent": "fz-xfu",
+  "comments": [
+    {
+      "text": "Research done; record in fz-probes/none-unknown/xfu5/REPORT.md (probe: probe/xfu5-census.patch; data s3.{off,on}.tsv.gz; full matrix 5,682/0 in both arms). Five causes, each with a reduced program and a red test for fz-xfu.6: (1) unreached stubs keep untyped inputs -- 00009; setting them to none clears transport_position, artifact_param, facts_argument with outputs unchanged. (2) runtime demand + facts preparation walk unreached entries of the full body (incl. the trivial_value_clause_ids compensation) -- 01008; reader and preparation must change together (skipping in facts alone: 21 failures, omitted callable surface). (3) an Into call's collector input is read from a surface that lacks it (all 31,956 surface-input misses are index==len, extra=1) -- 00531. (4) native-born Vars (tuple-field/tag reads, extern results, join block params) get no type -- 00418, 00747. (5) native DispatchState starts with empty roots; only clause-head dispatch sets them -- 00243 receive after 0. Note for .6's scope: causes 4 and 5 live in native.rs (block params, record_value_type, DispatchState::new), beyond the one native.rs site its Removes list names.",
+      "timestamp": "2026-12-29T21:40:23Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Name every value of a pruned body that has no type",
   "type": "task",
-  "updated_at": "2026-12-29T20:37:09Z"
+  "updated_at": "2026-12-29T21:40:23Z"
 }
