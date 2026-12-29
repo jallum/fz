@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [
     "fz-xfu.5"
   ],
@@ -18,8 +18,8 @@
     }
   ],
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Every value of a pruned body has a type",
   "type": "task",
-  "updated_at": "2026-12-29T21:40:56Z"
+  "updated_at": "2026-12-29T21:41:03Z"
 }
