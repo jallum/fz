@@ -2041,9 +2041,9 @@ macro_rules! seam_helper_conformance_tests {
             #[test]
             fn list_element_type_defaults_to_any_without_list_axis() {
                 let mut t = $ctor;
-                let int = t.int();
+                let (int, any) = (t.int(), t.any());
                 let projected = t.list_element_type(&int);
-                assert!(t.is_top(&projected));
+                assert!(t.is_equivalent(&projected, &any));
             }
 
             #[test]
@@ -2073,16 +2073,16 @@ macro_rules! seam_helper_conformance_tests {
                 let mut t = $ctor;
                 let any = t.any();
                 let projected = t.list_element_type(&any);
-                assert!(t.is_top(&projected));
+                assert!(t.is_equivalent(&projected, &any));
             }
 
             #[test]
             fn tuple_projections_fall_back_to_any() {
                 let mut t = $ctor;
-                let int = t.int();
+                let (int, any) = (t.int(), t.any());
                 let comps = t.tuple_projections(&int, 2);
                 assert_eq!(comps.len(), 2);
-                assert!(comps.iter().all(|ty| t.is_top(ty)));
+                assert!(comps.iter().all(|ty| t.is_equivalent(ty, &any)));
             }
 
             #[test]
@@ -2322,15 +2322,15 @@ macro_rules! semantic_helper_conformance_tests {
                 let mut t = $ctor;
                 let any = t.any();
                 let got = t.arrow_join_return(&any);
-                assert!(t.is_top(&got));
+                assert!(t.is_equivalent(&got, &any));
             }
 
             #[test]
             fn arrow_join_return_empty_is_any() {
                 let mut t = $ctor;
-                let int = t.int();
+                let (int, any) = (t.int(), t.any());
                 let got = t.arrow_join_return(&int);
-                assert!(t.is_top(&got));
+                assert!(t.is_equivalent(&got, &any));
             }
 
             #[test]
@@ -3768,9 +3768,8 @@ mod smoke {
     fn smoke_top_bottom(t: &mut Types) {
         let top = t.any();
         let bot = t.none();
-        assert!(t.is_top(&top));
         assert!(t.is_empty(&bot));
-        assert!(!t.is_top(&bot));
+        assert!(!t.is_equivalent(&bot, &top));
         assert!(!t.is_empty(&top));
     }
 
@@ -3829,7 +3828,6 @@ mod smoke {
         assert!(t.is_atom_type(&bool_t));
         assert!(t.is_atom_type(&atom));
         assert!(!t.is_atom_type(&int));
-        assert!(t.is_top(&top));
         assert!(t.is_empty(&bot));
     }
 

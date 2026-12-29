@@ -281,7 +281,10 @@ GROUNDNESS. Collapsing any pair of them is a known defect class.
 - **A dynamic edge — earned `any`.** The narrow case: a callee type that is
   GROUND and carries *no* matching closure-shaped clause and no declared arrow
   with a ground return, so at runtime it really could be anything.
-  `callee_is_a_dynamic_edge` is the predicate, and it is `!has_vars`.
+  `callee_is_a_dynamic_edge` is the predicate, and it is `!has_open_vars`: a
+  closure literal's own argument and result variables are its binder, which
+  nothing instantiates, so a callee that may be any function but one written
+  beside a literal (`any ∨ λ`, or any value but `:keep` ∨ λ) is ground.
 
 The semantic-to-executable boundary closes one further distinction only after
 the fixpoint settles. A call result omitted while analysis is climbing means
@@ -746,7 +749,7 @@ The reasons:
   `ClosureCallOperand`, `DispatchOperand` and `DeliveredValue` (an operand or
   input with no type in scope); `PartnerRead` (the callee is a partner in this
   climb and has no value yet); `CalleeTypeOpen` (the callee's type still has
-  variables, so no target can be named); `ExternWithoutContract` (an extern,
+  open variables, so no target can be named); `ExternWithoutContract` (an extern,
   which has no body, whose declared contract applied to none of its input rows).
 - `NoReturnWhy`: `Unreachable` (the lowered body says control never gets
   here); `NoImpl` (a protocol call no implementation provides); `NoTargets` (a

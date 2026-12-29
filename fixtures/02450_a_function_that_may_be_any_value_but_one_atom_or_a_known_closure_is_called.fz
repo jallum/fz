@@ -1,0 +1,48 @@
+#---
+# purpose: a call through a value that is either a known closure or any value but one atom calls whatever function it holds, as in Elixir
+# oracle: self
+# oracle.stamp: 860f25800a57520f
+#---
+
+defmodule Main do
+  # `pick/1` answers either a closure the program writes or a message, which
+  # may be any value but `:keep`.
+  def pick(0), do: fn x -> x + 1 end
+
+  def pick(_) do
+    receive do
+      :keep -> fn x -> x + 1 end
+      g -> g
+    end
+  end
+
+  @spec same(any) :: any
+  def same(x), do: x
+
+  def even(0), do: 1
+  def even(n), do: even(n - 1)
+
+  # The same through a recursive function: what an earlier round returned is
+  # called, and the message is passed through a function spelled `any -> any`.
+  def get(0), do: fn x -> even(x) end
+
+  def get(n) do
+    f = get(n - 1)
+    f.(2)
+
+    receive do
+      :keep -> f
+      g -> same(g)
+    end
+  end
+
+  def main() do
+    send(self(), fn x -> x + 20 end)
+    IO.inspect(pick(length([1])).(5))
+    send(self(), :keep)
+    send(self(), fn x -> x * 5 end)
+    IO.inspect(get(length([1, 2])).(5))
+  end
+end
+
+Main.main()

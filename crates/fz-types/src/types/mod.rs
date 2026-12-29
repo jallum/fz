@@ -199,8 +199,6 @@ pub trait Types {
     // ---- predicates ----------------------------------------------------
 
     fn is_empty(&self, a: &Self::Ty) -> bool;
-    #[cfg(test)]
-    fn is_top(&self, a: &Self::Ty) -> bool;
     fn is_subtype(&self, a: &Self::Ty, b: &Self::Ty) -> bool;
     /// Brand-AWARE disjointness — the typing/dispatch/boundary question.
     /// NEVER use this to decide whether two runtime values can be equal or
