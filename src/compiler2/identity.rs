@@ -1146,29 +1146,32 @@ impl NameableModules {
 /// One thing a raise can hand a handler.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Raised {
-    /// A struct of this exception module.
-    Exception(ModuleId),
+    /// A struct of this exception module, `shape` of it: the keys the raise
+    /// proves, each held as `any`.
+    Exception { module: ModuleId, shape: Ty },
     /// A value no exception module accounts for.
     Anything,
 }
 
-/// What a raise of one kind can hand a handler: structs of these exception
-/// modules, in the order each was first noted, and whether it can also be
-/// any other value. Both only grow.
+/// What a raise of one kind can hand a handler: the shapes of exception it
+/// can hand over, in the order each was first noted, and whether it can also
+/// be any other value. Both only grow. A shape joins only when what a handler
+/// is already handed does not cover it (`World::note_raisable`), since only
+/// then does it change what a handler reads.
 #[derive(Debug, Default)]
 pub(crate) struct RaisableOfKind {
-    exceptions: indexmap::IndexSet<ModuleId>,
+    shapes: indexmap::IndexSet<Ty>,
     anything_else: bool,
 }
 
 impl RaisableOfKind {
     /// Whether no raise of this kind is known.
     pub(crate) fn is_empty(&self) -> bool {
-        self.exceptions.is_empty() && !self.anything_else
+        self.shapes.is_empty() && !self.anything_else
     }
 
-    pub(crate) fn exceptions(&self) -> impl Iterator<Item = ModuleId> + '_ {
-        self.exceptions.iter().copied()
+    pub(crate) fn shapes(&self) -> impl Iterator<Item = Ty> + '_ {
+        self.shapes.iter().copied()
     }
 
     pub(crate) fn anything_else(&self) -> bool {
@@ -1185,7 +1188,7 @@ impl Raisable {
     pub(crate) fn note(&mut self, kind: RaiseKind, raised: Raised) -> bool {
         let of_kind = &mut self.0[kind as usize];
         match raised {
-            Raised::Exception(module) => of_kind.exceptions.insert(module),
+            Raised::Exception { shape, .. } => of_kind.shapes.insert(shape),
             Raised::Anything => !std::mem::replace(&mut of_kind.anything_else, true),
         }
     }

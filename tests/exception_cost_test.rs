@@ -130,6 +130,18 @@ fn each_raise_site_and_handler_costs_a_fixed_number_of_jobs() {
     assert_eq!(jobs_per_unit("handler", handlers, [1, 4, 16]), 17, "per handler");
 }
 
+/// The slope above says what each handler adds; this says what the first one
+/// is. A program of one function that raises an `ArgumentError`, rescues it
+/// and reads `e.message` compiles in exactly this many jobs. A handler that
+/// reads a key its exception type does not prove makes `KeyError`, then
+/// `FunctionClauseError` and `Protocol.UndefinedError` raisable, and each of
+/// those wakes every handler again: the per-handler slope stays put while the
+/// base moves, so only the absolute count sees it.
+#[test]
+fn one_handler_reading_the_message_of_the_exception_it_raised_costs_four_hundred_and_ninety_six_jobs() {
+    assert_eq!(jobs("one_handler", handlers(1)), 496);
+}
+
 /// An exception type costs 42 jobs: 15 for the function that raises it, 7 for
 /// its `exception/1`, 11 for its `message/1`, one to define its module, and
 /// eight transport-layout jobs. All types share the entry call graph. The

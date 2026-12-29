@@ -265,15 +265,22 @@ adds, since only the runtime reaches it (see the pipeline doc's entry homes).
 A handler's three params cross the raise route, so their types are not read
 off the `try` body. The compiler keeps one fact about each program instead:
 `FactKey::Raisable(root)`, held as a `Raisable` (`src/compiler2/identity.rs`)
-per root, which records for each `RaiseKind` the exception modules a raise of
+per root, which records for each `RaiseKind` the exception shapes a raise of
 that kind can hand over and whether it can also hand over any other value. A
 program is a root: the one the CLI runs, or a macro's compiled program, which
 runs while other modules are being defined. A raise reaches only the handlers
 of the program that makes it, so a macro's handlers never wait on the program
 that expands the macro. The fact only grows. `World::raisable_ty(root, kind)`
-reads it as a type: `None` while the program raises nothing of that kind, the union of one struct per exception module with
-only `__exception__: true` known, or `any` once some raise of that kind hands
-over a value that is not surely an exception.
+reads it as a type: `None` while the program raises nothing of that kind, the union of the shapes
+noted, or `any` once some raise of that kind hands over a value that is not
+surely an exception. A shape is a struct of one exception module holding
+`__exception__: true` and each key the raise proves present, every other key's
+value as `any`. A raise notes its shape only when the kind's type does not
+already cover it, because only then does it change what a handler reads, and
+only then is it news that re-runs the handlers' analyses. The type's union
+absorbs a shape that another of the same module contains, so two raises of one
+module that prove different keys give the shape with the keys both prove (a
+key is known only where every raise proves it).
 
 Each activation's analysis publishes what it can raise (`raises_of`,
 `src/compiler2/jobs/semantic.rs`) into its own root's fact, through
@@ -281,15 +288,18 @@ Each activation's analysis publishes what it can raise (`raises_of`,
 
 | the activation | raises |
 |---|---|
-| has a decision the types leave able to fail, or a protocol call that can miss | `error`, the plan's `LastResort` exception |
-| has a call on a module value that can reach no function | `error`, `UndefinedFunctionError` and `ArgumentError` |
-| is an extern declared `raises: Mod` | `error`, `Mod` |
+| has a decision the types leave able to fail, or a protocol call that can miss | `error`, the plan's `LastResort` exception, every field its module declares present (`World::declared_exception`) |
+| has a call on a module value that can reach no function | `error`, `UndefinedFunctionError` and `ArgumentError`, every declared field present |
+| is an extern declared `raises: Mod` | `error`, `Mod`, every declared field present |
 | is an extern declared `delivers: kind` (`fz_panic`, `fz_throw`, `fz_exit`) | `kind`, what the type of its first argument says (`World::raised_by`) |
 
 `World::raised_by` reads an argument type through `Types::listed_structs`: a
 type that is surely one of some structs, each flagged `__exception__: true`,
-raises those exceptions; any other type raises anything. The fields are not
-kept, because a field can hold another exception. `fz_reraise` adds nothing: it
+raises those exceptions, each with the keys the type proves present; any other
+type raises anything. A key's value is not kept, because a field can hold
+another exception; the key is, so `e.message` after `raise(ArgumentError, "x")`
+reads a key that is there, and after a raise of an `ArgumentError` that lost
+`:message` through `Map.delete` it finds the key missing (fixture 02485). `fz_reraise` adds nothing: it
 continues a raise that an entry above already recorded.
 
 `World::note_raisable` also makes an exception's module one a value can name
@@ -601,10 +611,10 @@ the name (fixtures `01315`, `01316`). Elixir warns for both; fz compiles the
 whole program at once, so such a clause can never match and is refused. A
 struct that is not an exception is accepted, as in Elixir. Matching itself is
 on the name's atom (`rescue_arms`). A clause that binds `e in Mod` matches the bound
-value against the pattern `%Mod{}` as well, so `e` has the type of `Mod` with every
-field it declares, not the union of every exception the program can raise. The struct
-pattern's type is `World::struct_record_ty`, so any `%Mod{}` pattern carries the
-struct's declared fields.
+value against the pattern `%Mod{}` as well, so `e` has the type of `Mod`, not the
+union of every exception the program can raise. A struct pattern's type is
+`World::struct_pattern_ty`: `__struct__` and the fields the pattern writes, which
+is all it tests at run time, so `%Mod{}` proves no declared field.
 
 A `try` with only a `do` block is `missing :catch/:rescue/:after option in
 "try"`; a repeated section is `duplicate "rescue" clauses given for "try"`; a

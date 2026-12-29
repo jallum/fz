@@ -29527,19 +29527,20 @@ fn a_rescued_exception_named_by_its_struct_has_that_struct_s_type() {
     );
 }
 
-/// A struct pattern's type is the struct with every field it declares, so a
-/// value known only to match `%Point{}` has a proven `x` and `y`.
+/// A struct pattern tests `__struct__` and the fields it writes, so a value
+/// known only to match `%Spot{x: _}` has a proven `x` and no proven `y`: a
+/// map that lost `y` passes the pattern.
 #[test]
-fn a_struct_pattern_has_the_type_of_the_struct_with_its_declared_fields() {
+fn a_struct_pattern_has_the_type_of_the_struct_with_only_the_fields_it_writes() {
     let settled = Drive::source(
         "struct_pattern_type.fz",
-        "defmodule Spot do\n  defstruct [:x, :y]\nend\n\ndef main() do\n  received =\n    receive do\n      message -> message\n    after\n      0 -> nil\n    end\n\n  case received do\n    %Spot{} = point -> point\n    _ -> nil\n  end\nend\n",
+        "defmodule Spot do\n  defstruct [:x, :y]\nend\n\ndef main() do\n  received =\n    receive do\n      message -> message\n    after\n      0 -> nil\n    end\n\n  case received do\n    %Spot{x: _} = point -> point\n    _ -> nil\n  end\nend\n",
     )
     .settle();
     let main = settled.function("main", 0);
     let ty = settled.return_types().last_for_function(settled.root(), main).return_ty;
     let shown = settled.compiler().display_ty_for_test(ty);
-    assert!(shown.contains(":x") && shown.contains(":y"), "main returns {shown}");
+    assert!(shown.contains(":x") && !shown.contains(":y"), "main returns {shown}");
 }
 
 /// The instructions of the block that holds the first branch, up to it.

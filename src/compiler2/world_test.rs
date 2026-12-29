@@ -2740,9 +2740,10 @@ fn exception_of(world: &mut World, module: ModuleId, fields: &[(&str, super::typ
     world.struct_value_ty(module, &names, &tys)
 }
 
-/// The raisable fact only grows, so a raise already recorded changes nothing
-/// and wakes no reader. An exception is asked for its message through its
-/// module, so recording one also makes that module one a value can name.
+/// A handler reads what a program can raise, so a raise already recorded
+/// changes nothing it reads and wakes no reader. An exception is asked for its
+/// message through its module, so recording one also makes that module one a
+/// value can name.
 #[test]
 fn a_raise_is_news_once_and_makes_its_exception_nameable() {
     let mut world = World::new();
@@ -2750,12 +2751,14 @@ fn a_raise_is_news_once_and_makes_its_exception_nameable() {
     let key_error = named_module(&mut world, "KeyError");
 
     let mut changed = Vec::new();
-    world.note_raisable(root, RaiseKind::Error, Raised::Exception(key_error), &mut changed);
+    let raised = world.declared_exception(key_error);
+    world.note_raisable(root, RaiseKind::Error, raised, &mut changed);
     assert_eq!(changed, [FactKey::NameableModules, FactKey::Raisable(root)]);
     assert!(world.nameable_modules().any(|module| module == key_error));
 
     let mut changed = Vec::new();
-    world.note_raisable(root, RaiseKind::Error, Raised::Exception(key_error), &mut changed);
+    let raised = world.declared_exception(key_error);
+    world.note_raisable(root, RaiseKind::Error, raised, &mut changed);
     assert_eq!(changed, [], "the same raise again is not news");
 
     let mut changed = Vec::new();
@@ -2764,6 +2767,37 @@ fn a_raise_is_news_once_and_makes_its_exception_nameable() {
     let mut changed = Vec::new();
     world.note_raisable(root, RaiseKind::Throw, Raised::Anything, &mut changed);
     assert_eq!(changed, []);
+}
+
+/// A handler reads the union of the shapes a program can raise, so a raise
+/// whose shape that union already covers changes nothing a handler reads: it
+/// is no news, wakes no reader, and leaves the handler's type as it was.
+#[test]
+fn a_raise_a_known_shape_already_covers_is_not_news() {
+    let mut world = World::new();
+    let root = RootId::for_test(0);
+    let key_error = named_module(&mut world, "KeyError");
+    let int = world.types_mut().int();
+    let any_key_error = exception_of(&mut world, key_error, &[]);
+    let with_key = exception_of(&mut world, key_error, &[("key", int)]);
+
+    let mut changed = Vec::new();
+    for raised in world.raised_by(&any_key_error) {
+        world.note_raisable(root, RaiseKind::Error, raised, &mut changed);
+    }
+    assert_eq!(changed, [FactKey::NameableModules, FactKey::Raisable(root)]);
+    let handed = world.raisable_ty(root, RaiseKind::Error);
+
+    let mut changed = Vec::new();
+    for raised in world.raised_by(&with_key) {
+        world.note_raisable(root, RaiseKind::Error, raised, &mut changed);
+    }
+    assert_eq!(
+        changed,
+        [],
+        "a KeyError that proves `key` is already a KeyError a handler is handed"
+    );
+    assert_eq!(world.raisable_ty(root, RaiseKind::Error), handed);
 }
 
 /// A raise reaches only the handlers of the program that makes it. A
@@ -2778,7 +2812,8 @@ fn a_raise_is_news_only_to_its_own_program() {
     let key_error = named_module(&mut world, "KeyError");
 
     let mut changed = Vec::new();
-    world.note_raisable(program, RaiseKind::Error, Raised::Exception(key_error), &mut changed);
+    let raised = world.declared_exception(key_error);
+    world.note_raisable(program, RaiseKind::Error, raised, &mut changed);
     assert!(changed.contains(&FactKey::Raisable(program)));
     assert!(!changed.contains(&FactKey::Raisable(macro_program)));
     assert_eq!(world.raisable_ty(macro_program, RaiseKind::Error), None);
@@ -2800,8 +2835,10 @@ fn a_kind_hands_a_handler_its_exceptions_until_something_else_is_raised() {
         assert_eq!(world.raisable_ty(root, kind), None, "nothing is raised yet");
     }
 
-    world.note_raisable(root, RaiseKind::Error, Raised::Exception(key_error), &mut changed);
-    world.note_raisable(root, RaiseKind::Error, Raised::Exception(argument_error), &mut changed);
+    let raised = world.declared_exception(key_error);
+    world.note_raisable(root, RaiseKind::Error, raised, &mut changed);
+    let raised = world.declared_exception(argument_error);
+    world.note_raisable(root, RaiseKind::Error, raised, &mut changed);
     let a_key_error = exception_of(&mut world, key_error, &[]);
     let an_argument_error = exception_of(&mut world, argument_error, &[]);
     let either = world.types_mut().union(a_key_error, an_argument_error);
@@ -2823,9 +2860,10 @@ fn a_kind_hands_a_handler_its_exceptions_until_something_else_is_raised() {
 }
 
 /// A raised value is recorded by the exception modules it surely belongs to,
-/// with no memory of its fields: a field can hold another exception, and a
-/// fact that kept it would grow with every wrapping. A value that might not
-/// be an exception is recorded as anything.
+/// with the keys its type proves present and no memory of their values: a
+/// field can hold another exception, and a fact that kept it would grow with
+/// every wrapping. A value that might not be an exception is recorded as
+/// anything.
 #[test]
 fn a_raised_value_is_an_exception_only_when_it_surely_is_one() {
     let mut world = World::new();
@@ -2833,22 +2871,35 @@ fn a_raised_value_is_an_exception_only_when_it_surely_is_one() {
     let erlang_error = named_module(&mut world, "ErlangError");
     let point = named_module(&mut world, "Point");
     let int = world.types_mut().int();
+    let any = world.types_mut().any();
 
     let a_key_error = exception_of(&mut world, key_error, &[("key", int)]);
-    assert_eq!(world.raised_by(&a_key_error), [Raised::Exception(key_error)]);
+    let key_error_shape = exception_of(&mut world, key_error, &[("key", any)]);
+    assert_eq!(
+        world.raised_by(&a_key_error),
+        [Raised::Exception {
+            module: key_error,
+            shape: key_error_shape
+        }],
+        "the key is kept and its value is not"
+    );
 
     let wrapped = exception_of(&mut world, erlang_error, &[("original", a_key_error)]);
+    let wrapped_shape = exception_of(&mut world, erlang_error, &[("original", any)]);
     assert_eq!(
         world.raised_by(&wrapped),
-        [Raised::Exception(erlang_error)],
+        [Raised::Exception {
+            module: erlang_error,
+            shape: wrapped_shape
+        }],
         "the wrapped exception is a field, not a second raise"
     );
 
     let either = world.types_mut().union(a_key_error, wrapped);
     let raised = world.raised_by(&either);
     assert_eq!(raised.len(), 2, "each exception once: {raised:?}");
-    for module in [key_error, erlang_error] {
-        assert!(raised.contains(&Raised::Exception(module)), "{raised:?}");
+    for (module, shape) in [(key_error, key_error_shape), (erlang_error, wrapped_shape)] {
+        assert!(raised.contains(&Raised::Exception { module, shape }), "{raised:?}");
     }
 
     let a_point = world.struct_value_ty(point, &["x".to_string()], &[int]);
@@ -2859,10 +2910,34 @@ fn a_raised_value_is_an_exception_only_when_it_surely_is_one() {
     );
     let or_int = world.types_mut().union(a_key_error, int);
     assert_eq!(world.raised_by(&or_int), [Raised::Anything]);
-    let any = world.types_mut().any();
     assert_eq!(world.raised_by(&any), [Raised::Anything]);
     let none = world.types_mut().none();
     assert_eq!(world.raised_by(&none), [], "a call nothing reaches raises nothing");
+}
+
+/// A raised exception that lost a key is not given it back, and two raises of
+/// one module that prove different keys leave the handler the keys both prove.
+#[test]
+fn a_raised_exception_keeps_only_the_keys_its_raise_proves() {
+    let mut world = World::new();
+    let root = RootId::for_test(0);
+    let key_error = named_module(&mut world, "KeyError");
+    let int = world.types_mut().int();
+
+    let with_key = exception_of(&mut world, key_error, &[("key", int)]);
+    let without_key = exception_of(&mut world, key_error, &[]);
+    let mut changed = Vec::new();
+    for ty in [with_key, without_key] {
+        for raised in world.raised_by(&ty) {
+            world.note_raisable(root, RaiseKind::Error, raised, &mut changed);
+        }
+    }
+    let bare = exception_of(&mut world, key_error, &[]);
+    assert_eq!(
+        world.raisable_ty(root, RaiseKind::Error),
+        Some(bare),
+        "the raise that lost `key` leaves the handler no `key`"
+    );
 }
 
 /// `delivers:` reaches the function's surface as the kind it names.

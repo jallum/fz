@@ -121,9 +121,14 @@ impl<F> PatternResolver<Ty> for SourcePatternResolver<'_, F>
 where
     F: FnMut(&mut World, &CallableName, usize) -> Result<Option<GuardCallee<Ty>>, SourcePatternError>,
 {
-    fn struct_type(&mut self, module: &ModuleTarget, _span: Span) -> Result<Ty, SourcePatternError> {
+    fn struct_type(
+        &mut self,
+        module: &ModuleTarget,
+        written: &[String],
+        _span: Span,
+    ) -> Result<Ty, SourcePatternError> {
         let module_id = self.world.resolve_module_target(self.namespace, module);
-        Ok(self.world.struct_record_ty(module_id, Vec::new()))
+        Ok(self.world.struct_pattern_ty(module_id, written))
     }
 
     fn atom_type(&mut self) -> Result<Ty, SourcePatternError> {

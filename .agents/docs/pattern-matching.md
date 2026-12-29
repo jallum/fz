@@ -129,7 +129,9 @@ that is a plain map holding that key as a required field answer the question
 `MapKeyPresent` as the atom written in the pattern would: the miss edge is dead,
 the value's type carries no `nil` and the code no test for it. A struct type's
 required field is not such a proof, since a struct that lost the field is still
-of the type.
+of the type. A struct pattern proves only what it tests (`World::struct_pattern_ty`):
+`__struct__` and the fields it writes, so after a head `%S{}` a question about a literal
+key finds both edges open, as in Elixir (fixture `02484`).
 A pinned key typed as one atom or something else (`int | :a`) is not that atom:
 `as_atom_singleton` answers only for a type that is exactly the atom, so the
 key is read by its type and the miss edge stays.

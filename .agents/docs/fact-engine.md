@@ -259,7 +259,8 @@ current content.
 about one root's program, rather than about one function. Any activation's
 analysis adds to them (`World::note_nameable_module`, `World::note_raisable`
 into the activation's own root), and the analysis lists the fact as changed when
-it added something, so every reader runs again. `World` holds each as a set
+it added something, so every reader runs again. `Raisable` adds a shape only
+when it changes what a handler reads, so a shape already covered is no news. `World` holds each as a set
 that only grows (`NameableModules` is ordered by name); nothing removes an entry. `Raisable` is described in
 [exceptions](exceptions.md).
 
