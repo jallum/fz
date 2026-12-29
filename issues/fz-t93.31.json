@@ -7,9 +7,15 @@
   "id": "fz-t93.31",
   "labels": [],
   "parent": "fz-t93",
+  "comments": [
+    {
+      "text": "SEE fz-t93.29: repark counts vary run to run on unchanged binaries (01806 418/417/420; 02047 431/431/432) with a constant job count: a cost that depends on arrival order.",
+      "timestamp": "2026-12-29T14:42:10Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "The work a program costs does not depend on job order",
   "type": "bug",
-  "updated_at": "2026-12-10T06:03:26Z"
+  "updated_at": "2026-12-29T14:42:10Z"
 }
