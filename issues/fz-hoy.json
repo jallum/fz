@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T21:12:03Z",
+  "description": "From JSON (propose 1798578703, 2026-12-29). On develop the NoReturnWhy reason of a proven never-returns is DIAGNOSTIC TEXT ONLY (no conclusion, type, output or job count depends on it) but 69 of 74 NoBaseCase on the fixtures are misnamed (they can raise). Four builds and three independent audits (fz-probes/fold-proposal/unknown-return/commit-audit/AUDIT-7, -8, -9; programs a7/ a8/ a9/) each found reasons that are FALSE where develop's were true; last local commit 55cd11014 (branch fz-9zq.93.12/reason-names in fz-wt-9312-rebase on 31eb5f753; gate 10,978/0/2, ceilings unchanged, no output/job count differs on 1,870 fixtures; NoBaseCase 74 -\u003e 5; 1 regression old programs, 16 fresh, e.g. mixed/1 a rescue that re-raises reports the wrong raise; nested if n \u003e 3 with an unreachable raising branch becomes CalleeNeverReturns though it always loops; full/1 NoBaseCase -\u003e NoPath). ONE CAUSE: the proof names a reason from paths it cannot tell are reachable; a true reason needs a datum the walk does not keep: per body, which raises (kind and value) reach which handler and leave the function, and which arms the types rule out. That is a small analysis of its own, not a rename. Board searched (reason, NoBaseCase, never-returning): nothing equal. Done when: first the escape datum is recorded per body (raises reaching handlers and leaving a callee); red = the audits' tables a7/a8/a9 (127 rows with the true reason by source and Elixir); accept = no row false, none worse than develop; telemetry shows the reason; the local commit 55cd11014 is a starting point, not a PR. Placement: under fz-xfu (its rules own reasons) or after it: the USER decides with the two fz-9zq.93.12 rulings (JSON says this fix should NOT gate closing fz-9zq.93.12). Owner: json.",
+  "id": "fz-hoy",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "[BUG] A never-returning function's reason names what really ends it",
+  "type": "bug",
+  "updated_at": "2026-12-29T21:12:03Z"
+}
