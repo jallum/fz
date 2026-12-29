@@ -10,9 +10,15 @@
   "id": "fz-sc8.335",
   "labels": [],
   "parent": "fz-sc8",
+  "comments": [
+    {
+      "text": "AUDIT by codex-static-reach (2026-12-29) on ddeaf033a (#1127): clause 1 satisfied (#1127 body: k20 0.2 s, k40 0.15 s); clause 2 NOT satisfied (no fixture file, no k~24 three-path guard); clause 3 satisfied (drive_test.rs:compiler2_walks_grow_in_step_with_a_chain_of_branches_whose_arms_raise_or_call at k 8 and 16, entries_walked summed across jobs for semantic/runtime_demand/executable_facts); clause 4 satisfied (no existing pin changes). The ticket stays open; clause 2 is filed as a child ticket.",
+      "timestamp": "2026-12-29T14:29:32Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "An activation's walk visits each statement once, however many branches before it end in a raise",
   "type": "bug",
-  "updated_at": "2026-11-29T05:07:31Z"
+  "updated_at": "2026-12-29T14:29:32Z"
 }
