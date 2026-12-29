@@ -677,8 +677,10 @@ resumes cannot silently reclassify the join seam.
 ## The artifact boundary is product-keyed
 
 `MaterializedExecutable(E)` is the first backend-owned product. It waits on
-settled local semantic facts for `E.activation`, `RuntimeDemand(E)`, and
-the transport layouts required by that local body.
+settled `ExecutableFacts(E)`, `RuntimeDemand(E)`, and the transport layouts
+required by that local body. `DeriveExecutableFacts` obtains the settled
+return for the activation. Materialization reads that return from
+`ExecutableFacts(E)`, so it needs no separate subscription to `ReturnType`.
 It clones and prunes one body, freezes that executable's live callsites to
 selected call edges, and records symbolic callee edges for later product pulls.
 It cannot ask a new type question or discover a callee except through the

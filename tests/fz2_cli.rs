@@ -2412,16 +2412,14 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     }
     assert_eq!(
         wake_causes,
-        // The banner reaches a library exception, whose module `defexception` builds; that
-        // macro's helper `declares_message?/1` calls itself, so its group settles here and
-        // wakes the one producer waiting on it.
         BTreeSet::from(["ActivationAnalyzed"]),
         "{fixture}: callsite co-outputs must settle with their analysis, without another producer wake"
     );
     assert_eq!(
         wake_admissions,
-        // The one producer `declares_message?/1`'s group wakes.
-        BTreeMap::from([("started", 1)]),
+        // The recursive helper declares_message?/1 and the entry function
+        // both have a facts producer waiting when their analysis settles.
+        BTreeMap::from([("started", 2)]),
         "{fixture}: direct-fact readiness wake accounting includes ordinary helpers"
     );
 
@@ -2435,8 +2433,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     let formula_totals = report.formula_totals();
     assert_eq!(
         executable_fact_readiness, 0,
-        "the direct fact producer settles within the same certification as its callsite \
-         co-outputs, so it needs no separate readiness wake"
+        "both wakes start the producer for the first time, so neither repeats an evaluation"
     );
     assert_eq!(
         executable_fact_readiness, formula_totals.readiness_caused,
@@ -2474,12 +2471,13 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     };
     // Runtime demand asks for reduce's facts through its gate. The facts
     // wake demand, so neither job needs a blocked-waiter expansion.
+    // The entry's facts start on the wake from its settled analysis.
     assert_eq!(
         by_reason(ledger.ran),
         BTreeMap::from([
             ("blocked_waiter_expansion", 77),
-            ("changed_revision_wake", 373),
-            ("gate_expansion", 176),
+            ("changed_revision_wake", 374),
+            ("gate_expansion", 175),
             ("ignition", 1),
         ]),
         "{fixture}: the jobs run, by the reason that queued each"
@@ -2538,7 +2536,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     );
     assert_eq!(
         ledger.requested(fz_engine::WorkStart::ChangedRevisionWake),
-        416,
+        417,
         "{fixture}: every wake record is one request at the door"
     );
     let products = report.product_totals();

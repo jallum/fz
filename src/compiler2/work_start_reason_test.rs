@@ -250,9 +250,10 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
     );
     // split_pair_finish reads the callee's analysis to decide where to
     // write the field. Its executable facts need no wake from the callee's.
+    // The entry's facts wake once when its own analysis settles.
     assert_eq!(
         starts[WorkStart::ChangedRevisionWake] - demand_wake_starts,
-        1219,
+        1220,
         "ordinary generic helper facts have the exact non-demand changed-revision census",
     );
     assert_eq!(
