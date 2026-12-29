@@ -11,11 +11,15 @@
     {
       "text": "JSON's owed evidence (2026-12-29; develop 31eb5f753 vs base 1d92153fa; CLOSE-EVIDENCE.md): (a) census by name: was 57, now 52 still there, 4 gone (S25, W2, L3, L4), 1 changed but still a default (S26), 0 new: the clause 'shrinks by name' holds only by FOUR; the remainder belongs to fz-xfu by its design. (b) probe: M1 231 / M2 942 unchanged; all 231 proven never-returns (0 unproven); M2 0 fallbacks; matrix 5,680 passed, 2 failed (02047 run+build at the 15 s drive limit on a loaded host; pass alone). (c) job counts traced +157 (0 unexplained): C1 required 3, C3 required 46, not required 108 (C2 2, C4 2, C5 104): filed fz-r2a (C5) and fz-pki (C2). (d) clause 'provider boundary whose contract rejects must stop answering any': delivered where a contract exists; a boundary with NO source stays any by declaration (S13); fz-afu.28 covers the unreached branch: CHANGED CLAUSE = the user's decision. Reason fix not yet in (third audit round). Ticket stays OPEN.",
       "timestamp": "2026-12-29T20:42:35Z"
+    },
+    {
+      "text": "JSON (2026-12-29): the reason-name fix is NOT opening as a PR (four builds, three audits, each found false reasons; one cause: a true reason needs the per-body escape datum the walk does not keep). It changes no answer. JSON says it should NOT gate this close; filed as fz-hoy. THREE rulings now for the user: (1) the provider-boundary clause (no-source boundary stays any; fz-afu.28 covers the unreached branch), (2) 'shrinks by name' (4 of 57), (3) the reason fix not gating the close. fz-xfu.4's done-when ('the reason fix merged; probe re-run shows the reason') depends on it: also the user's.",
+      "timestamp": "2026-12-29T21:12:04Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "A return that is not known is stored as not known; never-returns is written only where it is proven",
   "type": "bug",
-  "updated_at": "2026-12-29T20:42:35Z"
+  "updated_at": "2026-12-29T21:12:04Z"
 }
