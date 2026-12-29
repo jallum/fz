@@ -5,7 +5,7 @@
 //! fact gathers its settled inputs; product producers only read this value.
 
 use crate::compiler2::ValueMap;
-use crate::fast_hash::{HashMap, HashSet};
+use crate::fast_hash::{HashMap, HashSet, IndexSet};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
@@ -393,46 +393,29 @@ pub(crate) fn settled_callsites(
         .collect()
 }
 
-/// The static reaches the need walk reads: those of the callees it may ask to fill a field.
-pub(crate) fn field_filling_reaches(
+/// Inputs to the field decision, all available before executable projection.
+pub(crate) fn field_filling_inputs(
     world: &mut World,
-    executable: &ExecutableKey,
+    activation: &ActivationKey,
+    sites: &[CallSiteId],
     callsites: &HashMap<CallSiteId, SettledCallSite>,
-) -> Vec<FactKey> {
-    let function = executable.activation.function;
-    if world.function_body_shape(function).is_extern() {
-        return Vec::new();
+) -> IndexSet<FactKey> {
+    if world.function_body_shape(activation.function).is_extern() {
+        return IndexSet::default();
     }
-    let body = world.lowered_body(function);
+    let body = world.lowered_body(activation.function);
     let any_list = world.types_mut().any_list();
-    let context = NeedContext::new(world, callsites, function, any_list);
-    let mut callees = context.field_filling_callees(&body);
-    callees.sort_unstable();
-    callees.dedup();
-    callees.into_iter().map(FactKey::StaticReach).collect()
-}
-
-/// The facts of the callees a field-filling call out of the cycle may write into,
-/// which the need walk reads once the static reaches are settled.
-pub(crate) fn out_of_cycle_callee_facts(
-    world: &mut World,
-    executable: &ExecutableKey,
-    callsites: &HashMap<CallSiteId, SettledCallSite>,
-) -> Vec<FactKey> {
-    let function = executable.activation.function;
-    if world.function_body_shape(function).is_extern() {
-        return Vec::new();
-    }
-    let body = world.lowered_body(function);
-    let any_list = world.types_mut().any_list();
-    let context = NeedContext::new(world, callsites, function, any_list);
-    let mut keys: Vec<ExecutableKey> = Vec::new();
-    for key in context.out_of_cycle_callees(&body) {
-        if !keys.contains(&key) {
-            keys.push(key);
-        }
-    }
-    keys.into_iter().map(FactKey::ExecutableFacts).collect()
+    NeedContext::new(world, callsites, activation.function, any_list)
+        .field_filling_callees(&body, sites)
+        .filter(|callee| callee.function != activation.function)
+        .flat_map(|callee| {
+            [
+                FactKey::StaticReach(callee.function),
+                FactKey::ActivationAnalyzed(callee.clone()),
+                FactKey::LoweredBody(callee.function),
+            ]
+        })
+        .collect()
 }
 
 /// Folds one executable's settled semantic inputs into its immutable shared

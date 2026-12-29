@@ -2,7 +2,7 @@
 
 use super::super::drive::{FactKey, JobEffects, settled_uses};
 use super::super::executable_facts::{
-    field_filling_reaches, out_of_cycle_callee_facts, project_executable_facts, settled_callsites, settled_return,
+    field_filling_inputs, project_executable_facts, settled_callsites, settled_return,
 };
 use super::super::identity::ExecutableKey;
 use super::super::world::World;
@@ -62,8 +62,8 @@ pub(super) fn derive_executable_facts(
 
     let concluded_return = settled_return(world, tel, activation)?;
     let callsites = settled_callsites(world, tel, activation, &analysis)?;
-    let reaches = field_filling_reaches(world, executable, &callsites);
-    let unsettled: Vec<_> = reaches
+    let field_inputs = field_filling_inputs(world, activation, &analysis.callsites, &callsites);
+    let unsettled: Vec<_> = field_inputs
         .iter()
         .filter(|fact| !world.fact_is_settled(fact))
         .cloned()
@@ -75,21 +75,7 @@ pub(super) fn derive_executable_facts(
             ..JobEffects::default()
         });
     }
-    prerequisites.extend(reaches);
-    let callee_facts = out_of_cycle_callee_facts(world, executable, &callsites);
-    let unsettled: Vec<_> = callee_facts
-        .iter()
-        .filter(|fact| !world.fact_is_settled(fact))
-        .cloned()
-        .collect();
-    if !unsettled.is_empty() {
-        return Ok(JobEffects {
-            reads: settled_uses(prerequisites),
-            waits: settled_uses(unsettled),
-            ..JobEffects::default()
-        });
-    }
-    prerequisites.extend(callee_facts);
+    prerequisites.extend(field_inputs);
 
     let facts = project_executable_facts(world, tel, executable, analysis, concluded_return, callsites);
     let fact = FactKey::ExecutableFacts(executable.clone());

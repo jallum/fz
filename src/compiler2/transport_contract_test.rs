@@ -139,7 +139,8 @@ const SEAM_FACTS: &[(&str, &str)] = &[];
 // discover that fact missing, then wake once the fact lands
 // (`Job::missing_gates`). Each executable lays out its return and its body,
 // and each one that takes inputs its inputs: 21 return and 20 inputs jobs.
-const EXPECTED_OPERATOR_REF_NO_DUMP_JOB_STARTS: usize = 421;
+// The tuple in main needs no second run to learn how reduce returns.
+const EXPECTED_OPERATOR_REF_NO_DUMP_JOB_STARTS: usize = 420;
 const ENUM_REDUCE_OPERATOR_REF_SOURCE: &str = r#"
 def main() do
   {

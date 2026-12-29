@@ -1,0 +1,26 @@
+#---
+# purpose: A list implementation can dispatch through its own protocol again on the tail.
+# oracle: self
+# oracle.stamp: 1d04e9dd8a46ada4
+#---
+defprotocol Walk do
+  def walk(x, f)
+end
+defimpl Walk, for: List do
+  def walk([], _f), do: []
+  def walk([h | t], f), do: [f.(h) | Walk.walk(t, f)]
+end
+defimpl Walk, for: Tuple do
+  def walk({a, b}, f), do: {Walk.walk(a, f), Walk.walk(b, f)}
+end
+defimpl Walk, for: Integer do
+  def walk(n, f), do: f.(n)
+end
+defmodule Main do
+  def main() do
+    a = Walk.walk([1, 2], fn x -> x end)
+    IO.inspect(a)
+  end
+end
+
+Main.main()

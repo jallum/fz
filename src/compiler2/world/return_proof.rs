@@ -187,6 +187,12 @@ impl World {
         Ok(summary.settled(|answer| answer.value_so_far().unwrap_or(none)))
     }
 
+    /// A field can use a recursive call's value only when the whole answer is known.
+    pub(crate) fn proven_call_value(&self, summary: &CallSiteSummary) -> Option<Ty> {
+        self.prove_answer_whole(summary.return_ty, &summary.targets).ok()?;
+        summary.return_ty.value_so_far()
+    }
+
     /// Proves that `answer`, which `targets` gave a call, is all that will be
     /// answered. What it newly proved of a call cycle on the way.
     fn prove_answer_whole<'a>(

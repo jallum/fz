@@ -183,6 +183,7 @@ gh pr list --state open --limit 200 --json files --jq '.[].files[].path' | grep 
 | `02440-02449` | fz-5bq (`02380-02399` is full) |
 | `02450-02469` | fz-sm4 / fz-75p |
 | `02470-02489` | Elixir Parity (fz-i89, fz-sc8.418) |
+| `02490-02509` | fz-jxo |
 
 
 ### Routing and ordering
