@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T15:25:32Z",
+  "description": "Documentation step of fz-xfu, after every other ticket of the epic has landed. Each ticket updates the docs it touches as it lands; this one leaves the whole set as one internally consistent, correct artifact.\n\nScope: every agent doc and guide that describes types, unknowns, placeholders, never-returns, the settle, extern returns, projections or value types: at least .agents/docs/semantic-fixpoint.md, type-specialization.md, fact-engine.md, externs.md, set-theoretic-types.md, any-value.md, specs.md, type-world.md, semantic-authorities.md, and the .agents/docs.md index; search for more (rg for unknown, placeholder, never returns, settled, Option\u003cTy\u003e, value_types).\n\nStandard: gently pedagogic, concise prose that reads clearly from beginning to end; present tense, plain facts, each one provable from the code at the landing commit; no history, no ticket numbers in the prose. One concept, one home: the distinction between a type and a missing answer (the named states, the one place a cycle is concluded never to return, why none and any must be earned) is explained once, where a reader meets it first, and other docs point there. Nothing left that describes the removed mechanisms (placeholder any, the unknown side set, Option\u003cTy\u003e facts, unwrap_or fallbacks).\n\nDone when: a cold read of the touched docs in order finds no contradiction, no stale mechanism and no claim the code does not bear out (a fresh subagent reviewer checks this against the code and reports); the index points to the new home.",
+  "id": "fz-xfu.8",
+  "labels": [],
+  "parent": "fz-xfu",
+  "priority": 1,
+  "status": "open",
+  "title": "The documentation explains missing answers, from beginning to end",
+  "type": "task",
+  "updated_at": "2026-12-29T15:25:32Z"
+}
