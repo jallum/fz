@@ -391,6 +391,60 @@ fn no_settled_call_takes_an_open_return_for_the_whole() {
     }
 }
 
+/// `get/1` calls what an earlier round of itself returned. At first that is only
+/// the function that calls `down/1`, and the call names it. Then a message
+/// widens it to any value at all, and the call names nothing: it answers any
+/// value, and that is whole. The call site still keeps `down/1` from the earlier
+/// round, with a return nobody asked for again. No code may read that return, so
+/// a call that named nothing in its last round is not among those that code is
+/// made of. In every call that is, a whole answer means that each target's is.
+#[test]
+fn a_target_kept_from_an_earlier_round_never_reaches_settled_code() {
+    let mut settled = Settled::of(concat!(
+        "def down(0), do: 1\n",
+        "def down(n), do: down(n - 1)\n",
+        "def get(0), do: fn x -> down(x) end\n",
+        "def get(n) do\n",
+        "  f = get(n - 1)\n",
+        "  f.(2)\n",
+        "  receive do\n    message -> message\n  end\n",
+        "end\n",
+        "def main(), do: get(length([1]))\n",
+    ));
+    let executables = settled.build_executables();
+    let world = &settled.world;
+    let open = |answer: PathResult| answer.open().is_some();
+    let open_behind_a_whole_answer: HashSet<_> = world
+        .callsites
+        .resolved_sites()
+        .filter(|(_, summary)| !open(summary.return_ty) && summary.targets.iter().any(|target| open(target.return_ty)))
+        .map(|(key, _)| key.clone())
+        .collect();
+    let compiled: HashSet<_> = executables
+        .iter()
+        .map(|executable| executable.activation.clone())
+        .collect();
+    assert!(
+        open_behind_a_whole_answer
+            .iter()
+            .any(|key| compiled.contains(&key.activation)),
+        "code is made of a function whose call keeps an open target behind a whole answer"
+    );
+    for executable in &executables {
+        let facts = world.executable_facts(executable).expect("compiled code has its facts");
+        for &callsite in facts.callsites().keys() {
+            let key = CallSiteKey {
+                activation: executable.activation.clone(),
+                callsite,
+            };
+            assert!(
+                !open_behind_a_whole_answer.contains(&key),
+                "settled code reads a target whose return was never concluded: {key:?}"
+            );
+        }
+    }
+}
+
 /// The value one path gives is the whole return only when every other path is
 /// proven never to give one. A path into a loop with no way out is; a path into
 /// a function that never learned its answer is not, and the value beside it

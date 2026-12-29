@@ -172,6 +172,10 @@ impl World {
 
     /// The callsite with every return it names known: a type, or `none` where
     /// it is proven that the call never returns.
+    ///
+    /// `summary` is of a callsite the caller's last analysis resolved. What such
+    /// a call answers joins what each of its targets does, so when nothing of
+    /// the answer is open, nothing of a target's return is either.
     pub(crate) fn settle_callsite(
         &mut self,
         tel: &impl Telemetry,

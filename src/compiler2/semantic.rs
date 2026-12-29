@@ -176,13 +176,15 @@ impl UnknownWhy {
     /// The one reason kept of two paths that are both open. A wait is kept
     /// before any other, because it ends with this run made again. `PartnerRead`
     /// gives way to any other, so an answer that is still open for it waits on
-    /// callees and on nothing else. Of two other reasons either would do, and
-    /// the first is kept.
+    /// callees and on nothing else. Of two other reasons either would do. The one
+    /// whose name sorts first is kept, which is arbitrary, but is the same one
+    /// whichever path was looked at first.
     fn joined(self, other: Self) -> Self {
         match (self, other) {
             (UnknownWhy::Awaited, _) | (_, UnknownWhy::Awaited) => UnknownWhy::Awaited,
             (UnknownWhy::PartnerRead, why) | (why, UnknownWhy::PartnerRead) => why,
-            (first, _) => first,
+            (one, other) if one.name() <= other.name() => one,
+            (_, other) => other,
         }
     }
 
@@ -1419,7 +1421,10 @@ pub struct ActivationAnalysis {
     /// Tail entries whose direct call was explicitly proved unreachable by
     /// source analysis, even though the generated dispatch can name them.
     pub unreachable_call_tails: Vec<ControlEntryId>,
-    /// The callsites this analysis resolved.
+    /// The callsites this analysis resolved, and no others. A callsite it did
+    /// not resolve may keep the targets an earlier one named, whose returns
+    /// nobody asked for again, so settled code is made from this list and not
+    /// from every summary there is.
     pub callsites: Vec<CallSiteId>,
     /// The callsites it reached and learned nothing of: they name no target,
     /// and what they answer is unknown.

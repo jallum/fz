@@ -204,10 +204,10 @@ impl that faults on its own kind does not doom the call.
 One refusal is reported without that proof. An extern refuses a row that
 overlaps its domain without fitting whole, and such a call has no run-time form:
 the extern has no clause tests to sort the row's values. Its `Refused.partial` is
-set (`AppliedFunctionContract::overlapped` on an extern), and `proven_refusals`
-reports every held partial refusal, whether or not every path into the call
-faults. A closure that is one of two a call may reach is refused for it (fixture
-`02403`). A row disjoint from the extern's domain is not partial: it raises at
+set (`DeclaredRow::partial`, which is `AppliedFunctionContract::overlapped` on an
+extern), and `proven_refusals` reports every held partial refusal, whether or
+not every path into the call faults. A closure that is one of two a call may
+reach is refused for it (fixture `02403`). A row disjoint from the extern's domain is not partial: it raises at
 run time and is reported only when proven. Call target selection alone
 cannot distinguish an unconditional invocation from one in an optional branch
 (fz-5bq.12.1). Within one row's walk,
@@ -812,7 +812,9 @@ path may still answer. Of two reasons for being open one is kept
 (`UnknownWhy::joined`), and two facts decide which. `Awaited` is kept before any
 other, because the wait ends with the run made again. `PartnerRead` gives way to
 any other, so an answer that is open for `PartnerRead` waits on callees and on
-nothing else. Several targets of one call join by the same rule, and a call that
+nothing else. Between two other reasons the choice is arbitrary, and the one whose
+name sorts first is kept, so the answer does not depend on which path was joined
+first. Several targets of one call join by the same rule, and a call that
 is open for `Awaited` hands no value on (`deliver_call_return`).
 
 What an open answer allows depends on who reads it. The walk, and every reader
@@ -942,6 +944,29 @@ never reads an unknown return, and its tests publish the unknown by hand
 `ActivationAnalysis::unanswered_callsites` lists the call sites that name no
 target and are open. No callee can close one, so the first is that error.
 `settled_return` asks the same of the activation's own return.
+
+Settled code is made of the call sites in `ActivationAnalysis::callsites`, which
+are those the last analysis resolved. A call site can stop resolving. Here the
+callee is first the function `get(0)` returns, and then, once a message has
+widened the return of `get/1`, any value at all:
+
+```fz
+def get(0), do: fn x -> down(x) end
+def get(n) do
+  f = get(n - 1)
+  f.(2)
+  receive do
+    message -> message
+  end
+end
+```
+
+The call `f.(2)` then answers `Value(any)` and names no target, while its
+stored summary keeps `down/1` with a return that is open. The site is in neither
+list, so no code reads that return. For a site in `callsites` the call's answer
+joins what each of its targets answers, so an answer that is whole has no open
+target behind it, and proving the answer proves every return the settled summary
+holds.
 
 `none` is a subtype of every type, so a reader that asks whether a settled
 return fits somewhere asks first whether the call returns at all.
