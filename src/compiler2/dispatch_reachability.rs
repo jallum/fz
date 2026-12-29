@@ -11,6 +11,7 @@ use crate::dispatch_matrix::{
 };
 use crate::ground_value::GroundValue;
 
+use super::region_proof::EqualityOperands;
 use super::semantic::ActivationInputRow;
 use super::types::{KeyAt, MapKey, Ty, Types};
 
@@ -92,14 +93,17 @@ pub(crate) fn calculate_supported_dispatch(
     support: &RowSupport,
 ) -> DispatchReachability {
     let any = types.any();
-    // The runtime envelope answers "what could this be at runtime", which is
-    // `any` for a type variable -- right for deciding reachability, since no
-    // runtime test can test a variable. But these same roots are refined into
-    // `outcome_inputs`, which TYPES each clause's parameters, and there a
-    // variable means not-yet-known rather than "anything". Envelope only the
-    // slots some test actually looks at: a slot no test names cannot change
-    // any outcome, so passing it through unchanged keeps the fixpoint's
-    // pending bindings intact (fz-f98.14.11).
+    // Every value a test reads -- a subject's root, a pin -- enters at its
+    // runtime envelope, which answers "what could this be at runtime": `any`
+    // for a type variable, since no runtime test can test a variable. A pin
+    // held at a variable may equal any subject, so it proves nothing.
+    //
+    // But the roots are also refined into `outcome_inputs`, which TYPES each
+    // clause's parameters, and there a variable means not-yet-known rather
+    // than "anything". Envelope only the root slots some test actually looks
+    // at: a slot no test names cannot change any outcome, so passing it
+    // through unchanged keeps the fixpoint's pending bindings intact
+    // (fz-f98.14.11). A pin types no parameter, so every pin is enveloped.
     let roots = (0..plan.input_count)
         .map(|ordinal| {
             let input = inputs.get(ordinal).copied().unwrap_or(any);
@@ -110,11 +114,15 @@ pub(crate) fn calculate_supported_dispatch(
             }
         })
         .collect::<Vec<_>>();
+    let scope_pins = scope_pins
+        .iter()
+        .map(|pin| pin.map(|ty| types.runtime_envelope(ty)))
+        .collect::<Vec<_>>();
     let mut calculator = ReachabilityCalculator {
         support,
         types,
         plan,
-        scope_pins,
+        scope_pins: &scope_pins,
         visited: HashSet::default(),
         outcomes: BTreeSet::new(),
         outcome_inputs: BTreeSet::new(),
@@ -438,23 +446,6 @@ impl ReachabilityCalculator<'_> {
         sense: ProofSense,
     ) -> Option<Cow<'s, ReachabilityState>> {
         let subject = predicate.subject;
-        if let Region::Equal(ComparisonValue::Subject(earlier)) = predicate.region {
-            let Some((ordinal, equal)) = self.sibling_equality(&state, subject, earlier) else {
-                return Some(state);
-            };
-            let root = state.roots[ordinal];
-            let selected = match sense {
-                ProofSense::Holds => self.types.intersect(root, equal),
-                ProofSense::DoesNotHold => self.types.difference(root, equal),
-            };
-            if self.types.is_empty(&selected) {
-                return None;
-            }
-            if selected != root {
-                state.to_mut().roots[ordinal] = selected;
-            }
-            return Some(state);
-        }
         self.record_list_shape(&mut state, predicate, subject, sense)?;
         if sense == ProofSense::Holds && self.key_present_holds_nothing(&state, predicate) {
             return None;
@@ -462,7 +453,29 @@ impl ReachabilityCalculator<'_> {
         if let Region::MapKeyPresent { key } = &predicate.region {
             return self.select_by_map_key(state, subject, key, sense);
         }
-        let proof = predicate.region.proves(self.types, Some(self.plan));
+        let state = self.narrow_by(state, subject, &predicate.region, sense)?;
+        let Region::Equal(ComparisonValue::Subject(earlier)) = predicate.region else {
+            return Some(state);
+        };
+        // Equality is symmetric: the earlier subject equals this one too.
+        let state = self.narrow_by(state, earlier, &Region::Equal(ComparisonValue::Subject(subject)), sense)?;
+        self.link_equal_siblings(state, subject, earlier, sense)
+    }
+
+    /// Narrows `subject` by what `region` proves of it on the `sense` edge.
+    fn narrow_by<'s>(
+        &mut self,
+        mut state: Cow<'s, ReachabilityState>,
+        subject: SubjectId,
+        region: &Region<Ty>,
+        sense: ProofSense,
+    ) -> Option<Cow<'s, ReachabilityState>> {
+        let mut operands = HeldOperands {
+            plan: self.plan,
+            roots: &state.roots,
+            scope_pins: self.scope_pins,
+        };
+        let proof = region.proves(self.types, Some(self.plan), &mut operands);
         let Some(hit) = proof.hit() else {
             return Some(state);
         };
@@ -581,6 +594,34 @@ impl ReachabilityCalculator<'_> {
             ProofSense::Holds => matched,
             ProofSense::DoesNotHold => missed,
         }?;
+        if selected != root {
+            state.to_mut().roots[ordinal] = selected;
+        }
+        Some(state)
+    }
+
+    /// Two fields of one tuple that are equal are linked in the tuple's type,
+    /// the one shape the lattice can state two equal positions in: on the
+    /// edge that matches the tuple keeps the pairs whose fields agree, and on
+    /// the other the pairs whose fields differ.
+    fn link_equal_siblings<'s>(
+        &mut self,
+        mut state: Cow<'s, ReachabilityState>,
+        left: SubjectId,
+        right: SubjectId,
+        sense: ProofSense,
+    ) -> Option<Cow<'s, ReachabilityState>> {
+        let Some((ordinal, equal)) = self.sibling_equality(&state, left, right) else {
+            return Some(state);
+        };
+        let root = state.roots[ordinal];
+        let selected = match sense {
+            ProofSense::Holds => self.types.intersect(root, equal),
+            ProofSense::DoesNotHold => self.types.difference(root, equal),
+        };
+        if self.types.is_empty(&selected) {
+            return None;
+        }
         if selected != root {
             state.to_mut().roots[ordinal] = selected;
         }
@@ -813,6 +854,24 @@ fn map_value_key(
             })
         }
         ComparisonValue::Subject(_) => None,
+    }
+}
+
+/// The values an equality question compares with, at the types a path's
+/// roots give them.
+struct HeldOperands<'a> {
+    plan: &'a PatternDispatchPlan<Ty>,
+    roots: &'a [Ty],
+    scope_pins: &'a [Option<Ty>],
+}
+
+impl EqualityOperands for HeldOperands<'_> {
+    fn pinned(&mut self, _: &mut Types, pin: PinnedValueId) -> Option<Ty> {
+        pinned_ty(self.plan, self.roots, self.scope_pins, pin)
+    }
+
+    fn subject(&mut self, types: &mut Types, subject: SubjectId) -> Option<Ty> {
+        Some(project_subject(types, self.plan, self.roots, self.scope_pins, subject))
     }
 }
 

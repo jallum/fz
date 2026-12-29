@@ -1,0 +1,27 @@
+Main.first/2[int | :c, int] | @93-103 | direct | Main.g_first/1(int) => {:same, int} => {:same, int}
+Main.main/0[] | @393-414 | direct | Kernel.length/1([binary]) => int => int
+Main.main/0[] | @400-413 | direct | System.argv/0() => [binary] => [binary]
+Main.main/0[] | @420-626 | direct | Enum.reduce/3([int, ...], [], (a2_p0, a2_p1 -> a2_r)) => [:no | {:same, int}, ...] => [:no | {:same, int}, ...]
+Main.main/0[] | @420-626 | direct | Enum.reverse/1([:no | {:same, int}, ...]) => [:no | {:same, int}, ...] => [:no | {:same, int}, ...]
+Main.main/0[] | @433-438 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0#lambda@0/2[int, [:no | {:same, int}, ...]] | @449-498 | direct | IO.inspect/2(:no | {:same, int}, [{:label, binary}, ...]) => :no | {:same, int} => :no | {:same, int}
+Main.main/0#lambda@0/2[int, [:no | {:same, int}, ...]] | @460-481 | direct | Main.first/2(int | :c, int) => :no | {:same, int} => :no | {:same, int}
+Main.main/0#lambda@0/2[int, [:no | {:same, int}, ...]] | @466-477 | direct | Main.pick_num/1(int) => int | :c => int | :c
+Main.main/0#lambda@0/2[int, [:no | {:same, int}, ...]] | @505-556 | direct | IO.inspect/2(:no | {:same, int}, [{:label, binary}, ...]) => :no | {:same, int} => :no | {:same, int}
+Main.main/0#lambda@0/2[int, [:no | {:same, int}, ...]] | @516-538 | direct | Main.second/2(int, int | :c) => :no | {:same, int} => :no | {:same, int}
+Main.main/0#lambda@0/2[int, [:no | {:same, int}, ...]] | @526-537 | direct | Main.pick_num/1(int) => int | :c => int | :c
+Main.main/0#lambda@0/2[int, [:no | {:same, int}, ...]] | @563-618 | direct | IO.inspect/2(:no | {:same, int}, [{:label, binary}, ...]) => :no | {:same, int} => :no | {:same, int}
+Main.main/0#lambda@0/2[int, [:no | {:same, int}, ...]] | @574-600 | direct | Main.nested/1({int | :c, {int}}) => :no | {:same, int} => :no | {:same, int}
+Main.main/0#lambda@0/2[int, [:no | {:same, int}, ...]] | @582-593 | direct | Main.pick_num/1(int) => int | :c => int | :c
+Main.main/0#lambda@0/2[int, []] | @449-498 | direct | IO.inspect/2(:no | {:same, int}, [{:label, binary}, ...]) => :no | {:same, int} => :no | {:same, int}
+Main.main/0#lambda@0/2[int, []] | @460-481 | direct | Main.first/2(int | :c, int) => :no | {:same, int} => :no | {:same, int}
+Main.main/0#lambda@0/2[int, []] | @466-477 | direct | Main.pick_num/1(int) => int | :c => int | :c
+Main.main/0#lambda@0/2[int, []] | @505-556 | direct | IO.inspect/2(:no | {:same, int}, [{:label, binary}, ...]) => :no | {:same, int} => :no | {:same, int}
+Main.main/0#lambda@0/2[int, []] | @516-538 | direct | Main.second/2(int, int | :c) => :no | {:same, int} => :no | {:same, int}
+Main.main/0#lambda@0/2[int, []] | @526-537 | direct | Main.pick_num/1(int) => int | :c => int | :c
+Main.main/0#lambda@0/2[int, []] | @563-618 | direct | IO.inspect/2(:no | {:same, int}, [{:label, binary}, ...]) => :no | {:same, int} => :no | {:same, int}
+Main.main/0#lambda@0/2[int, []] | @574-600 | direct | Main.nested/1({int | :c, {int}}) => :no | {:same, int} => :no | {:same, int}
+Main.main/0#lambda@0/2[int, []] | @582-593 | direct | Main.pick_num/1(int) => int | :c => int | :c
+Main.nested/1[{int | :c, {int}}] | @229-240 | direct | Main.g_nested/1(int) => {:same, int} => {:same, int}
+Main.second/2[int, int | :c] | @160-171 | direct | Main.g_second/1(int) => {:same, int} => {:same, int}
+main/0[] | @638-649 | direct | Main.main/0() => [:no | {:same, int}, ...] => [:no | {:same, int}, ...]

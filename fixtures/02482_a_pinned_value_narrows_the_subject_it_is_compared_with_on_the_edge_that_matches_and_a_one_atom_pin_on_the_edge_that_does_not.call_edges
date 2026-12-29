@@ -1,0 +1,32 @@
+Main.any_int/2[int | :c, int] | @272-282 | direct | Main.hit_int/1(int) => {:hit, int} => {:hit, int}
+Main.any_int/2[int | :c, int] | @294-305 | direct | Main.miss_int/1(int | :c) => {:miss, int | :c} => {:miss, int | :c}
+Main.main/0[] | @470-491 | direct | Kernel.length/1([binary]) => int => int
+Main.main/0[] | @477-490 | direct | System.argv/0() => [binary] => [binary]
+Main.main/0[] | @497-714 | direct | Enum.reduce/3([int, ...], [], (a2_p0, a2_p1 -> a2_r)) => [{:hit | :miss, int} | {:miss, int | :c}, ...] => [{:hit | :miss, int} | {:miss, int | :c}, ...]
+Main.main/0[] | @497-714 | direct | Enum.reverse/1([{:hit | :miss, int} | {:miss, int | :c}, ...]) => [{:hit | :miss, int} | {:miss, int | :c}, ...] => [{:hit | :miss, int} | {:miss, int | :c}, ...]
+Main.main/0[] | @510-515 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0#lambda@0/2[int, int, [{:hit | :miss, int} | {:miss, int | :c}, ...]] | @526-574 | direct | IO.inspect/2({:hit, :a} | {:miss, :b}, [{:label, binary}, ...]) => {:hit, :a} | {:miss, :b} => {:hit, :a} | {:miss, :b}
+Main.main/0#lambda@0/2[int, int, [{:hit | :miss, int} | {:miss, int | :c}, ...]] | @537-554 | direct | Main.one_atom/1(:a | :b) => {:hit, :a} | {:miss, :b} => {:hit, :a} | {:miss, :b}
+Main.main/0#lambda@0/2[int, int, [{:hit | :miss, int} | {:miss, int | :c}, ...]] | @546-553 | direct | Main.pick/1(int) => :a | :b => :a | :b
+Main.main/0#lambda@0/2[int, int, [{:hit | :miss, int} | {:miss, int | :c}, ...]] | @581-638 | direct | IO.inspect/2({:hit | :miss, int} | {:miss, int | :c}, [{:label, binary}, ...]) => {:hit | :miss, int} | {:miss, int | :c} => {:hit | :miss, int} | {:miss, int | :c}
+Main.main/0#lambda@0/2[int, int, [{:hit | :miss, int} | {:miss, int | :c}, ...]] | @592-619 | direct | Main.any_int/2(int | :c, int) => {:hit | :miss, int} | {:miss, int | :c} => {:hit | :miss, int} | {:miss, int | :c}
+Main.main/0#lambda@0/2[int, int, [{:hit | :miss, int} | {:miss, int | :c}, ...]] | @600-611 | direct | Main.pick_num/1(int) => int | :c => int | :c
+Main.main/0#lambda@0/2[int, int, [{:hit | :miss, int} | {:miss, int | :c}, ...]] | @613-618 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0#lambda@0/2[int, int, [{:hit | :miss, int} | {:miss, int | :c}, ...]] | @645-706 | direct | IO.inspect/2({:hit | :miss, int} | {:miss, int | :c}, [{:label, binary}, ...]) => {:hit | :miss, int} | {:miss, int | :c} => {:hit | :miss, int} | {:miss, int | :c}
+Main.main/0#lambda@0/2[int, int, [{:hit | :miss, int} | {:miss, int | :c}, ...]] | @656-683 | direct | Main.any_int/2(int | :c, int) => {:hit | :miss, int} | {:miss, int | :c} => {:hit | :miss, int} | {:miss, int | :c}
+Main.main/0#lambda@0/2[int, int, [{:hit | :miss, int} | {:miss, int | :c}, ...]] | @664-675 | direct | Main.pick_num/1(int) => int | :c => int | :c
+Main.main/0#lambda@0/2[int, int, [{:hit | :miss, int} | {:miss, int | :c}, ...]] | @677-682 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0#lambda@0/2[int, int, []] | @526-574 | direct | IO.inspect/2({:hit, :a} | {:miss, :b}, [{:label, binary}, ...]) => {:hit, :a} | {:miss, :b} => {:hit, :a} | {:miss, :b}
+Main.main/0#lambda@0/2[int, int, []] | @537-554 | direct | Main.one_atom/1(:a | :b) => {:hit, :a} | {:miss, :b} => {:hit, :a} | {:miss, :b}
+Main.main/0#lambda@0/2[int, int, []] | @546-553 | direct | Main.pick/1(int) => :a | :b => :a | :b
+Main.main/0#lambda@0/2[int, int, []] | @581-638 | direct | IO.inspect/2({:hit | :miss, int} | {:miss, int | :c}, [{:label, binary}, ...]) => {:hit | :miss, int} | {:miss, int | :c} => {:hit | :miss, int} | {:miss, int | :c}
+Main.main/0#lambda@0/2[int, int, []] | @592-619 | direct | Main.any_int/2(int | :c, int) => {:hit | :miss, int} | {:miss, int | :c} => {:hit | :miss, int} | {:miss, int | :c}
+Main.main/0#lambda@0/2[int, int, []] | @600-611 | direct | Main.pick_num/1(int) => int | :c => int | :c
+Main.main/0#lambda@0/2[int, int, []] | @613-618 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0#lambda@0/2[int, int, []] | @645-706 | direct | IO.inspect/2({:hit | :miss, int} | {:miss, int | :c}, [{:label, binary}, ...]) => {:hit | :miss, int} | {:miss, int | :c} => {:hit | :miss, int} | {:miss, int | :c}
+Main.main/0#lambda@0/2[int, int, []] | @656-683 | direct | Main.any_int/2(int | :c, int) => {:hit | :miss, int} | {:miss, int | :c} => {:hit | :miss, int} | {:miss, int | :c}
+Main.main/0#lambda@0/2[int, int, []] | @664-675 | direct | Main.pick_num/1(int) => int | :c => int | :c
+Main.main/0#lambda@0/2[int, int, []] | @677-682 | direct | Kernel.+/2(int, int) => int => int
+Main.one_atom/1[:a | :b] | @178-184 | direct | Main.hit/1(:a) => {:hit, :a} => {:hit, :a}
+Main.one_atom/1[:a | :b] | @196-203 | direct | Main.miss/1(:b) => {:miss, :b} => {:miss, :b}
+main/0[] | @726-737 | direct | Main.main/0() => [{:hit | :miss, int} | {:miss, int | :c}, ...] => [{:hit | :miss, int} | {:miss, int | :c}, ...]

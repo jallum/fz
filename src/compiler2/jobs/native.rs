@@ -53,6 +53,7 @@ use super::super::dispatch_reachability::{bit_field_ty, project_subject_from};
 use super::super::identity::{FieldRecipe, RootId};
 use super::super::key_read::{KeyRead, key_read};
 use super::super::pull::{ProductKey, ProductReadContext, ProductValue, PullOutcome};
+use super::super::region_proof::NoOperands;
 use super::super::semantic::{RuntimeDemand, ShapeDemand, UndefinedFunction};
 use super::super::transport::{BoundValue, CallableId, ShapeDescr, ShapeId, TransportLayout};
 use super::super::types::{ClosureTarget, Ty, Types};
@@ -4623,7 +4624,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         let held = self.runtime_ty_of(ctx, subject);
         let types = self.world.types_mut();
         // A map-size question proves its subject a map whichever size it asks.
-        let Some(domain) = Region::MapSize(0).proves(types, Some(plan)).hit() else {
+        let Some(domain) = Region::MapSize(0).proves(types, Some(plan), &mut NoOperands).hit() else {
             return Ok(None);
         };
         let tested_here = types.intersect(*tested, held);
@@ -4695,7 +4696,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         let held = ctx.ty_of(var);
         let can_be = self.runtime_ty_of(ctx, var);
         let types = self.world.types_mut();
-        let Some(hit) = predicate.region.proves(types, Some(plan)).hit() else {
+        let Some(hit) = predicate.region.proves(types, Some(plan), &mut NoOperands).hit() else {
             return;
         };
         let proven = types.intersect(can_be, hit);
@@ -4744,7 +4745,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         subject: SubjectId,
         region: &Region<Ty>,
     ) -> Result<bool, FatalError> {
-        let Some(hit) = region.proves(self.world.types_mut(), Some(plan)).hit() else {
+        let Some(hit) = region.proves(self.world.types_mut(), Some(plan), &mut NoOperands).hit() else {
             return Ok(false);
         };
         let &NativeBoundValue::Runtime(var) = self.dispatch_subject_value(ctx, plan, state, subject)? else {

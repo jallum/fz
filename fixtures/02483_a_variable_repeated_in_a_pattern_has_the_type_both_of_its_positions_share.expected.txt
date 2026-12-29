@@ -1,0 +1,6 @@
+first: {:same, 1}
+second: {:same, 1}
+nested: {:same, 1}
+first: :no
+second: :no
+nested: :no

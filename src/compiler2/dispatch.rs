@@ -21,6 +21,7 @@ use crate::source::Span;
 
 use super::identity::FunctionId;
 use super::namespace::Namespace;
+use super::region_proof::NoOperands;
 use super::types::Ty;
 use super::world::World;
 
@@ -154,16 +155,16 @@ where
     fn complement(&mut self, regions: &[Region<Ty>]) -> Option<Region<Ty>> {
         let types = self.world.types_mut();
         let (first, rest) = regions.split_first()?;
-        let first = first.proves(types, None);
-        let all = rest
-            .iter()
-            .fold(first, |all, region| all.and(region.proves(types, None), types));
+        let first = first.proves(types, None, &mut NoOperands);
+        let all = rest.iter().fold(first, |all, region| {
+            all.and(region.proves(types, None, &mut NoOperands), types)
+        });
         all.complement(types).map(Region::Type)
     }
 
     fn holds_at_literal(&mut self, region: &Region<Ty>, literal: &GroundValue) -> Option<bool> {
         let types = self.world.types_mut();
-        region.proves(types, None).at_literal(types, literal)
+        region.proves(types, None, &mut NoOperands).at_literal(types, literal)
     }
 
     /// The bodies some input can reach: the typed reachability calculator asked

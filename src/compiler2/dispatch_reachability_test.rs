@@ -1456,3 +1456,41 @@ fn a_truthy_subject_folds_to_the_body_and_a_boolean_is_asked_once() {
     let plan = trimmed_for(&mut types, truthiness_plan(), boolean);
     assert_eq!(test_count(&plan), 1, "a boolean is asked only whether it is `false`");
 }
+
+/// A pin the enclosing scope holds at a type variable is a value nothing typed:
+/// at run time it may equal any subject. So `^p` (or `{:tag, ^p}`) must keep its
+/// arm whatever the subject is, the way a subject input nothing types keeps
+/// every arm.
+#[test]
+fn a_pin_held_at_a_type_variable_keeps_the_arm_it_may_equal() {
+    let element = |pattern| Spanned::dummy(pattern);
+    let pin = || Pattern::Pinned(Var::user("p"));
+    let mut types = Types::new();
+    let alpha = types.type_var(TypeVarId(0));
+    let int = types.int();
+    let tag = types.atom_lit("tag");
+    let tagged = types.tuple(&[tag, int]);
+    let k = types.atom_lit("k");
+    let cases = [
+        ("an integer", pin(), int),
+        (
+            "{:tag, int}",
+            Pattern::Tuple(vec![element(Pattern::Atom("tag".into())), element(pin())]),
+            tagged,
+        ),
+        ("the atom :k", pin(), k),
+    ];
+    for (subject, pattern, input) in cases {
+        let plan = pattern_dispatch_from_source(SourcePatternRows::lexical(
+            1,
+            vec![row(pattern, 0), row(Pattern::Wildcard, 1)],
+        ))
+        .expect("a pinned pattern and a catch-all compile");
+        let reachability = calculate_dispatch_reachability(&mut types, &plan, &[input], &[Some(alpha)]);
+        assert_eq!(
+            reachable_body_ids(&plan, &reachability),
+            vec![0, 1],
+            "a pin held at a type variable may equal {subject}, so its arm stays"
+        );
+    }
+}

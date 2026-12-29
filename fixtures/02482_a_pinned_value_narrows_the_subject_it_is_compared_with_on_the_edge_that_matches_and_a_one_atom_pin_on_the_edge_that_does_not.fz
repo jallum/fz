@@ -1,0 +1,47 @@
+#---
+# purpose: "a case pattern ^x compares its subject with the pinned value: on the arm that matches, the subject has the pin's type (hit/1 is keyed at :a, hit_int/1 at int), and on the arm after it the subject has lost the pin's one atom (miss/1 is keyed at :b) but keeps every integer, since an integer that is not the pinned one may still be any integer (miss_int/1 is keyed at int | :c)"
+# oracle: self
+# oracle.stamp: 01f6b50e5ffacced
+# root: main/0
+# snapshot.call_edges: call_edges
+#---
+defmodule Main do
+  def pick(0), do: :a
+  def pick(_), do: :b
+
+  def pick_num(0), do: 1
+  def pick_num(_), do: :c
+
+  def one_atom(v) do
+    x = :a
+
+    case v do
+      w = ^x -> hit(w)
+      w -> miss(w)
+    end
+  end
+
+  def any_int(v, x) do
+    case v do
+      w = ^x -> hit_int(w)
+      w -> miss_int(w)
+    end
+  end
+
+  def hit(w), do: {:hit, w}
+  def miss(w), do: {:miss, w}
+  def hit_int(w), do: {:hit, w}
+  def miss_int(w), do: {:miss, w}
+
+  def main() do
+    n = length(System.argv())
+
+    for k <- [n, n + 1] do
+      IO.inspect(one_atom(pick(k)), label: "one atom")
+      IO.inspect(any_int(pick_num(k), n + 1), label: "any int")
+      IO.inspect(any_int(pick_num(k), n + 2), label: "another int")
+    end
+  end
+end
+
+Main.main()

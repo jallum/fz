@@ -1,0 +1,31 @@
+{:nested_map, 7}
+{:nested_list, 5}
+:nested_other
+{:pinned_key, 1}
+{:literal_key, 2}
+:no_key
+{:key_in, 1}
+:key_not_in
+:pinned_equal
+:pinned_differ
+{:in, :a}
+{:big, 5}
+:member_other
+{:with_ok, 4}
+{:with_error, :e}
+{:with_other, :q}
+{:nibble, 10, 12}
+{:bits_other, :q}
+{:prefix, "c"}
+{:prefix_other, "xbc"}
+{:struct, 1}
+{:map, 2}
+{:structure_other, :q}
+:guard_equal
+:guard_differ
+:received_equal
+{:received_differ, 3}
+:closures_equal
+:closures_equal
+{:literal_equal, 3}
+{:literal_differ, 4}

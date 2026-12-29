@@ -6,7 +6,7 @@
 //! type the test proved.
 
 use crate::dispatch_matrix::pattern::PatternDispatchPlan;
-use crate::dispatch_matrix::{ComparisonValue, ListRegion, Region};
+use crate::dispatch_matrix::{ComparisonValue, ListRegion, PinnedValueId, Region, SubjectId};
 use crate::ground_value::GroundValue;
 
 use super::types::{Ty, Types};
@@ -91,27 +91,67 @@ impl RegionProof {
     }
 }
 
+/// The values an equality question may compare its subject with, other than
+/// a literal, typed as the reader holds them: a pinned variable, and a subject
+/// of the same pattern asked before.
+pub(crate) trait EqualityOperands {
+    fn pinned(&mut self, types: &mut Types, pin: PinnedValueId) -> Option<Ty>;
+    fn subject(&mut self, types: &mut Types, subject: SubjectId) -> Option<Ty>;
+}
+
+/// A reader that types only a literal operand: a guard being unfolded and a
+/// literal being asked about hold no values, and native lowering reads a
+/// proof only for the layout of the subject it tested.
+pub(crate) struct NoOperands;
+
+impl EqualityOperands for NoOperands {
+    fn pinned(&mut self, _: &mut Types, _: PinnedValueId) -> Option<Ty> {
+        None
+    }
+
+    fn subject(&mut self, _: &mut Types, _: SubjectId) -> Option<Ty> {
+        None
+    }
+}
+
+/// The type of the value an equality question compares its subject with, as
+/// the running program reads it: a brand is a typing fact the comparison
+/// cannot see, so two values of differently branded types may be equal.
+fn operand_type(types: &mut Types, operand: &ComparisonValue, operands: &mut dyn EqualityOperands) -> Option<Ty> {
+    let ty = match operand {
+        ComparisonValue::Const(value) => value.ty(types),
+        ComparisonValue::Pinned(pin) => operands.pinned(types, *pin)?,
+        ComparisonValue::Subject(subject) => operands.subject(types, *subject)?,
+    };
+    Some(types.runtime_reading(&ty))
+}
+
 impl Region<Ty> {
     /// What passing and failing this question proves of its subject.
     ///
     /// `plan` is the plan that asks the question, which holds a bitstring
     /// question's fields. A question read before its plan exists, while a
     /// guard is being unfolded, proves of a bitstring only that it is one.
-    pub(crate) fn proves(&self, types: &mut Types, plan: Option<&PatternDispatchPlan<Ty>>) -> RegionProof {
+    /// `operands` types the value an equality question compares with.
+    pub(crate) fn proves(
+        &self,
+        types: &mut Types,
+        plan: Option<&PatternDispatchPlan<Ty>>,
+        operands: &mut dyn EqualityOperands,
+    ) -> RegionProof {
         let any = types.any();
         match self {
             Region::Type(ty) => RegionProof::exactly(*ty),
-            Region::Equal(ComparisonValue::Const(value)) => {
-                let ty = value.ty(types);
-                if types.as_atom_singleton(&ty).is_some() {
-                    RegionProof::exactly(ty)
-                } else {
-                    RegionProof::holders(ty)
-                }
-            }
-            Region::Equal(ComparisonValue::Pinned(_) | ComparisonValue::Subject(_)) | Region::Guard(_) => {
-                RegionProof::nothing()
-            }
+            // The question compares strictly (`===`), so an equal value has
+            // the operand's type. Only an operand whose type is one atom is
+            // the whole of its type: a value unequal to `3` may be any other
+            // integer.
+            Region::Equal(operand) => match operand_type(types, operand, operands) {
+                Some(ty) if types.as_atom_singleton(&ty).is_some() => RegionProof::exactly(ty),
+                Some(ty) => RegionProof::holders(ty),
+                None => RegionProof::nothing(),
+            },
+            Region::Guard(_) => RegionProof::nothing(),
             Region::TupleArity(arity) => {
                 let fields = types.repeat(any, *arity as usize);
                 RegionProof::exactly(types.tuple(&fields))

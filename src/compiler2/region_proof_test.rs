@@ -4,7 +4,31 @@ use crate::dispatch_matrix::pattern::{PatternRow, RowTarget, SourcePatternRows, 
 use crate::dispatch_matrix::{BitstringShape, DispatchNode, GuardId, PinnedValueId, RegionPredicate, SubjectId};
 
 fn proof(types: &mut Types, region: Region<Ty>) -> RegionProof {
-    region.proves(types, None)
+    region.proves(types, None, &mut NoOperands)
+}
+
+/// A reader holding one pinned value and one earlier subject, each at `held`.
+struct Held(Ty);
+
+impl EqualityOperands for Held {
+    fn pinned(&mut self, _: &mut Types, _: PinnedValueId) -> Option<Ty> {
+        Some(self.0)
+    }
+
+    fn subject(&mut self, _: &mut Types, _: SubjectId) -> Option<Ty> {
+        Some(self.0)
+    }
+}
+
+fn held_proof(types: &mut Types, region: &Region<Ty>, held: Ty) -> RegionProof {
+    region.proves(types, None, &mut Held(held))
+}
+
+fn variable_equalities() -> [Region<Ty>; 2] {
+    [
+        Region::Equal(ComparisonValue::Pinned(PinnedValueId(0))),
+        Region::Equal(ComparisonValue::Subject(SubjectId(0))),
+    ]
 }
 
 fn assert_exactly(types: &mut Types, region: Region<Ty>, expected: Ty) {
@@ -67,14 +91,58 @@ fn a_number_or_binary_literal_proves_its_kind_only_where_it_matched() {
     }
 }
 
+/// A pinned value or an earlier subject is typed like a literal: one atom is
+/// the whole of its type, so the miss edge takes it away.
 #[test]
-fn a_pinned_or_repeated_variable_equality_and_a_residual_guard_prove_nothing() {
+fn a_variable_equality_to_a_value_of_one_atom_passes_exactly_that_atom() {
     let mut types = Types::new();
-    for region in [
-        Region::Equal(ComparisonValue::Pinned(PinnedValueId(0))),
-        Region::Equal(ComparisonValue::Subject(SubjectId(0))),
-        Region::Guard(GuardId(0)),
-    ] {
+    let ok = types.atom_lit("ok");
+    for region in variable_equalities() {
+        let proof = held_proof(&mut types, &region, ok);
+        assert_eq!(
+            proof,
+            RegionProof::exactly(ok),
+            "{region:?} against a value held at :ok"
+        );
+    }
+}
+
+#[test]
+fn a_variable_equality_to_a_value_of_a_wider_type_proves_that_type_only_where_it_matched() {
+    let mut types = Types::new();
+    let int = types.int();
+    for region in variable_equalities() {
+        let proof = held_proof(&mut types, &region, int);
+        assert_eq!(
+            proof,
+            RegionProof::holders(int),
+            "{region:?} against a value held at int"
+        );
+    }
+}
+
+/// A brand is a typing fact the running program cannot see, so a value of
+/// one branded type may equal a value of another brand over the same atom.
+#[test]
+fn a_variable_equality_to_a_branded_value_proves_the_type_the_program_reads() {
+    let mut types = Types::new();
+    let same = types.atom_lit("same");
+    let left = types.mint_brand(same, "left");
+    for region in variable_equalities() {
+        let proof = held_proof(&mut types, &region, left);
+        assert_eq!(
+            proof,
+            RegionProof::exactly(same),
+            "{region:?} against a value held at a branded :same"
+        );
+    }
+}
+
+#[test]
+fn a_variable_equality_whose_value_the_reader_does_not_hold_and_a_residual_guard_prove_nothing() {
+    let mut types = Types::new();
+    let [pinned, subject] = variable_equalities();
+    for region in [pinned, subject, Region::Guard(GuardId(0))] {
         assert_eq!(proof(&mut types, region.clone()), RegionProof::nothing(), "{region:?}");
     }
 }
@@ -179,7 +247,7 @@ fn last_bitstring_hit(types: &mut Types, fields: Vec<crate::ast::PatternField>) 
             _ => None,
         })
         .expect("the pattern ends in a question that asks the bitstring is done");
-    let proof = last.proves(types, Some(&plan));
+    let proof = last.proves(types, Some(&plan), &mut NoOperands);
     assert_eq!(proof.miss(), None, "a bitstring that fails may still be of the type");
     proof.hit()
 }
