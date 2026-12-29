@@ -23,7 +23,7 @@
   ],
   "priority": 2,
   "status": "open",
-  "title": "Two rows of a decision matrix can share a body",
+  "title": "A row of a decision matrix may lead to the plan's miss",
   "type": "task",
-  "updated_at": "2026-12-29T17:19:15Z"
+  "updated_at": "2026-12-29T18:27:29Z"
 }
