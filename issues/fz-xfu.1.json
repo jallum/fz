@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [
     "fz-xfu.7"
@@ -10,8 +10,8 @@
   "labels": [],
   "parent": "fz-xfu",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Projecting a set gives only what its members hold: the heads of a set with no lists are none",
   "type": "task",
-  "updated_at": "2026-12-29T15:25:39Z"
+  "updated_at": "2026-12-29T16:11:51Z"
 }
