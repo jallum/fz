@@ -18,11 +18,15 @@
     {
       "text": "PROFILE (gc, slot crate-split-prof 2026-12-29 18:16-18:17 EST; amended prereg md5 73c5217937ea815abf46a95af59a82a7; run.sh md5 dab284c0, groups.py md5 34504c40; arms underd dev 2746d611 (dc5b58e01), value 69bc6a9b (1843d1865); RESULT-prof.md): VALID recordings; VERDICT BY THE RULE: KILL: total delta +1.93% +- 2.74 (Poisson s.e.), not above 0 by 2 s.e.; gc's miss: n=480 runs ~0.54 s (~540 samples per recording), sized for ~12 s. NO READ on H from this slot: group deltas (scan +2, forward +6, other collector +8, mutator +59, other -23) are within the unresolved total and are observations only. Same instructions at the same addresses for sum and gen in both binaries. Next: local count probe (no timing) on copy order/placement, then a resized profile (n=9,600, ~11 s) only if equal.",
       "timestamp": "2026-12-29T23:18:35Z"
+    },
+    {
+      "text": "LAYOUT PROBE (gc, local, no timing; prereg md5 73302b9d0fcfc32689489dfc4f33b471; RESULT-layout.md md5 beb15e9c; trees dc5b58e01 + probe (archive b16b1e3e, underd a6b0ee68) and 1843d1865 + probe (c212d25e, 4e0acf7d)): control VALID (each arm's two runs identical LAYOUT lines under ASLR; hash changes per collection); READING EQUAL: every LAYOUT line identical dev vs value: 88 collections at depth 40,000 and 195 at depth 0, n=48; answers equal: the collector copies the same objects in the same order with the same to-space graph, contents and contiguity. One deviation before the build: per-stream term hashes contiguity, not the raw gap. So the cost is microarchitectural state around the same work. Next: CPU-counters slot (UnderD 40,000 steady, dev vs value) proposed; prereg first.",
+      "timestamp": "2026-12-29T23:23:38Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "fz-value: the value layout is a crate both fz-runtime and fz-types depend on",
   "type": "task",
-  "updated_at": "2026-12-29T23:18:35Z"
+  "updated_at": "2026-12-29T23:23:38Z"
 }
