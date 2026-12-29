@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T16:52:21Z",
+  "description": "PLAN.md 2.3; audit C6, G3, G4. Region::Equal: Const via predicate_target, Subject via a bespoke apply_proof branch (tuple siblings only), Pinned nothing. Operand type from one function (literal type / pinned_ty / the earlier subject's projected type); hit meets both sides; miss subtracts only a singleton. sibling_equality's linked-tuple case stays (the one shape the lattice links). Removes the bespoke Equal(Subject) branch. Fixtures: ^x and def f(x, x) narrow as in Elixir; three paths.",
+  "id": "fz-ugf.4",
+  "labels": [],
+  "parent": "fz-ugf",
+  "priority": 2,
+  "status": "open",
+  "title": "An equality question is typed one way whatever its operand: literal, pin or earlier subject",
+  "type": "task",
+  "updated_at": "2026-12-29T16:52:21Z"
+}
