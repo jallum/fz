@@ -9,9 +9,15 @@
   "id": "fz-naf.10.11.1",
   "labels": [],
   "parent": "fz-naf.10.11",
+  "comments": [
+    {
+      "text": "Finding against the done-when (2026-12-29, independent audit, fz-probes/fold-proposal/integration/DKIND-FIX-AUDIT.md and dkind-fix-audit/canonicality-tests.patch): the one-id-per-set guarantee of this ticket's commit (PR #1663, head 75ce7c04d) holds only for the shapes its own tests cover. Of 17 new list-cell canonicality tests (every join order gives one id; union(p, t) is p by id when t is inside p), 13 fail at 75ce7c04d: a cell over its own list, atom() beside :a, a negated atom, any beside int, tuple heads, list heads, two corner cases, a cell or a list beside its own subtraction, and three atom/basic-kind shapes. The d_kind fix attempted on top (local c521870e4, not pushed) fixes 3 and regresses 4; it is being redesigned with the 17 as the red.",
+      "timestamp": "2026-12-29T19:36:07Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A list's heads merge before its tails, once each: a second normal-form pass changes nothing",
   "type": "bug",
-  "updated_at": "2026-12-23T05:02:02Z"
+  "updated_at": "2026-12-29T19:36:07Z"
 }
