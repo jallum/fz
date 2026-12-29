@@ -425,8 +425,8 @@ Compiler2 lowers one function body as:
   name as operands, which list steps retain a source, which entry makes
   each call, and how many ways lead into each entry (`WaysIn`: the tails that
   deliver to it and the branch edges that enter it). Editing entries rebuilds
-  the tables; `adopt_trimmed_plans` drops miss edges without rebuilding, which
-  leaves a count that is too high and never too low
+  the tables; `adopt_trimmed_plans` narrows which edges a dispatch takes
+  without rebuilding, which leaves a count that is too high and never too low
 
 That makes local control explicit instead of positional.
 

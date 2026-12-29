@@ -519,6 +519,8 @@ pub(crate) struct DispatchGraph<TypeHandle> {
     test_count: usize,
     /// Whether some decision ends with no outcome, found when the graph is built.
     can_fail: bool,
+    /// The outcomes some decision ends with, found when the graph is built.
+    winnable: BTreeSet<OutcomeId>,
     /// The nodes two or more edges of reachable tests lead to: where decisions
     /// that took different paths meet again. Found when the graph is built.
     joins: BTreeSet<GraphNodeId>,
@@ -577,6 +579,11 @@ impl<TypeHandle> DispatchGraph<TypeHandle> {
     /// Whether some decision ends with no outcome.
     pub(crate) fn can_fail(&self) -> bool {
         self.can_fail
+    }
+
+    /// Whether some decision ends with `outcome`.
+    pub(crate) fn can_win(&self, outcome: OutcomeId) -> bool {
+        self.winnable.contains(&outcome)
     }
 
     /// Whether two or more edges of reachable tests lead to `id`.
@@ -1196,6 +1203,7 @@ impl<'a, TypeHandle: Clone + Eq> DispatchGraphBuilder<'a, TypeHandle> {
         }
         let mut test_count = 0;
         let mut can_fail = false;
+        let mut winnable = BTreeSet::new();
         let mut in_degree = vec![0u32; self.nodes.len()];
         visit_reachable(&self.nodes, root, |_, node| match node {
             DispatchNode::Test { on_match, on_miss, .. } => {
@@ -1204,7 +1212,9 @@ impl<'a, TypeHandle: Clone + Eq> DispatchGraphBuilder<'a, TypeHandle> {
                 in_degree[on_miss.target.0 as usize] += 1;
             }
             DispatchNode::Fail => can_fail = true,
-            DispatchNode::Outcome { .. } => {}
+            DispatchNode::Outcome { outcome, .. } => {
+                winnable.insert(*outcome);
+            }
         });
         let joins = (0..self.nodes.len())
             .filter(|&index| in_degree[index] >= 2)
@@ -1218,6 +1228,7 @@ impl<'a, TypeHandle: Clone + Eq> DispatchGraphBuilder<'a, TypeHandle> {
             asked: self.asked,
             test_count,
             can_fail,
+            winnable,
             joins,
         })
     }

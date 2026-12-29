@@ -280,7 +280,8 @@ group changes the conclusion it would otherwise publish. `return_requests`
 counts requests folded into per-callee return demands in one run. Two calls
 to the same target count twice, as do two retained references to it. A cycle
 that requires reconsidering withheld requests counts every fold on both passes.
-`entries_walked` counts every entry the walk visited; `demands_held` counts the
+`entries_walked` counts every entry the walk entered from another entry; a
+clause's own entry is walked for what it reads and is not counted. `demands_held` counts the
 demands held by the answers it recorded. Only an entry with more than one way
 in (deliveries plus branch edges, `BodyTables::ways_in`) records its answer,
 because an entry with one way in is entered once and the memo is read only when

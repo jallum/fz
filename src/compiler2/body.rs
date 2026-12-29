@@ -967,8 +967,8 @@ pub struct ControlDispatch {
     pub(crate) plan: Rc<PatternDispatchPlan<Ty>>,
     pub(crate) outcomes: Vec<OutcomeEdge>,
     /// Where a subject that no outcome claims goes. Absent when the plan
-    /// raises its last resort instead, or has no decision that ends with no
-    /// outcome.
+    /// raises its last resort instead, or when the trimmed plan it adopted
+    /// has no decision that ends with no outcome.
     pub(crate) miss_entry: Option<ControlEntryId>,
     /// Present when this dispatch asks whether the base of a map update or a
     /// field read is a map: the site it belongs to, judged by what the base
@@ -1056,26 +1056,43 @@ impl ControlDispatch {
         self
     }
 
-    /// Every entry this dispatch can hand control to: the entry of each
-    /// outcome, then the miss.
+    /// Every entry this dispatch can hand control to, as its plan decides:
+    /// the entry of each outcome some decision wins, then the miss when some
+    /// decision wins none. Every walk of a body follows these edges.
     pub(crate) fn successors(&self) -> impl Iterator<Item = ControlEntryId> + '_ {
+        self.outcomes
+            .iter()
+            .enumerate()
+            .filter(|(outcome, _)| self.plan.can_win(crate::dispatch_matrix::OutcomeId(*outcome as u32)))
+            .map(|(_, edge)| edge.target)
+            .chain(self.miss())
+    }
+
+    /// Where a subject no outcome claims goes, when some decision of the plan
+    /// ends with no outcome.
+    fn miss(&self) -> Option<ControlEntryId> {
+        self.miss_entry.filter(|_| self.plan.can_fail())
+    }
+
+    /// Every entry this dispatch names: the entry of each outcome, whether or
+    /// not its plan can still win it, then the miss. An outcome keeps its
+    /// slot because the plan names outcomes by position.
+    pub(crate) fn targets(&self) -> impl Iterator<Item = ControlEntryId> + '_ {
         self.outcomes.iter().map(|edge| edge.target).chain(self.miss_entry)
     }
 
-    pub(crate) fn successors_mut(&mut self) -> impl Iterator<Item = &mut ControlEntryId> {
+    pub(crate) fn targets_mut(&mut self) -> impl Iterator<Item = &mut ControlEntryId> {
         self.outcomes
             .iter_mut()
             .map(|edge| &mut edge.target)
             .chain(self.miss_entry.as_mut())
     }
 
-    /// Adopt the plan an activation's types leave. Without a decision that
-    /// ends with no outcome, there is no miss to go to.
+    /// Adopt the plan an activation's types leave. A miss that plan cannot
+    /// take is no longer named, so no body keeps an entry for it.
     pub(crate) fn adopt_trimmed(&mut self, plan: Rc<PatternDispatchPlan<Ty>>) {
-        if !plan.can_fail() {
-            self.miss_entry = None;
-        }
         self.plan = plan;
+        self.miss_entry = self.miss();
     }
 
     /// The subjects some outcome of this dispatch binds into its target.

@@ -163,6 +163,11 @@ impl<TypeHandle> PatternDispatchPlan<TypeHandle> {
         self.graph.can_fail()
     }
 
+    /// Whether some decision of this plan ends with `outcome`.
+    pub(crate) fn can_win(&self, outcome: OutcomeId) -> bool {
+        self.graph.can_win(outcome)
+    }
+
     /// Whether this plan wins its one outcome without asking anything.
     pub(crate) fn is_direct_outcome(&self) -> bool {
         self.graph.is_outcome_at_root()

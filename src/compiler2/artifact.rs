@@ -1538,7 +1538,8 @@ pub(crate) enum EntryTransfer {
 }
 
 impl BackendTail {
-    /// Every entry this tail can hand control to, and how control gets there.
+    /// Every entry this tail names, and how control gets there. A decision
+    /// names the entry of an outcome its plan can no longer win, too.
     pub(crate) fn transfers(&self) -> Vec<(ControlEntryId, EntryTransfer)> {
         let delivered = |dest: &ControlDestination, transfer| match dest {
             ControlDestination::Return => Vec::new(),
@@ -1555,10 +1556,7 @@ impl BackendTail {
                 (*then_entry, EntryTransfer::Direct),
                 (*else_entry, EntryTransfer::Direct),
             ],
-            Self::Dispatch { dispatch, .. } => dispatch
-                .successors()
-                .map(|entry| (entry, EntryTransfer::Direct))
-                .collect(),
+            Self::Dispatch { dispatch, .. } => dispatch.targets().map(|entry| (entry, EntryTransfer::Direct)).collect(),
             Self::Receive(receive) => receive
                 .outcomes
                 .iter()
