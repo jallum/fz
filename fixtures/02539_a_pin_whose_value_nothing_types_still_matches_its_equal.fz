@@ -1,0 +1,48 @@
+#---
+# purpose: A function reached only through a function value that arrived in a message holds its parameter at a type variable, and a pin of that parameter is a value nothing types: at run time it may equal the literal it is compared with, so `^p`, `{:tag, ^p}` and an atom pin each keep their arm and match their equal, as in Elixir.
+# oracle: self
+# oracle.stamp: 22c44118256a7acf
+#---
+defmodule W do
+  def three(p) do
+    case 3 do
+      ^p -> :three_equal
+      _ -> :three_differ
+    end
+  end
+
+  def tagged(p) do
+    case {:tag, 3} do
+      {:tag, ^p} -> :tagged_equal
+      _ -> :tagged_differ
+    end
+  end
+
+  def atom(p) do
+    case :k do
+      ^p -> :atom_equal
+      _ -> :atom_differ
+    end
+  end
+end
+
+defmodule Main do
+  def arrive(value) do
+    send(self(), value)
+
+    receive do
+      message -> message
+    end
+  end
+
+  def main() do
+    IO.inspect(arrive(&W.three/1).(3))
+    IO.inspect(arrive(&W.three/1).(4))
+    IO.inspect(arrive(&W.tagged/1).(3))
+    IO.inspect(arrive(&W.tagged/1).(4))
+    IO.inspect(arrive(&W.atom/1).(:k))
+    IO.inspect(arrive(&W.atom/1).(:j))
+  end
+end
+
+Main.main()

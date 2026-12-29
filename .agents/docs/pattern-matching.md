@@ -155,12 +155,34 @@ being in `hit`, and is then what the miss edge takes away from the subject. A
 question with a hit and no miss narrows only the edge that passed: `x == 3`
 proves an integer, but an integer may fail it.
 
+An equality question's operand is typed by one function, `operand_type`: a
+literal has the literal's type, a pinned variable the type the reader holds it
+at, and an earlier subject of the same pattern its projected type, each as the
+running program reads it (brands erased, so two differently branded types of
+one atom may still be equal). The reader says what it holds through
+`EqualityOperands`: reachability holds the pins and the subjects at the types
+its path's roots give them (`HeldOperands`), while guard unfolding, a question
+about a literal and native lowering pass `NoOperands`, which types only a
+literal. The question compares strictly (`===`), so the hit edge has the
+operand's type; the miss edge takes the operand away only when it is one atom.
+`x = :a; case v do ^x -> ...` holds `v` at `:a` on the arm that matched and at
+`v`'s type less `:a` after it.
+
+Reachability removes arms, so it asks what a value can be at run time: every
+value a question reads enters `calculate_supported_dispatch` at its
+`runtime_envelope`, the pins the enclosing scope holds as well as the inputs a
+test names. A pin held at a type variable (the parameter of a function that
+arrived in a message) is any value there, so it proves nothing:
+`def three(p), do: (case 3 do ^p -> :equal; _ -> :differ end)` keeps its `^p`
+arm, where the typing relation would call `int` disjoint from the variable
+and drop it (fixtures 02538, 02539).
+
 | Question | hit | miss |
 | --- | --- | --- |
 | `Type(T)` | `T` | `T` |
-| `Equal` an atom, `true`, `false` or `nil` | its singleton | the same |
-| `Equal` an integer, float or binary literal | `integer`, `float`, `binary` | none |
-| `Equal` a pinned variable or an earlier subject; `Guard` | none | none |
+| `Equal` an operand whose type is one atom (`:a`, `true`, `false`, `nil`) | that atom | the same |
+| `Equal` an operand of any other type | the operand's type | none |
+| `Equal` an operand the reader holds no type for; `Guard` | none | none |
 | `TupleArity(n)` | the tuples of `n` fields | the same |
 | `List(Empty)`, `List(Cons)` | `[]`, every non-empty list | the same |
 | `MapKind` | every map | the same |
@@ -178,7 +200,9 @@ Four readers use it:
   edge takes the alternative met with `hit` lifted to the root, and the miss
   edge takes it less the lifted `miss`, or whole when there is no miss. A
   map-key question is the one exception: `select_by_map_key` selects whole
-  alternatives by whether they hold the key, without narrowing them.
+  alternatives by whether they hold the key, without narrowing them. An
+  equality with an earlier subject narrows both subjects, each by the other's
+  type, as described under "A Repeated Variable Is An Equality Question".
 - `not` asks the complement of a question with a miss
   (`RegionProof::complement`), described below.
 - A question about a literal fails when the literal's type is disjoint from
@@ -340,9 +364,24 @@ comparison is asked.
 `Const` and `Pinned`, and every evaluator compares it as strictly as a pin
 (`1` is not `1.0`): `interp_value_eq` in the interpreter and
 `IrBinOp::Identical` in native code, a receive's matcher included. The
-question narrows no type, is not rebased into a caller by guard unfolding
-(the helper stays a call), and charges the earlier subject's input as read in
-full. A map-key question never holds a `Subject`.
+question is not rebased into a caller by guard unfolding (the helper stays a
+call), and charges the earlier subject's input as read in full. A map-key
+question never holds a `Subject`.
+
+Equality is symmetric, so reachability (`ReachabilityCalculator::apply_proof`)
+narrows both subjects: the later one by the earlier one's type, then the
+earlier one by the later one's. `def f(x, x)` called with `(int | :c, int)`
+binds `x` as an `int`, although the first occurrence, which binds it, arrived
+as `int | :c`. Each subject is narrowed in its root only along an exact
+projection path (tuple and struct fields, list heads and tails); a map value
+is not one, so `%{a: x, b: x}` drops an alternative whose two values cannot be
+equal but narrows no type. Two fields of one tuple of a known arity are also
+linked in the tuple's type (`link_equal_siblings`,
+`Types::tuple_with_equal_fields`), the one shape the lattice can state two
+equal positions in: `{x, x}` over `{:a | :b, :a | :b}` keeps the pairs whose
+fields agree on the edge that matches and the pairs whose fields differ on the
+other. `fixtures/02482_*` (pins) and `fixtures/02483_*` (repeated variables)
+pin these types against Elixir on all three paths.
 
 The same repeat of an underscored name warns `lower/repeated-underscored-variable`
 once per later occurrence, in Elixir's words ("the underscored variable

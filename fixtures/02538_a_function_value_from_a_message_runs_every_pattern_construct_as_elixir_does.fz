@@ -1,0 +1,158 @@
+#---
+# purpose: A function value that arrived in a message is lowered knowing nothing of its arguments, its parameters typed by type variables; every pattern construct it runs still tests the values that arrive, as Elixir does -- nested tuples and maps, a list head with a guard, a pinned map key on a map that arrived and on a map literal, a pin, `in`, a `with` whose `else` takes the miss, a binary pattern, a string prefix, a struct, a guard comparing with a parameter, a receive with a pin, and a pin carried through two closures that each arrived in a message.
+# oracle: self
+# oracle.stamp: ab317a50bf99a5d4
+#---
+defmodule S do
+  defstruct [:a]
+end
+
+defmodule W do
+  def nested({%{a: 1}, x}), do: {:nested_map, x}
+  def nested({[h | _], _}) when is_integer(h), do: {:nested_list, h}
+  def nested(_), do: :nested_other
+
+  def key(m, k) do
+    case m do
+      %{^k => v} -> {:pinned_key, v}
+      %{a: v} -> {:literal_key, v}
+      _ -> :no_key
+    end
+  end
+
+  def key_in(k) do
+    case %{k: 1} do
+      %{^k => v} -> {:key_in, v}
+      _ -> :key_not_in
+    end
+  end
+
+  def pin(v, p) do
+    case v do
+      ^p -> :pinned_equal
+      _ -> :pinned_differ
+    end
+  end
+
+  def member(x) when x in [:a, :b], do: {:in, x}
+  def member(x) when is_integer(x) and x > 2, do: {:big, x}
+  def member(_), do: :member_other
+
+  def failed(v) do
+    with {:ok, n} <- v do
+      {:with_ok, n}
+    else
+      {:error, why} -> {:with_error, why}
+      other -> {:with_other, other}
+    end
+  end
+
+  def bits(<<a::4, rest::bits>>), do: {:nibble, a, bit_size(rest)}
+  def bits(other), do: {:bits_other, other}
+
+  def prefix("ab" <> rest), do: {:prefix, rest}
+  def prefix(other), do: {:prefix_other, other}
+
+  def structure(%S{a: a}), do: {:struct, a}
+  def structure(%{a: a}), do: {:map, a}
+  def structure(other), do: {:structure_other, other}
+
+  def guarded(v, p) when v === p, do: :guard_equal
+  def guarded(_, _), do: :guard_differ
+
+  def received(p) do
+    send(self(), {:msg, 3})
+
+    receive do
+      {:msg, ^p} -> :received_equal
+      {:msg, other} -> {:received_differ, other}
+    end
+  end
+end
+
+defmodule Main do
+  def arrive(value) do
+    send(self(), value)
+
+    receive do
+      message -> message
+    end
+  end
+
+  def id(value), do: arrive(value)
+
+  def main() do
+    nested = arrive(&W.nested/1)
+    key = arrive(&W.key/2)
+    key_in = arrive(&W.key_in/1)
+    pin = arrive(&W.pin/2)
+    member = arrive(&W.member/1)
+    failed = arrive(&W.failed/1)
+    bits = arrive(&W.bits/1)
+    prefix = arrive(&W.prefix/1)
+    structure = arrive(&W.structure/1)
+    guarded = arrive(&W.guarded/2)
+    received = arrive(&W.received/1)
+    IO.inspect(nested.({%{a: 1}, 7}))
+    IO.inspect(nested.({[5], 0}))
+    IO.inspect(nested.({:z, 0}))
+    IO.inspect(key.(%{k: 1}, :k))
+    IO.inspect(key.(%{a: 2}, :k))
+    IO.inspect(key.(%{}, :k))
+    IO.inspect(key_in.(:k))
+    IO.inspect(key_in.(:j))
+    IO.inspect(pin.(3, 3))
+    IO.inspect(pin.(3, :x))
+    IO.inspect(member.(:a))
+    IO.inspect(member.(5))
+    IO.inspect(member.(1))
+    IO.inspect(failed.({:ok, 4}))
+    IO.inspect(failed.({:error, :e}))
+    IO.inspect(failed.(:q))
+    IO.inspect(bits.(<<0xAB, 1>>))
+    IO.inspect(bits.(:q))
+    IO.inspect(prefix.("abc"))
+    IO.inspect(prefix.("xbc"))
+    IO.inspect(structure.(%S{a: 1}))
+    IO.inspect(structure.(%{a: 2}))
+    IO.inspect(structure.(:q))
+    IO.inspect(guarded.(3, 3))
+    IO.inspect(guarded.(3, 3.0))
+    IO.inspect(received.(3))
+    IO.inspect(received.(4))
+
+    outer =
+      arrive(fn p ->
+        inner =
+          arrive(fn x ->
+            case x do
+              ^p -> :closures_equal
+              _ -> :closures_differ
+            end
+          end)
+
+        inner.(id(p))
+      end)
+
+    IO.inspect(outer.(3))
+    IO.inspect(outer.(:k))
+
+    literal =
+      arrive(fn p ->
+        inner =
+          arrive(fn x ->
+            case 3 do
+              ^p -> {:literal_equal, x}
+              _ -> {:literal_differ, x}
+            end
+          end)
+
+        inner.(id(p))
+      end)
+
+    IO.inspect(literal.(3))
+    IO.inspect(literal.(4))
+  end
+end
+
+Main.main()

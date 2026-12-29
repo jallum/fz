@@ -395,6 +395,44 @@ impl Settled {
     pub(crate) fn dbg(&self) -> &DbgCapture {
         &self.captures.dbg
     }
+
+    /// The input types `Main.<name>/1` is keyed at, one displayed row per
+    /// analysed activation: where what a caller's pattern proved shows.
+    pub(crate) fn rows_keyed_at(&self, name: &str) -> std::collections::BTreeSet<String> {
+        let function = function_id_in_module(self.functions(), self.modules(), "Main", name, 1);
+        let world = self.world();
+        self.return_types()
+            .records_for_function(self.root(), function)
+            .into_iter()
+            .filter(|record| world.activation_analysis(&record.activation).is_some())
+            .filter_map(|record| {
+                let inputs = world.activation_input_types(&record.activation)?;
+                Some(
+                    inputs
+                        .iter()
+                        .map(|ty| self.compiler().display_ty_for_test(*ty))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                )
+            })
+            .collect()
+    }
+
+    /// Asserts each of `helpers` is keyed at exactly one row, `expected`.
+    pub(crate) fn assert_keyed_only_at(&self, helpers: &[&str], expected: &str, intent: &str) {
+        let wrong: Vec<String> = helpers
+            .iter()
+            .filter_map(|helper| {
+                let rows = self.rows_keyed_at(helper);
+                (rows != std::collections::BTreeSet::from([expected.to_string()]))
+                    .then(|| format!("{helper}/1 is keyed at {rows:?}"))
+            })
+            .collect();
+        assert!(
+            wrong.is_empty(),
+            "{intent}: each helper is keyed at exactly ({expected}), but {wrong:?}"
+        );
+    }
 }
 
 pub(crate) fn output_facts(effects: &JobEffects) -> OutputFacts {
