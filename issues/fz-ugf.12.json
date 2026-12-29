@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-ugf.7"
+  ],
   "blocks": [],
   "created": "2026-12-29T16:52:31Z",
   "description": "PLAN.md 'not in this plan'; audit G11b/c, G14. Design paper first, with Elixir's behaviour read (ELIXIR_INVENTORY.md) for each; tickets only if the paper says so.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Paper: map values refine their map, a union of maps splits by key, and case {a, b} narrows a and b",
   "type": "task",
-  "updated_at": "2026-12-29T16:52:31Z"
+  "updated_at": "2026-12-29T16:52:48Z"
 }
