@@ -1,0 +1,10 @@
+nil: {:got, 0}
+true: {:got, 10}
+false: {:got, 20}
+int: {:got, 30}
+nil missing: :no
+nil: {:got, 1}
+true: {:got, 11}
+false: {:got, 21}
+int: {:got, 31}
+nil missing: :no

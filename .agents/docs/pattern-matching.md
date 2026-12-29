@@ -100,6 +100,12 @@ pinned key is read as a plan input like any other pin and narrows nothing about
 the map's type. It projects the value the map's type holds at the pin's type, or
 at the one atom the pin's type is when it is exactly one.
 A key that is neither is `SourcePatternError::UnsupportedMapKey`.
+A literal key becomes a `MapKey` in one place, `GroundValue::as_map_key`: an
+atom is that atom, `nil`, `true` and `false` are the atoms of those names, an
+integer is itself, and a float or a binary has no `MapKey` (it is read by its
+kind, `KeyAt::OfType`). The map-key question's region proof
+(`select_by_map_key`), the projection of a bound value (`map_value_key`) and
+the lowering of a map literal (`literal_term_ty`, `lowered_map_key`) all call it.
 `fixtures/01767_a_map_pattern_looks_a_key_up_by_the_value_of_a_pinned_variable.fz`
 checks the pinned form against Elixir on all three paths.
 

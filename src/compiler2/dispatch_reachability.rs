@@ -530,7 +530,7 @@ impl ReachabilityCalculator<'_> {
     /// key proves of a struct: a whole alternative every value of which holds
     /// the key takes only the edge that finds it, one no value of which can
     /// hold it takes only the other, and every other alternative takes both
-    /// unnarrowed. The key is an atom the source wrote, or one a pinned
+    /// unnarrowed. The key is a literal the source wrote that names a map key, or one a pinned
     /// variable holds as exactly one atom; a pinned key selects among plain
     /// maps only, since a struct type's required field is a fact about the
     /// struct as built and not about every value of the type.
@@ -542,15 +542,17 @@ impl ReachabilityCalculator<'_> {
         sense: ProofSense,
     ) -> Option<Cow<'s, ReachabilityState>> {
         let key_atom = match key {
-            ComparisonValue::Const(GroundValue::Atom(name)) => MapKey::Atom(name.clone()),
-            ComparisonValue::Const(GroundValue::Nil) => MapKey::Atom("nil".to_string()),
+            ComparisonValue::Const(value) => match value.as_map_key() {
+                Some(key) => key,
+                None => return Some(state),
+            },
             ComparisonValue::Pinned(_) => {
                 match map_value_key(self.types, self.plan, &state.roots, self.scope_pins, key) {
                     Some(KeyAt::Exact(key @ MapKey::Atom(_))) => key,
                     _ => return Some(state),
                 }
             }
-            ComparisonValue::Const(_) | ComparisonValue::Subject(_) => return Some(state),
+            ComparisonValue::Subject(_) => return Some(state),
         };
         let of_plain_maps_only = matches!(key, ComparisonValue::Pinned(_));
         let any = self.types.any();
@@ -785,7 +787,8 @@ pub(crate) fn bit_field_ty(types: &mut Types, kind: BitType) -> Ty {
     }
 }
 
-/// The key a map pattern reads: an atom or integer the source wrote, a pinned
+/// The key a map pattern reads: a literal the source wrote that names a map
+/// key (`GroundValue::as_map_key`), a pinned
 /// variable whose type is exactly one atom, else the type of key it is (a
 /// binary, a float, a pinned variable's). A key the plan cannot type is not
 /// read.

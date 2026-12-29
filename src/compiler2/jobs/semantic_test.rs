@@ -6,6 +6,7 @@ use crate::compiler2::types::TypeVarId;
 use crate::compiler2::{CodeSubmission, Compiler2, ExecutableKey, ExecutableNeed, RootId, RootSubmission};
 use crate::dispatch_matrix::pattern::PatternDispatchPlan;
 use crate::fast_hash::HashSet;
+use crate::ground_value::GroundValue;
 use crate::telemetry::ConfiguredTelemetry;
 use fz_engine::DriveOutcome;
 use std::cell::RefCell;
