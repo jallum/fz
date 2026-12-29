@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-29T23:43:43Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-jxo",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A linear sequence of semantic deliveries carries one scope and publishes each binding once",
   "type": "bug",
-  "updated_at": "2026-12-29T23:43:43Z"
+  "updated_at": "2026-12-29T23:45:31Z"
 }
