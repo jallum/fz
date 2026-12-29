@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T14:53:53Z",
+  "description": "From fz-engine-2's fz-t93.73 paper revision 2 (2026-12-29; /Users/j5n/Workspace/fz-probes/t93_73/paper.md; develop 5e26b9ada; counts stable over 3 runs of 01139/02047/02170). FACT: 71 of 61,540 re-runs of a pending product were woken by an arrival the memo did NOT mark: a group-closing executable_effects run waits on the group's outside inputs WITHOUT recording a read of them. Proven on 00567 with a print patch: E(fn487/seat) reads [M(fn487), E(fn486)] but waits on E(fn423); fn423 settling drops fn486's formula and not fn487's. This gap is why the driver re-walks instead of trusting the memo. CHANGE: a product records a read of every product it waits on (group-closing runs record their outside inputs). RED FIRST on 00567 (the missing read observed in telemetry). Does not start building until the user answers on .73's paper (fz-engine-2: PAPER revision 2 goes to the user). Overlap to settle: fz-jxo.8 (drive settles a wait a demand creates; offered to static-reach, not taken) and fz-t93.29/.31 (order-dependent plans; repark noise). Board searched (outside inputs; records a read; waits on): nothing equal. Owner: fz-engine-2.",
+  "id": "fz-t93.73.1",
+  "labels": [],
+  "parent": "fz-t93.73",
+  "priority": 2,
+  "status": "open",
+  "title": "A group-closing run records a read of every product it waits on",
+  "type": "bug",
+  "updated_at": "2026-12-29T14:53:53Z"
+}
