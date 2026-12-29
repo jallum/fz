@@ -15,11 +15,15 @@
     {
       "text": "SCOPE (coordinator 2026-12-29, from fz-xfu.5's REPORT.md): the done-when 'the probe's missing-type fallback counts are 0' covers ALL FIVE causes; the Removes list names sites for causes 1-3 and only native.rs:3437 of 4-5. Causes 4 (native-born Vars untyped: block_param 2,304, lane_of 1,794, tuple_field_count 606) and 5 (native DispatchState::new roots empty: dispatch_root 1,940) are in native.rs beyond that site: the Removes list EXTENDS to those sites (an addition: no clause dropped). Red first: the five red tests in REPORT.md. If one commit for five causes is a 'big job', Remediation asks the coordinator to split into children BEFORE building (one ticket = one commit).",
       "timestamp": "2026-12-29T21:40:56Z"
+    },
+    {
+      "text": "SPLIT (coordinator 2026-12-29, remediation's proposal 1798580479): children fz-xfu.6.1 (cause 1), .6.2 (cause 2; blocked by .6.1), .6.3 (cause 3), .6.4 (cause 4), .6.5 (cause 5); order .6.1, .6.3, .6.5, .6.4, .6.2. This ticket closes as the SUM: all five closed AND its own done-when read (red tests pass; probe missing-type fallback counts 0; types only tighten; full gate both profiles; bench cycles for layout-changing steps); the merge pad (semantic.rs:376) and any site still at 0 hits are made loud in whichever child empties them last.",
+      "timestamp": "2026-12-29T21:41:54Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Every value of a pruned body has a type",
   "type": "task",
-  "updated_at": "2026-12-29T21:41:03Z"
+  "updated_at": "2026-12-29T21:41:54Z"
 }
