@@ -15,11 +15,15 @@
     {
       "text": "CORRECTION (JSON audit of round 7, 2026-12-23; round7/audit/AUDIT.md; verdicts are now the first section of round7/NOTES.md): the line 'widest-run cons matches the control on 11 of 12 programs' is STRUCK. B FAILS a program the control compiles: audit/evidence/frames.fz (type_equations_test.rs source): control 1,219 jobs; B stops at the drive limit after 233 jobs, 3 of 3 runs (debug opt-level 1; release not run); eight of the 12 'equal' programs never fold. The tree's fold gives a WRONG type (A = int | [B|A], B = [] | {A} widened by binary holds {[1 | 2]}). Two of the corrections are compensations (a 'rest of a list' condition; the restored round-3 fold: clash.rs still reasons over (elem, last) in three places); the STORAGE change itself holds. 01977's 5 extra jobs under B: re-analyses, cause not found. Control faults filed: fz-9zq.102, fz-9zq.103.",
       "timestamp": "2026-12-23T23:24:43Z"
+    },
+    {
+      "text": "WITNESS from JSON's ID CHECK (2026-12-29; fz-probes/fold-proposal/integration/ID-CHECK.md): list cells: union(P, T) with T inside P gets a new id for the same set: P = [:a|:a] | [:a|:b] | [:b|:a or :b], T = [:b|:a] (the three-of-four-corners pair), 86 distinct pairs on the re-offer path; same-set-new-id pairs left with #1663: cells 21 / 21 on integration/kernel-fixes-2; cells with a subtraction 21 / 11; summaries 7 / 7. Guard: fz-9zq.115.",
+      "timestamp": "2026-12-29T16:50:22Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A list is one stored form: maybe [], maybe a cell of head and tail only",
   "type": "feature",
-  "updated_at": "2026-12-23T23:24:43Z"
+  "updated_at": "2026-12-29T16:50:22Z"
 }
