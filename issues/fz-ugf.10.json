@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-ugf.1"
+    "fz-ugf.1",
+    "fz-ugf.5"
   ],
   "blocks": [],
   "created": "2026-12-29T16:52:28Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "length/1 and is_map_key/2 prove what they test",
   "type": "task",
-  "updated_at": "2026-12-29T16:52:39Z"
+  "updated_at": "2026-12-29T16:52:46Z"
 }
