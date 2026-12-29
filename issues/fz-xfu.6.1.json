@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [
     "fz-xfu.6.2"
@@ -10,8 +10,8 @@
   "labels": [],
   "parent": "fz-xfu.6",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "An entry nothing reaches has its inputs typed none by the analysis",
   "type": "task",
-  "updated_at": "2026-12-29T21:41:46Z"
+  "updated_at": "2026-12-29T21:42:02Z"
 }
