@@ -14,11 +14,15 @@
     {
       "text": "CHECK (coordinator 2026-12-29, from fz-engine 1798587712): closed 2026-12-19 16:32 together with fz-w12 (not by cascade from fz-5zg's close). Evidence that its done-when (varsum2000/seqsum2000 compile and print on interp with the default stack) holds on develop: NONE yet: the matrix has 01253 (1,000 sequential calls) and 01252_i, not 2,000. fz-engine to run the two 2,000-value programs on current develop (one build, counts only) and report; if either overflows, this ticket reopens.",
       "timestamp": "2026-12-29T23:42:11Z"
+    },
+    {
+      "text": "CHECK RESULT (fz-engine 1798587843, 2026-12-29, develop d3cc11017, debug fz2 opt-level 1, default stack ulimit -s 8176, counts only): varsum2000 (x = 1; a_i = x + i, i = 1..2000; IO.inspect of their sum): interp 2003000, run 2003000; seqsum2000 (def f(x), do: x; a_i = f(i), 2,000 calls; IO.inspect of their sum): interp 2001000, run 2001000: both correct, no 'stack overflow' text. The fails-before/passes-after clause holds on develop. Caveats: no peak-depth figure; the sources fz-probes/j41/{varsum2000,seqsum2000}.fz are regenerated from the ticket text (constants differ from the originals); the exit code the loop printed was tail's. The ticket stays closed.",
+      "timestamp": "2026-12-29T23:44:11Z"
     }
   ],
   "priority": 2,
   "status": "closed",
   "title": "The compiler does not overflow its own stack on a body of 2,000 live values",
   "type": "The compiler does not overflow its own stack on a body of thousands of sequential calls",
-  "updated_at": "2026-12-29T23:42:11Z"
+  "updated_at": "2026-12-29T23:44:11Z"
 }
