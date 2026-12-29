@@ -10,9 +10,15 @@
   "id": "fz-xfu.6.7",
   "labels": [],
   "parent": "fz-xfu.6",
+  "comments": [
+    {
+      "text": "REORDER (remediation 1798586753, decided by the coordinator 2026-12-29): .6.7 now comes BEFORE .6.4. Correction to the earlier rationale: pinned_types reads ctx.value_types of pin Vars and pins are body values bound via bind_local_value (records their materialized type), so the Pinned arm does not need .6.4. The guard extern site in native.rs lower_guard_extern (~5112/5124) needs the extern's declared return for the ROW of its argument types (semantic's extern_row_return = declared_row(...).returns met with the reads: part); native has neither the function nor the argument types (GuardExtern carries abi, symbol, params, ret, projects: dispatch_matrix/pattern.rs:380, built in jobs/dispatch.rs:406): the argument types are this ticket's guard-expression types (Extern arm). ORDER: .6.7 -\u003e .6.4 -\u003e .6.8 -\u003e .6.5 -\u003e .6.2.",
+      "timestamp": "2026-12-29T23:26:08Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A guard expression has a type",
   "type": "task",
-  "updated_at": "2026-12-29T23:26:05Z"
+  "updated_at": "2026-12-29T23:26:08Z"
 }
