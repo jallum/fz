@@ -7,9 +7,15 @@
   "id": "fz-jxo.8",
   "labels": [],
   "parent": "fz-jxo",
+  "comments": [
+    {
+      "text": "dc5b58e01. A literal 1 asks for no callees. Removing the materializer ReturnType read alone will strand the first executable on ActivationAnalyzed after the producer ran. Settle the gate recorded by that demand and it should finish. Predict same jobs on 00420 (2775), one start shifts to a revision wake (1219→1220), reduced materializer reads, no measurable compile latency change above 1% on distiller. Compare 01817, 02490 and 00420. Remove all schedule-only reads, their compensating tests and any temporary probes. Keep real return proof in DeriveExecutableFacts.",
+      "timestamp": "2026-12-29T22:00:25Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "The drive settles a wait that a demand creates after the round's settle; the artifact producer's data-less wait on a settled ReturnType goes",
   "type": "bug",
-  "updated_at": "2026-12-29T22:00:22Z"
+  "updated_at": "2026-12-29T22:00:25Z"
 }
