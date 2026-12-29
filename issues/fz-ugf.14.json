@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T18:27:33Z",
+  "description": "From elixir-parity (propose 1798568832, 2026-12-29; board searched: adopt_trimmed, dead entry, unreachable outcome, trimmed plan: nearest fz-sc8.81 = splice a LONE-outcome plan's arm into its entry, a different question; fz-y11.11 closed, about cloning). adopt_trimmed drops only the miss entry; runtime demand and executable facts still walk entries of outcomes the trimmed plan can never reach. Pre-existing at d1636b4c3. Repro: /Users/j5n/Workspace/fz-probes/cond-miss/probe.fz: def pick(x), do: (case x do nil -\u003e :none; n -\u003e n end); main calls pick(1): the nil arm's entry is 'tail unreachable', trimmed root 'outcome o1', yet runtime demand counts 2 and executable facts 3 entries for pick/1 (semantic walk 2). Narrowing in the fz-ugf epic makes more outcomes dead, so it lands in #1704 as an fz-ugf child. Done when: runtime demand and executable facts walk exactly the entries the semantic walk does for pick/1 in the probe (counts equal, stated in a test that reads the walk telemetry); the walks share ONE notion of reachable (one question, one implementation: name the existing authority and the places that re-derive it, and remove them); pins fall only; Elixir golden unchanged. Owner: elixir-parity.",
+  "id": "fz-ugf.14",
+  "labels": [],
+  "parent": "fz-ugf",
+  "priority": 2,
+  "status": "open",
+  "title": "[BUG] A walk enters only the entries a trimmed plan can reach",
+  "type": "bug",
+  "updated_at": "2026-12-29T18:27:33Z"
+}
