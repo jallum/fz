@@ -7,9 +7,15 @@
   "id": "fz-ugf.14",
   "labels": [],
   "parent": "fz-ugf",
+  "comments": [
+    {
+      "text": "Scheduler-order note (not measured, no evidence yet): the +4 derivations are no-change reruns of Enum.reduce/3#lambda@0/2 woken because Distill.work_start_tally's inner reducer's input demand now rises one fixpoint step after its first run, when demand arrives through its return. A scheduler that delivered that return demand before the first run might avoid the reruns. Recorded so it is not lost; not a ticket until measured.",
+      "timestamp": "2026-12-29T19:02:48Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A walk enters only the entries a trimmed plan can reach",
   "type": "bug",
-  "updated_at": "2026-12-29T18:27:33Z"
+  "updated_at": "2026-12-29T19:02:48Z"
 }
