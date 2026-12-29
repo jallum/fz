@@ -718,8 +718,8 @@ const FRAMES_ASKED: &[Asked] = &[
 /// `object_push/5`.
 const FRAMES_EXCESS: &[(&str, usize, usize)] = &[
     ("J.value/3", 2, 29),
-    ("J.object_start/3", 2, 21),
-    ("J.key/3", 2, 29),
+    ("J.object_start/3", 2, 20),
+    ("J.key/3", 2, 28),
     ("J.object_value/4", 2, 19),
     ("J.continue/4", 6, 24),
     ("J.object_push/5", 6, 19),
@@ -732,7 +732,7 @@ const FRAMES_FIRST_EXCESS: Option<&str> = Some("J.value/3");
 
 /// The analyses the frame stack takes, as measured: no hand solution stands
 /// behind this number.
-const FRAMES_ANALYSES: usize = 155;
+const FRAMES_ANALYSES: usize = 153;
 
 #[test]
 fn a_frame_stack_is_asked_no_more_than_its_equations_need() {

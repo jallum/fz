@@ -239,12 +239,16 @@ cannot deadlock. What it gives is always open (`partner_return`): it is still
 deriving that answer together with the caller, so a value it gives is a value
 so far, even one it published as whole before the two were partners. Any other callee is read once it concludes; until then the
 call is `Unknown(Awaited)`, a wait on the callee's own completion, and the
-value it would have delivered is marked unknown (`SemanticValues::mark_unknown`).
-An awaited value is not a missing one: it still carries a provisional type (so later steps
-can keep walking and reach every other independent call site in the same run),
-but it marks every value computed from it unknown in turn, and a callsite
-whose argument or callee is unknown publishes its edge unresolved rather than
-naming a target. Reaching an unknown on any path this activation's return
+walk holds the value it would have delivered as unknown (`Held::Unknown` in
+`SemanticValues`). An unknown value has no type, not even a provisional one,
+so no reader can mistake it for evidence. A step that reads it cannot work out
+what it makes, so what it makes is unknown too. A call handed one cannot be
+resolved: it is reached, publishes its edge unresolved rather than naming a
+target, waits, and the walk goes on past it, so one run still reaches every
+other independent call site in the body. A dispatch cannot go on that way: it
+picks its path from its subjects and its pins, so one that reads an unknown
+stops the walk with `Unknown(Awaited)`. An unknown that is returned answers
+`Unknown(Awaited)` too, never a value. Reaching an unknown on any path this activation's return
 depends on withholds the whole return (`reached_unknown`, below) — unlike
 an `Unknown` for any other reason, which ends the one path that produced it.
 Availability is enforced per READ (`value_ty` returns `Option<Ty>`; a step

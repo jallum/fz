@@ -97,7 +97,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalk for EntryWalker<'a, '_, T> {
                     self.walk.claims.selected.extend_from_slice(&answer.claims);
                     return Ok(Entered::Answered(answer.ty));
                 }
-                self.walks.scope_bindings += scope.types.len() as u64;
+                self.walks.scope_bindings += scope.held.len() as u64;
                 Some((scope.clone(), self.walk.claims.selected.len()))
             }
         };
@@ -145,16 +145,14 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
     fn publish_entry_types(&mut self, entry: &LoweredEntry, local: &SemanticValues, arrivals: Arrivals) {
         match arrivals {
             Arrivals::Shared => {
-                self.walks.scope_bindings += local.types.len() as u64;
+                self.walks.scope_bindings += local.held.len() as u64;
                 merge_value_types(self.world, self.value_types, local);
             }
             Arrivals::Once => {
                 let definitions = entry.steps.iter().flat_map(crate::compiler2::body::step_defined_values);
                 for value in entry.origin.input_value().into_iter().chain(definitions) {
                     self.walks.scope_bindings += 1;
-                    if !local.is_unknown(value)
-                        && let Some(ty) = value_ty(local, value)
-                    {
+                    if let Some(ty) = value_ty(local, value) {
                         merge_value_type(self.world, self.value_types, value, ty);
                     }
                 }
@@ -258,6 +256,9 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         args: &[CallArg],
         values: &SemanticValues,
     ) -> Result<PathResult, WalkStop> {
+        if call_inputs_unknown(values, callee.module_value(), args) {
+            return Ok(self.call_awaits_an_input(callsite));
+        }
         let Some(arg_types) = args
             .iter()
             .map(|arg| value_ty(values, arg.value))
@@ -265,37 +266,30 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         else {
             return Ok(self.reached_without(callsite, UnknownWhy::DirectCallOperand));
         };
-        let (emission, call_return) = if call_inputs_unknown(values, callee.module_value(), args) {
-            let call_return = awaited(self.walk.uses);
-            self.calls
-                .push(reached_but_unresolved(self.activation, callsite, call_return));
-            (None, call_return)
-        } else {
-            match callee {
-                DirectCallee::Function(callee) => resolve_direct_call(
+        let (emission, call_return) = match callee {
+            DirectCallee::Function(callee) => resolve_direct_call(
+                self.world,
+                self.tel,
+                self.activation,
+                callsite,
+                *callee,
+                arg_types,
+                &mut self.walk.call(callsite, values),
+            )?,
+            DirectCallee::ModuleValue { module, function } => {
+                let Some(module_ty) = value_ty(values, *module) else {
+                    return Ok(self.reached_without(callsite, UnknownWhy::ModuleValueOperand));
+                };
+                resolve_module_value_call(
                     self.world,
                     self.tel,
                     self.activation,
                     callsite,
-                    *callee,
+                    module_ty,
+                    function,
                     arg_types,
                     &mut self.walk.call(callsite, values),
-                )?,
-                DirectCallee::ModuleValue { module, function } => {
-                    let Some(module_ty) = value_ty(values, *module) else {
-                        return Ok(self.reached_without(callsite, UnknownWhy::ModuleValueOperand));
-                    };
-                    resolve_module_value_call(
-                        self.world,
-                        self.tel,
-                        self.activation,
-                        callsite,
-                        module_ty,
-                        function,
-                        arg_types,
-                        &mut self.walk.call(callsite, values),
-                    )?
-                }
+                )?
             }
         };
         let call_return = narrow_forwarded_read(
@@ -327,6 +321,9 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         args: &[CallArg],
         values: &SemanticValues,
     ) -> Result<PathResult, WalkStop> {
+        if call_inputs_unknown(values, Some(callee), args) {
+            return Ok(self.call_awaits_an_input(callsite));
+        }
         let (Some(callee_ty), Some(arg_types)) = (
             value_ty(values, callee),
             args.iter()
@@ -335,22 +332,15 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         ) else {
             return Ok(self.reached_without(callsite, UnknownWhy::ClosureCallOperand));
         };
-        let (emission, call_return) = if call_inputs_unknown(values, Some(callee), args) {
-            let call_return = awaited(self.walk.uses);
-            self.calls
-                .push(reached_but_unresolved(self.activation, callsite, call_return));
-            (None, call_return)
-        } else {
-            resolve_closure_call(
-                self.world,
-                self.tel,
-                self.activation,
-                callsite,
-                callee_ty,
-                arg_types,
-                &mut self.walk.call(callsite, values),
-            )?
-        };
+        let (emission, call_return) = resolve_closure_call(
+            self.world,
+            self.tel,
+            self.activation,
+            callsite,
+            callee_ty,
+            arg_types,
+            &mut self.walk.call(callsite, values),
+        )?;
         if let Some(mut emission) = emission {
             let settled = matches!(emission.resolution, CallSiteResolution::Resolved(_))
                 || callee_is_a_dynamic_edge(self.world, callee_ty)
@@ -367,6 +357,15 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
             self.calls.push(emission);
         }
         Ok(call_return)
+    }
+
+    /// A call one of whose inputs nobody knows yet cannot be resolved: it is
+    /// reached and answers that it waits, and the walk goes on past it.
+    fn call_awaits_an_input(&mut self, callsite: CallSiteId) -> PathResult {
+        let call_return = awaited(self.walk.uses);
+        self.calls
+            .push(reached_but_unresolved(self.activation, callsite, call_return));
+        call_return
     }
 
     /// What a call answers when one of its operands has no type in scope.
@@ -391,8 +390,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         arrivals: Arrivals,
     ) -> Next<'a> {
         if call_return.open() == Some(UnknownWhy::Awaited) {
-            values.insert(value, any_ty(self.world));
-            values.mark_unknown(value);
+            values.insert_unknown(value);
             return self.deliver_value(dest, value, values, arrivals);
         }
         let Some(ty) = call_return.value_so_far() else {
@@ -415,14 +413,18 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         &mut self,
         dest: &ControlDestination,
         value: ValueId,
-        mut values: SemanticValues,
+        values: SemanticValues,
         arrivals: Arrivals,
     ) -> Next<'a> {
-        // The value may have picked up its unknown mark anywhere upstream in
-        // this entry's steps, not only at a call tail, so a plain `Value` tail
-        // delivering it flags the run too.
+        // An unknown value goes on into the entry that continues the body, so
+        // a later call that does not read it is still reached on this walk.
+        // Returned, it is what the path answers: nobody knows it yet.
         if values.is_unknown(value) {
             self.walk.mark_unknown();
+            return match dest {
+                ControlDestination::Return => Resumed::Answered(PathResult::Unknown(UnknownWhy::Awaited)),
+                ControlDestination::Deliver(entry_id) => self.enter_delivered(*entry_id, value, values, arrivals),
+            };
         }
         // No evidence for the delivered value means no evidence for the path.
         let Some(delivered) = value_ty(&values, value) else {
@@ -435,18 +437,31 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         }
         match dest {
             ControlDestination::Return => Resumed::Answered(PathResult::Value(delivered)),
-            ControlDestination::Deliver(entry_id) => {
-                let target = &self.entries[entry_id.as_u32() as usize];
-                if arrivals.delivered(self.tables.ways_in(*entry_id)) == Arrivals::Once
-                    && let Some(input) = target.origin.input_value()
-                {
-                    values.bind_delivery(input, delivered, values.is_unknown(value));
-                    return Resumed::Enter(Waiting::Delivered, (*entry_id, values, Arrivals::Once));
-                }
-                let scope = entry_scope(self.entries, *entry_id, &values, Some((value, delivered)), &[]);
-                Resumed::Enter(Waiting::Delivered, (*entry_id, scope, Arrivals::Shared))
-            }
+            ControlDestination::Deliver(entry_id) => self.enter_delivered(*entry_id, value, values, arrivals),
         }
+    }
+
+    /// Enters `entry_id` with `value` delivered to its input. An entry this is
+    /// the only way into takes the walk's own scope with the input bound; an
+    /// entry shared with other arrivals starts from a fresh scope keyed for
+    /// its memo.
+    fn enter_delivered(
+        &mut self,
+        entry_id: ControlEntryId,
+        value: ValueId,
+        mut values: SemanticValues,
+        arrivals: Arrivals,
+    ) -> Next<'a> {
+        let target = &self.entries[entry_id.as_u32() as usize];
+        if arrivals.delivered(self.tables.ways_in(entry_id)) == Arrivals::Once
+            && let Some(input) = target.origin.input_value()
+            && let Some(held) = values.held.get(&value).copied()
+        {
+            values.bind_delivery(input, held);
+            return Resumed::Enter(Waiting::Delivered, (entry_id, values, Arrivals::Once));
+        }
+        let scope = entry_scope(self.entries, entry_id, &values, Some(value), &[]);
+        Resumed::Enter(Waiting::Delivered, (entry_id, scope, Arrivals::Shared))
     }
 
     /// The arms of a dispatch, or the answer when the walk cannot choose
@@ -459,6 +474,13 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         pinned: &[ValueId],
         values: SemanticValues,
     ) -> Result<Arms<'a>, PathResult> {
+        if values.any_unknown(inputs.iter().chain(pinned).copied()) {
+            // A dispatch picks its path from the values themselves, its
+            // subjects' and its pins'. One nobody knows yet cannot make that
+            // choice, so the walk stops here rather than guess a branch.
+            self.walk.mark_unknown();
+            return Err(PathResult::Unknown(UnknownWhy::Awaited));
+        }
         let Some(input_tys) = inputs
             .iter()
             .map(|input| value_ty(&values, *input))
@@ -466,14 +488,6 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         else {
             return Err(PathResult::Unknown(UnknownWhy::DispatchOperand));
         };
-        if values.any_unknown(inputs.iter().copied()) {
-            // A dispatch picks its path from the value itself; an awaited
-            // call's placeholder cannot stand in for that choice, so the walk
-            // stops here rather than guessing a branch the real value might
-            // not take.
-            self.walk.mark_unknown();
-            return Err(PathResult::Unknown(UnknownWhy::Awaited));
-        }
         let pins = pinned_tys(&values, pinned);
         let reachability = calculate_dispatch_reachability(self.world.types_mut(), &dispatch.plan, &input_tys, &pins);
         if let Some(site) = &dispatch.map_base {
