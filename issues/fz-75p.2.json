@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T16:16:31Z",
+  "description": "B2 of the fz-75p paper (2026-12-29; /Users/j5n/Workspace/fz-probes/sm4/). callable_clauses flat_maps the positive arrows of EVERY conjunct; callable_value_clauses then views each literal through every lit-free arrow (the fz-sc8.108 surface reading, right for surface AND literal) and drops the arrows: for (integer -\u003e integer) | literal the call's ANSWER is the literal's alone, read through int-\u003eint; lowering goes Seam and calls the received fn, but transport takes its int result as the literal's float: cross_surface.fz prints 7.5 then 5.0e-323 (the int 10's bits as a float); Elixir 7.5 then 10 (on develop AND on the B1 probe). DESIGN: one reading, the callee's callable ALTERNATIVES, one per conjunct of the function axis. NAMED: a conjunct holding a literal: the literal specialized only by the lit-free arrows of ITS OWN conjunct (the intersection case the surface reading exists for is kept). UNNAMED: a conjunct with no literal: holds its arrows; arity from them; answer = the ground join of their returns, else Unknown(CalleeTypeOpen) as now. Readers: resolve_closure_call (named of the call's arity = targets; unnamed of that arity = the unnamed answer; both = Resolved(targets) with unnamed_return Some(answer), the shape merge_call_emission already builds, semantic.rs:2359-2374); callee_check / callee_takes_no_call_of_arity (Proven iff every alternative is named with the call's arity; any unnamed alternative = Arity, so closure_call_form goes Seam); executable_facts.rs:769/805, transport.rs:1549/2663, arrow_match.rs: callable_value_demand moves to alternatives; surface-listing readers keep their flat arrow list. A CENSUS of each reader BEFORE deciding (the builder posts it). REMOVAL LEDGER: Types::callable_value_clauses and its cross-conjunct specialization; callee_check's and callee_takes_no_call_of_arity's own clause.closure.is_some() scans; the bare_arrow_returns + named_concrete_target bookkeeping in resolve_closure_call. PREDICTION: cross_surface 7.5/10; its settled second return is float | integer; fun_or_lit 25 arms 25 rows 6/25 arms_float 7.5 unchanged by B1; pins fall only; telemetry: the callsite summary of arms.fz's g.(5) carries the literal target AND an unnamed answer. RED FIRST: fixture 02455 (cross_surface) oracle: self with Elixir's golden. STACKS on B1. Owner: bugs-and-cleanup.",
+  "id": "fz-75p.2",
+  "labels": [],
+  "parent": "fz-75p",
+  "priority": 0,
+  "status": "open",
+  "title": "A union of callables is read as one alternative per conjunct, not as an intersection",
+  "type": "bug",
+  "updated_at": "2026-12-29T16:16:31Z"
+}
