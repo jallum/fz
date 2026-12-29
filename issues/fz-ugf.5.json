@@ -11,9 +11,15 @@
   "id": "fz-ugf.5",
   "labels": [],
   "parent": "fz-ugf",
+  "comments": [
+    {
+      "text": "USER DECISION (heard directly by Elixir Parity, 2026-12-29), answering 'does a struct type prove its declared field present?': NO, as in Elixir's run time. A %S{} pattern tests only __struct__, so a struct that lost a field still matches it (Elixir 1.20.4: lit(Map.delete(%S{}, :a)) with %{a: _} -\u003e 'no a'). Elixir's checker types %S{} closed with every field but only warns; fz must deliver Elixir's result. fz-sc8.329 (6c37b017a, #1704) already makes a struct head prove only __struct__ and the written fields. User's words: 'agreed; proceed.' Evidence: fz-probes/ugf5/. Also owed in .5 (coordinator): a telemetry event for the map-key proof decision (or why not), and delete-and-measure of select_by_map_key's struct handling.",
+      "timestamp": "2026-12-29T22:06:52Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A map-key question is exact over the maps it covers; Stated and StatedOfPlainMaps go",
   "type": "task",
-  "updated_at": "2026-12-29T16:52:46Z"
+  "updated_at": "2026-12-29T22:06:52Z"
 }
