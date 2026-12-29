@@ -5774,7 +5774,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 field: field.clone(),
             },
         };
-        let read = bit_field_ty(self.world.types_mut(), field.ty);
+        let read = bit_field_ty(self.world.types_mut(), field.ty, field.remainder());
         Ok(ctx.emit_let(prim, read).0)
     }
 

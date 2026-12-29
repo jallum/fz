@@ -303,11 +303,6 @@ impl BitstringFieldShape {
         };
         crate::ast::bit_remainder(self.kind, size, self.unit, false)
     }
-
-    /// Whether the field spans whole bytes by what the pattern says alone.
-    pub(crate) fn spans_whole_bytes(&self) -> bool {
-        self.remainder() == Some(0)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

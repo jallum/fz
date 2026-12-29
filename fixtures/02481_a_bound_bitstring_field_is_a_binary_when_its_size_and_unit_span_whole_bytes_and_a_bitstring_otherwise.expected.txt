@@ -1,0 +1,8 @@
+three bits: <<0::size(3)>>
+sixteen bits: <<1, 2>>
+two bytes: <<1, 2>>
+rest bits: <<8, 16, 24, 4::size(5)>>
+three bits: :no
+sixteen bits: :no
+two bytes: :no
+rest bits: :no

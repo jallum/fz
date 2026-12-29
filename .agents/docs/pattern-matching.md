@@ -224,13 +224,21 @@ remains), fixes the subject's length; when each field up to it says how many
 bits it spans past a whole byte (`BitstringFieldShape::remainder`), the subject
 is a `binary` if they sum to whole bytes and `bitstring and not binary` if not.
 An unsized `bits` field, or a size known only at run time with a unit that is
-not a byte, says nothing, so the subject is a `bitstring`. A question read
+not a byte, says nothing, so the subject is a `bitstring`. `ast::bits_past_whole_bytes`
+is the one sum of those remainders: the plan walks a field's `previous` chain
+into it (`bits_through`, `bits_before`), construction feeds it each segment's
+`bit_remainder`, and the constant folder keeps its running offset with it.
+A bound `binary` or `bits` field is typed by its own remainder
+(`Types::bitstring_of_len` in `project_subject`): `<<x::binary-size(3)-unit(1),
+_::bits>>` binds a `bitstring and not binary`, `<<x::bits-size(16), _::bits>>`
+and `<<x::binary-size(2), _::binary>>` bind a `binary`, and an unsized `bits`
+rest binds a `bitstring`. A question read
 while a guard is unfolded has no plan yet, so it proves a `bitstring`. A binary
 literal in a pattern compiles to sized bitstring fields like any other binary
 pattern. The meet with the subject's type does the rest: `int | binary` through
 `<<"-", _::binary>>` is `binary`, and through `<<_::4, _::bitstring>>` is still
 `binary`, since the subject holds no other bitstring. A miss proves nothing
-about a bitstring. Fixtures `02470` and `02471` pin the keys, and
+about a bitstring. Fixtures `02470`, `02471` and `02481` pin the keys, and
 `src/compiler2/bitstring_pattern_narrowing_test.rs` reads them.
 `record_rest_proof` keeps `rest_unproven`: a rest whose subject may still be a bitstring that is not a
 binary is tested at run time (`a_binary_rest_is_tested_unless_subject_and_prefix_are_both_whole_bytes`).
@@ -1141,16 +1149,16 @@ whole. Interp, JIT and AOT agree. A sizeless last
 between bytes does not match: `field_end` in the runtime and the `Rest` arm of
 native `BitFieldFits` both ask whether the bits that remain are a multiple of 8.
 When the activation proves the rest whole, neither asks: the subject's type is a
-subtype of `binary` and every field before the rest spans whole bytes (a sized
-field whose size times unit is a multiple of 8, a `size(n)` field whose unit is a
-multiple of 8, or a `utf8` field). `DispatchGraph::trimmed` records that in the
+subtype of `binary` and the fields before the rest span whole bytes together
+(`PatternDispatchPlan::bits_before` is `Some(0)`: sized fields whose bits sum to
+a multiple of 8, `size(n)` fields whose unit is a multiple of 8, `utf8` fields). `DispatchGraph::trimmed` records that in the
 rest field's `rest_proven_whole`, `BitstringFieldShape::runtime_kind` then
 answers `Bits`, and the interp dispatch, the native dispatch and the native
 receive read that kind. Reachability decides it from every visit of the
 bitstring test, so one visit that cannot prove it (an `any` or `bitstring`
 subject) leaves the test in place.
 A last `bits` segment takes whatever remains, and the value it binds is typed
-`bitstring`. A cursor stands for the bitstring that remains from its position,
+`bitstring`; a bound field with a size is typed by the bits that size and unit span. A cursor stands for the bitstring that remains from its position,
 and `is_binary(rest)` answers whether those bits are whole bytes.
 
 A binary literal in pattern position is a bitstring pattern with one literal

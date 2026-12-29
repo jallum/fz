@@ -16,7 +16,7 @@
 //! on a boundary; a run's last bits that stop mid-byte stay separate fields.
 
 use super::construction_contract::settled_by_literal;
-use crate::ast::{BitField, BitSize, BitSizeKnowledge, BitType, Expr, Spanned, bit_remainder};
+use crate::ast::{BitField, BitSize, BitSizeKnowledge, BitType, Expr, Spanned, bit_remainder, bits_past_whole_bytes};
 use fz_runtime::construction::{ConstantField, ConstantValue, encode_constants};
 use fz_runtime::ir_runtime::fz_bs_field_spec;
 
@@ -67,9 +67,7 @@ pub(super) fn fold(fields: &[BitField<Spanned<Expr>>]) -> Folded {
             }
         }
         pieces.push(Piece::Field(at));
-        offset = offset
-            .zip(remainder(&fields[at], constants[at].as_ref()))
-            .map(|(o, r)| (o + r) % 8);
+        offset = bits_past_whole_bytes([offset, remainder(&fields[at], constants[at].as_ref())]);
         at += 1;
     }
     Folded::Pieces(pieces)
