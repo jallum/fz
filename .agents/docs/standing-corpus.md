@@ -19,18 +19,23 @@ the compiler.
 
     python3 tools/corpus/corpus.py run --fz2 target/debug/fz2
 
-Each program is compiled and run with `fz2 interp` under a wall-clock cap (`--cap`, 10 s by
-default), `--jobs` at a time (4 by default). The rows go to `target/corpus/run.tsv`
+Each program is compiled and run with `fz2 interp` under a CPU cap (`--cap`, 10 CPU-seconds by
+default, whole seconds), `--jobs` at a time (4 by default). The cap is `ulimit -t` on the
+child: the kernel stops it once it has spent that much CPU of its own, so a compile waiting for
+a core under host load is not charged. `fz2 interp` runs on one thread, so a CPU-second is at
+most a second of wall clock. A wall ceiling (`--wall-ceiling`, 20 times the cap by default) stops
+a compile that spends no CPU and never ends. The rows go to `target/corpus/run.tsv`
 (`seed`, `outcome`, first error line). The summary prints one line per kind of ending:
 
-    unfinished U (capped C, limit L, budget B, crashed K)
+    unfinished U (capped C, hung H, limit L, budget B, crashed K)
     not Elixir's output N (refused R, differs D)
     same as Elixir S
     same but for Elixir's line wrapping W (fz-mue.49)
 
-- **unfinished**: the compile did not end with a program run. `capped` is the wall-clock cap,
-  `limit` the compiler's own drive limit, `budget` an exhausted request budget, `crashed` a panic or
-  a signal (a stack overflow aborts).
+- **unfinished**: the compile did not end with a program run. `capped` is the CPU cap, `hung` the
+  wall ceiling (a compile blocked without spending CPU), `limit` the compiler's own drive limit,
+  `budget` an exhausted request budget, `crashed` a panic or another signal (a stack overflow
+  aborts).
 - **not Elixir's output**: the compile ended but not with Elixir's answer. `refused` is a
   compile error on a program Elixir runs; `differs` is a run that printed something else.
 - **same but for Elixir's line wrapping**: Elixir's pretty printer breaks a value longer than 80
@@ -43,20 +48,30 @@ default), `--jobs` at a time (4 by default). The rows go to `target/corpus/run.t
 - Both numbers must fall as fold work lands and must never rise. A rise blocks the change that
   causes it. A seed that moves from `differs` or `refused` to `unfinished`, or back, is named in the
   PR from the two `run.tsv` files.
-- The cap is 10 s of wall clock, not the 15 s drive limit the fixture matrix uses, and it is wall
-  clock on the local host: a loaded host turns slow compiles into `capped`. Quote the load the
-  summary prints, compare a change only with a baseline taken at a similar load on the same host,
-  and make no timing claim from it. Cycles come from the bench host.
+- The cap is CPU the compile spends, so a loaded host does not turn slow compiles into
+  `capped`: the test `test_each_way_a_compile_ends_is_counted_under_its_own_name` passes 20 of 20
+  at load above 50, where the earlier wall-clock cap counted every compile as capped. One clock is
+  left: `fz2`'s own drive limit is 15 s of wall clock (`FZ2_COMPILER_DRIVE_TIMEOUT`). A compile
+  whose wall time runs past 1.5 times its CPU time meets that limit before the 10 CPU-second cap
+  and counts as `limit`, so quote the load the summary prints and read a `limit` count with it.
+  Make no timing claim from the corpus: cycles come from the bench host.
 - Compare the debug build (`CARGO_PROFILE_DEV_OPT_LEVEL=1`), the profile the baseline was taken
   with; a release build ends more programs within the cap.
 - The unfinished programs are not individually explained. A count says how many, not why.
 
 ## Baselines
 
-| develop | build | cap | jobs | load | unfinished | not Elixir's output | same |
+| develop | build | instrument | jobs | load | unfinished | not Elixir's output | same |
 |---|---|---|---|---|---|---|---|
-| 17922aabc | debug (opt-level 1), `fz2 interp` | 10 s | 4 | 9.7 -> 13.9 | 154 (capped 151, budget 1, crashed 2) | 0 | 224, and 22 wrapped |
+| ad0bc4491 | debug (opt-level 1), `fz2 interp` | CPU cap 10 CPU-s, wall ceiling 200 s | 4 | 85.6-97.9 over four ranges | 151 (capped 148, hung 0, limit 0, budget 1, crashed 2) | 0 | 224, and 25 wrapped |
+| 17922aabc | debug (opt-level 1), `fz2 interp` | wall-clock cap 10 s, loaded host | 4 | 9.7 -> 13.9 | 154 (capped 151, budget 1, crashed 2) | 0 | 224, and 22 wrapped |
 
-The 154 are the same seeds an earlier run on the same commit at a higher load left unfinished. The
-two crashes are seed 199 (the panic at `kernel/mod.rs:695`, fz-9zq.108) and seed 206 (a stack
+Compare a change only with a row taken with the CPU cap. The 17922aabc row was taken with the
+earlier wall-clock cap and is kept as history, not as a baseline.
+
+The two instruments were run once each on the same `fz2` (ad0bc4491), seeds 1-400 in four ranges of
+100, at loads from 51 to 105: every seed had the same outcome under both. So the three seeds that
+moved from `capped` to `wrapped` since 17922aabc moved with develop, not with the instrument.
+
+The two crashes are seed 199 (the panic at `kernel/mod.rs:695`, fz-9zq.108) and seed 206 (a stack
 overflow); the budget is seed 242 (the fact-wait budget of 50,000 jobs).
