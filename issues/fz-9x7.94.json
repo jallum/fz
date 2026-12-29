@@ -15,11 +15,15 @@
     {
       "text": "RESULT zero-notrim (gc, slot 3 2026-12-29 18:18-18:20 EST; prereg md5 7c09e884618b499f82e6e93a837672fb; RESULT-notrim.md; arms basep0/noise 4792edf6 (43016a2d2), r1319p0 792ce643 (07f706d2a), r1319T 7d74761e (07f706d2a minus the quantum-end trim; archive ae919787); 150 paired rounds, load 1.31-1.87): VALID noise/basep0 -0.35% (-0.75..+0.16); control r1319p0/basep0 +2.18% (+1.75..+2.89); t = r1319T/basep0 +1.06% (+0.59..+1.40); r1319T/r1319p0 -1.44% (-1.85..-0.78), a resolved fall; instructions per unit 5,844,426 / 5,845,201 / 5,844,104. VERDICT by the registered rule: PARTIAL (not THE TRIM: t's top +1.40 \u003e +1.0; not ELSEWHERE: t does not overlap p and the fall resolves); share removed 1 - t/p = 0.52; gc's expectation (THE TRIM) missed by half. READING: the quantum-end trim is about half of #1319's depth-0 cost; the other half (+1.06%) lies elsewhere in #1319's boundary or frame work. Not tested: whether barriers on r1319T now cost it what they cost develop.",
       "timestamp": "2026-12-29T23:21:58Z"
+    },
+    {
+      "text": "ROUTED (coordinator 2026-12-29): gc's trim-shape proposal (drop_after returns at once when keep.newer() is None; evidence RESULT-notrim.md md5 a3bec72a: trim removal = resolved -1.44%, 52% of #1319's depth-0 rise) sent to callables (owner of #1319) for an answer: is the early return correct for the region invariants; probe arm r1319E by gc, or measure callables' pushed head.",
+      "timestamp": "2026-12-29T23:24:02Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A loop with no waiting frame costs no more under the continuation region than it did before it",
   "type": "bug",
-  "updated_at": "2026-12-29T23:21:58Z"
+  "updated_at": "2026-12-29T23:24:02Z"
 }
