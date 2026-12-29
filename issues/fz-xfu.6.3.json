@@ -7,9 +7,15 @@
   "id": "fz-xfu.6.3",
   "labels": [],
   "parent": "fz-xfu.6",
+  "comments": [
+    {
+      "text": "REMOVES AMENDED (remediation's correction 2026-12-29, accepted by the coordinator): the 'raw-index/offset split' is NOT removed: it is two real index spaces. surface_inputs is what the CALL sends (for a closure target arg_types, arguments only: jobs/semantic.rs ~2732); target_demands is indexed by the CALLEE's semantic inputs (captures prefix + arguments + the need's extra input) via CallInputMode::semantic_index; for Direct they coincide, for Closure they differ by the capture prefix. The defect is only that the call-side list lacks the Into need's extra input. REMOVES: the surface_inputs.get(index) fallback (runtime_demand.rs:2463); the stale comment that defends the raw index is REWRITTEN. DESIGN: one function names the types a call hands a target under its need: call_input_tys(target, need, destination) = surface_inputs plus destination when need is Into (the same type transport's joined_input_ty gives the extra input, transport.rs ~492); users: prepare_runtime_demand_type_inputs and arg_demands_for_summary (indexing; a miss is loud).",
+      "timestamp": "2026-12-29T22:51:30Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "A target's surface for an Into need carries the collector input",
   "type": "task",
-  "updated_at": "2026-12-29T22:46:24Z"
+  "updated_at": "2026-12-29T22:51:30Z"
 }
