@@ -4,6 +4,7 @@
   "blocks": [
     "fz-xfu.4"
   ],
+  "closed_at": "2026-12-29T20:23:32Z",
   "created": "2026-12-29T15:25:26Z",
   "description": "Rule 4 of fz-xfu. Built by fz-9zq.93.12 (#1689 removed the seed that made every extern unknown until its contract applied; NoReturnWhy::ContractRejects for a row the declaration can never take). An extern's arguments must fit whole (the user's ruling of 2026-11-29): a row that only partly fits is refused; a provider with no source is any by declaration. This ticket builds nothing beside that line.\n\nWork, once fz-9zq.93.12 is under the epic branch: re-run the probe (fz-probes/none-unknown/probe/apply*.py, adapted to the four-state PathResult) over the fixture matrix. Done when the dead-path-absorbs-unknown count is 0 and every refused C call reports never_returns/contract_rejects; otherwise file the remnant under fz-xfu with its evidence.",
   "id": "fz-xfu.3",
@@ -16,8 +17,8 @@
     }
   ],
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "An extern's return is its declaration: verified after fz-9zq.93.12",
   "type": "task",
-  "updated_at": "2026-12-29T17:09:54Z"
+  "updated_at": "2026-12-29T20:23:32Z"
 }
