@@ -19,11 +19,15 @@
     {
       "text": "dc5b58e01, measured production diff md5 d15b03eba76986586ef75881b791ea61. Literal + 00420/01817/02490 fail on removal alone, all restored by demanding before settling. 616 materializer reads and 23 wait entries removed. 5694/5694 matrix and forced oracle green. Macro test of compensating wait replaced with direct quiesced wake guard and green. User ruling requested before commit on 00420 non-demand revision starts 1219→1220 and 01817 finalization starts 1→2, revision starts 373→374, requests 416→417. Offsetting gates 700→699 and 176→175, totals 2775/627. First slot void. Independent 72 rounds (216 tiny) A/A valid, effects below arm ranges. Report ../fz-probes/codex-static-reach/evidence/settle-demand/index.html.",
       "timestamp": "2026-12-29T22:38:47Z"
+    },
+    {
+      "text": "2026-12-29 direct user approval “Approve all four increases” for 00420 non-demand revision starts 1219→1220 and 01817 quiesced starts 1→2, revision runs 373→374, revision requests 416→417.",
+      "timestamp": "2026-12-29T22:39:22Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The drive settles a wait that a demand creates after the round's settle; the artifact producer's data-less wait on a settled ReturnType goes",
   "type": "bug",
-  "updated_at": "2026-12-29T22:38:47Z"
+  "updated_at": "2026-12-29T22:39:22Z"
 }
