@@ -15,11 +15,15 @@
     {
       "text": "JSON DIAGNOSIS (2026-12-29; UNAUDITED; independent audit running; notes fz-probes/fold-proposal/integration/DKIND-NOTES.md): cause NOT in #1663: it is a climb (544 jobs at the limit, 465 redefining activation inputs; value/3's stack column one frame deeper each round). #1663's merge is correct; the clash fold pairs list cells by EXACT head type (clash.rs:123-127, 169-173, 257): a push under :array finds no partner in a cell headed :array | :object and the fold stays silent. Develop finishes d_kind only because it holds the same set as three unmerged cells that happen to fold (one set joined in 120 orders: five spellings on develop, folds for 28 of them). WITNESS: a three-clause program (integration/dkind/v/g8.fz) hits the limit on UNMODIFIED develop. No fix made (not patching #1663 to hide a fold fault). IF the audit confirms: this ticket's accept 'fix folded into #1663' is wrong as written and the fault gets its own ticket under fz-9zq.93 (offer outside the column union): JSON sends the proposal with the audit's verdicts.",
       "timestamp": "2026-12-29T14:45:36Z"
+    },
+    {
+      "text": "JSON AUDIT (2026-12-29; integration/DKIND-AUDIT.md) CORRECTS the diagnosis: 'not in #1663' does not fully hold. CONFIRMED: a climb (develop 0.10 s; with #1663 the limit; value/3's stack column 319 successive types); #1663's merge preserves meaning (subtype both ways; 111,974 values agree); the hand-merged spelling is silent on the parent kernel too; g8 hits the limit on unmodified develop; exact head matching in the fold is deliberate (9806a35cc). REFUTED: four spellings across 120 orders (not five); g3/g4/g5 are NOT witnesses for a silent fold (it fires ~1,000 times there: a different fault). FINDING: a different canonical cell form in #1663's own area (one cell per atom head; atom-headed cells never merged by head, as tuples already split heads per atom) keeps its guarantee and lets the fold fire: scratch build: d_kind, g6, g8 finish with Elixir's output, all orders one id, #1663's tests pass; ONE fz-types test goes red (a_choice_of_heads_over_the_same_tail_has_one_spine): to be JUDGED ON WHAT IT GUARDS (a changed test = a pin change named plainly). g3 g4 g5 g7 noCC still climb: proposals follow. PLAN: builder makes it ADDED commits on #1663's head (red fixtures d_kind and g8 + kernel tests first, then the fix), local; independent audit; push; Bugs' review; stack rebased only after acceptance. ACCEPT READS: added commits on #1663.",
+      "timestamp": "2026-12-29T15:15:27Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Merging list cells that agree on a head or a tail keeps d_kind compiling",
   "type": "bug",
-  "updated_at": "2026-12-29T14:45:36Z"
+  "updated_at": "2026-12-29T15:15:27Z"
 }
