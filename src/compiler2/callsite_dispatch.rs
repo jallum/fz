@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use crate::ast::{Pattern, Spanned};
 use crate::dispatch_matrix::pattern::{
-    LastResort, PatternBodyId, PatternDispatchError, PatternDispatchPlan, PatternRow, PatternSubjectRef,
+    LastResort, PatternBodyId, PatternDispatchError, PatternDispatchPlan, PatternRow, PatternSubjectRef, RowTarget,
     SourcePatternRows, pattern_dispatch_from_source,
 };
 use crate::runtime_type_predicate::RuntimeTypePredicate;
@@ -1489,7 +1489,7 @@ fn dispatch_row(observable_inputs: &[Ty], arity: usize, columns: &[usize], body_
             .map(|input| (PatternSubjectRef::Input(*input as u32), observable_inputs[*input]))
             .collect(),
         guard: None,
-        body_id,
+        target: RowTarget::Body(body_id),
     }
 }
 

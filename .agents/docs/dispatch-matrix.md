@@ -1473,7 +1473,17 @@ it was carved from, so a callable taken out of a call's result by `case` or
 `pattern_dispatch_from_source` is the source-pattern producer. It consumes the
 AST-facing `SourcePatternRows`, extracts positive proof paths into `Order::Source`
 arms, and keeps pattern-specific payloads as opaque outcome metadata: body id,
-leaf bindings, pinned inputs, prepared keys, and guard expressions.
+leaf bindings, pinned inputs, prepared keys, and guard expressions. A row's
+`RowTarget` is a body or the plan's miss. A miss row is an arm whose
+`ArmTarget` is `Miss`: it has no outcome, and its leaf is the plan's one fail
+node, the node a subject no row claims reaches, so the construct takes its miss
+or the plan raises its last resort. Rows keep source order, so
+`nil -> miss; false -> miss; _ -> body` sends `nil` and `false` to the miss
+before `_` sees them, and trimming folds a `nil | false` subject to the fail
+with nothing asked. Body ids increase strictly among body rows
+(`NonMonotonicBodyId`); miss rows take no part in that order.
+`find_redundant_rows_with_resolver` names rows by position; a miss row is never
+reported, though it may be the row that covers a later one.
 Inline lowering for function heads, `case`, `=`, `with else`, and `try else`, plus interpreter
 receive probes and native receive codegen, walk the resulting
 `PatternDispatchPlan` directly. Receive accept/reject policy is not encoded in

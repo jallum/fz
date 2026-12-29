@@ -176,7 +176,8 @@ all three paths.
 `PatternDispatchPlan` keeps producer-specific payloads outside the generic
 matrix:
 
-- `outcomes`: body id plus source bindings for the winning row.
+- `outcomes`: body id plus source bindings for the winning row. A row that
+  leads to the miss (`RowTarget::Miss`) has none (`dispatch-matrix.md`).
 - `guards`: guard expressions and nested guard dispatch plans.
 - `pinned`: names the patterns reach for but do not bind, each with the span
   that reaches for it, how it reached (`^name`, a guard variable, a bitstring
@@ -945,9 +946,12 @@ calculator (`calculate_dispatch_reachability`) given inputs of `any` type, so
 coverage is the same entailment real plan trimming uses: after `is_integer(x)`
 misses, the literal `1` cannot match, and a clause `def g(1)` behind
 `def g(x) when is_integer(x)` is unreachable. A row whose body id is missing
-from the answer is unreachable; its `RedundantRow` also names the earliest
-earlier row (`always_matches`) whose own coverage, once you replay just that
-prefix plus the redundant row, already renders it unreachable on its own.
+from the answer is unreachable; its `RedundantRow` names it by position
+(`row`) and also names the earliest earlier row (`always_matches`, also a
+position) whose own coverage, once you replay just that prefix plus the
+redundant row, already renders it unreachable on its own. A row that leads to
+the miss has no body to lose and is never reported, but it can be the row that
+covers a later one.
 Coverage only grows as earlier rows are added, so the first prefix that
 reproduces the miss is the row responsible for it.
 

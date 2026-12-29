@@ -23,7 +23,7 @@ pub(crate) mod source;
 pub(crate) mod unfold;
 pub(crate) use last_resort::{FieldTerm, LastResort, RaisedField, ReasonTerm, atom_name};
 pub(crate) use roots::OutcomeRoots;
-pub(crate) use source::{PatternBodyId, PatternRow, SourcePatternError, SourcePatternRows};
+pub(crate) use source::{PatternBodyId, PatternRow, RowTarget, SourcePatternError, SourcePatternRows};
 use unfold::{Alternatives, ClauseFacts, Conjunction, GuardFacts};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,10 +75,11 @@ impl<TypeHandle> PatternDispatchPlan<TypeHandle> {
         }
     }
 
-    /// The outcome that selects source body `body`: a row has one outcome.
-    /// Outcomes are made in row order and rows carry strictly increasing body
-    /// ids, so the outcomes are sorted by body id even when the plan was made
-    /// from a subset of a function's rows.
+    /// The outcome that selects source body `body`: a body row has one
+    /// outcome, and a row that leads to the miss has none. Outcomes are made in
+    /// row order and body rows carry strictly increasing body ids, so the
+    /// outcomes are sorted by body id even when the plan was made from a
+    /// subset of a function's rows.
     pub(crate) fn outcome_of_body(&self, body: PatternBodyId) -> Option<&PatternDispatchOutcome> {
         self.outcomes
             .binary_search_by_key(&body, |outcome| outcome.body_id)
@@ -1079,9 +1080,12 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
                 });
             }
         }
+        let RowTarget::Body(body_id) = row.target else {
+            return self.add_miss_arms(ways);
+        };
         self.add_arms(ways)?;
         self.outcomes.push(PatternDispatchOutcome {
-            body_id: row.body_id,
+            body_id,
             bindings,
             span: row
                 .patterns
@@ -1102,17 +1106,36 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
         };
         let outcome = self.builder.add_outcome(multiplicity);
         for way in ways.ways().iter().cloned() {
-            let mut questions = way.questions.clone();
-            if let Some(guard_expr) = way.guard_expr() {
-                let guard_id = GuardId(self.guards.len() as u32);
-                self.guards.push(guard_expr);
-                questions.push(RegionQuestion::new(RegionPredicate::new(
-                    self.guard_subject,
-                    Region::Guard(guard_id),
-                )));
-            }
+            let questions = self.way_questions(way);
             self.builder
                 .add_arm_questions(questions, EdgeEvidence::empty(), outcome)
+                .map_err(|err| SourcePatternError::DispatchMatrix(format!("{err:?}")))?;
+        }
+        Ok(())
+    }
+
+    /// What an arm asks to match one way: the way's questions, then its
+    /// guard when it has one.
+    fn way_questions(&mut self, way: Conjunction<TypeHandle>) -> Vec<RegionQuestion<TypeHandle>> {
+        let mut questions = way.questions.clone();
+        if let Some(guard_expr) = way.guard_expr() {
+            let guard_id = GuardId(self.guards.len() as u32);
+            self.guards.push(guard_expr);
+            questions.push(RegionQuestion::new(RegionPredicate::new(
+                self.guard_subject,
+                Region::Guard(guard_id),
+            )));
+        }
+        questions
+    }
+
+    /// One arm for each way a row that leads to the miss can match, in the
+    /// order the ways are tried.
+    fn add_miss_arms(&mut self, ways: Alternatives<TypeHandle>) -> Result<(), SourcePatternError> {
+        for way in ways.ways().iter().cloned() {
+            let questions = self.way_questions(way);
+            self.builder
+                .add_miss_arm_questions(questions)
                 .map_err(|err| SourcePatternError::DispatchMatrix(format!("{err:?}")))?;
         }
         Ok(())
@@ -1642,11 +1665,12 @@ fn validate_source_rows<'a, TypeHandle: 'a>(
             return Err(SourcePatternError::RowPatternArity {
                 expected: input_count,
                 actual,
-                body_id: row.body_id,
+                target: row.target,
             });
         }
     }
-    for (previous, current) in rows.clone().zip(rows.skip(1)).map(|(a, b)| (a.body_id, b.body_id)) {
+    let bodies = rows.filter_map(PatternRow::body);
+    for (previous, current) in bodies.clone().zip(bodies.skip(1)) {
         if previous >= current {
             return Err(SourcePatternError::NonMonotonicBodyId { previous, current });
         }

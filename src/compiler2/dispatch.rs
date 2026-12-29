@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use crate::ast::{CallableName, ModuleTarget, Pattern, Spanned};
 use crate::dispatch_matrix::pattern::{
-    GuardCallee, PatternBodyId, PatternDispatchPlan, PatternResolver, PatternRow, SourcePatternError,
+    GuardCallee, PatternBodyId, PatternDispatchPlan, PatternResolver, PatternRow, RowTarget, SourcePatternError,
 };
 use crate::dispatch_matrix::{ListRegion, Region};
 use crate::function_surface::FunctionSurface;
@@ -104,7 +104,7 @@ pub(crate) fn surface_pattern_rows(surface: &FunctionSurface, leading: &[Spanned
                 patterns,
                 preconditions: Vec::new(),
                 guard: clause.guard.clone(),
-                body_id: body_id as PatternBodyId,
+                target: RowTarget::Body(body_id as PatternBodyId),
             }
         })
         .collect()

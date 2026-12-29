@@ -129,7 +129,17 @@ pub(crate) struct DispatchArm<TypeHandle> {
     pub(crate) id: ArmId,
     pub(crate) questions: Vec<RegionQuestion<TypeHandle>>,
     pub(crate) evidence: EdgeEvidence<TypeHandle>,
-    pub(crate) outcome: OutcomeId,
+    pub(crate) target: ArmTarget,
+}
+
+/// Where a winning arm leads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ArmTarget {
+    Outcome(OutcomeId),
+    /// The decision ends with no outcome, as when no arm matches: the
+    /// construct's miss, or the plan's last resort. Arms before it still win
+    /// first, and arms after it never see what it matched.
+    Miss,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -897,7 +907,7 @@ fn compile_ordered_arms<TypeHandle: Clone + Eq>(
             questions: &arm.questions,
         })
         .collect::<Vec<_>>();
-    let root = compile_arm_sequence(&states, fallback, &mut builder, &mut stats);
+    let root = compile_arm_sequence(&states, fallback, fallback, &mut builder, &mut stats);
     let graph = builder.build(root).map_err(DispatchCompileError::InvalidGraph)?;
     Ok(CompiledDispatchGraph { graph, stats })
 }
@@ -910,9 +920,12 @@ fn fallback_node<TypeHandle: Clone + Eq>(
     builder.add_node(DispatchNode::Fail)
 }
 
+/// The decision over `arms`, going to `fallback` when none matches. `fail` is
+/// the plan's one fail node, where an arm that leads to the miss ends.
 fn compile_arm_sequence<TypeHandle: Clone + Eq>(
     arms: &[ArmCompileState<'_, TypeHandle>],
     fallback: GraphNodeId,
+    fail: GraphNodeId,
     builder: &mut DispatchGraphBuilder<'_, TypeHandle>,
     stats: &mut DispatchCompileStats,
 ) -> GraphNodeId {
@@ -920,7 +933,7 @@ fn compile_arm_sequence<TypeHandle: Clone + Eq>(
         return fallback;
     };
     let Some(first_question) = first.questions.first().cloned() else {
-        return outcome_node(first.arm, builder, stats);
+        return arm_leaf(first.arm, fail, builder, stats);
     };
 
     let shared_count = arms
@@ -929,7 +942,7 @@ fn compile_arm_sequence<TypeHandle: Clone + Eq>(
         .count();
     if shared_count > 1 {
         stats.shared_prefix_tests += 1;
-        let after_shared = compile_arm_sequence(&arms[shared_count..], fallback, builder, stats);
+        let after_shared = compile_arm_sequence(&arms[shared_count..], fallback, fail, builder, stats);
         let stripped = arms[..shared_count]
             .iter()
             .map(|arm| ArmCompileState {
@@ -937,35 +950,41 @@ fn compile_arm_sequence<TypeHandle: Clone + Eq>(
                 questions: &arm.questions[1..],
             })
             .collect::<Vec<_>>();
-        let on_match = compile_arm_sequence(&stripped, after_shared, builder, stats);
+        let on_match = compile_arm_sequence(&stripped, after_shared, fail, builder, stats);
         return test_node(first_question, on_match, after_shared, builder, stats);
     }
 
-    let on_miss = compile_arm_sequence(&arms[1..], fallback, builder, stats);
-    compile_single_arm(first, on_miss, builder, stats)
+    let on_miss = compile_arm_sequence(&arms[1..], fallback, fail, builder, stats);
+    compile_single_arm(first, on_miss, fail, builder, stats)
 }
 
 fn compile_single_arm<TypeHandle: Clone + Eq>(
     arm: &ArmCompileState<'_, TypeHandle>,
     on_miss: GraphNodeId,
+    fail: GraphNodeId,
     builder: &mut DispatchGraphBuilder<'_, TypeHandle>,
     stats: &mut DispatchCompileStats,
 ) -> GraphNodeId {
-    let mut current = outcome_node(arm.arm, builder, stats);
+    let mut current = arm_leaf(arm.arm, fail, builder, stats);
     for question in arm.questions.iter().rev() {
         current = test_node(question.clone(), current, on_miss, builder, stats);
     }
     current
 }
 
-fn outcome_node<TypeHandle: Clone + Eq>(
+/// Where an arm that has matched goes: its outcome, or the plan's fail.
+fn arm_leaf<TypeHandle: Clone + Eq>(
     arm: &DispatchArm<TypeHandle>,
+    fail: GraphNodeId,
     builder: &mut DispatchGraphBuilder<'_, TypeHandle>,
     stats: &mut DispatchCompileStats,
 ) -> GraphNodeId {
+    let ArmTarget::Outcome(outcome) = arm.target else {
+        return fail;
+    };
     stats.outcome_nodes += 1;
     builder.add_node(DispatchNode::Outcome {
-        outcome: arm.outcome,
+        outcome,
         evidence: arm.evidence.clone(),
     })
 }
@@ -1060,9 +1079,27 @@ impl<TypeHandle: Clone + Eq> DispatchMatrixBuilder<TypeHandle> {
             id,
             questions,
             evidence,
-            outcome: outcome_id,
+            target: ArmTarget::Outcome(outcome_id),
         });
         *self.outcome_uses.entry(outcome_id).or_default() += 1;
+        Ok(id)
+    }
+
+    /// An arm that ends the decision with no outcome when its questions hold.
+    pub(crate) fn add_miss_arm_questions(
+        &mut self,
+        questions: Vec<RegionQuestion<TypeHandle>>,
+    ) -> Result<ArmId, DispatchMatrixError> {
+        for question in &questions {
+            self.ensure_question_subjects(question)?;
+        }
+        let id = ArmId(self.arms.len() as u32);
+        self.arms.push(DispatchArm {
+            id,
+            questions,
+            evidence: EdgeEvidence::empty(),
+            target: ArmTarget::Miss,
+        });
         Ok(id)
     }
 

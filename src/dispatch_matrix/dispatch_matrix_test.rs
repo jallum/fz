@@ -2,7 +2,7 @@ use super::*;
 use crate::ast::{BitField, BitFieldSpec, BitType, Endian, Expr, Pattern, PatternBitSize, Spanned, Var};
 use crate::compiler2::{Ty, Types};
 use crate::dispatch_matrix::demand::DispatchDemand;
-use crate::dispatch_matrix::pattern::{PatternBodyId, PatternRow, PatternSubjectRef, SourcePatternRows};
+use crate::dispatch_matrix::pattern::{PatternBodyId, PatternRow, PatternSubjectRef, RowTarget, SourcePatternRows};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -50,7 +50,10 @@ fn builder_mints_stable_subject_and_arm_ids() {
         matrix.subjects[second_subject.0 as usize].source,
         SubjectSource::Input { ordinal: 1 }
     ));
-    assert_eq!(matrix.arms[second_arm.0 as usize].outcome, second_outcome);
+    assert_eq!(
+        matrix.arms[second_arm.0 as usize].target,
+        ArmTarget::Outcome(second_outcome)
+    );
 }
 
 #[test]
@@ -105,7 +108,7 @@ fn shared_outcome_is_the_one_outcome_every_arm_that_routes_to_it_reaches() {
     let matrix = builder.build().expect("the matrix builds");
     assert_eq!(matrix.arms.len(), 2);
     assert_eq!(matrix.outcomes.len(), 1);
-    assert!(matrix.arms.iter().all(|arm| arm.outcome == shared));
+    assert!(matrix.arms.iter().all(|arm| arm.target == ArmTarget::Outcome(shared)));
 }
 
 #[test]
@@ -947,7 +950,7 @@ fn pattern_row(patterns: Vec<Pattern>, body_id: PatternBodyId) -> PatternRow<Ty>
         patterns: patterns.into_iter().map(sp).collect(),
         preconditions: Vec::new(),
         guard: None,
-        body_id,
+        target: RowTarget::Body(body_id),
     }
 }
 
@@ -961,7 +964,7 @@ fn pattern_row_with_guard_preconditions(
         patterns: patterns.into_iter().map(sp).collect(),
         preconditions,
         guard: Some(sp(guard)),
-        body_id,
+        target: RowTarget::Body(body_id),
     }
 }
 
@@ -1011,7 +1014,7 @@ fn a_pin_resolves_to_the_input_that_delivers_its_name() {
         patterns: vec![sp(Pattern::Var(Var::user("x"))), sp(Pattern::Pinned(Var::user("x")))],
         preconditions: Vec::new(),
         guard: None,
-        body_id: 0,
+        target: RowTarget::Body(0),
     }];
 
     let plan = pattern::pattern_dispatch_from_source(SourcePatternRows::entry(2, rows, vec![(Var::user("x"), 0)]))
@@ -1080,7 +1083,7 @@ fn an_entry_pin_no_input_delivers_is_refused_with_every_undefined_name() {
         ],
         preconditions: Vec::new(),
         guard: Some(Spanned::new(Expr::Var(Var::user("b")), guard_span)),
-        body_id: 0,
+        target: RowTarget::Body(0),
     }];
 
     let error = pattern::pattern_dispatch_from_source(SourcePatternRows::entry(2, rows, Vec::new()))
@@ -1638,7 +1641,7 @@ fn a_pinned_head_demands_the_input_that_delivers_the_pin() {
             patterns: vec![sp(Pattern::Wildcard), sp(Pattern::Pinned(Var::user("x")))],
             preconditions: Vec::new(),
             guard: None,
-            body_id: 0,
+            target: RowTarget::Body(0),
         }],
         vec![(Var::user("x"), 0)],
     ))
@@ -1669,7 +1672,7 @@ fn a_bitstring_head_demands_the_input_that_delivers_a_pinned_size() {
             ],
             preconditions: Vec::new(),
             guard: None,
-            body_id: 0,
+            target: RowTarget::Body(0),
         }],
         vec![(Var::user("n"), 0)],
     ))
