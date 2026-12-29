@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T17:56:47Z",
+  "description": "From codex-static-reach (propose 1798566986, 2026-12-29). test_each_way_a_compile_ends_is_counted_under_its_own_name uses a fake fz2 made of 8 Python processes with a 2 s cap. At host load 71.5 ALL 8 timed out (expected exactly one), so the test depends on wall time and host load. Evidence: /Users/j5n/Workspace/fz-probes/codex-static-reach/evidence/protocol-wait/python.log. Board searched (test_corpus, corpus, timed out): nothing equal. Introduced by fz-9zq.93.10 (#1686, tools/tests/test_corpus.py). Done when: the test is deterministic at any host load: the fake compile outcomes are decided by what the fake process DOES (exits, crashes, blocks on a pipe the test never writes) and the cap is observed by the runner's own accounting, not by racing wall time; the test passes 20 of 20 at load above 50 and states the intent per outcome. No sleep/clock waits. Owner: bugs-and-cleanup (owner of fz-9zq.93.10's corpus). Not blocking .9.",
+  "id": "fz-qw9",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "[BUG] tools/tests/test_corpus.py counts each way a compile ends under its own name without depending on host load",
+  "type": "bug",
+  "updated_at": "2026-12-29T17:56:47Z"
+}
