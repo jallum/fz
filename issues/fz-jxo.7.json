@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-24T02:48:19Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-jxo",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Deliver a semantic call result by adding only its binding to the owned scope",
   "type": "task",
-  "updated_at": "2026-12-24T02:48:19Z"
+  "updated_at": "2026-12-29T14:27:14Z"
 }
