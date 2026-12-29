@@ -9,9 +9,15 @@
   "id": "fz-xfu.2",
   "labels": [],
   "parent": "fz-xfu",
+  "comments": [
+    {
+      "text": "REOPENED by coordinator (2026-12-29): closed by its owner before #1703 merged; close rule: merge + a green develop PUSH run containing the work + the done-when read by the coordinator. Evidence stands in the earlier close reason (a callee declared :: none observed returning a value: 28,006 hits / 1,320 programs -\u003e 0, last walks that withhold 330 -\u003e 330, matrix 5,664; #1703 green at e654afe74).",
+      "timestamp": "2026-12-29T20:37:16Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A walk value is known or unknown, never a placeholder type",
   "type": "task",
-  "updated_at": "2026-12-29T20:37:15Z"
+  "updated_at": "2026-12-29T20:37:16Z"
 }
