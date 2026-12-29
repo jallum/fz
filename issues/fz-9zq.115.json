@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T16:50:19Z",
+  "description": "From JSON's ID CHECK (2026-12-29; ID-CHECK.md). CONFIRMED on develop 5e26b9ada: union(P, T) with T inside P gets a new id for the same set: reduced pair (cells [head | tail]): P = [:a|:a] | [:a|:b] | [:b|:a or :b], T = [:b|:a]; the union is [:a or :b | :a or :b], a new id, in all six join orders; 86 distinct pairs on the re-offer path, all unmerged list cells. Distinct same-set-new-id pairs left with #1663 / on integration/kernel-fixes-2 across ALL union sites: cells 21/21; cells with a subtraction 21/11; summaries 7/7; tuples 3/4; recursive 3/3. WITNESSES (comments): cells -\u003e fz-naf.10.11.5 and fz-9zq.91; summaries -\u003e fz-9zq.91; cells with a subtraction beyond the empty-list case (fz-naf.10.11.3) need an OWNER; tuple factoring -\u003e fz-9zq.112; recursive spellings -\u003e fz-9zq.97. THIS TICKET: a kernel property test, closure-free types (generated and captured): union(p, t) is p (same id) whenever t is a subtype of p: red today on the reduced pair; each class's fix turns its slice green; lands green with the last of the classes (the test is the guard that the whole family is done). Text is not an oracle (g5: two ids print the same text); ids keep closure identity on purpose (170 pairs). Board searched: nothing equal. Owner: unassigned (offered to json, after the d_kind fix).",
+  "id": "fz-9zq.115",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 2,
+  "status": "open",
+  "title": "union(p, t) is p whenever t is a subtype of p: a standing kernel property guard",
+  "type": "task",
+  "updated_at": "2026-12-29T16:50:19Z"
+}
