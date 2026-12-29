@@ -27,11 +27,15 @@
     {
       "text": "Rebased #1707 onto 88fb09e97 including #1527. 51e80fd01 verified on remote. CI green https://github.com/jallum/fz/actions/runs/52600770430 and local workspace 10972 passed, one ignored, 5688 matrix cases. No new pin changes.",
       "timestamp": "2026-12-29T20:08:45Z"
+    },
+    {
+      "text": "Rebased onto 24a15b559 with both fixture reservations, no compiler or test delta. fixtures_lie_in_claimed_blocks passed. GitHub CI green at 1c78efa0b https://github.com/jallum/fz/actions/runs/52610944981.",
+      "timestamp": "2026-12-29T21:12:32Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "A protocol whose implementations call the protocol again compiles and runs as in Elixir (internal/unresolved-wait)",
   "type": "bug",
-  "updated_at": "2026-12-29T20:08:45Z"
+  "updated_at": "2026-12-29T21:12:32Z"
 }
