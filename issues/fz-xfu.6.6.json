@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T22:05:57Z",
+  "description": "From remediation (propose 1798581924, 2026-12-29): fz-xfu.6.1 built (unreached inputs typed none; transport/artifact/facts fallbacks turned into indexing): matrix 5,694/0, lib 3,034/1. The one red: drive_test::a_refused_program_reports_its_one_diagnostic (P.each([1]) where the List impl has no each): transport position_ty panics 'Value{main, ValueId(1)} reads ValueId(1), which the analysis gave no type'. CAUSE: a REACHED call that settles on no target leaves its value untyped (unknown, correctly: not none); before, transport invented any, layouts finished, and only then call-edge materialization (artifact.rs materialize_call_edges -\u003e call_reaches_no_target) reported the refusal: a proven fault detected only after layouts, and the layout fallback existed partly to survive until then. The probe never saw it (the matrix has no refused programs). Board searched by the coordinator (no target, call_reaches_no_target, refused before, settles on no): nothing equal; related open fz-sc8.326 (CallSiteSummary::single_target answers None for a summary with no targets): check overlap. DONE WHEN: the refusal is decided from the settled callsite summaries (what call_reaches_no_target already reads: the summary has no reachable target) and raised where the executable's facts are projected, not at edge materialization; red = the existing test with transport's index loud (panics today); it reports its one diagnostic with transport.rs position_ty indexing; the edge-time branch in materialize_call_edges becomes unreachable and is REMOVED (or an assert if the facts-time refusal provably covers it); the ModuleValue twin ('a call on a module value settled no function to call') moves the same way; no pin rise; gate --workspace + matrix. Rejected alternative: keep transport's fallback for unknown values (the crutch fz-xfu.6.1 exists to remove). Owner: remediation. BLOCKS fz-xfu.6.1.",
+  "id": "fz-xfu.6.6",
+  "labels": [],
+  "parent": "fz-xfu.6",
+  "priority": 1,
+  "status": "open",
+  "title": "A reached call that settles on no target is refused before any layout is derived",
+  "type": "task",
+  "updated_at": "2026-12-29T22:05:57Z"
+}
