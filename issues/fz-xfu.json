@@ -10,11 +10,15 @@
     {
       "text": "TABLE from Remediation (2026-12-29) vs JSON's fz-9zq.93.12 (#1689 1a9fe52e5, #1690 feb57d448, #1696 3969f66b7): .1 and .2 nothing done: all left; .3 DONE by 93.12 (extern unknown seed removed #1689, NoReturnWhy::ContractRejects, boundary owned by one function #1696): likely close as done-by after the merge + a probe re-run (dead-path-absorbs-unknown = 0); .4 DONE by 93.12 (PathResult stored with ValueSoFar added; evidence() collapse and Option\u003cOption\u003cTy\u003e\u003e gone; World::conclude_return the one authority; settled code errors on unknown; executable facts hold a concluded return) plus one remnant to check (answering_clauses counts an Unknown clause as answering nothing, read by only_reading_clause_answers); .5/.6 partial (6 world.types_mut().any() and 2 demand any fallbacks remain); .7/.8 all. Epic branch fz-xfu/missing-answers sits on #1696's branch; PR draft base fz-9zq.93.12/one-authority-for-whole. JSON's DESIGN.md read: rule 2 gains a FOURTH state ValueSoFar(ty, why) (a value on one path with an unanswered path beside it), rule 3 also closes a cycle WITH a value at the same place, rule 4: a partly fitting extern row is refused (user's ruling 2026-11-29). Rule text amended by these: THE USER'S to confirm.",
       "timestamp": "2026-12-29T16:13:38Z"
+    },
+    {
+      "text": "Develop since the epic's base (17922aabc..eba142b32), read as candidate piecemeal fixes. fz-75p.1 (afd7baa03): callable_clauses dropped an arrow with an empty domain as if it held nothing, where none -\u003e any is every function of its arity: the epic's none conflation at a site the census missed; its fix (remove the filter) is the better idea, kept as merged; its rule goes into fz-xfu.8's doc pass and the census pattern list (an empty domain read as empty) for fz-xfu.7. fz-sm4 (2e9386c5c): a literal's binder variables read as open, a different conflation; kept; it deleted Types::is_top, which .1 already stopped using. fz-9zq.110.1-5, fz-9zq.76, fz-t93.73: caching and telemetry, no overlap in meaning; textual merges in split.rs and kernel/mod.rs keep both sides. At each rebase, a fix the epic's construction makes redundant is removed in its own commit, after deleting it and measuring.",
+      "timestamp": "2026-12-29T17:32:23Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A missing answer cannot be read as a type",
   "type": "epic",
-  "updated_at": "2026-12-29T16:13:56Z"
+  "updated_at": "2026-12-29T17:32:23Z"
 }
