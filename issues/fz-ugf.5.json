@@ -15,11 +15,15 @@
     {
       "text": "USER DECISION (heard directly by Elixir Parity, 2026-12-29), answering 'does a struct type prove its declared field present?': NO, as in Elixir's run time. A %S{} pattern tests only __struct__, so a struct that lost a field still matches it (Elixir 1.20.4: lit(Map.delete(%S{}, :a)) with %{a: _} -\u003e 'no a'). Elixir's checker types %S{} closed with every field but only warns; fz must deliver Elixir's result. fz-sc8.329 (6c37b017a, #1704) already makes a struct head prove only __struct__ and the written fields. User's words: 'agreed; proceed.' Evidence: fz-probes/ugf5/. Also owed in .5 (coordinator): a telemetry event for the map-key proof decision (or why not), and delete-and-measure of select_by_map_key's struct handling.",
       "timestamp": "2026-12-29T22:06:52Z"
+    },
+    {
+      "text": "USER REFINEMENT (2026-12-29, heard directly): 'unless we can do better than elixir here. we don't want to replicate their limitations, if we don't _have_ to.' So the rule is: a struct PATTERN alone proves only what it tests (__struct__ + written fields), because that is all its run-time test establishes; but fz keeps every field wherever something PROVES it, which Elixir does not exploit: a value built by %S{...} (or %S{s | ...} on a proven struct) carries every declared field, and a head's hit is the MEET of the pattern's type with the subject's type, so a caller passing a constructed struct keeps the fields through the %S{} head, and a later key question on it is decided at compile time (arm cut, no run-time test). Only where nothing proves the field (the value came from Map.delete, an unproven @spec, unknown input) does the key question stay a run-time test. .5's paper must show both sides with probes: (a) lost field -\u003e Elixir's 'no a'; (b) constructed struct through a %S{} head -\u003e fz decides the key at compile time (dump shows the miss arm cut) where Elixir only tests it.",
+      "timestamp": "2026-12-29T22:08:16Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A map-key question is exact over the maps it covers; Stated and StatedOfPlainMaps go",
   "type": "task",
-  "updated_at": "2026-12-29T22:06:52Z"
+  "updated_at": "2026-12-29T22:08:16Z"
 }
