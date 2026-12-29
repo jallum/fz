@@ -14,11 +14,15 @@
     {
       "text": "BENCH (gc, slot crate-split-std2 2026-12-29 18:05-18:13 EST, prereg md5 9305423b7b379fb232c69a25d8760a48; dev dc5b58e01, value 1843d1865, noise copy of dev; 150 paired rounds per row; VALID noise/dev within +-0.4%): UnderD steady value/dev cycles: depth 0 +0.71% (+0.36..+1.35); 2,500 +1.13% (+0.75..+1.54); 5,000 +1.00% (+0.55..+1.53); 10,000 +1.03% (+0.73..+1.32); 20,000 +1.32% (+0.96..+1.80); 40,000 +2.39% (+1.85..+2.78); instructions -0.014..-0.168% (same work). VERDICT per prereg: REPEATS (all 4 rows at depth \u003e= 5,000 above 0). A RESOLVED CHANGE: this ticket is NOT done; stays local and unpushed; cause test (profile slot) next; the epic's 'layout crate costs nothing' premise is unsupported at this stage.",
       "timestamp": "2026-12-29T23:13:52Z"
+    },
+    {
+      "text": "PROFILE (gc, slot crate-split-prof 2026-12-29 18:16-18:17 EST; amended prereg md5 73c5217937ea815abf46a95af59a82a7; run.sh md5 dab284c0, groups.py md5 34504c40; arms underd dev 2746d611 (dc5b58e01), value 69bc6a9b (1843d1865); RESULT-prof.md): VALID recordings; VERDICT BY THE RULE: KILL: total delta +1.93% +- 2.74 (Poisson s.e.), not above 0 by 2 s.e.; gc's miss: n=480 runs ~0.54 s (~540 samples per recording), sized for ~12 s. NO READ on H from this slot: group deltas (scan +2, forward +6, other collector +8, mutator +59, other -23) are within the unresolved total and are observations only. Same instructions at the same addresses for sum and gen in both binaries. Next: local count probe (no timing) on copy order/placement, then a resized profile (n=9,600, ~11 s) only if equal.",
+      "timestamp": "2026-12-29T23:18:35Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "fz-value: the value layout is a crate both fz-runtime and fz-types depend on",
   "type": "task",
-  "updated_at": "2026-12-29T23:13:52Z"
+  "updated_at": "2026-12-29T23:18:35Z"
 }
