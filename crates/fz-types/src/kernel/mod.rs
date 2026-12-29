@@ -76,7 +76,6 @@ use map_line::{Slot, SlotKey};
 pub use sigs::MapDomain;
 use sigs::{
     ArrowSig, ClosureLit, ConsSig, ListSig, MapDomains, MapField, MapSig, MergeSig, PosMeet, ResourceSig, TupleSig,
-    specialize_surface,
 };
 
 /// Current resolved identity for a protocol-domain contract obligation.
@@ -5060,9 +5059,14 @@ impl Types {
         })
     }
 
-    /// The arrows of `a`'s function axis, each a clause a call may reach. An
-    /// arrow whose parameters are empty is every function of its arity
-    /// ([`Types::fun_of_arity`]), so it is a clause like any other.
+    /// The arrows of `a`'s function axis, each a callable a call through a
+    /// value of `a` may reach: a closure literal, or a function no clause
+    /// names. A meet folds every pair of arrows of one arity into one arrow
+    /// (a surface met with a literal specializes the literal's own arrow), so
+    /// no clause is a view of another, and a union is never read as a meet:
+    /// in `(integer -> integer) | λ` the arrow is another function the value
+    /// may be. An arrow whose parameters are empty is every function of its
+    /// arity ([`Types::fun_of_arity`]), so it is a clause like any other.
     pub fn callable_clauses(&self, a: &Ty) -> Option<Vec<CallableClause<Ty>>> {
         callable_clauses(self.descr(a))
     }
@@ -5073,50 +5077,6 @@ impl Types {
         let mut outside_functions = self.descr(a).clone();
         outside_functions.funcs.clear();
         outside_functions.is_empty(self.ctx())
-    }
-
-    pub fn callable_value_clauses(&mut self, a: &Ty) -> Option<Vec<CallableClause<Ty>>> {
-        let clauses = self.callable_clauses(a)?;
-        let surface_clauses = clauses
-            .iter()
-            .filter(|clause| clause.closure.is_none())
-            .cloned()
-            .collect::<Vec<_>>();
-        if surface_clauses.is_empty() {
-            return Some(clauses);
-        }
-
-        let mut resolved = Vec::new();
-        for clause in clauses {
-            if clause.closure.is_none() {
-                continue;
-            }
-            let mut specialized = false;
-            for surface in surface_clauses
-                .iter()
-                .filter(|surface| surface.args.len() == clause.args.len())
-            {
-                specialized = true;
-                let (args, ret) = specialize_surface(self, (&clause.args, clause.ret), (&surface.args, surface.ret));
-                let resolved_clause = CallableClause {
-                    args,
-                    ret,
-                    closure: clause.closure.clone(),
-                };
-                if !resolved.contains(&resolved_clause) {
-                    resolved.push(resolved_clause);
-                }
-            }
-            if !specialized && !resolved.contains(&clause) {
-                resolved.push(clause);
-            }
-        }
-
-        if resolved.is_empty() {
-            Some(surface_clauses)
-        } else {
-            Some(resolved)
-        }
     }
 
     /// The type with no closure of a lambda inside the captures of a closure

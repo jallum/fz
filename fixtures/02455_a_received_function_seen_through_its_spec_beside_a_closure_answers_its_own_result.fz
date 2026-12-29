@@ -1,0 +1,26 @@
+#---
+# purpose: a received function passed through a spec beside a closure literal answers its own result, not the closure's seen through that spec
+# oracle: self
+# oracle.stamp: 89b1ca7361a9be33
+#---
+
+defmodule Main do
+  @spec pass((integer -> integer)) :: (integer -> integer)
+  def pass(f), do: f
+
+  def pick(0), do: fn x -> x * 1.5 end
+
+  def pick(_) do
+    receive do
+      g -> pass(g)
+    end
+  end
+
+  def main() do
+    send(self(), fn x -> x * 2 end)
+    IO.inspect(pick(length([])).(5))
+    IO.inspect(pick(length([1])).(5))
+  end
+end
+
+Main.main()

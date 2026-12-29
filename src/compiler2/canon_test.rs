@@ -213,7 +213,7 @@ fn canon_is_faithful_over_the_full_arena_of_both_target_fixtures() {
 /// where the literal is minted, the key's addressed variables (`a2_p0`) once a
 /// key arrow holds it, and a contract's instantiation where a contract met it.
 /// Each view is its own id. Interning every literal at its own variables loses
-/// the contract instantiations that `callable_value_clauses` and contract
+/// the contract instantiations that `callable_clauses` and contract
 /// application read; letting literal inclusion compare surfaces separates the
 /// minted and the addressed views of one value, which then cannot flow between
 /// a body and its key (fixture 01143 and the distiller fail on every path). A

@@ -766,7 +766,7 @@ fn prepare_type_projection(world: &mut World, builder: &mut RuntimeDemandTypeBui
     };
     let boundary = prepare_runtime_demand_for_type(world, builder, ty, boundary_lanes, true);
     let dispatch = prepare_runtime_demand_for_type(world, builder, ty, lanes.tys(), false);
-    let callable_value_demand = world.types_mut().callable_value_clauses(&ty).and_then(|clauses| {
+    let callable_value_demand = world.types_mut().callable_clauses(&ty).and_then(|clauses| {
         let unnamed = clauses
             .into_iter()
             .map(|clause| resolve_surface(world, builder, &clause.args))
