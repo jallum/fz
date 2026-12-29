@@ -11,11 +11,15 @@
     {
       "text": "JSON relays the user's word (CLAIMED, 2026-12-29): the d_kind fix lands as ADDED commits on #1663 (red test first, then the fix), reviewed by bugs-and-cleanup; the stack above (#1664-#1668) is rebased only after acceptance. This replaces the ticket's 'fix folded into that commit' accept line.",
       "timestamp": "2026-12-29T14:40:52Z"
+    },
+    {
+      "text": "JSON DIAGNOSIS (2026-12-29; UNAUDITED; independent audit running; notes fz-probes/fold-proposal/integration/DKIND-NOTES.md): cause NOT in #1663: it is a climb (544 jobs at the limit, 465 redefining activation inputs; value/3's stack column one frame deeper each round). #1663's merge is correct; the clash fold pairs list cells by EXACT head type (clash.rs:123-127, 169-173, 257): a push under :array finds no partner in a cell headed :array | :object and the fold stays silent. Develop finishes d_kind only because it holds the same set as three unmerged cells that happen to fold (one set joined in 120 orders: five spellings on develop, folds for 28 of them). WITNESS: a three-clause program (integration/dkind/v/g8.fz) hits the limit on UNMODIFIED develop. No fix made (not patching #1663 to hide a fold fault). IF the audit confirms: this ticket's accept 'fix folded into #1663' is wrong as written and the fault gets its own ticket under fz-9zq.93 (offer outside the column union): JSON sends the proposal with the audit's verdicts.",
+      "timestamp": "2026-12-29T14:45:36Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Merging list cells that agree on a head or a tail keeps d_kind compiling",
   "type": "bug",
-  "updated_at": "2026-12-29T14:40:52Z"
+  "updated_at": "2026-12-29T14:45:36Z"
 }
