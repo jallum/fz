@@ -5,8 +5,8 @@
         Runs every seed's program under Elixir and writes elixir.jsonl: the seed, the sha256 of
         the program the generator made, Elixir's exit status and its stdout.
 
-    corpus.py run --fz2 PATH [--cap SECONDS] [--jobs N] [--seeds A-B] [--out FILE]
-        Runs every recorded program with `fz2 interp` under a wall-clock cap and prints the two
+    corpus.py run --fz2 PATH [--cap CPU_SECONDS] [--wall-ceiling SECONDS] [--jobs N] [--seeds A-B] [--out FILE]
+        Runs every recorded program with `fz2 interp` under a CPU cap and prints the two
         numbers the corpus exists for: how many do not finish, and how many finish without
         printing what Elixir printed. A value Elixir broke across lines and fz printed on one
         is counted apart, as `wrapped`. One row per seed goes to FILE.
@@ -21,6 +21,7 @@ import json
 import os
 import re
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -28,11 +29,12 @@ import tempfile
 import gen
 
 HERE = Path(__file__).resolve().parent
+WALL_CEILING_PER_CPU_SECOND = 20
 RECORDED = HERE / "elixir.jsonl"
 SEEDS = range(1, 401)
 ELIXIR = "1.20.4-otp-29"
 
-UNFINISHED = ("capped", "limit", "budget", "crashed")
+UNFINISHED = ("capped", "hung", "limit", "budget", "crashed")
 NOT_ELIXIRS = ("refused", "differs")
 
 
@@ -74,9 +76,16 @@ def record(args):
     return 1 if failed else 0
 
 
+# The kernel stops a process that has spent its CPU limit: SIGXCPU at the soft
+# limit, SIGKILL at the hard one.
+CPU_LIMIT_SIGNALS = (-signal.SIGXCPU, -signal.SIGKILL)
+
+
 def outcome(done, expected):
-    """How one compile ended. `done` is None when the cap stopped it."""
+    """How one compile ended. `done` is None when the wall ceiling stopped it."""
     if done is None:
+        return "hung"
+    if done.returncode in CPU_LIMIT_SIGNALS:
         return "capped"
     if "drive limit" in done.stderr:
         return "limit"
@@ -103,6 +112,18 @@ def load_recorded(path, seeds):
     return rows
 
 
+def under_cpu_limit(cpu_seconds, command):
+    """`command` limited to `cpu_seconds` of its own CPU. A process waiting for a
+    core spends none, so the limit measures the compile, not the host."""
+    return ["/bin/sh", "-c", f'ulimit -t {cpu_seconds} && exec "$@"', "sh", *map(str, command)]
+
+
+def wall_ceiling(args):
+    """How long a compile may take while spending no CPU, a backstop that only a
+    blocked compile reaches."""
+    return args.wall_ceiling if args.wall_ceiling is not None else WALL_CEILING_PER_CPU_SECOND * args.cap
+
+
 def load_average():
     return f"{os.getloadavg()[0]:.1f}"
 
@@ -115,8 +136,9 @@ def run(args):
 
         def compile_one(seed):
             try:
-                done = subprocess.run([args.fz2, "interp", paths[seed]], capture_output=True, text=True,
-                                      stdin=subprocess.DEVNULL, timeout=args.cap)
+                done = subprocess.run(under_cpu_limit(args.cap, [args.fz2, "interp", paths[seed]]),
+                                      capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                                      timeout=wall_ceiling(args))
             except subprocess.TimeoutExpired:
                 done = None
             first_error = "" if done is None else (done.stderr.strip().splitlines() or [""])[0][:160]
@@ -131,7 +153,8 @@ def run(args):
     def tally(names):
         return f"{sum(counts[n] for n in names)} ({', '.join(f'{n} {counts[n]}' for n in names)})"
 
-    print(f"standing corpus: {len(rows)} programs; fz2 {args.fz2}; cap {args.cap} s; jobs {args.jobs}; "
+    print(f"standing corpus: {len(rows)} programs; fz2 {args.fz2}; cap {args.cap} CPU-s; "
+          f"wall ceiling {wall_ceiling(args)} s; jobs {args.jobs}; "
           f"load {load_before} -> {load_average()}")
     print(f"unfinished {tally(UNFINISHED)}")
     print(f"not Elixir's output {tally(NOT_ELIXIRS)}")
@@ -149,7 +172,9 @@ def main():
     recording.add_argument("--jobs", type=int, default=8)
     running = commands.add_parser("run")
     running.add_argument("--fz2", type=Path, required=True)
-    running.add_argument("--cap", type=float, default=10)
+    running.add_argument("--cap", type=int, default=10, help="CPU seconds a compile may spend")
+    running.add_argument("--wall-ceiling", type=float,
+                         help=f"seconds a compile may take in all (default {WALL_CEILING_PER_CPU_SECOND} x the cap)")
     running.add_argument("--jobs", type=int, default=4)
     running.add_argument("--seeds")
     running.add_argument("--recorded", type=Path, default=RECORDED)
