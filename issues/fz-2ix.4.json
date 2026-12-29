@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-2ix.3"
+    "fz-2ix.3",
+    "fz-2ix.5"
   ],
   "blocks": [],
   "created": "2026-12-29T22:04:03Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "fz-memory: arena, block pool and collection in crates/fz-memory",
   "type": "task",
-  "updated_at": "2026-12-29T22:04:07Z"
+  "updated_at": "2026-12-29T22:06:21Z"
 }

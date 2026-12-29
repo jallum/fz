@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-2ix.1"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-2ix.4"
+  ],
   "created": "2026-12-29T22:06:15Z",
   "description": "SCAFFOLDING ticket for fz-2ix.1 (gc start mail 1798581952, 2026-12-29): fz-runtime re-exports any_value, module_name and function_denotation so all 115 files' import paths stay valid while fz-value lands as ONE draft PR. Removal: rewrite the imports to fz_value:: and delete the re-export, AFTER the open PRs that touch those lines land (#1373 edits any_value.rs: its rebase replays the edit into crates/fz-value; #1705 is the user's tracking PR, a different Cargo.toml section). Done when: no re-export of the moved modules remains in fz-runtime; every caller names fz_value; matrix green; instruction counts equal to develop. Must CLOSE BEFORE fz-2ix.4 lands. Owner: gc.",
   "id": "fz-2ix.5",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "fz-runtime re-exports the fz-value modules: callers name fz_value, the re-export goes",
   "type": "task",
-  "updated_at": "2026-12-29T22:06:18Z"
+  "updated_at": "2026-12-29T22:06:21Z"
 }
