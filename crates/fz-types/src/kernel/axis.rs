@@ -895,7 +895,7 @@ fn fuse_tuple_coordinates(cx: TyCtx<'_>, rects: &mut Vec<Rect>) -> bool {
 }
 
 /// `{A,C} ∨ {B,C} = {A∨B, C}`, to fixpoint. Reports whether anything merged.
-pub(super) fn fuse_one_coordinate_unions<C>(
+fn fuse_one_coordinate_unions<C>(
     rects: &mut Vec<Vec<C>>,
     same: impl Fn(&C, &C) -> bool,
     mut join: impl FnMut(&C, &C) -> Option<C>,

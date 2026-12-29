@@ -30,6 +30,13 @@
 //! bodies themselves. The same equations, written in any order and with any
 //! redundant clause, reach the same key and so the same ids.
 //!
+//! The rewrites that need ids to read (tuple fusion, list clauses) run once the
+//! members of a cluster have some. If they change what a member says, the
+//! members are read as equations again: two that now say the same become one,
+//! which can make the members naming them equal in turn; one that left the
+//! cycle is an ordinary type, and a system solved before gives the types it
+//! gave then. Only a system no type has yet is indexed.
+//!
 //! A member's descriptor is indexed like any other, so writing out one
 //! unfolding (`nil | {int, T, T}`) interns to `T` itself.
 //!
@@ -97,7 +104,9 @@ pub(super) struct Recursion {
     active: bool,
     members: HashMap<Ty, Member>,
     clusters: Vec<Cluster>,
-    by_key: HashMap<Vec<Descr>, usize>,
+    /// The types each solved system of equations came to. A system is entered
+    /// under its members' normal forms, and under the spelling it arrived in.
+    by_key: HashMap<Vec<Descr>, Vec<Ty>>,
     questions: RefCell<Questions>,
     next_binder: u32,
     /// The outermost construction in flight over recursive types and every
@@ -132,7 +141,6 @@ struct Cluster {
     /// Each member's descriptor with the members renamed to canonical
     /// binders, in canonical order.
     key: Vec<Descr>,
-    members: Vec<Ty>,
 }
 
 /// A construction over recursive types that can arrive back at itself: a set
@@ -227,8 +235,11 @@ pub(super) enum AnswerLifetime {
     /// node only into the same set, and the node's id is taken back when the
     /// settle ends.
     Settle,
-    /// A part is a member being committed, whose descriptor is still being
-    /// put in normal form.
+    /// A part is a member being committed. Normal form rewrites a member only
+    /// into the same set, and members that merge are one set, so the answer
+    /// holds while the commit lasts.
+    Commit,
+    /// The answer is not to outlive its root question.
     Root,
 }
 
@@ -242,8 +253,8 @@ struct Questions {
     frames: Vec<ProofFrame>,
     /// Decided answers about finished descriptors, kept past their root.
     lasting: hashbrown::HashTable<KeptAnswer>,
-    /// Decided answers about the nodes of the equations being settled, kept
-    /// past their root until the settle ends and the node ids are taken back.
+    /// Decided answers about the nodes of the equations being settled or the
+    /// members being committed, kept past their root until that ends.
     settling: hashbrown::HashTable<KeptAnswer>,
     /// Every descriptor a kept answer is about, held once however many
     /// answers are about it.
@@ -398,7 +409,7 @@ impl Questions {
             }
             let kept = match entry.lifetime {
                 AnswerLifetime::Lasting => &mut *lasting,
-                AnswerLifetime::Settle => &mut *settling,
+                AnswerLifetime::Settle | AnswerLifetime::Commit => &mut *settling,
                 AnswerLifetime::Root => continue,
             };
             let answer = KeptAnswer {
@@ -555,7 +566,8 @@ impl Recursion {
         Some(&self.constructions[at])
     }
 
-    /// The settle is over: forget what was kept about its nodes.
+    /// The settle or the commit is over: forget what was kept about its nodes
+    /// or its members.
     pub(super) fn end_settle(&self) {
         self.questions.borrow_mut().end_settle();
     }
@@ -1064,27 +1076,16 @@ impl Types {
     /// ordinary type over types already resolved, and a group with one is a
     /// cluster.
     fn resolve_classes(&mut self, graph: &[Descr], classes: &[usize], shapes: Vec<Descr>) -> Vec<Ty> {
-        let count = classes.iter().copied().max().map_or(0, |c| c + 1);
-        let mut representative = vec![usize::MAX; count];
-        for (node, class) in classes.iter().enumerate().rev() {
-            representative[*class] = node;
-        }
-        let edges: Vec<Vec<usize>> = representative
-            .iter()
-            .map(|node| {
-                graph[*node]
-                    .children()
-                    .filter(|(child, _)| child.0 >= NODE_BASE)
-                    .map(|(child, _)| classes[(child.0 - NODE_BASE) as usize])
-                    .collect()
-            })
-            .collect();
-        let groups = strongly_connected(&edges);
-        if let [group] = groups.as_slice()
-            && (group.len() > 1 || edges[group[0]].contains(&group[0]))
-        {
+        let partition = Partition::of(graph, classes);
+        let count = partition.count();
+        if partition.is_one_cycle() {
             return self.intern_partition(classes, shapes, count);
         }
+        let Partition {
+            representative,
+            edges,
+            groups,
+        } = partition;
         drop(shapes);
         let mut resolved: Vec<Option<Ty>> = vec![None; count];
         for group in groups {
@@ -1138,21 +1139,19 @@ impl Types {
 
     /// Intern a complete cluster in its canonical class order.
     fn intern_partition(&mut self, classes: &[usize], shapes: Vec<Descr>, count: usize) -> Vec<Ty> {
-        let mut key: Vec<Option<Descr>> = vec![None; count];
-        for (&class, shape) in classes.iter().zip(shapes) {
-            key[class].get_or_insert(shape);
+        let key = partition_key(classes, shapes, count);
+        match self.solved(&key) {
+            Some(members) => members,
+            None => self.add_cluster(key),
         }
-        let key: Vec<Descr> = key.into_iter().map(|d| d.expect("every class has a member")).collect();
-        if let Some(list) = self.list_equation(&key) {
-            return vec![list];
+    }
+
+    /// The types a system of equations already names.
+    fn solved(&mut self, key: &[Descr]) -> Option<Vec<Ty>> {
+        if let Some(list) = self.list_equation(key) {
+            return Some(vec![list]);
         }
-        if let Some(&cluster) = self.interner.recursion.by_key.get(&key) {
-            return self.interner.recursion.clusters[cluster].members.clone();
-        }
-        if let Some(members) = self.coalesce_tuple_partition(&key) {
-            return members;
-        }
-        self.add_cluster(key)
+        self.interner.recursion.by_key.get(key).cloned()
     }
 
     /// A cluster of one member that is `[] | [h | itself]`, with `h` a type
@@ -1173,49 +1172,9 @@ impl Types {
         (cons.tail == Some(itself) && cons.head != itself).then(|| self.list(cons.head))
     }
 
-    /// Binder aliases can expose identical siblings in two tuple products.
-    /// Factor only closed coordinates, where the union can be proved without
-    /// interpreting any of the canonical binders. Retry the partition only
-    /// when the rewritten bodies are identical and the partition must shrink.
-    fn coalesce_tuple_partition(&mut self, key: &[Descr]) -> Option<Vec<Ty>> {
-        if key.len() < 2 || !key.iter().any(|d| d.tuples.len() > 1) {
-            return None;
-        }
-        let mut graph = key.to_vec();
-        let mut changed = false;
-        for d in &mut graph {
-            changed |= self.factor_closed_tuple_coordinates(d);
-        }
-        if !changed || !graph.iter().enumerate().any(|(at, d)| graph[..at].contains(d)) {
-            return None;
-        }
-        let names = (0..key.len())
-            .map(|i| (self.type_var(TypeVarId(CANON_TAG | i as u32)), Ty(NODE_BASE + i as u32)))
-            .collect::<HashMap<_, _>>();
-        for d in &mut graph {
-            d.map_children(&mut |ty, _| names.get(&ty).copied().unwrap_or(ty));
-        }
-        let (classes, shapes) = self.refine(&graph);
-        let resolved = self.resolve_classes(&graph, &classes, shapes);
-        Some(classes.into_iter().map(|class| resolved[class]).collect())
-    }
-
-    fn factor_closed_tuple_coordinates(&mut self, d: &mut Descr) -> bool {
-        let mut rects: Vec<_> = d
-            .tuples
-            .iter()
-            .filter_map(axis::plain_tuple)
-            .map(<[Ty]>::to_vec)
-            .collect();
-        if !axis::fuse_one_coordinate_unions(&mut rects, Ty::eq, |&a, &b| self.exact_ground_union([a, b].into_iter())) {
-            return false;
-        }
-        d.tuples.retain(|clause| axis::plain_tuple(clause).is_none());
-        d.tuples.extend(rects.into_iter().map(axis::tuple_rectangle));
-        self.clause_order().sort_axes(d);
-        true
-    }
-
+    /// The types of a new cluster. Its members are placed so that normal form
+    /// can read the cycles through them, and are indexed only when what they
+    /// say in normal form is a system no type has yet.
     fn add_cluster(&mut self, key: Vec<Descr>) -> Vec<Ty> {
         let names: HashMap<Ty, usize> = (0..key.len() as u32)
             .map(|c| (self.type_var(TypeVarId(CANON_TAG | c)), c as usize))
@@ -1234,29 +1193,163 @@ impl Types {
                 d
             })
             .collect();
-        self.interner.recursion.by_key.insert(key.clone(), cluster);
-        self.interner.recursion.clusters.push(Cluster {
-            key,
-            members: ids.clone(),
-        });
-        for d in descrs {
+        self.interner.recursion.clusters.push(Cluster { key: key.clone() });
+        for d in &descrs {
             self.interner
-                .push_unindexed(d, TyAttrs::default().with_recursion(false));
+                .push_unindexed(d.clone(), TyAttrs::default().with_recursion(false));
         }
-        self.normalize_members(&ids);
+        self.normalize_members(&ids, &ids);
+        let as_written = ids.iter().zip(&descrs).all(|(id, d)| self.descr(id) == d);
+        let merged = (!as_written).then(|| self.merge_members(&ids));
+        self.interner.recursion.end_settle();
         self.assert_cycles_stay_in_cluster(&ids, base);
-        self.settle_member_attrs(&ids);
-        for id in &ids {
-            self.interner.index_existing(*id);
-        }
-        ids
+        let members = match merged {
+            Some(merged) => self.solve_normal_forms(&key, merged),
+            None => {
+                self.index_members(&ids);
+                ids
+            }
+        };
+        self.interner.recursion.by_key.insert(key, members.clone());
+        members
     }
 
-    /// Puts each member's descriptor in normal form while the members count as
-    /// committing: normalising must not intern a type that names one of them.
-    fn normalize_members(&mut self, ids: &[Ty]) {
-        let outer = std::mem::replace(&mut self.interner.recursion.committing, ids.to_vec());
+    /// Makes finished members visible to the interner.
+    fn index_members(&mut self, ids: &[Ty]) {
+        self.settle_member_attrs(ids);
         for id in ids {
+            self.interner.index_existing(*id);
+        }
+    }
+
+    /// Placed members in normal form, merged until no two say the same. One
+    /// merge can make the members that named the pair equal in turn, so those,
+    /// and only those, are put in normal form again: the others say what they
+    /// said.
+    fn merge_members(&mut self, ids: &[Ty]) -> MergedMembers {
+        let mut kept = ids.to_vec();
+        let mut stands_for: Vec<Ty> = ids.to_vec();
+        loop {
+            let mut into = self.members_with_one_descriptor(&kept);
+            if into.is_empty() {
+                let graph = self.members_as_nodes(&kept);
+                let (classes, shapes) = self.refine(&graph);
+                let partition = Partition::of(&graph, &classes);
+                if partition.count() == kept.len() {
+                    return MergedMembers {
+                        kept,
+                        stands_for,
+                        graph,
+                        classes,
+                        shapes,
+                        partition,
+                    };
+                }
+                into = kept
+                    .iter()
+                    .zip(&classes)
+                    .map(|(id, class)| (*id, kept[partition.representative[*class]]))
+                    .filter(|(id, first)| id != first)
+                    .collect();
+            }
+            kept.retain(|id| !into.contains_key(id));
+            for id in &mut stands_for {
+                *id = into.get(id).copied().unwrap_or(*id);
+            }
+            let renamed: Vec<Ty> = kept
+                .iter()
+                .copied()
+                .filter(|id| self.descr(id).children().any(|(child, _)| into.contains_key(&child)))
+                .collect();
+            for id in &renamed {
+                self.interner.arena[id.0 as usize]
+                    .map_children(&mut |child, _| into.get(&child).copied().unwrap_or(child));
+            }
+            self.normalize_members(&kept, &renamed);
+        }
+    }
+
+    /// Each member whose descriptor an earlier member has too, with that member.
+    fn members_with_one_descriptor(&self, ids: &[Ty]) -> HashMap<Ty, Ty> {
+        let mut first: HashMap<&Descr, Ty> = HashMap::default();
+        ids.iter()
+            .filter_map(|id| {
+                let said = *first.entry(self.descr(id)).or_insert(*id);
+                (said != *id).then_some((*id, said))
+            })
+            .collect()
+    }
+
+    /// The members' descriptors with each member written as a graph node.
+    fn members_as_nodes(&self, ids: &[Ty]) -> Vec<Descr> {
+        let nodes: HashMap<Ty, Ty> = ids.iter().copied().zip((NODE_BASE..).map(Ty)).collect();
+        ids.iter()
+            .map(|id| {
+                let mut d = self.descr(id).clone();
+                d.map_children(&mut |child, _| nodes.get(&child).copied().unwrap_or(child));
+                d
+            })
+            .collect()
+    }
+
+    /// The types of placed members whose normal forms are not the equations
+    /// `key` they arrived as. Normal form can take a member off the cycle, or
+    /// give a system that is already solved; the placed ids then name nothing.
+    /// Otherwise they are a new cluster, entered under its normal forms.
+    fn solve_normal_forms(&mut self, key: &[Descr], merged: MergedMembers) -> Vec<Ty> {
+        let MergedMembers {
+            kept,
+            stands_for,
+            graph,
+            classes,
+            shapes,
+            partition,
+        } = merged;
+        let by_class = if !partition.is_one_cycle() {
+            self.resolve_classes(&graph, &classes, shapes)
+        } else {
+            let normal = partition_key(&classes, shapes, kept.len());
+            match self.solved(&normal) {
+                Some(solved) => solved,
+                None => {
+                    let members: Vec<Ty> = partition.representative.iter().map(|at| kept[*at]).collect();
+                    if kept.len() < key.len() {
+                        self.regroup_members(&members, &normal);
+                    }
+                    self.index_members(&members);
+                    self.interner.recursion.by_key.insert(normal, members.clone());
+                    members
+                }
+            }
+        };
+        let solved: HashMap<Ty, Ty> = kept
+            .iter()
+            .zip(&classes)
+            .map(|(id, class)| (*id, by_class[*class]))
+            .collect();
+        stands_for.iter().map(|id| solved[id]).collect()
+    }
+
+    /// Makes `members` a cluster of their own, in the order of its key, and
+    /// puts their clauses in the order that gives them.
+    fn regroup_members(&mut self, members: &[Ty], key: &[Descr]) {
+        let cluster = self.interner.recursion.clusters.len();
+        self.interner.recursion.clusters.push(Cluster { key: key.to_vec() });
+        for (index, id) in members.iter().enumerate() {
+            self.interner.recursion.members.insert(*id, Member { cluster, index });
+        }
+        for id in members {
+            let mut d = self.descr(id).clone();
+            self.clause_order().sort_axes(&mut d);
+            self.interner.arena[id.0 as usize] = d;
+        }
+    }
+
+    /// Puts the descriptors of `changed` in normal form while `members` count
+    /// as committing: normalising must not intern a type that names one.
+    fn normalize_members(&mut self, members: &[Ty], changed: &[Ty]) {
+        let outer = std::mem::replace(&mut self.interner.recursion.committing, members.to_vec());
+        for id in changed {
             let d = self.descr(id).clone();
             let d = self.normal_form(d);
             self.interner.arena[id.0 as usize] = d;
@@ -1324,6 +1417,72 @@ impl Types {
             }
         }
     }
+}
+
+/// The members of a cluster once no two say the same.
+struct MergedMembers {
+    kept: Vec<Ty>,
+    /// For each member placed, the kept member that says what it says.
+    stands_for: Vec<Ty>,
+    /// The kept members as equations, and their partition: one class each.
+    graph: Vec<Descr>,
+    classes: Vec<usize>,
+    shapes: Vec<Descr>,
+    partition: Partition,
+}
+
+/// The classes of an equation graph, read as a graph of their own.
+struct Partition {
+    /// The first node of each class.
+    representative: Vec<usize>,
+    /// The classes each class names.
+    edges: Vec<Vec<usize>>,
+    /// The strongly connected groups of classes, sinks first.
+    groups: Vec<Vec<usize>>,
+}
+
+impl Partition {
+    fn of(graph: &[Descr], classes: &[usize]) -> Self {
+        let count = classes.iter().copied().max().map_or(0, |c| c + 1);
+        let mut representative = vec![usize::MAX; count];
+        for (node, class) in classes.iter().enumerate().rev() {
+            representative[*class] = node;
+        }
+        let edges: Vec<Vec<usize>> = representative
+            .iter()
+            .map(|node| {
+                graph[*node]
+                    .children()
+                    .filter(|(child, _)| child.0 >= NODE_BASE)
+                    .map(|(child, _)| classes[(child.0 - NODE_BASE) as usize])
+                    .collect()
+            })
+            .collect();
+        let groups = strongly_connected(&edges);
+        Self {
+            representative,
+            edges,
+            groups,
+        }
+    }
+
+    fn count(&self) -> usize {
+        self.representative.len()
+    }
+
+    /// Whether every class reaches every class, itself included.
+    fn is_one_cycle(&self) -> bool {
+        matches!(self.groups.as_slice(), [group] if group.len() > 1 || self.edges[group[0]].contains(&group[0]))
+    }
+}
+
+/// What each class of a partition says, in class order.
+fn partition_key(classes: &[usize], shapes: Vec<Descr>, count: usize) -> Vec<Descr> {
+    let mut key: Vec<Option<Descr>> = vec![None; count];
+    for (&class, shape) in classes.iter().zip(shapes) {
+        key[class].get_or_insert(shape);
+    }
+    key.into_iter().map(|d| d.expect("every class has a member")).collect()
 }
 
 /// Remove the binders being solved from `d`'s variable axis, returning which.

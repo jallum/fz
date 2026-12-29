@@ -1675,3 +1675,117 @@ fn cells_headed_by_a_member_merge_their_closed_tails() {
     })[0];
     assert_eq!(two_cells, one_cell, "one meaning has one id");
 }
+
+/// A ring of `rungs` pairs of members, each telling its place by a tag. The
+/// pair `X`, `Y` at one place is `rung` of the pair at the next: two spellings
+/// of one type once that pair is known to be one member. The last pair names
+/// one member of the first, so it is the only one seen to be equal at once.
+fn ladder(t: &mut Types, rungs: usize, rung: fn(&mut Types, Ty, Ty) -> [Ty; 2]) -> Vec<Ty> {
+    t.recursive(2 * rungs, |t, me| {
+        (0..rungs)
+            .flat_map(|at| {
+                let tag = t.atom_lit(&format!("t{at}"));
+                let next = 2 * ((at + 1) % rungs);
+                let twin = if at + 1 == rungs { next } else { next + 1 };
+                rung(t, me[next], me[twin]).map(|body| t.union(tag, body))
+            })
+            .collect()
+    })
+}
+
+/// `{int, X} | {:a, Y}` and `{int | :a, X}`.
+fn tuple_rung(t: &mut Types, x: Ty, y: Ty) -> [Ty; 2] {
+    let (int, a) = (t.int(), t.atom_lit("a"));
+    let either = t.union(int, a);
+    let (left, right) = (t.tuple(&[int, x]), t.tuple(&[a, y]));
+    [t.union(left, right), t.tuple(&[either, x])]
+}
+
+/// `[int | X] | [:a | Y]` and `[int | :a | X]`.
+fn cell_rung(t: &mut Types, x: Ty, y: Ty) -> [Ty; 2] {
+    let (int, a) = (t.int(), t.atom_lit("a"));
+    let either = t.union(int, a);
+    let (left, right) = (t.cons_cell(int, x), t.cons_cell(a, y));
+    [t.union(left, right), t.cons_cell(either, x)]
+}
+
+/// Finding one pair equal makes the pair before it equal. What was decided
+/// about the other members still stands, so the questions asked grow with the
+/// ladder and not with its square or cube.
+#[test]
+fn members_found_equal_one_after_another_are_not_solved_again_from_the_start() {
+    for (name, rung) in [
+        ("tuples", tuple_rung as fn(&mut Types, Ty, Ty) -> [Ty; 2]),
+        ("cells", cell_rung),
+    ] {
+        for members in [16, 64] {
+            let mut t = Types::new();
+            let solved = ladder(&mut t, members / 2, rung);
+            for pair in solved.chunks(2) {
+                assert_eq!(pair[0], pair[1], "{name}: two spellings of one member");
+            }
+            assert_eq!(solved.iter().collect::<HashSet<_>>().len(), members / 2, "{name}");
+            let asked = t.interner.recursion.questions_asked();
+            assert!(
+                asked <= 30 * members as u64,
+                "{name}: {members} members asked {asked} questions"
+            );
+            assert!(
+                t.interner.recursion.refinements <= 3,
+                "{name}: {members} members were partitioned {} times",
+                t.interner.recursion.refinements
+            );
+        }
+    }
+}
+
+/// An answer about members being committed is kept until the commit ends.
+/// Deciding each one again from nothing whenever it is used gives the same.
+#[test]
+fn an_answer_kept_during_a_commit_is_the_answer_decided_from_nothing() {
+    for rung in [tuple_rung, cell_rung] {
+        let mut t = Types::new();
+        t.interner.recursion.check_kept_answers();
+        ladder(&mut t, 8, rung);
+        let (checked, differing) = t.interner.recursion.kept_answers_checked();
+        assert!(checked > 0, "no answer was used twice");
+        assert_eq!(differing, 0);
+        assert_eq!(
+            t.interner.recursion.settle_answers_held(),
+            0,
+            "none outlives the commit"
+        );
+    }
+}
+
+/// A ladder's members have the ids of the ring written once, whichever is
+/// solved first.
+#[test]
+fn a_ladder_is_the_ring_of_its_fused_members() {
+    for rung in [tuple_rung, cell_rung] {
+        for ring_first in [false, true] {
+            let mut t = Types::new();
+            let ring = |t: &mut Types| {
+                t.recursive(4, |t, me| {
+                    (0..4)
+                        .map(|at| {
+                            let tag = t.atom_lit(&format!("t{at}"));
+                            let next = me[(at + 1) % 4];
+                            let [_, once] = rung(t, next, next);
+                            t.union(tag, once)
+                        })
+                        .collect()
+                })
+            };
+            let early = ring_first.then(|| ring(&mut t));
+            let solved = ladder(&mut t, 4, rung);
+            let ring = early.unwrap_or_else(|| ring(&mut t));
+            for (at, member) in ring.iter().enumerate() {
+                assert_eq!([solved[2 * at], solved[2 * at + 1]], [*member; 2]);
+                let tag = t.atom_lit(&format!("t{at}"));
+                let [_, once] = rung(&mut t, ring[(at + 1) % 4], ring[(at + 1) % 4]);
+                assert_eq!(t.union(tag, once), *member, "a member written out once is itself");
+            }
+        }
+    }
+}
