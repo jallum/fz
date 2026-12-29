@@ -182,7 +182,7 @@ fn tuple_cursor(world: &World, function: FunctionId, reads: &mut Vec<FactKey>) -
         !matches!(
             &entries[clause.entry.as_u32() as usize].tail,
             LoweredTail::Dispatch { dispatch, .. }
-                if dispatch.outcomes.is_empty()
+                if dispatch.edges().next().is_none()
                     && dispatch.miss_entry.is_none()
                     && dispatch.plan.last_resort.is_some()
         )

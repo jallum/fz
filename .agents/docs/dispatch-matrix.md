@@ -1129,9 +1129,11 @@ that list to the order the graph actually reaches them in, over every plan the
 census fixtures carry plus 00637's `||` and `&&` (242 plans, 0 disagreements),
 because the list is what every seat argument here is read off and the graph is
 what execution follows. A plan narrowed by what its subject is known to be
-keeps every outcome id, so a `case` keeps an arm for `nil ->` on a boolean
-subject; that arm's target entry has an `unreachable` tail, and the site does
-not offer it.
+keeps every outcome id, but a `case` keeps an edge, an entry and bound
+arguments only for an outcome its trimmed plan can win: `nil ->` on a boolean
+subject has no arm in that executable's body. A `receive` plan is not trimmed,
+so a `receive` clause that cannot win keeps its edge, its target entry has an
+`unreachable` tail, and the site does not offer it.
 
 TWO OF THE FIVE ARE THE COMPILER'S ORDER and three are the PROGRAMMER's. A
 call edge's arms and a wrapper's members are seated by the compiler, and those

@@ -2626,16 +2626,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     &mut state,
                     &mut |lowerer, ctx, leaf, state| {
                         lowerer.lower_control_dispatch_leaf(
-                            ctx,
-                            executable,
-                            entries,
-                            entry_fns,
-                            env,
-                            &dispatch.plan,
-                            &dispatch.outcomes,
-                            dispatch.miss_entry,
-                            leaf,
-                            state,
+                            ctx, executable, entries, entry_fns, env, dispatch, leaf, state,
                         )
                     },
                 )
@@ -4371,28 +4362,25 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         entries: &[BackendEntry],
         entry_fns: &mut EntryFns,
         env: &ValueEnv,
-        plan: &PatternDispatchPlan<Ty>,
-        outcomes: &[super::super::body::OutcomeEdge],
-        miss_entry: Option<ControlEntryId>,
+        dispatch: &super::super::body::ControlDispatch,
         leaf: DispatchLeaf,
         state: &mut DispatchState,
     ) -> Result<(), FatalError> {
         match leaf {
             DispatchLeaf::Fail => {
-                let Some(miss_entry) = miss_entry else {
-                    return self.raise_last_resort(ctx, plan, state);
+                let Some(miss_entry) = dispatch.miss_entry else {
+                    return self.raise_last_resort(ctx, &dispatch.plan, state);
                 };
                 let args = self.entry_capture_args(ctx, executable, entries, miss_entry, env)?;
                 self.transfer_to_entry(ctx, executable, entries, entry_fns, miss_entry, args);
                 Ok(())
             }
             DispatchLeaf::Outcome(outcome) => {
-                let edge = outcomes
-                    .get(outcome.0 as usize)
-                    .expect("every native dispatch outcome has an edge");
+                let edge = dispatch.outcome(outcome);
                 let arm_entry = edge.target;
                 self.check_outcome_arguments_follow_parameters(&entries[arm_entry.as_u32() as usize], &edge.arguments)?;
-                let mut args = self.encode_outcome_arguments(ctx, executable, plan, state, &edge.arguments)?;
+                let mut args =
+                    self.encode_outcome_arguments(ctx, executable, &dispatch.plan, state, &edge.arguments)?;
                 args.extend(self.entry_capture_args(ctx, executable, entries, arm_entry, env)?);
                 self.transfer_to_entry(ctx, executable, entries, entry_fns, arm_entry, args);
                 Ok(())

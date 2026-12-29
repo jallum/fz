@@ -1054,7 +1054,7 @@ fn every_walk_enters_only_the_arms_a_trimmed_case_can_reach() {
     assert_eq!(
         entries.len(),
         3,
-        "pick/1 lowers to its clause's entry and one entry per arm"
+        "lowering gives pick/1 its clause's entry and one entry per arm; analysis prunes after"
     );
     assert_eq!(
         last_walk(&capture, pick, "semantic"),
@@ -1072,6 +1072,63 @@ fn every_walk_enters_only_the_arms_a_trimmed_case_can_reach() {
         last_walk(&capture, pick, "runtime_demand"),
         Some(1),
         "runtime demand enters the `n` arm alone"
+    );
+}
+
+/// The backend program names an entry for each arm of a dispatch that its
+/// trimmed plan can win, and no other. `pick(1)` reaches only the `n` arm, so
+/// the dispatch lists that one arm and the program holds no unreachable entry
+/// for `nil`.
+#[test]
+fn the_backend_program_holds_no_entry_for_an_arm_its_trimmed_plan_cannot_win() {
+    let text = "def pick(x) do\n  case x do\n    nil -> :none\n    n -> n\n  end\nend\ndef main() do\n  pick(1)\nend\n";
+    let (compiler, program) = driven_backend_program_of("pick.fz", text.to_string());
+    let dump = crate::compiler2::canon::canon_backend_program(compiler.world(), &program);
+    let pick = dump
+        .split("  executable ")
+        .find(|executable| executable.contains("key pick/1"))
+        .expect("the dump lists pick/1");
+    assert!(
+        pick.contains("arms [o1 -> e1 []]"),
+        "the dispatch lists only the arm its plan can win:\n{pick}"
+    );
+    assert_eq!(
+        pick.matches("\n      entry e").count(),
+        2,
+        "pick/1 keeps its clause's entry and the `n` arm, and no entry for `nil`:\n{pick}"
+    );
+    assert!(
+        !pick.contains("tail unreachable"),
+        "no entry stands for the `nil` arm:\n{pick}"
+    );
+}
+
+/// One function reached under two activations keeps, in each backend
+/// executable, exactly the arms its own trimmed plan can win. `pick(1)` can
+/// only take the `n` arm; `pick(nil)` takes `nil` and, since `nil` is also an
+/// `n`, only that first arm.
+#[test]
+fn each_activation_of_one_function_keeps_the_arms_its_own_trimmed_plan_can_win() {
+    let text = "def pick(x) do\n  case x do\n    nil -> :none\n    n -> n\n  end\nend\n\
+                def main() do\n  {pick(1), pick(nil)}\nend\n";
+    let (compiler, program) = driven_backend_program_of("pick_twice.fz", text.to_string());
+    let dump = crate::compiler2::canon::canon_backend_program(compiler.world(), &program);
+    let mut arms = dump
+        .split("  executable ")
+        .filter(|executable| executable.contains("key pick/1"))
+        .map(|executable| {
+            let line = executable
+                .lines()
+                .find(|line| line.trim_start().starts_with("arms ["))
+                .unwrap_or_else(|| panic!("pick/1's dispatch lists its arms:\n{executable}"));
+            line.trim().to_string()
+        })
+        .collect::<Vec<_>>();
+    arms.sort();
+    assert_eq!(
+        arms,
+        ["arms [o0 -> e1 []] miss=none", "arms [o1 -> e1 []] miss=none"],
+        "the `nil` activation keeps only the `nil` arm and the integer one only the `n` arm:\n{dump}"
     );
 }
 
@@ -1230,7 +1287,7 @@ fn compiler2_inline_tuple_callable_binding_keeps_its_producer_origin() {
     let argument = entries
         .iter()
         .find_map(|entry| match &entry.tail {
-            LoweredTail::Dispatch { dispatch, .. } => dispatch.outcomes.iter().flat_map(|edge| &edge.arguments).next(),
+            LoweredTail::Dispatch { dispatch, .. } => dispatch.edges().flat_map(|edge| &edge.arguments).next(),
             _ => None,
         })
         .expect("tuple outcome argument");
@@ -2050,11 +2107,8 @@ fn compiler2_inline_map_binding_reads_a_proven_key_once() {
             let BackendTail::Dispatch { dispatch, .. } = &entry.tail else {
                 continue;
             };
-            for (outcome_index, _) in dispatch.plan.outcomes.iter().enumerate() {
-                let arm = &entries[dispatch
-                    .outcome(crate::dispatch_matrix::OutcomeId(outcome_index as u32))
-                    .target
-                    .as_u32() as usize];
+            for edge in dispatch.edges() {
+                let arm = &entries[edge.target.as_u32() as usize];
                 for param in &arm.params {
                     assert!(
                         compiler
@@ -15410,13 +15464,19 @@ fn indistinguishable_dispatch_arms(fixture: &str) -> Vec<String> {
 /// Drives one fixture to its backend product, and hands back the program with
 /// the compiler whose world types it.
 fn driven_backend_program(fixture: &str) -> (Compiler2<ConfiguredTelemetry>, Rc<BackendProgram>) {
+    let text = std::fs::read_to_string(fixture).unwrap_or_else(|error| panic!("read {fixture}: {error}"));
+    driven_backend_program_of(fixture, text)
+}
+
+fn driven_backend_program_of(name: &str, text: String) -> (Compiler2<ConfiguredTelemetry>, Rc<BackendProgram>) {
+    let fixture = name;
     let tel = ConfiguredTelemetry::new();
     let backend = BackendProgramCapture::new();
     backend.install(&tel);
     let mut compiler = Compiler2::new(tel);
     compiler.submit_code(CodeSubmission {
         name: Some(fixture.to_string()),
-        text: std::fs::read_to_string(fixture).unwrap_or_else(|error| panic!("read {fixture}: {error}")),
+        text,
     });
     let root_id = compiler.submit_root(RootSubmission {
         module_name: None,
@@ -15646,7 +15706,10 @@ fn artifact_plans<'a>(world: &crate::compiler2::World, program: &'a BackendProgr
                         entry: entry_index,
                     },
                     plan: &dispatch.plan,
-                    bodies: reachable_arms(&dispatch.plan, &dispatch.outcomes, entries),
+                    bodies: dispatch
+                        .numbered_edges()
+                        .map(|(outcome, _)| dispatch.plan.outcomes[outcome].body_id)
+                        .collect(),
                 }),
                 BackendTail::Receive(receive) => plans.push(ArtifactPlan {
                     site: PlanSite::Receive {
@@ -15676,10 +15739,8 @@ fn artifact_plans<'a>(world: &crate::compiler2::World, program: &'a BackendProgr
     plans
 }
 
-/// The bodies a `case` or `receive` arm list offers. A plan narrowed by what
-/// its subject is known to be keeps every outcome id, so an arm the subject's
-/// type rules out (`nil ->` on a boolean) keeps its edge; analysis gives that
-/// edge's target an `unreachable` tail, and the site does not offer it.
+/// The bodies a `receive` arm list offers: an arm whose entry analysis gave an
+/// `unreachable` tail is not offered.
 fn reachable_arms(plan: &PatternDispatchPlan<Ty>, arms: &[OutcomeEdge], entries: &[BackendEntry]) -> Vec<u32> {
     assert_eq!(
         plan.outcomes.len(),
@@ -19574,8 +19635,8 @@ end
     let LoweredTail::Dispatch { dispatch, .. } = &decision.tail else {
         panic!("the match is the clause's decision: {:?}", decision.tail);
     };
-    let [arm] = dispatch.outcomes.as_slice() else {
-        panic!("one pattern, one arm: {:?}", dispatch.outcomes);
+    let [arm] = dispatch.edges().collect::<Vec<_>>()[..] else {
+        panic!("one pattern, one arm: {dispatch:?}");
     };
     let arm = &entries[arm.target.as_u32() as usize];
     assert!(

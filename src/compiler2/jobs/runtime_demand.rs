@@ -2248,7 +2248,7 @@ fn inline_dispatch_input_demands(
             runtime_demand_of_dispatch(demand, proven_arity)
         })
         .collect::<Vec<_>>();
-    for argument in dispatch.outcomes.iter().flat_map(|edge| edge.arguments.iter()) {
+    for argument in dispatch.edges().flat_map(|edge| edge.arguments.iter()) {
         let (ordinal, demand) =
             input_demand_through_subject(plan, argument.subject, parameter_demand(argument.parameter));
         let ordinal = ordinal as usize;

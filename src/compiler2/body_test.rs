@@ -167,7 +167,8 @@ mod ways_in {
     /// Fixtures whose executables are edited both ways: `derive_into_body`
     /// appends resume entries and redirects deliveries (770, 1136, 1199), and
     /// `adopt_trimmed_plans` drops the miss edge of a `case` the activation's
-    /// types cannot fail (all three).
+    /// types cannot fail and the arm edges of one they cannot win (some of
+    /// these drop an edge).
     const EDITED_BOTH_WAYS: [u32; 3] = [770, 1136, 1199];
 
     #[test]
@@ -199,7 +200,7 @@ mod ways_in {
                 trimmed += before
                     .iter()
                     .zip(entries)
-                    .filter(|(before, after)| dropped_a_miss_edge(&before.tail, &after.tail))
+                    .filter(|(before, after)| dropped_an_edge(&before.tail, &after.tail))
                     .count();
             }
         }
@@ -207,11 +208,14 @@ mod ways_in {
         assert!(trimmed > 0, "some executable adopted a trimmed case plan");
     }
 
-    fn dropped_a_miss_edge(before: &LoweredTail, after: &LoweredTail) -> bool {
+    /// Whether `after` is the dispatch `before` was, with its miss edge or an
+    /// arm edge gone: the two things a trimmed plan takes away.
+    fn dropped_an_edge(before: &LoweredTail, after: &LoweredTail) -> bool {
         matches!(
             (before, after),
             (LoweredTail::Dispatch { dispatch: before, .. }, LoweredTail::Dispatch { dispatch: after, .. })
-                if before.miss_entry.is_some() && after.miss_entry.is_none()
+                if (before.miss_entry.is_some() && after.miss_entry.is_none())
+                    || after.edges().count() < before.edges().count()
         )
     }
 }
