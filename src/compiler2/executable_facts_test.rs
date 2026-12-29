@@ -3,7 +3,7 @@ use crate::compiler2::body::LoweredEntry;
 
 fn dispatch_projection(world: &mut World, ty: Ty) -> RuntimeDemand {
     let any = world.types_mut().any();
-    let mut builder = RuntimeDemandTypeBuilder::new(any);
+    let mut builder = RuntimeDemandTypeBuilder::new(any, world.types_mut().destination());
     prepare_type_projection(world, &mut builder, ty);
     builder.dispatch_demand(ty)
 }
@@ -30,7 +30,7 @@ fn a_callable_that_shares_its_position_with_an_integer_is_boxed() {
     let maybe_callable = world.types_mut().union(callable, int);
     let pair = world.types_mut().tuple(&[maybe_callable, callable]);
     let any = world.types_mut().any();
-    let mut builder = RuntimeDemandTypeBuilder::new(any);
+    let mut builder = RuntimeDemandTypeBuilder::new(any, world.types_mut().destination());
     prepare_type_projection(&mut world, &mut builder, pair);
 
     let called = || RuntimeDemand::callable(CallableDemand::opaque());
@@ -63,7 +63,7 @@ fn a_field_reading_of_a_value_that_is_not_one_exact_tuple_reads_it_whole() {
     let pair_or_triple = world.types_mut().union(pair, triple);
     let maybe_pair = world.types_mut().union(pair, nil);
     let any = world.types_mut().any();
-    let mut builder = RuntimeDemandTypeBuilder::new(any);
+    let mut builder = RuntimeDemandTypeBuilder::new(any, world.types_mut().destination());
     let first_and_third = || {
         RuntimeDemand::tuple_fields(vec![
             RuntimeDemand::whole(),
@@ -164,9 +164,9 @@ fn preparing_a_callable_type_twice_yields_equal_inputs() {
     let callable = world.types_mut().arrow(&[int], int);
     let any = world.types_mut().any();
 
-    let mut cold = RuntimeDemandTypeBuilder::new(any);
+    let mut cold = RuntimeDemandTypeBuilder::new(any, world.types_mut().destination());
     prepare_type_projection(&mut world, &mut cold, callable);
-    let mut warm = RuntimeDemandTypeBuilder::new(any);
+    let mut warm = RuntimeDemandTypeBuilder::new(any, world.types_mut().destination());
     prepare_type_projection(&mut world, &mut warm, callable);
 
     assert_eq!(cold.inputs, warm.inputs);
@@ -240,7 +240,7 @@ fn a_recursive_tuple_type_is_projected_field_by_field() {
         vec![t.tuple(&[int, children])]
     })[0];
     let any = world.types_mut().any();
-    let mut builder = RuntimeDemandTypeBuilder::new(any);
+    let mut builder = RuntimeDemandTypeBuilder::new(any, world.types_mut().destination());
     prepare_type_projection(&mut world, &mut builder, rose);
     let int = world.types_mut().int();
     let children = world.types_mut().list(rose);

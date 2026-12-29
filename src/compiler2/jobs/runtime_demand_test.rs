@@ -143,6 +143,7 @@ fn two_entries_can_capture_the_same_value_but_only_one_reads_it() {
 fn step_facts() -> (ExecutableKey, ExecutableFacts) {
     let mut types_for_key = Types::new();
     let any = types_for_key.any();
+    let destination = types_for_key.destination();
     let function = FunctionId::from_coordinate(1);
     let member = ExecutableKey {
         activation: ActivationKey::from_inputs(RootId::for_test(0), function, &[], &mut types_for_key),
@@ -173,7 +174,7 @@ fn step_facts() -> (ExecutableKey, ExecutableFacts) {
         callable_origins: ValueMap::for_values(FIXTURE_VALUES),
         folded_capture_types: ValueMap::for_values(FIXTURE_VALUES),
         return_origins: Box::new([]),
-        demand_types: RuntimeDemandTypeInputs::new(any),
+        demand_types: RuntimeDemandTypeInputs::new(any, destination),
         callable_activation_inputs: Vec::new(),
         pruned: Default::default(),
     };
@@ -266,6 +267,7 @@ fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads()
 
     let mut types = Types::new();
     let (any, int, atom, float) = (types.any(), types.int(), types.atom(), types.float());
+    let destination = types.destination();
     let target = |function: u32, second: crate::compiler2::types::Ty| SettledTarget {
         selector: None,
         narrowed: false,
@@ -343,7 +345,7 @@ fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads()
         callable_origins: ValueMap::for_values(FIXTURE_VALUES),
         folded_capture_types: ValueMap::for_values(FIXTURE_VALUES),
         return_origins: Box::new([]),
-        demand_types: RuntimeDemandTypeInputs::new(any),
+        demand_types: RuntimeDemandTypeInputs::new(any, destination),
         callable_activation_inputs: Vec::new(),
         pruned: Default::default(),
     };
@@ -384,6 +386,7 @@ mod tests {
 
         let mut types = Types::new();
         let (any, int, atom) = (types.any(), types.int(), types.atom());
+        let destination = types.destination();
         let function = FunctionId::from_coordinate(1);
         let root = RootId::for_test(0);
         let target = |input, types: &mut Types| ExecutableKey {
@@ -419,7 +422,7 @@ mod tests {
             callable_origins: ValueMap::for_values(FIXTURE_VALUES),
             folded_capture_types: ValueMap::for_values(FIXTURE_VALUES),
             return_origins: Box::new([]),
-            demand_types: RuntimeDemandTypeInputs::new(any),
+            demand_types: RuntimeDemandTypeInputs::new(any, destination),
             callable_activation_inputs: Vec::new(),
             pruned: Default::default(),
         };
@@ -1090,4 +1093,18 @@ fn when_neither_call_can_go_first_both_receive_their_lower_bounds() {
     for target in unanswered {
         assert_eq!(sends[&target].return_demand, Some(RuntimeDemand::ignore()));
     }
+}
+
+/// `[1, 2] ++ [3, 4]` builds its result into an open list tail, so the call to
+/// the concatenation hands its callee one argument more than its call surface
+/// names: the tail's destination. Runtime demand reads a type for every
+/// argument a call passes, that one included, and the program settles.
+#[test]
+fn every_argument_of_a_call_into_a_field_has_a_type_to_read() {
+    let settled =
+        crate::compiler2::drive_harness::Drive::fixture(531).dump_stage(crate::compiler2::dump::DumpStage::Backend);
+    assert!(
+        !settled.backend_program().executables().is_empty(),
+        "fixture 00531 settles a backend program"
+    );
 }

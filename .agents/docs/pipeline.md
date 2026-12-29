@@ -1143,7 +1143,10 @@ input after its activation's inputs. `ExecutableKey::input_len` counts it
 (`extra_inputs`), and every place that sizes an executable's inputs asks it. The
 destination is a declared parameter of type `destination`, one word of kind
 `DESTINATION`; it is never a subject of the dispatch plan and is appended to the
-call's arguments after dispatch.
+call's arguments after dispatch. A call's surface inputs name what the call
+sends and stay the same whatever its need; the inputs it hands a target under
+its need are `CallTargetSummary::call_inputs`, the surface and then the need's
+destination. Runtime demand reads each argument's type from there.
 
 `into_body.rs` derives the body from the activation's own: each return of `v`
 becomes a `Fill` of the destination with `v`, a call returned under another need
