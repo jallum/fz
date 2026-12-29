@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T16:52:25Z",
+  "description": "PLAN.md 3.1; audit G12, C8; Elixir's previous (pattern.ex:14-50, 183-256). A Fail node drops its roots (dispatch_reachability.rs:248) and the miss entry is entered unnarrowed (semantic_entry_walk.rs:486). Keep the roots reaching Fail; narrow the miss entry with them. Covers with...else, a refutable comprehension generator's skip arm. Fixtures: with {:ok, x} \u003c- e else other -\u003e types other without {:ok, _}; paper answer from Elixir first.",
+  "id": "fz-ugf.7",
+  "labels": [],
+  "parent": "fz-ugf",
+  "priority": 2,
+  "status": "open",
+  "title": "A failed match narrows what follows it: the miss edge keeps the roots that reach Fail",
+  "type": "task",
+  "updated_at": "2026-12-29T16:52:25Z"
+}
