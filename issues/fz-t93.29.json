@@ -17,11 +17,15 @@
     {
       "text": "01353 can hang under some seeds on develop (seed 24 on e8a9b9828; clash_fold_join list-emptiness recursion). This ticket's failing-first test needs that hang fixed first; fz-engine is testing whether fz-9zq.21's fix covers it or it needs a new P1.",
       "timestamp": "2026-11-24T23:15:14Z"
+    },
+    {
+      "text": "FINDING from codex-static-reach (2026-12-29; develop 5e26b9ada; unchanged release --log-telemetry interp; evidence /Users/j5n/Workspace/fz-probes/codex-static-reach/evidence/analysis-census/delivery/{noise.txt,noise-2047.txt,interpreted.txt}): repark events vary run to run with the SAME job count: 01806: 418/417/420 reparks, 24177 jobs every run; 02047: 431/431/432 reparks, 23582 jobs. Simultaneous RuntimeDemandInput revision numbering swaps, validation comparisons and publishers_checked vary. After bijective renumbering: exact fact changes, settled flags, ordered job starts, reads, blocked sets and results MATCH; no test pin changes. Board: adjacent .9zq.60 (gate_expansion start order), fz-t93.31, fz-t93.62, fz-9zq.51/.jxo.3 closed. NEXT: prove the source and stabilize (which simultaneous revision is taken first: arrival order of equal-time publishers).",
+      "timestamp": "2026-12-29T14:42:09Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The remaining order-dependent plans are traced",
   "type": "bug",
-  "updated_at": "2026-12-08T05:31:53Z"
+  "updated_at": "2026-12-29T14:42:09Z"
 }
