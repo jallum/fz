@@ -11,9 +11,15 @@
   "id": "fz-xfu.6.5",
   "labels": [],
   "parent": "fz-xfu.6",
+  "comments": [
+    {
+      "text": "SCOPE (remediation proposal 1798586465, accepted by the coordinator 2026-12-29): building found two more dispatch constructions the paper did not cover: guard helpers (inputs are guard expressions, untyped today) and the receive projector (seeds proved root subjects but project_subject climbs to the message). Clause dispatch also needed the Into destination appended to its roots (570 asserts; fixed in WIP). Order now: fz-xfu.6.4 -\u003e guard-expression ticket -\u003e projection ticket -\u003e this -\u003e fz-xfu.6.2; WIP saved fz-probes/none-unknown/xfu65-wip.patch.",
+      "timestamp": "2026-12-29T23:21:31Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "A native DispatchState is constructed with its roots",
   "type": "task",
-  "updated_at": "2026-12-29T23:21:29Z"
+  "updated_at": "2026-12-29T23:21:31Z"
 }
