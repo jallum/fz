@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T18:22:46Z",
+  "description": "From bugs-and-cleanup (fz-qw9 PR note, 2026-12-29). fz2's own drive limit is WALL clock: FZ2_COMPILER_DRIVE_TIMEOUT = 15 s (src/compiler2/cli.rs:31, set at :917 and :984), an Instant deadline in the drive loop (src/compiler2/product_drive/agenda.rs ~389-395, event fz.compiler2.drive.timed_out). Under host load a compile reaches 'exceeded 15000 ms drive limit' having spent far less CPU; corpus seeds 2, 5 and 14 sat at ~15 s wall / ~14.5 s CPU at load 50-60; the fixture matrix's 15 s is the same clock. Policy (2026-12-18): a limit may stop a compile, loudly; it never changes what a finished compile produces: a wall-clock limit makes WHICH compiles stop a function of host load (refused vs finished), so CI and the corpus are load-dependent. Precedent: fz-p8p.35 (closed) 'a fixture test verdict never races a CPU budget against a wall clock'; fz-sc8.376 (02060 drive limit), fz-t0y (01978 reached the limit in half the CI runs). RELATED, NOT THE SAME: fz-9zq.62.120 (the user's proposal: limits as handlers set by --x-limit flags: names and defaults are the user's). Board searched (drive limit, DRIVE_TIMEOUT, wall clock, 15 s, drive timeout). Done when: the drive limit is measured in the compile's own CPU time (thread/process CPU clock; one number named in cli.rs), the same 15 (CPU-)seconds; at load 60 and at load 1 the fixtures at the limit (02060, 01978 and corpus seeds 2, 5, 14) get the SAME outcome in 5 of 5 runs each; no fixture's answer changes; the telemetry event reports the CPU spent. OPEN QUESTION FOR THE USER: changing the unit moves which fixtures hit the limit (CPU \u003c= wall, so fewer): the 15 may be re-chosen once measured; decide with .62.120 whether the flag is --x-limit-drive-cpu-time. Owner: unassigned.",
+  "id": "fz-ucu",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "[BUG] The compiler's drive limit counts the compile's own CPU time, so load cannot turn a compile into a refusal",
+  "type": "bug",
+  "updated_at": "2026-12-29T18:22:46Z"
+}
