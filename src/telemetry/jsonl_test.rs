@@ -823,7 +823,7 @@ fn an_unresolved_callsite_edge_renders_as_itself() {
     );
     assert_eq!(
         out,
-        r#"{"unresolved":true,"return":null,"return_kind":"awaited","return_why":""}"#
+        r#"{"unresolved":true,"return":null,"return_kind":"unknown","return_why":"awaited"}"#
     );
 
     let mut out = String::new();
@@ -1175,7 +1175,8 @@ fn jsonl_names_a_recursive_return_as_the_kernel_displays_it() {
 /// An analysis states the equations it stood on, in the source's own terms:
 /// the rows it read, each value it read or built with its type, each call
 /// with what was handed over and what came back, and the standing return. A
-/// function that wraps its own answer shows its return close over itself.
+/// function that wraps its own answer shows its return close over itself, and
+/// says that it is open because the call it wraps is.
 #[test]
 fn jsonl_states_the_equations_an_analysis_stood_on() {
     let trace = crate::telemetry::public_trace::PublicTrace::compile(
@@ -1202,11 +1203,11 @@ fn jsonl_states_the_equations_an_analysis_stood_on() {
             "build :start : :start",
             "build {p0, build/1(Kernel.-/2(p0, 1))} : {int, μt. :start | {int, t}}",
             "build 1 : int",
-            "call build/1(Kernel.-/2(p0, 1) : int) -> μt. :start | {int, t}",
+            "call build/1(Kernel.-/2(p0, 1) : int) -> μt. :start | {int, t} so far (partner_read)",
             "call Kernel.-/2(p0 : int, 1 : int) -> int",
             "answer :start : :start",
             "answer {p0, build/1(Kernel.-/2(p0, 1))} : {int, μt. :start | {int, t}}",
-            "return μt. :start | {int, t}",
+            "return μt. :start | {int, t} so far (partner_read)",
         ],
         "the last analysis of build/1 stands on its solved equation"
     );

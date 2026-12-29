@@ -1,4 +1,4 @@
-use crate::compiler2::drive_harness::{entries_walked, on_a_small_stack};
+use crate::compiler2::drive_harness::{capture_semantic_walks, entries_walked, on_a_small_stack};
 use crate::compiler2::{CodeSubmission, Compiler2, ExecutableNeed, RootSubmission};
 use crate::telemetry::{Capture, ConfiguredTelemetry};
 use fz_engine::DriveOutcome;
@@ -10,7 +10,7 @@ fn deepest_walk(steps: String) -> u64 {
     on_a_small_stack(move || {
         let tel = ConfiguredTelemetry::new();
         let walks = Capture::new();
-        walks.install(&tel, &["fz", "compiler2", "semantic", "walk"]);
+        capture_semantic_walks(&tel, &walks);
         let mut compiler = Compiler2::new(tel);
         compiler.submit_code(CodeSubmission {
             name: Some("long_body.fz".to_string()),

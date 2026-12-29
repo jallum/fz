@@ -19,12 +19,12 @@ use crate::ground_value::GroundValue;
 use crate::literal_term::LiteralTerm;
 use crate::modules::identity::ModuleName;
 use crate::source::Span;
+use crate::telemetry::TelemetryExt as _;
 
 use super::super::body::{
     CallArg, CallSiteId, ControlDestination, DirectCallee, LoweredBody, LoweredEntry, LoweredMapKey, LoweredStep,
     LoweredTail, ValueId,
 };
-use super::super::contract::AppliedFunctionContract;
 use super::super::dispatch_reachability::{
     ReachedEdges, calculate_dispatch_reachability, calculate_supported_dispatch,
 };
@@ -200,7 +200,7 @@ impl SemanticValues {
 struct EntryWalkTable {
     answers: HashMap<super::super::body::ControlEntryId, HashMap<SemanticValues, EntryAnswer>>,
     /// How many entries this walk actually visited, as opposed to answered
-    /// from the memo. [`emit_semantic_walk`] reports it.
+    /// from the memo. [`WalkOutcome`] reports it.
     entries_walked: u64,
     /// The edges of each `case` this walk reached that some scope could take.
     cases: BTreeMap<super::super::body::ControlEntryId, ReachedEdges>,
@@ -357,7 +357,7 @@ type ValueTypes = ValueMap<Ty>;
 /// lost which one happened. The diagnostic is present when the call is
 /// proven to fault in this callee, and becomes a claim only when the call
 /// reaches the callee ([`CallResolution::reach`]).
-type RefinedCallSurface = (Vec<Ty>, Option<AppliedFunctionContract>, Option<Refused>);
+type RefinedCallSurface = (Vec<Ty>, Option<Ty>, Option<Refused>);
 /// One reached call: what it resolved to, the activation demand it
 /// contributes, and its return.
 type ResolvedCall = (CallSiteAnswer, Vec<ActivationContribution>, PathResult);
@@ -750,8 +750,6 @@ fn walk_activation(
             }
             if guarded {
                 guarded_returns.push((Rc::clone(inputs), row_return));
-                // The walk event needs the kind, not the union of positive types.
-                return_evidence = return_evidence.joined_kind(row_return);
             } else {
                 return_evidence = join_path_results(world.types_mut(), return_evidence, row_return);
             }
@@ -874,12 +872,16 @@ fn walk_activation(
     let held = std::mem::take(&mut walk.claims).into_held(world.types(), &analysis_calls);
     world.replace_map_warnings(activation, warnings);
     world.hold_refusals(tel, Job::AnalyzeActivation(activation.clone()), held);
-    if !walk.withholds_return() {
-        let evidence = if guarded {
-            ReturnEvidence::Guarded(guarded_returns)
-        } else {
-            ReturnEvidence::Whole(return_evidence)
-        };
+    let evidence = if guarded {
+        ReturnEvidence::Guarded(guarded_returns)
+    } else {
+        ReturnEvidence::Whole(return_evidence)
+    };
+    let withheld = walk.withholds_return();
+    let walked: WalkOutcome = (walks.entries_walked, withheld);
+    // Raised before the publish takes the evidence, which the event only lends.
+    tel.raw_event3(&["fz", "compiler2", "semantic", "walk"], activation, &evidence, &walked);
+    if !withheld {
         for (fact, moved) in
             super::super::drive::ExecutionContext::new(world, tel).publish_activation_return(activation, evidence)
         {
@@ -890,13 +892,6 @@ fn walk_activation(
         }
     }
 
-    emit_semantic_walk(
-        tel,
-        activation,
-        walks.entries_walked,
-        return_evidence,
-        walk.withholds_return(),
-    );
     let trimmed = TrimmedPlans::of(world.types(), entry_edges, std::mem::take(&mut walks.cases));
     outputs.extend([FactKey::NameableModules, FactKey::Raisable(activation.root)]);
     let written = std::mem::take(&mut walks.raised);
@@ -1070,31 +1065,14 @@ fn raises_of(
     raises
 }
 
-/// How many distinct (entry, scope) pairs this activation's walk actually
-/// visited. A join reached again with a scope the walk table already answered
-/// costs nothing further, so this count grows with the entries the body
-/// contains rather than with the number of paths that reach them.
-fn emit_semantic_walk(
-    tel: &impl crate::telemetry::Telemetry,
-    activation: &ActivationKey,
-    entries_walked: u64,
-    result: PathResult,
-    withheld: bool,
-) {
-    let (kind, why) = result.kind();
-    tel.dispatch(
-        &["fz", "compiler2", "semantic", "walk"],
-        &crate::measurements! { entries_walked: entries_walked },
-        &crate::metadata! {
-            function_id: u64::from(activation.function.as_u32()),
-            root_id: u64::from(activation.root.as_u32()),
-            arrow: u64::from(activation.arrow.as_u32()),
-            return_kind: kind.to_string(),
-            return_why: why.to_string(),
-            return_withheld: withheld,
-        },
-    );
-}
+/// What one walk of an activation did, beside the answer it came to.
+///
+/// First, how many distinct (entry, scope) pairs it visited. A join reached
+/// again with a scope the walk table already answered costs nothing further, so
+/// this grows with the entries the body contains rather than with the number of
+/// paths that reach them. Second, whether it reached something it has to wait
+/// for, so that its answer is not published.
+pub(crate) type WalkOutcome = (u64, bool);
 
 /// Every fact use the body walk has made, and whether it has crossed an
 /// awaited call on any path. An unknown absorbs the return: once
@@ -1610,18 +1588,6 @@ fn field_past_every_arity(types: &Types, tuple: &Ty, index: i64, span: Span) -> 
     .with_label("this read always fails")
 }
 
-/// Join two targets of the same call (several protocol targets, or several
-/// closure clauses), as any paths join. A target still waited for dominates:
-/// the wait ends with this run made again, so the call waits as a whole and
-/// hands on no part of its answer.
-fn join_call_return(world: &mut World, a: PathResult, b: PathResult) -> PathResult {
-    let waits = PathResult::Unknown(UnknownWhy::Awaited);
-    if a == waits || b == waits {
-        return waits;
-    }
-    join_path_results(world.types_mut(), a, b)
-}
-
 /// The paths that reach each outcome, in outcome order. Reachability yields one
 /// row per path -- a clause `%{b: b}` is missed by non-maps and by maps
 /// without `b` -- and every path of one outcome binds the same clause.
@@ -1849,7 +1815,7 @@ fn resolve_module_value_call(
             ..target
         }));
         activations.extend(callee_activations);
-        call_return = join_call_return(world, call_return, callee_return);
+        call_return = join_path_results(world.types_mut(), call_return, callee_return);
     }
     if let Some((selector, undefined)) = receiver.miss {
         let never = none_ty(world);
@@ -2069,9 +2035,7 @@ fn every_module_callee_ready(
             continue;
         }
         let module_ready = !wait_for_unresolved_function_module(world, *callee, origin, uses);
-        // A provider boundary has no body to wait for and declares nothing.
-        let prerequisites_ready =
-            world.function_is_provider_boundary(*callee) || require_callee_prerequisites(world, *callee, uses);
+        let prerequisites_ready = require_callee(world, *callee, uses).is_some();
         all_ready &= module_ready && prerequisites_ready;
     }
     all_ready
@@ -2251,35 +2215,7 @@ fn plan_direct_call(
     if wait_for_unresolved_function_module(world, function, origin, call.uses) {
         return Ok(DirectCallPlan::Done(unresolved_callee(awaited(call.uses))));
     }
-    if world.function_is_provider_boundary(function) {
-        // A provider boundary has no source in this program, so nothing
-        // declares what it takes or returns: no row can be rejected, and what
-        // comes back may be any value at all. `any` is earned here (and only
-        // here and at unresolvable callable values).
-        assert!(
-            !world.function_declares_contract(function),
-            "a provider boundary declares no contract"
-        );
-        let return_ty = any_ty(world);
-        call.reach(&SelectedCallee::ProviderBoundary(function), None, None);
-        return Ok(DirectCallPlan::Done((
-            CallSiteResolution::Resolved(CallSiteSummary {
-                targets: vec![call_target_summary(
-                    world,
-                    SelectedCallee::ProviderBoundary(function),
-                    input_types,
-                    None,
-                    None,
-                    PathResult::Value(return_ty),
-                )],
-                return_ty: PathResult::Value(return_ty),
-                last_resort: None,
-            }),
-            Vec::new(),
-            PathResult::Value(return_ty),
-        )));
-    }
-    if !require_callee_prerequisites(world, function, call.uses) {
+    let Some(shape) = require_callee(world, function, call.uses) else {
         // The callee's contract or body is not ready yet, but its keying
         // facts (Recursive, InputDemand) may already be settled for the row
         // this call holds -- asked here, in the same pass, rather than
@@ -2288,6 +2224,23 @@ fn plan_direct_call(
         // the wait when the refined row turns out to need nothing more.
         let _ = world.require_call_key_facts(caller.root, function, &input_types, call.uses);
         return Ok(DirectCallPlan::Done(unresolved_callee(awaited(call.uses))));
+    };
+    if shape == CalleeShape::Boundary {
+        // Nothing declares what a boundary takes or returns: no row can be
+        // rejected, and what comes back may be any value at all. `any` is
+        // earned here (and only here and at unresolvable callable values).
+        let return_ty = PathResult::Value(any_ty(world));
+        let callee = SelectedCallee::ProviderBoundary(function);
+        call.reach(&callee, None, None);
+        return Ok(DirectCallPlan::Done((
+            CallSiteResolution::Resolved(CallSiteSummary {
+                targets: vec![call_target_summary(world, callee, input_types, None, None, return_ty)],
+                return_ty,
+                last_resort: None,
+            }),
+            Vec::new(),
+            return_ty,
+        )));
     }
     let Some(input_types) = refine_inspected_list_arguments(world, caller, function, Cow::Owned(input_types), call)
     else {
@@ -2295,9 +2248,8 @@ fn plan_direct_call(
     };
     let input_types = input_types.into_owned();
     let caller_owner = world.function_definition(caller.function).0.owner;
-    let (input_types, applied_contract, rejection) =
-        refine_function_call_surface(world, function, input_types, Some((caller_owner, call_span)));
-    let contract_return_ty = applied_contract_return(applied_contract);
+    let (input_types, contract_return_ty, rejection) =
+        refine_function_call_surface(world, function, input_types, caller_owner, call_span);
     if !world.require_call_key_facts(caller.root, function, &input_types, call.uses) {
         return Ok(DirectCallPlan::Done(unresolved_callee(awaited(call.uses))));
     }
@@ -2520,14 +2472,14 @@ fn resolve_protocol_call(
             continue;
         };
         let refined = refine_protocol_target_inputs(world, &sent, overlap);
-        let (refined, contract, rejection) =
-            refine_function_call_surface(world, selected.function, refined, Some((caller_owner, call_span)));
+        let (refined, contract_return_ty, rejection) =
+            refine_function_call_surface(world, selected.function, refined, caller_owner, call_span);
         keyed &= world.require_call_key_facts(caller.root, selected.function, &refined, call.uses);
         let narrowed = narrows_an_argument(world.types(), &sent, &refined);
         planned.push(PlannedTarget {
             function: selected.function,
             refined,
-            contract_return_ty: applied_contract_return(contract),
+            contract_return_ty,
             narrowed,
             rejection,
         });
@@ -2552,7 +2504,7 @@ fn resolve_protocol_call(
         let (activation, observed_return) = prepare_function_call(world, call.uses, caller, function, &refined_inputs);
         call.reach(&SelectedCallee::Function(function), Some(&activation), rejection);
         let target_return = refine_call_return(world, observed_return, contract_return_ty);
-        call_return = join_call_return(world, call_return, target_return);
+        call_return = join_path_results(world.types_mut(), call_return, target_return);
         targets.push(CallTargetSummary {
             narrowed,
             ..call_target_summary(
@@ -2596,7 +2548,7 @@ fn every_target_ready(
     let mut all_ready = true;
     for (selected, _) in matches {
         let module_ready = !wait_for_unresolved_function_module(world, selected.function, origin, uses);
-        let prerequisites_ready = require_callee_prerequisites(world, selected.function, uses);
+        let prerequisites_ready = require_callee(world, selected.function, uses) == Some(CalleeShape::Activation);
         all_ready &= module_ready && prerequisites_ready;
     }
     all_ready
@@ -2768,7 +2720,7 @@ fn resolve_closure_call(
             call.reached.truncate(reached_before);
         }
         let clause_return = refine_call_return(world, observed_return, Some(clause.ret));
-        call_return = join_call_return(world, call_return, clause_return);
+        call_return = join_path_results(world.types_mut(), call_return, clause_return);
 
         if let CallSiteResolution::Resolved(summary) = resolution {
             for target in summary.targets {
@@ -2805,7 +2757,7 @@ fn resolve_closure_call(
         let Some(answer) = unnamed_answer(world, callee_ty, unnamed_returns) else {
             return unresolved(PathResult::Unknown(UnknownWhy::CalleeTypeOpen));
         };
-        call_return = join_call_return(world, call_return, PathResult::Value(answer));
+        call_return = join_path_results(world.types_mut(), call_return, PathResult::Value(answer));
     }
     let resolution = CallSiteResolution::Resolved(CallSiteSummary {
         targets: selected_targets,
@@ -2878,34 +2830,44 @@ fn missing_callee_body(world: &World, function: FunctionId) -> Option<FactKey> {
     .then_some(body)
 }
 
-/// The callee's analysis waits for its body. The caller watches the contract
-/// even when absent because a new spec can reject an existing call whose
-/// return type stayed the same.
-fn require_callee_prerequisites(world: &mut World, function: FunctionId, uses: &mut UseCollector) -> bool {
+/// What a direct call reaches, once everything the caller needs of it is there.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CalleeShape {
+    /// A function with no source in this program. It declares nothing and has no
+    /// body, so there is nothing of it to wait for and no activation to key.
+    Boundary,
+    /// A function this program defines, whose activation the caller keys.
+    Activation,
+}
+
+/// The shape of the callee, or `None` while the caller waits for something of
+/// it. The callee's analysis waits for its body. The caller watches the contract
+/// even when absent because a new spec can reject an existing call whose return
+/// type stayed the same.
+fn require_callee(world: &mut World, function: FunctionId, uses: &mut UseCollector) -> Option<CalleeShape> {
+    if world.function_is_provider_boundary(function) {
+        return Some(CalleeShape::Boundary);
+    }
     let contract_ready = require_function_contract(world, function, uses);
     let shape = world.function_body_shape(function);
     if let Some(gate) = shape.undefined_gate(function) {
-        // The callee here is never a provider boundary or a protocol
-        // callback, the only functions that stay undefined forever: every
-        // caller rules both out before it asks. So this wait always has a
-        // producer that ends it. It is bundled with the waits registered
-        // above, so the call settles them together in one run instead of
-        // discovering them one gate at a time.
+        // Bundled with the waits registered above, so the call settles them
+        // together in one run instead of discovering them one gate at a time.
         uses.wait(gate);
-        return false;
+        return None;
     }
     if !world.function_declares_contract(function) {
         uses.read(FactKey::FunctionContract(function));
     }
-    contract_ready
+    contract_ready.then_some(CalleeShape::Activation)
 }
 
 /// Pure contract APPLICATION. Readiness was asked for and proven by
 /// `require_function_contract`, so nothing here waits or reads.
 ///
-/// `judged_at` names the caller's owner and the call's span when this is a
-/// call whose rejection is to be answered; it is absent when only the
-/// contract's refinement is wanted.
+/// Gives back the inputs narrowed to the clauses that matched, what the
+/// contract says the call returns (nothing where it declares none, or no clause
+/// admitted the row), and the diagnostic of a rejection.
 ///
 /// A call is rejected when the columns the caller knows fit no clause. A
 /// column of unknown type is evidence neither for nor against, so the
@@ -2916,42 +2878,25 @@ fn refine_function_call_surface(
     world: &mut World,
     function: FunctionId,
     input_types: Vec<Ty>,
-    judged_at: Option<(SourceOwner, Span)>,
+    caller_owner: SourceOwner,
+    call_span: Span,
 ) -> RefinedCallSurface {
     if !world.function_declares_contract(function) {
         return (input_types, None, None);
     }
-    let judged_at = judged_at.filter(|(caller_owner, _)| function_contract_is_enforced(world, function, *caller_owner));
-    let (contract, types) = world
-        .function_contract_and_types_mut(function)
-        .expect("a declared contract must be proven present before the call surface is refined");
-    let application = contract.apply(types, &input_types);
-    let refused = judged_at.is_some()
-        && !application.enforceable_satisfied
-        && match widen_unknown_columns(types, &input_types) {
-            None => true,
-            Some(known) => !contract.apply(types, &known).enforceable_satisfied,
-        };
-    let partial = application.overlapped && world.function_definition(function).1.extern_abi.is_some();
-    let rejection = judged_at.filter(|_| refused).map(|(_, span)| Refused {
-        diagnostic: spec_violation(world, function, &input_types, span),
-        partial,
+    let enforced = function_contract_is_enforced(world, function, caller_owner);
+    let is_extern = world.function_definition(function).1.extern_abi.is_some();
+    let declared = declared_row(world, function, &input_types, enforced);
+    let rejection = declared.refused.then(|| Refused {
+        diagnostic: spec_violation(world, function, &input_types, call_span),
+        partial: is_extern && declared.overlapped,
     });
     let refined_inputs = instantiate_open_inputs(
         world,
         input_types,
-        application.matched_arrows.iter().map(|params| params.as_slice()),
+        declared.matched_arrows.iter().map(|params| params.as_slice()),
     );
-    (refined_inputs, Some(application), rejection)
-}
-
-/// The type a contract answered for this call, once its verdict is known. A
-/// callee with no contract at all carries no verdict (`None`); a rejected row
-/// that reached here without being diagnosed (still underconstrained, or the
-/// library/user gate held it back) answered no type either — its rejection
-/// stays a fact on the verdict rather than becoming this `None`.
-fn applied_contract_return(applied: Option<AppliedFunctionContract>) -> Option<Ty> {
-    applied.and_then(|application| application.result)
+    (refined_inputs, declared.returns, rejection)
 }
 
 /// A spec violation is enforced (fatal) unconditionally for an extern: its
@@ -2974,6 +2919,52 @@ fn applied_contract_return(applied: Option<AppliedFunctionContract>) -> Option<T
 fn function_contract_is_enforced(world: &World, function: FunctionId, caller_owner: SourceOwner) -> bool {
     let (_source, surface) = world.function_definition(function);
     surface.extern_abi.is_some() || !world.is_bootstrap(caller_owner)
+}
+
+/// What a function's contract says of one row of input types.
+struct DeclaredRow {
+    /// The instantiated parameters of each clause that admitted the row.
+    matched_arrows: Vec<Vec<Ty>>,
+    /// What the contract says the row returns: for an extern, which has only its
+    /// declaration to answer for it, the result of every clause the row
+    /// overlaps, and for any other function that of the clauses that admit it.
+    returns: Option<Ty>,
+    /// No clause takes the row, however its unknown columns turn out. Only
+    /// asked of an enforced contract.
+    refused: bool,
+    /// Some values of the row are ones the function takes.
+    overlapped: bool,
+}
+
+/// Applies the contract of `function`, which has to be there, to one row.
+///
+/// A column of unknown type is evidence neither for nor against. Where the row
+/// as it is known would be refused, or leaves an extern without an answer, the
+/// contract is applied once more with each unknown column widened to `any`,
+/// which is the widest overlap there is.
+fn declared_row(world: &mut World, function: FunctionId, input_types: &[Ty], enforced: bool) -> DeclaredRow {
+    let is_extern = world.function_definition(function).1.extern_abi.is_some();
+    let (contract, types) = world
+        .function_contract_and_types_mut(function)
+        .expect("a declared contract is present once it is required");
+    let applied = contract.apply(types, input_types);
+    let refused = enforced && !applied.enforceable_satisfied;
+    let unanswered = is_extern && applied.overlap_result.is_none();
+    let widened = (refused || unanswered)
+        .then(|| widen_unknown_columns(types, input_types))
+        .flatten()
+        .map(|known| contract.apply(types, &known));
+    let judged = widened.as_ref().unwrap_or(&applied);
+    DeclaredRow {
+        returns: if is_extern {
+            applied.overlap_result.or(judged.overlap_result)
+        } else {
+            applied.result
+        },
+        refused: refused && !judged.enforceable_satisfied,
+        overlapped: judged.overlapped,
+        matched_arrows: applied.matched_arrows,
+    }
 }
 
 /// The row with every unknown column widened to `any`, or `None` when every
@@ -3004,15 +2995,10 @@ fn activation_contract_return(
     input_types: &[Ty],
     uses: &mut UseCollector,
 ) -> Option<Ty> {
-    if !require_function_contract(world, function, uses) {
+    if !require_function_contract(world, function, uses) || !world.function_declares_contract(function) {
         return None;
     }
-    let (_, applied_contract, _) = refine_function_call_surface(world, function, input_types.to_vec(), None);
-    let declared = applied_contract_return(applied_contract);
-    declared.map(|declared| match surface_reads(world, function) {
-        Some(reads) => reads_return(world.types_mut(), reads, input_types, declared),
-        None => declared,
-    })
+    declared_row(world, function, input_types, false).returns
 }
 
 /// What an extern returns for one row of input types. An extern has no body to
@@ -3036,22 +3022,13 @@ fn extern_row_return(
     if world.types().has_empty_argument(input_types) {
         return PathResult::NO_PATH;
     }
-    let reads = surface_reads(world, function);
-    let (contract, types) = world
-        .function_contract_and_types_mut(function)
-        .expect("an extern's contract is present once it is required");
-    let mut applied = contract.apply(types, input_types);
-    if applied.result.is_none()
-        && let Some(known) = widen_unknown_columns(types, input_types)
-    {
-        applied = contract.apply(types, &known);
-    }
-    if !applied.overlapped {
+    let declared = declared_row(world, function, input_types, false);
+    if !declared.overlapped {
         return PathResult::NeverReturns(NoReturnWhy::ContractRejects);
     }
-    match applied.result {
-        Some(declared) => PathResult::Value(match reads {
-            Some(reads) => reads_return(types, reads, input_types, declared),
+    match declared.returns {
+        Some(declared) => PathResult::Value(match surface_reads(world, function) {
+            Some(reads) => reads_return(world.types_mut(), reads, input_types, declared),
             None => declared,
         }),
         None => PathResult::Unknown(UnknownWhy::ExternWithoutContract),
@@ -3244,7 +3221,7 @@ fn refine_observed_return(world: &mut World, observed: Ty, contract: Option<Ty>)
 }
 
 /// Keys the callee's activation and classifies what this caller may do with
-/// its return. The key is built from facts `require_callee_prerequisites`
+/// its return. The key is built from facts `require_callee`
 /// already proved present, so keying cannot block; reading the return
 /// itself, through `World::answer_use`, can still come back awaited. Two
 /// partners read each other's current, unfinished answer instead of
@@ -3257,40 +3234,31 @@ fn prepare_function_call(
     arg_types: &[Ty],
 ) -> (ActivationKey, PathResult) {
     let activation = call_key(world, caller, function, arg_types);
-    let (fact, projected) = world.call_return_projection(&activation, arg_types);
-    let answer = uses.answer(world, fact);
-    let call_return = match (answer, projected) {
-        (AnswerUse::Wait(_), _) => awaited(uses),
-        (AnswerUse::Partner(_) | AnswerUse::Concluded(_), Some(row)) => PathResult::Value(row),
-        (AnswerUse::Partner(_), None) => partner_return(world, &activation),
-        (AnswerUse::Concluded(_), None) => concluded_callee_return(world, &activation),
+    let row = world.call_return_row(&activation, arg_types);
+    let fact = match &row {
+        Some((fact, _)) => fact.clone(),
+        None => FactKey::ReturnType(activation.clone()),
+    };
+    let standing = |world: &mut World| match row {
+        Some((_, answer)) => Some(answer),
+        None => world.project_activation_return(&activation),
+    };
+    let call_return = match uses.answer(world, fact) {
+        AnswerUse::Wait(_) => awaited(uses),
+        AnswerUse::Partner(_) => standing(world).map_or(UNANSWERED, partner_return),
+        AnswerUse::Concluded(_) => standing(world).map_or(UNANSWERED, PathResult::as_call_return),
     };
     (activation, call_return)
 }
 
-/// What a partner in the same climb answers so far. A partner without a value
-/// may still get one, whatever it last said, so only a value is taken from it.
-///
-/// The value is handed on without the partner's own reasons for being open. A
-/// caller's answer is open where one of the caller's own paths is; whoever
-/// settles the call asks the callee for the rest ([`World::settle_callsite`]).
-fn partner_return(world: &mut World, callee: &ActivationKey) -> PathResult {
-    world
-        .project_activation_return(callee)
-        .and_then(PathResult::value_so_far)
-        .map_or(PathResult::Unknown(UnknownWhy::PartnerRead), PathResult::Value)
-}
+/// What a call answers while its callee has said nothing.
+const UNANSWERED: PathResult = PathResult::Unknown(UnknownWhy::PartnerRead);
 
-/// What a callee no longer being derived answers. It never returns only where
-/// it says so itself. Any other callee without a value stays unknown to its
-/// caller and holds the reason. That includes a member of an endless loop:
-/// only [`World::conclude_return`], which looks at the whole loop, can say that
-/// it never returns.
-fn concluded_callee_return(world: &mut World, callee: &ActivationKey) -> PathResult {
-    match world.project_activation_return(callee) {
-        Some(PathResult::NeverReturns(_)) => PathResult::NeverReturns(NoReturnWhy::CalleeNeverReturns),
-        _ => partner_return(world, callee),
-    }
+/// What a partner in the same climb answers so far. It is still deriving that
+/// answer together with the caller, so the answer is open: a value may grow,
+/// and one that last said it never returns may still get a value.
+fn partner_return(answer: PathResult) -> PathResult {
+    answer.as_call_return().left_open(UnknownWhy::PartnerRead)
 }
 
 /// The activation a call is keyed as: its arguments' key, except at the slots

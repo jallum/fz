@@ -367,14 +367,15 @@ pub(crate) fn settled_callsites(
         activation: activation.clone(),
         callsite,
     };
-    for &callsite in &analysis.unanswered_callsites {
+    let refuse = |world: &World, callsite: CallSiteId, unanswered: Unanswered| {
+        emit_job_diagnostic(tel, world.unanswered_call(activation, callsite, &unanswered))
+    };
+    if let Some(&callsite) = analysis.unanswered_callsites.first() {
         let answer = world
             .callsite_resolution(&key(callsite))
             .expect("a callsite the analysis reached has an answer")
             .answer();
-        settled_or_error(world, tel, activation, callsite, |world| {
-            world.settle_answer(tel, answer, &[])
-        })?;
+        return Err(refuse(world, callsite, Unanswered::by_the_call(answer)));
     }
     analysis
         .callsites
@@ -384,23 +385,12 @@ pub(crate) fn settled_callsites(
                 .callsite_summary(&key(callsite))
                 .expect("settled callsite summary fact should have a summary")
                 .clone();
-            let settled = settled_or_error(world, tel, activation, callsite, |world| {
-                world.settle_callsite(tel, summary)
-            })?;
+            let settled = world
+                .settle_callsite(tel, summary)
+                .map_err(|unanswered| refuse(world, callsite, unanswered))?;
             Ok((callsite, settled))
         })
         .collect()
-}
-
-fn settled_or_error<T>(
-    world: &mut World,
-    tel: &impl crate::telemetry::Telemetry,
-    activation: &ActivationKey,
-    callsite: CallSiteId,
-    settle: impl FnOnce(&mut World) -> Result<T, Unanswered>,
-) -> Result<T, FatalError> {
-    settle(world)
-        .map_err(|unanswered| emit_job_diagnostic(tel, world.unanswered_call(activation, callsite, &unanswered)))
 }
 
 /// The static reaches the need walk reads: those of the callees it may ask to fill a field.

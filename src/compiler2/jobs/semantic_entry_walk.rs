@@ -348,6 +348,8 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
     /// Hands what a call answers to the walk that reached it. A value goes on
     /// to the rest of the path. Where the call may also answer something nobody
     /// knows, what the path answers from that value is open for the same reason.
+    /// Where it still waits for something, for one of its targets or for all, it
+    /// hands on no value: the wait ends with this run made again.
     fn deliver_call_return(
         &mut self,
         dest: &ControlDestination,
@@ -355,7 +357,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         call_return: PathResult,
         mut values: SemanticValues,
     ) -> Next<'a> {
-        if call_return == PathResult::Unknown(UnknownWhy::Awaited) {
+        if call_return.open() == Some(UnknownWhy::Awaited) {
             values.insert(value, any_ty(self.world));
             values.mark_unknown(value);
             return self.deliver_value(dest, value, &values);

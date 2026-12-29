@@ -3,10 +3,10 @@ use super::drive_harness::{
     CallsiteRouteCapture, Drive, EntryDispatchCapture, FunctionCapture, GuardDispatchCapture,
     ListRetentionTelemetryCapture, LoweredBodyCapture, ModuleCapture, NativeProgramCapture, OutputCapture,
     ReturnTypeCapture, Settled, SourceNoteCapture, WorkGraphCapture, assert_resolved, backend_executable,
-    entry_dispatch, function_fq_name, function_id, function_id_in_module, function_module_name,
-    generated_functions_owned_by, guard_dispatch, latest_entry_dispatch, latest_guard_dispatch, lowered_body,
-    metadata_str, module_function_id, module_id, module_indexed_ids, module_name, named_module_id, presence,
-    try_module_function_id,
+    capture_semantic_walks, concluded_value, entry_dispatch, function_fq_name, function_id, function_id_in_module,
+    function_module_name, generated_functions_owned_by, guard_dispatch, latest_entry_dispatch, latest_guard_dispatch,
+    lowered_body, metadata_str, module_function_id, module_id, module_indexed_ids, module_name, named_module_id,
+    presence, try_module_function_id,
 };
 use super::{CodeSubmission, Compiler2, ExecutableNeed, Job, RootId, RootSubmission, RunFailure};
 use crate::compiler2::artifact::{BackendCallableReturn, BackendEntry, BackendReturnFlow, BackendTail, CallEdge};
@@ -873,6 +873,7 @@ fn long_body_measurement(text: String, event: &[&'static str], measurement: &str
     let tel = ConfiguredTelemetry::new();
     let capture = Capture::new();
     capture.install(&tel, &["fz", "compiler2"]);
+    capture_semantic_walks(&tel, &capture);
     let functions = FunctionCapture::new();
     functions.install(&tel);
     let mut compiler = Compiler2::new(tel);
@@ -987,6 +988,7 @@ fn compiler2_join_walk_visits_each_entry_and_scope_once() {
     let tel = ConfiguredTelemetry::new();
     let capture = Capture::new();
     capture.install(&tel, &["fz", "compiler2"]);
+    capture_semantic_walks(&tel, &capture);
     let functions = FunctionCapture::new();
     functions.install(&tel);
     let bodies = LoweredBodyCapture::new();
@@ -23927,15 +23929,10 @@ fn compiler2_recursive_first_round_reads_absence_not_the_empty_type() {
         })
         .collect();
     assert!(!self_calls.is_empty(), "the self-callsite should publish summaries");
+    let last_answer = self_calls.last().expect("self calls").summary.return_ty;
     assert!(
-        self_calls
-            .last()
-            .expect("self calls")
-            .summary
-            .return_ty
-            .value_so_far()
-            .is_some(),
-        "the ascent should land on real return evidence",
+        matches!(last_answer, PathResult::ValueSoFar(_, UnknownWhy::PartnerRead)),
+        "the ascent lands on real return evidence, open only because the loop is: {last_answer:?}",
     );
     let recursive_result_records = callsites
         .all()
@@ -24219,11 +24216,7 @@ fn compiler2_kernel_send_returns_its_message_typed_by_the_caller() {
     let main_key = ActivationKey::from_inputs(root, main_id, &[], compiler.world_mut().types_mut());
 
     for (label, key) in [("Kernel.send/2", &send_key), ("main/0", &main_key)] {
-        let observed = compiler
-            .world()
-            .activation_return(key)
-            .and_then(PathResult::value_so_far)
-            .unwrap_or_else(|| panic!("{label} should have settled return evidence"));
+        let observed = concluded_value(compiler.world_mut(), key);
         assert!(
             compiler.world().types().is_equivalent(&observed, &int),
             "{label} should return the int it was sent; got {}",
@@ -24255,11 +24248,7 @@ fn compiler2_extern_resource_return_is_its_contract_applied_to_the_row() {
     let expected = compiler.world_mut().types_mut().resource(int);
     let main_id = function_id(&functions, "main", 0);
     let main_key = ActivationKey::from_inputs(root, main_id, &[], compiler.world_mut().types_mut());
-    let observed = compiler
-        .world()
-        .activation_return(&main_key)
-        .and_then(PathResult::value_so_far)
-        .expect("main/0 should have settled return evidence");
+    let observed = concluded_value(compiler.world_mut(), &main_key);
     assert!(
         compiler.world().types().is_equivalent(&observed, &expected),
         "main/0 should return resource(int), not resource of the extern's declared free variable; got {}",
@@ -24293,22 +24282,14 @@ fn compiler2_extern_return_binds_to_each_activations_own_row() {
     let ascending_key = ActivationKey::from_inputs(root, ascending_id, &[], compiler.world_mut().types_mut());
     let descending_key = ActivationKey::from_inputs(root, descending_id, &[], compiler.world_mut().types_mut());
 
-    let ascending_return = compiler
-        .world()
-        .activation_return(&ascending_key)
-        .and_then(PathResult::value_so_far)
-        .expect("ascending/0 should have settled return evidence");
+    let ascending_return = concluded_value(compiler.world_mut(), &ascending_key);
     assert!(
         compiler.world().types().is_equivalent(&ascending_return, &float),
         "ascending/0 (send 11, then 10.5) should return float, got {}",
         compiler.world().types().display(&ascending_return),
     );
 
-    let descending_return = compiler
-        .world()
-        .activation_return(&descending_key)
-        .and_then(PathResult::value_so_far)
-        .expect("descending/0 should have settled return evidence");
+    let descending_return = concluded_value(compiler.world_mut(), &descending_key);
     assert!(
         compiler.world().types().is_equivalent(&descending_return, &int),
         "descending/0 (send 10.5, then 11) should return int, got {}",
@@ -26785,19 +26766,15 @@ fn compiler2_two_seeds_of_different_element_types_keep_their_returns_apart() {
         let with_binary = types.union(int, binary);
         (types.non_empty_list(with_atom), types.non_empty_list(with_binary))
     };
-    let world = compiler.world();
+    let world = compiler.world_mut();
     let returns: Vec<Ty> = program
         .executables()
         .iter()
-        .filter(|executable| {
-            crate::compiler2::canon::function_label(world, executable.key.activation.function) == "Main.go/2"
-        })
-        .map(|executable| {
-            world
-                .activation_return(&executable.key.activation)
-                .and_then(PathResult::value_so_far)
-                .expect("every go/2 activation settles a return")
-        })
+        .map(|executable| &executable.key.activation)
+        .filter(|activation| crate::compiler2::canon::function_label(world, activation.function) == "Main.go/2")
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|activation| concluded_value(world, activation))
         .collect();
     let types = world.types();
     assert_eq!(
@@ -29159,14 +29136,16 @@ fn a_return_that_gains_one_atom_a_round_climbs_to_the_last_atom_of_the_chain() {
         .drive_root_to_dump_stage(root, super::dump::DumpStage::Backend)
         .expect("a climb that ends reaches a backend program");
 
-    let world = compiler.world();
+    let world = compiler.world_mut();
     let whole_chain = (0..=CHAIN).map(|index| format!(":a{index}")).collect::<BTreeSet<_>>();
     let returns_of_next = revised
         .borrow()
         .iter()
         .filter(|activation| super::canon::function_label(world, activation.function) == "next/1")
-        .filter_map(|activation| world.activation_return_evidence(activation)?.value_so_far())
-        .map(|ty| {
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|activation| {
+            let ty = concluded_value(world, activation);
             world
                 .types()
                 .display(&ty)
@@ -29874,11 +29853,11 @@ def main(), do: drive(:entry, {:ok, ""})
                         .iter()
                         .any(|target| target.callee == SelectedCallee::Function(deliver))
             })
+            .map(|call| match call.summary.return_ty {
+                PathResult::Value(ty) => ty,
+                open => panic!("deliver returns all it can: {open:?}"),
+            })
             .expect("the caller reached deliver")
-            .summary
-            .return_ty
-            .value_so_far()
-            .expect("deliver returned")
     };
     let from_string = received(settled.function("escaped", 2));
     let from_list = received(settled.function("drive", 2));

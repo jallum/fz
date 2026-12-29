@@ -3020,14 +3020,17 @@ def main(), do: make_pairer()
         .collect::<Vec<_>>();
     let lambda_return_predicates = runtime_demands
         .keys()
-        .filter_map(|executable| {
+        .filter(|executable| {
             let function_ref = world.function_ref(executable.activation.function);
-            (function_ref.is_generated() && function_ref.arity == 1)
-                .then(|| world.activation_return(&executable.activation))
-                .flatten()
-                .and_then(crate::compiler2::PathResult::value_so_far)
+            function_ref.is_generated() && function_ref.arity == 1
         })
-        .map(|ty| world.types().runtime_type_predicate(&ty))
+        .cloned()
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|executable| {
+            let returned = super::drive_harness::concluded_value(&mut world, &executable.activation);
+            world.types().runtime_type_predicate(&returned)
+        })
         .collect::<Vec<_>>();
     assert!(
         tuple_return_demands

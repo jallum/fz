@@ -724,10 +724,9 @@ impl World {
         effects: JobEffects,
         external: &impl ExternalDependencyStates<DependencyKey>,
     ) -> JobCompletion {
-        // A kept proof about a return followed the calls the last analyses made.
-        // This run replaces the ones of its activation.
-        if matches!(job, Job::AnalyzeActivation(_)) {
-            self.activations.forget_no_base_case();
+        // This run replaced the answer and the calls of its activation.
+        if let Job::AnalyzeActivation(activation) = &job {
+            self.activations.withdraw_proofs_about(activation);
         }
         // The answers this run reached on the way to its own conclusion. Each
         // carries the ground it stood on at that point, so a walk that blocks
@@ -1211,13 +1210,12 @@ impl World {
         self.activations.get(key).is_some_and(|slot| slot.has_return_value())
     }
 
-    pub(crate) fn call_return_projection(&mut self, key: &ActivationKey, inputs: &[Ty]) -> (FactKey, Option<Ty>) {
-        let whole_fact = FactKey::ReturnType(key.clone());
-        let Some(slot) = self.activations.get(key) else {
-            return (whole_fact, None);
-        };
+    /// The answer the callee gave for the row that covers `inputs`, and its fact,
+    /// when that is narrower than the callee's whole return.
+    pub(crate) fn call_return_row(&mut self, key: &ActivationKey, inputs: &[Ty]) -> Option<(FactKey, PathResult)> {
+        let slot = self.activations.get(key)?;
         if slot.guarded_returns().is_empty() {
-            return (whole_fact, None);
+            return None;
         }
         let mut inputs = inputs.to_vec();
         self.types.address_inputs(&mut inputs);
@@ -1229,20 +1227,16 @@ impl World {
                     .zip(guard)
                     .all(|(input, guard)| self.types.is_subtype(input, guard))
         };
-        let selected = rows
+        let (guard, answer) = rows
             .iter()
             .find(|(guard, _)| **guard == inputs)
-            .or_else(|| rows.iter().find(|(guard, _)| covered(guard)));
-        if let Some((guard, answer)) = selected
-            && let Some(answer) = answer.value_so_far()
-            && !slot.covers_whole_return(&self.types, answer)
-        {
-            let fact = FactKey::ReturnForInputs(key.clone(), std::rc::Rc::clone(guard));
-            if self.has_fact(&fact) {
-                return (fact, Some(answer));
-            }
+            .or_else(|| rows.iter().find(|(guard, _)| covered(guard)))?;
+        let value = answer.value_so_far()?;
+        if slot.covers_whole_return(&self.types, value) {
+            return None;
         }
-        (whole_fact, None)
+        let fact = FactKey::ReturnForInputs(key.clone(), std::rc::Rc::clone(guard));
+        self.has_fact(&fact).then_some((fact, *answer))
     }
 
     fn publish_return(

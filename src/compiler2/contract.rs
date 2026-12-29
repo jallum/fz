@@ -127,10 +127,14 @@ pub struct FunctionContract {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppliedFunctionContract {
     pub matched_arrows: Vec<Vec<Ty>>,
-    /// The joined result of the clauses that admitted the row. An extern's
-    /// clause answers here for any row it overlaps, admitted or not: part of
-    /// the row is what it takes, and the result says what that part returns.
+    /// The joined result of the clauses that admitted the row.
     pub result: Option<Ty>,
+    /// The joined result of every clause the row overlaps, admitted or not:
+    /// what the part of the row the callee takes returns. A clause whose type
+    /// variables the row does not solve answers here only when its result names
+    /// none. An extern has only its declaration to say what it returns, so this
+    /// is what it answers.
+    pub overlap_result: Option<Ty>,
     pub satisfied: bool,
     pub enforceable: bool,
     pub enforceable_satisfied: bool,
@@ -203,6 +207,7 @@ impl FunctionContract {
     pub fn apply(&self, types: &mut Types, arg_tys: &[Ty]) -> AppliedFunctionContract {
         let mut matched_arrows = Vec::new();
         let mut result = None;
+        let mut overlap_result = None;
         let mut params: Vec<Ty> = Vec::new();
         let mut row: Vec<Ty> = Vec::new();
         let mut matched_any = false;
@@ -228,33 +233,30 @@ impl FunctionContract {
                     // `narrow_row` found the row overlapping the clause's domain
                     // in every column, so no argument is proven unacceptable.
                     // A failure to instantiate the clause's type variables is
-                    // "not proven safe": the clause answers no result and
-                    // refines nothing. An extern has no body to answer for it,
-                    // so it still refuses, and only a declared result without
-                    // a variable is known.
-                    ArrowMatch::Invalid if self.extern_wire.is_none() => {
-                        matched_any = true;
-                        enforceable_matched |= clause_enforceable;
-                        continue;
-                    }
+                    // "not proven safe": the clause admits the row, answers no
+                    // result and refines nothing. An extern has no body to
+                    // answer for it, so it still refuses.
                     ArrowMatch::Invalid => {
                         if !types.has_vars(&clause_result) {
-                            join_result(types, &mut result, clause_result);
+                            join_result(types, &mut overlap_result, clause_result);
+                        }
+                        if self.extern_wire.is_none() {
+                            matched_any = true;
+                            enforceable_matched |= clause_enforceable;
                         }
                         continue;
                     }
                 };
+            if let Some(matched) = matched_result {
+                join_result(types, &mut overlap_result, matched);
+            }
             let admitted =
                 Self::admits_instantiated_clause(types, arg_tys, &matched_params, self.extern_wire.is_some());
-            // A refused row still overlaps the clause, and an extern has only
-            // its declaration to say what the part it takes returns.
-            if (admitted || self.extern_wire.is_some())
-                && let Some(matched) = matched_result
-            {
-                join_result(types, &mut result, matched);
-            }
             if !admitted {
                 continue;
+            }
+            if let Some(matched) = matched_result {
+                join_result(types, &mut result, matched);
             }
             matched_arrows.push(clause.structural_params(types, matched_params, &row));
             matched_any = true;
@@ -269,6 +271,7 @@ impl FunctionContract {
         AppliedFunctionContract {
             matched_arrows,
             result,
+            overlap_result,
             satisfied: self.arrows.is_empty() || matched_any,
             enforceable,
             enforceable_satisfied: !enforceable || enforceable_matched,

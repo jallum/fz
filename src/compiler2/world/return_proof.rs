@@ -1,20 +1,22 @@
 //! What a return nobody is still working on says to its readers.
 //!
 //! An activation whose return is open stores why, beside whatever value it has
-//! so far. Most reasons speak for themselves: the walk never learned
-//! something. One does not. An activation that passes on what a callee returns
-//! stores that the callee had no value, and so does the callee when the two
-//! call each other. Such a cycle is settled here, by looking at all of it at
-//! once: when none of the functions it reaches is still being derived, and none
-//! is open for anything but another of them, their answers can no longer
-//! change. No call into the cycle ever returns more than it did.
+//! so far. Most reasons speak for themselves: the walk never learned something.
+//! One does not. A function that passes on what an open callee returns is open
+//! too, and stores only that the callee is. When functions call each other in a
+//! cycle, each is open because the next one is, and no answer of one alone can
+//! say that nothing more comes. Such a cycle is settled here and nowhere else,
+//! by looking at all of it at once: when none of the functions it reaches is
+//! still being derived, and none is open for anything but another of them, their
+//! answers can no longer change. No call into the cycle ever returns more than
+//! it did.
 
 use super::super::body::CallSiteId;
 use super::super::semantic::{
-    CallSiteSummary, CallTargetSummary, NoReturnWhy, PathResult, SettledCallSite, SettledTarget, UnknownWhy,
+    CallSiteSummary, CallTargetSummary, NoReturnWhy, PathResult, SettledCallSite, UnknownWhy,
 };
 use super::super::types::Ty;
-use super::{ActivationKey, DependencyKey, Diagnostic, FactKey, HashSet, Job, World};
+use super::{ActivationKey, CallSiteKey, DependencyKey, Diagnostic, FactKey, HashSet, World};
 use crate::diag::codes;
 use crate::telemetry::{Telemetry, TelemetryExt as _};
 
@@ -29,7 +31,7 @@ pub(crate) enum ConcludedReturn {
     /// Every path of the activation ends in a call cycle nobody can leave.
     /// This is a statement about every function of the cycle, so no activation
     /// stores it as its answer: it is drawn when it is asked for, and it is
-    /// forgotten as soon as any activation is analysed again.
+    /// forgotten as soon as one of them is analysed again.
     NoBaseCase,
 }
 
@@ -87,13 +89,13 @@ impl World {
         let mut seen = HashSet::default();
         let mut members = Vec::new();
         while let Some(key) = pending.pop() {
-            if self.has_no_base_case(&key) || !seen.insert(key.clone()) {
+            if self.is_proven_closed(&key) || !seen.insert(key.clone()) {
                 continue;
             }
             match self.settled_open_reason(&key)? {
                 None => {}
                 Some(UnknownWhy::PartnerRead) => {
-                    pending.extend(self.returns_read_by(&key));
+                    pending.extend(self.open_callees_of(&key)?);
                     members.push(key);
                 }
                 Some(why) => {
@@ -129,27 +131,43 @@ impl World {
     /// Whether an earlier proof covers `key`. A settled return is one nothing
     /// behind it can move any more, so no function the proof stands on is
     /// waiting to run again.
-    fn has_no_base_case(&self, key: &ActivationKey) -> bool {
-        self.activations.has_no_base_case(key) && self.fact_is_settled(&FactKey::ReturnType(key.clone()))
+    fn is_proven_closed(&self, key: &ActivationKey) -> bool {
+        self.activations.is_proven_closed(key) && self.fact_is_settled(&FactKey::ReturnType(key.clone()))
     }
 
     fn keep_proof(&mut self, tel: &impl Telemetry, members: Vec<ActivationKey>) {
         if members.is_empty() {
             return;
         }
-        tel.raw_event1(&["fz", "compiler2", "return_type", "no_base_case"], &members);
-        self.activations.keep_no_base_case(members);
+        tel.raw_event1(&["fz", "compiler2", "return_type", "closed"], &members);
+        self.activations.keep_proof(members);
     }
 
-    /// The activations whose returns the last analysis of `key` read.
-    fn returns_read_by(&self, key: &ActivationKey) -> Vec<ActivationKey> {
-        self.work_graph
-            .reads(&Job::AnalyzeActivation(key.clone()))
-            .filter_map(|read| match read.fact().fact()? {
-                FactKey::ReturnType(callee) | FactKey::ReturnForInputs(callee, _) => Some(callee.clone()),
-                _ => None,
-            })
-            .collect()
+    /// The callees whose open returns left the return of `key` open, out of the
+    /// calls its last analysis made.
+    fn open_callees_of(&self, key: &ActivationKey) -> Result<Vec<ActivationKey>, Unanswered> {
+        let callsites = self
+            .activation_analysis(key)
+            .into_iter()
+            .flat_map(|analysis| &analysis.callsites)
+            .filter_map(|&callsite| {
+                self.callsite_summary(&CallSiteKey {
+                    activation: key.clone(),
+                    callsite,
+                })
+            });
+        let callees: Vec<_> = callsites
+            .flat_map(|summary| &summary.targets)
+            .filter_map(CallTargetSummary::open_callee)
+            .cloned()
+            .collect();
+        if callees.is_empty() {
+            return Err(Unanswered {
+                activation: Some(key.clone()),
+                answer: self.activation_return(key),
+            });
+        }
+        Ok(callees)
     }
 
     /// The callsite with every return it names known: a type, or `none` where
@@ -159,70 +177,29 @@ impl World {
         tel: &impl Telemetry,
         summary: CallSiteSummary,
     ) -> Result<SettledCallSite, Unanswered> {
-        let callees: Vec<_> = summary
-            .targets
-            .iter()
-            .filter_map(|target| target.activation.clone())
-            .collect();
-        let return_ty = self.settle_answer(tel, summary.return_ty, &callees)?;
-        let targets = summary
-            .targets
-            .into_iter()
-            .map(|target| self.settle_target(tel, target))
-            .collect::<Result<_, _>>()?;
-        Ok(SettledCallSite {
-            targets,
-            return_ty,
-            last_resort: summary.last_resort,
-        })
-    }
-
-    fn settle_target(&mut self, tel: &impl Telemetry, target: CallTargetSummary) -> Result<SettledTarget, Unanswered> {
-        let return_ty = self.settle_answer(tel, target.return_ty, target.activation.as_slice())?;
-        Ok(target.with_return(return_ty))
-    }
-
-    /// The type of a settled answer that `callees` gave, `none` where it is
-    /// proven that there is no value. The value a callee handed over says
-    /// nothing of the callee's own open paths, so each callee is asked too.
-    pub(crate) fn settle_answer(
-        &mut self,
-        tel: &impl Telemetry,
-        answer: PathResult,
-        callees: &[ActivationKey],
-    ) -> Result<Ty, Unanswered> {
-        let members = self.prove_answer_whole(answer, callees)?;
+        let members = self.prove_answer_whole(summary.return_ty, &summary.targets)?;
         self.keep_proof(tel, members);
-        Ok(answer.value_so_far().unwrap_or_else(|| self.types.none()))
+        let none = self.types.none();
+        Ok(summary.settled(|answer| answer.value_so_far().unwrap_or(none)))
     }
 
-    /// Proves that `answer`, which `callees` gave, is all that will be
+    /// Proves that `answer`, which `targets` gave a call, is all that will be
     /// answered. What it newly proved of a call cycle on the way.
-    fn prove_answer_whole(
+    fn prove_answer_whole<'a>(
         &self,
         answer: PathResult,
-        callees: &[ActivationKey],
+        targets: impl IntoIterator<Item = &'a CallTargetSummary>,
     ) -> Result<Vec<ActivationKey>, Unanswered> {
-        match answer {
-            PathResult::Unknown(UnknownWhy::PartnerRead) if !callees.is_empty() => {
-                // A callee with a value is one this call was never told of.
-                if let Some(callee) = callees.iter().find(|callee| self.has_activation_return(callee)) {
-                    return Err(Unanswered {
-                        activation: Some(callee.clone()),
-                        answer: self.activation_return(callee),
-                    });
-                }
-            }
-            PathResult::ValueSoFar(_, UnknownWhy::PartnerRead) if !callees.is_empty() => {}
-            PathResult::Unknown(_) | PathResult::ValueSoFar(..) => {
-                return Err(Unanswered {
-                    activation: None,
-                    answer: Some(answer),
-                });
-            }
-            PathResult::Value(_) | PathResult::NeverReturns(_) => {}
+        let callees: Vec<_> = targets
+            .into_iter()
+            .filter_map(CallTargetSummary::open_callee)
+            .cloned()
+            .collect();
+        match answer.open() {
+            None => Ok(Vec::new()),
+            Some(UnknownWhy::PartnerRead) if !callees.is_empty() => self.prove_open_paths_end(callees),
+            Some(_) => Err(Unanswered::by_the_call(answer)),
         }
-        self.prove_open_paths_end(callees.to_vec())
     }
 
     /// The return of `key` for a person to read.
@@ -231,17 +208,13 @@ impl World {
         self.answered_text(value, self.prove_open_paths_end(vec![key.clone()]).err())
     }
 
-    /// What `callees` answered a call, for a person to read.
+    /// What `targets` answered a call, for a person to read.
     pub(crate) fn answer_text<'a>(
         &self,
         answer: PathResult,
-        callees: impl IntoIterator<Item = &'a CallTargetSummary>,
+        targets: impl IntoIterator<Item = &'a CallTargetSummary>,
     ) -> String {
-        let callees: Vec<_> = callees
-            .into_iter()
-            .filter_map(|target| target.activation.clone())
-            .collect();
-        self.answered_text(answer.value_so_far(), self.prove_answer_whole(answer, &callees).err())
+        self.answered_text(answer.value_so_far(), self.prove_answer_whole(answer, targets).err())
     }
 
     /// `none` is a proven answer and a type alone is a whole one, so an answer
@@ -315,6 +288,14 @@ impl World {
 }
 
 impl Unanswered {
+    /// The call that asked is open for a reason of its own.
+    pub(crate) fn by_the_call(answer: PathResult) -> Self {
+        Self {
+            activation: None,
+            answer: Some(answer),
+        }
+    }
+
     fn reason(&self) -> String {
         let Some(answer) = self.answer else {
             return "still being derived".to_string();
