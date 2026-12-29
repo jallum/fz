@@ -2,14 +2,15 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-29T17:45:55Z",
   "created": "2026-12-29T16:16:30Z",
   "description": "B1 of bugs-and-cleanup's fz-75p paper (2026-12-29; /Users/j5n/Workspace/fz-probes/sm4/; develop 5e26b9ada; Elixir 1.20.4 oracle). Types::fun_of_arity (fz-yh5.13) spells 'every function of arity n' as none^n -\u003e any and is_function(g, n) narrows to it; the free callable_clauses (fz-types kernel/mod.rs:5830, unchanged since go4.1) FILTERS OUT every arrow with an empty parameter, so that arrow vanishes; callee_check (semantic.rs:284) then sees only the literal: Proven; closure_call_form takes single_owned_target: a DIRECT call to the literal. SILENT MISCOMPILE: fun_or_lit.fz fz 6 / Elixir 25; arms.fz 6 / 25; rows.fz 6,6 / 6,25; arms_float.fz 6 / 7.5. PROOF: a probe deleting the one filter line: all four match Elixir; cargo test --workspace --no-fail-fast 10,902 passed, 0 failed, no pin moved. CHANGE: delete the filter. RED FIRST: fixtures 02451-02454 (block 02450-02469 claimed in #1697), each oracle: self with Elixir's golden. REMOVAL: the filter line. DONE WHEN: the four programs print Elixir's output on run/interp/build; pins fall only; both profiles; full gate. Lands ALONE (correctness fix). NOTE: the answer type comes out any only because the literal was 'specialized' by none -\u003e any: B2's mechanism working by accident: B2 follows. Owner: bugs-and-cleanup.",
   "id": "fz-75p.1",
   "labels": [],
   "parent": "fz-75p",
   "priority": 0,
-  "status": "in_progress",
+  "status": "closed",
   "title": "An arity-n function is never dropped from the callable arrows a call reads (callable_clauses' empty-parameter filter)",
   "type": "bug",
-  "updated_at": "2026-12-29T16:16:49Z"
+  "updated_at": "2026-12-29T17:45:55Z"
 }
