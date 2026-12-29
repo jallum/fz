@@ -15,11 +15,15 @@
     {
       "text": "User approved gate_expansion 175→176 on 01817. Revision wakes unchanged 373, blocked starts 79→77; total jobs 628→627, same parks and duplicate requests. Initial full matrix 5676/5676.",
       "timestamp": "2026-12-29T18:09:24Z"
+    },
+    {
+      "text": "Draft https://github.com/jallum/fz/pull/1707 adb566ed3 on c0f9f3033. 10,932 passed, 1 ignored including 5,676/5,676 matrix. Local lint docs audit, oracle, temp, poison, loom, python green. HTML and evidence in ../fz-probes/codex-static-reach/evidence/protocol-wait/index.html.",
+      "timestamp": "2026-12-29T18:55:31Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "A protocol whose implementations call the protocol again compiles and runs as in Elixir (internal/unresolved-wait)",
   "type": "bug",
-  "updated_at": "2026-12-29T18:09:24Z"
+  "updated_at": "2026-12-29T18:55:31Z"
 }
