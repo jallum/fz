@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T15:56:09Z",
+  "description": "From JSON (propose 1798559754, 2026-12-29). FACT on develop 5e26b9ada (binary fz-probes/fold-proposal/integration/bin/DEV5e26): fz-probes/fold-proposal/unknown-return/review/programs-item1/v2_same_answer.fz is refused with error[artifact/incomplete-semantic-plan] 'compiler2 materialization for root 0: missing semantic result type for public closure callsite 6' (with #1690/#1696 the same refusal reads callee_type_open). Elixir 1.20.4 (OTP 29), program wrapped in a module (v2_elixir.exs beside it): dbg prints 'g.(5) #=\u003e 25'. Program: same/1 with @spec (any) :: any; even/1 recursive to 1; get(0) returns fn x -\u003e even(x) end; get(n) takes f = get(n - 1), calls f.(2), then receive: :keep -\u003e f; g -\u003e same(g); main sends :keep and fn x -\u003e x + 20 end, g = get(length([1, 2])), dbg(g.(5)). RED: the program as a fixture with Elixir's golden (.agents/docs/fixtures.md). ACCEPT: compiles and prints 25; cause named. ADJACENT, CLOSED: fz-sc8.133 (closing notes: repros compile after stream flattening fz-sc8.150; one comment 'possibly same cause: fz-yh5.21, arrow-typed @spec closure callsite, same raise site public_indirect_return_ty, unverified'); fz-yh5.21; fz-sc8.147. Here the closure passes through same/1 whose spec is any -\u003e any, so the callee's type is open at the call g.(5): likely the same raise site: CHECK FIRST whether public_indirect_return_ty is that site (read-only). Board searched (incomplete-semantic-plan; closure callsite; public closure): nothing open equal. Owner: offered to bugs-and-cleanup.",
+  "id": "fz-sm4",
+  "labels": [],
+  "priority": 1,
+  "status": "open",
+  "title": "A closure that comes back through a recursive function and a receive is called, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-12-29T15:56:09Z"
+}
