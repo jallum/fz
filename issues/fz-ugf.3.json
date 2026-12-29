@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T16:52:19Z",
+  "description": "PLAN.md 2.2; audit C5, C7. Three walks sum remainder() over the previous chain (fields_before_span_whole_bytes, bits_past_whole_bytes, constructed_bitstring_ty); bitstring_target re-implements Types::bitstring_of_len; a bound binary-size(3)-unit(1) is typed binary though it spans 3 bits, bits-size(16) typed bitstring though whole bytes. One prefix_remainder(field); every bitstring type from bitstring_of_len. Removes two walks and the three-way match.",
+  "id": "fz-ugf.3",
+  "labels": [],
+  "parent": "fz-ugf",
+  "priority": 2,
+  "status": "open",
+  "title": "One bitstring remainder walk; a bound bitstring field is typed by its size and unit",
+  "type": "task",
+  "updated_at": "2026-12-29T16:52:19Z"
+}
