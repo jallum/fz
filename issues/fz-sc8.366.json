@@ -10,9 +10,15 @@
   "id": "fz-sc8.366",
   "labels": [],
   "parent": "fz-sc8",
+  "comments": [
+    {
+      "text": "DONE-WHEN ADDITION (from elixir-parity, 2026-12-29; fz-iut commit fc30bcdcd, PR #1704): a dynamic cond condition is tested TWICE today (the nil/false/_ truthiness dispatch \u0026\u0026 uses, then the clause reads the bool); it collapses to ONE test once two matrix rows may share a body: this ticket's change. Add to done-when: 'cond's truthiness dispatch (fz-iut) tests a dynamic condition once; the fixture 02472 and the PR #1704 ledger name the second test as removed.' (compile_bool_true_dispatch stays: the map-update ok test is strict bool.)",
+      "timestamp": "2026-12-29T17:09:52Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Two rows of a decision matrix can share a body",
   "type": "task",
-  "updated_at": "2026-11-30T02:25:37Z"
+  "updated_at": "2026-12-29T17:09:52Z"
 }
