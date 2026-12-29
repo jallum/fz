@@ -6930,6 +6930,58 @@ fn a_list_test_reads_a_tail_the_type_names_exactly() {
     );
 }
 
+/// `fun_of_arity(n)` is every function of `n` arguments, so a function type
+/// that subtracts it holds no function of that arity, and the run-time test
+/// of the type passes every function but those.
+#[test]
+fn a_function_type_that_excludes_one_arity_is_tested_as_excluding_it() {
+    let mut t = Types::new();
+    let functions = t.fun_top();
+    let pairs = t.fun_of_arity(2);
+    let all_but_pairs = t.difference(functions, pairs);
+
+    assert_eq!(
+        t.runtime_type_predicate(&all_but_pairs).callables.arities(),
+        &FiniteSet::cofinite([2]),
+        "the test passes every function but those of two arguments"
+    );
+}
+
+/// `not is_function(f, 2)` asks the complement of the functions of two
+/// arguments. Its run-time test asks exactly that type, so a type question
+/// can stand for it.
+#[test]
+fn the_complement_of_one_arity_is_a_type_its_run_time_test_asks_exactly() {
+    let mut t = Types::new();
+    let pairs = t.fun_of_arity(2);
+    let complement = t
+        .runtime_complement(pairs)
+        .expect("every value but the pairs is a runtime type");
+
+    let asked = t.runtime_type_test_envelope(complement);
+
+    assert!(
+        t.is_equivalent(&asked, &complement),
+        "the test of `{}` asks `{}`",
+        t.display(&complement),
+        t.display(&asked)
+    );
+}
+
+/// Subtracting the functions from `int` to `int` leaves functions of one
+/// argument that map some integer elsewhere, and a run-time test cannot tell
+/// those apart, so the test still passes every arity.
+#[test]
+fn a_function_type_that_excludes_a_narrower_arrow_is_tested_at_every_arity() {
+    let mut t = Types::new();
+    let int = t.int();
+    let functions = t.fun_top();
+    let int_to_int = t.arrow(&[int], int);
+    let rest = t.difference(functions, int_to_int);
+
+    assert!(t.runtime_type_predicate(&rest).callables.arities().is_any());
+}
+
 /// Small types from every list and tuple constructor, with type variables and
 /// recursive lists among them: the shapes a union merges clause by clause.
 fn union_sweep_types(t: &mut Types) -> Vec<Ty> {

@@ -360,7 +360,12 @@ parameters is a fact about the value too: the closure's header holds it. So a
 function type that names no construction keeps its arity through the envelope,
 as the arrow `(none, …) -> any` of that arity, and
 `Types::runtime_type_predicate_callables` projects it to
-`CallableShapes::of_arities`. The interpreter's matcher and the native
+`CallableShapes::of_arities`. A function type that takes such an arrow away
+excludes that arity: `fun` less `(none, none) -> any` is every function but
+those of two arguments, a cofinite arity set (`callable_arities`), and its
+envelope keeps the subtraction. Taking away a narrower arrow, such as
+`(int) -> int`, excludes no arity, since a run-time test cannot tell the
+functions left over from the ones taken. The interpreter's matcher and the native
 `emit_callable_axis` both read the header's arity before any construction
 test.
 
