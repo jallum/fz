@@ -151,7 +151,7 @@ fn nested_callable_adapter_preserves_the_source_lane_type_and_repr() {
 #[test]
 fn entry_dispatch_decides_a_lane_form_tuple_from_its_lanes() {
     use crate::dispatch_matrix::demand::DispatchDemand;
-    use crate::dispatch_matrix::pattern::{PatternRow, SourcePatternRows, pattern_dispatch_from_source};
+    use crate::dispatch_matrix::pattern::{PatternRow, RowTarget, SourcePatternRows, pattern_dispatch_from_source};
     use std::collections::BTreeMap;
     let mut world = World::new();
     let int = world.types_mut().int();
@@ -210,7 +210,7 @@ fn entry_dispatch_decides_a_lane_form_tuple_from_its_lanes() {
                 ]))],
                 preconditions: Vec::new(),
                 guard: None,
-                body_id: 0,
+                target: RowTarget::Body(0),
             }],
         )
         .raising(crate::dispatch_matrix::pattern::LastResort::function_clause(

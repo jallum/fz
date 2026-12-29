@@ -16,7 +16,35 @@ pub(crate) struct PatternRow<TypeHandle> {
     /// `@spec` annotation tests evaluated at leaf-resolution time, before the guard.
     pub(crate) preconditions: Vec<(PatternSubjectRef, TypeHandle)>,
     pub(crate) guard: Option<Spanned<Expr>>,
-    pub(crate) body_id: PatternBodyId,
+    pub(crate) target: RowTarget,
+}
+
+impl<TypeHandle> PatternRow<TypeHandle> {
+    /// The body this row selects, or `None` when it leads to the miss.
+    pub(crate) fn body(&self) -> Option<PatternBodyId> {
+        match self.target {
+            RowTarget::Body(body) => Some(body),
+            RowTarget::Miss => None,
+        }
+    }
+}
+
+/// Where a row that matches leads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RowTarget {
+    /// A body of the caller's. Body rows carry strictly increasing ids.
+    Body(PatternBodyId),
+    /// The plan's miss: the decision ends with no outcome, as when no row
+    /// matches, so the construct takes its miss or the plan raises its last
+    /// resort. `cond` reads `nil -> miss; false -> miss; _ -> body`.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the cond lowering in the next commit is the first to write a miss row"
+        )
+    )]
+    Miss,
 }
 
 #[derive(Debug, Clone)]
@@ -126,7 +154,7 @@ pub(crate) enum SourcePatternError {
     RowPatternArity {
         expected: usize,
         actual: usize,
-        body_id: PatternBodyId,
+        target: RowTarget,
     },
     NonMonotonicBodyId {
         previous: PatternBodyId,
@@ -295,19 +323,21 @@ pub(crate) fn direct_bitfield_bindings(pattern: &Pattern) -> Vec<Var> {
     }
 }
 
-/// A clause whose row the compiled plan proves no path reaches, paired with
+/// A row whose body the compiled plan proves no path reaches, paired with
 /// the earliest earlier row whose coverage already matches everything that
-/// row could see.
+/// row could see. Both are positions in the rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct RedundantRow {
-    pub(crate) body_id: PatternBodyId,
-    pub(crate) always_matches: PatternBodyId,
+    pub(crate) row: usize,
+    pub(crate) always_matches: usize,
 }
 
-/// Body ids `plan` proves no path reaches because earlier rows already match
-/// everything they could see, each paired with the row that completes that
-/// coverage. A row that can never match even alone is not redundant: no
-/// earlier row covers it. `plan` is the caller's own
+/// Rows whose bodies `plan` proves no path reaches because earlier rows
+/// already match everything they could see, each paired with the row that
+/// completes that coverage. A row that can never match even alone is not
+/// redundant: no earlier row covers it. A row that leads to the miss has no
+/// body to lose, so it is never reported, though it may be the row that
+/// covers a later one. `plan` is the caller's own
 /// compiled dispatch plan for `patterns` — real guards, real annotation
 /// preconditions, nothing normalized away — so a guarded row is never
 /// mistaken for redundant, and an annotation that actually partitions the
@@ -317,45 +347,39 @@ pub(crate) fn find_redundant_rows_with_resolver<TypeHandle: Clone + PartialEq + 
     plan: &PatternDispatchPlan<TypeHandle>,
     resolver: &mut impl super::PatternResolver<TypeHandle>,
 ) -> Vec<RedundantRow> {
-    let row_bodies: BTreeSet<PatternBodyId> = patterns.rows.iter().map(|r| r.body_id).collect();
-    let mut reached = BTreeSet::new();
-    reached.extend(resolver.reachable_bodies(plan));
-    row_bodies
-        .difference(&reached)
-        .filter_map(|&body_id| {
-            earliest_row_that_already_matches(patterns, body_id, resolver).map(|always_matches| RedundantRow {
-                body_id,
-                always_matches,
-            })
+    let reached = resolver.reachable_bodies(plan);
+    patterns
+        .rows
+        .iter()
+        .enumerate()
+        .filter_map(|(row, pattern)| Some((row, pattern.body()?)))
+        .filter(|(_, body)| !reached.contains(body))
+        .filter_map(|(row, body)| {
+            earliest_row_that_already_matches(patterns, row, body, resolver)
+                .map(|always_matches| RedundantRow { row, always_matches })
         })
         .collect()
 }
 
-/// The earliest row before `body_id`'s row whose coverage, added to whatever
-/// precedes it, already matches everything that row could reach. Coverage
-/// only grows as earlier rows are added — each one can only intercept
-/// values, never release them back — so the first prefix that already
-/// renders `body_id` unreachable names the clause that completes its
-/// coverage. None when no prefix does: the row can never match on its own.
+/// The earliest row before `row` whose coverage, added to whatever precedes
+/// it, already matches everything `row` could reach. Coverage only grows as
+/// earlier rows are added — each one can only intercept values, never
+/// release them back — so the first prefix that already renders `body`
+/// unreachable names the row that completes its coverage. None when no
+/// prefix does: the row can never match on its own.
 fn earliest_row_that_already_matches<TypeHandle: Clone + PartialEq + Eq>(
     patterns: &SourcePatternRows<TypeHandle>,
-    body_id: PatternBodyId,
+    row: usize,
+    body: PatternBodyId,
     resolver: &mut impl super::PatternResolver<TypeHandle>,
-) -> Option<PatternBodyId> {
-    let index = patterns
-        .rows
-        .binary_search_by_key(&body_id, |row| row.body_id)
-        .expect("a reported body id names a row in these patterns");
-    for prefix_end in 0..index {
-        let candidate = patterns.rows[..=prefix_end].iter().chain([&patterns.rows[index]]);
+) -> Option<usize> {
+    (0..row).find(|&prefix_end| {
+        let candidate = patterns.rows[..=prefix_end].iter().chain([&patterns.rows[row]]);
         let plan =
             super::pattern_dispatch_from_rows(patterns.input_count, &patterns.prematch, None, candidate, resolver)
                 .expect("a prefix of already-compiled rows must still compile");
-        if !resolver.reachable_bodies(&plan).contains(&body_id) {
-            return Some(patterns.rows[prefix_end].body_id);
-        }
-    }
-    None
+        !resolver.reachable_bodies(&plan).contains(&body)
+    })
 }
 
 #[cfg(test)]

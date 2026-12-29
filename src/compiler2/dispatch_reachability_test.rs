@@ -2,14 +2,16 @@ use super::*;
 use crate::ast::{Expr, Pattern, Spanned, Var};
 use crate::compiler2::types::{MapDomain, MapKey, MapTypeEntry, MapTypeKey, Sigma, TypeVarId};
 use crate::dispatch_matrix::demand::DispatchDemand;
-use crate::dispatch_matrix::pattern::{PatternRow, PatternSubjectRef, SourcePatternRows, pattern_dispatch_from_source};
+use crate::dispatch_matrix::pattern::{
+    PatternRow, PatternSubjectRef, RowTarget, SourcePatternRows, pattern_dispatch_from_source,
+};
 
 fn row(pattern: Pattern, body_id: u32) -> PatternRow<Ty> {
     PatternRow {
         patterns: vec![Spanned::dummy(pattern)],
         preconditions: Vec::new(),
         guard: None,
-        body_id,
+        target: RowTarget::Body(body_id),
     }
 }
 
@@ -18,7 +20,7 @@ fn row2(first: Pattern, second: Pattern, body_id: u32) -> PatternRow<Ty> {
         patterns: vec![Spanned::dummy(first), Spanned::dummy(second)],
         preconditions: Vec::new(),
         guard: None,
-        body_id,
+        target: RowTarget::Body(body_id),
     }
 }
 
@@ -68,7 +70,7 @@ fn a_guard_envelopes_only_the_input_its_leaves_read() {
                 ],
                 preconditions: Vec::new(),
                 guard: Some(Spanned::dummy(Expr::Var(Var::user("tested")))),
-                body_id: 0,
+                target: RowTarget::Body(0),
             },
             PatternRow {
                 patterns: vec![
@@ -78,7 +80,7 @@ fn a_guard_envelopes_only_the_input_its_leaves_read() {
                 ],
                 preconditions: Vec::new(),
                 guard: None,
-                body_id: 1,
+                target: RowTarget::Body(1),
             },
         ],
     ))
@@ -709,7 +711,7 @@ fn unresolved_resource_payload_keeps_matching_type_precondition_reachable() {
                 patterns: vec![Spanned::dummy(Pattern::Wildcard)],
                 preconditions: vec![(PatternSubjectRef::Input(0), resource_int)],
                 guard: None,
-                body_id: 0,
+                target: RowTarget::Body(0),
             },
             row(Pattern::Wildcard, 1),
         ],
@@ -1317,4 +1319,106 @@ fn a_projection_stops_at_the_nearest_subject_whose_type_is_known() {
         any,
         "with nothing known, x is read from the input"
     );
+}
+
+/// The rows a `cond` clause is decided with, `nil -> miss; false -> miss;
+/// _ -> 0`: the falsy values end the decision with no outcome.
+fn truthiness_plan() -> PatternDispatchPlan<Ty> {
+    let miss = |pattern| PatternRow {
+        patterns: vec![Spanned::dummy(pattern)],
+        preconditions: Vec::new(),
+        guard: None,
+        target: RowTarget::Miss,
+    };
+    pattern_dispatch_from_source(SourcePatternRows::lexical(
+        1,
+        vec![
+            miss(Pattern::Nil),
+            miss(Pattern::Bool(false)),
+            row(Pattern::Wildcard, 0),
+        ],
+    ))
+    .expect("miss rows compile")
+}
+
+/// The plan an activation is left with when its one input has type `input`.
+fn trimmed_for(types: &mut Types, plan: PatternDispatchPlan<Ty>, input: Ty) -> Rc<PatternDispatchPlan<Ty>> {
+    let reachability = calculate_dispatch_reachability(types, &plan, &[input], &[]);
+    let mut reached = ReachedEdges::of(Rc::new(plan));
+    reached.absorb(&reachability);
+    reached.trimmed(types)
+}
+
+fn test_count(plan: &PatternDispatchPlan<Ty>) -> usize {
+    plan.graph
+        .nodes
+        .iter()
+        .filter(|node| matches!(node, DispatchNode::Test { .. }))
+        .count()
+}
+
+/// The first row that matches decides, and a miss row decides too: `nil` and
+/// `false` reach the miss and never the `_` behind them, and every other
+/// value reaches only the `_`.
+#[test]
+fn a_value_a_miss_row_matches_reaches_the_miss_and_not_a_later_row() {
+    let plan = truthiness_plan();
+    let mut types = Types::new();
+    let cases = [
+        (types.nil(), false),
+        (types.bool_lit(false), false),
+        (types.bool_lit(true), true),
+        (types.atom_lit("other"), true),
+        (types.int(), true),
+    ];
+    for (input, truthy) in cases {
+        let reachability = calculate_dispatch_reachability(&mut types, &plan, &[input], &[]);
+        let shown = types.display(&input);
+        let expected: Vec<u32> = if truthy { vec![0] } else { Vec::new() };
+        assert_eq!(
+            reachable_body_ids(&plan, &reachability),
+            expected,
+            "a subject of type `{shown}`"
+        );
+        assert_eq!(
+            reachability.fail_reachable, !truthy,
+            "a subject of type `{shown}` reaches the miss"
+        );
+    }
+}
+
+/// A subject that can only be `nil` or `false` matches one of two miss rows
+/// either way, so the decision is the miss with nothing asked.
+#[test]
+fn a_subject_that_is_only_falsy_folds_to_the_miss() {
+    let mut types = Types::new();
+    let (nil, falsity) = (types.nil(), types.bool_lit(false));
+    let falsy = types.union(nil, falsity);
+
+    let plan = trimmed_for(&mut types, truthiness_plan(), falsy);
+
+    assert!(
+        matches!(plan.graph.node(plan.graph.root), Some(DispatchNode::Fail)),
+        "nothing is left to ask of `nil | false`"
+    );
+}
+
+/// A truthy subject is decided with no test and the plan can no longer
+/// fail; a boolean is never `nil`, so it is asked only whether it is `false`.
+#[test]
+fn a_truthy_subject_folds_to_the_body_and_a_boolean_is_asked_once() {
+    let mut types = Types::new();
+    for truthy in [types.bool_lit(true), types.int()] {
+        let plan = trimmed_for(&mut types, truthiness_plan(), truthy);
+        assert!(
+            plan.is_direct_outcome(),
+            "`{}` is decided with nothing asked",
+            types.display(&truthy)
+        );
+        assert!(!plan.can_fail());
+    }
+
+    let boolean = types.bool();
+    let plan = trimmed_for(&mut types, truthiness_plan(), boolean);
+    assert_eq!(test_count(&plan), 1, "a boolean is asked only whether it is `false`");
 }

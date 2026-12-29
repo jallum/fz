@@ -2,6 +2,7 @@ use super::*;
 use crate::ast::{BinOp, CallableName, FnClause, Spanned, TypeExprBody, UnOp};
 use crate::compiler2::{Ty, Types};
 use crate::dispatch_matrix::demand::DispatchDemand;
+use crate::dispatch_matrix::pattern::RowTarget;
 use crate::dispatch_matrix::{DispatchNode, SubjectSource};
 
 fn sp<T>(node: T) -> Spanned<T> {
@@ -77,7 +78,7 @@ fn row(arity: usize, annotated: &[(u32, Ty)], body_id: PatternBodyId) -> Pattern
             .map(|(index, ty)| (PatternSubjectRef::Input(*index), *ty))
             .collect(),
         guard: None,
-        body_id,
+        target: RowTarget::Body(body_id),
     }
 }
 
@@ -122,7 +123,7 @@ fn row_over_n(guard: Expr, body_id: PatternBodyId) -> PatternRow<Ty> {
         patterns: vec![sp(n())],
         preconditions: Vec::new(),
         guard: Some(sp(guard)),
-        body_id,
+        target: RowTarget::Body(body_id),
     }
 }
 
@@ -153,7 +154,7 @@ fn number_helper(int: Ty, float: Ty) -> PatternGuardDispatch<Ty> {
         patterns: vec![sp(n())],
         preconditions: Vec::new(),
         guard: None,
-        body_id: 0,
+        target: RowTarget::Body(0),
     };
     let mut resolver = |callee: &CallableName, _arity: usize| -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
         let name = callee;
@@ -250,7 +251,7 @@ impl Helpers {
             patterns: patterns.into_iter().map(sp).collect(),
             preconditions,
             guard: Some(sp(guard)),
-            body_id: 0,
+            target: RowTarget::Body(0),
         };
         self.plan_of_row(row)
     }
@@ -315,7 +316,7 @@ fn a_guard_that_is_a_type_predicate_builds_the_row_a_typed_parameter_builds() {
         patterns: vec![sp(x())],
         preconditions: vec![(PatternSubjectRef::Input(0), helpers.int)],
         guard: None,
-        body_id: 0,
+        target: RowTarget::Body(0),
     });
 
     assert_eq!(guarded.graph, typed.graph, "the call unfolds into the type question");
@@ -683,7 +684,7 @@ fn a_plan_carries_the_exception_its_rows_raise_through_every_rebuild() {
         patterns: vec![sp(Pattern::Int(1))],
         preconditions: Vec::new(),
         guard: None,
-        body_id: 0,
+        target: RowTarget::Body(0),
     }];
     let plan = pattern_dispatch_from_source::<Ty>(
         SourcePatternRows::lexical(1, rows.clone()).raising(LastResort::case_clause()),
@@ -871,7 +872,7 @@ fn a_plan_caches_the_deepest_list_prefix_and_shares_it_when_trimmed() {
             ))],
             preconditions: Vec::new(),
             guard: None,
-            body_id: 0,
+            target: RowTarget::Body(0),
         },
         PatternRow {
             patterns: vec![sp(list_pattern(
@@ -880,7 +881,7 @@ fn a_plan_caches_the_deepest_list_prefix_and_shares_it_when_trimmed() {
             ))],
             preconditions: Vec::new(),
             guard: None,
-            body_id: 1,
+            target: RowTarget::Body(1),
         },
     ]);
 
@@ -973,7 +974,7 @@ fn plan_of_pattern(pattern: Pattern) -> Plan {
         patterns: vec![sp(pattern)],
         preconditions: Vec::new(),
         guard: None,
-        body_id: 0,
+        target: RowTarget::Body(0),
     })
 }
 
@@ -1028,7 +1029,7 @@ fn a_variable_repeated_in_a_tuple_binds_once_and_asks_equality_with_its_first_oc
         patterns: vec![sp(Pattern::Tuple(vec![sp(x()), sp(x())]))],
         preconditions: Vec::new(),
         guard: None,
-        body_id: 0,
+        target: RowTarget::Body(0),
     });
 
     let bindings = &plan.outcomes[0].bindings;
@@ -1049,7 +1050,7 @@ fn a_variable_repeated_across_parameters_asks_equality_with_the_earlier_paramete
         patterns: vec![sp(x()), sp(x())],
         preconditions: Vec::new(),
         guard: None,
-        body_id: 0,
+        target: RowTarget::Body(0),
     });
 
     assert_eq!(plan.outcomes[0].bindings.len(), 1);
@@ -1080,7 +1081,7 @@ fn size_is_helper(property: ProjectedProperty) -> Rc<PatternGuardDispatch<Ty>> {
         patterns: vec![sp(x()), sp(n())],
         preconditions: Vec::new(),
         guard: None,
-        body_id: 0,
+        target: RowTarget::Body(0),
     };
     let mut resolver = projection_resolver(property, None);
     Rc::new(guard_dispatch_from_rows(&surface, vec![two_names], &mut resolver).expect("size_is reifies"))
@@ -1122,7 +1123,7 @@ fn plan_with_projection(property: ProjectedProperty, guard: Expr) -> Plan {
         patterns: vec![sp(x())],
         preconditions: Vec::new(),
         guard: Some(sp(guard)),
-        body_id: 0,
+        target: RowTarget::Body(0),
     };
     let rows = SourcePatternRows::lexical(1, vec![row]);
     pattern_dispatch_from_source_with_resolver(&rows, &mut projection_resolver(property, Some(size_is)))
@@ -1210,7 +1211,7 @@ fn a_negated_helper_that_raises_where_it_does_not_answer_stays_the_guard_that_fa
         patterns: vec![sp(x())],
         preconditions: Vec::new(),
         guard: Some(sp(not(call("int?", vec![var("x")])))),
-        body_id: 0,
+        target: RowTarget::Body(0),
     };
     let rows = SourcePatternRows::lexical(1, vec![row]);
     let mut resolver = |callee: &CallableName, _arity: usize| -> Result<Option<GuardCallee<Ty>>, SourcePatternError> {
@@ -1250,7 +1251,7 @@ fn compiled_patterns(patterns: Vec<Pattern>) -> crate::dispatch_matrix::Compiled
             patterns: vec![sp(pattern)],
             preconditions: Vec::new(),
             guard: None,
-            body_id: body_id as u32,
+            target: RowTarget::Body(body_id as u32),
         })
         .collect();
     let plan = Helpers::new().plan_of_rows(rows);

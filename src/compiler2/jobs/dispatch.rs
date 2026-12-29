@@ -22,8 +22,8 @@ use crate::diag::codes;
 use crate::dispatch_matrix::PinnedValueId;
 use crate::dispatch_matrix::pattern::{
     GuardCallee, GuardExtern, LastResort, PatternDispatchError, PatternDispatchPlan, PatternGuardExpr,
-    PatternPinnedInput, PatternRow, PatternSubjectRef, SourcePatternError, SourcePatternRows, guard_dispatch_from_rows,
-    pattern_dispatch_from_source_with_resolver,
+    PatternPinnedInput, PatternRow, PatternSubjectRef, RowTarget, SourcePatternError, SourcePatternRows,
+    guard_dispatch_from_rows, pattern_dispatch_from_source_with_resolver,
 };
 use crate::function_surface::FunctionSurface;
 use crate::source::Span;
@@ -186,10 +186,10 @@ pub(super) fn plan_entry_dispatch(
             &mut resolver,
         );
         for redundant in redundant_rows {
-            let always_matches_span = surface.clauses[redundant.always_matches as usize].span;
+            let always_matches_span = surface.clauses[redundant.always_matches].span;
             let always_matches_line = world.source_map().borrow().locate(always_matches_span).line;
             let diagnostic = super::super::source_diagnostics::redundant_clause_diagnostic(
-                surface.clauses[redundant.body_id as usize].span,
+                surface.clauses[redundant.row].span,
                 always_matches_line,
             );
             super::super::drive::ExecutionContext::new(world, tel).emit_warning_once(diagnostic);
@@ -471,7 +471,7 @@ fn entry_source_patterns(
                     .collect(),
                 preconditions: extern_entry_preconditions(world, function),
                 guard: None,
-                body_id: 0,
+                target: RowTarget::Body(0),
             }],
             captures,
         );

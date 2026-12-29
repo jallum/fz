@@ -14,7 +14,7 @@ use fz_runtime::ir_runtime::{fz_list_head, fz_list_tail};
 /// arrived: the questions it asks have no value to ask them of.
 #[test]
 fn entry_dispatch_refuses_an_input_its_plan_reads_but_never_received() {
-    use crate::dispatch_matrix::pattern::{PatternRow, SourcePatternRows, pattern_dispatch_from_source};
+    use crate::dispatch_matrix::pattern::{PatternRow, RowTarget, SourcePatternRows, pattern_dispatch_from_source};
     let plan = pattern_dispatch_from_source::<crate::compiler2::Ty>(SourcePatternRows::lexical(
         1,
         vec![
@@ -22,13 +22,13 @@ fn entry_dispatch_refuses_an_input_its_plan_reads_but_never_received() {
                 patterns: vec![crate::ast::Spanned::dummy(crate::ast::Pattern::Int(1))],
                 preconditions: Vec::new(),
                 guard: None,
-                body_id: 0,
+                target: RowTarget::Body(0),
             },
             PatternRow {
                 patterns: vec![crate::ast::Spanned::dummy(crate::ast::Pattern::Wildcard)],
                 preconditions: Vec::new(),
                 guard: None,
-                body_id: 1,
+                target: RowTarget::Body(1),
             },
         ],
     ))
@@ -647,7 +647,7 @@ fn zero_lane_inputs_preserve_tuple_structure_without_inventing_absence() {
 #[test]
 fn entry_dispatch_does_not_materialize_unneeded_structural_inputs() {
     use crate::dispatch_matrix::demand::DispatchDemand;
-    use crate::dispatch_matrix::pattern::{PatternRow, SourcePatternRows, pattern_dispatch_from_source};
+    use crate::dispatch_matrix::pattern::{PatternRow, RowTarget, SourcePatternRows, pattern_dispatch_from_source};
     let mut world = crate::compiler2::World::new();
     let function = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "ignore_tuple", 1);
     let ty = world.types_mut().any();
@@ -677,7 +677,7 @@ fn entry_dispatch_does_not_materialize_unneeded_structural_inputs() {
             patterns: vec![crate::ast::Spanned::dummy(crate::ast::Pattern::Wildcard)],
             preconditions: Vec::new(),
             guard: None,
-            body_id: 0,
+            target: RowTarget::Body(0),
         }],
     ))
     .unwrap();
@@ -743,7 +743,7 @@ fn entry_dispatch_does_not_materialize_unneeded_structural_inputs() {
 #[test]
 fn entry_dispatch_decides_a_lane_form_tuple_from_its_lanes() {
     use crate::dispatch_matrix::demand::DispatchDemand;
-    use crate::dispatch_matrix::pattern::{PatternRow, SourcePatternRows, pattern_dispatch_from_source};
+    use crate::dispatch_matrix::pattern::{PatternRow, RowTarget, SourcePatternRows, pattern_dispatch_from_source};
     use std::collections::BTreeMap;
     let mut world = crate::compiler2::World::new();
     let function = world.reference_function(crate::compiler2::ModuleId::GLOBAL, "unwrap_tuple", 1);
@@ -785,7 +785,7 @@ fn entry_dispatch_decides_a_lane_form_tuple_from_its_lanes() {
             ]))],
             preconditions: Vec::new(),
             guard: None,
-            body_id: 0,
+            target: RowTarget::Body(0),
         }],
     ))
     .unwrap();

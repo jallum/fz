@@ -29,7 +29,9 @@ use std::rc::Rc;
 
 use crate::ast::{Expr, Pattern, Spanned};
 use crate::diag::{Diagnostic, codes};
-use crate::dispatch_matrix::pattern::{GuardCallee, PatternRow, PatternSubjectRef, guard_dispatch_from_rows};
+use crate::dispatch_matrix::pattern::{
+    GuardCallee, PatternRow, PatternSubjectRef, RowTarget, guard_dispatch_from_rows,
+};
 use crate::fast_hash::HashSet;
 use crate::function_surface::FunctionSurface;
 use crate::source::Span;
@@ -271,7 +273,7 @@ fn predicate_callee(
                 .into_iter()
                 .collect(),
             guard: None,
-            body_id: body_id as u32,
+            target: RowTarget::Body(body_id as u32),
         })
         .collect();
     let mut resolver = SourcePatternResolver {

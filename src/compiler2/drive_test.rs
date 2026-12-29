@@ -16155,12 +16155,10 @@ fn unreadable_reason(plan: &PatternDispatchPlan<Ty>, bodies: &[u32]) -> Option<&
         else {
             return Some("a listed body has no outcome");
         };
-        let Some(arm) = plan
-            .source_matrix
-            .arms
-            .iter()
-            .find(|arm| arm.outcome == crate::dispatch_matrix::OutcomeId(outcome_index as u32))
-        else {
+        let Some(arm) = plan.source_matrix.arms.iter().find(|arm| {
+            arm.target
+                == crate::dispatch_matrix::ArmTarget::Outcome(crate::dispatch_matrix::OutcomeId(outcome_index as u32))
+        }) else {
             return Some("a listed body has no source arm");
         };
         for question in &arm.questions {
@@ -16206,12 +16204,10 @@ fn seated_arm_surfaces(plan: &PatternDispatchPlan<Ty>, bodies: &[u32]) -> Vec<BT
         else {
             return Vec::new();
         };
-        let Some(arm) = plan
-            .source_matrix
-            .arms
-            .iter()
-            .find(|arm| arm.outcome == crate::dispatch_matrix::OutcomeId(outcome_index as u32))
-        else {
+        let Some(arm) = plan.source_matrix.arms.iter().find(|arm| {
+            arm.target
+                == crate::dispatch_matrix::ArmTarget::Outcome(crate::dispatch_matrix::OutcomeId(outcome_index as u32))
+        }) else {
             return Vec::new();
         };
         let mut asked = BTreeMap::new();

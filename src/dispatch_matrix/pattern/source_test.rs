@@ -5,6 +5,7 @@ use crate::compiler2::{Namespace, Ty, Types, World};
 use crate::dispatch_matrix::pattern::{
     PatternDispatchError, PatternSubjectRef, pattern_dispatch_from_source, pattern_dispatch_from_source_with_resolver,
 };
+use crate::dispatch_matrix::{ArmTarget, DispatchNode, OutcomeId};
 
 fn sp<T>(node: T) -> Spanned<T> {
     Spanned::dummy(node)
@@ -15,7 +16,7 @@ fn row(patterns: Vec<Pattern>, body_id: PatternBodyId) -> PatternRow<Ty> {
         patterns: patterns.into_iter().map(sp).collect(),
         preconditions: Vec::new(),
         guard: None,
-        body_id,
+        target: RowTarget::Body(body_id),
     }
 }
 
@@ -28,7 +29,7 @@ fn row_with_guard_expr(patterns: Vec<Pattern>, body_id: PatternBodyId, guard: Ex
         patterns: patterns.into_iter().map(sp).collect(),
         preconditions: Vec::new(),
         guard: Some(sp(guard)),
-        body_id,
+        target: RowTarget::Body(body_id),
     }
 }
 
@@ -45,8 +46,8 @@ fn redundant_rows(patterns: &SourcePatternRows<Ty>) -> Vec<RedundantRow> {
     find_redundant_rows_with_resolver(patterns, &plan, &mut resolver)
 }
 
-fn redundant_body_ids(patterns: &SourcePatternRows<Ty>) -> Vec<PatternBodyId> {
-    redundant_rows(patterns).into_iter().map(|row| row.body_id).collect()
+fn redundant_positions(patterns: &SourcePatternRows<Ty>) -> Vec<usize> {
+    redundant_rows(patterns).into_iter().map(|row| row.row).collect()
 }
 
 #[test]
@@ -95,17 +96,105 @@ fn a_plan_over_a_subset_of_rows_finds_each_body_by_its_id() {
     );
 }
 
-/// The earlier row that completes a redundant row's coverage is named by body
-/// id even when body ids are not row positions.
+/// A redundant row and the earlier row that completes its coverage are named
+/// by their positions, which is how a caller finds their spans, even when
+/// body ids are not row positions.
 #[test]
-fn a_redundant_row_with_sparse_body_ids_names_the_row_that_covers_it() {
+fn a_redundant_row_with_sparse_body_ids_is_named_by_its_position() {
     let patterns = SourcePatternRows::lexical(1, vec![row(vec![Pattern::Wildcard], 4), row(vec![Pattern::Int(42)], 9)]);
 
     assert_eq!(
         redundant_rows(&patterns),
         vec![RedundantRow {
-            body_id: 9,
-            always_matches: 4
+            row: 1,
+            always_matches: 0
+        }]
+    );
+}
+
+fn miss_row(pattern: Pattern) -> PatternRow<Ty> {
+    PatternRow {
+        patterns: vec![sp(pattern)],
+        preconditions: Vec::new(),
+        guard: None,
+        target: RowTarget::Miss,
+    }
+}
+
+/// The rows a `cond` clause is decided with: `nil` and `false` lead to the
+/// miss, and `_` to the body.
+fn truthiness_rows() -> SourcePatternRows<Ty> {
+    SourcePatternRows::lexical(
+        1,
+        vec![
+            miss_row(Pattern::Nil),
+            miss_row(Pattern::Bool(false)),
+            row(vec![Pattern::Wildcard], 0),
+        ],
+    )
+}
+
+/// A row that leads to the miss makes an arm and no outcome; its leaf is the
+/// plan's one fail, the node a subject no row claims also reaches.
+#[test]
+fn a_row_that_leads_to_the_miss_ends_at_the_plans_fail() {
+    let plan = pattern_dispatch_from_source(truthiness_rows()).expect("miss rows compile");
+
+    let bodies: Vec<PatternBodyId> = plan.outcomes.iter().map(|outcome| outcome.body_id).collect();
+    assert_eq!(bodies, vec![0], "only the body row has an outcome");
+    let targets: Vec<_> = plan.source_matrix.arms.iter().map(|arm| arm.target).collect();
+    assert_eq!(
+        targets,
+        vec![ArmTarget::Miss, ArmTarget::Miss, ArmTarget::Outcome(OutcomeId(0))],
+        "one arm per row, in row order"
+    );
+    assert!(plan.can_fail(), "`nil` and `false` end the decision with no outcome");
+    assert!(
+        !plan
+            .graph
+            .nodes
+            .iter()
+            .any(|node| matches!(node, DispatchNode::Outcome { outcome, .. } if *outcome != OutcomeId(0))),
+        "no outcome stands for the miss"
+    );
+}
+
+/// Body ids need only increase among the rows that have one: a miss row
+/// between two body rows does not break their order.
+#[test]
+fn miss_rows_take_no_part_in_body_order() {
+    let patterns = SourcePatternRows::lexical(
+        1,
+        vec![
+            row(vec![Pattern::Int(1)], 0),
+            miss_row(Pattern::Int(2)),
+            row(vec![Pattern::Wildcard], 1),
+        ],
+    );
+
+    let plan = pattern_dispatch_from_source(patterns).expect("body ids increase among body rows");
+    assert_eq!(plan.outcomes.len(), 2);
+}
+
+/// A miss row loses no body, so it is never redundant, and the `_` behind
+/// the falsy rows still takes every truthy value, so it is not redundant
+/// either.
+#[test]
+fn neither_a_miss_row_nor_the_row_behind_it_is_redundant() {
+    assert!(redundant_rows(&truthiness_rows()).is_empty());
+}
+
+/// A body row every value of which an earlier miss row takes is redundant,
+/// and the miss row is the row that covers it.
+#[test]
+fn a_miss_row_may_be_the_row_that_covers_a_redundant_one() {
+    let patterns = SourcePatternRows::lexical(1, vec![miss_row(Pattern::Wildcard), row(vec![Pattern::Int(42)], 0)]);
+
+    assert_eq!(
+        redundant_rows(&patterns),
+        vec![RedundantRow {
+            row: 1,
+            always_matches: 0
         }]
     );
 }
@@ -118,7 +207,7 @@ fn unreachable_row_after_wildcard_detected() {
     assert_eq!(
         redundant,
         vec![RedundantRow {
-            body_id: 1,
+            row: 1,
             always_matches: 0
         }]
     );
@@ -138,8 +227,8 @@ fn duplicate_literal_rows_are_unreachable() {
         ],
     );
 
-    assert_eq!(redundant_body_ids(&floats), vec![1]);
-    assert_eq!(redundant_body_ids(&binaries), vec![1]);
+    assert_eq!(redundant_positions(&floats), vec![1]);
+    assert_eq!(redundant_positions(&binaries), vec![1]);
 }
 
 #[test]
@@ -166,7 +255,7 @@ fn unguarded_wildcard_still_dominates_after_guarded_row() {
         ],
     );
 
-    assert_eq!(redundant_body_ids(&patterns), vec![2]);
+    assert_eq!(redundant_positions(&patterns), vec![2]);
     assert_eq!(redundant_rows(&patterns)[0].always_matches, 1);
 }
 
@@ -183,7 +272,7 @@ fn guarded_row_unreachable_under_unguarded_cover() {
     assert_eq!(
         redundant_rows(&patterns),
         vec![RedundantRow {
-            body_id: 1,
+            row: 1,
             always_matches: 0
         }]
     );
@@ -199,7 +288,7 @@ fn source_pattern_rows_reject_row_arity_mismatch() {
         PatternDispatchError::SourcePattern(SourcePatternError::RowPatternArity {
             expected: 1,
             actual: 2,
-            body_id: 0,
+            target: RowTarget::Body(0),
         })
     ));
 }
@@ -213,7 +302,7 @@ fn source_pattern_rows_reject_unknown_input_precondition() {
             patterns: vec![sp(Pattern::Wildcard)],
             preconditions: vec![(PatternSubjectRef::Input(1), types.int())],
             guard: None,
-            body_id: 0,
+            target: RowTarget::Body(0),
         }],
     );
 

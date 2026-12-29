@@ -18,7 +18,7 @@ use crate::ast::{
 use crate::diag::Diagnostic;
 use crate::diag::codes;
 use crate::dispatch_matrix::pattern::{
-    LastResort, PatternBodyId, PatternDispatchError, PatternRow, PatternSubjectRef, SourcePatternError,
+    LastResort, PatternBodyId, PatternDispatchError, PatternRow, PatternSubjectRef, RowTarget, SourcePatternError,
     SourcePatternRows, pattern_dispatch_from_source, pattern_dispatch_from_source_with_resolver,
 };
 use fz_runtime::any_value::ValueKind;
@@ -2374,7 +2374,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 .collect(),
             preconditions: Vec::new(),
             guard: Some(check.test),
-            body_id: 0,
+            target: RowTarget::Body(0),
         };
         let plan = self.compile_match_dispatch("construction", span, inputs.len(), vec![row], None)?;
         let bindings = self.lower_dispatch_bindings(&plan, env, steps)?;
@@ -2838,7 +2838,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             patterns: vec![Spanned::new(Pattern::Map(Vec::new()), span)],
             preconditions: Vec::new(),
             guard: None,
-            body_id,
+            target: RowTarget::Body(body_id),
         }
     }
 
@@ -2849,7 +2849,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             patterns: vec![Spanned::new(Pattern::Map(vec![(key, value)]), span)],
             preconditions: Vec::new(),
             guard: None,
-            body_id: 0,
+            target: RowTarget::Body(0),
         }
     }
 
@@ -2862,7 +2862,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             patterns: vec![Spanned::new(Pattern::Wildcard, span)],
             preconditions: vec![(PatternSubjectRef::Input(0), envelope)],
             guard: None,
-            body_id: 1,
+            target: RowTarget::Body(1),
         }
     }
 
@@ -3434,13 +3434,13 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                     patterns,
                     preconditions: Vec::new(),
                     guard: catch.guard.clone(),
-                    body_id: 0,
+                    target: RowTarget::Body(0),
                 },
                 clause,
             )
         }));
         for (index, arm) in arms.iter_mut().enumerate() {
-            arm.row.body_id = index as PatternBodyId;
+            arm.row.target = RowTarget::Body(index as PatternBodyId);
         }
         arms
     }
@@ -3465,7 +3465,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 ],
                 preconditions: Vec::new(),
                 guard: None,
-                body_id: 0,
+                target: RowTarget::Body(0),
             };
             if rescue.exceptions.is_empty() {
                 arms.push(HandlerArm::rescue(row(Pattern::Wildcard, bound.clone()), clause));
@@ -3622,10 +3622,10 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 &mut resolver,
             );
             for redundant in redundant_rows {
-                let always_matches_span = source.rows[redundant.always_matches as usize].patterns[0].span;
+                let always_matches_span = source.rows[redundant.always_matches].patterns[0].span;
                 let always_matches_line = self.world.source_map().borrow().locate(always_matches_span).line;
                 let diagnostic = super::super::source_diagnostics::redundant_clause_diagnostic(
-                    source.rows[redundant.body_id as usize].patterns[0].span,
+                    source.rows[redundant.row].patterns[0].span,
                     always_matches_line,
                 );
                 super::super::drive::ExecutionContext::new(self.world, self.telemetry).emit_warning_once(diagnostic);
@@ -3649,7 +3649,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 patterns: vec![pattern.clone()],
                 preconditions: Vec::new(),
                 guard: None,
-                body_id: 0,
+                target: RowTarget::Body(0),
             }],
             last_resort,
         )
@@ -3666,7 +3666,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 patterns: vec![Spanned::new(Pattern::Bool(true), span)],
                 preconditions: Vec::new(),
                 guard: None,
-                body_id: 0,
+                target: RowTarget::Body(0),
             }],
         );
         let rows = match last_resort {
@@ -5458,7 +5458,7 @@ fn match_rows(clauses: &[MatchClause]) -> Vec<PatternRow<super::super::types::Ty
             patterns: vec![clause.pattern.clone()],
             preconditions: Vec::new(),
             guard: clause.guard.clone(),
-            body_id: index as PatternBodyId,
+            target: RowTarget::Body(index as PatternBodyId),
         })
         .collect()
 }

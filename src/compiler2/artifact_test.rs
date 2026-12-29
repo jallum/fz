@@ -15,7 +15,7 @@ use crate::compiler2::transport::{
 };
 use crate::compiler2::types::Ty;
 use crate::dispatch_matrix::OutcomeId;
-use crate::dispatch_matrix::pattern::{PatternRow, SourcePatternRows, pattern_dispatch_from_source};
+use crate::dispatch_matrix::pattern::{PatternRow, RowTarget, SourcePatternRows, pattern_dispatch_from_source};
 use crate::fz_ir::{
     Block, BlockId, CallsiteIdent, ExternAbi, ExternDecl, ExternId, ExternMarshalSite, ExternTy, FnBuilder, FnCategory,
     FnId, FnIr, Module, Prim, Term, Var,
@@ -154,13 +154,13 @@ fn executable_dispatch_routes_dense_outcomes_to_sparse_source_bodies() {
                 patterns: vec![crate::ast::Spanned::dummy(crate::ast::Pattern::Atom("first".into()))],
                 preconditions: Vec::new(),
                 guard: None,
-                body_id: 10,
+                target: RowTarget::Body(10),
             },
             PatternRow {
                 patterns: vec![crate::ast::Spanned::dummy(crate::ast::Pattern::Wildcard)],
                 preconditions: Vec::new(),
                 guard: None,
-                body_id: 30,
+                target: RowTarget::Body(30),
             },
         ],
     ))
