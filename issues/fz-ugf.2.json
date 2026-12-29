@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-ugf.1"
+  ],
   "blocks": [],
   "created": "2026-12-29T16:52:17Z",
   "description": "PLAN.md 2.1; audit C4, G10. Four sites map a literal to a map key with different coverage: GroundValue::as_map_key, predicate_target's MapKeyPresent arm, map_value_key, semantic.rs literal_map_key. nil/true/false are atoms but only one site treats nil as one; a value under a nil key is typed any. One GroundValue -\u003e KeyAt used by all; three removed. Fixture: a value bound under nil/true/false keys has the stored type; three paths.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "One mapping turns a literal into a map key; nil, true and false are atom keys everywhere",
   "type": "task",
-  "updated_at": "2026-12-29T16:52:17Z"
+  "updated_at": "2026-12-29T16:52:32Z"
 }
