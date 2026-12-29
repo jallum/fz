@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-xfu.6.7"
+  ],
   "blocks": [],
   "created": "2026-12-29T23:21:25Z",
   "description": "From remediation's proposal 1798586465 (2026-12-29). A receive projector (~587) has no dispatch inputs; it seeds root SUBJECTS with values whose types its matcher proved (root_type_its_matcher_proved), but project_subject always climbs to the plan's Input, which here is the message: 01592 panics with roots loud. DESIGN: project_subject takes the known subject types (the roots for a dispatch, the proved root subjects for a projector) and climbs only until it reaches one. RED: 01592 with the projector's roots loud. Blocked by the guard-expression-type ticket; blocks fz-xfu.6.5. Owner: remediation.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A projection is typed from the nearest subject whose type is known",
   "type": "task",
-  "updated_at": "2026-12-29T23:21:25Z"
+  "updated_at": "2026-12-29T23:21:27Z"
 }

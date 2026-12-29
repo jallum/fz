@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-xfu.6.4"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-xfu.6.8"
+  ],
   "created": "2026-12-29T23:21:24Z",
   "description": "From remediation's proposal 1798586465 (2026-12-29), found while building fz-xfu.6.5 with dispatch roots loud (WIP fz-probes/none-unknown/xfu65-wip.patch). A guard helper's dispatch inputs are guard expressions and its plan projects from them (01114: defguardp first(l) when hd(l) reads ListHead of its input); inputs seen across the matrix: Subject (typed by projecting the parent plan), EmptyList, Pinned 199, Const 61, nested helper Dispatch 14, Extern 1; nothing types a guard expression today. DESIGN: one function guard_expr_ty(types, parent plan, parent roots, pins, expr): Subject projects the parent; Pinned is the pin's type; Const is literal_ty (moved to a shared home from jobs/semantic.rs); EmptyList is the empty list; Unary and Binary give their operator's result type; Extern gives its declared return; Dispatch gives the join of the helper's body expressions typed under the helper's own roots. RED: 01114 / 01482 with the guard roots loud. Reads native's pinned vars (cause 4 = fz-xfu.6.4): blocked by it. Removes: whatever any/unwrap_or fallback guard dispatch roots read today (ledger from the builder). Done when: red test; guard roots indexed loud across the matrix; counts and pins recorded. Owner: remediation.",
   "id": "fz-xfu.6.7",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "A guard expression has a type",
   "type": "task",
-  "updated_at": "2026-12-29T23:21:26Z"
+  "updated_at": "2026-12-29T23:21:27Z"
 }
