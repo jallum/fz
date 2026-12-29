@@ -15,11 +15,15 @@
     {
       "text": "DONE-WHEN ADDITION (from elixir-parity, 2026-12-29; fz-iut commit fc30bcdcd, PR #1704): a dynamic cond condition is tested TWICE today (the nil/false/_ truthiness dispatch \u0026\u0026 uses, then the clause reads the bool); it collapses to ONE test once two matrix rows may share a body: this ticket's change. Add to done-when: 'cond's truthiness dispatch (fz-iut) tests a dynamic condition once; the fixture 02472 and the PR #1704 ledger name the second test as removed.' (compile_bool_true_dispatch stays: the map-update ok test is strict bool.)",
       "timestamp": "2026-12-29T17:09:52Z"
+    },
+    {
+      "text": "PLAN CHANGE (elixir-parity, 2026-12-29): fz-iut's two-step cond added 8 main/0 resume entries (compiler2_join_walk_visits_each_entry_and_scope_once: 41 vs pinned 33); not repinned ('no crutches'); this ticket now lands BEFORE fz-iut in the one fz-ugf draft PR #1704 (stack: 418 -\u003e sc8.366 -\u003e fz-iut -\u003e fz-ugf.1 -\u003e ...); fz-iut is redone as ONE dispatch per clause (nil/false share the miss outcome). Builder in worktree fz-parity-v (branch fz-ugf-366, base d1636b4c3). Dependency added: fz-sc8.366 blocks fz-iut.",
+      "timestamp": "2026-12-29T17:19:15Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Two rows of a decision matrix can share a body",
   "type": "task",
-  "updated_at": "2026-12-29T17:19:11Z"
+  "updated_at": "2026-12-29T17:19:15Z"
 }
