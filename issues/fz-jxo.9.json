@@ -23,11 +23,15 @@
     {
       "text": "GitHub CI lint and test green on adb566ed3 https://github.com/jallum/fz/actions/runs/52590745891. Clean worktree and local build artifacts removed.",
       "timestamp": "2026-12-29T19:23:43Z"
+    },
+    {
+      "text": "Rebased #1707 onto 88fb09e97 including #1527. 51e80fd01 verified on remote. CI green https://github.com/jallum/fz/actions/runs/52600770430 and local workspace 10972 passed, one ignored, 5688 matrix cases. No new pin changes.",
+      "timestamp": "2026-12-29T20:08:45Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "A protocol whose implementations call the protocol again compiles and runs as in Elixir (internal/unresolved-wait)",
   "type": "bug",
-  "updated_at": "2026-12-29T19:23:43Z"
+  "updated_at": "2026-12-29T20:08:45Z"
 }
