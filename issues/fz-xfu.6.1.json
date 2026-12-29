@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-xfu.6.2"
+  ],
   "created": "2026-12-29T21:41:39Z",
   "description": "From remediation's fz-xfu.5 REPORT.md (fz-probes/none-unknown/xfu5/REPORT.md), split of fz-xfu.6 by the coordinator on remediation's proposal 1798580479 (2026-12-29); one commit each, on the fz-xfu PR. Red first with the matching test from the report; paper-first note before building (removal ledger, per-site predictions to 0, pins expected to move; falls free, rises the user's). Types only tighten. Gate --workspace + matrix; bench cycles for any step that changes layouts. CAUSE 1 (fixture 00009): the analysis types every input of an entry it did not reach as none, decided where value_types is published, beside pruning. Done when: the red test for cause 1 passes; sites transport_position, artifact_param, facts_argument reach 0 hits on the matrix; the fallbacks at transport.rs/artifact.rs/executable_facts.rs for those reads are removed (indexing); types only tighten.",
   "id": "fz-xfu.6.1",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "An entry nothing reaches has its inputs typed none by the analysis",
   "type": "task",
-  "updated_at": "2026-12-29T21:41:39Z"
+  "updated_at": "2026-12-29T21:41:46Z"
 }

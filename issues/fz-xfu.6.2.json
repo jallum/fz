@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-xfu.6.1"
+  ],
   "blocks": [],
   "created": "2026-12-29T21:41:40Z",
   "description": "From remediation's fz-xfu.5 REPORT.md (fz-probes/none-unknown/xfu5/REPORT.md), split of fz-xfu.6 by the coordinator on remediation's proposal 1798580479 (2026-12-29); one commit each, on the fz-xfu PR. Red first with the matching test from the report; paper-first note before building (removal ledger, per-site predictions to 0, pins expected to move; falls free, rises the user's). Types only tighten. Gate --workspace + matrix; bench cycles for any step that changes layouts. CAUSE 2 (fixture 01008): one reachability authority; no full-body walk. Removes trivial_value_clause_ids and its comment's claim (tested first: it says codegen lowers unreached clauses), and the closure-arg fallbacks runtime_demand.rs:2735 and executable_facts.rs:692. Reader and preparer move together (a facts-only skip gives 21 'omitted callable surface' fails). Done when: the red test for cause 2 passes; the sites reach 0 hits; the compensation and its tests are gone; types only tighten. Depends on the cause-1 child.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Runtime demand and facts preparation visit only the entries that are reached",
   "type": "task",
-  "updated_at": "2026-12-29T21:41:40Z"
+  "updated_at": "2026-12-29T21:41:46Z"
 }
