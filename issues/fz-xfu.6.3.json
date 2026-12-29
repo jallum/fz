@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-29T21:41:42Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-xfu.6",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "A target's surface for an Into need carries the collector input",
   "type": "task",
-  "updated_at": "2026-12-29T21:41:42Z"
+  "updated_at": "2026-12-29T22:46:24Z"
 }
