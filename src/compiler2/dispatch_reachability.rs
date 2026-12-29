@@ -400,28 +400,13 @@ impl ReachabilityCalculator<'_> {
         if rest.kind != BitType::Binary || rest.size.is_some() {
             return;
         }
-        let prefix_whole = self.fields_before_span_whole_bytes(*last);
+        let prefix_whole = self.plan.bits_before(*last) == Some(0);
         let binary = self.types.str_t();
         let subject = project_subject(self.types, self.plan, &state.roots, self.scope_pins, predicate.subject);
         let proven = prefix_whole && self.types.is_subtype(&subject, &binary);
         let edges = self.tests.entry(node).or_default();
         edges.rest_whole |= proven;
         edges.rest_unproven |= !proven;
-    }
-
-    /// Whether every field of the bitstring that precedes `field` spans whole
-    /// bytes. The fields before it were asked by earlier questions, so they are
-    /// found by following where each one started.
-    fn fields_before_span_whole_bytes(&self, field: SubjectId) -> bool {
-        let mut before = self.plan.bitstring_extraction(field).previous;
-        while let Some(previous) = before {
-            let extraction = self.plan.bitstring_extraction(previous);
-            if !extraction.spec.spans_whole_bytes() {
-                return false;
-            }
-            before = extraction.previous;
-        }
-        true
     }
 
     fn apply_proofs<'s>(
@@ -814,17 +799,19 @@ pub(crate) fn project_subject_from(
             Some(key) => types.value_at(&source, &key),
             None => types.any(),
         },
-        ProjectionKind::BitstringField(extraction) => bit_field_ty(types, extraction.spec.kind),
+        ProjectionKind::BitstringField(extraction) => {
+            bit_field_ty(types, extraction.spec.kind, extraction.spec.remainder())
+        }
     }
 }
 
-/// The type of what a bitstring field of `kind` reads.
-pub(crate) fn bit_field_ty(types: &mut Types, kind: BitType) -> Ty {
+/// The type of what a bitstring field of `kind` reads: a `binary` or `bits`
+/// field is typed by the bits it spans past a whole byte, `remainder`.
+pub(crate) fn bit_field_ty(types: &mut Types, kind: BitType, remainder: Option<u64>) -> Ty {
     match kind {
         BitType::Integer | BitType::Utf8 | BitType::Utf16 | BitType::Utf32 => types.int(),
         BitType::Float => types.float(),
-        BitType::Binary => types.str_t(),
-        BitType::Bits => types.bitstring(),
+        BitType::Binary | BitType::Bits => types.bitstring_of_len(remainder),
     }
 }
 

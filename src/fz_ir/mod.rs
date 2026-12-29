@@ -167,6 +167,20 @@ impl BitMatchField {
         }
     }
 
+    /// The bits the field spans past a whole byte, when the pattern says
+    /// (`crate::ast::bit_remainder`). An unsized `bits` is the rest and says
+    /// nothing.
+    pub fn remainder(&self) -> Option<u64> {
+        use crate::ast::BitSizeKnowledge;
+        let size = match &self.size {
+            None => BitSizeKnowledge::Absent,
+            Some(BitSizeIr::Literal(n)) => BitSizeKnowledge::Literal(*n),
+            Some(BitSizeIr::Var(_)) => BitSizeKnowledge::Runtime,
+            Some(BitSizeIr::ByteSizeOf(_)) => BitSizeKnowledge::ByteSizeOf,
+        };
+        crate::ast::bit_remainder(self.ty, size, self.unit, false)
+    }
+
     /// The width in bytes of an unsigned big-endian integer field whose extent
     /// is a whole number of bytes from one to seven: the fields a load reads.
     pub fn whole_byte_integer_width(&self) -> Option<u8> {

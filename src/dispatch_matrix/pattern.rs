@@ -148,14 +148,25 @@ impl<TypeHandle> PatternDispatchPlan<TypeHandle> {
         if !(shape.require_done || takes_the_rest) {
             return None;
         }
-        let mut past = 0;
-        let mut field = Some(*last);
-        while let Some(current) = field {
-            let extraction = self.bitstring_extraction(current);
-            past += extraction.spec.remainder()?;
-            field = extraction.previous;
+        self.bits_through(*last)
+    }
+
+    /// The bits the fields from the start of the bitstring up to and including
+    /// `field` span past a whole byte, when every one of them says. The fields
+    /// before a field were asked by earlier questions, so they are found by
+    /// following where each one started.
+    pub(crate) fn bits_through(&self, field: SubjectId) -> Option<u64> {
+        let chain = std::iter::successors(Some(field), |id| self.bitstring_extraction(*id).previous);
+        crate::ast::bits_past_whole_bytes(chain.map(|id| self.bitstring_extraction(id).spec.remainder()))
+    }
+
+    /// The bits the fields before `field` span past a whole byte, when every one
+    /// of them says.
+    pub(crate) fn bits_before(&self, field: SubjectId) -> Option<u64> {
+        match self.bitstring_extraction(field).previous {
+            Some(previous) => self.bits_through(previous),
+            None => Some(0),
         }
-        Some(past % 8)
     }
 
     /// Whether some decision of this plan ends with no outcome.

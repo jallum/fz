@@ -3962,17 +3962,21 @@ fn constructed_bitstring_ty(
     fields: &[crate::compiler2::body::LoweredBitField],
 ) -> Option<Ty> {
     let binary = world.types_mut().str_t();
-    let mut remainder = Some(0);
-    for field in fields {
-        let source_is_binary = match (field.spec.ty, &field.spec.size) {
-            (crate::ast::BitType::Bits, None) => world.types().is_subtype(&value_ty(values, field.value)?, &binary),
-            _ => false,
-        };
-        remainder = remainder
-            .zip(field.spec.bit_remainder(source_is_binary))
-            .map(|(total, bits)| total + bits);
-    }
-    Some(world.types_mut().bitstring_of_len(remainder))
+    let remainders = fields
+        .iter()
+        .map(|field| {
+            let source_is_binary = match (field.spec.ty, &field.spec.size) {
+                (crate::ast::BitType::Bits, None) => world.types().is_subtype(&value_ty(values, field.value)?, &binary),
+                _ => false,
+            };
+            Some(field.spec.bit_remainder(source_is_binary))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(
+        world
+            .types_mut()
+            .bitstring_of_len(crate::ast::bits_past_whole_bytes(remainders)),
+    )
 }
 
 fn lowered_binop_ty(world: &mut World, op: BinOp) -> Ty {

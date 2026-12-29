@@ -1,0 +1,41 @@
+#---
+# purpose: "a binary or bits field bound by a bitstring pattern is typed by the bits its own size and unit span: three bits of a binary field (binary-size(3)-unit(1)) bind a bitstring that is not a binary, sixteen bits of a bits field bind a binary, whole bytes of a binary field bind a binary, and an unsized bits rest binds a bitstring of unknown alignment"
+# oracle: self
+# oracle.stamp: 7fc5a4c4caa3db12
+# root: main/0
+# snapshot.call_edges: call_edges
+#---
+defmodule Main do
+  def pick(0), do: <<1, 2, 3, 4>>
+  def pick(_), do: 7
+
+  def three_bits(<<x::binary-size(3)-unit(1), _::bits>>), do: g3(x)
+  def three_bits(_), do: :no
+
+  def sixteen_bits(<<x::bits-size(16), _::bits>>), do: g16(x)
+  def sixteen_bits(_), do: :no
+
+  def two_bytes(<<x::binary-size(2), _::binary>>), do: g2(x)
+  def two_bytes(_), do: :no
+
+  def rest_bits(<<_::3, x::bits>>), do: gr(x)
+  def rest_bits(_), do: :no
+
+  def g3(x), do: x
+  def g16(x), do: x
+  def g2(x), do: x
+  def gr(x), do: x
+
+  def main() do
+    n = length(System.argv())
+
+    for k <- [n, n + 1] do
+      IO.inspect(three_bits(pick(k)), label: "three bits")
+      IO.inspect(sixteen_bits(pick(k)), label: "sixteen bits")
+      IO.inspect(two_bytes(pick(k)), label: "two bytes")
+      IO.inspect(rest_bits(pick(k)), label: "rest bits")
+    end
+  end
+end
+
+Main.main()

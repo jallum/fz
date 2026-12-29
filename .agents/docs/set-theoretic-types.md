@@ -82,11 +82,12 @@ brands     which brand a value carries: top = "no constraint" (the unbranded
 `bitstring` and the lone second bit as `bitstring and not binary`. Both words
 are type names: `resolve.rs` registers `binary` and `bitstring`. A value is
 typed by the bits its construction adds (`Types::bitstring_of_len`, fed by
-`LoweredBitFieldSpec::bit_remainder`): known sizes that sum to whole bytes give
+`ast::bits_past_whole_bytes` over each segment's `LoweredBitFieldSpec::bit_remainder`): known sizes that sum to whole bytes give
 `binary`, any other known total gives `bitstring and not binary`, and a size
 known only at run time, or an unsized `bits` segment holding a value that is not
 a binary, gives `bitstring`. A literal and `<<>>` are `binary`. A match binds
-`rest :: binary` as `binary` and `rest :: bits` as `bitstring`.
+a `binary` or `bits` field as `bitstring_of_len` of the bits its own size and unit
+span: `rest :: binary` is a `binary` and an unsized `rest :: bits` is a `bitstring`.
 `Types::is_bitstring` asks whether every value of a type is a bitstring, which
 is what chooses a cursor for a matched rest.
 

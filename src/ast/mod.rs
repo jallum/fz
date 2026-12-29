@@ -633,8 +633,7 @@ pub enum BitSizeKnowledge {
 /// alignment leaves it open. A segment of whole bytes is `Some(0)`.
 /// `source_is_binary` says whether the value an unsized `bits` segment holds is
 /// a binary. A `utf` segment is always whole bytes, and an unsized `binary` is
-/// whole bytes. Construction sums these remainders to type the value it builds;
-/// a match asks whether each field before a rest is `Some(0)`.
+/// whole bytes. `bits_past_whole_bytes` sums them.
 pub fn bit_remainder(ty: BitType, size: BitSizeKnowledge, unit: Option<u32>, source_is_binary: bool) -> Option<u64> {
     let unit = u64::from(unit.unwrap_or(ty.default_unit()));
     let default_bits = match ty {
@@ -653,6 +652,15 @@ pub fn bit_remainder(ty: BitType, size: BitSizeKnowledge, unit: Option<u32>, sou
         BitSizeKnowledge::Runtime => unit.is_multiple_of(8).then_some(0),
         BitSizeKnowledge::ByteSizeOf => Some(0),
     }
+}
+
+/// The bits a run of segments spans past a whole byte, given what each one
+/// spans (`bit_remainder`); `None` when any of them leaves it open. The one sum
+/// behind a construction's type, a match's subject and a running offset.
+pub fn bits_past_whole_bytes(remainders: impl IntoIterator<Item = Option<u64>>) -> Option<u64> {
+    remainders
+        .into_iter()
+        .try_fold(0, |total, bits| bits.map(|bits| (total + bits) % 8))
 }
 
 fn bit_remainder_of_binary(size: BitSizeKnowledge, unit: u64) -> Option<u64> {

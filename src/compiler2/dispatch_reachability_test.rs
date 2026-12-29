@@ -926,6 +926,13 @@ fn a_binary_rest_after_whole_bytes_of_a_binary_subject_is_not_tested() {
         (vec![bit_field("_", BitType::Integer, Some(16))], "two bytes"),
         (vec![bit_field("_", BitType::Utf8, None)], "a utf8 scalar"),
         (vec![bit_field("_", BitType::Binary, Some(2))], "two binary units"),
+        (
+            vec![
+                bit_field("_", BitType::Integer, Some(3)),
+                bit_field("_", BitType::Integer, Some(5)),
+            ],
+            "three bits and five bits, which together are a byte",
+        ),
         (vec![], "nothing"),
     ] {
         let mut fields = prefix;

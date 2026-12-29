@@ -35,3 +35,24 @@ fn a_clause_that_matches_three_bits_passes_a_bitstring_that_is_not_a_binary_on()
         "three bits are not whole bytes, so the subject is a bitstring that is not a binary",
     );
 }
+
+#[test]
+fn a_bound_bitstring_field_is_typed_by_the_bits_its_size_and_unit_span() {
+    let settled = Drive::fixture(2481).settle();
+    for (helper, expected, intent) in [
+        (
+            "g3",
+            "bitstring and not binary",
+            "binary-size(3)-unit(1) spans three bits, which is not whole bytes",
+        ),
+        ("g16", "binary", "bits-size(16) spans two whole bytes"),
+        ("g2", "binary", "binary-size(2) spans two whole bytes"),
+        (
+            "gr",
+            "bitstring",
+            "an unsized bits rest of a subject that may not be a binary has no known alignment",
+        ),
+    ] {
+        settled.assert_keyed_only_at(&[helper], expected, intent);
+    }
+}
