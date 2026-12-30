@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T06:55:19Z",
+  "description": "Source: json (1798613687). Board searched by the coordinator (one-field tuple, boxed entry, 1-tuple, single-field tuple, received closure): nearest closed fz-sc8.349 'A one-field tuple built from a pattern-bound field of an any-typed tuple holds that field' (same family: a one-field tuple read as its field). SILENT WRONG ANSWER: send(self(), fn x -\u003e {x} end); receive do g -\u003e IO.inspect(g.(1)) end: fz2 run prints 1, Elixir 1.19.4 prints {1}; the interpreter is right (per json); REPRODUCED by the coordinator on the fz2 run path of the fz-xfu tree (#1713 line; json reports it on base too: reproducer /Users/j5n/Workspace/fz-probes/fold-proposal/unknown/w-xfu10/build2/received_makes_tuple.fz). CAUSE (json's reading, unconfirmed): a boxed entry (the entry a received/escaping closure runs) loses a one-field tuple. DONE WHEN: red first (the reproducer as a fixture, Elixir-stamped {1}, run/interp/build); then fixed by construction; census of one-field tuple returns across closures called through a box. Owner: remediation (the entry/carrier territory, adjacent to fz-xfu.14); ahead of fz-xfu.14's paper.",
+  "id": "fz-xfu.15",
+  "labels": [],
+  "parent": "fz-xfu",
+  "priority": 0,
+  "status": "open",
+  "title": "A received closure that builds a one-field tuple returns the tuple, not its field",
+  "type": "bug",
+  "updated_at": "2026-12-30T06:55:19Z"
+}
