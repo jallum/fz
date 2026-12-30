@@ -850,16 +850,27 @@ fn an_integer_map_key_is_that_integer() {
 
 /// The activation's plan after reachability, for a clause `<<fields...>>` over
 /// one input of type `input`, with a catch-all row behind it.
+/// The plan of `<<fields...>> -> 0; _ -> 1` trimmed to what an `input` can
+/// reach, built by the production resolver, whose types say what a pattern
+/// tests for.
 fn trimmed_bitstring_plan(
-    types: &mut Types,
+    world: &mut crate::compiler2::World,
     input: Ty,
     fields: Vec<crate::ast::PatternField>,
 ) -> Rc<PatternDispatchPlan<Ty>> {
-    let plan = pattern_dispatch_from_source(SourcePatternRows::lexical(
-        1,
-        vec![row(Pattern::Bitstring(fields), 0), row(Pattern::Wildcard, 1)],
-    ))
+    use crate::compiler2::dispatch::SourcePatternResolver;
+    use crate::dispatch_matrix::pattern::pattern_dispatch_from_source_with_resolver;
+    let mut resolver = SourcePatternResolver {
+        world: &mut *world,
+        namespace: crate::compiler2::Namespace::default(),
+        guard: |_world: &mut crate::compiler2::World, _callee: &crate::ast::CallableName, _arity: usize| Ok(None),
+    };
+    let plan = pattern_dispatch_from_source_with_resolver(
+        &SourcePatternRows::lexical(1, vec![row(Pattern::Bitstring(fields), 0), row(Pattern::Wildcard, 1)]),
+        &mut resolver,
+    )
     .expect("a bitstring pattern compiles");
+    let types = world.types_mut();
     let reachability = calculate_dispatch_reachability(types, &plan, &[input], &[]);
     let mut reached = ReachedEdges::of(Rc::new(plan));
     reached.absorb(&reachability);
@@ -911,8 +922,8 @@ fn last_field_kind(plan: &PatternDispatchPlan<Ty>) -> BitType {
 #[test]
 fn a_binary_rest_after_whole_bytes_of_a_binary_subject_is_not_tested() {
     use crate::ast::BitType;
-    let mut types = Types::new();
-    let binary = types.str_t();
+    let mut world = crate::compiler2::World::new();
+    let binary = world.types_mut().str_t();
     for (prefix, why) in [
         (vec![bit_field("_", BitType::Integer, Some(8))], "a byte"),
         (vec![bit_field("_", BitType::Integer, Some(16))], "two bytes"),
@@ -925,11 +936,10 @@ fn a_binary_rest_after_whole_bytes_of_a_binary_subject_is_not_tested() {
             ],
             "three bits and five bits, which together are a byte",
         ),
-        (vec![], "nothing"),
     ] {
         let mut fields = prefix;
         fields.push(bit_field("rest", BitType::Binary, None));
-        let plan = trimmed_bitstring_plan(&mut types, binary, fields);
+        let plan = trimmed_bitstring_plan(&mut world, binary, fields);
         assert_eq!(
             last_field_kind(&plan),
             BitType::Bits,
@@ -938,12 +948,37 @@ fn a_binary_rest_after_whole_bytes_of_a_binary_subject_is_not_tested() {
     }
 }
 
+/// `<<rest::binary>>` holds of exactly the binaries, so a binary subject
+/// decides it: the trimmed plan asks nothing, and `rest` is the subject itself,
+/// which needs no question to read.
+#[test]
+fn a_pattern_that_is_one_binary_rest_asks_a_binary_subject_nothing() {
+    use crate::ast::BitType;
+    let mut world = crate::compiler2::World::new();
+    let binary = world.types_mut().str_t();
+    let plan = trimmed_bitstring_plan(&mut world, binary, vec![bit_field("rest", BitType::Binary, None)]);
+    assert!(
+        !plan
+            .graph
+            .nodes
+            .iter()
+            .any(|node| matches!(node, DispatchNode::Test { .. })),
+        "every binary matches <<rest::binary>>"
+    );
+    let rest = &plan.outcomes[0].bindings[0];
+    assert_eq!(
+        plan.subject(rest.source),
+        &crate::dispatch_matrix::SubjectSource::Input { ordinal: 0 },
+        "rest binds the subject itself"
+    );
+}
+
 #[test]
 fn a_binary_rest_is_tested_unless_subject_and_prefix_are_both_whole_bytes() {
     use crate::ast::BitType;
-    let mut types = Types::new();
-    let bitstring = types.bitstring();
-    let any = types.any();
+    let mut world = crate::compiler2::World::new();
+    let bitstring = world.types_mut().bitstring();
+    let any = world.types_mut().any();
     let whole = || vec![bit_field("_", BitType::Integer, Some(8))];
     let partial = || vec![bit_field("_", BitType::Integer, Some(3))];
     for (input, prefix, why) in [
@@ -953,7 +988,7 @@ fn a_binary_rest_is_tested_unless_subject_and_prefix_are_both_whole_bytes() {
     ] {
         let mut fields = prefix;
         fields.push(bit_field("rest", BitType::Binary, None));
-        let plan = trimmed_bitstring_plan(&mut types, input, fields);
+        let plan = trimmed_bitstring_plan(&mut world, input, fields);
         assert_eq!(
             last_field_kind(&plan),
             BitType::Binary,
@@ -967,13 +1002,13 @@ fn a_binary_rest_is_tested_unless_subject_and_prefix_are_both_whole_bytes() {
 #[test]
 fn a_binary_rest_after_three_bits_never_matches_a_binary_subject() {
     use crate::ast::BitType;
-    let mut types = Types::new();
-    let binary = types.str_t();
+    let mut world = crate::compiler2::World::new();
+    let binary = world.types_mut().str_t();
     let fields = vec![
         bit_field("_", BitType::Integer, Some(3)),
         bit_field("rest", BitType::Binary, None),
     ];
-    let plan = trimmed_bitstring_plan(&mut types, binary, fields);
+    let plan = trimmed_bitstring_plan(&mut world, binary, fields);
     assert!(
         !plan.graph.nodes.iter().any(|node| matches!(
             node,

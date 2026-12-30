@@ -1,0 +1,6 @@
+{:binary, "ab"}
+{:bits, "ab"}
+{:rest, <<1::size(3)>>}
+{:bits, <<1::size(3)>>}
+{:rest, 2}
+{:after_bits, 2}

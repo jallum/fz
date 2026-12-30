@@ -88,6 +88,8 @@ known only at run time, or an unsized `bits` segment holding a value that is not
 a binary, gives `bitstring`. A literal and `<<>>` are `binary`. A match binds
 a `binary` or `bits` field as `bitstring_of_len` of the bits its own size and unit
 span: `rest :: binary` is a `binary` and an unsized `rest :: bits` is a `bitstring`.
+A pattern that is that one rest (`<<rest::binary>>`) reads no field: `rest` is the
+subject, at the subject's type met with `binary` (or `bitstring`).
 `Types::is_bitstring` asks whether every value of a type is a bitstring, which
 is what chooses a cursor for a matched rest.
 

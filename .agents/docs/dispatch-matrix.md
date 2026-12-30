@@ -214,7 +214,9 @@ reaching it raises (see `modules.md`, "A call on a module value").
 ### A bitstring pattern is a chain of field questions
 
 A bitstring pattern asks one `Region::Bitstring` question per field, in field
-order. A question's `BitstringShape` names the one field it asks (`fields`, empty
+order. The one exception reads no bits: a pattern that is one unsized `binary`
+or `bits` field of unit 8 or 1 is a `Region::Type` question on the subject
+(`WholeRest`), and its field is the subject itself (see `pattern-matching.md`). A question's `BitstringShape` names the one field it asks (`fields`, empty
 only for the pattern `<<>>`) and `start`, the field before it, whose recorded end
 position is where this field begins; the first field has none. Only the last
 question has `require_done`: the bits that remain are the field's own and no
