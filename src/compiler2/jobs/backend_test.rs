@@ -375,6 +375,8 @@ fn an_entry_whose_return_flow_is_refused_reports_the_check_that_refused_it() {
     };
     let callsite = CallSiteId::new(0, Span::DUMMY);
     let abi = Rc::make_mut(&mut executable.abi);
+    // The entry below is the body's entry 0, kept by pruning as itself.
+    Rc::make_mut(&mut abi.materialized).original_entry_ids = vec![ControlEntryId::from_u32(0)];
     abi.call_edges.insert(
         callsite,
         AbiReadyCallEdge::Named {

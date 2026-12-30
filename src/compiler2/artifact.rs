@@ -218,10 +218,7 @@ impl MaterializedExecutable {
     /// The id transport positions use for the body's entry `entry`: the id it
     /// had before unreachable entries were pruned and the rest renumbered.
     pub fn original_entry_id(&self, entry: ControlEntryId) -> ControlEntryId {
-        self.original_entry_ids
-            .get(entry.as_u32() as usize)
-            .copied()
-            .unwrap_or(entry)
+        super::pruned_body::original_entry_id(&self.original_entry_ids, entry)
     }
 }
 
