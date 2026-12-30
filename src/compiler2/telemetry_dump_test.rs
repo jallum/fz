@@ -12,11 +12,11 @@ use fz_engine::DriveOutcome;
 #[test]
 fn null_requested_output_is_inert() {
     let mut output = NullRequestedOutput;
-    let world = super::World::new();
+    let mut world = super::World::new();
     let root = super::RootId::for_test(1);
 
     assert!(!output.wants_clif());
-    output.semantic(&world, root, &[]);
+    output.semantic(&mut world, root, &[]);
     let backend = super::BackendProgram::empty_for_test();
     output.program(&world, root, &backend, None);
 }

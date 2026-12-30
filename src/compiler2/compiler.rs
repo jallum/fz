@@ -260,7 +260,7 @@ impl<T: RawSpanTelemetry> Compiler2<T> {
     /// content sourced entirely from demanded products.
     pub(crate) fn emit_product_semantic_dumps(&mut self, root: RootId) -> Result<(), String> {
         let activations = self.product_activation_inventory(root)?;
-        self.requested_output.semantic(&self.world, root, &activations);
+        self.requested_output.semantic(&mut self.world, root, &activations);
         Ok(())
     }
 

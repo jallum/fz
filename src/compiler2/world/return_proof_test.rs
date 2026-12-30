@@ -380,11 +380,15 @@ fn no_settled_call_takes_an_open_return_for_the_whole() {
         calls.iter().any(|target| target.activation.as_ref() == Some(&go)),
         "the calls of go/2 are among those looked at"
     );
-    for target in calls {
-        let Some(callee) = &target.activation else { continue };
+    let settled_calls: Vec<(PathResult, ActivationKey)> = calls
+        .iter()
+        .filter_map(|target| Some((target.return_ty, target.activation.clone()?)))
+        .collect();
+    let world = &mut settled.world;
+    for (return_ty, callee) in settled_calls {
         let open = |answer: PathResult| answer.open().is_some();
         assert!(
-            open(target.return_ty) || !world.activation_return(callee).is_some_and(open),
+            open(return_ty) || !world.activation_return(&callee).is_some_and(open),
             "a settled call counts the open return of {} as whole",
             world.function_ref(callee.function).display_name()
         );
@@ -688,4 +692,33 @@ fn assert_incomplete_plan(diagnostics: &Capture, parts: &[&str]) {
     for part in parts {
         assert!(message.contains(part), "{message:?} names {part}");
     }
+}
+
+/// A return published as rows answers the join of its rows to every reader,
+/// whether or not anyone has asked for that join before. A reader that is told
+/// nothing stands, or that the return is still being derived, has been lied to.
+#[test]
+fn a_return_published_as_rows_is_read_whole_before_anyone_asked_for_it() {
+    let mut settled = Settled::of("def pick(x), do: x\ndef main(), do: pick(1)\n");
+    let int = settled.world.types_mut().int();
+    let atom = settled.world.types_mut().atom_lit("answer");
+    let key = settled.answering("pick", 1);
+    // A new epoch: nothing stands, and nobody has read the whole yet.
+    assert!(settled.world.activations.reset_return(&key));
+    let rows = vec![
+        (Rc::from([int].as_slice()), PathResult::Value(int)),
+        (Rc::from([atom].as_slice()), PathResult::Value(atom)),
+    ];
+    // No reader listens here, so nothing asks for the join while publishing.
+    ExecutionContext::new(&mut settled.world, &ConfiguredTelemetry::new())
+        .publish_activation_return(&key, ReturnEvidence::Guarded(rows));
+    let whole = settled.world.types_mut().union(int, atom);
+    let shown = settled.world.types().display(&whole);
+    let text = settled.world.return_text(&key);
+    assert!(text.starts_with(&shown), "{text:?} shows {shown:?}");
+    assert_eq!(
+        settled.world.activation_return(&key),
+        Some(PathResult::Value(whole)),
+        "the rows' join is what stands"
+    );
 }

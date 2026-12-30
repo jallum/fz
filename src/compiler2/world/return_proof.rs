@@ -164,7 +164,7 @@ impl World {
         if callees.is_empty() {
             return Err(Unanswered {
                 activation: Some(key.clone()),
-                answer: self.activation_return(key),
+                answer: Some(PathResult::Unknown(UnknownWhy::PartnerRead)),
             });
         }
         Ok(callees)
@@ -213,7 +213,7 @@ impl World {
     }
 
     /// The return of `key` for a person to read.
-    pub(crate) fn return_text(&self, key: &ActivationKey) -> String {
+    pub(crate) fn return_text(&mut self, key: &ActivationKey) -> String {
         let value = self.activation_return(key).and_then(PathResult::value_so_far);
         self.answered_text(value, self.prove_open_paths_end(vec![key.clone()]).err())
     }
