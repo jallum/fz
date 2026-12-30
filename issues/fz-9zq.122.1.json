@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T05:41:26Z",
+  "description": "Owner: json (finding 1798609260; census fz-probes/fold-proposal/unknown/CENSUS-122.md). Board searched by the coordinator (dispatch question, disjoint, contract, seeded): nothing equal; nearest fz-9zq.62.77.4 (which clauses a row reaches is asked once): related. FACT: src/compiler2/dispatch_reachability.rs:107 defaults a dispatch question over a name to any or wider: 60 fixtures reach it. DONE WHEN: red by value first; the question waits (unknown) or is an error at use (per the user's rule: an unused fact stays unknown; a use of an unknown is a hard error); census count of reached sites; pins only fall; gate --workspace + matrix.",
+  "id": "fz-9zq.122.1",
+  "labels": [],
+  "parent": "fz-9zq.122",
+  "priority": 1,
+  "status": "open",
+  "title": "A dispatch question over an unknown input waits or errs; it does not answer any",
+  "type": "bug",
+  "updated_at": "2026-12-30T05:41:26Z"
+}
