@@ -9,9 +9,15 @@
   "id": "fz-xfu.6.11",
   "labels": [],
   "parent": "fz-xfu.6",
+  "comments": [
+    {
+      "text": "PUSHED (remediation 1798606248): #1713 head a3484f4fa (ls-remote verified; lease on dfcb519a2, which is untouched); CI running; done mail on green. pruned_body::as_run(entry, reached) is the one definition; specialize_entry builds stubs from it and the demand walk reads it; DemandWalk::as_lowered deleted; also restored finish_live's doc comment (as_lowered had been inserted between finish_live and its doc in .6.2). No behaviour change shown three ways: backend dumps of the 8 census programs identical to .6.2's (01569 only in source spans from its edited comment; identical with spans stripped); lib 3,049/0, matrix 5,700/0; clippy+doc clean; pipeline.md names as_run; no reference to as_lowered remains.",
+      "timestamp": "2026-12-30T04:50:56Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "How an unreached entry runs is defined once",
   "type": "task",
-  "updated_at": "2026-12-30T04:40:57Z"
+  "updated_at": "2026-12-30T04:50:56Z"
 }
