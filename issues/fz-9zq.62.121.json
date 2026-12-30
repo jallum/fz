@@ -40,11 +40,15 @@
     {
       "text": "SYMBOL PAPER AUDIT (json 1798610333; unknown/SYMBOL-AUDIT.md): NOT YET. The form is confirmed under constructors (600,000 checks); but: the paper put the error at the STORE (refuses the user's own example); no answer for a key name nothing defines (the escaping closure); a list summary ending in a symbol loses values; three solver rules wrong (one refuses 126 of 1,200 systems that solve today). One revision running; then parked for the USER'S THREE DECISIONS: (1) one id per set for open terms, or per normalised term; (2) what an argument is when its callers cannot be seen; (3) whether a contract still open at use raises.",
       "timestamp": "2026-12-30T05:59:24Z"
+    },
+    {
+      "text": "PAPER + THROWAWAY EXPERIMENT BACK, UNAUDITED (json 1798610932; fz-probes/fold-proposal/system-fold/PAPER.md, raw/; scratch commit 004adbf9c on exp/system-fold, unpushed; treat every line as the author's claim). Author's verdict: the design closes its target shapes but cannot replace today's fold: DO NOT BUILD AS IS. Design tried: each row records its self-call arguments as terms over its own columns; one kernel solve closes them; closed types written back; no symbol enters the walk. CLAIMED: swap2, swap3, g3, g4, g5, g7, r1 and noCC value/3 EQUAL the hand types (all open on develop); seed 206 equal only with list_ty's ladder also deleted; cross.fz not mixed; 00420 unchanged (by text). WRONG: g8 wider than predicted; adv5 worse than develop. The ticket's kernel red as a program also finishes on develop: proves nothing as a program. BROKE (new, green on develop): 10 matrix fixtures + 6 lib tests: 7 fixtures from terms the arm could not read (closure answers, maps, structs, helpers like Enum.reduce building tuples) where it GUESSED 'does not grow' instead of raising (breaks the user's unknown rule); 2 lib tests real losses (a finite chain closed as endless; 'same value' field ties dropped); 02060 and compiler2_contracts undiagnosed. NOT COVERED: growth across two rows or functions; seed 199 open. No removal justified yet. CAVEATS: returns and d_kind's types unchecked; rule-15 counters not ported; the lib run killed with 2 tests unfinished and overlapped the matrix run; some hand rows (red, g7, seed206) derived AFTER a first run (not predictions). JSON's read: a useful negative with one positive core: a system solved per row closes the seven mutual-growth witnesses when terms are readable; what fails is reading terms after the fact.",
+      "timestamp": "2026-12-30T06:09:30Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Unknowns that are recursive through each other are closed together",
   "type": "bug",
-  "updated_at": "2026-12-30T05:59:24Z"
+  "updated_at": "2026-12-30T06:09:30Z"
 }
