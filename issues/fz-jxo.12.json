@@ -19,11 +19,15 @@
     {
       "text": "01817 instruction rise UNLOCATED (static-reach 1798595766; local, loaded host, indicative; two diagnostic rounds): bench instructions +0.083%% vs copy (+0.002%% copy vs control) is not placed. Local probe of all 627 jobs + driver in eight pairs (56fa51047 vs 1812753c3): analysis inside -139k (walk_activation), AnalyzeActivation -188k, IndexCode -161k, DefineModule +274k (cannot explain or be mapped back), program -200k, all -850k median: does NOT reproduce the direction in aggregate; all job discriminants match the release trace in order; 16 outputs identical; 3,887 release events identical stripping time. Reported as unlocated; not chased by theory. Next: noise source for 01253, then a new prereg (numbers seen).",
       "timestamp": "2026-12-30T01:56:35Z"
+    },
+    {
+      "text": "BENCH SLOT 2 (independent; static-reach 1798596196): VALID (identical-binary check inside +-1%% on every input), all six UNRESOLVED in cycles by the registered rule (a fall/rise must exceed all three full arm spreads). Prereg md5 1f11a226..., limit addendum 975903e2..., scoring md5s judge.py 7c4af63f, score.py 5029626d, report.py 06b99511; #1714 head 1812753c3 vs base/copy 56fa51047; arms control/copy 26f3df32, change cde63104, archive bbefc37d; bench 20:57 EST, 01253 first. Cycles vs copy: running -1.607%% [-1.858,-1.433] (36/36 lower; widest spread 1.927%%; forecast -4%%: MISS), 01252 -0.210%% [-0.564,+0.197] (spread 3.935%%; forecast -2%%: miss), 01253 -0.128%% [-0.601,+0.670] (spread 5.803%%, copy-vs-control [-0.312,+0.557], was 12.105%% in slot 1; forecast -2%%: miss), 01817 +0.378%% [+0.178,+0.511] (9/36 lower, p 0.0039; spread 1.522%%), tiny +0.218%% [+0.006,+0.352], distill +0.094%% [-0.059,+0.305]. Instructions 01817 +0.061%% vs copy (unlocated). All 990 outputs matched per input. Slot 1 (void, seen) not pooled. NO cycle claim is made for fz-jxo.12; the done-when (linear access; comparisons linear; counts unchanged; no cycle claim without a prereg) rests on the counts: 47,846 -\u003e 0 comparisons on the direct test; sparse 01252 4,861-\u003e4,714, 01253 5,187-\u003e5,008, distill 594,184-\u003e507,010, 01817 5,303-\u003e4,949; dense 0. To the user: running reads -1.47%% (void slot) and -1.61%% (valid slot) and 01817 +0.37%% in both, each below the registered spread: a hint, not a result.",
+      "timestamp": "2026-12-30T02:03:45Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "A straight sequence looks up its semantic bindings in constant time",
   "type": "bug",
-  "updated_at": "2026-12-30T01:56:35Z"
+  "updated_at": "2026-12-30T02:03:45Z"
 }
