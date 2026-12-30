@@ -11,11 +11,15 @@
     {
       "text": "JSON 1798617692: the likely shape EXISTS as local unpushed work: worktree /Users/j5n/Workspace/fz-wt-dkind-pr, branch fz-naf.10.11.5/cells-split-per-atom, commit c521870e4 'A list cell starts with one atom or one basic kind' (parked; not audited against this cause; its fixture 02429 'a parser that pushes two kinds of frame on one stack compiles'). BEFORE ANYONE BUILDS THE SPELLING AGAIN: run n4, v_atom, n6map, n1 on that commit rebased onto develop: if the walk finds the cut, cause 1 is confirmed by a second implementation; cause 2 (merged offer's walk ends Incomplete; folds do not reach the stored row) is the remaining question and likely meets .93.14's finding (the store has no one split of a key's argument set). Kernel test: the kernel keeps frame alternatives apart when cells keep their exact tail; the pairing is lost only by summary forms: ONE requirement: one spelling of a cell (per-atom heads), one split of a row set (the store), exact tails (no ladder).",
       "timestamp": "2026-12-30T08:02:06Z"
+    },
+    {
+      "text": "JSON 1798617715: STAYS ITS OWN (not folded into .62.121): the .62.121 design, if built, replaces the clash walk, but it is paper with Q1 unanswered and nothing tested on n4; cause 1 is a kernel CANONICALITY fault in its own right (one set of list cells, two spellings, two ids) on plain develop today; a canonical cell spelling is needed by BOTH routes: own ticket, kernel-first; its fix is a prerequisite .62.121 would otherwise carry. Candidate to test first: c521870e4; cause 2 not explained by it, may meet .93.14's missing canonical row split.",
+      "timestamp": "2026-12-30T08:02:18Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] A stack of two-cell frames of two kinds never folds: the clash walk pairs list cells by the identity of their head",
   "type": "bug",
-  "updated_at": "2026-12-30T08:02:06Z"
+  "updated_at": "2026-12-30T08:02:18Z"
 }
