@@ -9,9 +9,15 @@
   "id": "fz-yh5.32",
   "labels": [],
   "parent": "fz-yh5",
+  "comments": [
+    {
+      "text": "After fz-ugf.19 (elixir-parity 1798601618): type native's projections from B's per-node state; delete record_projected_type (activation_inputs_joined, 21 lines); measure fixture 01909, backend inventory width, and bench-slot cycles. Now blocked by fz-ugf.19.",
+      "timestamp": "2026-12-30T03:33:51Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "A dispatch projection carries the type its plan proves along the edge",
   "type": "task",
-  "updated_at": "2026-12-30T03:33:48Z"
+  "updated_at": "2026-12-30T03:33:51Z"
 }
