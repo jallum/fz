@@ -23,11 +23,15 @@
     {
       "text": "CAUSE TRACE DONE (elixir-parity 1798610456; read-only; fz-probes/ugf21/TRACE.md): keying is identical at edf81a8af and B; B only changes what reaches it. (1) FUSED LIST (base too): kernel list_class (kernel/mod.rs:3695-3716) joins ALL list alternatives' elements and ALL terminators (3701), so a binary element pairs with a binary terminator; the one-class-per-position collapse is deliberate (fz-y6w/fz-kdt.183); joining terminators came with ba2f973af (fz-sc8.22.1) without per-alternative pairing: reads as an oversight. (2) DROPPED HEAD (B-exposed): bbc4afe54 (fz-sc8.351) forget_list_heads on the key path (3459/3461/3509), head_kept_apart (3664), World::forget_list_heads_the_key_forgot (world.rs:1479) stripping the same head from the body's inputs; stated reason is cost, not termination; clash_fold (clash.rs:600) already bounds recursion. FIX SHAPE: list_class works per alternative (own head, element, terminator). DELETE ListReads/list_reads/head_kept_apart, the 3 key-path forget calls, forget_list_heads_the_key_forgot, forget_summary_heads; docs addressed-arrow.md, type-specialization.md, semantic-fixpoint.md:151-155. RISK: pins rise (an extra first-iteration activation per list walk); each rise carries its cause AND NEEDS THE USER. OPEN: list_class always admits [] (empty/non-empty merge, fz-sc8.176): same kind of widening, base too: is it in .21's scope? (EP asks the user).",
       "timestamp": "2026-12-30T06:01:08Z"
+    },
+    {
+      "text": "JSON CONFLICT CHECK (EP 1798610499): no in-flight kernel edits headed for develop; .21 lands first. LEADS: (1) per the .62.121 experiment, forgetting list heads currently HIDES a several-row growth (g8): if removing it makes a program stop finishing, that is a fold witness (fz-9zq.62.121 / fz-9zq.93.13), classified new vs reached, NOT silently compensated; EP brings any such case to the coordinator and the user before deciding. (2) fz-probes/fold-proposal/heads/ and observe-keys/ (fz-9zq.93.11): deleting head-forgetting alone is not the fix; per-alternative list_class is. JSON reviews the diff (reviewer, not owner).",
+      "timestamp": "2026-12-30T06:01:45Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "An activation's key keeps the argument types the caller offers: keying does not drop a record field or a slot's head",
   "type": "bug",
-  "updated_at": "2026-12-30T06:01:08Z"
+  "updated_at": "2026-12-30T06:01:45Z"
 }
