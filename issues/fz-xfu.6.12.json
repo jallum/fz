@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T04:40:53Z",
+  "description": "Owner: remediation (crumb audit of fz-xfu.6.2, note 1798605613). Board searched (pruned body, as_lowered): nothing equal. FACT: the holistic end of fz-xfu.6.2: the demand walk reads the pruned body itself; the pruned body renumbers entries and clauses (original_entry_ids) while runtime demand and transport key by ORIGINAL ids, so this means re-keying demand to the pruned body's ids: a design change of its own. REMOVES: DemandWalk::as_lowered, reaches(), RuntimeDemandFacts.reached_entries. DONE WHEN: paper first (census of the keyed sites, per-site counts, removal ledger, predictions; layout/bench question answered by dump census); the three named items deleted; pins only fall; gate --workspace + matrix. Blocked by fz-xfu.6.11.",
+  "id": "fz-xfu.6.12",
+  "labels": [],
+  "parent": "fz-xfu.6",
+  "priority": 2,
+  "status": "open",
+  "title": "Runtime demand walks the pruned body",
+  "type": "task",
+  "updated_at": "2026-12-30T04:40:53Z"
+}
