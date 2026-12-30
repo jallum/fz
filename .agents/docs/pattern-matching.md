@@ -490,10 +490,17 @@ activation whose type decides the clause skips the test.
 An `or` is facts that hold in more than one way (`Alternatives`, in
 `unfold.rs`): a disjunction of conjunctions, tried in order. `admit_or` admits
 each side of the `or` chain as a guard of its own, so a side unfolds, asks and
-splits like any other. A disjunction with more than one live side is not split:
-it stays one row, and the disjunction is the guard expression that row runs
-(`MAX_ALTERNATIVES` is 1). An `or` with one live side, the others refused, is
-that side's facts. No guard is read as more than one way today: `and` and `not`
+splits like any other. A disjunction with more than one live side is not split
+into rows (`MAX_ALTERNATIVES` is 1). When every live side asks one subject only
+questions that, together, hold of exactly a type, the disjunction is one type
+question over the union of those types (`Alternatives::type_union`, through
+`PatternResolver::union`, which takes it only when the run-time type test asks
+exactly the union, as `complement` does). So `is_integer(x) or is_float(x)` is
+one question whose hit and miss are `int | float`, and `x in [:a, :b]`, which
+expands to `x === :a or x === :b`, is one question over `:a | :b`; `not` of it
+is the complement. Any other disjunction stays one row, and the disjunction is
+the guard expression that row runs. An `or` with one live side, the others
+refused, is that side's facts. No guard is read as more than one way today: `and` and `not`
 refuse a product past `MAX_ALTERNATIVES`.
 
 An exception anywhere in a guard fails the whole guard, so a disjunction can be
@@ -521,6 +528,7 @@ test would pass values that pass the question too. So a type test, an equality
 with an atom, `true`, `false` or `nil`, a tuple arity, a map kind, an empty list,
 a cons test and a function arity each complement to the type that leaves them
 out. `not (a or b)` is
+the complement of its one type question when it is one, and otherwise
 `not a and not b`, which is read when each of `a` and `b` is one way; `not (a and b)` is
 the alternatives `not a`, `not b`, one way per subject asked; more than
 `MAX_ALTERNATIVES` ways stays the one guard expression. A residual expression, a question with no miss (an

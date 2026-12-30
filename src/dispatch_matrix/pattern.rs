@@ -382,6 +382,11 @@ pub(crate) trait PatternResolver<TypeHandle> {
     /// types they pass leave out.
     fn complement(&mut self, regions: &[Region<TypeHandle>]) -> Option<Region<TypeHandle>>;
 
+    /// The region that holds exactly where any one of `ways` holds, each the
+    /// regions one side of an `or` asks of one subject, when one can be
+    /// written: a type test over the union of the types the sides pass.
+    fn union(&mut self, ways: &[Vec<Region<TypeHandle>>]) -> Option<Region<TypeHandle>>;
+
     /// The body ids some value of any type can reach in `plan`.
     fn reachable_bodies(&mut self, plan: &PatternDispatchPlan<TypeHandle>) -> BTreeSet<PatternBodyId>;
 }
@@ -561,6 +566,11 @@ where
     /// A bare closure resolver has no types to subtract, so no region has a
     /// complement.
     fn complement(&mut self, _regions: &[Region<TypeHandle>]) -> Option<Region<TypeHandle>> {
+        None
+    }
+
+    /// A bare closure resolver has no types to join, so no `or` is one region.
+    fn union(&mut self, _ways: &[Vec<Region<TypeHandle>>]) -> Option<Region<TypeHandle>> {
         None
     }
 

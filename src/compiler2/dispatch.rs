@@ -21,8 +21,8 @@ use crate::source::Span;
 
 use super::identity::FunctionId;
 use super::namespace::Namespace;
-use super::region_proof::NoOperands;
-use super::types::Ty;
+use super::region_proof::{NoOperands, RegionProof};
+use super::types::{Ty, Types};
 use super::world::World;
 
 #[derive(Debug, Clone)]
@@ -159,12 +159,17 @@ where
 
     fn complement(&mut self, regions: &[Region<Ty>]) -> Option<Region<Ty>> {
         let types = self.world.types_mut();
-        let (first, rest) = regions.split_first()?;
-        let first = first.proves(types, None, &mut NoOperands);
-        let all = rest.iter().fold(first, |all, region| {
-            all.and(region.proves(types, None, &mut NoOperands), types)
-        });
-        all.complement(types).map(Region::Type)
+        all_proved(types, regions)?.complement(types).map(Region::Type)
+    }
+
+    fn union(&mut self, ways: &[Vec<Region<Ty>>]) -> Option<Region<Ty>> {
+        let types = self.world.types_mut();
+        let (first, rest) = ways.split_first()?;
+        let first = all_proved(types, first)?;
+        let any = rest
+            .iter()
+            .try_fold(first, |any, way| any.or(all_proved(types, way)?, types))?;
+        any.type_test(types).map(Region::Type)
     }
 
     fn holds_at_literal(&mut self, region: &Region<Ty>, literal: &GroundValue) -> Option<bool> {
@@ -185,4 +190,14 @@ where
             .filter_map(|outcome| plan.outcome(outcome).map(|o| o.body_id))
             .collect()
     }
+}
+
+/// What asking every one of `regions` of one subject proves; `None` when it
+/// asks nothing.
+fn all_proved(types: &mut Types, regions: &[Region<Ty>]) -> Option<RegionProof> {
+    let (first, rest) = regions.split_first()?;
+    let first = first.proves(types, None, &mut NoOperands);
+    Some(rest.iter().fold(first, |all, region| {
+        all.and(region.proves(types, None, &mut NoOperands), types)
+    }))
 }

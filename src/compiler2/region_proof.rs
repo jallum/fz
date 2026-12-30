@@ -68,6 +68,23 @@ impl RegionProof {
         RegionProof { hit, miss }
     }
 
+    /// What passing this question or `other`, asked of one subject, proves:
+    /// a value that passes either lies in one of the hits, and passing either
+    /// is exactly lying in one when each question is exact. `None` when
+    /// either is not exact, which no one type says.
+    pub(crate) fn or(self, other: RegionProof, types: &mut Types) -> Option<RegionProof> {
+        Some(RegionProof::exactly(types.union(self.miss?, other.miss?)))
+    }
+
+    /// The type a run-time type test asks to pass exactly the values that
+    /// pass this question, when the question is exact and the test of its
+    /// type asks no wider type.
+    pub(crate) fn type_test(&self, types: &mut Types) -> Option<Ty> {
+        let exact = self.miss?;
+        let asked = types.runtime_type_test_envelope(exact);
+        types.is_equivalent(&asked, &exact).then_some(exact)
+    }
+
     /// Whether the question holds of a literal, by the literal's type alone:
     /// it fails when the literal is no value of the hit, holds when the
     /// question is exact and the literal lies in the hit, and is undecided

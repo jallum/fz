@@ -1,12 +1,12 @@
 #---
 # purpose: "A guard `not (is_list(x) or is_map(x))` holds where neither test does, as in Elixir; the `or` is one row's guard, so the `not` stays that guard, and `not (a and b)` stays one guard too"
 # root: main/0
-# assert.metric.semantic.activations: 20
-# assert.metric.semantic.executables: 20
-# assert.metric.semantic.callsites: 27
-# assert.metric.call_edges.count: 27
+# assert.metric.semantic.activations: 15
+# assert.metric.semantic.executables: 15
+# assert.metric.semantic.callsites: 22
+# assert.metric.call_edges.count: 22
 # oracle: self
-# oracle.stamp: 5cf72749bd13e108
+# oracle.stamp: ea0da3c5ff2b6ea6
 #---
 defmodule Main do
   def scalar(x), do: {:scalar, x}
