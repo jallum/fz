@@ -2,7 +2,8 @@
   "assignee": "",
   "blocked_by": [
     "fz-xfu.2",
-    "fz-xfu.3"
+    "fz-xfu.3",
+    "fz-xfu.9"
   ],
   "blocks": [
     "fz-xfu.7"
@@ -26,5 +27,5 @@
   "status": "open",
   "title": "A stored return is an outcome, closed in one place: verified after fz-9zq.93.12",
   "type": "task",
-  "updated_at": "2026-12-29T17:38:11Z"
+  "updated_at": "2026-12-30T05:05:15Z"
 }
