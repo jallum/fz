@@ -43,11 +43,15 @@
     {
       "text": "CORRECTION (json 1798616213): candidate B is NOT removed: it IS the commit (a hand-over to an unseen caller defines a still-unknown parameter as any, in one place). Removed: the first build's type-kernel changes and the extern-result rule. PR body wording: 'candidate B, not ruled; the mark travels only through values whose type holds a variable'. The audit's first item is the stale-has_vars hunt; the boundary-table re-run is added.",
       "timestamp": "2026-12-30T07:37:00Z"
+    },
+    {
+      "text": "AUDIT OF 2479b9eab: FIX FIRST (json 1798616643; fz-probes/fold-proposal/unknown/XFU10-COMMIT-AUDIT.md; reproducers unknown/w-xfu10/audit/; NOT pushed): the has_vars gate is UNSOUND (not by staleness: no stale bit found): when 'any' absorbs the closure in its carrier's type the type holds no variable, the mark is dropped and the ORIGINAL silent miscompile survives in ordinary programs, wrong with exit 0 on base AND head: d01 (map field from an if with a received value: prints 2, Elixir 12), c02 and b08 ([fn] ++ received), c03 (server process storing closures), a04/b04/b06 (received map key), b11/b13/b25 (reduce, struct, tree). Gate = true fixes all ten and brings back the 1,328 derivations: the earlier 'nothing left to define' explanation was FALSE: a type cannot say whether a value holds a closure. SCOPE: the P0 is wider than 'a closure sent to a mailbox': any closure whose carrier's type no longer names it. No regression; no over-reach. BOUNDARY TABLE (run/interp/native): FIXED: plain send; arg of a call on a received closure; exit reason through a monitor; caught throw/exit/error; mixed_kind, mixed_number (xfu.13's cases). STILL WRONG SILENT (same as base): Map.put then get/send; Map.to_list; put_elem; elem then send; Stream.map; the ten above. STILL WRONG LOUD: visible elem; mixed_closure (xfu.14). NOW: builder until 03:08 ET with one question: what can soundly say 'this closure literal can reach a hand-over' without re-deriving functions that hold none? first candidate: the existing decision that a closure escapes and gets a boxed entry. First failed audit; a second = stop building and ticket the missing datum (playbook 9).",
+      "timestamp": "2026-12-30T07:44:14Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-30T07:37:00Z"
+  "updated_at": "2026-12-30T07:44:14Z"
 }
