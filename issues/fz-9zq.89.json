@@ -19,11 +19,15 @@
     {
       "text": "ACCEPTANCE CASE from JSON (2026-12-24; develop 17922aabc): /Users/j5n/Workspace/fz-probes/fold-proposal/closure/audit/probes/g22-source.txt = decoder g22's whole five-function cycle as 15 equations exactly as the source reads (pops as tl(tl stack) and hd(tl stack), dispatch as a test on the stack's head, acc ++ [v] as a recursion on acc's elements). Today the kernel solves it with 14 of 15 columns WIDER (key, cont, opush stacks become any) and apush's stack NARROWER (none, losing [:array, [], :seed]). The same system with each projection resolved by hand (probes/g22-saturated.txt, 16 equations, no operation on an unknown) solves EQUAL on all 16 and equals the hand oracle (fold-proposal/growth/EXPECTED-g22.md; expected_g22.py --view independent). DONE-WHEN (JSON's wording): g22-source.txt solves to the same answer as g22-saturated.txt. Runner: probes/sys.rs.",
       "timestamp": "2026-12-24T16:19:13Z"
+    },
+    {
+      "text": "SCOPE WIDENED (json 1798600675; strengthens, removes nothing; the user is told): fz-n7i's independent audit shows meets over an unsolved name are unsound on EVERY axis, not only lists: lists (this ticket's text), AND tuples, maps and resources. The done-when is widened to every axis (the same oracle: concrete types substituted for each name, 0 failures); the remaining 983 / 854 / 428 wrong sets in the audit's sweeps are these classes. [] - a stays [] is fz-9zq.81's.",
+      "timestamp": "2026-12-30T03:18:30Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "A set operation over a list that names the equation being solved does not treat the name as an opaque variable",
   "type": "bug",
-  "updated_at": "2026-12-26T23:19:15Z"
+  "updated_at": "2026-12-30T03:18:30Z"
 }
