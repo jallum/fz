@@ -28,11 +28,15 @@
     {
       "text": "COUNTS develop / #1373 / BEAM on UnderD (gc 1798593467; n=48; local, loaded host, indicative; counts only; fz-probes/beam-underd-gc/counts-1373.md; develop = 43016a2d2 (the stack's base; archive 15de5b31); #1373 = 61a7affd7 (fresh arm, archive 7d5efeba, fz2 79d7325e); answers equal). Copied MB, minor (count) + major (count) = total. DEPTH 0: develop 100.6 (130) + 61.5 (65) = 162.1; #1373 87.8 (102) + 63.6 (59) = 151.3; BEAM 95.2 (120) + 3.1 (9) = 98.3. DEPTH 40,000: develop 55.8 (66) + 46.6 (22) = 102.4; #1373 55.3 (66) + 18.9 (23) = 74.2; BEAM 63.4 (117) + 2.3 (14) = 65.7. READING: #1373's minors copy LESS than BEAM's at both depths; the whole excess is MAJORS (1.54x BEAM in total at depth 0, 1.13x at 40,000). Not yet explained: #1373's peak in-use at depth 0 is 7.13 MB vs develop's 5.94 MB. NEXT (user direction relayed by GC): a major-trigger arm on #1373, minors untouched (a major only when the old space cannot take the next promotion, old space sized one step up, as BEAM); predictions and the suite list before any build.",
       "timestamp": "2026-12-30T01:18:00Z"
+    },
+    {
+      "text": "M1 COUNTS (gc 1798594127; major trigger on #1373 base 61a7affd7; M1 archive dfed6c92, fz2 17ab6675; outputs equal everywhere; local, loaded host, indicative; RESULT-m1.md, counts-m1.md, suite-m1.md). UnderD #1373 -\u003e M1 (predicted band): DEPTH 0: majors 59 -\u003e 21 (6-20) MISS; major MB 63.6 -\u003e 31.1 (6-25) MISS; minors 102 -\u003e 64 (60-100) hit; MB per minor 0.86 -\u003e 1.42 (\u003c=1.0) MISS; total 151 -\u003e 122 (60-110) MISS; peak 7.1 -\u003e 14.8 MB (8-15) hit. DEPTH 40,000: every band hit; total 74.2 -\u003e 58.5 MB, below BEAM's 65.7. SUITE (#1373 -\u003e M1): dist majors 60/8 -\u003e 12/58, copied x11.0, peak x1.20; maps peak x8.88 (old 5.1 MB against 0.3); trickle peak x2.84; survive copied x1.40; json 0.78 and rhythm 0.57 copied; 11 rows unchanged. VERDICT PARTIAL: stopped as registered. Causes from telemetry (defects of the arm as written): (1) depth 0 locks into the workload's rhythm: nearly every minor copies exactly 1.60 MB (one whole list) at a budget of exactly 3.20 MB, because the budget follows old bytes that grow by one list per minor; (2) the PAPER'S ERROR: old_capacity is capped at the young cap (~7.4 MiB) while the distiller's live data is 21-56 MB, so every collection goes major (BEAM does not cap old); (3) dead old data held up to old_capacity (maps, trickle). PINS touched (compile errors; tests untouched): heap_test.rs:1 import; heap_test::table_max_blocks_return_to_the_pool_and_a_later_tip_reuses_them; heap_test::the_heaps_blocks_hold_the_live_bytes_and_a_bounded_amount_of_dead_old_data (the 2x dead-old bound; maps and trickle are that bound RISING: the user's); minor_collection_test::old_data_that_died_is_reclaimed_by_the_next_major_collection_and_not_before. Nothing further built; worktree removed; next arm is the user's.",
+      "timestamp": "2026-12-30T01:29:06Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A value becomes old only after it survives two collections (the policy round)",
   "type": "task",
-  "updated_at": "2026-12-30T01:18:00Z"
+  "updated_at": "2026-12-30T01:29:06Z"
 }
