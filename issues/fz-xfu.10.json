@@ -11,11 +11,15 @@
     {
       "text": "USER DIRECTION relayed by json 1798608688 (verbatim; recorded as relayed): '`fn f -\u003e f.(1) end` gets `[a0] =\u003e unknown` because f is never used in this example. if it were, it'd get properly typed and would not be unknown...' =\u003e DONE-WHEN CLARIFIED: the unused closure's call result is PUBLISHED AS UNKNOWN (not none, not any) and that is NOT an error; red test by value: unknown published when the callee is unused; int when called. (Order: after the .122 census frees its worktree.)",
       "timestamp": "2026-12-30T05:31:49Z"
+    },
+    {
+      "text": "SILENT MISCOMPILE on develop c5cdbae35 (json 1798609260; found by the .122 census: fz-probes/fold-proposal/unknown/CENSUS-122.md; programs in unknown/w/; json has READ the report and programs, NOT yet re-run: the .10 investigation reproduces first: a strong lead until its first line comes back). PRIORITY RAISED to P0 (wrong output, exit 0). w/after_call.fz: send(self(), fn f -\u003e f.(1) + 10 end); receive do g -\u003e dbg(g.(fn x -\u003e x + 1 end)) end: Elixir prints 12; fz2 run and the built binary print 2, exit 0; fz2 interp stops 'reached entry 1, which analysis proved unreachable'; everything after the call inside the closure is dropped (w/after_call_seq.fz: the dbg after the call never runs). w/captured_map.fz: \u0026Enum.map/2 sent through the mailbox then called: run and binary segfault (rc 139), no output; Elixir [2, 3, 4]. CAUSE as reported: callee_has_no_inhabitants (src/compiler2/jobs/semantic.rs:2635) reads a callee slot that holds a bare name as 'no value can arrive', publishes none for the call, and the code after it is treated as unreachable: the unknown-read-as-bottom the user ruled out; it changes program output. DONE WHEN (adds): both programs print what Elixir prints in run, interp and build (red fixtures Elixir-stamped); the callee rule reads an unused closure's result as unknown, not none (earlier clause).",
+      "timestamp": "2026-12-30T05:41:24Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-30T05:41:23Z"
+  "updated_at": "2026-12-30T05:41:24Z"
 }
