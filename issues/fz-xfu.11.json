@@ -17,11 +17,15 @@
     {
       "text": "DESIGN RULED (coordinator, on remediation 1798611171; supersedes the eager-whole ACK): the pinned laziness stands (semantic_test.rs:1746 guarded_returns_do_not_build_the_whole_type_until_a_reader_asks_for_it is a deliberate cost choice; undoing it needs a bench: distiller compile cycles, prereg, slot). BUILD DESIGN (1): World::activation_return goes; its two readers (return_proof.rs:167 Unanswered.answer, :217 return_text) take the answer through a read that cannot lie (a non-observing projection where \u0026mut World is held; otherwise the slot's own parts, text showing rows rather than a joined whole if that is what the parts give); thread \u0026mut or change the text, no cost question. RED FIRST: the diagnostic for a guarded activation whose whole is not yet projected says what stands there (today empty/None). DESIGN (2) eager whole is NOT proposed here: its own ticket only if a bench shows publish-time unions are free (cycles lead). PREDICTION: types and pins unchanged; text of diagnostics may change where it printed nothing. Removal ledger: World::activation_return and its None-lies contract.",
       "timestamp": "2026-12-30T06:13:27Z"
+    },
+    {
+      "text": "DONE MAIL ACCEPTED (remediation 1798613729; coordinator): #1713 head 43382c895 (ls-remote verified 06:55 UTC), CI run 52695557121 success (test + lint). Design (1): World::activation_return is \u0026mut, a non-observing projection: None means only 'not published'; return_text and open_callees_of cannot lie (Unknown(PartnerRead)); the laziness pin stands (by ruling); red first ('none' shown for int|:answer); threading \u0026mut changed no correct text (changed: 'still being derived' for a published return; 'none' in the types dump); removed: activation_return's lying read (whole_return stays by ruling). CLOSE after #1713 (and #1703) merge + a develop push run containing it is green.",
+      "timestamp": "2026-12-30T06:55:41Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A published return is read whole, whatever rows it has",
   "type": "bug",
-  "updated_at": "2026-12-30T06:13:27Z"
+  "updated_at": "2026-12-30T06:55:41Z"
 }
