@@ -20,11 +20,15 @@
     {
       "text": "BEAM COMPARISON (gc 1798592184, 2026-12-29; the user asked GC directly to compare UnderD's collections with BEAM; counts only, no timing; fz-probes/beam-underd-gc/RESULT.md md5 283fd5a8...): n=48 (19.2M cells allocated), develop dc5b58e01 vs OTP 28 (erts 16.2). Depth 0: fz 130 minor + 65 MAJOR, 10.13M cells copied; BEAM 120 minor + 9 major, 6.14M cell-equivalents: 1.65x the copying, 7x the majors. Depth 40,000: fz 66 + 22, 4.56M; BEAM 117 + 14, 4.10M: close. Policies (from source): BEAM ages a survivor once before promoting it (high-water mark; only mature data promoted; young heap resized from survivors; a major only when the old heap lacks room for the mature data: erl_gc.c ~1496, 701); fz promotes every survivor on its first collection and runs a major when old \u003e 2x what the last major left. HYPOTHESIS to test: the list under construction is promoted at once and dead one iteration later; its dead old bytes fill the 2x trigger, so a major comes about every third collection and re-copies the in-progress list. Relevance: fz-2ix.1 and #1319 both show extra backend stalls in sum walking freshly copied cells; if over-copying is the cause both gaps shrink together. This ticket's promotion-age experiment is the instrument; the young_budget comment (larger young caps measured slower on the distiller): change the promotion age, not the budget.",
       "timestamp": "2026-12-30T00:57:01Z"
+    },
+    {
+      "text": "A1s COUNTS ON UnderD (gc 1798592485, 2026-12-29; local, loaded host, indicative; counts only; fz-probes/beam-underd-gc/RESULT-aging-underd.md; ONE base dc5b58e01; V0 archive 15de5b31 / UnderD bin 2746d611 (byte-equal to the earlier dev arm); A1s patch a1s-on-dc5b58e01.patch 10960caa, archive 8b6ea041, fz2 581a11ab, bin c65fe722; answers equal everywhere). DEPTH 0: V0 130 minor, 65 major, 10.13M cells copied, peak 5.94 MB; A1s 137 minor, 5 major, 8.58M (-15.3%), peak 6.13 MB; BEAM 120 minor, 9 major, 6.14M. DEPTH 40,000: V0 66 minor, 22 major, 4.56M, peak 14.2 MB; A1s 128 minor, 1 major, 8.49M (+86%), peak 7.24 MB; BEAM 117 minor, 14 major, 4.10M. PREDICTIONS: depth 0 H HOLDS (majors \u003c=6, copying -15%, minors in band); depth 40,000 copying MISSED (+86% vs the +-25% band) with majors and minors in band: mechanism from telemetry: budget median 3.39 MB (V0, fed by promoted bytes) -\u003e 2.24 MB (A1s, old + mature) so minors double; per-minor copying 47.9k -\u003e 65.9k cells (the prefix copied into mature, then on into old). READING: RHYTHM at 40,000; split verdict by depth; nothing further built; the next arm (W1 or a young floor) is the user's; 2x trigger SURVIVES (5 majors at depth 0, 1 at 40,000: stays in the ledger as kept); matrix not run (the paper's rule stops at RHYTHM).",
+      "timestamp": "2026-12-30T01:01:39Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A value becomes old only after it survives two collections (the policy round)",
   "type": "task",
-  "updated_at": "2026-12-30T00:57:01Z"
+  "updated_at": "2026-12-30T01:01:39Z"
 }
