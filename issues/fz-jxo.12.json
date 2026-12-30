@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-30T00:38:05Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-jxo",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A straight sequence looks up its semantic bindings in constant time",
   "type": "bug",
-  "updated_at": "2026-12-30T00:38:05Z"
+  "updated_at": "2026-12-30T00:38:48Z"
 }
