@@ -19,11 +19,15 @@
     {
       "text": "RE-SCOPE (remediation 1798613182; coordinator accepts): B stays the design but is really 'a callable's carrier (word or lanes) is decided ONCE, and both the call form and the argument demand read it': transport makes a callee a public word from at least five sources (1 a projection out of a list cell/map/struct transport.rs:1105-1114; 2 read_whole_from_its_cell; 3 a first-class demand (derived_transport_layout); 4 a first-class surface's parameter; 5 a public callable return); if demand misses one, the record says direct while the layout is a word and closure_call_form's 'carries neither' panic fires. DONE (uncommitted; the matrix would be red): red fixtures 02494 (list), 02495 (map), 02496 (captured, list), Elixir-stamped 12 / 12 / 16; all 9 legs red with 'materialize direct-only callable'; census at closure_call_form (matrix 5,700/0, loaded): seam forms 3,490: 1,431 name one owned target (1,389 with a check that cannot fail, 42 with one that can); 2,059 name none; all 1,431 pass today. json conflict check: no overlap. NEXT (own paper revision): the five sources mapped to one rule + a census per source over the 1,431; any of the 1,431 sites may change form or argument demand, so pins may move (rises = the user's). Not a 3:30 job: Remediation stops at red fixtures, census and paper tonight (the user's deadline: pause if time exceeded).",
       "timestamp": "2026-12-30T06:47:04Z"
+    },
+    {
+      "text": "PAPER REVISION (remediation 1798615421; no build): the 'five public-word sources' are ONE rule: callable_layout_from_demand (transport.rs:2443) gives lanes only when a position read settles every target (exact_direct_callable_layout, :1165); only the Terminal and Alternatives recipes pass position reads; projections, public returns, with_value_ref_carrier and first-class demand pass None, so they are words by construction. B = demand's seam-or-direct choice asks that same predicate or reads transport's per-position answer (ONE authority). OPEN: ordering (demand runs before transport): a wait edge from demand to the layout, or move the predicate down to demand. Next census defined: reads None vs Some over the 1,431 (fz-probes/none-unknown/xfu14/PAPER.md 'The five sources are one rule').",
+      "timestamp": "2026-12-30T07:23:47Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A closure taken from a visible map, list, tuple or struct is materialised, not refused as direct-only",
   "type": "bug",
-  "updated_at": "2026-12-30T06:47:04Z"
+  "updated_at": "2026-12-30T07:23:47Z"
 }
