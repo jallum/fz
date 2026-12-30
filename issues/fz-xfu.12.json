@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T06:08:39Z",
+  "description": "Owner: remediation (propose 1798610887, 2026-12-30; PAPER fz-probes/none-unknown/xfu612/PAPER.md, tree 3ec8c203d). Board searched by Remediation (original_entry_id, unwrap_or entry) and re-checked by the coordinator (original entry, entry id space, unwrap_or): nothing equal. FACT: three translations from a pruned entry id back to the original fall back to identity when the pruned id is missing from the map: artifact.rs:218 and jobs/artifact.rs:396 (.unwrap_or(entry)), jobs/artifact.rs:1203 (.unwrap_or(*entry)). The only empty map is MaterializedExecutable::for_test (#[cfg(test)]), which has no entries; in production every pruned id is in range by construction, so the fallback serves no case and could only hide a bug as a wrong position (the epic's pattern: a present answer guessed when missing). FIX: index directly (a missing id panics loudly). RED TEST: none possible (no input reaches it). PREDICTION: nothing moves (pins, jobs, outputs). Removes: three unwrap_or fallbacks; for_test's empty-map accommodation if it only exists to feed them (delete-and-measure). Blocks fz-xfu.7.",
+  "id": "fz-xfu.12",
+  "labels": [],
+  "parent": "fz-xfu",
+  "priority": 2,
+  "status": "open",
+  "title": "A pruned entry's original id is read, never guessed",
+  "type": "task",
+  "updated_at": "2026-12-30T06:08:39Z"
+}
