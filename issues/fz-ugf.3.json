@@ -13,9 +13,15 @@
   "id": "fz-ugf.3",
   "labels": [],
   "parent": "fz-ugf",
+  "comments": [
+    {
+      "text": "USER DECISION (2026-12-29, heard directly by Elixir Parity): land fz-ugf.3 now WITHOUT the 'rest after whole bytes of a binary is binary' typing; that part waits on fz-ugf.18 until fz-9zq.62.121 (and fz-9zq.62.33.2 if needed) lands. Authorized deferral, named. Evidence for the split: binary-rest typing ON costs FRAMES 155 -\u003e 232 analyses through the per-column fold fault (.121); the sound gated fold buys 4.9% of analyses; JSON's review: design sound to pursue, not ready (cross-case links). User: 'so, the course of action is pretty obvious, yes?' after the recommendation (b).",
+      "timestamp": "2026-12-30T00:23:31Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "One bitstring remainder walk; a bound bitstring field is typed by its size and unit",
   "type": "task",
-  "updated_at": "2026-12-29T20:24:36Z"
+  "updated_at": "2026-12-30T00:23:31Z"
 }
