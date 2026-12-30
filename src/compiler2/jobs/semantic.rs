@@ -77,14 +77,39 @@ impl From<FatalError> for WalkStop {
     }
 }
 
-/// A walk's incoming scope, keyed in canonical (sorted) form so two walks
-/// that saw the same values compare equal regardless of insertion order.
-/// This is what makes `SemanticValues` usable as half of a walk-table key:
-/// the entry walk reuses a stored answer only when the whole scope --
-/// delivered value and captures -- matches exactly.
+/// A body has one table of numbered values on its unique path. Each projected
+/// scope holds just its incoming names, ordered so it can key an answer.
+type LinearScope = Scope<ValueMap<Held>>;
+type ProjectedScope = Scope<BTreeMap<ValueId, Held>>;
+type SemanticValues = Scope<dyn Bindings>;
+
+trait Bindings {
+    fn get(&self, id: &ValueId) -> Option<&Held>;
+    fn insert(&mut self, id: ValueId, held: Held);
+}
+
+impl Bindings for ValueMap<Held> {
+    fn get(&self, id: &ValueId) -> Option<&Held> {
+        self.get(id)
+    }
+
+    fn insert(&mut self, id: ValueId, held: Held) {
+        self.insert(id, held);
+    }
+}
+
+impl Bindings for BTreeMap<ValueId, Held> {
+    fn get(&self, id: &ValueId) -> Option<&Held> {
+        self.get(id)
+    }
+
+    fn insert(&mut self, id: ValueId, held: Held) {
+        self.insert(id, held);
+    }
+}
+
 #[derive(Clone, Default, PartialEq, Eq, Hash)]
-struct SemanticValues {
-    held: BTreeMap<ValueId, Held>,
+struct Scope<B: ?Sized> {
     /// Integer constants the source wrote, by value.
     int_constants: BTreeMap<ValueId, i64>,
     /// What a narrowed value admitted before the narrowing, where that differs
@@ -93,6 +118,7 @@ struct SemanticValues {
     /// What each input of the row this walk follows admitted where its callers
     /// passed it. It tells the walks of one function's different callers apart.
     row: Rc<[MapReach]>,
+    held: B,
 }
 
 /// What a walk holds of one value.
@@ -105,7 +131,7 @@ enum Held {
     Unknown,
 }
 
-impl SemanticValues {
+impl<B: Bindings + ?Sized> Scope<B> {
     /// The value's type, when the walk knows it.
     fn get(&self, value: &ValueId) -> Option<&Ty> {
         match self.held.get(value) {
@@ -127,32 +153,15 @@ impl SemanticValues {
         self.entered.remove(&value);
     }
 
-    /// Every value the walk knows, with its type.
-    fn known(&self) -> impl Iterator<Item = (ValueId, Ty)> + '_ {
-        self.held.iter().filter_map(|(value, held)| match held {
-            Held::Known(ty) => Some((*value, *ty)),
-            Held::Unknown => None,
-        })
-    }
-
     /// Binds an input of the row: typed as `ty`, which a clause head may have
     /// narrowed from what the caller `entered` it as.
     fn bind_input(&mut self, types: &Types, value: ValueId, ty: Ty, entered: MapReach) {
         self.held.insert(value, Held::Known(ty));
-        self.keep_entry(types, value, entered);
+        self.keep_entry(types, value, ty, entered);
     }
 
-    /// Narrows a value to `ty` where a decision proved it: the type it was
-    /// bound with stays what it entered as.
-    fn narrow(&mut self, types: &Types, value: ValueId, ty: Ty) {
-        let entered = self.entered(types, value);
-        self.held.insert(value, Held::Known(ty));
-        self.keep_entry(types, value, entered);
-    }
-
-    fn keep_entry(&mut self, types: &Types, value: ValueId, entered: MapReach) {
-        let now = self.get(&value).map(|ty| MapReach::of(types, ty));
-        if now == Some(entered) {
+    fn keep_entry(&mut self, types: &Types, value: ValueId, ty: Ty, entered: MapReach) {
+        if MapReach::of(types, &ty) == entered {
             self.entered.remove(&value);
         } else {
             self.entered.insert(value, entered);
@@ -168,26 +177,11 @@ impl SemanticValues {
         }
     }
 
-    /// Carries `value` from `scope` into this one with what it entered as and
-    /// whether its content is known.
-    fn inherit(&mut self, from: &Self, value: ValueId) {
-        if let Some(held) = from.held.get(&value) {
-            self.held.insert(value, *held);
-        }
-        if let Some(entered) = from.entered.get(&value) {
-            self.entered.insert(value, *entered);
-        }
-    }
-
     /// Binds the input a delivery hands an entry to what the deliverer held,
     /// known or unknown alike.
     fn bind_delivery(&mut self, input: ValueId, held: Held) {
         self.int_constants.clear();
         self.hold(input, held);
-    }
-
-    fn contains_key(&self, value: &ValueId) -> bool {
-        self.held.contains_key(value)
     }
 
     fn is_unknown(&self, value: ValueId) -> bool {
@@ -202,13 +196,42 @@ impl SemanticValues {
     /// holds of each value arrives with that value, so two walks that reach an
     /// entry with the same values are the same walk, whatever else differed
     /// on the paths that brought them.
-    fn empty_scope(&self) -> Self {
-        Self {
+    fn empty_scope(&self) -> ProjectedScope {
+        ProjectedScope {
             held: BTreeMap::new(),
             int_constants: BTreeMap::new(),
             entered: BTreeMap::new(),
             row: self.row.clone(),
         }
+    }
+}
+
+impl ProjectedScope {
+    /// A delivered input or an arm parameter already binds its own name.
+    fn inherit(&mut self, from: &SemanticValues, value: ValueId) {
+        let std::collections::btree_map::Entry::Vacant(slot) = self.held.entry(value) else {
+            return;
+        };
+        if let Some(held) = from.held.get(&value) {
+            slot.insert(*held);
+        }
+        if let Some(entered) = from.entered.get(&value) {
+            self.entered.insert(value, *entered);
+        }
+    }
+
+    /// Only inputs carried into this arm can be narrowed here.
+    fn narrow(&mut self, types: &Types, value: ValueId, ty: Ty) {
+        let Some(Held::Known(previous)) = self.held.get_mut(&value) else {
+            return;
+        };
+        let entered = self
+            .entered
+            .get(&value)
+            .copied()
+            .unwrap_or_else(|| MapReach::of(types, previous));
+        *previous = ty;
+        self.keep_entry(types, value, ty, entered);
     }
 }
 
@@ -221,7 +244,7 @@ impl SemanticValues {
 /// exactly once whose answer maps stay empty.
 #[derive(Default)]
 struct EntryWalkTable {
-    answers: HashMap<super::super::body::ControlEntryId, HashMap<SemanticValues, EntryAnswer>>,
+    answers: HashMap<super::super::body::ControlEntryId, HashMap<ProjectedScope, EntryAnswer>>,
     /// How many entries this walk actually visited, as opposed to answered
     /// from the memo. [`WalkOutcome`] reports it.
     entries_walked: u64,
@@ -263,14 +286,14 @@ impl EntryWalkTable {
         };
     }
 
-    fn get(&self, entry: super::super::body::ControlEntryId, values: &SemanticValues) -> Option<&EntryAnswer> {
+    fn get(&self, entry: super::super::body::ControlEntryId, values: &ProjectedScope) -> Option<&EntryAnswer> {
         self.answers.get(&entry)?.get(values)
     }
 
     fn record(
         &mut self,
         entry: super::super::body::ControlEntryId,
-        memo: Option<(SemanticValues, usize)>,
+        memo: Option<(ProjectedScope, usize)>,
         ty: PathResult,
         selected: &[usize],
     ) {
@@ -730,7 +753,8 @@ fn walk_activation(
     // return evidence comes entirely from the loop over its rows that
     // follows, where its declaration answers for each.
     let lowered_body = (!is_extern).then(|| world.lowered_body(function));
-    let mut value_types = ValueMap::for_values(lowered_body.as_ref().map_or(0, |body| body.value_count()));
+    let value_count = lowered_body.as_ref().map_or(0, |body| body.value_count());
+    let mut value_types = ValueMap::for_values(value_count);
     if let Some(LoweredBody::Clauses {
         clauses,
         entries,
@@ -738,7 +762,7 @@ fn walk_activation(
         ..
     }) = lowered_body.as_deref()
     {
-        let arrivals = Arrivals::from_paths(row_clause_inputs.iter().flatten().map(|(_, paths)| paths.len()).sum());
+        let path_count = row_clause_inputs.iter().flatten().map(|(_, paths)| paths.len()).sum();
         for ((row_entry, row_clauses), inputs) in row_entries.iter().zip(row_clause_inputs).zip(&input_rows) {
             let mut row_return = PathResult::NO_PATH;
             for (clause_id, paths) in row_clauses {
@@ -751,10 +775,7 @@ fn walk_activation(
                     if clause.params.len() > clause_inputs.len() {
                         return Ok(PathResult::Unknown(UnknownWhy::ClauseInputShort));
                     }
-                    let mut values = SemanticValues {
-                        row: row_entry.clone(),
-                        ..SemanticValues::default()
-                    };
+                    let mut values = EntryScope::start(path_count, value_count, row_entry.clone());
                     for ((value, ty), entered) in clause
                         .params
                         .iter()
@@ -763,6 +784,7 @@ fn walk_activation(
                         .zip(row_entry.iter().copied())
                     {
                         values.bind_input(world.types(), value, ty, entered);
+                        merge_value_type(world, &mut value_types, value, ty);
                     }
                     for argument in &clause.arguments {
                         let ty = super::super::dispatch_reachability::project_subject(
@@ -773,8 +795,8 @@ fn walk_activation(
                             argument.subject,
                         );
                         values.insert(argument.parameter, ty);
+                        merge_value_type(world, &mut value_types, argument.parameter, ty);
                     }
-                    merge_value_types(world, &mut value_types, &values);
                     walk_entries(
                         &mut EntryWalker {
                             world,
@@ -787,7 +809,7 @@ fn walk_activation(
                             activation,
                             walk,
                         },
-                        (clause.entry, values, arrivals),
+                        (clause.entry, values),
                     )
                 })?;
                 if clause_return
@@ -1691,7 +1713,7 @@ fn entry_scope(
     values: &SemanticValues,
     delivered: Option<ValueId>,
     params: &[(ValueId, Ty)],
-) -> SemanticValues {
+) -> ProjectedScope {
     let entry = &entries[entry_id.as_u32() as usize];
     let mut scope = values.empty_scope();
     if let Some(source) = delivered
@@ -1704,9 +1726,6 @@ fn entry_scope(
         scope.insert(*param, *value);
     }
     for capture in &entry.captures {
-        if scope.contains_key(capture) {
-            continue;
-        }
         scope.inherit(values, *capture);
     }
     scope
@@ -2116,9 +2135,11 @@ fn emit_atom_names_no_module(atom: &str, function: &str, arity: usize, span: Spa
 /// `add_a` on one arm and `add_b` on the other must publish both closure
 /// identities — `refine_widen` merges the arrows into an anonymous clause
 /// and belongs to activation-key canonicalization.
-fn merge_value_types(world: &mut World, merged: &mut ValueTypes, observed: &SemanticValues) {
-    for (value, ty) in observed.known() {
-        merge_value_type(world, merged, value, ty);
+fn merge_value_types(world: &mut World, merged: &mut ValueTypes, observed: &ProjectedScope) {
+    for (&value, held) in &observed.held {
+        if let Held::Known(ty) = held {
+            merge_value_type(world, merged, value, *ty);
+        }
     }
 }
 
@@ -3968,4 +3989,4 @@ mod semantic_test;
 #[path = "semantic_entry_walk.rs"]
 mod semantic_entry_walk;
 use super::super::entry_walk::walk_entries;
-use semantic_entry_walk::{Arrivals, EntryWalker, Paths};
+use semantic_entry_walk::{EntryScope, EntryWalker, Paths};

@@ -19,8 +19,34 @@ use crate::source::Span;
 use super::identity::{FieldRecipe, FunctionId, ModuleId};
 use super::types::Ty;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(test), derive(PartialOrd, Ord))]
 pub struct ValueId(u32);
+
+#[cfg(test)]
+thread_local! {
+    static VALUE_ID_COMPARISONS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn value_id_comparisons() -> u64 {
+    VALUE_ID_COMPARISONS.get()
+}
+
+#[cfg(test)]
+impl PartialOrd for ValueId {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+#[cfg(test)]
+impl Ord for ValueId {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        VALUE_ID_COMPARISONS.set(value_id_comparisons() + 1);
+        self.0.cmp(&other.0)
+    }
+}
 
 /// Hashing a value id is the cost the dense per-body tables avoid, so tests
 /// count it.
