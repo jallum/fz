@@ -59,11 +59,15 @@
     {
       "text": "EP 1798616130: R5 canon red CAUSED (builder probe; fz-parity-v untouched; diff at fz-probes/ugf19/r5_step1.diff and r5_step1_reads.rs): (1) R5's narrow_by DoesNotHold branch takes an UNCONDITIONAL difference where base and B check disjoint/contained first: R5's fault, fixable in R5; (2) KERNEL GAP filed as fz-9zq.123: a difference of disjoint operands is not reduced to its left operand (00567: %{1 =\u003e :a} \u0026 not(%{:__struct__ =\u003e atom}) minus %Range{} keeps '\u0026 not(%Range{...})' beside its plain equal). Still with the user: .19 B-vs-R5 and .21 split/whole/hold.",
       "timestamp": "2026-12-30T07:35:51Z"
+    },
+    {
+      "text": "DONE ACCEPTED (coordinator, 2026-12-30): #1704 head a92caa967 (ls-remote verified), CI run 52756998501 success (lint, test), MERGEABLE, draft. Closes only after the user merges #1704 and a develop push CI run containing it is green. NOTE: EP pushed under the split after the user answered 'continue' to its three-option question (EP's reading: .19 = B, .21 = split, .15 pin rises NOT approved): a relayed reading of one word, not a ruling by name: the user is asked to confirm.",
+      "timestamp": "2026-12-30T17:56:46Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Types flow forward through a dispatch graph once: each outcome is reached with one type",
   "type": "task",
-  "updated_at": "2026-12-30T07:35:51Z"
+  "updated_at": "2026-12-30T17:56:46Z"
 }
