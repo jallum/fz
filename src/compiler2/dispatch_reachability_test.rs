@@ -205,7 +205,7 @@ fn named_struct_field_constraints_refine_their_exact_root_and_reject_other_famil
         let input = types.tuple(&[input]);
         let reach = calculate_dispatch_reachability(types, &plan, &[input], &[]);
         assert_eq!(reachable_body_ids(&plan, &reach), expected);
-        assert!(!reach.fail_reachable);
+        assert!(!reach.fail_reachable());
     }
     let input = types.tuple(&[named]);
     let reach = calculate_dispatch_reachability(types, &plan, &[input], &[]);
@@ -304,10 +304,10 @@ fn proper_list_domain_is_exhausted_by_zero_one_and_two_plus_rows() {
     let unconstrained_reachability = calculate_dispatch_reachability(&mut types, &total, &[any], &[]);
 
     assert_eq!(reachable_body_ids(&total, &total_reachability), vec![0, 1, 2]);
-    assert!(!total_reachability.fail_reachable);
-    assert!(partial_reachability.fail_reachable);
+    assert!(!total_reachability.fail_reachable());
+    assert!(partial_reachability.fail_reachable());
     assert!(
-        unconstrained_reachability.fail_reachable,
+        unconstrained_reachability.fail_reachable(),
         "the list partition must not consume non-list values"
     );
 }
@@ -442,7 +442,7 @@ fn symbolic_wide_tuple_decision_chain_stays_graph_bounded() {
         reachable_body_ids(&plan, &reachability),
         (0..=width as u32).collect::<Vec<_>>()
     );
-    assert!(!reachability.fail_reachable);
+    assert!(!reachability.fail_reachable());
 }
 
 #[test]
@@ -474,7 +474,7 @@ fn negative_tuple_conjunction_remains_a_conservative_root_alternative() {
     let reachability = calculate_dispatch_reachability(&mut types, &plan, &[input], &[]);
 
     assert!(reachable_body_ids(&plan, &reachability).contains(&1));
-    assert!(!reachability.fail_reachable);
+    assert!(!reachability.fail_reachable());
 }
 
 #[test]
@@ -504,7 +504,7 @@ fn unresolved_negative_tuple_exclusion_keeps_both_dispatch_rows_reachable() {
     let reachability = calculate_dispatch_reachability(&mut types, &plan, &[input], &[]);
 
     assert_eq!(reachable_body_ids(&plan, &reachability), vec![0, 1]);
-    assert!(!reachability.fail_reachable);
+    assert!(!reachability.fail_reachable());
 }
 
 #[test]
@@ -716,7 +716,7 @@ fn unresolved_resource_payload_keeps_matching_type_precondition_reachable() {
     let reachability = calculate_dispatch_reachability(&mut types, &plan, &[input], &[]);
 
     assert_eq!(reachable_body_ids(&plan, &reachability), vec![0, 1]);
-    assert!(!reachability.fail_reachable);
+    assert!(!reachability.fail_reachable());
 }
 
 #[test]
@@ -747,7 +747,7 @@ fn mixed_axis_union_remains_conservative_through_tuple_projection() {
     let reachability = calculate_dispatch_reachability(&mut types, &plan, &[input], &[]);
 
     assert_eq!(reachable_body_ids(&plan, &reachability), vec![0, 1]);
-    assert!(!reachability.fail_reachable);
+    assert!(!reachability.fail_reachable());
 }
 
 /// fz-f98.14.11 — a slot no test looks at comes back exactly as it went
@@ -807,7 +807,7 @@ fn a_nil_map_key_is_the_atom_nil() {
 
     let reachability = calculate_dispatch_reachability(&mut types, &plan, &[input], &[]);
 
-    assert!(reachability.outcomes.len() == 1 && !reachability.fail_reachable);
+    assert!(reachability.outcomes.len() == 1 && !reachability.fail_reachable());
 }
 
 /// A map type that requires a key holds it, so a pattern that names the key
@@ -824,7 +824,7 @@ fn key_pattern_cannot_miss(key: MapKey, pattern: Pattern) -> bool {
     let input = a_map_requiring(key, &mut types);
     let plan = map_pattern(pattern);
     let reachability = calculate_dispatch_reachability(&mut types, &plan, &[input], &[]);
-    reachability.outcomes.len() == 1 && !reachability.fail_reachable
+    reachability.outcomes.len() == 1 && !reachability.fail_reachable()
 }
 
 #[test]
@@ -1293,7 +1293,7 @@ fn a_multi_component_miss_leaves_each_component_unrefined_unless_the_others_matc
 /// Whether a one-entry pattern that pins its key can fail to find it.
 fn pinned_key_can_miss(types: &mut Types, input: Ty, key: Ty) -> bool {
     let plan = map_pattern(Pattern::Pinned(Var::user("k")));
-    calculate_dispatch_reachability(types, &plan, &[input], &[Some(key)]).fail_reachable
+    calculate_dispatch_reachability(types, &plan, &[input], &[Some(key)]).fail_reachable()
 }
 
 /// `Map.get(m, :b)` pins `:b`. A plain map whose type requires `b` holds it, so
@@ -1449,7 +1449,8 @@ fn a_value_a_miss_row_matches_reaches_the_miss_and_not_a_later_row() {
             "a subject of type `{shown}`"
         );
         assert_eq!(
-            reachability.fail_reachable, !truthy,
+            reachability.fail_reachable(),
+            !truthy,
             "a subject of type `{shown}` reaches the miss"
         );
     }
@@ -1951,6 +1952,42 @@ Main.main()
         exact,
         "push/2 is keyed at (:array, []) and (:object, [{{:key, int}}]); got {:?}",
         displayed(&settled, &keys)
+    );
+}
+
+/// What fails a match reaches its miss as the input less what the pattern
+/// matches, when the pattern says exactly which values match: `{:ok, v}` over
+/// `{:ok, int} | {:error, :e} | :none` leaves `{:error, :e} | :none`, as
+/// Elixir's `with ... else` does. `{:ok, 1}` refuses `{:ok, 2}`, so what fails
+/// it keeps every type.
+#[test]
+fn the_rows_that_fail_a_match_are_the_input_less_what_it_matches_exactly() {
+    let element = |pattern| Spanned::dummy(pattern);
+    let ok_tuple = |second| Pattern::Tuple(vec![element(Pattern::Atom("ok".into())), element(second)]);
+    let mut types = Types::new();
+    let ok = types.atom_lit("ok");
+    let int = types.int();
+    let ok_int = types.tuple(&[ok, int]);
+    let error = types.atom_lit("error");
+    let e = types.atom_lit("e");
+    let error_e = types.tuple(&[error, e]);
+    let none = types.atom_lit("none");
+    let refused = types.union(error_e, none);
+    let input = types.union(ok_int, refused);
+
+    let fail_inputs = |types: &mut Types, pattern| {
+        let plan = pattern_dispatch_from_source(SourcePatternRows::lexical(1, vec![row(pattern, 0)])).unwrap();
+        calculate_dispatch_reachability(types, &plan, &[input], &[]).fail_inputs
+    };
+    assert_eq!(
+        fail_inputs(&mut types, ok_tuple(Pattern::Var(Var::user("v")))),
+        vec![vec![refused]],
+        "every {{:ok, int}} matches {{:ok, v}}, so only {{:error, :e}} | :none fails it"
+    );
+    assert_eq!(
+        fail_inputs(&mut types, ok_tuple(Pattern::Int(1))),
+        vec![vec![input]],
+        "{{:ok, 2}} fails {{:ok, 1}}, so a failing value may be any of the input"
     );
 }
 

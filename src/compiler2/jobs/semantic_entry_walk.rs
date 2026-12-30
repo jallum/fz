@@ -519,16 +519,19 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
             .entry(entry_id)
             .or_insert_with(|| ReachedEdges::of(dispatch.plan.clone()))
             .absorb(&reachability);
-        let fail_reachable = reachability.fail_reachable;
-        if fail_reachable && dispatch.plan.last_resort == Some(LastResort::Raise) {
+        if reachability.fail_reachable() && dispatch.plan.last_resort == Some(LastResort::Raise) {
             self.walks.raised.push(input_tys[0]);
         }
+        let miss = dispatch
+            .miss_entry
+            .filter(|_| reachability.fail_reachable())
+            .map(|miss| (miss, reachability.fail_inputs));
         Ok(Arms::new(
             ArmSource::Dispatch { inputs, dispatch },
             values,
             pins,
             reachability.outcome_inputs,
-            dispatch.miss_entry.filter(|_| fail_reachable),
+            miss,
         ))
     }
 
@@ -542,44 +545,36 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
             values,
             pins,
             reachability.outcome_inputs,
-            receive.after.as_ref().map(|after| after.entry),
+            // No message reaches the `after`, so it is entered once and
+            // narrows nothing.
+            receive.after.as_ref().map(|after| (after.entry, vec![Vec::new()])),
         )
     }
 
     /// Enters the next path of the arms, or answers their join once every
-    /// path and the entry after them have answered.
+    /// path of every arm has answered.
     fn advance_arms(&mut self, mut arms: Arms<'a>) -> Next<'a> {
         loop {
-            let Some((edge, paths)) = arms.arm.as_mut() else {
-                match arms.outcomes.next() {
-                    Some((outcome, paths)) => {
-                        arms.arm = Some((arms.source.edge(outcome), Paths::new(paths)));
+            let Some((arm, paths)) = arms.arm.as_mut() else {
+                match arms.pending.next() {
+                    Some((arm, paths)) => {
+                        arms.arm = Some((arm, Paths::new(paths)));
                         continue;
                     }
-                    None => break,
+                    None => return Resumed::Answered(arms.merged),
                 }
             };
-            let edge = *edge;
+            let arm = *arm;
             match paths.next(self.walk) {
                 Some(path) => {
-                    let scope = arms.arm_scope(self.world, self.entries, edge, path);
-                    return Resumed::Enter(Waiting::Arms(arms), (edge.target, EntryScope::Projected(scope)));
+                    let scope = arms.arm_scope(self.world, self.entries, arm, path);
+                    return Resumed::Enter(Waiting::Arms(arms), (arm.target(), EntryScope::Projected(scope)));
                 }
                 None => {
                     let (_, paths) = arms.arm.take().expect("the arm being walked");
                     arms.merged = join_path_results(self.world.types_mut(), arms.merged, paths.finish(self.walk));
                 }
             }
-        }
-        match arms.last {
-            Some(last) => {
-                let scope = entry_scope(self.entries, last, &arms.values, None, &[]);
-                Resumed::Enter(
-                    Waiting::Join { with: arms.merged },
-                    (last, EntryScope::Projected(scope)),
-                )
-            }
-            None => Resumed::Answered(arms.merged),
         }
     }
 
@@ -645,18 +640,35 @@ impl<'a> ArmSource<'a> {
     }
 }
 
-/// The arms of a dispatch or a receive, walked one path at a time, then the
-/// entry after them: a dispatch's miss when a subject can miss, a receive's
-/// `after`. Their answers join.
+/// Where one arm of a dispatch or a receive goes: an outcome's edge, or the
+/// entry after the outcomes, which a dispatch's value that matches none of
+/// them reaches, and a receive's `after`.
+#[derive(Clone, Copy)]
+enum Arm<'a> {
+    Outcome(&'a OutcomeEdge),
+    Miss(ControlEntryId),
+}
+
+impl Arm<'_> {
+    fn target(self) -> ControlEntryId {
+        match self {
+            Self::Outcome(edge) => edge.target,
+            Self::Miss(entry) => entry,
+        }
+    }
+}
+
+/// The arms of a dispatch or a receive, each walked one path at a time: every
+/// outcome some value reaches, then the miss. A dispatch's miss is reached
+/// on the rows that match no outcome. Their answers join.
 struct Arms<'a> {
     source: ArmSource<'a>,
     values: EntryScope,
     pins: Vec<Option<Ty>>,
-    outcomes: std::vec::IntoIter<(OutcomeId, Vec<Vec<Ty>>)>,
+    pending: std::vec::IntoIter<(Arm<'a>, Vec<Vec<Ty>>)>,
     /// The arm being walked, with the paths into it still to walk.
-    arm: Option<(&'a OutcomeEdge, Paths)>,
+    arm: Option<(Arm<'a>, Paths)>,
     merged: PathResult,
-    last: Option<ControlEntryId>,
 }
 
 impl<'a> Arms<'a> {
@@ -665,16 +677,20 @@ impl<'a> Arms<'a> {
         values: EntryScope,
         pins: Vec<Option<Ty>>,
         outcome_inputs: Vec<(OutcomeId, Vec<Ty>)>,
-        last: Option<ControlEntryId>,
+        miss: Option<(ControlEntryId, Vec<Vec<Ty>>)>,
     ) -> Self {
+        let mut pending: Vec<_> = outcome_paths(outcome_inputs)
+            .into_iter()
+            .map(|(outcome, paths)| (Arm::Outcome(source.edge(outcome)), paths))
+            .collect();
+        pending.extend(miss.map(|(entry, paths)| (Arm::Miss(entry), paths)));
         Self {
+            pending: pending.into_iter(),
             source,
             values,
             pins,
-            outcomes: outcome_paths(outcome_inputs).into_iter(),
             arm: None,
             merged: PathResult::NO_PATH,
-            last,
         }
     }
 
@@ -683,18 +699,21 @@ impl<'a> Arms<'a> {
         paths.absorb(world, walk, answer);
     }
 
-    /// The scope `edge`'s entry is entered with on the path `refined_inputs`:
-    /// its parameters are the subjects projected on that path, and a
+    /// The scope `arm`'s entry is entered with on the path `refined_inputs`:
+    /// an outcome's parameters are the subjects projected on that path, and a
     /// dispatch's inputs are narrowed to it.
     fn arm_scope(
         &self,
         world: &mut World,
         entries: &[LoweredEntry],
-        edge: &OutcomeEdge,
+        arm: Arm<'_>,
         refined_inputs: Vec<Ty>,
     ) -> ProjectedScope {
-        let params = edge
-            .arguments
+        let arguments = match arm {
+            Arm::Outcome(edge) => &edge.arguments[..],
+            Arm::Miss(_) => &[],
+        };
+        let params = arguments
             .iter()
             .map(|argument| {
                 (
@@ -709,7 +728,7 @@ impl<'a> Arms<'a> {
                 )
             })
             .collect::<Vec<_>>();
-        let mut scope = entry_scope(entries, edge.target, &self.values, None, &params);
+        let mut scope = entry_scope(entries, arm.target(), &self.values, None, &params);
         if let ArmSource::Dispatch { inputs, .. } = self.source {
             for (input, ty) in inputs.iter().copied().zip(refined_inputs) {
                 scope.narrow(world.types(), input, ty);

@@ -1,0 +1,60 @@
+#---
+# purpose: "A value that fails {:ok, v} <- x is x without {:ok, _}, so with's else sees {:error, :e} | :none and each failed clause of a chained with reaches else without what its own pattern matches; a pattern {:ok, 1} refuses some {:ok, int}, so its else keeps every type"
+# oracle: self
+# oracle.stamp: fdb84f4c7b6e4d18
+# root: main/0
+# snapshot.call_edges: call_edges
+#---
+defmodule Main do
+  def result(0), do: {:ok, 1}
+  def result(1), do: {:error, :e}
+  def result(_), do: :none
+
+  def fallback(0), do: {:ok, 2}
+  def fallback(_), do: :bad
+
+  def plain(x) do
+    with {:ok, v} <- x do
+      {:hit, v}
+    else
+      other -> plain_miss(other)
+    end
+  end
+
+  def literal(x) do
+    with {:ok, 1} <- x do
+      :one
+    else
+      other -> literal_miss(other)
+    end
+  end
+
+  def chained(x, y) do
+    with {:ok, a} <- x, {:ok, b} <- y do
+      {:both, a + b}
+    else
+      other -> chained_miss(other)
+    end
+  end
+
+  def unhandled(x) do
+    with {:ok, v} <- x, do: [v]
+  end
+
+  def plain_miss(x), do: {:plain_miss, x}
+  def literal_miss(x), do: {:literal_miss, x}
+  def chained_miss(x), do: {:chained_miss, x}
+
+  def main() do
+    n = length(System.argv())
+
+    for k <- [n, n + 1, n + 2] do
+      IO.inspect(plain(result(k)))
+      IO.inspect(literal(result(k)))
+      IO.inspect(chained(result(k), fallback(k + 1)))
+      IO.inspect(unhandled(result(k)))
+    end
+  end
+end
+
+Main.main()

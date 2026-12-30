@@ -232,7 +232,8 @@ the inputs and list-shape evidence. Each plan-owned `SubjectId`'s type is projec
 fresh by following its `SubjectSource` recipe from the inputs, not cached
 independently. List-shape evidence rejects contradictory paths without widening
 one list position's observation into another's type. The result names sorted
-reachable outcomes and whether graph failure remains reachable; it does not
+reachable outcomes with the rows each is reached with, and the rows that reach
+graph failure, on which the walk enters the dispatch's miss entry; it does not
 publish a fact or consult `World`.
 
 ## Executable demand is local semantic output

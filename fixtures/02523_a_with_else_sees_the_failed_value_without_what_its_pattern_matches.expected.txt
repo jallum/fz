@@ -1,0 +1,12 @@
+{:hit, 1}
+:one
+{:chained_miss, :bad}
+[1]
+{:plain_miss, {:error, :e}}
+{:literal_miss, {:error, :e}}
+{:chained_miss, {:error, :e}}
+{:error, :e}
+{:plain_miss, :none}
+{:literal_miss, :none}
+{:chained_miss, :none}
+:none
