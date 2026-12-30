@@ -2764,7 +2764,7 @@ fn struct_schema_id(env: &CodegenEnv<'_>, module: &fz_runtime::module_name::Modu
 /// How many fields the tuple `object` has, when its type names one arity.
 fn tuple_field_count<T: Types<Ty = Ty>>(t: &mut T, value_types: &HashMap<Var, Ty>, object: Var) -> FieldCount {
     let any = t.any();
-    let ty = value_types.get(&object).copied().unwrap_or(any);
+    let ty = super::type_pred::born_ty(value_types, object);
     let arity = t.max_tuple_arity(&ty);
     let fields = vec![any; arity];
     let exact = t.tuple(&fields);

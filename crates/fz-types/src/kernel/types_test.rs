@@ -6847,3 +6847,24 @@ fn a_union_holds_both_of_its_operands() {
     }
     assert!(lost.is_empty(), "unions that lose an operand:\n{}", lost.join("\n"));
 }
+
+/// A capture of a closure that may be either of two literals of one lambda
+/// holds what either literal holds there; a callable that names no literal
+/// has no capture a type names.
+#[test]
+fn a_closure_capture_holds_what_each_literal_it_may_be_holds() {
+    let mut t = Types::new();
+    let (int, float) = (t.int(), t.float());
+    let ints = t.closure_lit(ClosureTarget(5), vec![int], 1);
+    let floats = t.closure_lit(ClosureTarget(5), vec![float], 1);
+    let either = t.union(ints, floats);
+    let number = t.union(int, float);
+
+    assert_eq!(t.closure_capture(&ints, 0), Some(int));
+    assert_eq!(t.closure_capture(&either, 0), Some(number));
+    assert_eq!(t.closure_capture(&either, 1), None, "no literal has a second capture");
+    let nil = t.nil();
+    let surface = t.arrow(&[int], nil);
+    let beside = t.union(ints, surface);
+    assert_eq!(t.closure_capture(&beside, 0), None, "a surface names no capture");
+}

@@ -420,7 +420,7 @@ fn tuple_encoding_reprojects_same_arity_partial_transport_by_position() {
         .expect("a second consumer should independently select one nested source field");
     assert_eq!(selectively_encoded, vec![params[1]]);
 
-    let (present_tag, _) = ctx.emit_let(Prim::Const(Const::Int(99)));
+    let (present_tag, _) = ctx.emit_let(Prim::Const(Const::Int(99)), int);
     let value_with_present_discard = NativeBoundValue::Transport {
         shape: source_with_present_discard,
         lanes: std::iter::once(present_tag).chain(params.iter().copied()).collect(),
@@ -1347,8 +1347,9 @@ fn a_guard_helper_reads_its_input_as_the_type_its_caller_handed_it() {
 }
 
 /// A test whose answer the subject's own type gives is not asked, and the
-/// successor it rules out is never lowered. A value typed `none` is one no run
-/// can hold, so native binds none. In 01813 and 02041, a guard helper reads the
+/// successor it rules out is never lowered. So no value is held as what a
+/// passed test proved (`Proven`) when that proof is `none`: no run passes such
+/// a test. In 01813 and 02041, a guard helper reads the
 /// head of an options list that holds only atoms, and its plan, shared with
 /// every caller, asks whether that head is a tuple. The atom's type answers
 /// no, so the tuple's fields are never read.
@@ -1367,7 +1368,7 @@ fn native_binds_no_value_a_settled_test_rules_out() {
                 .find(|body| body.fn_id == function.id)
                 .expect("every native function has its body facts");
             for statement in function.blocks.iter().flat_map(|block| &block.stmts) {
-                if let crate::fz_ir::Stmt::Let(var, prim) = statement
+                if let crate::fz_ir::Stmt::Let(var, prim @ Prim::Proven(_)) = statement
                     && body.value_types.get(var).is_some_and(|ty| types.is_empty(ty))
                 {
                     impossible.push(format!("{} {var:?} = {prim:?}", function.name));
@@ -1376,7 +1377,45 @@ fn native_binds_no_value_a_settled_test_rules_out() {
         }
         assert!(
             impossible.is_empty(),
-            "fixture {fixture:05} binds values typed none: {impossible:#?}"
+            "fixture {fixture:05} holds a value as a proof no run passes: {impossible:#?}"
+        );
+    }
+}
+
+/// Every `Var` a native body binds, by a statement or as a block parameter,
+/// names its value's type: lowering never leaves a reader to make one up.
+/// 00418 unpacks a resumed frame into fields and 00747 joins a guard's answer
+/// and reads a tuple's tag, which are the places a `Var` was minted untyped.
+#[test]
+fn every_var_a_native_body_binds_has_a_type() {
+    for fixture in [418, 747] {
+        let settled = crate::compiler2::drive_harness::Drive::fixture(fixture)
+            .dump_stage(crate::compiler2::dump::DumpStage::Native);
+        let program = settled.native_program();
+        let mut untyped = Vec::new();
+        for body in &program.bodies {
+            let function = program
+                .module
+                .fns
+                .iter()
+                .find(|function| function.id == body.fn_id)
+                .expect("every native body names a function of the module");
+            let bound = function.blocks.iter().flat_map(|block| {
+                let stmts = block.stmts.iter().flat_map(|stmt| match stmt {
+                    crate::fz_ir::Stmt::Let(var, _) => vec![*var],
+                    crate::fz_ir::Stmt::LetMany(vars, _) => vars.clone(),
+                });
+                block.params.iter().copied().chain(stmts).collect::<Vec<_>>()
+            });
+            untyped.extend(
+                bound
+                    .filter(|var| !body.value_types.contains_key(var))
+                    .map(|var| (function.name.clone(), var)),
+            );
+        }
+        assert!(
+            untyped.is_empty(),
+            "fixture {fixture:05}: every bound Var has a type; these have none: {untyped:?}"
         );
     }
 }

@@ -158,12 +158,12 @@ fn run_on_raw_int(
 
 type JitModuleOf = <crate::ir_codegen::backend::JitBackend as crate::ir_codegen::backend::Backend>::Module;
 
-/// A constant whose type was never recorded is an integer all the same: it
-/// compares with a raw integer as that integer held raw does, for every
-/// comparison, with the constant on either side. The comparison asks for no
-/// one-word reference of an integer, which has none.
+/// An integer constant held as its word and kind (`Known`) compares with a raw
+/// integer as that integer held raw does, for every comparison, with the
+/// constant on either side. The comparison asks for no one-word reference of
+/// an integer, which has none.
 #[test]
-fn an_integer_constant_of_no_recorded_type_compares_as_the_raw_integer_it_is() {
+fn an_integer_constant_held_as_a_known_word_compares_as_the_raw_integer_it_is() {
     let ops = [
         BinOp::Eq,
         BinOp::Neq,
@@ -188,7 +188,8 @@ fn an_integer_constant_of_no_recorded_type_compares_as_the_raw_integer_it_is() {
                         let (left, right) = if constant_on_right { (0, 1) } else { (1, 0) };
                         let var_env = HashMap::from_iter([(left, CodegenValue::RawInt(raw)), (right, constant_value)]);
                         let mut types = crate::compiler2::types::Types::new();
-                        let value_types = HashMap::default();
+                        let int = types.int();
+                        let value_types = HashMap::from_iter([(Var(0), int), (Var(1), int)]);
                         let (a, b) = (Var(left), Var(right));
                         let out = match op {
                             BinOp::Eq | BinOp::Neq | BinOp::Identical => {
@@ -210,8 +211,8 @@ fn an_integer_constant_of_no_recorded_type_compares_as_the_raw_integer_it_is() {
     }
 }
 
-/// How a raw scalar of a given kind is held: as a constant of no recorded
-/// type (`Known`) or as the unboxed lane value (`Raw`).
+/// How a raw scalar of a given kind is held: as a constant's word and kind
+/// (`Known`) or as the unboxed lane value (`Raw`).
 #[derive(Clone, Copy, Debug)]
 enum Held {
     KnownInt,
@@ -227,6 +228,14 @@ impl Held {
         match self {
             Held::KnownInt | Held::RawInt => ValueKind::INT,
             Held::KnownAtom | Held::RawAtom => ValueKind::ATOM,
+        }
+    }
+
+    /// The type every value of this kind has.
+    fn ty(self, types: &mut crate::compiler2::types::Types) -> crate::compiler2::Ty {
+        match self.kind() {
+            ValueKind::INT => types.int(),
+            _ => types.atom(),
         }
     }
 
@@ -250,17 +259,9 @@ fn lowers_equality_of(
 ) -> LowerOut {
     let var_env = HashMap::from_iter([(0, left.bind(left_word)), (1, right.bind(right_word))]);
     let mut types = crate::compiler2::types::Types::new();
-    lower_eq_binop(
-        body,
-        &mut types,
-        &HashMap::default(),
-        &var_env,
-        op,
-        Var(0),
-        Var(1),
-        Var(2),
-    )
-    .expect("an equality of two raw scalars lowers")
+    let value_types = HashMap::from_iter([(Var(0), left.ty(&mut types)), (Var(1), right.ty(&mut types))]);
+    lower_eq_binop(body, &mut types, &value_types, &var_env, op, Var(0), Var(1), Var(2))
+        .expect("an equality of two raw scalars lowers")
 }
 
 /// Two raw scalars are decided where they are held: the words are compared, or

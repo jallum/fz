@@ -879,12 +879,17 @@ pub(crate) fn project_subject(
             Some(key) => types.value_at(&source, &key),
             None => types.any(),
         },
-        ProjectionKind::BitstringField(extraction) => match extraction.spec.kind {
-            BitType::Integer | BitType::Utf8 | BitType::Utf16 | BitType::Utf32 => types.int(),
-            BitType::Float => types.float(),
-            BitType::Binary => types.str_t(),
-            BitType::Bits => types.bitstring(),
-        },
+        ProjectionKind::BitstringField(extraction) => bit_field_ty(types, extraction.spec.kind),
+    }
+}
+
+/// The type of what a bitstring field of `kind` reads.
+pub(crate) fn bit_field_ty(types: &mut Types, kind: BitType) -> Ty {
+    match kind {
+        BitType::Integer | BitType::Utf8 | BitType::Utf16 | BitType::Utf32 => types.int(),
+        BitType::Float => types.float(),
+        BitType::Binary => types.str_t(),
+        BitType::Bits => types.bitstring(),
     }
 }
 
