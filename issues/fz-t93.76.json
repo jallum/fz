@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T06:18:52Z",
+  "description": "Source: fz-t93.75 census (bugs-and-cleanup 1798611438, develop c5cdbae35; a lesser-model census audited by B\u0026C reading the lines). Board searched by B\u0026C and re-checked by the coordinator: nothing equal. FACT: cycle-supplied slot mask is 64 wide, jobs/keying.rs:1113 (consumer semantic.rs:3358-3366): a cycle-supplied input slot at index 64 or above is filtered out with no message, so the key is built as if the cycle supplied nothing there. SuppliedSlots (identity.rs:126-134) asserts the same width, but the filter means that assert is never reached from its one caller. Nearest: fz-9zq.62.75.20 'The cycle-supplied slots are a SuppliedSlots' (in progress): the type, not this silent drop. FIX: delete the filter so the type's assert (or a growable set) speaks. RED FIRST: a cycle over a 65-arity function whose slot 64 is cycle-supplied.",
+  "id": "fz-t93.76",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 2,
+  "status": "open",
+  "title": "A function with 64 or more parameters keys its cycle-supplied slots past 63 as if nothing supplied them",
+  "type": "bug",
+  "updated_at": "2026-12-30T06:18:52Z"
+}
