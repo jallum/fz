@@ -44,11 +44,15 @@
     {
       "text": "PAPER + THROWAWAY EXPERIMENT BACK, UNAUDITED (json 1798610932; fz-probes/fold-proposal/system-fold/PAPER.md, raw/; scratch commit 004adbf9c on exp/system-fold, unpushed; treat every line as the author's claim). Author's verdict: the design closes its target shapes but cannot replace today's fold: DO NOT BUILD AS IS. Design tried: each row records its self-call arguments as terms over its own columns; one kernel solve closes them; closed types written back; no symbol enters the walk. CLAIMED: swap2, swap3, g3, g4, g5, g7, r1 and noCC value/3 EQUAL the hand types (all open on develop); seed 206 equal only with list_ty's ladder also deleted; cross.fz not mixed; 00420 unchanged (by text). WRONG: g8 wider than predicted; adv5 worse than develop. The ticket's kernel red as a program also finishes on develop: proves nothing as a program. BROKE (new, green on develop): 10 matrix fixtures + 6 lib tests: 7 fixtures from terms the arm could not read (closure answers, maps, structs, helpers like Enum.reduce building tuples) where it GUESSED 'does not grow' instead of raising (breaks the user's unknown rule); 2 lib tests real losses (a finite chain closed as endless; 'same value' field ties dropped); 02060 and compiler2_contracts undiagnosed. NOT COVERED: growth across two rows or functions; seed 199 open. No removal justified yet. CAVEATS: returns and d_kind's types unchecked; rule-15 counters not ported; the lib run killed with 2 tests unfinished and overlapped the matrix run; some hand rows (red, g7, seed206) derived AFTER a first run (not predictions). JSON's read: a useful negative with one positive core: a system solved per row closes the seven mutual-growth witnesses when terms are readable; what fails is reading terms after the fact.",
       "timestamp": "2026-12-30T06:09:30Z"
+    },
+    {
+      "text": "OWNER ASSIGNED (coordinator, on the user's direction 2026-12-30, genuine: 'assign someone to deal with fz-9zq.62.121, as work seems like it'll grind to a halt if not diagnosed and addressed.'): json (holds the paper, the throwaway experiment 004adbf9c and its audit). It BLOCKS: fz-ugf.18 and fz-9zq.93 (formal); causes B of fz-t93.10 (9 of the 18 budget-deletion runaways: 01977-01979, v5, v5c, v8, a7, a6, a2); related: fz-9zq.93.13 (g8). FIRST DELIVERABLE: a DIAGNOSIS the user can rule on: (1) why each of the 7 'unreadable' fixtures and the 2 lib losses fail (closure answers, maps, structs, Enum.reduce-built tuples, a finite chain closed as endless, same-value field ties dropped) classified by cause; (2) the design that makes the terms READABLE (record at construction, not read after the fact?) so that no guess is needed: a term that cannot be read stays unknown (a hard error at use), never 'does not grow'; (3) what the user must decide, as questions with a recommendation; then BUILD (test first) the moment the design is ruled or needs no ruling. Resources: fz-probes/fold-proposal/system-fold/PAPER.md, growth-now/AUDIT.md, fz-probes/77-21-frames/ (Remediation's kernel-fold experiments), t93-10/PAPER.md (B's witnesses).",
+      "timestamp": "2026-12-30T06:26:37Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Unknowns that are recursive through each other are closed together",
   "type": "bug",
-  "updated_at": "2026-12-30T06:09:30Z"
+  "updated_at": "2026-12-30T06:26:37Z"
 }
