@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T03:20:25Z",
+  "description": "Owner: remediation (note 1798600797, 2026-12-29; found re-applying fz-xfu.6.2's WIP on 2d51b0c27). Board searched by the coordinator (direct closure, capture layout, closure's capture, unbound, absent value): nothing equal; nearest fz-xfu.6.9 (first-class retained capture; sibling) and fz-sc8.400 (native asks a whole value which union member: different). FACT, EXISTING and DEVELOP-VISIBLE in BOTH backends, independent of .6.2: probe /Users/j5n/Workspace/fz-probes/none-unknown/xfu62/direct_capture_no_try.fz (13 lines): c = fn a -\u003e a + 1 end; for f \u003c- [c, fn a -\u003e a end], do: IO.inspect(run(f)); r = call_with(fn x -\u003e ignore(c, x) end, 5); IO.inspect(r) (ignore(_f, x) = x). At origin/develop c5cdbae35, at #1713's 2d51b0c27 and with .6.2: native: 'materialize absent value ... Ty(49)'; interp: prints 1, 0, then 'backend value 0 is unbound': the run stops after the for and the user loses the rest of the program's output. A try variant (direct_capture_in_try.fz) fails the same: any entry boundary between c's use and the closure is enough. CAUSE (traced from 02044's backend dump): v3 (the Tally collector) is first-class elsewhere in the executable so its value layout is value_ref (a stored word); entry e3 receives v3 through its capture slot, which follows DEMAND: e3's only use is to capture it in the DIRECT closure v5 (lambda@13, construction: none) whose executable ignores that input, so the slot demand is ignore and e3 gets v3 as nothing; v5's layout is assembled (assemble_local_callable, transport.rs) from the captured VALUE's executable-wide layout (value_ref), not from v5's capture demand (ignore): building v5 asks for a v3 the entry never received. TWO AUTHORITIES: a direct closure's capture layout (copied from the value's layout) vs the entry's capture slot (from demand). DESIGN (to paper, with its own census): a non-first-class closure's capture layout is derived from its capture demand, the same authority as the entry slot; an ignored capture has no lanes; a callable called only by name rebuilds from its shape; a first-class closure keeps the retained-whole rule (.6.9) unchanged. DONE WHEN: red first: the probe as a fixture (Elixir-stamped): red in run and interp today, green in all three modes; 02044 green under .6.2; removal ledger of the second authority; pins only fall; gate --workspace + matrix. Blocks fz-xfu.6.2.",
+  "id": "fz-xfu.6.10",
+  "labels": [],
+  "parent": "fz-xfu.6",
+  "priority": 1,
+  "status": "open",
+  "title": "A direct closure's capture layout is what the closure asks of the capture",
+  "type": "bug",
+  "updated_at": "2026-12-30T03:20:25Z"
+}
