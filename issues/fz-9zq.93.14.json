@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T05:26:04Z",
+  "description": "Owner: json (reply 1798608342, 2026-12-30; growth-now cause 3: fz-probes/fold-proposal/growth-now/NOTES.md + AUDIT.md; ledger G-50). Board searched by the coordinator (rebase, conclusion, raw push, closed type): nothing equal; nearest fz-9zq.62.62 (do not rebase a receiver when only unsupported source-stack seeds change) and fz-9zq.62.52: related, not equal. FACT: witness noCC: the fold answers the right type at job 86; a rebased conclusion (src/compiler2/jobs/semantic.rs:2380) replaces it with raw pushes at job 122; after that the rows change as sets under a constant joined set. DONE WHEN: red = noCC keeps job 86's closed type through the rebase (finishes); closing does not depend on head spelling; a rebased replacement keeps the closed answer; pins only fall; gate --workspace + matrix.",
+  "id": "fz-9zq.93.14",
+  "labels": [],
+  "parent": "fz-9zq.93",
+  "priority": 1,
+  "status": "open",
+  "title": "A rebased conclusion keeps the closed type the fold gave its column",
+  "type": "bug",
+  "updated_at": "2026-12-30T05:26:04Z"
+}
