@@ -9,9 +9,15 @@
   "id": "fz-9x7.11.17",
   "labels": [],
   "parent": "fz-9x7.11",
+  "comments": [
+    {
+      "text": "PAPER ACCEPTED (coordinator read /Users/j5n/Workspace/fz-probes/beam-underd-gc/PAPER-survivor-budget.md md5 f14d40a80dd810a9654a8006f92d8340; artifact https://claude.ai/artifact/Egg7X4W2vfttn1TC8QUWWw): arm S1 on #1373 61a7affd7: young budget = state set by collections: t = max(3s, L/8, BUDGET_FLOOR) capped; grow at once if t \u003e budget; shrink only if 4s \u003c budget; after a major budget = max(budget, L/8) capped; major trigger, promote-at-once, binary budget unchanged (binary budget named, out of scope). Per-workload count predictions registered before any build; the TRADE is stated (fewer minors where much survives: UnderD 0, enum; more minors where much is held and little survives: dist, survive, deadbinlive; the young_budget comment records the distiller ran SLOWER with a larger young generation); readings HOLDS/PARTIAL/MISS; matrix only on HOLDS before any bench prereg; removal ledger: the formula and doc, should_gc's doc text, gift_test.rs:765 due_by_the_budget_formula rewritten, docs (reduction-yielding.md, runtime-telemetry.md, scheduler-zero-arg-closures.md, guides/memory.html), kept: live_total, BUDGET_FLOOR; new pins in _test.rs. USER: 'proceed' relayed by gc (in session; recorded as relayed, not heard by me): approval of the paper as registered with the binary budget out of scope.",
+      "timestamp": "2026-12-30T04:47:17Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "The young budget is sized from what survives a collection, not from the old generation's bytes",
   "type": "task",
-  "updated_at": "2026-12-30T03:57:47Z"
+  "updated_at": "2026-12-30T04:47:17Z"
 }
