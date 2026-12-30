@@ -1833,16 +1833,16 @@ fn misses_that_disagree_on_a_list_shape_still_reach_the_empty_list_clause() {
     );
 }
 
-/// A guard proves nothing of its subject, so the clauses after
-/// `f(x) when is_integer(x) or is_float(x)` are keyed at everything the
-/// first clause's type test does not take. Reaching each node once leaves
+/// An ordered comparison proves nothing of its subject's type (Elixir does
+/// not narrow on it), so the clauses after `f(x) when x < 0` are keyed at
+/// everything the first clause's type test does not take. Reaching each node once leaves
 /// that as it was.
 #[test]
 fn clauses_after_a_guard_that_proves_nothing_are_keyed_at_what_the_type_test_left() {
     let source = r#"
 defmodule Main do
   def f(x) when is_integer(x), do: {:one, g1(x)}
-  def f(x) when is_integer(x) or is_float(x), do: {:two, g2(x)}
+  def f(x) when x < 0, do: {:two, g2(x)}
   def f(x), do: {:three, g3(x)}
 
   def g1(x), do: x
@@ -1850,7 +1850,7 @@ defmodule Main do
   def g3(x), do: x
 
   def main() do
-    xs = [1, 2.5, :a]
+    xs = [1, 2.5, :a, -1.5]
     Enum.each(xs, fn x -> IO.inspect(f(x)) end)
   end
 end

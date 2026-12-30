@@ -1,0 +1,42 @@
+#---
+# purpose: "a guard or whose sides each test one subject for exactly a type is one type question over their union: x in [:a, :b], is_integer(x) or is_float(x), x === :a or is_integer(x) and x not in [:a, :b] send every value to the clause Elixir picks, and a helper after the membership's miss edge sees the subject without :a and :b"
+# oracle: self
+# oracle.stamp: 13f20bd77a1228e9
+# root: main/0
+# snapshot.call_edges: call_edges
+#---
+defmodule Main do
+  def pick(0), do: :a
+  def pick(1), do: :b
+  def pick(2), do: :c
+  def pick(3), do: 1.0
+  def pick(n), do: n
+
+  def member(x) when x in [:a, :b], do: {:member_hit, x}
+  def member(x), do: member_miss(x)
+
+  def number(x) when is_integer(x) or is_float(x), do: {:number_hit, x}
+  def number(x), do: {:number_miss, x}
+
+  def mixed(x) when x === :a or is_integer(x), do: {:mixed_hit, x}
+  def mixed(x), do: {:mixed_miss, x}
+
+  def not_member(x) when x not in [:a, :b], do: {:not_member_hit, x}
+  def not_member(x), do: {:not_member_miss, x}
+
+  def member_miss(x), do: {:member_miss, x}
+
+  def main() do
+    n = length(System.argv())
+
+    for k <- [n, n + 1, n + 2, n + 3, n + 4] do
+      v = pick(k)
+      IO.inspect(member(v))
+      IO.inspect(number(v))
+      IO.inspect(mixed(v))
+      IO.inspect(not_member(v))
+    end
+  end
+end
+
+Main.main()

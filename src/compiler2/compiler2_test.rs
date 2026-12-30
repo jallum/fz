@@ -525,7 +525,7 @@ end
 }
 
 #[test]
-fn a_guard_or_of_callable_tests_is_one_guard_that_reads_the_callable() {
+fn a_guard_or_of_callable_type_tests_is_one_type_question_that_does_not_read_the_callable() {
     let program = |guard: &str| {
         format!(
             "\
@@ -540,12 +540,15 @@ end
         )
     };
 
-    assert_eq!(construction_wrappers_of(&program("is_function(g)")), 0);
-    for guard in ["is_function(g) or is_atom(g)", "callable?(g) or is_atom(g)"] {
+    for guard in [
+        "is_function(g)",
+        "is_function(g) or is_atom(g)",
+        "callable?(g) or is_atom(g)",
+    ] {
         assert_eq!(
             construction_wrappers_of(&program(guard)),
-            1,
-            "`{guard}`: an or of two live sides is one guard, so it reads the callable whole"
+            0,
+            "`{guard}`: each side tests one type of g, so the or is one type question and no guard reads the callable"
         );
     }
 }

@@ -122,14 +122,14 @@ fn a_negated_type_test_is_the_question_for_the_complement_type_and_no_guard() {
 }
 
 #[test]
-fn an_or_of_type_tests_is_one_row_whose_guard_is_the_or() {
+fn an_or_of_type_tests_is_one_type_question_over_their_union() {
     let plan = planned().plan("either", 1);
 
-    assert_eq!(plan.guards.len(), 1, "the disjunction is the guard the row runs");
+    assert!(plan.guards.is_empty(), "is_integer(x) or is_binary(x) keeps no guard");
     assert_eq!(
         type_question_count(&plan),
-        0,
-        "neither is_integer(x) nor is_binary(x) is asked as a type of its own"
+        1,
+        "x is asked once, whether it is an integer or a binary"
     );
 }
 
@@ -167,15 +167,18 @@ fn a_spec_form_predicate_narrows_the_body_as_is_integer_does() {
 }
 
 #[test]
-fn a_negated_or_of_two_live_tests_stays_the_one_guard() {
+fn a_negated_or_of_two_type_tests_is_the_complement_of_their_union() {
     let plan = planned_from(1897).plan("shape", 1);
 
-    assert_eq!(
-        plan.guards.len(),
-        1,
-        "the or is one row's guard, and a not of it has no complements to ask"
+    assert!(
+        plan.guards.is_empty(),
+        "is_list(x) or is_map(x) is one type question, and not of it is its complement"
     );
-    assert_eq!(type_question_count(&plan), 0, "no complement is asked");
+    assert_eq!(
+        type_question_count(&plan),
+        1,
+        "x is asked once, whether it is neither a list nor a map"
+    );
 }
 
 #[test]

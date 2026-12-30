@@ -178,7 +178,9 @@ impl<TypeHandle: Clone + PartialEq> Conjunction<TypeHandle> {
 }
 
 /// Most ways facts may hold at once. A disjunction with more than one live
-/// side is not split into a row for each side: it stays one row, with the
+/// side is not split into a row for each side: it is one type question when
+/// every side asks one subject questions that hold of exactly a type
+/// (`Alternatives::type_union`), and otherwise stays one row, with the
 /// disjunction as the guard residue the row still runs. Only a conjunction of
 /// single ways, a complement of one, and an `or` with one live side unfold.
 const MAX_ALTERNATIVES: usize = 1;
@@ -307,25 +309,59 @@ impl<TypeHandle: Clone + PartialEq> Alternatives<TypeHandle> {
     /// Either holds, the sides tried in order. `None` when an earlier side may
     /// raise, because a row cannot tell an exception that ends the guard from
     /// a false that goes on to the next side, or when the sum is longer than a
-    /// plan keeps.
-    fn or(sides: Vec<Self>) -> Option<Self> {
+    /// plan keeps and is not one type question (`type_union`).
+    fn or(
+        sides: Vec<Self>,
+        union: &mut impl FnMut(&[Vec<Region<TypeHandle>>]) -> Option<Region<TypeHandle>>,
+    ) -> Option<Self> {
         let (last, earlier) = sides.split_last()?;
         if !earlier.iter().all(Self::cannot_raise) {
             return None;
         }
         let ways: Vec<_> = sides.iter().flat_map(|side| side.ways.iter().cloned()).collect();
-        let live = ways.iter().filter(|way| way.refused.is_none()).count();
-        if live > MAX_ALTERNATIVES {
-            return None;
+        let live: Vec<_> = ways.iter().filter(|way| way.refused.is_none()).collect();
+        if live.len() > MAX_ALTERNATIVES {
+            return Self::type_union(&live, union);
         }
-        if live == 0 {
+        if live.is_empty() {
             return Some(last.clone());
         }
         Some(Self::normalized(ways))
     }
 }
 
-impl<TypeHandle> Alternatives<TypeHandle> {}
+impl<TypeHandle: Clone + PartialEq> Alternatives<TypeHandle> {
+    /// Ways that each ask only questions of one subject, as the one question
+    /// that holds exactly where any of them does: a type test over the union
+    /// of the types they pass, when each holds of exactly a type and the
+    /// resolver can write the union as a run-time type test. `None` otherwise.
+    fn type_union(
+        ways: &[&Conjunction<TypeHandle>],
+        union: &mut impl FnMut(&[Vec<Region<TypeHandle>>]) -> Option<Region<TypeHandle>>,
+    ) -> Option<Self> {
+        let subject = ways.first()?.questions.first()?.predicate.subject;
+        let regions = ways
+            .iter()
+            .map(|way| {
+                let asks_only_subject = way.cannot_raise()
+                    && !way.questions.is_empty()
+                    && way
+                        .questions
+                        .iter()
+                        .all(|question| question.predicate.subject == subject);
+                asks_only_subject.then(|| {
+                    way.questions
+                        .iter()
+                        .map(|question| question.predicate.region.clone())
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let mut way = Conjunction::default();
+        way.ask(RegionQuestion::new(RegionPredicate::new(subject, union(&regions)?)));
+        Some(Self::single(way))
+    }
+}
 
 /// What a clause answers once its patterns and guard matched.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -658,10 +694,12 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
         Ok(admitted.negated(&mut |regions| resolver.complement(regions)))
     }
 
-    /// A conjunct that is an `or` with one live side, as the facts of that
-    /// side: each side is admitted as a guard of its own, so it unfolds and asks
-    /// as one does. `None` when it is not an `or`, when more than one side is
-    /// live, or when a side before the last may raise; it stays one guard.
+    /// A conjunct that is an `or`, as the facts of its one live side, or as
+    /// one type question when its live sides each ask one subject a question
+    /// that holds of exactly a type: each side is admitted as a guard of its
+    /// own, so it unfolds and asks as one does. `None` when it is not an `or`,
+    /// when its live sides are no such union, or when a side before the last
+    /// may raise; it stays one guard.
     fn admit_or<F: PatternResolver<TypeHandle>>(
         &mut self,
         conjunct: &Spanned<Expr>,
@@ -682,7 +720,7 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
             }
             admitted.push(ways);
         }
-        Ok(Alternatives::or(admitted))
+        Ok(Alternatives::or(admitted, &mut |ways| resolver.union(ways)))
     }
 
     /// A conjunct as the one way it can be read when nothing in it unfolds:
