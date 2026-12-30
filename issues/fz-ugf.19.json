@@ -40,11 +40,15 @@
     {
       "text": "DIRECTION (user, heard directly by elixir-parity; relayed 1798609908): 'it seems like we should be folding here, and not dealing with special cases.' B as built (WIP 1302d2140: rows over inputs + a binding split bolted on after, net +116) is a HALF-STEP. R5 (designer): the pass's rows are over the plan's SUBJECTS (bindings are subjects, paired by construction); the caller-carried pairing is split once at the seed; the pass is seeded with ALL of an activation's rows; one disjoint split/merge rule everywhere. Expected deletions: the binding split (split_bindings/binding_groups/projection_alternatives for bindings), the per-row entry loop, the ReachedEdges union across runs; Paths becomes judging a union. TARGET: net-negative production lines. .19 is then rebuilt ONCE in that shape. Rip-out group B continues in fz-parity-u as evidence (B1 budget numbers to the coordinator and bugs-and-cleanup).",
       "timestamp": "2026-12-30T05:51:59Z"
+    },
+    {
+      "text": "TWO NOTES I MISSED IN A COMBINED OUTPUT (found in .read; recorded now): (1) USER DECISION (heard directly by EP, note 1798609466): DROP the visit-once node_reached event ('agreed drop'): rip A3 stays: no tel parameter, no event, no NullTelemetry in dispatch.rs. (2) WIDENING CAUSE (BUILD_LEDGER.md): B's merge is EXACT (Types::union; no merge or dispatch creates a value no row held; value witnesses against each row separately); the wider key comes from activation-key normalisation (World::canonical_activation_key_inner -\u003e Types::activation_key_arrow), which BASE also does: in 01965 the recursive UU.gc_grow/4 slot 1 is keyed non_empty_list(int|binary, binary|[]) on both; B-only: gc_grow/4 and gc_1/2 slot 0 get [head: int, cells: int|binary|binary|[]] and keying drops head: int: B EXPOSES keying's existing widening on more paths (6 fixtures; 24 inputs / 27 returns wider). Filed fz-ugf.21 (keying). The user's ruling on the exposure is pending (EP recommends accept + fix keying under fz-ugf.21). R5 will say whether rows over subjects change which argument types reach keying.",
+      "timestamp": "2026-12-30T05:52:34Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Types flow forward through a dispatch graph once: each outcome is reached with one type",
   "type": "task",
-  "updated_at": "2026-12-30T05:51:59Z"
+  "updated_at": "2026-12-30T05:52:34Z"
 }
