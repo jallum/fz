@@ -7,9 +7,15 @@
   "id": "fz-t93.79",
   "labels": [],
   "parent": "fz-t93",
+  "comments": [
+    {
+      "text": "OBSERVATION (bugs-and-cleanup 1798613309; /Users/j5n/Workspace/fz-probes/t93-79/wide{63,64,65}.fz; Elixir 1.19.4 'atom atom atom' for all three arities; fz2 develop c5cdbae35 stock): arity 63 and 64: interp, run, build all match (the probe does NOT show the alias at 64); arity 65: interp, run and build ALL PANIC at crates/fz-types/src/kernel/closure_surface_var.rs:25 (the stride assert), rc 101: legal Elixir refused by an uncontrolled panic. DECISION (coordinator): (b) fix by construction, red first: wide65 fixture (compiles and prints Elixir's answer on the three paths) + a kernel test that a 64-argument closure's last argument and its return are different vars; return var gets its own slot outside the argument range (stride 256: args 0..=254, return 255); fn_id stays below BINDER_TAG/256 = 2^22 (assert stays as a STATED loud limit with its message; note it in fz-t93.75's (b) list: it replaces the 2^24 headroom); decode_closure_surface_var, fixture_facts.rs:309, addressed.rs:119-123 change from *64 to the constant's name; language rule arity \u003e 255 is a compile error where def/defp/fn/\u0026f/N is formed (Elixir's own message) with a 256-param fixture; if no single place forms them, mail before adding one. fz-t93.76's reach waits on this fix.",
+      "timestamp": "2026-12-30T06:48:43Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A closure's 64th argument shares its return type variable",
   "type": "bug",
-  "updated_at": "2026-12-30T06:19:00Z"
+  "updated_at": "2026-12-30T06:48:43Z"
 }
