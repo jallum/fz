@@ -11,7 +11,7 @@
   "parent": "fz-xfu",
   "priority": 1,
   "status": "open",
-  "title": "A return that concludes closes the clause-level results it proves: settled data holds no open state a proof has closed",
+  "title": "A clause's outcome says answers, silent or open",
   "type": "task",
-  "updated_at": "2026-12-30T05:05:15Z"
+  "updated_at": "2026-12-30T05:06:06Z"
 }
