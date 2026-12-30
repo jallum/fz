@@ -18,6 +18,7 @@ use super::super::executable_facts::{
 use super::super::executable_facts::{TransportOrigin, collect_value_origins};
 use super::super::identity::{ExecutableKey, ExecutableNeed, FunctionId};
 use super::super::incoming_inputs::{IncomingInputRole, IncomingInputSource, IncomingInputSources, InputSlot};
+use super::super::pruned_body::as_run;
 use super::super::semantic::{
     CallableConstructionTargetKey, CallableDemand, CallableFlowEdge, CallableFlowFact, CallableSurface, CallableTarget,
     ExecutableRuntimeDemand, RuntimeDemand, SettledCallSite, ShapeDemand, TargetDemandContribution, callee_check,
@@ -1464,7 +1465,8 @@ impl EntryWalk for DemandWalk<'_, '_> {
     }
 
     fn resume(&mut self, mut visit: DemandVisit, answered: Option<LiveDemands>) -> ResumeResult<Self> {
-        let (steps, tail) = self.as_lowered(visit.entry);
+        let entries = self.entries;
+        let (steps, tail) = as_run(&entries[visit.entry.as_u32() as usize], self.facts.reaches(visit.entry));
         match tail {
             LoweredTail::Value { value, dest } => {
                 visit.live = match self.delivery(dest, answered, *value, None) {
@@ -1692,18 +1694,6 @@ impl<'a> DemandWalk<'a, '_> {
     /// What an entry demands of every value it reads, once its tail has: its
     /// steps, read backwards, turn demands on the values they define into
     /// demands on the values they read.
-    /// The steps and tail of `entry` as the code that runs has them: an entry
-    /// control never reaches is lowered with no steps and an unreachable
-    /// tail, so it reads nothing.
-    fn as_lowered(&self, entry: ControlEntryId) -> (&'a [LoweredStep], &'a LoweredTail) {
-        const UNREACHED: &LoweredTail = &LoweredTail::Unreachable;
-        if !self.facts.reaches(entry) {
-            return (&[], UNREACHED);
-        }
-        let entry = &self.entries[entry.as_u32() as usize];
-        (&entry.steps, &entry.tail)
-    }
-
     fn finish_live(
         &mut self,
         steps: &[LoweredStep],
