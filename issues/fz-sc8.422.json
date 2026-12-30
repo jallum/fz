@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T01:39:40Z",
+  "description": "Owner: elixir-parity (proposal 1798594759, 2026-12-29; board searched FatalError, zero targets, no target, diagnostic, merge_call, silent fatal, protocol miss; nearest: fz-xfu.6.6 (where a refused no-target call is reported), fz-sc8.326 (single_target on an empty summary), fz-3sy.27 (one emit_job_diagnostic): none equal). FACT: merge_call_targets with two no-target summaries fails with no diagnostic. REPRO on the fz-ugf.5 branch: make module_impl_target_ty require every field, then compile Enum.to_list(Stream.map(Map.put(%%{}, 1, 1), \u0026(\u00261))): the compile fails with no diagnostic. DONE WHEN: merge_call_targets merges two no-target summaries, keeping the last resort, with a semantic_test.rs unit test; any merge failure that remains emits a diagnostic. Does not block fz-ugf.5.",
+  "id": "fz-sc8.422",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "Two walks of one callsite that each resolve to no target merge into one call, never a bare FatalError",
+  "type": "bug",
+  "updated_at": "2026-12-30T01:39:40Z"
+}
