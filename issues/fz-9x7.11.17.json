@@ -21,11 +21,15 @@
     {
       "text": "REVISED PAPER S2 (gc 1798606522; read-only, nothing built; fz-probes/beam-underd-gc/PAPER-S2.md md5 c64fb2afa2287a6b34383c0d351cda7c). Q1: frames belong in 'survivors': YES (BEAM need_after = young survivors + need + stack_size, erl_gc.c:1521; fullsweep :2081; fz walks its out-of-heap frames every minor; the pinned intent in process_test ...includes_the_live_region_bytes says the same). Q2: the process word is NOT needed: a u32 cannot hide in the heap tail (Resumable 2 + counts_memory 1 + 1 pad + outside_baseline_slots 4 = one full word); replaying S1's telemetry the hysteresis held the budget off the plain target in \u003c=16%% of minors on every workload and only by 1.02-1.29x; BEAM's reason for hysteresis (resizing reallocates) has no fz counterpart: S2 drops it. ARM S2 (one function body): young_budget = min(cap, max(3 x (last_minor_copied_bytes + outside_baseline_slots x 16), live_baseline/8)); floor unchanged; NO new field, NO layout change; should_gc stays a pure function of the heap's state (determinism by construction). NOT FIXED, stated: reqrep's floor threshold (client holds 4,096 old + 160 frame bytes, allocates 4,128 per request: S2 sits at the floor and collects every request; today's 4,256 was a lucky margin): a priced trade, no special rule. PREDICTIONS #1373 -\u003e S2: UnderD depth 0 minors 62-75, majors 42-50, total 78-92 MB, peak 7.5-9.5 MB; depth 40,000 (frames 1.46 MB; budget near the 7.4 MB cap): minors 28-45, majors 10-18, total 30-50 MB, peak 12-18 MB; other rows within +-10%% of S1; reqrep ~40,000 collections. CYCLE MAGNITUDES (copying basis 0.3-1 cycles/byte ASSUMED, no resolved bench figure: the bench scores it): depth 0 -7..-24%% per list; depth 40,000 -4..-13%%; dist -2..-7%%; survive +1..+3%%; reqrep \u003c= +3.5%% (bound: develop's msg ran 3,752 more near-empty collections than #1373's with cycles unresolved (+-1%% of 176M), so \u003c= ~500 cycles per empty collection; crossed code, stated). PINS predicted: process_abi shell GREEN; region-bytes budget test GREEN; gift tip and table_max RED (both pin 'tip fitted to budget = live'): rises, the user's. Bench prereg would include S1 (already built) to price the floor and the hysteresis.",
       "timestamp": "2026-12-30T04:55:39Z"
+    },
+    {
+      "text": "USER ANSWERS (in session to GC; verbatim choices relayed by gc 1798611650; recorded as relayed): (1) 'Build S2 (Recommended)'; (2) 'Recast both (Recommended)' (the gift tip and heap_test table_max pins recast, not allowed-to-rise); (3) 'Accept the trade (Recommended)' (the reqrep priced trade \u003c= +3.5%). GC builds S2 in fz-lb, the only builder: counts first (UnderD at both depths plus the 17 workloads), then the runtime lib tests; the two tests are recast only after the counts read HOLDS, as part of landing, not in the probe. Bench cycles remain the measure of the trade (cycles lead).",
+      "timestamp": "2026-12-30T06:20:59Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The young budget is sized from what survives a collection, not from the old generation's bytes",
   "type": "task",
-  "updated_at": "2026-12-30T04:55:39Z"
+  "updated_at": "2026-12-30T06:20:59Z"
 }
