@@ -1,0 +1,40 @@
+Main.chained/2[:none | {:error, :e} | {:ok, int}, :bad | {:ok, int}] | @482-487 | direct | Kernel.+/2(int, int) => int => int
+Main.chained/2[:none | {:error, :e} | {:ok, int}, :bad | {:ok, int}] | @513-532 | direct | Main.chained_miss/1(:bad) => {:chained_miss, :bad} => {:chained_miss, :bad}
+Main.chained/2[:none | {:error, :e} | {:ok, int}, :bad | {:ok, int}] | @513-532 | direct | Main.chained_miss/1(:none | {:error, :e}) => {:chained_miss, :none | {:error, :e}} => {:chained_miss, :none | {:error, :e}}
+Main.literal/1[:none | {:error, :e} | {:ok, int}] | @369-388 | direct | Main.literal_miss/1(:none | {:error, :e} | {:ok, int}) => {:literal_miss, :none | {:error, :e} | {:ok, int}} => {:literal_miss, :none | {:error, :e} | {:ok, int}}
+Main.main/0[] | @768-789 | direct | Kernel.length/1([binary]) => int => int
+Main.main/0[] | @775-788 | direct | System.argv/0() => [binary] => [binary]
+Main.main/0[] | @795-997 | direct | Enum.reduce/3([int, ...], [], (a2_p0, a2_p1 -> a2_r)) => [:none | {:error, :e} | [int, ...], ...] => [:none | {:error, :e} | [int, ...], ...]
+Main.main/0[] | @795-997 | direct | Enum.reverse/1([:none | {:error, :e} | [int, ...], ...]) => [:none | {:error, :e} | [int, ...], ...] => [:none | {:error, :e} | [int, ...], ...]
+Main.main/0[] | @808-813 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0[] | @815-820 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0#lambda@0/2[int, [:none | {:error, :e} | [int, ...], ...]] | @831-859 | direct | IO.inspect/1({:hit, int} | {:plain_miss, :none | {:error, :e}}) => {:hit, int} | {:plain_miss, :none | {:error, :e}} => {:hit, int} | {:plain_miss, :none | {:error, :e}}
+Main.main/0#lambda@0/2[int, [:none | {:error, :e} | [int, ...], ...]] | @842-858 | direct | Main.plain/1(:none | {:error, :e} | {:ok, int}) => {:hit, int} | {:plain_miss, :none | {:error, :e}} => {:hit, int} | {:plain_miss, :none | {:error, :e}}
+Main.main/0#lambda@0/2[int, [:none | {:error, :e} | [int, ...], ...]] | @848-857 | direct | Main.result/1(int) => :none | {:error, :e} | {:ok, int} => :none | {:error, :e} | {:ok, int}
+Main.main/0#lambda@0/2[int, [:none | {:error, :e} | [int, ...], ...]] | @866-896 | direct | IO.inspect/1(:one | {:literal_miss, :none | {:error, :e} | {:ok, int}}) => :one | {:literal_miss, :none | {:error, :e} | {:ok, int}} => :one | {:literal_miss, :none | {:error, :e} | {:ok, int}}
+Main.main/0#lambda@0/2[int, [:none | {:error, :e} | [int, ...], ...]] | @877-895 | direct | Main.literal/1(:none | {:error, :e} | {:ok, int}) => :one | {:literal_miss, :none | {:error, :e} | {:ok, int}} => :one | {:literal_miss, :none | {:error, :e} | {:ok, int}}
+Main.main/0#lambda@0/2[int, [:none | {:error, :e} | [int, ...], ...]] | @885-894 | direct | Main.result/1(int) => :none | {:error, :e} | {:ok, int} => :none | {:error, :e} | {:ok, int}
+Main.main/0#lambda@0/2[int, [:none | {:error, :e} | [int, ...], ...]] | @903-950 | direct | IO.inspect/1({:both, int} | {:chained_miss, :bad | :none | {:error, :e}}) => {:both, int} | {:chained_miss, :bad | :none | {:error, :e}} => {:both, int} | {:chained_miss, :bad | :none | {:error, :e}}
+Main.main/0#lambda@0/2[int, [:none | {:error, :e} | [int, ...], ...]] | @914-949 | direct | Main.chained/2(:none | {:error, :e} | {:ok, int}, :bad | {:ok, int}) => {:both, int} | {:chained_miss, :bad | :none | {:error, :e}} => {:both, int} | {:chained_miss, :bad | :none | {:error, :e}}
+Main.main/0#lambda@0/2[int, [:none | {:error, :e} | [int, ...], ...]] | @922-931 | direct | Main.result/1(int) => :none | {:error, :e} | {:ok, int} => :none | {:error, :e} | {:ok, int}
+Main.main/0#lambda@0/2[int, [:none | {:error, :e} | [int, ...], ...]] | @933-948 | direct | Main.fallback/1(int) => :bad | {:ok, int} => :bad | {:ok, int}
+Main.main/0#lambda@0/2[int, [:none | {:error, :e} | [int, ...], ...]] | @942-947 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0#lambda@0/2[int, [:none | {:error, :e} | [int, ...], ...]] | @957-989 | direct | IO.inspect/1(:none | {:error, :e} | [int, ...]) => :none | {:error, :e} | [int, ...] => :none | {:error, :e} | [int, ...]
+Main.main/0#lambda@0/2[int, [:none | {:error, :e} | [int, ...], ...]] | @968-988 | direct | Main.unhandled/1(:none | {:error, :e} | {:ok, int}) => :none | {:error, :e} | [int, ...] => :none | {:error, :e} | [int, ...]
+Main.main/0#lambda@0/2[int, [:none | {:error, :e} | [int, ...], ...]] | @978-987 | direct | Main.result/1(int) => :none | {:error, :e} | {:ok, int} => :none | {:error, :e} | {:ok, int}
+Main.main/0#lambda@0/2[int, []] | @831-859 | direct | IO.inspect/1({:hit, int} | {:plain_miss, :none | {:error, :e}}) => {:hit, int} | {:plain_miss, :none | {:error, :e}} => {:hit, int} | {:plain_miss, :none | {:error, :e}}
+Main.main/0#lambda@0/2[int, []] | @842-858 | direct | Main.plain/1(:none | {:error, :e} | {:ok, int}) => {:hit, int} | {:plain_miss, :none | {:error, :e}} => {:hit, int} | {:plain_miss, :none | {:error, :e}}
+Main.main/0#lambda@0/2[int, []] | @848-857 | direct | Main.result/1(int) => :none | {:error, :e} | {:ok, int} => :none | {:error, :e} | {:ok, int}
+Main.main/0#lambda@0/2[int, []] | @866-896 | direct | IO.inspect/1(:one | {:literal_miss, :none | {:error, :e} | {:ok, int}}) => :one | {:literal_miss, :none | {:error, :e} | {:ok, int}} => :one | {:literal_miss, :none | {:error, :e} | {:ok, int}}
+Main.main/0#lambda@0/2[int, []] | @877-895 | direct | Main.literal/1(:none | {:error, :e} | {:ok, int}) => :one | {:literal_miss, :none | {:error, :e} | {:ok, int}} => :one | {:literal_miss, :none | {:error, :e} | {:ok, int}}
+Main.main/0#lambda@0/2[int, []] | @885-894 | direct | Main.result/1(int) => :none | {:error, :e} | {:ok, int} => :none | {:error, :e} | {:ok, int}
+Main.main/0#lambda@0/2[int, []] | @903-950 | direct | IO.inspect/1({:both, int} | {:chained_miss, :bad | :none | {:error, :e}}) => {:both, int} | {:chained_miss, :bad | :none | {:error, :e}} => {:both, int} | {:chained_miss, :bad | :none | {:error, :e}}
+Main.main/0#lambda@0/2[int, []] | @914-949 | direct | Main.chained/2(:none | {:error, :e} | {:ok, int}, :bad | {:ok, int}) => {:both, int} | {:chained_miss, :bad | :none | {:error, :e}} => {:both, int} | {:chained_miss, :bad | :none | {:error, :e}}
+Main.main/0#lambda@0/2[int, []] | @922-931 | direct | Main.result/1(int) => :none | {:error, :e} | {:ok, int} => :none | {:error, :e} | {:ok, int}
+Main.main/0#lambda@0/2[int, []] | @933-948 | direct | Main.fallback/1(int) => :bad | {:ok, int} => :bad | {:ok, int}
+Main.main/0#lambda@0/2[int, []] | @942-947 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0#lambda@0/2[int, []] | @957-989 | direct | IO.inspect/1(:none | {:error, :e} | [int, ...]) => :none | {:error, :e} | [int, ...] => :none | {:error, :e} | [int, ...]
+Main.main/0#lambda@0/2[int, []] | @968-988 | direct | Main.unhandled/1(:none | {:error, :e} | {:ok, int}) => :none | {:error, :e} | [int, ...] => :none | {:error, :e} | [int, ...]
+Main.main/0#lambda@0/2[int, []] | @978-987 | direct | Main.result/1(int) => :none | {:error, :e} | {:ok, int} => :none | {:error, :e} | {:ok, int}
+Main.plain/1[:none | {:error, :e} | {:ok, int}] | @255-272 | direct | Main.plain_miss/1(:none | {:error, :e}) => {:plain_miss, :none | {:error, :e}} => {:plain_miss, :none | {:error, :e}}
+main/0[] | @1009-1020 | direct | Main.main/0() => [:none | {:error, :e} | [int, ...], ...] => [:none | {:error, :e} | [int, ...], ...]

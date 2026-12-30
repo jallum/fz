@@ -16,14 +16,21 @@ use super::semantic::ActivationInputRow;
 use super::types::{KeyAt, MapKey, Ty, Types};
 
 /// What one calculation over a dispatch plan found: the outcomes some input
-/// reaches, the input rows each is reached with, whether the plan can fail,
-/// and which edges of each question some input takes.
+/// reaches, the input rows each is reached with, the input rows that reach no
+/// outcome, and which edges of each question some input takes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DispatchReachability {
     pub(crate) outcomes: Vec<OutcomeId>,
     pub(crate) outcome_inputs: Vec<(OutcomeId, Vec<Ty>)>,
-    pub(crate) fail_reachable: bool,
+    pub(crate) fail_inputs: Vec<Vec<Ty>>,
     pub(crate) tests: BTreeMap<GraphNodeId, TestEdges>,
+}
+
+impl DispatchReachability {
+    /// Whether some input reaches no outcome.
+    pub(crate) fn fail_reachable(&self) -> bool {
+        !self.fail_inputs.is_empty()
+    }
 }
 
 /// Tested coordinates where offers differ. A path through a joined row needs
@@ -125,7 +132,7 @@ pub(crate) fn calculate_supported_dispatch(
         joins: DispatchJoins::default(),
         outcomes: BTreeSet::new(),
         outcome_inputs: BTreeSet::new(),
-        fail_reachable: false,
+        fail_inputs: BTreeSet::new(),
         tests: BTreeMap::new(),
     };
     let list_shapes = vec![None; plan.graph.subjects.len()];
@@ -133,7 +140,7 @@ pub(crate) fn calculate_supported_dispatch(
     DispatchReachability {
         outcomes: calculator.outcomes.into_iter().collect(),
         outcome_inputs: calculator.outcome_inputs.into_iter().collect(),
-        fail_reachable: calculator.fail_reachable,
+        fail_inputs: calculator.fail_inputs.into_iter().collect(),
         tests: calculator.tests,
     }
 }
@@ -293,7 +300,7 @@ struct ReachabilityCalculator<'a> {
     joins: DispatchJoins<(), Vec<FlowRow>>,
     outcomes: BTreeSet<OutcomeId>,
     outcome_inputs: BTreeSet<(OutcomeId, Vec<Ty>)>,
-    fail_reachable: bool,
+    fail_inputs: BTreeSet<Vec<Ty>>,
     tests: BTreeMap<GraphNodeId, TestEdges>,
 }
 
@@ -317,7 +324,7 @@ impl ReachabilityCalculator<'_> {
         let plan = self.plan;
         match plan.graph.node(node) {
             None => {}
-            Some(DispatchNode::Fail) => self.fail_reachable = true,
+            Some(DispatchNode::Fail) => self.fail_inputs.extend(rows.into_iter().map(|row| row.inputs)),
             Some(DispatchNode::Outcome { outcome, .. }) => {
                 self.outcomes.insert(*outcome);
                 for row in rows {

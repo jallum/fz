@@ -1551,7 +1551,15 @@ proved.
 An outcome retains the rows of its node -- several when they differ in two
 inputs; the semantic consumers (`case`, `receive`, function heads) group them
 with `outcome_paths` and judge a spec refusal over the whole group with
-`Paths`.
+`Paths`. A `Fail` node retains its rows too (`DispatchReachability::fail_inputs`,
+non-empty exactly when the plan can fail): they are the inputs less what the
+plan's outcomes match, as exactly as the questions on the way prove it. Type
+analysis walks a dispatch's miss entry once per such row, with the dispatch's
+inputs narrowed to it, as it walks an outcome's arm. So in
+`with {:ok, v} <- x do ... else other -> ... end` over
+`{:ok, int} | {:error, :e} | :none`, `other` is `:none | {:error, :e}`;
+`{:ok, 1}`, which proves an integer only on its hit edge, leaves `other` the
+whole of `x`'s type (fixture 02523).
 
 ## Vocabulary Boundary
 

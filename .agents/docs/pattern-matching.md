@@ -830,7 +830,12 @@ readings of "did this input arrive" cannot disagree quietly.
   type excludes `nil` and `false` is entered with no test, so a literal `true`
   costs nothing; a boolean is asked only whether it is `false`.
 - `with else` dispatches the unmatched value through the same machinery and
-  raises `WithClauseError` when no `else` clause matches.
+  raises `WithClauseError` when no `else` clause matches. The unmatched value
+  reaches it narrowed by the binding's miss edge, as a later clause of a
+  `case` is: after `{:ok, v} <- x`, the `else` sees `x` without `{:ok, _}`
+  (see [dispatch matrix](dispatch-matrix.md)). Each `<-` of a chained `with`
+  has its own copy of the `else`, so each copy sees what its own pattern
+  refuses.
 
 Each of these plans carries the exception it raises
 (`PatternDispatchPlan::last_resort`); see
