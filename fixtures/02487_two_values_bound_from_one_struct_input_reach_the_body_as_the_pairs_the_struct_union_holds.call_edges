@@ -1,0 +1,11 @@
+Main.f/1[:nil | %S{:k: :a, :v: :x} | %S{:k: :b, :v: :y}] | @94-101 | direct-multi | Main.g/2(:a, :x) => {:a, :x} || Main.g/2(:b, :y) => {:b, :y} => {:a, :x} | {:b, :y}
+Main.main/0[] | @187-208 | direct | Kernel.length/1([binary]) => int => int
+Main.main/0[] | @194-207 | direct | System.argv/0() => [binary] => [binary]
+Main.main/0[] | @259-288 | direct | IO.inspect/1({:a, :x} | {:b, :y}) => {:a, :x} | {:b, :y} => {:a, :x} | {:b, :y}
+Main.main/0[] | @270-287 | direct | Main.f/1(:nil | %S{:k: :a, :v: :x} | %S{:k: :b, :v: :y}) => {:a, :x} | {:b, :y} => {:a, :x} | {:b, :y}
+Main.main/0[] | @272-286 | direct | Enum.at/2([head: %S{:k: :a, :v: :x}, cells: %S{:k: :a, :v: :x} | %S{:k: :b, :v: :y}], int) => :nil | %S{:k: :a, :v: :x} | %S{:k: :b, :v: :y} => :nil | %S{:k: :a, :v: :x} | %S{:k: :b, :v: :y}
+Main.main/0[] | @293-326 | direct | IO.inspect/1({:a, :x} | {:b, :y}) => {:a, :x} | {:b, :y} => {:a, :x} | {:b, :y}
+Main.main/0[] | @304-325 | direct | Main.f/1(:nil | %S{:k: :a, :v: :x} | %S{:k: :b, :v: :y}) => {:a, :x} | {:b, :y} => {:a, :x} | {:b, :y}
+Main.main/0[] | @306-324 | direct | Enum.at/2([head: %S{:k: :a, :v: :x}, cells: %S{:k: :a, :v: :x} | %S{:k: :b, :v: :y}], int) => :nil | %S{:k: :a, :v: :x} | %S{:k: :b, :v: :y} => :nil | %S{:k: :a, :v: :x} | %S{:k: :b, :v: :y}
+Main.main/0[] | @318-323 | direct | Kernel.+/2(int, int) => int => int
+main/0[] | @338-349 | direct | Main.main/0() => {:a, :x} | {:b, :y} => {:a, :x} | {:b, :y}

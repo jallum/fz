@@ -727,7 +727,11 @@ fn binding_groups(
         while let SubjectSource::Projection(projection) = plan.subject(field) {
             if !matches!(
                 projection.kind,
-                ProjectionKind::TupleField(_) | ProjectionKind::ListHead | ProjectionKind::ListTail
+                ProjectionKind::TupleField(_)
+                    | ProjectionKind::StructField(_)
+                    | ProjectionKind::MapValue { .. }
+                    | ProjectionKind::ListHead
+                    | ProjectionKind::ListTail
             ) {
                 break;
             }

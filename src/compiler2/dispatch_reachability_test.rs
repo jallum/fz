@@ -1464,6 +1464,106 @@ fn a_truthy_subject_folds_to_the_body_and_a_boolean_is_asked_once() {
     assert_eq!(test_count(&plan), 1, "a boolean is asked only whether it is `false`");
 }
 
+/// The `(k, v)` pairs a one-clause pattern binding two fields of its one
+/// input hands its body: one pair per row of the outcome's inputs.
+fn bound_pairs(types: &mut Types, plan: &PatternDispatchPlan<Ty>, input: Ty) -> Vec<(String, String)> {
+    let reachability = calculate_dispatch_reachability(types, plan, &[input], &[]);
+    let bindings = &plan.outcome(OutcomeId(0)).expect("the clause is reachable").bindings;
+    assert_eq!(bindings.len(), 2, "the clause binds k and v");
+    let mut pairs = Vec::new();
+    for (_, row) in &reachability.outcome_inputs {
+        let [k, v] = [&bindings[0], &bindings[1]].map(|binding| {
+            let ty = project_subject(types, plan, row, &[], binding.source);
+            types.display(&ty)
+        });
+        pairs.push((k, v));
+    }
+    pairs.sort();
+    pairs
+}
+
+fn two_atom_fields_pattern(
+    pattern: impl FnOnce(Vec<(String, Spanned<Pattern>)>) -> Pattern,
+) -> PatternDispatchPlan<Ty> {
+    let var = |name| Spanned::dummy(Pattern::Var(Var::user(name)));
+    let fields = vec![("k".to_string(), var("k")), ("v".to_string(), var("v"))];
+    pattern_dispatch_from_source(SourcePatternRows::lexical(1, vec![row(pattern(fields), 0)]))
+        .expect("a two-field pattern compiles")
+}
+
+/// A clause that binds two fields of one map input is handed the pairs the
+/// map union holds. `%{k: :a, v: :x} | %{k: :b, v: :y}` never holds `(:a, :y)`,
+/// so a body that would answer only for it is never reached.
+#[test]
+fn two_values_bound_from_one_map_input_arrive_as_the_pairs_the_union_holds() {
+    let plan = two_atom_fields_pattern(|fields| {
+        Pattern::Map(
+            fields
+                .into_iter()
+                .map(|(name, var)| (Spanned::dummy(Pattern::Atom(name)), var))
+                .collect(),
+        )
+    });
+    let mut types = Types::new();
+    let [a, b, x, y] = ["a", "b", "x", "y"].map(|name| types.atom_lit(name));
+    let first = types.map_literal(&[(MapKey::Atom("k".into()), a), (MapKey::Atom("v".into()), x)]);
+    let second = types.map_literal(&[(MapKey::Atom("k".into()), b), (MapKey::Atom("v".into()), y)]);
+    let input = types.union(first, second);
+    assert_eq!(
+        bound_pairs(&mut types, &plan, input),
+        [
+            (":a".to_string(), ":x".to_string()),
+            (":b".to_string(), ":y".to_string())
+        ]
+    );
+}
+
+/// The same for a struct input: `f(%S{k: k, v: v})` of `%S{k: :a, v: :x} |
+/// %S{k: :b, v: :y}` hands `g(k, v)` exactly `(:a, :x)` and `(:b, :y)`.
+#[test]
+fn two_values_bound_from_one_struct_input_arrive_as_the_pairs_the_union_holds() {
+    use crate::compiler2::dispatch::SourcePatternResolver;
+    use crate::compiler2::{Namespace, World};
+    use crate::dispatch_matrix::pattern::pattern_dispatch_from_source_with_resolver;
+    use crate::modules::identity::ModuleName;
+
+    let mut world = World::new();
+    let name = ModuleName::parse_dotted("S").unwrap();
+    let module = world.reference_module(name.clone());
+    let mut resolver = SourcePatternResolver {
+        world: &mut world,
+        namespace: Namespace::default(),
+        guard: |_world: &mut World, _callee: &crate::ast::CallableName, _arity: usize| Ok(None),
+    };
+    let var = |name| Spanned::dummy(Pattern::Var(Var::user(name)));
+    let plan = pattern_dispatch_from_source_with_resolver(
+        &SourcePatternRows::lexical(
+            1,
+            vec![row(
+                Pattern::Struct {
+                    module: crate::ast::ModuleTarget::Unresolved(name),
+                    fields: vec![("k".into(), var("k")), ("v".into(), var("v"))],
+                },
+                0,
+            )],
+        ),
+        &mut resolver,
+    )
+    .unwrap();
+    let [a, b, x, y] = ["a", "b", "x", "y"].map(|name| world.types_mut().atom_lit(name));
+    let fields = vec!["k".to_string(), "v".to_string()];
+    let first = world.struct_value_ty(module, &fields, &[a, x]);
+    let second = world.struct_value_ty(module, &fields, &[b, y]);
+    let input = world.types_mut().union(first, second);
+    assert_eq!(
+        bound_pairs(world.types_mut(), &plan, input),
+        [
+            (":a".to_string(), ":x".to_string()),
+            (":b".to_string(), ":y".to_string())
+        ]
+    );
+}
+
 /// A pin the enclosing scope holds at a type variable is a value nothing typed:
 /// at run time it may equal any subject. So `^p` (or `{:tag, ^p}`) must keep its
 /// arm whatever the subject is, the way a subject input nothing types keeps
