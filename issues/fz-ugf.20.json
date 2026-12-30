@@ -9,9 +9,15 @@
   "id": "fz-ugf.20",
   "labels": [],
   "parent": "fz-ugf",
+  "comments": [
+    {
+      "text": "DONE MAIL ACCEPTED (elixir-parity 1798602990; coordinator): #1704 head edf81a8af (ls-remote + gh verified), CI run 52671650738 success at edf81a8af75c; red p7 -\u003e green: at the parent 009afaad7 two lib tests (dispatch_reachability_test: map-input and struct arrive as the pairs the union holds) got [(':a | :b', ':x | :y')] and fixture 02487 read Main.g/2(:a | :b, :x | :y) =\u003e :impossible; at edf81a8af direct-multi Main.g/2(:a, :x) || Main.g/2(:b, :y); reverting F re-reds compiler2_contracts; no pin moved; gate: fmt, clippy, doc, doc tests, tools/tests, cargo test --workspace --no-fail-fast 11,087/0; doc semantic-fixpoint.md. CLOSE needs #1704 merged and a develop push run containing edf81a8af green.",
+      "timestamp": "2026-12-30T03:56:42Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "Bindings of one struct or map input stay paired: a clause never receives a field combination no value holds",
   "type": "bug",
-  "updated_at": "2026-12-30T03:30:45Z"
+  "updated_at": "2026-12-30T03:56:42Z"
 }
