@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T06:50:08Z",
+  "description": "Source: json (1798613368) with bugs-and-cleanup's read (1798613352). Board searched by the coordinator (canonical surface, closure surface, canonical_closure_surface, re-mint, specialize_surface, canonicality): nearest CLOSED fz-sc8.108 'One closure has one type id whatever surface it is carried with' (same family: this is a reopened case, reached only by the fz-9zq.62.121 experiment tree today, never on develop). FACT: in one closed row (experiment tree 004adbf9c; program fz-probes/fold-proposal/system-fold/diag/lam_nocap.fz; line 10 of diag/runs.txt) one closure #237 prints as '(-\u003e a1_0_r)#237closure[]' and '(-\u003e α15231)#237closure[]': the same brand, one keeps the dedicated return variable, the other a fresh variable. CAUSE: a branded literal met with a plain arrow gets its return rebound (sigs.rs:609 specialize_surface) and the canonical surface re-mints ARGUMENTS only, never the RETURN (kernel/mod.rs ~6638 canonical_closure_surface_of). The user's rule: if canonical ids do not hold they are not canonical and a bug lies within their construction. FIX (a line of meaning): the canonical surface re-mints the return too, as closure_ret_var_id(fn_id). RED FIRST (kernel only): meet a branded zero-argument literal with a plain arrow whose return is a variable, canonicalise, assert the id equals the literal's own (not yet confirmed by such a test). Owner: bugs-and-cleanup, AFTER fz-t93.79 (same file: closure_surface_var.rs / the canonicaliser); coordinate by commit order. Not on fz-9zq.62.121's path until a system is built.",
+  "id": "fz-9zq.62.125",
+  "labels": [],
+  "parent": "fz-9zq.62",
+  "priority": 2,
+  "status": "open",
+  "title": "The canonical surface of a closure literal names its return the one way",
+  "type": "bug",
+  "updated_at": "2026-12-30T06:50:08Z"
+}
