@@ -6792,3 +6792,58 @@ fn a_list_test_reads_a_tail_the_type_names_exactly() {
         "a list that names no tail asks only its head, as it always did",
     );
 }
+
+/// Small types from every list and tuple constructor, with type variables and
+/// recursive lists among them: the shapes a union merges clause by clause.
+fn union_sweep_types(t: &mut Types) -> Vec<Ty> {
+    let (int, binary, nil) = (t.int(), t.str_t(), t.empty_list());
+    let (object, seed) = (t.atom_lit("object"), t.atom_lit("seed"));
+    let alpha = t.type_var(TypeVarId(0));
+    let leaves = [int, binary, nil, object, seed, alpha];
+    let mut tails = vec![nil, alpha];
+    tails.push(t.list(int));
+    tails.push(t.cons_cell(seed, nil));
+    tails.push(
+        t.recursive(1, |t, me| {
+            let cell = t.cons_cell(object, me[0]);
+            let nil = t.empty_list();
+            vec![t.union(nil, cell)]
+        })[0],
+    );
+    let mut types = leaves.to_vec();
+    for &head in &leaves {
+        types.push(t.list(head));
+        types.push(t.non_empty_list(head));
+        types.push(t.tuple(&[head, seed]));
+        for &tail in &tails {
+            types.push(t.cons_cell(head, tail));
+            types.push(t.cons(head, tail));
+        }
+    }
+    types.extend(tails);
+    types
+}
+
+/// A union holds both of its operands. The list axis drops a clause another
+/// clause covers, so the rule it covers by must agree with subtyping, or the
+/// join loses the dropped clause's values.
+#[test]
+fn a_union_holds_both_of_its_operands() {
+    let mut t = Types::new();
+    let types = union_sweep_types(&mut t);
+    let mut lost = Vec::new();
+    for &a in &types {
+        for &b in &types {
+            let joined = t.union(a, b);
+            if !t.is_subtype(&a, &joined) || !t.is_subtype(&b, &joined) {
+                lost.push(format!(
+                    "{} ∪ {} = {}",
+                    t.display(&a),
+                    t.display(&b),
+                    t.display(&joined)
+                ));
+            }
+        }
+    }
+    assert!(lost.is_empty(), "unions that lose an operand:\n{}", lost.join("\n"));
+}

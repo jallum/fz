@@ -535,7 +535,24 @@ impl Types {
         }
         let mut d = self.descr(&ty).clone();
         d.map_children(&mut |child, _| self.replace_members(child, replacements, false));
+        self.refold_cells(&mut d);
         self.intern(d)
+    }
+
+    /// A cell's elements and terminator are read from its head and tail, so
+    /// a cell whose tail was replaced reads them again. Kept as they were,
+    /// they would still describe the old tail: a cell ending in a binder
+    /// would claim the elements and `[]` of the member it replaced.
+    fn refold_cells(&mut self, d: &mut Descr) {
+        for conj in &mut d.lists {
+            for sig in conj.pos.iter_mut().chain(conj.neg.iter_mut()) {
+                if let Some(cons) = sig.cons
+                    && let Some(tail) = cons.tail
+                {
+                    sig.cons = Some(self.cell_sig(cons.head, tail));
+                }
+            }
+        }
     }
 
     fn positional_guard(&mut self, member: Ty) -> Option<Ty> {

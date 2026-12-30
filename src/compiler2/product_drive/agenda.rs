@@ -460,11 +460,15 @@ pub(super) fn run<'t, T: RawSpanTelemetry, E: ProductDriveError>(
         if pending.next(context, tel, target.as_mut().map(|(_, driver)| &mut **driver)) {
             continue;
         }
-        let task = if primary {
-            target.as_ref().map(|(task, _)| task)
-        } else {
-            None
-        };
+        // A demand can park its producer on a gate without starting a job.
+        // Let the drain see that gate before it declares the work stuck.
+        if primary
+            && let Some((task, driver)) = target.as_mut()
+            && task.demand(context.world, driver) > 0
+        {
+            continue;
+        }
+        let task = target.as_ref().filter(|_| primary).map(|(task, _)| task);
         if standalone || task.is_some() || !pending.suspended.is_empty() {
             let questions = pending
                 .suspended
@@ -477,13 +481,6 @@ pub(super) fn run<'t, T: RawSpanTelemetry, E: ProductDriveError>(
                 continue;
             }
         }
-        if primary
-            && let Some((task, driver)) = target.as_mut()
-            && task.demand(context.world, driver) > 0
-        {
-            continue;
-        }
-        let task = target.as_ref().filter(|_| primary).map(|(task, _)| task);
         let settled = Settled::at_quiescence(exit.reconciling_before_request);
         leave::<_, E>(context, tel, scope, settled, None)?;
         if let Some(stuck) = pending.suspended.first().or(task) {

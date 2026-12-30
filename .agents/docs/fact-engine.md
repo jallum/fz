@@ -945,7 +945,11 @@ subscriptions carry every later revision from there). `pop_runnable` demands
 again for a job it pops before that job's own gates have landed
 (`park_on_gates`), and the product pull's fact-wait loop demands its own
 waits the same way. There is no drain-time sweep left that walks standing
-demand on a timer; when the agenda drains, the drive serves queued requests and
+demand on a timer; when the agenda drains, the drive serves queued requests
+and demands the primary product's missing inputs before settling waits.
+A demand can register a gate even when it starts zero jobs. For example,
+`DeriveExecutableFacts` can park on `ActivationAnalyzed`. The drain must
+see that gate so that settling the analysis can wake its producer.
 `settle_quiescent_waits` only arbitrates facts that are already quiescent over quiesced ground — it starts
 nothing. Demanding a blocked job starts nothing either: its own standing waits
 wake it, and every wait it stands on demanded its producer when it was

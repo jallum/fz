@@ -265,7 +265,12 @@ payload. Recursive widening follows head and tail separately. When a growing
 position reopens, nested members reached only through a field retain their
 own equations. A reference to a positional member inside the reopened family
 retains its first-cell constraint and its original empty-list possibility.
-Two references with the same constraint share the projected equation. A positive exact prefix can be summarized by
+Two references with the same constraint share the projected equation. A cell
+whose stored tail becomes a member's reference reads its elements and
+terminator again from that reference (`Types::cell_sig`). The list axis drops a
+clause by comparing those two fields when the covering clause stores no tail,
+so a cell still carrying the replaced member's elements and `[]` would be
+dropped from a union that does not hold it. A positive exact prefix can be summarized by
 `Types::forget_list_heads`.
 
 When reopening a single-equation member with no exact tail, projection or

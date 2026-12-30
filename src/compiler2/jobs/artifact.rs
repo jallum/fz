@@ -63,13 +63,6 @@ pub(crate) fn produce_materialized_executable_product(
             executable.clone(),
         ))));
     }
-    // The return itself is read from the facts. Its fact is asked for so that a
-    // drain settles this activation's analysis: the facts wait for that, and
-    // their job, not started yet, has no standing wait to ask it with.
-    let return_fact = FactKey::ReturnType(executable.activation.clone());
-    if !context.read_fact(world, FactUse::settled(return_fact.clone())) {
-        waits.push(PullWait::Fact(FactUse::settled(return_fact)));
-    }
     let runtime_demand = context.read_runtime_demand_fact(world, executable);
     if runtime_demand.is_none() {
         waits.push(PullWait::Fact(FactUse::settled(FactKey::RuntimeDemand(
