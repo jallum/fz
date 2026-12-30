@@ -9,9 +9,15 @@
   "id": "fz-9zq.79",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "ADDED RED (json 1798595950; coordinator records; strengthens, removes nothing from the done-when): red on develop: the instantiated cell's element type contains int (a value check, not an id check) for [:a | v] at v := list(int), which develop answers as element type :a though it holds [:a, 1]. Red test exists in json's scratch branch (list_head_test.rs in 30b1be9cc) and in AUDIT-79-1113.md's probes. NOTE: the audit found the commit 30b1be9cc itself NOT READY (loses a value on X = :b | ([:a | [X | v]] - [:a]) at v := int); json is writing the fz-9zq.82 design paper; nothing is built until the user answers on taking .82 out of .91.",
+      "timestamp": "2026-12-30T01:59:21Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] Instantiating a cell's tail variable with a non-empty list forgets that the tail is non-empty",
   "type": "bug",
-  "updated_at": "2026-12-23T10:35:42Z"
+  "updated_at": "2026-12-30T01:59:21Z"
 }
