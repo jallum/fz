@@ -9,9 +9,15 @@
   "id": "fz-ugf.12",
   "labels": [],
   "parent": "fz-ugf",
+  "comments": [
+    {
+      "text": "PAPER DONE (elixir-parity 1798611396; fz-probes/ugf12/PAPER.md): G11c already works since fz-ugf.20 (no code). Proposals filed: fz-ugf.22 (map value refines its map) and fz-ugf.23 (a case narrows the values its subject tuple was built from); board searched; both depend on fz-ugf.19. The done-when ('tickets only if the paper says so') is met by this. Coordinator will close once #1704's state is checked.",
+      "timestamp": "2026-12-30T06:18:05Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "Paper: map values refine their map, a union of maps splits by key, and case {a, b} narrows a and b",
   "type": "task",
-  "updated_at": "2026-12-29T16:52:48Z"
+  "updated_at": "2026-12-30T06:18:05Z"
 }
