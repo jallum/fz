@@ -23,11 +23,15 @@
     {
       "text": "BENCH SLOT 2 (independent; static-reach 1798596196): VALID (identical-binary check inside +-1%% on every input), all six UNRESOLVED in cycles by the registered rule (a fall/rise must exceed all three full arm spreads). Prereg md5 1f11a226..., limit addendum 975903e2..., scoring md5s judge.py 7c4af63f, score.py 5029626d, report.py 06b99511; #1714 head 1812753c3 vs base/copy 56fa51047; arms control/copy 26f3df32, change cde63104, archive bbefc37d; bench 20:57 EST, 01253 first. Cycles vs copy: running -1.607%% [-1.858,-1.433] (36/36 lower; widest spread 1.927%%; forecast -4%%: MISS), 01252 -0.210%% [-0.564,+0.197] (spread 3.935%%; forecast -2%%: miss), 01253 -0.128%% [-0.601,+0.670] (spread 5.803%%, copy-vs-control [-0.312,+0.557], was 12.105%% in slot 1; forecast -2%%: miss), 01817 +0.378%% [+0.178,+0.511] (9/36 lower, p 0.0039; spread 1.522%%), tiny +0.218%% [+0.006,+0.352], distill +0.094%% [-0.059,+0.305]. Instructions 01817 +0.061%% vs copy (unlocated). All 990 outputs matched per input. Slot 1 (void, seen) not pooled. NO cycle claim is made for fz-jxo.12; the done-when (linear access; comparisons linear; counts unchanged; no cycle claim without a prereg) rests on the counts: 47,846 -\u003e 0 comparisons on the direct test; sparse 01252 4,861-\u003e4,714, 01253 5,187-\u003e5,008, distill 594,184-\u003e507,010, 01817 5,303-\u003e4,949; dense 0. To the user: running reads -1.47%% (void slot) and -1.61%% (valid slot) and 01817 +0.37%% in both, each below the registered spread: a hint, not a result.",
       "timestamp": "2026-12-30T02:03:45Z"
+    },
+    {
+      "text": "DONE MAIL ACCEPTED (static-reach 1798596286; coordinator): #1714 head 1812753c3 (verified remote), base #1703 56fa51047; CI 52655885892 green. Done-when: linear access (ValueMap initialised once per unique path, moves across exclusive deliveries; shared scopes keep sparse projection); comparisons counted by the same census: running sums N=1k/3k/6k unique-scope reads 65,649/195,649/390,649, writes 20,248/60,248/120,248, comparisons 0 throughout (was 2,223,234/7,843,108/16,994,998), projected 5,008 constant; no loss of jxo.10 gains (01253/01252 long functions keep 11,996/12,012 publication checks, 7 matching per-analysis traces, 11,014 workspace tests incl 5,694 matrix); no pin changes; no cycle claim (both slots on the PR: slot 1 void/seen, slot 2 valid, all unresolved; running -1.468/-1.607, 01817 +0.372/+0.378 vs copy below spreads; 01817 instructions +0.083/+0.061 unlocated). Removal ledger vs 56fa51047: semantic.rs +85 -64, semantic_entry_walk.rs +94 -85, semantic_entry_walk_test +101 -5, semantic_test +1 -1, body.rs +27 -1, docs +18 -16; removed Arrivals and plumbing, sorted tree search on unique paths, per-arm clone, duplicate projected lookup. CLOSE after #1703 merges, #1714 merges, and a develop push run containing 1812753c3 is green. Open for the user: the repeated small 01817 rise (+0.37%% cycles twice; instructions +0.06-0.08%%) is unlocated and below the registered resolution.",
+      "timestamp": "2026-12-30T02:05:01Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "A straight sequence looks up its semantic bindings in constant time",
   "type": "bug",
-  "updated_at": "2026-12-30T02:03:45Z"
+  "updated_at": "2026-12-30T02:05:01Z"
 }
