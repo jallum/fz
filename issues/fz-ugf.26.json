@@ -1,6 +1,7 @@
 {
   "assignee": "",
   "blocked_by": [
+    "fz-9zq.123",
     "fz-9zq.126"
   ],
   "blocks": [],
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "Reachability rows are over the plan's subjects: a binding reads its own subject, and one pass serves an activation's input rows",
   "type": "task",
-  "updated_at": "2026-12-30T17:57:46Z"
+  "updated_at": "2026-12-30T17:57:47Z"
 }

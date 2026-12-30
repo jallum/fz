@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-ugf.26"
+  ],
   "created": "2026-12-30T07:35:50Z",
   "description": "Source: elixir-parity note 1798616130 (2026-12-30; builder probe; R5 diff saved at fz-probes/ugf19/r5_step1.diff). Board searched by the coordinator (difference whose operands, operands are disjoint, is its left operand, disjoint operands): nothing equal; related not equal: fz-9zq.117 (union of map pieces equal to a map difference has one id). FACT: a kernel difference of DISJOINT operands is not reduced to its left operand: on fixture 00567, %{1 =\u003e :a} \u0026 not(%{:__struct__ =\u003e atom}) minus %Range{} (disjoint: every Range has an atom __struct__) keeps '\u0026 not(%Range{...})', which sits in the arena beside its plain equal (two ids for one type: canonical ids do not hold). RED first on this pair (the 00567 canon arena test). Also serves fz-ugf.19's R5 shape (its narrow_by DoesNotHold branch takes an unconditional difference; that part is R5's own fault and fixable there). Owner: decided after the user answers .19 (B vs R5); kernel ticket either way.",
   "id": "fz-9zq.123",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "[BUG] A difference whose operands are disjoint is its left operand",
   "type": "bug",
-  "updated_at": "2026-12-30T07:35:50Z"
+  "updated_at": "2026-12-30T17:57:47Z"
 }
