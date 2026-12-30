@@ -11,9 +11,15 @@
   "id": "fz-ugf.19",
   "labels": [],
   "parent": "fz-ugf",
+  "comments": [
+    {
+      "text": "DIRECTION RELAYED (elixir-parity 1798601225, heard directly from the user; recorded as relayed, not verified by me): arm A/A1 was 'fine as a prototype, a proof of concept': it is NOT what lands. fz-ugf.19 lands as ARM B, the real forward pass (so 'B as its own ticket' is not a deferral: B is the ticket). Consequences: the 01151 census narrows to the one question B inherits (does analysing a body against ONE merged union cost more kernel operations than separate rows? counts only); the designer writes B's build plan (paper section R3; read-only, no tree): removal ledger, red-first tests, and whether B is one commit or has a smaller standalone step; fz-ugf.20 (F) unchanged and lands first. The plan comes to the coordinator before any builder.",
+      "timestamp": "2026-12-30T03:27:19Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "Types flow forward through a dispatch graph once: each outcome is reached with one type",
   "type": "task",
-  "updated_at": "2026-12-30T03:15:48Z"
+  "updated_at": "2026-12-30T03:27:19Z"
 }
