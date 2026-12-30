@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T00:38:03Z",
+  "description": "Owner: codex-static-reach (proposal 1798591041, 2026-12-29; evidence /Users/j5n/Workspace/fz-probes/codex-static-reach/evidence/demand-census). Board searched (fz-jxo.4/.5/.10, fz-9x7.39, fz-xfu.6.2, fz-ugf.14/.17, fz-9zq.39, fz-t93.54/.57/.61): no equivalent; Remediation notified, Elixir Parity confirms disjoint. FACT at c5cdbae35: slowest DeriveRuntimeDemand main on 01253 median 36.38 ms vs subtotal 1.89 ms (local, loaded host, indicative only). Four jobs each 1999 walked successors and no hits, but 998,001 vs 999 capture slots PER job (80 bytes each); deferred N 250/500/1000 totals 248,004/996,004/3,992,004 slots for per-job distinct captures summed 1000/2000/4000; all agree with value demand (missing -\u003e Ignore), twice all ignored; 01252 1,998,000 slots also agree; 01008 and 01817 disagree 75/572 and 18/140 times across all jobs: NO global substitution. DONE WHEN (proposed): read-only proof first; recorded and inspected capture demands linear at straight unbranched constant-demand stretches; exact per-position answers including callable upgrades, receives, branches; redundant per-slot recording, grounding and storage removed on proved paths; all reads verified; reachability unchanged; separate from fixing entry count (fz-xfu.6.2). Bench prereg through the coordinator for any cycle claim.",
+  "id": "fz-jxo.11",
+  "labels": [],
+  "parent": "fz-jxo",
+  "priority": 2,
+  "status": "open",
+  "title": "A straight continuation chain records each capture demand once, not once per value",
+  "type": "bug",
+  "updated_at": "2026-12-30T00:38:03Z"
+}
