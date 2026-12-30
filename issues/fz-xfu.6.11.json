@@ -13,11 +13,15 @@
     {
       "text": "PUSHED (remediation 1798606248): #1713 head a3484f4fa (ls-remote verified; lease on dfcb519a2, which is untouched); CI running; done mail on green. pruned_body::as_run(entry, reached) is the one definition; specialize_entry builds stubs from it and the demand walk reads it; DemandWalk::as_lowered deleted; also restored finish_live's doc comment (as_lowered had been inserted between finish_live and its doc in .6.2). No behaviour change shown three ways: backend dumps of the 8 census programs identical to .6.2's (01569 only in source spans from its edited comment; identical with spans stripped); lib 3,049/0, matrix 5,700/0; clippy+doc clean; pipeline.md names as_run; no reference to as_lowered remains.",
       "timestamp": "2026-12-30T04:50:56Z"
+    },
+    {
+      "text": "DONE MAIL ACCEPTED (remediation 1798607632; coordinator): #1713 head a3484f4fa (ls-remote verified), CI run 52682049158 success (lint + test): pruned_body::as_run is the one definition (specialize_entry and the demand walk read it); DemandWalk::as_lowered deleted (rg: no reference); no behaviour change (8 census backend dumps identical to .6.2's, 01569 in spans only; lib 3,049/0, matrix 5,700/0); own commit after dfcb519a2 (not an amend); finish_live's doc restored. CLOSE needs #1703 and #1713 merged and a develop push run containing a3484f4fa green.",
+      "timestamp": "2026-12-30T05:14:02Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "How an unreached entry runs is defined once",
   "type": "task",
-  "updated_at": "2026-12-30T04:50:56Z"
+  "updated_at": "2026-12-30T05:14:02Z"
 }
