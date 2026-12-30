@@ -28,11 +28,15 @@
     {
       "text": "After fz-ugf.19 (B) (elixir-parity 1798601618): seed B's entry pass with the union of member rows as tuples; delete the budget machinery and RowSupport (20 + 7 lines at 009afaad7); measure activations, distiller drives (the known blocker), guarded return arrows, exception_cost_test and the matrix. Plan: /Users/j5n/Workspace/fz-probes/ugf19/PAPER.md R3. Now blocked by fz-ugf.19.",
       "timestamp": "2026-12-30T03:33:49Z"
+    },
+    {
+      "text": "USER DIRECTION relayed by elixir-parity 1798609693 (heard directly by EP; recorded as relayed): '[the 8-row activation input cap] is a bullshit, arbitrary cap put in place to catch pathological cases or bugs ... something the coordinator should assign to evaluate and have removed or turned into an internal compiler error for pathological cases or runaways _not_ something to be silently eaten.' ASSIGNED (coordinator decides owner): bugs-and-cleanup (who wrote this ticket's exception-cost and receiver evidence). DONE WHEN (added): the budget no longer changes any answer: EITHER deleted outright (with measurement showing nothing needs it) OR reaching a runaway row count stops the compile with an internal compiler error that names the function and the row count; NO silent join (a limit only stops the compile, loudly; the number is not 8: a threshold above anything a real program needs, set by census). STARTING POINTS: Remediation's redo commit 299793412 (branch fz-t93.10/redo-the-8-row-budget-is-deleted, local, not pushed; 585 lines out) and its red ledger above; EP's rip-out group B1 measuring the budget's reach and deletion on fz-ugf.19's WIP (numbers to come). The dependency fz-ugf.19 -\u003e fz-t93.10 that I added is REMOVED (the user wants this evaluated now); the older blockers (fz-9zq.62.112, fz-t93.7) are to be re-checked by the owner: still real or obsolete?",
+      "timestamp": "2026-12-30T05:48:45Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The 8-row activation input budget is deleted",
   "type": "task",
-  "updated_at": "2026-12-30T05:48:42Z"
+  "updated_at": "2026-12-30T05:48:45Z"
 }
