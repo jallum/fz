@@ -11,11 +11,15 @@
     {
       "text": "RE-SCOPED (coordinator, on B\u0026C's reach finding 1798613081): REACH IS ZERO: probe = env marker at the plain-arrow meet (sigs.rs intersect_pos) firing only on LOSSY merges (neither arrow contains the other); census of 1,959 programs (fixtures, fixtures2, 12 decoders; 147 with @spec) on develop c5cdbae35 + the marker: 0 lossy merges in any program; exit code and stdout identical to stock in all 1,959; marker validated by kernel test R1 ((int) -\u003e int met with (binary) -\u003e binary). NOT covered: in-process lib tests (load-gated). So the unsound meet and the u32 overflow behind it are LATENT: only kernel tests reach them. NEW SCOPE (P3): a meet of arrows is an overload: emptiness and arrow matching read every arrow; whoever builds it must take the subset walk with it (with overloads kept, n=31 did not finish). Waits until something meets arrows (e.g. fz-sc8.257, @spec overloads at calls). The original title was 'Arrow emptiness over 32 or more positive arrows overflows its subset count' (P1).",
       "timestamp": "2026-12-30T06:44:54Z"
+    },
+    {
+      "text": "Reach evidence (bugs-and-cleanup, develop c5cdbae35): the u32 subset walk at emptiness.rs:765 is unreachable because sigs.rs:583 merges any two plain positive arrows of one arity into (args unioned) -\u003e (ret met). That merge is unsound when neither arrow contains the other: is_subtype((a0-\u003ea0)\u0026(a1-\u003ea1), (a0|a1)-\u003ea0) answers true for n=2..33. It is pinned by arrow_match_test R0/R1 (R1: map([int], (int-\u003eint)\u0026(binary-\u003ebinary)) gives []). With the meet made Distinct, only R0/R1 go red (746 pass): R1 becomes a false Invalid (arrow_match cannot read an overload), and the walk goes exponential (n=16 answers, n=31 did not finish). Census: an env marker firing only on LOSSY merges, over 1,959 programs (147 with @spec): 0 fires, and every exit and stdout equal to stock. The marker fires on R1. Patch (marker plus the 32-arrow red test): /Users/j5n/Workspace/fz-probes/t93-77/arrow-meet-marker-and-red.patch. The builder takes the merge, the walk and arrow matching together.",
+      "timestamp": "2026-12-30T06:45:23Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "A meet of arrows is an overload: emptiness and arrow matching read every arrow",
   "type": "bug",
-  "updated_at": "2026-12-30T06:44:54Z"
+  "updated_at": "2026-12-30T06:45:23Z"
 }
