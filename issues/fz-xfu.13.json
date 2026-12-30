@@ -7,9 +7,15 @@
   "id": "fz-xfu.13",
   "labels": [],
   "parent": "fz-xfu",
+  "comments": [
+    {
+      "text": "A2 AUDIT SUMMARY (remediation 1798653509): A2 cannot fix this ticket (no fact about handing over); recommendation: decide .10 and .13 as ONE design question for the user. Details on fz-xfu.10.",
+      "timestamp": "2026-12-30T17:58:45Z"
+    }
+  ],
   "priority": 0,
   "status": "open",
   "title": "A function that is both called in view and sent keeps an entry for callers the compiler cannot see",
   "type": "bug",
-  "updated_at": "2026-12-30T06:12:28Z"
+  "updated_at": "2026-12-30T17:58:45Z"
 }
