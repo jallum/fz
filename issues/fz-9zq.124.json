@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T07:52:41Z",
+  "description": "Source: json finding 1798617142 (2026-12-30; audit of fd0d46f0f). Board searched by the coordinator (semantic.rs:731, Adding a clause, edit panics, kept compiler): nothing equal; related: fz-t93.60 (closed: an edit seen by a kept compiler), fz-9zq.39.4 (closed: a kept compiler no longer panics when an edit closes a call cycle a second time), fz-t93.44. FACT: a kept compiler panics at jobs/semantic.rs:731 when an edit adds a clause to a function: on BOTH comparisons (the old one and fd0d46f0f's), so it is on develop. Reproducer: fz-probes/fold-proposal/growth-now/9314-audit/c3/t_raise.txt with probe.patch beside it (drives the edit path through a temporary test). A panic, so loud. DONE WHEN: red first from the reproducer (a real test on the production edit path); the panic's cause found before any fix; kept = fresh (assert_edits_end_on_fresh). Owner: json (found it; after the fold work) unless the coordinator reassigns.",
+  "id": "fz-9zq.124",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 2,
+  "status": "open",
+  "title": "[BUG] Adding a clause to a function in an edit panics at jobs/semantic.rs:731",
+  "type": "bug",
+  "updated_at": "2026-12-30T07:52:41Z"
+}
