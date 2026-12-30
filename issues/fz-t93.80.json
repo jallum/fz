@@ -7,9 +7,15 @@
   "id": "fz-t93.80",
   "labels": [],
   "parent": "fz-t93",
+  "comments": [
+    {
+      "text": "VERIFIED (B\u0026C 1798615790): kernel test in the probe tree (not committed): list(int) and non_empty_list(int) both print '[int]'; they differ (==: false); list(int) meets [] (true), non_empty_list(int) does not (false). The red holds as written.",
+      "timestamp": "2026-12-30T07:30:00Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "[BUG] A list type prints the same whether or not it holds []",
   "type": "bug",
-  "updated_at": "2026-12-30T07:29:48Z"
+  "updated_at": "2026-12-30T07:30:00Z"
 }
