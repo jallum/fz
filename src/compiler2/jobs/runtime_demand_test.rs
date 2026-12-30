@@ -163,6 +163,7 @@ fn step_facts() -> (ExecutableKey, ExecutableFacts) {
             value_types: ValueMap::for_values(FIXTURE_VALUES),
         },
         body: LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new(), FIXTURE_VALUES),
+        reached_entries: Box::default(),
         extern_wire: None,
         entry_dispatch: None,
         callsite_dispatch_demand: HashMap::default(),
@@ -334,6 +335,7 @@ fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads()
             value_types,
         },
         body: LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new(), FIXTURE_VALUES),
+        reached_entries: Box::default(),
         extern_wire: None,
         entry_dispatch: None,
         callsite_dispatch_demand: dispatch_demand,
@@ -411,6 +413,7 @@ mod tests {
                 value_types: ValueMap::for_values(FIXTURE_VALUES),
             },
             body: LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new(), FIXTURE_VALUES),
+            reached_entries: Box::default(),
             extern_wire: None,
             entry_dispatch: None,
             callsite_dispatch_demand: HashMap::default(),
@@ -669,13 +672,14 @@ mod binary_demand {
         assert_eq!(demand, ShapeDemand::Matched);
     }
 
-    /// A function with a tuple clause and a binary clause asks Matched of
-    /// every executable, tuple-typed or binary-typed: the ask is made per
-    /// clause set, and the join of a field read with a match is Matched. What
-    /// the ask means is left to the input's type, which makes a cursor only of
-    /// a proven binary.
+    /// A function with a tuple clause and a binary clause asks of each
+    /// executable only what the clauses that executable reaches read. The
+    /// binary-typed executable reaches the binary clause and asks Matched; the
+    /// tuple-typed one reaches only the tuple clause and asks for its first
+    /// field whole. The clause a run of that executable never reaches asks
+    /// nothing.
     #[test]
-    fn a_tuple_or_binary_function_asks_matched_of_both_its_executables() {
+    fn a_tuple_or_binary_function_asks_each_executable_what_its_reached_clauses_read() {
         let asked: Vec<ShapeDemand> = input_demands_of(
             "def take({a, _}), do: a\n\
              def take(<<b, _::binary>>), do: b\n\
@@ -685,7 +689,16 @@ mod binary_demand {
         .into_iter()
         .map(|inputs| inputs[0].clone())
         .collect();
-        assert_eq!(asked, vec![ShapeDemand::Matched; 2]);
+        let first_field_whole = ShapeDemand::TupleFields(vec![RuntimeDemand::whole()]);
+        assert_eq!(asked.len(), 2, "one executable per argument type: {asked:?}");
+        assert!(
+            asked.contains(&ShapeDemand::Matched),
+            "the binary executable matches: {asked:?}"
+        );
+        assert!(
+            asked.contains(&first_field_whole),
+            "the tuple executable reads its first field: {asked:?}"
+        );
     }
 
     /// The shape each executable of the function called `name` takes its first
@@ -1106,5 +1119,21 @@ fn every_argument_of_a_call_into_a_field_has_a_type_to_read() {
     assert!(
         !settled.backend_program().executables().is_empty(),
         "fixture 00531 settles a backend program"
+    );
+}
+
+/// Runtime demand asks only what the code that runs reads. In 01008,
+/// `for x <- [2, 3], into: [1], do: x` lowers closure calls along branches
+/// the analysis proves no run takes, and their arguments have no type,
+/// because nothing settles a value that is never made. Runtime demand and the
+/// facts that prepare its surfaces visit only the entries the analysis
+/// reached, so every argument they read has a type, and the program settles.
+#[test]
+fn runtime_demand_reads_no_value_of_an_entry_no_run_reaches() {
+    let settled =
+        crate::compiler2::drive_harness::Drive::fixture(1008).dump_stage(crate::compiler2::dump::DumpStage::Backend);
+    assert!(
+        !settled.backend_program().executables().is_empty(),
+        "fixture 01008 settles a backend program"
     );
 }

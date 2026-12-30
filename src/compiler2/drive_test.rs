@@ -7935,6 +7935,11 @@ fn compiler2_all_divergent_public_callable_is_rejected_at_compile_time() {
     assert!(dbg.lines().is_empty(), "no output may escape a rejected program");
 }
 
+/// A callable whose members split into one that returns and one that always
+/// raises calls the returning member and tail-calls the raising one: only a
+/// member that comes back has a result to adapt. `Keyword.update`'s callback
+/// `fn v -> v + 1 end` is called with an `int | binary` value, so it has an
+/// integer member that returns and a binary member that always raises.
 #[test]
 fn compiler2_mixed_public_callable_adapts_only_its_returning_member() {
     let tel = ConfiguredTelemetry::new();
@@ -7945,8 +7950,8 @@ fn compiler2_mixed_public_callable_adapts_only_its_returning_member() {
     compiler.set_counting(Counting::MEMORY);
     compiler.set_output(dbg.sink());
     compiler.submit_code(CodeSubmission {
-        name: Some("fixtures/01569_opaque_fn_mixed_return.fz".to_string()),
-        text: include_str!("../../fixtures/01569_opaque_fn_mixed_return.fz").to_string(),
+        name: Some("fixtures/00750_keyword_update_over_a_mixed_value_list_runs.fz".to_string()),
+        text: include_str!("../../fixtures/00750_keyword_update_over_a_mixed_value_list_runs.fz").to_string(),
     });
     let root_id = compiler.submit_root(RootSubmission {
         module_name: None,
@@ -8013,7 +8018,7 @@ fn compiler2_mixed_public_callable_adapts_only_its_returning_member() {
     }
     compiler.run_root_interp(root_id).unwrap();
     compiler.run_root_jit(root_id).unwrap();
-    assert_eq!(dbg.lines().as_slice(), ["2", "2"]);
+    assert_eq!(dbg.lines().as_slice(), [r#"[a: 2, s: "x"]"#, r#"[a: 2, s: "x"]"#]);
 }
 
 #[test]

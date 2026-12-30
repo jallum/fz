@@ -494,6 +494,14 @@ a reached entry that the walk could not answer stays absent: it is unknown, not
 `none`. So readers of a pruned body's inputs index `value_types`, and a missing
 type is a fault, not a value to invent `any` for.
 
+The runtime demand walk reads the same set, which `ExecutableFacts::reached_entries`
+holds. It sees an unreached entry as its stub (`DemandWalk::as_lowered`), so a
+value that only unreached code reads asks for nothing, and a callable that only
+unreached code calls is not called there. In
+`fixtures/00562_mailbox_closure_each.fz`, `Enum.each([], double)` hands its
+lambda to `:lists.foldl` over an empty list. The `[h | t]` entry that would call
+the lambda is unreached, so the lambda is never laid out as a value.
+
 - `ControlEntryOrigin::Clause` is a clause body entry.
 - `ControlEntryOrigin::Branch` is a compiler-made join/arm entry.
 - `ControlEntryOrigin::DeliveredResume { value }` is where a continuation-owned

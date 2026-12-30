@@ -18,22 +18,14 @@ pub(crate) struct PrunedLoweredBody {
 /// unreachable removed. Every transport position an artifact asks for is a
 /// position of this body.
 fn prune_executable_body(facts: &ExecutableFacts) -> PrunedLoweredBody {
-    let analysis = facts.analysis();
-    let lowered = facts.body();
-    let (dispatch_outcomes, retained_entries) = if facts.extern_wire().is_some() {
-        // An extern has no clauses or entries to prune: `analysis` may still
-        // carry reachability evidence keyed to a body this executable does
-        // not have, and clause/entry ids from that evidence do not index
-        // into an empty body.
-        (Vec::new(), Vec::new())
-    } else {
-        let LoweredBody::Clauses { clauses, .. } = lowered;
-        (
-            analysis.entry_reachability.clauses().to_vec(),
-            analysis.reached_entries(clauses),
-        )
+    // An extern has no clauses or entries to prune: `analysis` may still
+    // carry reachability evidence keyed to a body this executable does not
+    // have, and clause ids from that evidence do not index into an empty body.
+    let dispatch_outcomes = match facts.extern_wire() {
+        Some(_) => &[][..],
+        None => facts.analysis().entry_reachability.clauses(),
     };
-    prune_lowered_body(lowered, &dispatch_outcomes, &retained_entries)
+    prune_lowered_body(facts.body(), dispatch_outcomes, facts.reached_entries())
 }
 
 /// Types `none` every input of an entry outside `reached` that has no type:

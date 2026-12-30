@@ -41,6 +41,10 @@ pub(crate) struct ExecutableFacts {
     /// are made. Layouts and code read it here, where nothing is open.
     pub(super) concluded_return: ConcludedReturn,
     pub(super) body: LoweredBody,
+    /// The entries control reaches, sorted, as
+    /// [`ActivationAnalysis::reached_entries`] names them. Whatever asks what
+    /// the code that runs does visits these and no others.
+    pub(super) reached_entries: Box<[ControlEntryId]>,
     /// The wire ABI this executable's function resolved on its contract,
     /// once it names an extern. `None` for an ordinary function, whose
     /// `body` above carries its clauses instead.
@@ -72,6 +76,10 @@ impl ExecutableFacts {
     pub(crate) fn pruned_body(&self) -> &PrunedLoweredBody {
         self.pruned.of(self)
     }
+
+    pub(crate) fn reached_entries(&self) -> &[ControlEntryId] {
+        &self.reached_entries
+    }
 }
 
 /// Settled semantic facts visible to RuntimeDemand; transport metadata is absent.
@@ -79,6 +87,7 @@ pub(crate) struct RuntimeDemandFacts<'a> {
     pub(crate) body: &'a LoweredBody,
     pub(crate) extern_wire: Option<&'a LoweredExtern>,
     pub(crate) reachable_clauses: &'a [u32],
+    reached_entries: &'a [ControlEntryId],
     pub(crate) value_types: &'a ValueMap<Ty>,
     /// What this executable's own entry dispatch reads of each input.
     pub(crate) entry_dispatch_demand: &'a [DispatchDemand],
@@ -194,6 +203,7 @@ impl ExecutableFacts {
             body: &self.body,
             extern_wire: self.extern_wire.as_ref(),
             reachable_clauses: self.analysis.entry_reachability.clauses(),
+            reached_entries: &self.reached_entries,
             value_types: &self.analysis.value_types,
             entry_dispatch_demand: self.entry_dispatch_demand(),
             callsite_dispatch_demand: &self.callsite_dispatch_demand,
@@ -212,6 +222,11 @@ impl ExecutableFacts {
 }
 
 impl RuntimeDemandFacts<'_> {
+    /// Whether control reaches `entry`.
+    pub(crate) fn reaches(&self, entry: ControlEntryId) -> bool {
+        self.reached_entries.binary_search(&entry).is_ok()
+    }
+
     pub(crate) fn callable_origin(&self, value: ValueId) -> Option<&LocalCallableProducer> {
         self.callable_origins.get(&value)
     }
@@ -497,11 +512,20 @@ pub(crate) fn project_executable_facts(
     let entry_dispatch = executable_dispatch(&analysis);
     let folded_capture_types = folded_capture_types(world.types_mut(), &callable_origins, &analysis.value_types);
     let callsite_dispatch_demand = callsite_dispatch_demands(world.types_mut(), &callsites);
+    let reached_entries = match extern_wire {
+        // An extern has no entries for its analysis's reachability to name.
+        Some(_) => Box::default(),
+        None => {
+            let LoweredBody::Clauses { clauses, .. } = &body;
+            analysis.reached_entries(clauses).into_boxed_slice()
+        }
+    };
     let mut demand_builder = prepare_runtime_demand_type_inputs(
         world,
         executable,
         &analysis,
         &body,
+        &reached_entries,
         &callsite_dispatch_demand,
         &callsites,
         &callsite_needs,
@@ -528,6 +552,7 @@ pub(crate) fn project_executable_facts(
         analysis,
         concluded_return,
         body,
+        reached_entries,
         extern_wire,
         entry_dispatch,
         callsite_dispatch_demand,
@@ -653,6 +678,7 @@ fn prepare_runtime_demand_type_inputs(
     executable: &ExecutableKey,
     analysis: &ActivationAnalysis,
     body: &LoweredBody,
+    reached_entries: &[ControlEntryId],
     callsite_dispatch_demand: &HashMap<CallSiteId, CallsiteDispatchDemand>,
     callsites: &HashMap<CallSiteId, SettledCallSite>,
     callsite_needs: &HashMap<CallSiteId, ExecutableNeed>,
@@ -703,11 +729,11 @@ fn prepare_runtime_demand_type_inputs(
         }
     }
     let LoweredBody::Clauses { entries, .. } = body;
-    for entry in entries {
+    for entry in reached_entries.iter().map(|entry| &entries[entry.as_u32() as usize]) {
         if let LoweredTail::ClosureCall { args, .. } = &entry.tail {
             let actual_inputs = args
                 .iter()
-                .map(|arg| analysis.value_types.get(&arg.value).copied().unwrap_or(any))
+                .map(|arg| analysis.value_types[&arg.value])
                 .collect::<Vec<_>>();
             tys.extend(actual_inputs.iter().copied());
             if !world.types().has_empty_argument(&actual_inputs) {
