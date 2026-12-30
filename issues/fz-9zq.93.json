@@ -39,11 +39,15 @@
     {
       "text": "WITNESS (JSON 2026-12-29; UNAUDITED, audit running): fz-probes/fold-proposal/integration/dkind/v/g8.fz (three clauses) hits the 15 s drive limit on UNMODIFIED develop 5e26b9ada. Clash fold pairs list cells by EXACT head type (clash.rs:123-127, 169-173, 257); a push under :array finds no partner in a cell headed :array | :object. Related to .93.11 (head-forgetting) and fz-naf.10.11.5 (d_kind). Accept for the fold: g8.fz finishes.",
       "timestamp": "2026-12-29T14:45:38Z"
+    },
+    {
+      "text": "GROWTH NOW (json 1798608273; fz-probes/fold-proposal/growth-now/NOTES.md + AUDIT.md; ledger G-50; runs observed to job caps only; types read directly): on develop after #1709 NONE of nine witnesses finishes; d_kind (control) does. THREE causes: (1) SEVEN witnesses (swap2, swap3, g3, g4, g5, g7, seed 199): the fold is asked with ONE column and one offer (world.rs:1504 -\u003e clash.rs:591) but the settled types are two names referring to each other (swap2 by hand: X = :v | int | {X, Y}; Y = :w | {Y, X}); the answer has one binder and carries the sibling's previous iterate inside (job 124: mu t. int | {t, :w | {:w, int}}); the next offer falls outside it so it climbs; missing at the fold site: which slots of the offer are the sibling column or sibling offer (restates G-46 for swaps, extends to g family); (2) seed 206 and r1: a sibling ROW covers the offer so the fold is never asked: fz-9zq.106 restated; (3) noCC: the fold answers the right type at job 86; a rebased conclusion (semantic.rs:2380) replaces it with raw pushes at job 122; then rows change as sets under a constant joined set; the observer's 'same set, new id' driver was REFUTED by the audit. REQUIREMENTS the evidence forces: mutually growing columns close together per case; growth judged against its own row; a rebased replacement keeps the closed answer; closing does not depend on head spelling; a found cycle is not dropped. NEXT (paper only): a paper for cause 1 (7 of 9): the fold asked of a ROW and answering a SYSTEM of equations (one name per growing column, solved together by the kernel's recursive solve that fz-9zq.97 made canonical), tested on a throwaway branch against the hand equations, audited, then put to the user.",
+      "timestamp": "2026-12-30T05:25:07Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A fold's climb has a measure that falls, or the program is widened: which non-ending climbs are order, lineage, or growth",
   "type": "task",
-  "updated_at": "2026-12-29T14:45:38Z"
+  "updated_at": "2026-12-30T05:25:07Z"
 }
