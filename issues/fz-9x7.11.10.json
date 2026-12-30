@@ -24,11 +24,15 @@
     {
       "text": "A1s COUNTS ON UnderD (gc 1798592485, 2026-12-29; local, loaded host, indicative; counts only; fz-probes/beam-underd-gc/RESULT-aging-underd.md; ONE base dc5b58e01; V0 archive 15de5b31 / UnderD bin 2746d611 (byte-equal to the earlier dev arm); A1s patch a1s-on-dc5b58e01.patch 10960caa, archive 8b6ea041, fz2 581a11ab, bin c65fe722; answers equal everywhere). DEPTH 0: V0 130 minor, 65 major, 10.13M cells copied, peak 5.94 MB; A1s 137 minor, 5 major, 8.58M (-15.3%), peak 6.13 MB; BEAM 120 minor, 9 major, 6.14M. DEPTH 40,000: V0 66 minor, 22 major, 4.56M, peak 14.2 MB; A1s 128 minor, 1 major, 8.49M (+86%), peak 7.24 MB; BEAM 117 minor, 14 major, 4.10M. PREDICTIONS: depth 0 H HOLDS (majors \u003c=6, copying -15%, minors in band); depth 40,000 copying MISSED (+86% vs the +-25% band) with majors and minors in band: mechanism from telemetry: budget median 3.39 MB (V0, fed by promoted bytes) -\u003e 2.24 MB (A1s, old + mature) so minors double; per-minor copying 47.9k -\u003e 65.9k cells (the prefix copied into mature, then on into old). READING: RHYTHM at 40,000; split verdict by depth; nothing further built; the next arm (W1 or a young floor) is the user's; 2x trigger SURVIVES (5 majors at depth 0, 1 at 40,000: stays in the ledger as kept); matrix not run (the paper's rule stops at RHYTHM).",
       "timestamp": "2026-12-30T01:01:39Z"
+    },
+    {
+      "text": "COUNTS develop / #1373 / BEAM on UnderD (gc 1798593467; n=48; local, loaded host, indicative; counts only; fz-probes/beam-underd-gc/counts-1373.md; develop = 43016a2d2 (the stack's base; archive 15de5b31); #1373 = 61a7affd7 (fresh arm, archive 7d5efeba, fz2 79d7325e); answers equal). Copied MB, minor (count) + major (count) = total. DEPTH 0: develop 100.6 (130) + 61.5 (65) = 162.1; #1373 87.8 (102) + 63.6 (59) = 151.3; BEAM 95.2 (120) + 3.1 (9) = 98.3. DEPTH 40,000: develop 55.8 (66) + 46.6 (22) = 102.4; #1373 55.3 (66) + 18.9 (23) = 74.2; BEAM 63.4 (117) + 2.3 (14) = 65.7. READING: #1373's minors copy LESS than BEAM's at both depths; the whole excess is MAJORS (1.54x BEAM in total at depth 0, 1.13x at 40,000). Not yet explained: #1373's peak in-use at depth 0 is 7.13 MB vs develop's 5.94 MB. NEXT (user direction relayed by GC): a major-trigger arm on #1373, minors untouched (a major only when the old space cannot take the next promotion, old space sized one step up, as BEAM); predictions and the suite list before any build.",
+      "timestamp": "2026-12-30T01:18:00Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A value becomes old only after it survives two collections (the policy round)",
   "type": "task",
-  "updated_at": "2026-12-30T01:01:39Z"
+  "updated_at": "2026-12-30T01:18:00Z"
 }
