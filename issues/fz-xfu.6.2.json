@@ -2,6 +2,7 @@
   "assignee": "",
   "blocked_by": [
     "fz-xfu.6.1",
+    "fz-xfu.6.10",
     "fz-xfu.6.5",
     "fz-xfu.6.9"
   ],
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "Runtime demand and facts preparation visit only the entries that are reached",
   "type": "task",
-  "updated_at": "2026-12-30T02:24:22Z"
+  "updated_at": "2026-12-30T03:20:27Z"
 }
