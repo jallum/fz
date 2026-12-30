@@ -15,11 +15,15 @@
     {
       "text": "DIRECTION RELAYED (elixir-parity 1798601225, heard directly from the user; recorded as relayed, not verified by me): arm A/A1 was 'fine as a prototype, a proof of concept': it is NOT what lands. fz-ugf.19 lands as ARM B, the real forward pass (so 'B as its own ticket' is not a deferral: B is the ticket). Consequences: the 01151 census narrows to the one question B inherits (does analysing a body against ONE merged union cost more kernel operations than separate rows? counts only); the designer writes B's build plan (paper section R3; read-only, no tree): removal ledger, red-first tests, and whether B is one commit or has a smaller standalone step; fz-ugf.20 (F) unchanged and lands first. The plan comes to the coordinator before any builder.",
       "timestamp": "2026-12-30T03:27:19Z"
+    },
+    {
+      "text": "01151 COUNT CENSUS (elixir-parity 1798601271; /Users/j5n/Workspace/fz-probes/ugf19/CENSUS.md; prediction registered first; counts only; fz-parity-u restored byte-identical and cleaned): the body against ONE merged type is CHEAPER on every count than against the separate rows: UndefinedFunctionError.message/1 body: union calls 257 -\u003e 17, subtype 10,658 -\u003e 34, dnf_intersect 169k -\u003e 0. The 5 path rows were never narrower (they differed only in which key the miss removed). The designer's inferred cause is REFUTED (missed prediction recorded). The growth is the MERGE: uniting 5 key-subtracted arrivals runs 112 unions of up to 59 map clauses = 3.92M of the job's 4.15M dnf_intersect (map-clause emptiness grows during union normalisation). FOR B: at a node where one arm's miss edges meet, B must form the type as ONE difference (input \\ the arm's whole hit), not a union of per-key pieces, or it inherits this cost; the designer is asked in R3 whether fz-9zq.117 (a union of map pieces equals a map difference: one id) must come first.",
+      "timestamp": "2026-12-30T03:28:00Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Types flow forward through a dispatch graph once: each outcome is reached with one type",
   "type": "task",
-  "updated_at": "2026-12-30T03:27:19Z"
+  "updated_at": "2026-12-30T03:28:00Z"
 }
