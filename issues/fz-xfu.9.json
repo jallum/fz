@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T05:05:00Z",
+  "description": "Owner: remediation (census note 1798607076, 2026-12-29/30; found judging fz-xfu.4's remnant). Board searched by the coordinator (clause-level, conclude_return, settled data, PartnerRead, prove_open_paths_end): nothing equal; nearest fz-xfu.4 (parent of the finding; verified after fz-9zq.93.12) and fz-ugf.17 (different: runtime demand reachability). FACT (probe on #1713 a3484f4fa, matrix 5,700/0; scripts fz-probes/none-unknown/xfu4/{census,settled}.py): over all evaluations, clause states where the two rules disagree: Unknown(Awaited) 514,082; Unknown(PartnerRead) 54,281; ValueSoFar(empty, PartnerRead) 7,497; ValueSoFar(empty, Awaited) 1,638. SETTLED analyses (412,578 read by executable facts): Awaited 0 (as fz-9zq.93.12 guarantees); ValueSoFar(empty, PartnerRead) 3,440 and Unknown(PartnerRead) 234, in 995 programs (e.g. 02061, 02304): clauses open only on a partner in a call cycle; conclude_return / prove_open_paths_end proves at RETURN level that those open paths end with nothing more, but the analysis's CLAUSE-level states are never closed by that proof: settled data still says 'open (PartnerRead)' for paths proven to give nothing. only_reading_clause_answers reads whose answer differs: 0 everywhere, at every evaluation. CONSEQUENCE: no single predicate on PathResult is right at both times (mid-derivation an open clause MAY answer; at settle a PartnerRead-open clause is PROVEN silent). DESIGN (correct by construction): when a return concludes, the clause-level results it proves are closed with it (PartnerRead-open becomes NeverReturns(proven-by-cycle) or Value(so-far)); then the honest predicate is right at every time and a settled analysis holds no Unknown at all. DONE WHEN: paper first (census of the readers that see clause-level returns of settled analyses; per-site counts; removal ledger; predictions); a settled analysis holds no open clause state a proof has closed (count 0 over matrix and lib: 3,440 + 234 -\u003e 0); pins only fall; gate --workspace + matrix. Blocks fz-xfu.4's remnant.",
+  "id": "fz-xfu.9",
+  "labels": [],
+  "parent": "fz-xfu",
+  "priority": 1,
+  "status": "open",
+  "title": "A return that concludes closes the clause-level results it proves: settled data holds no open state a proof has closed",
+  "type": "task",
+  "updated_at": "2026-12-30T05:05:00Z"
+}
