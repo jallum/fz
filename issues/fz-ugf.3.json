@@ -1,7 +1,6 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-9zq.62.77.21",
     "fz-sc8.418",
     "fz-ugf.1"
   ],
@@ -23,5 +22,5 @@
   "status": "open",
   "title": "One bitstring remainder walk; a bound bitstring field is typed by its size and unit",
   "type": "task",
-  "updated_at": "2026-12-30T00:23:31Z"
+  "updated_at": "2026-12-30T00:24:58Z"
 }
