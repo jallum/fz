@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-ugf.19"
+  ],
   "created": "2026-12-30T03:15:47Z",
   "description": "Owner: elixir-parity (proposal 1798600522 in its fz-ugf.19 revised paper, /Users/j5n/Workspace/fz-probes/ugf19/PAPER.md R2.1-R2.9; JSON's review case run as probes p6/p7). Board searched by the coordinator (struct, map input, paired, disjoint, binding_groups): nothing equal; NEAREST fz-9zq.62.17 (Pattern projections from the same tuple and list alternative remain paired; in progress): the same family for tuples and lists; this one is struct/map input. FACT (on the BASE today, not only under the fz-ugf.19 arm): when one arrival's struct input is a union, bindings of that input are not kept paired: p7: f/1 can return :impossible. record_bindings groups only tuple fields and list head/tail. FIX F (9 lines): binding_groups follows StructField/MapValue, and projection_alternatives splits per map clause; gives exact pairs on all arms and moves no activation types on 00420/00567/00570/01068. DONE WHEN: red first: p7 (f/1 can return :impossible on the base); green; pins only fall; gate --workspace + matrix; a base fix landing ALONE (correctness fixes land alone). BLOCKS fz-ugf.19.",
   "id": "fz-ugf.20",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Bindings of one struct or map input stay paired: a clause never receives a field combination no value holds",
   "type": "bug",
-  "updated_at": "2026-12-30T03:15:47Z"
+  "updated_at": "2026-12-30T03:15:48Z"
 }
