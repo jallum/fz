@@ -1,6 +1,7 @@
 {
   "assignee": "",
   "blocked_by": [
+    "fz-9zq.62.121",
     "fz-9zq.62.77.21"
   ],
   "blocks": [],
@@ -23,5 +24,5 @@
   "status": "open",
   "title": "A rest after whole bytes of a known binary is typed binary",
   "type": "task",
-  "updated_at": "2026-12-29T20:24:38Z"
+  "updated_at": "2026-12-30T00:24:38Z"
 }
