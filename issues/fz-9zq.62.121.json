@@ -96,11 +96,15 @@
     {
       "text": "JSON 1798617578 (Q3/Q4 as the design stands): STARTED in order (stop 03:24 ET; pause 03:30 by the user's goal): (1) kernel-only test 'can a list type keep its frame alternatives apart' (scratch test in crates/fz-types, reverted; flat + tuple frames; crossed frames rejected; a pop gives the pair back; text in fz-probes/fold-proposal/system-fold/kernel-frames/); (2) H's ending argument (paper + model) with (3) closures and map/struct frames on paper; H's audit after. Q3 (who solves a circle spanning functions): UNCHANGED: the row store when a contribution arrives; plus .93.14's audit: the store must hold ONE canonical split of a key's argument set, which this design gives (cases named by the source). Q4 (system beside today's fold): UNCHANGED and firmer: NO side by side; terms and origins land first with nothing else changing, then the system replaces the fold AND the eight-row budget in ONE step (budget cannot go last: case counts are a product).",
       "timestamp": "2026-12-30T07:59:47Z"
+    },
+    {
+      "text": "STEP (1) KERNEL TEST DONE (json 1798617673): CAN A LIST TYPE KEEP ITS FRAME ALTERNATIVES APART? YES, flat and tuple frames, when cells are built with cons_cell. Log checked by json: 20 tests in fz-types, 19 pass, 1 fails = the predicted control. Scratch test reverted; tree clean; target deleted. fz-probes/fold-proposal/system-fold/kernel-frames/{kernel_frames_test.rs,run.log,KERNEL-FRAMES.md}; develop c5cdbae35. Type S = [] | [:array, A1 | S] | [binary, :object, A2 | S] (A1 = list(int), A2 = list({binary,int})); S2 with frames as tuples. Asserted by kernel subtype/meet/id (never text): both good frames held; both CROSSED frames rejected; a POP gives the pair back (old = A1's id, rest = S's id; same for :object/A2); two deep ok; all six clause orders give ONE id. CONTROL: built with cons instead of cons_cell flat S ACCEPTS the crossed frame (cons folds the tail into elem: fold_tail_read_by kernel/mod.rs:2282; cons_cell keeps the exact tail: ConsSig.tail sigs.rs:102, filled mod.rs:2216): the pairing is lost by the stored SUMMARY, not by subtype or intersect. READ, NOT TESTED: the compiler builds list literals/patterns with cons_cell but two key-building functions drop the exact tail: recursive_list_summary_for_key (mod.rs:3392) and convergence_collapse_list_shape (mod.rs:3618): where the design would lose its pairs = B\u0026C's stack column 'first cell, then a mixture' (list_ty's ladder fz-9zq.62.33.2) and why fz-9zq.82 is on this path. SO: the kernel can state the design's types today; what stands between is the summary forms = the removals already ticketed (.62.33.2, .82), no new kernel capability.",
+      "timestamp": "2026-12-30T08:01:22Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Unknowns that are recursive through each other are closed together",
   "type": "bug",
-  "updated_at": "2026-12-30T07:59:47Z"
+  "updated_at": "2026-12-30T08:01:22Z"
 }
