@@ -16,9 +16,15 @@
   "id": "fz-9x7.11.10",
   "labels": [],
   "parent": "fz-9x7.11",
+  "comments": [
+    {
+      "text": "BEAM COMPARISON (gc 1798592184, 2026-12-29; the user asked GC directly to compare UnderD's collections with BEAM; counts only, no timing; fz-probes/beam-underd-gc/RESULT.md md5 283fd5a8...): n=48 (19.2M cells allocated), develop dc5b58e01 vs OTP 28 (erts 16.2). Depth 0: fz 130 minor + 65 MAJOR, 10.13M cells copied; BEAM 120 minor + 9 major, 6.14M cell-equivalents: 1.65x the copying, 7x the majors. Depth 40,000: fz 66 + 22, 4.56M; BEAM 117 + 14, 4.10M: close. Policies (from source): BEAM ages a survivor once before promoting it (high-water mark; only mature data promoted; young heap resized from survivors; a major only when the old heap lacks room for the mature data: erl_gc.c ~1496, 701); fz promotes every survivor on its first collection and runs a major when old \u003e 2x what the last major left. HYPOTHESIS to test: the list under construction is promoted at once and dead one iteration later; its dead old bytes fill the 2x trigger, so a major comes about every third collection and re-copies the in-progress list. Relevance: fz-2ix.1 and #1319 both show extra backend stalls in sum walking freshly copied cells; if over-copying is the cause both gaps shrink together. This ticket's promotion-age experiment is the instrument; the young_budget comment (larger young caps measured slower on the distiller): change the promotion age, not the budget.",
+      "timestamp": "2026-12-30T00:57:01Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A value becomes old only after it survives two collections (the policy round)",
   "type": "task",
-  "updated_at": "2026-12-11T15:04:52Z"
+  "updated_at": "2026-12-30T00:57:01Z"
 }
