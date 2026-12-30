@@ -36,11 +36,15 @@
     {
       "text": "EVIDENCE from fz-ugf.19's rip-out (elixir-parity 1798610594; local, reverted; fz-probes/ugf19/RIPOUT.md B1; tree = fz-ugf.19 WIP, NOT develop: B\u0026C re-measures on develop): REACH: on 01068/00420/00567/01151 the budget never crossed and RowSupport was never built; lib tests: 10 factorings, 233 widenings, 38 activations with RowSupport active (largest: canon schedule test 45, public_trace 20, frame-stack tests, callback re-read test, the budget's own tests). DELETION (budget + factored/widened rows + RowSupport + entry_row_support + calculate_supported_dispatch + budget_collapsed event): -263/+7 production lines. REDS: matrix 18: 01974-01979 x run/interp/build 'exceeded 15000 ms drive limit after 489 jobs' (frame stacks do not converge without the widening); lib 2: waiting_for_one_more_callback_does_not_reread_the_earlier_callbacks ('no entry found for key'; setup relied on the widening), a_frame_stack_is_asked_no_more_than_its_equations_need (+1 analysis on six J.* functions; J.continue/4 rows 6-\u003e5, J.object_push/5 6-\u003e4); distiller 1: derivations 19995 vs ceiling 19956 (+39); fz2_cli and exception_cost green. READING: the budget is currently what makes the 0197x decoders converge; deleting outright needs convergence from elsewhere (frame-stack growth folding); otherwise the done-when's ICE path applies. The cap silently makes programs finish.",
       "timestamp": "2026-12-30T06:03:25Z"
+    },
+    {
+      "text": "USER (heard directly by elixir-parity, note 1798610855; recorded as relayed): 'the cap is covering for a bug, elsewhere.' CONSEQUENCE (EP's reading, coordinator concurs): the deletion reds (01974-01979 not converging at the drive limit; the 2 lib tests; distiller +39) are WITNESSES of that bug, not reasons to keep the cap. The JOB: find WHY those decoders' frame stacks grow past 8 rows without converging, fix THAT, then delete the cap (the ICE is a fallback for what still runs away after, not a substitute). LEADS (unverified): (a) JSON's .62.121 experiment: forgetting list heads hides a several-row growth (g8), a fold witness (fz-9zq.62.121 / fz-9zq.93.13); fz-probes/fold-proposal/system-fold/PAPER.md, growth-now/AUDIT.md; (b) observe-keys/ fz-9zq.93.11: a stored row drops a list head; (c) fz-ugf.21's trace (fz-probes/ugf21/TRACE.md): keying forgets list heads and fuses list alternatives, so rows differing only there re-key and regrow. Classify each red new vs reached (playbook). Board search before filing.",
+      "timestamp": "2026-12-30T06:07:45Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The 8-row activation input budget is deleted",
   "type": "task",
-  "updated_at": "2026-12-30T06:03:25Z"
+  "updated_at": "2026-12-30T06:07:45Z"
 }
