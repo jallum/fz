@@ -45,11 +45,15 @@
     {
       "text": "TWO NOTES I MISSED IN A COMBINED OUTPUT (found in .read; recorded now): (1) USER DECISION (heard directly by EP, note 1798609466): DROP the visit-once node_reached event ('agreed drop'): rip A3 stays: no tel parameter, no event, no NullTelemetry in dispatch.rs. (2) WIDENING CAUSE (BUILD_LEDGER.md): B's merge is EXACT (Types::union; no merge or dispatch creates a value no row held; value witnesses against each row separately); the wider key comes from activation-key normalisation (World::canonical_activation_key_inner -\u003e Types::activation_key_arrow), which BASE also does: in 01965 the recursive UU.gc_grow/4 slot 1 is keyed non_empty_list(int|binary, binary|[]) on both; B-only: gc_grow/4 and gc_1/2 slot 0 get [head: int, cells: int|binary|binary|[]] and keying drops head: int: B EXPOSES keying's existing widening on more paths (6 fixtures; 24 inputs / 27 returns wider). Filed fz-ugf.21 (keying). The user's ruling on the exposure is pending (EP recommends accept + fix keying under fz-ugf.21). R5 will say whether rows over subjects change which argument types reach keying.",
       "timestamp": "2026-12-30T05:52:34Z"
+    },
+    {
+      "text": "R5 + R5.1 WRITTEN, REBUILD STARTED (elixir-parity 1798610333; fz-probes/ugf19/PAPER.md; fz-parity-v; local, no push): SHAPE: rows over plan SUBJECTS; one merge rule: rows merge unless they differ under 2+ subjects that a later test asks about or an outcome binds separately (reads(n), one backward walk per plan); exact union, brands_agree as the exactness check; a seed split for caller-carried pairing; bindings read from the row. LEDGER (R5.2) deleted: record_bindings/split_bindings/two_bindings_vary, binding_groups, projection_alternatives for bindings, ProjectionLift::Binding, narrow_by's lift-and-keep branch, RowSupport plumbing, calculate_supported_dispatch, entry_row_support, outcome_paths, the cross-run ReachedEdges union, the node event; Paths stays (judging a union). TARGET about -60 production lines vs edf81a8af, stated not promised; the build stops and names the line if not met. REMAINING SPECIAL CASES named: equality between two subjects stays on the parent tuple type; the list-spine split guard carried until delete-and-measure; case plans still union ReachedEdges (body walk per scope; a one-line ticket proposed); the row budget join is fz-t93.10. PREDICTIONS: 02510 single activation unchanged; 01068 118 (119 with .5); 00570 26; 02423 green with 4 rows; 02487/p3/p6/p7 pairs kept; 01151 \u003c= 5,088 jobs with clause 2's message tighter (not nil); the 6 widened fixtures stay wider (fz-ugf.21's red set). TWO local commits, each red first: (1) rows over subjects + the seed split; (2) one pass per activation; (2) proposed as its own ticket under .19, filed only if (1) stands alone green.",
+      "timestamp": "2026-12-30T05:59:03Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Types flow forward through a dispatch graph once: each outcome is reached with one type",
   "type": "task",
-  "updated_at": "2026-12-30T05:54:33Z"
+  "updated_at": "2026-12-30T05:59:03Z"
 }
