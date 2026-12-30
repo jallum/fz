@@ -48,11 +48,15 @@
     {
       "text": "Blocker fz-t93.7 (the pull system is gone) dropped, on the Coordinator's acceptance (1798611821) of bugs-and-cleanup's paper (fz-probes/t93-10/PAPER.md section 5). Evidence: on develop c5cdbae35 the budget path reads no pull-system state: ActivationInputAlternatives::rebuild/factor_at (src/compiler2/semantic.rs ~1915-2005), World::normalize_contributions (world.rs:1424), World::entry_row_support + RowSupport (world.rs:1152, dispatch_reachability.rs:32-110), walk_activation (jobs/semantic.rs:640-690). Remediation saw the same on #1537 (compiled and ran with fz-t93.7 open; no code dependency). fz-9zq.62.112 stays a blocker as stated.",
       "timestamp": "2026-12-30T06:24:02Z"
+    },
+    {
+      "text": "CORRECTION to the comment above (bugs-and-cleanup): the stored edge is fz-t93.8 (scheduler sorts use id order) blocks fz-t93.10, not fz-t93.7. bw show prints fz-t93.7, the open blocker OF fz-t93.8. Evaluation of fz-t93.8 at develop c5cdbae35: the budget path reads no scheduler or pop order. (1) ActivationInputAlternatives::rebuild (src/compiler2/semantic.rs ~1913) first sorts members by types.cmp_activation_tys, the type store's semantic order, and computes joined, factoring and widening from the whole sorted member set. (2) factor_within_budget tries columns by index and keeps min_by_key(len): fixed, not arrival-dependent. (3) The widened row is the join of every member and its entry is join_reach_rows over all members: commutative. The one order-sensitive step on this type is insert_row's fuse_list_rows find_map over members (semantic.rs ~1900). It is the insertion path, not the budget, and stays after the deletion. What the two tickets share is pins: both move scheduling and work counts (t93.8's work-start census 983-\u003e985), so whichever lands second re-pins with its reasons. RECOMMEND: drop fz-t93.8 as a blocker of fz-t93.10 (no code dependency). The real order is the paper's (fz-probes/t93-10/PAPER.md section 6): causes A, C, B, then the deletion.",
+      "timestamp": "2026-12-30T06:40:23Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The 8-row activation input budget is deleted",
   "type": "task",
-  "updated_at": "2026-12-30T06:25:24Z"
+  "updated_at": "2026-12-30T06:40:23Z"
 }
