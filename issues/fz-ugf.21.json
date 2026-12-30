@@ -15,11 +15,15 @@
     {
       "text": "USER RULING (heard directly by elixir-parity, note 1798610058; recorded as relayed): asked 'should the forward pass go ahead even though it exposes keying's existing widening on more paths, in 6 fixtures?' -\u003e 'yes -- as long as we have a plan for someone to deal with this in the near-term. it's a correctness issue.' PLAN (EP proposed; coordinator accepts): owner elixir-parity; lands in #1704 DIRECTLY after fz-ugf.19 and BEFORE fz-ugf.5, as its own commit, red first (gc_1/2 on 01965; the 6 exposed fixtures as the red set: wider -\u003e 0 by subtyping); the CAUSE TRACE (activation_key_arrow dropping a record field / a slot's head) starts NOW as a read-only trace (git show on edf81a8af / the WIP; no tree collision with the rebuild); dependencies: fz-ugf.19 blocks this (the red set exists only with B), this blocks fz-ugf.5.",
       "timestamp": "2026-12-30T05:54:44Z"
+    },
+    {
+      "text": "DONE-WHEN ADDITION (user, heard directly by elixir-parity: 'we'll want to circle back to this code when that fix is in, to mop up.'; proposal 1798610096; coordinator accepts; strengthens, removes nothing): a mop-up of fz-ugf.19's code once keying keeps the offered types: (a) re-run the corpus type comparison against the base: 0 wider; (b) every test or pin that .19 changed to a wider expectation, or that names an exposed fixture, is re-tightened red-first; (c) anything .19 carries only because keying widened (a merge restriction, a guard, a test helper) is found by delete-and-measure and removed in the SAME commit; (d) the .19 docs that mention the exposure are updated. If (c) finds something non-trivial it becomes its own ticket right after .21, not folded silently.",
+      "timestamp": "2026-12-30T05:55:11Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "An activation's key keeps the argument types the caller offers: keying does not drop a record field or a slot's head",
   "type": "bug",
-  "updated_at": "2026-12-30T05:54:44Z"
+  "updated_at": "2026-12-30T05:55:11Z"
 }
