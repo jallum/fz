@@ -32,11 +32,15 @@
     {
       "text": "EVIDENCE (json 1798608342; growth-now G-50, fz-probes/fold-proposal/growth-now/NOTES.md + AUDIT.md): JSON's cause 1 IS this ticket (same mechanism: the fold's unit is one column, the program's unit is a system of unknowns recursive through each other; World asks one column at a time; the fold keeps the sibling's previous value as a finite copy). What growth-now adds: seen on develop AFTER fz-9zq.97 in whole compiles, on SEVEN arc witnesses (swap2, swap3, g3, g4, g5, g7, seed 199), with the fold event at the job where the answer stops being a fixpoint (e.g. swap2 job 124: mu t. int | {t, :w | {:w, int}}). OPEN QUESTION (this ticket's): 'where the system is assembled': candidates: Elixir Parity's row fold with the gate repaired per row; the S3 arm (symbols in the growing positions before the bodies are analysed, so offers mention them by construction); prior papers: design-7721 (four rounds) and review-7721 (NOT YET: mixes cases through the union over rows; provenance not sufficient). Needs the answer that makes 'per case, own row' true by construction. fz-9zq.93's witnesses now hang: 7 on this ticket, 1 on fz-9zq.106 (seed 206; r1), 1 on the rebased-conclusion ticket (noCC), plus fz-9zq.93.13 (g8).",
       "timestamp": "2026-12-30T05:26:06Z"
+    },
+    {
+      "text": "USER RULING relayed by json 1798608442 (verbatim; recorded as relayed): 'unknown is _never_ bottom, and it is _never_ top. it is _unknown_. ... any _unknown_ left over in a type or equation that must be resolved is an error.' Model: an unknown gets a type-symbol X; operations on X yield terms that mention X; when X is defined it is reified (not mutated). JSON's reading for this ticket's open question: assembling the system from symbols placed BEFORE analysis (offers mention them by construction) is favoured over recognising growth after the fact. A direction for the paper, not a decision.",
+      "timestamp": "2026-12-30T05:27:55Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Unknowns that are recursive through each other are closed together",
   "type": "bug",
-  "updated_at": "2026-12-30T05:26:08Z"
+  "updated_at": "2026-12-30T05:27:55Z"
 }
