@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T04:24:40Z",
+  "description": "Owner: json (finding 1798604656). Board searched by the coordinator (key_is_strictly_more_specific): nothing equal. FACT: no production caller (predates fz-n7i). DONE WHEN: delete-and-measure: the function and any tests built only to live with it go; workspace + matrix green; a removal in its own commit.",
+  "id": "fz-9zq.121",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 3,
+  "status": "open",
+  "title": "key_is_strictly_more_specific has no production caller and is deleted",
+  "type": "task",
+  "updated_at": "2026-12-30T04:24:40Z"
+}
