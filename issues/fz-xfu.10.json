@@ -19,11 +19,15 @@
     {
       "text": "REPRODUCED on a clean origin/develop c5cdbae35 build (json 1798609872; investigation table fz-probes/fold-proposal/unknown/XFU10-CAUSE.md; expected values from Elixir 1.19.4, run): 5 of 10 programs wrong or crashing: after_call 2 not 12 (run and binary, rc 0); after_call_seq 2 not {:after, 2} :done; after_call_list [2, 3] not [12, 23]; captured_map segfault rc 139; struct_handler 42 not [42, :end]. interp refuses all five ('reached entry N, which analysis proved unreachable'). Control (callee taken out of a tuple) right on all three paths. Mechanism trace, proof by throwaway change and red tests in progress; no fix built yet.",
       "timestamp": "2026-12-30T05:51:21Z"
+    },
+    {
+      "text": "USER STEER on the escaping case (relayed by json 1798610333, verbatim; recorded as relayed; note the 'maybe'): 'sending to the mailbox is maybe one special case we have to tolerate.' JSON's reading (labelled; NOT a ruling): a boundary where a value leaves what the compiler can see may define a closure's argument as any by a STATED RULE (an entry for any argument): different from a reader defaulting on an unknown; everything else stays under 'unused = unknown; used and still unknown = hard error'. The investigation is enumerating every such boundary (mailbox, spawn, externs/providers, process dictionary, apply with a computed target) with whether the miscompile reproduces through each, so the user can see whether the mailbox is the one special case or one of several of the same kind.",
+      "timestamp": "2026-12-30T05:59:21Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-30T05:51:21Z"
+  "updated_at": "2026-12-30T05:59:21Z"
 }
