@@ -15,11 +15,15 @@
     {
       "text": "EP 1798616403: built; breaks 00661/00662 x3: a fully decided '\"\" \u003c\u003e rest' trims the bitstring test but backends bind rest from that test's projection: needs a BINDING-SIDE change first (a pattern that is one whole rest binds the subject itself). WIP at fz-probes/ugf-indep/ugf11/. EP to propose the prerequisite (board search first).",
       "timestamp": "2026-12-30T07:40:14Z"
+    },
+    {
+      "text": "EP PAPER (1798653821; fz-probes/ugf25/PAPER.md at a92caa967): CAUSE: a bitstring field's value is written only by its test (native lower_bitstring_region native.rs:5315-5456; bind_dispatch_subject refuses bitstring fields 5881-5891; interp read_bitstring dispatch_exec.rs:1028-1090, resolve_subject 647); the trim drops the test with its produced fields (dispatch_matrix/mod.rs:739-741); every other projection kind is computed from its source when its test is trimmed: bitstrings bypass that authority; unreachable at base (no bitstring test decides to its match edge alone: region_proof.rs:190-193). FIX (data model, no backend special case): in append_bitstring_pattern (pattern.rs:1393-1438) a pattern that is ONE unsized field of unit 8 or 1 becomes a type question on the subject and the field's pattern applies to the subject itself. DELETES .11's is_one_whole_rest and its exact-bitstring branch in region_proof.rs, and base's (vec![], 'nothing') reachability case (dispatch_reachability_test.rs:928). PROPOSAL: FOLD .11 INTO .25 (after .25 .11 has no code left, only fixture 02522 and tests): ONE commit. Reds: a new pattern_test; .11's 02522 (red at base); 00661/00662 stay green. Predictions: no output change; shape appears in 00661, 00662, 01828, 01834 and floor 08c only; the bound rest's type equal or tighter. COORDINATOR: APPROVED to build in fz-parity-w from a92caa967.",
+      "timestamp": "2026-12-30T18:03:58Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "A bitstring pattern that holds of exactly a type narrows its miss edge",
   "type": "task",
-  "updated_at": "2026-12-30T07:40:42Z"
+  "updated_at": "2026-12-30T18:03:58Z"
 }
