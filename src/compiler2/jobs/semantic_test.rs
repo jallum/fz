@@ -1329,7 +1329,7 @@ impl SupersessionFixture {
             ActivationAnalysis {
                 input_rows: Vec::new(),
                 entry_reachability: crate::compiler2::semantic::EntryReachability::new(Vec::new()),
-                answering_clauses: Vec::new(),
+                clause_outcomes: Default::default(),
                 trimmed: Default::default(),
                 reachable_entries: Vec::new(),
                 unreachable_call_tails: Vec::new(),
@@ -1687,6 +1687,71 @@ fn a_call_written_as_a_module_value_narrows_as_a_call_by_name_does() {
         world.types().is_equivalent(&answer, &int),
         "field 0 of {{integer, binary}} through :erlang.element/2 is an integer",
     );
+}
+
+/// A forwarder whose other clause gives no value of its own: it calls back
+/// into `loop_back/1`, which calls the forwarder again. While the cycle is
+/// still open, that clause has given nothing yet and is open.
+const OPEN_OTHERWISE: &str = r#"
+extern "C" defp read_field(stored_value, integer) :: stored_value, reads: :field
+
+@spec pair() :: {integer, binary}
+def pair(), do: {1, "a"}
+
+def loops_otherwise(t, i) when is_tuple(t) and is_integer(i) and i >= 0 and i < tuple_size(t), do: read_field(t, i)
+def loops_otherwise(t, _), do: loop_back(t)
+
+def loop_back(t), do: loops_otherwise(t, 0)
+
+def reads_while_open(), do: loops_otherwise(pair(), 0)
+def main(), do: reads_while_open()
+"#;
+
+/// What each forwarded read found the callee's other clauses give, in the
+/// order the reads ran.
+fn forwarded_read_outcomes(source: &str) -> Vec<String> {
+    let tel = ConfiguredTelemetry::new();
+    let reads = crate::telemetry::Capture::new();
+    reads.install(&tel, &["fz", "compiler2", "semantic", "forwarded_read"]);
+    let mut world = World::new();
+    world.submit_code(Some("forwarded_reads.fz".to_string()), source.to_string());
+    world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
+    assert!(matches!(
+        ExecutionContext::new(&mut world, &tel).drive(),
+        DriveOutcome::Resolved
+    ));
+    reads
+        .events()
+        .iter()
+        .map(|event| match event.metadata.get("other_clauses") {
+            Some(crate::telemetry::Value::Str(outcome)) => outcome.to_string(),
+            other => panic!("a forwarded read says what the other clauses give, not {other:?}"),
+        })
+        .collect()
+}
+
+/// An open clause has given no value only so far: what it gives waits on an
+/// answer nobody has yet, so a read through its callee is not narrowed.
+#[test]
+fn a_forwarded_read_takes_an_open_clause_as_one_that_may_answer() {
+    let outcomes = forwarded_read_outcomes(OPEN_OTHERWISE);
+    assert!(
+        outcomes.iter().any(|outcome| outcome == "open"),
+        "the read runs while `loop_back/1` has answered nothing yet: {outcomes:?}"
+    );
+    assert!(
+        !outcomes.iter().any(|outcome| outcome == "silent"),
+        "no read takes the clause for one that gives nothing: {outcomes:?}"
+    );
+}
+
+/// The reads the narrowing tests rely on see what their names say: a clause
+/// that only raises is silent, and one that answers a binary answers.
+#[test]
+fn a_forwarded_read_sees_a_raising_clause_as_silent_and_an_answering_one_as_answering() {
+    let outcomes = forwarded_read_outcomes(FORWARDING_READERS);
+    assert!(outcomes.iter().any(|outcome| outcome == "silent"), "{outcomes:?}");
+    assert!(outcomes.iter().any(|outcome| outcome == "answers"), "{outcomes:?}");
 }
 
 /// The activation and the typed columns of each contribution, in the order
