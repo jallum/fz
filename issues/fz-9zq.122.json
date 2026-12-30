@@ -9,7 +9,7 @@
   "parent": "fz-9zq",
   "priority": 1,
   "status": "open",
-  "title": "A stored row or published return that still mentions an unsolved name is a compile error, not a kept fact",
+  "title": "A use of a fact that is still unknown is a compile error; an unused fact stays unknown",
   "type": "bug",
-  "updated_at": "2026-12-30T05:27:52Z"
+  "updated_at": "2026-12-30T05:31:46Z"
 }
