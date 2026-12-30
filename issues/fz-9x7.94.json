@@ -27,11 +27,15 @@
     {
       "text": "RESULT zero-skip (gc, 2026-12-29 18:41-18:44 EST, load 1.13-1.45; prereg md5 506dcd46ea1eeb5caa215823ba5a6ae6; RESULT-skip.md; arms basep0/noise 4792edf6, r1319p0 792ce643, r1319T 7d74761e, r1319L fbe23a6d, r1319S fc3742e9; 150 paired rounds): VALID noise/basep0 +0.12% (-0.39..+0.42); control r1319p0/basep0 +3.00% (+2.47..+3.47); T/p0 -1.10% (-1.45..-0.59) (reproduced a third time); L/p0 (layout cost) +0.28% (-0.13..+0.78) unresolved; s' = S/L (skip, layout equal) +0.05% (-0.34..+0.62) unresolved; s0 = S/p0 +0.45% (-0.00..+0.80) unresolved; bench instructions per unit vs p0: T -1,086, S -533, L +31. VERDICT BY THE RULE: PRESENCE; routing as fixed before data: S/L unresolved = NOTHING LANDS. READING: the trim's cost is neither its memory traffic (early return: no gain) nor its header loads (skip: no gain): S drops half the trim's instructions and none of its cycles; what removing the call recovers is its presence on the quantum-end path (end_live_quantum is #[inline(always)]); the layout growth costs nothing resolvable. DESIGN QUESTION for callables (not probed unasked): where the trim belongs instead of every quantum end (e.g. the needs_boundary_gc branch, or push_slow where the chain changes): the trade (pages held between collections vs cycles every quantum) is theirs.",
       "timestamp": "2026-12-29T23:45:43Z"
+    },
+    {
+      "text": "RESULT zero-park (gc, 2026-12-29 18:54-18:57 EST, load 1.15-1.35; prereg md5 1498dbcf2abc1cd2a50126fb4cd12497; RESULT-park.md; 150 paired rounds per workload): VALID: noise steady +0.05% (-0.38..+0.39), ring +0.13% (-0.04..+0.25), both unresolved; control r1319p0/basep0 steady +3.05%; T/p0 steady -1.61% (-2.05..-1.07), reproduced a fourth time. p = r1319P/p0 steady -0.73% (-1.25..-0.42) RESOLVED FALL (instructions per unit P -1,032, T -1,150); q = P/p0 ring -0.34% (-0.56..-0.21) NOT RESOLVED by the rule (P does p0's work by construction on the ring: instructions per hop 0.0: movement = layout); PARTIAL test: p 0.88 points short of T, under T's interval width 0.98: not partial; P/T steady +0.90% unresolved. VERDICT BY THE RULE: RECOVERS. Routing as fixed: to callables (their commit with the two-case test; invariant stated in region.rs and the ticket; they tell the coordinator and the user before pushing; gc confirms on the pushed head); end_exited's trim stays. Context, not a criterion: T/p0 on the ring -2.09% = the trim's cost at a park, which P keeps (the invariant's price).",
+      "timestamp": "2026-12-30T00:01:10Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A loop with no waiting frame costs no more under the continuation region than it did before it",
   "type": "bug",
-  "updated_at": "2026-12-29T23:45:43Z"
+  "updated_at": "2026-12-30T00:01:10Z"
 }
