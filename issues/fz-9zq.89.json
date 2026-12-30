@@ -23,11 +23,15 @@
     {
       "text": "SCOPE WIDENED (json 1798600675; strengthens, removes nothing; the user is told): fz-n7i's independent audit shows meets over an unsolved name are unsound on EVERY axis, not only lists: lists (this ticket's text), AND tuples, maps and resources. The done-when is widened to every axis (the same oracle: concrete types substituted for each name, 0 failures); the remaining 983 / 854 / 428 wrong sets in the audit's sweeps are these classes. [] - a stays [] is fz-9zq.81's.",
       "timestamp": "2026-12-30T03:18:30Z"
+    },
+    {
+      "text": "FURTHER WITNESSES (json 1798604656): (int-\u003ea) \u0026 (int-\u003eint) (arrow meet over a name).",
+      "timestamp": "2026-12-30T04:24:46Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "A set operation over a list that names the equation being solved does not treat the name as an opaque variable",
   "type": "bug",
-  "updated_at": "2026-12-30T03:18:30Z"
+  "updated_at": "2026-12-30T04:24:46Z"
 }
