@@ -13,9 +13,9 @@
       "timestamp": "2026-12-30T05:31:49Z"
     }
   ],
-  "priority": 1,
+  "priority": 0,
   "status": "open",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-30T05:31:49Z"
+  "updated_at": "2026-12-30T05:41:23Z"
 }
