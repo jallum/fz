@@ -27,11 +27,15 @@
     {
       "text": "JSON CONFLICT CHECK (EP 1798610499): no in-flight kernel edits headed for develop; .21 lands first. LEADS: (1) per the .62.121 experiment, forgetting list heads currently HIDES a several-row growth (g8): if removing it makes a program stop finishing, that is a fold witness (fz-9zq.62.121 / fz-9zq.93.13), classified new vs reached, NOT silently compensated; EP brings any such case to the coordinator and the user before deciding. (2) fz-probes/fold-proposal/heads/ and observe-keys/ (fz-9zq.93.11): deleting head-forgetting alone is not the fix; per-alternative list_class is. JSON reviews the diff (reviewer, not owner).",
       "timestamp": "2026-12-30T06:01:45Z"
+    },
+    {
+      "text": "FINDING (EP's .21 builder, 1798613405; local 1153de1e9 is NOT final: do not census it): its matrix showed a MISCOMPILE: 01944/02060 FunctionClauseError in :unicode_util.cpl/2; 01974-01977 native segfault 139. CAUSE (found and fixed in the tree): Types::runtime_type_predicate_lists asked a list clause's HEAD question with cons.elem instead of cons.head, and called it exact; once keys keep heads, two activations [int|..] and [binary|..] get the SAME run-time test and dispatch picks the wrong one. Red test added (fails without the fix); with the fix the programs pass by hand; matrix re-running. COORDINATOR: the defect predates .21 (masked while keys forgot heads): it lands as its OWN commit, test first, BEFORE .21's key change (correctness fixes land alone); EP states whether it is reachable on develop without .21 (a silent miscompile on develop would be a new P0).",
+      "timestamp": "2026-12-30T06:50:30Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "An activation's key keeps the argument types the caller offers: keying does not drop a record field or a slot's head",
   "type": "bug",
-  "updated_at": "2026-12-30T06:01:45Z"
+  "updated_at": "2026-12-30T06:50:30Z"
 }
