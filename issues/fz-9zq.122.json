@@ -7,9 +7,15 @@
   "id": "fz-9zq.122",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "USER DIRECTION relayed by json 1798608688 (verbatim; recorded as relayed): '`fn f -\u003e f.(1) end` gets `[a0] =\u003e unknown` because f is never used in this example. if it were, it'd get properly typed and would not be unknown. if it is used, by some accident and still carries `unknown` then it's a hard compiler error.' =\u003e TITLE REWORDED (was: a stored row or published return that still mentions an unsolved name is a compile error): a fact that mentions an unknown is LEGITIMATE while nothing uses it; the hard error is at USE: a consumer that needs the value and still finds unknown. CENSUS FIRST (running: fz-probes/fold-proposal/unknown/CENSUS-122.md; observe only): which stores hold an unknown, and which of them are read by a consumer that needs the value. DONE WHEN (revised by the user's words): a consumer that needs a value and finds unknown is a loud compile error naming the symbol and the consumer; an unused unknown stays unknown (no error); census hits each either resolved or a red fixture; pins only fall; gate --workspace + matrix.",
+      "timestamp": "2026-12-30T05:31:47Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A use of a fact that is still unknown is a compile error; an unused fact stays unknown",
   "type": "bug",
-  "updated_at": "2026-12-30T05:31:46Z"
+  "updated_at": "2026-12-30T05:31:47Z"
 }
