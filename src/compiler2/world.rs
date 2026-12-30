@@ -1195,10 +1195,12 @@ impl World {
 
     /// What the activation last answered: a value, or why it has none. `None`
     /// means nothing is published. Whether a missing value is a proof that
-    /// there is none is for `World::conclude_return` to say.
-    pub fn activation_return(&self, key: &ActivationKey) -> Option<PathResult> {
+    /// there is none is for `World::conclude_return` to say. A return
+    /// published as rows answers their join; reading it here does not count as
+    /// a reader having seen it (see `project_activation_return`).
+    pub fn activation_return(&mut self, key: &ActivationKey) -> Option<PathResult> {
         self.fact_revision(&FactKey::ReturnType(key.clone()))?;
-        self.activations.get(key).and_then(ActivationSlot::return_answer)
+        self.activations.project_return(&mut self.types, key, false)
     }
 
     pub(crate) fn project_activation_return(&mut self, key: &ActivationKey) -> Option<PathResult> {
