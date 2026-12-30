@@ -7,9 +7,15 @@
   "id": "fz-9zq.117",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "DEPENDENCY NOTE (json round-2 review of arm B, via elixir-parity 1798601823): fz-ugf.20 (F, edf81a8af) pairs bindings through map clauses: projection_alternatives gives ONE alternative per map clause, so any change to the map normal form here (this ticket) changes how bindings pair. The owner (elixir-parity, who filed it) holds F's pairing tests (2 lib tests + fixture 02487) as the guard: this ticket must keep them green and say so in its done mail.",
+      "timestamp": "2026-12-30T03:37:12Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A union of map pieces that equals a map difference has the difference's one id",
   "type": "bug",
-  "updated_at": "2026-12-30T03:15:50Z"
+  "updated_at": "2026-12-30T03:37:12Z"
 }
