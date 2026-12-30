@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T00:38:05Z",
+  "description": "Owner: codex-static-reach (proposal 1798591041; evidence /Users/j5n/Workspace/fz-probes/codex-static-reach/evidence/demand-census). Board searched: no equivalent. FACT: debug d3cc11017 vs 50c5121ee on running sums 1000/3000/6000: peak BTreeMap size before type operations 3/3/3 vs 3000/9000/18000; actual ValueId comparisons at type gets/contains/inserts over four analyses 75,956/227,956/455,956 -\u003e 1,309,331/4,621,367/10,014,191: linear before, N log N after, no quadratic scan; consistent with the bench's +0.283%% instruction rise at 3,000 calls (fz-jxo.10 independent study), not a cycle claim. DONE WHEN (proposed): linear access (a body-local ValueMap in place of a search on the unique linear scope, if it fits: no per-entry body allocation; sparse shared scopes retained); comparisons counted by the same census show linear growth; no loss of the fz-jxo.10 gains (counts 01253/01252 unchanged); bench prereg through the coordinator for any cycle claim.",
+  "id": "fz-jxo.12",
+  "labels": [],
+  "parent": "fz-jxo",
+  "priority": 2,
+  "status": "open",
+  "title": "A straight sequence looks up its semantic bindings in constant time",
+  "type": "bug",
+  "updated_at": "2026-12-30T00:38:05Z"
+}
