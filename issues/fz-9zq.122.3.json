@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T05:41:28Z",
+  "description": "Owner: json (finding 1798609260). Board searched by the coordinator (contract, result variable): nothing equal; nearest fz-xxd (epic: an extern's body is its contract): related. FACT: src/compiler2/contract.rs:232 ignores the result of a contract with variables (240 fixtures reach it; 59 and 38 lib functions without it) and :240 admits (2 fixtures); example 00276: b should be the lambda's return. DONE WHEN: red by value first; the result is resolved from the arguments or is an error at use; census; pins only fall; gate --workspace + matrix.",
+  "id": "fz-9zq.122.3",
+  "labels": [],
+  "parent": "fz-9zq.122",
+  "priority": 1,
+  "status": "open",
+  "title": "A contract whose result variable is unsolved is resolved from its arguments or is an error at use; it is not ignored",
+  "type": "bug",
+  "updated_at": "2026-12-30T05:41:28Z"
+}
