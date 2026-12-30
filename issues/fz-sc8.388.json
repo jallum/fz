@@ -7,9 +7,15 @@
   "id": "fz-sc8.388",
   "labels": [],
   "parent": "fz-sc8",
+  "comments": [
+    {
+      "text": "RECURRENCE 2026-12-29: develop PUSH run 52638261023 at d3cc11017 (fz-jxo.8) FAILED in the coverage job: tests/distill_telemetry_test.rs:81 the_distiller_compiles_inside_its_ceilings: 'fz2 interp: compiler2 root 0 exceeded 15000 ms drive limit after 15680 jobs with 1 pending' (9 passed, 1 failed in that binary; lib 3,027 passed). The same commit's pull_request run (#1705) was green; three other develop push runs were in progress at the time (a loaded runner). This is the wall-clock limit this ticket names; nothing in d3cc11017's work changed the job count (15,680 jobs). fz-jxo.8 closes on a green push run of a later develop head that contains it.",
+      "timestamp": "2026-12-30T00:38:21Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] The distiller's compile inside the coverage build fits the 15 s drive limit with room",
   "type": "bug",
-  "updated_at": "2026-12-21T23:40:41Z"
+  "updated_at": "2026-12-30T00:38:21Z"
 }
