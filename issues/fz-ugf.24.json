@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T07:18:42Z",
+  "description": "Source: elixir-parity .21 report 1798615089 (2026-12-30), user ruling (relayed, heard directly by EP): 'fz-ugf.21: yes. that seems sensible.' (the [] merge is its own ticket). Board searched by the coordinator (list_class, empty list merge, sc8.176): nothing equal; origin = closed fz-sc8.176 (the always-admit-[] empty/non-empty merge). FACT: Types list_class always admits [] (the empty/non-empty merge): a widening of the same kind as the keying one, in base too. MEASURED ONCE on top of 69fdb0dcd (EP builder), then REVERTED, nothing committed: change = list_class holds [] only where the offered alternative holds it. RESULT: lib 33 reds vs 17 (16 more): canon 00568 inventory 32-\u003e35; stream compose lambda activations 3-\u003e4; entry reachability [0,1]-\u003e[1]; recursive keying through lambdas 2-\u003e3; two-seed tests 2-\u003e4; cycle entry key 1-\u003e2; live_executable_order pair 1-\u003e6; recursive_activation_key_ignores_*accumulator_list_shape x2 (keys split); transport owners metadata 67/173-\u003e111/197; work_start census 2775-\u003e3038 facts; blind census entry 137-\u003e139; MATRIX 5716/5721: 01979 x3 as before PLUS a NEW red: 02121 run+build prints {1000, 5008} where Elixir prints {1000, 5006} (cells no longer reused on every path): an ANSWER-ADJACENT change, to be understood first (is 5008 a wrong answer or a changed count the fixture prints?). DONE WHEN: the numbers are explained cause by cause (each pin rise carries its cause to the user), 02121's difference is understood before anything else, then land. Blocked by fz-ugf.21. Owner: elixir-parity after .21.",
+  "id": "fz-ugf.24",
+  "labels": [],
+  "parent": "fz-ugf",
+  "priority": 3,
+  "status": "open",
+  "title": "A list's class holds [] only where the offered alternative holds it",
+  "type": "task",
+  "updated_at": "2026-12-30T07:18:42Z"
+}
