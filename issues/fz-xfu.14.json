@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T06:12:29Z",
+  "description": "Source: json cause report (1798611096). Board searched (direct-only, materialize direct): nothing equal (closed fz-sc8.390/mue.26/62.110.14 are different cases; nearest fz-xfu.6.9 'a value is built and captured only where its demand asks for it'). LOUD failure (not silent): 'attempted to materialize direct-only callable' for a closure read out of elem, a struct field, a list walk, or a closure taken from a visible map or list. Unfiled until now. DONE WHEN: red first from the report's programs; each prints Elixir's output on run, interp and build; the message is not reachable. Owner: unassigned (the coordinator decides after the user rules on fz-xfu.10's order; likely remediation, whose .6.9 retained-whole rule is adjacent; check that .6.9 does not already cover it before building).",
+  "id": "fz-xfu.14",
+  "labels": [],
+  "parent": "fz-xfu",
+  "priority": 1,
+  "status": "open",
+  "title": "A closure taken from a visible map, list, tuple or struct is materialised, not refused as direct-only",
+  "type": "bug",
+  "updated_at": "2026-12-30T06:12:29Z"
+}
