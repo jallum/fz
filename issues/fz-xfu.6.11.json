@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T04:40:50Z",
+  "description": "Owner: remediation (crumb audit of fz-xfu.6.2, note 1798605613). Board searched by the coordinator (as_lowered, pruned body, unreached entry, specialize_entry): nothing equal; nearest fz-xfu.6 (parent). FACT: DemandWalk::as_lowered restates the stub rule that pruned_body::specialize_entry defines (no steps, Unreachable tail): two definitions of how an unreached entry runs. DESIGN: one function in pruned_body that both use (the borrowed view of an entry as it runs); specialize_entry clones from it. DONE WHEN: no behaviour change (same gate, same output, pins unmoved, layouts unmoved); the second definition deleted; lands as its OWN commit on #1713's branch directly after fz-xfu.6.2 (not an amend of the benched commit dfcb519a2). Blocks fz-xfu.6.12.",
+  "id": "fz-xfu.6.11",
+  "labels": [],
+  "parent": "fz-xfu.6",
+  "priority": 2,
+  "status": "open",
+  "title": "How an unreached entry runs is defined once",
+  "type": "task",
+  "updated_at": "2026-12-30T04:40:50Z"
+}
