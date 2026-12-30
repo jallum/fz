@@ -15,11 +15,15 @@
     {
       "text": "JSON 1798617715: STAYS ITS OWN (not folded into .62.121): the .62.121 design, if built, replaces the clash walk, but it is paper with Q1 unanswered and nothing tested on n4; cause 1 is a kernel CANONICALITY fault in its own right (one set of list cells, two spellings, two ids) on plain develop today; a canonical cell spelling is needed by BOTH routes: own ticket, kernel-first; its fix is a prerequisite .62.121 would otherwise carry. Candidate to test first: c521870e4; cause 2 not explained by it, may meet .93.14's missing canonical row split.",
       "timestamp": "2026-12-30T08:02:18Z"
+    },
+    {
+      "text": "CAUSE 1 CONFIRMED BY A SECOND IMPLEMENTATION (B\u0026C 1798618247; A/B at the commit's own base: control 531e53a88 = c521870e4's parent, arm c521870e4 JSON's per-atom list cells; detached worktrees fz-125c/fz-125; debug opt1; load 10-14; interp; 15 s drive limit): n4: control drive limit (214 jobs) | arm ENDS at once, prints nothing (= Elixir); v_atom: control 215 | arm ENDS; n6map: control 167 | arm ENDS, prints %{} (= Elixir); n1: control 520 | arm 520 UNCHANGED (n1 is .93.14's own cause). One spelling of a list cell (one head per atom, as tuples) is enough for the two-kind stack to fold. B\u0026C WITHDRAWS 'cause 2' (it was seen only with a probe that keyed the walk per atom while the store still spelled cells two ways). NOT checked on the arm: matrix, lib, distiller (JSON's parked work). NEEDS: port the spelling onto develop (c521870e4 sits on 75ce7c04d merge_cells_that_agree_on_a_side, which develop replaced with merge_clauses_that_differ_only_in_head / merge_cells_that_differ_only_in_tail) + n4/v_atom/n6map as fixtures (red on develop today).",
+      "timestamp": "2026-12-30T08:11:04Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "[BUG] A stack of two-cell frames of two kinds never folds: the clash walk pairs list cells by the identity of their head",
   "type": "bug",
-  "updated_at": "2026-12-30T08:07:18Z"
+  "updated_at": "2026-12-30T08:11:04Z"
 }
