@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T04:24:37Z",
+  "description": "Owner: json (finding 1798604656, 2026-12-29; fz-n7i's SECOND audit: fz-probes/fold-proposal/n7i/AUDIT-2.md). Board searched by the coordinator (names an unsolved, has_vars, unsolved name): nothing equal; NEAREST fz-9zq.82/.91 (the same pattern: a derived fact cached on a node, the list-cell cache), fz-9zq.89, fz-9zq.118: related. FACT: 'this node names something' is a DERIVED fact stored on the node and written at several moments of the solve; round 1 found it missing for siblings, round 2 wrote it early and left it stale on a finished type with no name in it. RED: solve X = :b | {a,X} | {any-a,Y}; Y = :b | {a,Y} | {any-a,X} (answer T = :b | {any,T}); afterwards the GROUND types {int, int|:a, T} - {int, int, T} and {int, :a, T} (one set) get two ids (the parent gives one); match_arrow goes Known -\u003e Underconstrained; has_vars is false on T. CAUSE: settle_member_attrs (recursive.rs:1422) starts from the placed attributes; starting from nothing fixes the fact but not rows already formed while it was stale. DONE WHEN: the fact is read from the finished node (or the question does not depend on a stored bit); the red pair gets ONE id after the open system is solved; has_vars false on T; pins only fall; gate --workspace + matrix. Blocks fz-n7i's remainder.",
+  "id": "fz-9zq.119",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "Whether a type names an unsolved name is read from the type, not kept as a bit the solver writes",
+  "type": "bug",
+  "updated_at": "2026-12-30T04:24:37Z"
+}
