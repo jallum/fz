@@ -23,11 +23,15 @@
     {
       "text": "fz-9zq.113 (list_element_type omits a held element, 7 seeds 631 812 1008 1315 1323 2213 2502) has the SAME cause as this ticket; #1684 fixes all 7 (0 too-narrow on #1684 head). Add seed 1315 as a fourth system to #1684's test (routed to bugs-and-cleanup 2026-12-26).",
       "timestamp": "2026-12-27T01:30:16Z"
+    },
+    {
+      "text": "WITNESS (json 1798596007; local kernel test printing the element type and two value checks): the directly solved pair X = [] | ([:a | Y] - [:b]); Y = [] | [int | X] answers element type :a on develop c5cdbae35 (int NOT included: WRONG) and int | :a on #1684's 65f22340d (CORRECT: X's element type contains int, a value check). So #1684 covers this case; nothing new filed. (The sibling case [:a | v] at v := list(int) is still wrong on 65f22340d: that is fz-9zq.79's.)",
+      "timestamp": "2026-12-30T02:00:17Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "The element type of a mutually recursive list keeps the other member's elements",
   "type": "bug",
-  "updated_at": "2026-12-27T01:30:16Z"
+  "updated_at": "2026-12-30T02:00:17Z"
 }
