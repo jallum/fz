@@ -1,0 +1,26 @@
+#---
+# purpose: "two fields bound from one struct input reach the body as the pairs the struct union holds: f(%S{k: k, v: v}) of %S{k: :a, v: :x} | %S{k: :b, v: :y} calls g with (:a, :x) and (:b, :y), never the cross product, so g(:a, :y) is not reached and f never returns :impossible"
+# oracle: self
+# oracle.stamp: d3c2165369485678
+# root: main/0
+# snapshot.call_edges: call_edges
+#---
+defmodule S do
+  defstruct k: nil, v: nil
+end
+
+defmodule Main do
+  def f(%S{k: k, v: v}), do: g(k, v)
+
+  def g(:a, :y), do: :impossible
+  def g(k, v), do: {k, v}
+
+  def main() do
+    i = length(System.argv())
+    xs = [%S{k: :a, v: :x}, %S{k: :b, v: :y}]
+    IO.inspect(f(Enum.at(xs, i)))
+    IO.inspect(f(Enum.at(xs, i + 1)))
+  end
+end
+
+Main.main()

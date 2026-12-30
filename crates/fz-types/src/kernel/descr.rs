@@ -461,6 +461,9 @@ impl Descr {
         if self.lists.len() > 1 {
             return Some(one_per_clause(&self.lists, |alternative| &mut alternative.lists));
         }
+        if self.maps.len() > 1 {
+            return Some(one_per_clause(&self.maps, |alternative| &mut alternative.maps));
+        }
         None
     }
 

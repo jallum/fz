@@ -158,10 +158,14 @@ When two bindings vary across constructor alternatives of a common input, the
 semantic walk analyzes their original pairs. In `[_, saved | parent] = frame`,
 each `saved` is read from the same finite list alternative as `parent`. Given
 `{:array, []} | {:object, entries}`, binding `{tag, acc}` supplies the two
-original pairs to the body. The same projection logic follows tuple fields
-and list cells through mixed paths, constraining the original input to each
-alternative. A single varying field and bindings of independent inputs leave
-the input rows unchanged. This happens after the `PatternDispatchPlan` has
+original pairs to the body. The same projection logic follows tuple fields,
+struct fields, map values and list cells through mixed paths, constraining the
+original input to each alternative. A union of maps splits into one alternative
+per map clause, as a union of tuples or lists does
+(`Descr::projection_alternatives`): `f(%S{k: k, v: v})` of
+`%S{k: :a, v: :x} | %S{k: :b, v: :y}` supplies the pairs `(:a, :x)` and
+`(:b, :y)`, never `(:a, :y)` (fixture 02487). A single varying field and bindings of independent inputs
+leave the input rows unchanged. This happens after the `PatternDispatchPlan` has
 already chosen the reachable outcomes. The projection follows a shared explicit
 list prefix as far as the bindings inspect it.
 
