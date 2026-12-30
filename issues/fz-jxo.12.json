@@ -7,9 +7,15 @@
   "id": "fz-jxo.12",
   "labels": [],
   "parent": "fz-jxo",
+  "comments": [
+    {
+      "text": "CENSUS (codex-static-reach 1798591689, c5cdbae35, local debug counts, structural not perf): ValueId comparisons in type gets/inserts/contains running 1000/3000/6000 main: 1,567,380/5,534,226/11,994,210 (corrects the earlier 1,309,331/4,621,367/10,014,191, which missed a multi-line self.types.get() in entered()); same N log N shape. Unique vs projected scopes / type lookups / key comparisons: 01253 71/94 scopes, 40,555/536 reads, 1,518,303/3,493 comparisons; 01252 74/78, 35,603/445, 1,241,499/3,256; running 71/94, 40,555/536, 1,569,455/3,493; distiller 2,230/13,543 scopes, 30,172/113,458 reads, 146,798/454,441 comparisons: sparse scopes dominate the distiller (predict little or no cycle change there). Red: unique-delivery test 58,585 comparisons for 1,024 values at c5cdbae35. Design (ledger lines on 56fa51047): semantic.rs 85-206 separate concrete body and projected types (ValueMap\u003cHeld\u003e and BTreeMap\u003cValueId,Held\u003e), only the sparse type implements the memo key, starting paths choose once (740-790); semantic_entry_walk.rs 14-33/91-160/448-465 delete Arrivals (transfer on exclusive edges); 701 remove the parent clone. Tests: a_unique_delivery_reads_types_and_unknown_marks_without_searching_earlier_bindings, a_projected_capture_remembers_what_the_caller_admitted_before_narrowing, delivery_forgets_literals_but_keeps_narrowing_evidence; work pins a_sum_of_call_results_publishes_each_binding_once_along_the_chain, a_tuple_of_call_results_publishes_each_binding_once_along_the_chain. Stacked on #1703 (56fa51047).",
+      "timestamp": "2026-12-30T00:48:35Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "A straight sequence looks up its semantic bindings in constant time",
   "type": "bug",
-  "updated_at": "2026-12-30T00:38:48Z"
+  "updated_at": "2026-12-30T00:48:35Z"
 }
