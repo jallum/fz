@@ -2,6 +2,7 @@
   "assignee": "",
   "blocked_by": [
     "fz-ugf.1",
+    "fz-ugf.25",
     "fz-ugf.3"
   ],
   "blocks": [],
@@ -20,5 +21,5 @@
   "status": "open",
   "title": "A bitstring pattern that holds of exactly a type narrows its miss edge",
   "type": "task",
-  "updated_at": "2026-12-30T07:40:14Z"
+  "updated_at": "2026-12-30T07:40:42Z"
 }

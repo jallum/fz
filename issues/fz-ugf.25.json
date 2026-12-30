@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-ugf.11"
+  ],
   "created": "2026-12-30T07:40:41Z",
   "description": "Source: elixir-parity proposal 1798616433 (2026-12-30); board searched by EP (whole rest, rest binds, binds the subject, rest::binary): nearest fz-9e2.7 and fz-sc8.56 (closed, not equal). FACT (.11 builder): '\"\" \u003c\u003e rest' / '\u003c\u003crest::binary\u003e\u003e' on a subject already proven binary is fully decided, so the trim drops the bitstring test; both backends then bind rest from that test's projection and fail ('read before its pattern test bound it' native; 'winning outcome lacks subject SubjectId(1)' interp) on 00661/00662 x3. DONE WHEN: a pattern whose only segment is a whole unsized rest binds the variable to the subject (no projection through the test) on interp/native/build; RED first: 00661/00662 with the .11 patch applied (fz-probes/ugf-indep/ugf11/ugf11-wip.patch) and a reachability/lowering test that the binding reads the subject when the test is trimmed. DELETES: the projection step for that case. Owner: elixir-parity.",
   "id": "fz-ugf.25",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A bitstring pattern that is one whole rest binds the subject itself",
   "type": "task",
-  "updated_at": "2026-12-30T07:40:41Z"
+  "updated_at": "2026-12-30T07:40:42Z"
 }
