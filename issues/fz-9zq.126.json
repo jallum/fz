@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T17:57:25Z",
+  "description": "Source: elixir-parity propose 1798653435 (2026-12-30; from the R5 build). Board searched by EP (disjoint pieces, disjoint alternatives, projection_alternatives, one_per_clause) and by the coordinator: nearest fz-9zq.117 (one id for map pieces equal to a difference) and fz-9zq.123 (a difference of disjoint operands is its left operand): related, not equal. FACT: projection_alternatives returns one piece per STORED clause (one_per_clause, crates/fz-types/src/kernel/descr.rs:946). dnf_union removes only exact duplicates; covered clauses are absorbed only at interning (absorb_covered_clauses, kernel/mod.rs:1636). So pieces nest: IO.inspect/2's binding split gives (binary, [{:label, binary}]) and (binary | :nil, [{:label, binary}]) and its body is walked twice. A caller that needs a partition (the binding split today; fz-ugf.19's R5 seed carve) must hand-carve with differences and a rest row. DONE WHEN: red-first kernel test: the pieces of that IO.inspect/2 input (and of a tuple union with one clause covering another) are pairwise disjoint and union to the input; then green; IO.inspect/2 reaches its clause as one row (lib test via telemetry or the reachability result). REMOVAL LEDGER: any caller-side covering/subset checks found on the path (count with git grep); R5's rest-row and difference carve are never built. Owner: elixir-parity (kernel). Blocks the R5 shape ticket.",
+  "id": "fz-9zq.126",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 2,
+  "status": "open",
+  "title": "A type's pieces along a projection are disjoint: projection_alternatives never returns one piece inside another",
+  "type": "bug",
+  "updated_at": "2026-12-30T17:57:25Z"
+}
