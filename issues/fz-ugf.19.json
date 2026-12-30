@@ -55,11 +55,15 @@
     {
       "text": "R5 STEP 1 REBUILD DOES NOT FOLD (EP 1798614715; uncommitted on 1302d2140 in fz-parity-v; the build stopped by its own rule): about +280 production lines vs edf81a8af (target -60), from a rest row, set differences, conditions and a new reads.rs of 110 lines, each added for a red; ROOT CAUSE: projection_alternatives gives OVERLAPPING pieces (one per stored clause), so the seed carve hand-carves them. lib 3100/6 (load 75): 00420 pins +2/+2/+3 and the census +14/+2 (uncaused); 01899 callsites 24 -\u003e 22 (a fall, unchecked); a canon arena red on 00567 (a leftover '\u0026 not(...)' type). STEP 2 not started. QUESTION PUT TO THE USER by EP: (1, RECOMMENDED) land B (1302d2140, gated green, +116) as .19, and the R5 shape becomes its own ticket, blocked on a NEW kernel ticket 'a type's disjoint pieces' (board searched by the coordinator: disjoint, disjoint pieces, pieces of a type, set difference: nothing equal; nearest fz-9zq.117 map-difference one id; NOT filed until the user answers); (2) keep pushing R5 tonight; (3) stop .19 and re-plan from the kernel op. NOTE FOR THE USER: option (1) lands the shape the user earlier called a half-step ('it seems like we should be folding here, and not dealing with special cases'): that is their call.",
       "timestamp": "2026-12-30T07:12:16Z"
+    },
+    {
+      "text": "EP 1798616130: R5 canon red CAUSED (builder probe; fz-parity-v untouched; diff at fz-probes/ugf19/r5_step1.diff and r5_step1_reads.rs): (1) R5's narrow_by DoesNotHold branch takes an UNCONDITIONAL difference where base and B check disjoint/contained first: R5's fault, fixable in R5; (2) KERNEL GAP filed as fz-9zq.123: a difference of disjoint operands is not reduced to its left operand (00567: %{1 =\u003e :a} \u0026 not(%{:__struct__ =\u003e atom}) minus %Range{} keeps '\u0026 not(%Range{...})' beside its plain equal). Still with the user: .19 B-vs-R5 and .21 split/whole/hold.",
+      "timestamp": "2026-12-30T07:35:51Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Types flow forward through a dispatch graph once: each outcome is reached with one type",
   "type": "task",
-  "updated_at": "2026-12-30T07:12:16Z"
+  "updated_at": "2026-12-30T07:35:51Z"
 }
