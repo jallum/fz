@@ -7,9 +7,15 @@
   "id": "fz-9zq.62.125",
   "labels": [],
   "parent": "fz-9zq.62",
+  "comments": [
+    {
+      "text": "FIX REFUTED BY A RED (B\u0026C 1798618033; nothing pushed; worktree reverted; patch fz-probes/62-125-remint-return-refuted.patch). RED FIRST held (kernel test: branded 0-arg literal met with () -\u003e alpha and () -\u003e int, canonicalised: canonical(meet) != literal). The fix as written (re-mint the return as closure_ret_var_id) makes fz-types green (one pin) but fz lib RED on fixture 02030 ('a closure called through a spec-declared arrow answers with the declared return'; Elixir and develop print true): artifact/incomplete-semantic-plan: 'the return of Fmt.wrap/3#lambda@0/1/1 ... is not known (callee_type_open)' (other 4 reds = PoisonError knock-ons; each passes alone). WHY: the lambda's key carries the captured enc (= \u0026Fmt.fmt/3); its RETURN met with the @spec arrow is iodata(): the answer the body's enc.(...) call reads FROM THE KEY; re-minting erases it; arguments differ (the body passes its own). The asymmetry (args re-minted, return kept) is LOAD-BEARING; the addressed-arrow.md paragraph is right. WHAT REMAINS: 01978 on JSON's experiment tree: '(-\u003e a1_0_r)#237' vs '(-\u003e alpha15231)#237': one brand, two bare-variable returns: same type iff alpha15231 is free; different if shared with its row: NOT shown which; reached only on the experiment tree, never on develop. COORDINATOR RULING: NOT closed (one refuted fix refutes the fix, not the fact): RE-SCOPED to the question 'what is alpha15231 bound to in the 01978 row on the .62.121 experiment tree' (owner json, paper/probe only, after the pop-rule work; no kernel change until answered); if the answer is 'a variable shared with its row' close as correct-by-construction with that evidence; the ticket's FIX text is withdrawn.",
+      "timestamp": "2026-12-30T08:07:27Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "The canonical surface of a closure literal names its return the one way",
   "type": "bug",
-  "updated_at": "2026-12-30T08:01:39Z"
+  "updated_at": "2026-12-30T08:07:27Z"
 }
