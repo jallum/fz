@@ -668,9 +668,14 @@ impl<'i> ExecutableLayouts<'i> {
         let demands = callable_capture_demands(flow, captures.len(), |resolution| {
             self.read_runtime_demand(world, resolution)
         });
+        let demands = demands?;
         let mut layouts = Vec::with_capacity(producer.captures.len());
-        let mut ready = demands.is_some();
-        for capture in producer.captures.iter().copied() {
+        let mut ready = true;
+        for (capture, capture_demand) in producer.captures.iter().copied().zip(&demands) {
+            if carries_nothing_of(demand, capture_demand) {
+                layouts.push(bottom_transport_layout(world));
+                continue;
+            }
             let capture = TransportPosition::Value {
                 executable: inputs.symbol.clone(),
                 value: capture,
@@ -690,7 +695,6 @@ impl<'i> ExecutableLayouts<'i> {
             .get(&value)
             .copied()
             .unwrap_or_else(|| world.types_mut().any());
-        let demands = demands.expect("ready captures have settled demands");
         Some(assemble_local_callable(
             world,
             producer,
@@ -882,6 +886,14 @@ fn cut_grounded_return(
         Some(false) => {}
         None => *blocked = true,
     }
+}
+
+/// Whether a closure asked for as `closure` carries nothing of a capture its
+/// targets ask `capture` of. A closure called only directly hands each target
+/// what it reads, as an entry is handed only the captures it reads; a
+/// first-class closure keeps every capture whole, so it always carries them.
+fn carries_nothing_of(closure: &RuntimeDemand, capture: &RuntimeDemand) -> bool {
+    !closure.callable.is_first_class() && capture.is_ignore()
 }
 
 /// Whether a position nothing is demanded of has no layout to derive from its
