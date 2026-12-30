@@ -576,8 +576,10 @@ first chunk from the block pool at its first push. A frame wider than the first
 chunk's window takes an oversize chunk after the first chunk, which stays
 the first of the list. A chunk left behind
 by a release stays linked, so crossing the same boundary again allocates nothing.
-At the end of a quantum the region keeps the chunk its top is in and the next one
-and returns the rest (`Region::trim`); a process shell that ends its life keeps its
+When a process parks, is collected or exits, the region keeps the chunk its top
+is in and the next one and returns the rest (`Region::trim`); a quantum that ends
+in a plain yield leaves the region as it is, so a process that went deep once and
+then only yields keeps those chunks until it parks, collects or exits. A process shell that ends its life keeps its
 first chunk (`Region::retire`), as a heap keeps a block, with `top` at the start of its frames, so
 the next life on the shell pushes its first frame without an allocation.
 
