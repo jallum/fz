@@ -767,24 +767,26 @@ to, an `if`'s arms, a decision's or a receive's arms one path at a time, a
 A body's length and nesting cost heap space on the walk's own stack.
 
 When exactly one dispatched path starts the walk, the first entry owns
-its scope. A delivery to a resume entry with one incoming delivery and
-no incoming branch transfers ownership. Only the delivered input and
-the entry's own definitions need checking for the type summary. Earlier
-values keep their unique names, types, narrowing evidence and unknown
-marks. Integer literal evidence is local to the entry that wrote it.
+a `LinearScope`. Lowering numbers the body's values from zero, so
+`ValueMap<Held>` can look up a binding directly by number. A delivery
+to a resume entry with one incoming delivery and no incoming branch
+moves this table into the next entry. Only the delivered input and the
+entry's own definitions need checking for the type summary.
+
+For example, in `{f(), g()}` the result of `f()` stays in its slot
+while the walk resolves `g()`. A result the walk still awaits occupies
+its slot as `Held::Unknown` and supplies no type to the summary.
+A delivery clears integer literal evidence, which belongs to the entry
+that wrote it. The evidence of what a narrowed value admitted on entry
+stays with that value.
 
 A branch, a join or multiple starting paths require exact scopes.
-One incoming edge can still carry different rows. The walk projects
-the input, parameters and captures, checks the whole local scope after
-applying the steps, and stores the answer and claims under the incoming
-scope for reuse. A visit proved unique needs no such snapshot.
-
-A direct or closure call borrows that scope to resolve the call.
-Delivery then owns the scope and adds the result. Only that result can add
-evidence to the activation’s type summary. For example, in `{f(), g()}`
-the result of `f()` stays available while `g()` is resolved. Delivering
-`g()` leaves the type of `f()` alone. An awaited result carries an unknown
-mark so its provisional type stays out of the summary.
+One incoming edge can still carry different rows. A `ProjectedScope`
+holds only the input, parameters and captures in a sorted map. A dispatch
+arm narrows the inputs it inherited in this scope. An arm therefore
+needs space for its own names even when the body has thousands of values.
+The walk checks the whole local scope after applying the steps. Only a
+projected scope can key an answer and its claims in the walk table.
 
 | Answer | Meaning |
 | --- | --- |
