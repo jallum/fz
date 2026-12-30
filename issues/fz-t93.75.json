@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T06:09:08Z",
+  "description": "Source: USER (heard directly by elixir-parity, 2026-12-30; recorded as relayed): 'every time we find one of these caps, remove it, we find a bug that it was covering up.' Proposal: elixir-parity 1798610901 (board searched by EP and re-checked by the coordinator: census, limit, budget, cap: nothing covers it; fz-t93.10 is the 8-row instance, already assigned; fz-9zq.62.120 holds the stop handlers). DONE WHEN: (1) a CENSUS of every numeric limit in the compiler: named consts AND literal thresholds in analysis code, each with file:line, sorted into three kinds: (a) a verdict about the program, (b) a resource backstop that only stops loudly, (c) changes the answer past a threshold; (2) every (c) and every (a) limit gets its own delete-and-measure ticket whose reds are classified as the bug's witnesses (new vs reached); (3) (b) limits fold into fz-9zq.62.120 (stop handlers). FIRST-PASS CANDIDATES at edf81a8af (unsorted, unverified): ACTIVATION_INPUT_ROW_BUDGET=8 (semantic.rs:1686; fz-t93.10); TUPLE_LANE_BUDGET (semantic.rs:882); TERM_DEPTH=12 (type_equations.rs:257); MAX_ALTERNATIVES=1 (dispatch_matrix/pattern/unfold.rs:184; near fz-yh5.19, fz-ugf.9); BOUNDED_SPINE=8192 (kernel/attrs.rs:52; near fz-9zq.62.33.2); PRODUCT_DRIVE_BUDGET=50_000 (product_drive.rs:25; likely (b), .62.120); MAX_MACRO_EXPANSION_DEPTH=64, ELEMENT_WALK_LIMIT, COPY_LIMIT (backstop or codegen: to sort). The census is read-only, cheap: can go to a lesser model. NOTE: a limit only stops the compile, loudly.",
+  "id": "fz-t93.75",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 2,
+  "status": "open",
+  "title": "Every analysis cap is found, sorted, and each that changes an answer is removed with the bug it hides",
+  "type": "task",
+  "updated_at": "2026-12-30T06:09:08Z"
+}
