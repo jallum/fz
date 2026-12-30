@@ -10,9 +10,15 @@
   "id": "fz-ugf.11",
   "labels": [],
   "parent": "fz-ugf",
+  "comments": [
+    {
+      "text": "EP 1798616403: built; breaks 00661/00662 x3: a fully decided '\"\" \u003c\u003e rest' trims the bitstring test but backends bind rest from that test's projection: needs a BINDING-SIDE change first (a pattern that is one whole rest binds the subject itself). WIP at fz-probes/ugf-indep/ugf11/. EP to propose the prerequisite (board search first).",
+      "timestamp": "2026-12-30T07:40:14Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "A bitstring pattern that holds of exactly a type narrows its miss edge",
   "type": "task",
-  "updated_at": "2026-12-29T16:52:42Z"
+  "updated_at": "2026-12-30T07:40:14Z"
 }
