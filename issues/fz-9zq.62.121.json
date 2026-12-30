@@ -68,11 +68,15 @@
     {
       "text": "JSON ACCEPTED ALL OF THE REVIEW (1798613276): appended to DIAGNOSIS.md ('Corrections after the reviewer's read'): a2 leaves group B (timing witness; group B is EIGHT); .62.33.2 on the path of four B witnesses; a6 the plainest red; group A is fz-ugf.21's. QUESTION 4 for the USER: 'may the system and today's fold run side by side during construction, with a count of uncovered rows that must reach zero before the fold is removed?' ALTERNATIVE (JSON's recommendation if the paper shows terms can land alone): terms for every kind of step land FIRST (no system, nothing changes; an exhaustive match so a step kind without a rule does not compile), then the system replaces the fold in ONE step: no interim state to remove. The claim 'the finished design has no unreadable term except a call not yet answered' is UNPROVEN and marked so. B\u0026C to check v5c's two closure names against closure surface variable ids (READ ONLY). No built tree exists; the Q1 hand paper is in progress (paper only).",
       "timestamp": "2026-12-30T06:48:08Z"
+    },
+    {
+      "text": "v5c TWO-NAMES CHECK (bugs-and-cleanup 1798613352; read only): ON DEVELOP IT DOES NOT HAPPEN: 01978's one closure (fn -\u003e 1 end) has exactly one spelling in both arms ('(-\u003e a3_r)#130closure[]'; stock 601 occurrences; budget off + heads kept 126; a3_r = closure_ret_var_id): the second name appears only on JSON's experiment tree. WHERE A SECOND NAME CAN COME FROM: (1) canonical_closure_surface_of (kernel/mod.rs ~6638) re-mints a branded literal's ARGUMENT vars but NOT its return; (2) sigs.rs intersect_pos, a literal met with a plain surface arrow ((Some, None)): specialize_surface (sigs.rs:609) instantiates the literal's params and result against the surface: ret = whatever the surface bound a3_r to, with the brand #130 kept. TO CONFIRM (json's tree): the two spellings exactly as printed: if one is (-\u003e a3_r) and the other (-\u003e \u003canother var or type\u003e), it is (1)+(2); the fix would be one line of meaning: the canonical surface re-mints the return too as closure_ret_var_id(fn_id): a kernel question, not .121's. fz-t93.79 changes ids only, not this behaviour.",
+      "timestamp": "2026-12-30T06:49:22Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Unknowns that are recursive through each other are closed together",
   "type": "bug",
-  "updated_at": "2026-12-30T06:48:08Z"
+  "updated_at": "2026-12-30T06:49:22Z"
 }
