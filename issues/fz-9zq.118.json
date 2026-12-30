@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T03:18:28Z",
+  "description": "Owner: json (proposal 1798600675, 2026-12-29; found by the independent audit of fz-n7i: fz-probes/fold-proposal/n7i/AUDIT.md). Board searched by the coordinator (negated, unsolved, any - int, difference, operand): nothing equal; NEAREST fz-9zq.81 (subtracting a variable decided before it is known) and fz-9zq.89 (set operation over a list that names the equation being solved), fz-n7i (union over an unsolved name): related, not equal. FACT (reds, each loses or invents a value, found AFTER fz-n7i's rule): a | (any - int) at a := int holds int; {a} | {any - int} at a := int holds {int}; {a} - {any - int} at a := int holds {int} (today none: dropped as empty at intern). DONE WHEN: the three reds as value checks (an oracle substituting concrete types for each name: 0 failures), green; no new wrong set on the sweep; gate --workspace + matrix. Relates fz-n7i.",
+  "id": "fz-9zq.118",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "A union or difference with a negated operand keeps the values an unsolved name can take",
+  "type": "bug",
+  "updated_at": "2026-12-30T03:18:28Z"
+}
