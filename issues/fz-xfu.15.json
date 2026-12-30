@@ -11,11 +11,15 @@
     {
       "text": "CAUSE + FIX (remediation 1798613968; coordinator accepts): native only (interp prints {1}; run and build print 1). Native's construction wrapper lets its member tail-call straight back to the seam's caller when member_returns_wrapper_lanes (jobs/native.rs:833, 857-862 on develop c5cdbae35, byte-identical) holds, and that predicate compares only lane REPRESENTATIONS: the wrapper returns one public word [Stored]; fn x -\u003e {x} end's first-class entry returns the one-field tuple {a0} as its one field lane, also [Stored]: reprs match, the field lane goes back as if it were the whole value; the slow path (callable_wrapper_return_continuation) decodes by layout and materializes the tuple correctly: it was skipped. ON DEVELOP: YES (silent miscompile, native paths only; json reproduced on base). FIX: the shortcut also requires the member's return to be the whole value: no lanes, or one value lane (ShapeDescr::Lane); a tuple's lanes, even one field's, take the continuation. RED: fixture 02497_a_received_closure_that_builds_a_one_field_tuple_returns_the_tuple (Elixir-stamped {1}); red on run and build, green on interp; all three green with the fix. PREDICTION: only wrappers whose member returns a structured layout whose reprs equal the wrapper's change (tail call -\u003e continuation); native function counts may rise by one continuation per such member: a moved pin is reported before going on. LEDGER: nothing removed; one predicate tightened.",
       "timestamp": "2026-12-30T06:59:41Z"
+    },
+    {
+      "text": "DONE ACCEPTED (coordinator): PR #1716 draft, base develop, head f43d81cb3 (ls-remote verified), CI green at that head (lint, test), MERGEABLE, label agent:remediation. A develop-visible silent miscompile fix: READY FOR THE USER. Close only after merge + a develop push CI run containing it green.",
+      "timestamp": "2026-12-30T07:50:20Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A received closure that builds a one-field tuple returns the tuple, not its field",
   "type": "bug",
-  "updated_at": "2026-12-30T06:59:41Z"
+  "updated_at": "2026-12-30T07:50:20Z"
 }
