@@ -9,9 +9,15 @@
   "id": "fz-ugf.9",
   "labels": [],
   "parent": "fz-ugf",
+  "comments": [
+    {
+      "text": "DONE ACCEPTED (coordinator, 2026-12-30): #1704 head a92caa967 (ls-remote verified), CI run 52756998501 success (lint, test), MERGEABLE, draft. Closes only after the user merges #1704 and a develop push CI run containing it is green. NOTE: EP pushed under the split after the user answered 'continue' to its three-option question (EP's reading: .19 = B, .21 = split, .15 pin rises NOT approved): a relayed reading of one word, not a ruling by name: the user is asked to confirm.",
+      "timestamp": "2026-12-30T17:56:48Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A guard or over one subject is one type-union question, so x in [:a, :b] narrows",
   "type": "task",
-  "updated_at": "2026-12-29T16:52:45Z"
+  "updated_at": "2026-12-30T17:56:48Z"
 }
