@@ -1,0 +1,22 @@
+#---
+# purpose: A closure keeps every value it captures, a callable it never calls included. `g` captures `sum` and only hands it to `ignore`, which never reads it, and `g` is called through a list, so `g` is a value that holds `sum`.
+# kind: run
+# oracle: self
+# oracle.stamp: 7c3590f8c36d4c55
+#---
+defmodule Main do
+  def ignore(_f, x), do: x
+
+  def run(fun), do: fun.()
+
+  def main() do
+    sum = fn a, b -> a + b end
+    gs = [fn -> ignore(sum, 1) end, fn -> 2 end]
+
+    for g <- gs do
+      IO.inspect(run(g))
+    end
+  end
+end
+
+Main.main()

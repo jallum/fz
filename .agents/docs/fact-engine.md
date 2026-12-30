@@ -1375,6 +1375,14 @@ dependencies. Retention does not feed Whole demand back into member input
 contracts. Members execute only their demanded projections of the one retained
 environment.
 
+A retained capture is a value the closure holds, so it is asked for whole
+before the boundary rule reads it (`retained_capture_demand`), and a retained
+callable is a first-class one: it travels in a lane, built by a construction,
+even when no member calls it. In
+`fixtures/02498_a_closure_keeps_a_callable_it_captures_but_never_calls.fz`, `g`
+captures `sum` and only hands it to a function that ignores it; `g` still holds
+`sum`, so `sum` is constructed.
+
 A closure call's runtime demand names its callees exactly. Each target that has
 an activation is one `CallableTarget` in `CallableDemand.targets`: the surface it
 is called at and the activation that serves it. That is the single record of

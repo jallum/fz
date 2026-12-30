@@ -2282,13 +2282,27 @@ fn propagate_lambda_capture_demands(
         };
         for (capture, demand) in captures.iter().zip(callee_inputs) {
             callable_flows.record_direct_demand(facts, *capture, demand);
-            let mut demand = closure_capture_boundary_demand(facts, callable_flows, *capture, demand, &callable);
-            if callable.is_first_class() {
-                demand.shape = ShapeDemand::Whole;
-            }
+            let demand = closure_capture_boundary_demand(
+                facts,
+                callable_flows,
+                *capture,
+                &retained_capture_demand(demand, &callable),
+                &callable,
+            );
             note_live_demand(facts, out, live, *capture, demand);
         }
     }
+}
+
+/// What a closure asks of one capture, given what a target reads of it. A
+/// first-class closure keeps every capture whole, read or not: a closure's
+/// identity is its code and all of its captured values.
+fn retained_capture_demand(demand: &RuntimeDemand, closure: &CallableDemand) -> RuntimeDemand {
+    let mut demand = demand.clone();
+    if closure.is_first_class() {
+        demand.shape = ShapeDemand::Whole;
+    }
+    demand
 }
 
 fn closure_capture_boundary_demand(
@@ -2298,14 +2312,6 @@ fn closure_capture_boundary_demand(
     demand: &RuntimeDemand,
     closure: &CallableDemand,
 ) -> RuntimeDemand {
-    if demand.shape.reads_the_value()
-        && !demand.is_callable()
-        && value_is_callable(facts, capture)
-        && let Some(direct) = direct_only_capture_callable_demand(facts, capture, closure)
-    {
-        callable_flows.record_direct_demand(facts, capture, &direct);
-        return direct;
-    }
     let mut upgraded = boundary_value_demand(facts, capture, demand.clone());
     if upgraded.is_callable() {
         upgraded.callable.opaque |= closure.opaque;
@@ -2318,41 +2324,6 @@ fn closure_capture_boundary_demand(
 fn callable_value_type_demand(facts: &RuntimeDemandFacts<'_>, value: ValueId) -> Option<RuntimeDemand> {
     let ty = facts.value_types.get(&value).copied()?;
     facts.callable_value_demand(ty)
-}
-
-fn direct_only_capture_callable_demand(
-    facts: &RuntimeDemandFacts<'_>,
-    value: ValueId,
-    closure: &CallableDemand,
-) -> Option<RuntimeDemand> {
-    let type_demand = callable_value_type_demand(facts, value)?;
-    let arities = type_demand
-        .callable
-        .unnamed
-        .iter()
-        .map(|surface| surface.inputs.len())
-        .collect::<HashSet<_>>();
-    let closure_surfaces = closure
-        .unnamed
-        .iter()
-        .filter(|surface| arities.contains(&surface.inputs.len()))
-        .cloned()
-        .collect::<BTreeSet<_>>();
-    let targets = closure
-        .targets
-        .iter()
-        .filter(|target| arities.contains(&target.surface.inputs.len()))
-        .cloned()
-        .collect::<BTreeSet<_>>();
-    if closure_surfaces.is_empty() && targets.is_empty() {
-        return Some(type_demand);
-    }
-    Some(RuntimeDemand::callable(CallableDemand {
-        unnamed: closure_surfaces,
-        targets,
-        opaque: false,
-        escape: false,
-    }))
 }
 
 fn direct_call_arg_demands(
