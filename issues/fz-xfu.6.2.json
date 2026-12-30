@@ -12,9 +12,15 @@
   "id": "fz-xfu.6.2",
   "labels": [],
   "parent": "fz-xfu.6",
+  "comments": [
+    {
+      "text": "PUSHED (remediation 1798603672): #1713 head dfcb519a2 (ls-remote verified; lease on 6b8206280); CI running. Gate local: lib 3,049/0, matrix 5,700/0, clippy, doc, fmt clean; workspace test left to CI. PIN FALLS read from backend dumps (6b8206280 vs dfcb519a2): canon 00562 36-\u003e34: two executables gone: Enum.each_step/3[a0, a1, any] (x13; called only by x9) and Enum.each/2#lambda@0/2[any, a1, a2] (x9; only member of wrapper w0); w0 existed because :lists.foldl/3[closure(any), :nil, empty_list] (x0) laid out input 0 as a stored callable whose only reader is entry e1 (the [h | t] body), an unreachable stub in BOTH arms (old v0 callable carrier=ValueRef; new input 0 ignore). drive_test mixed_public_callable: first hypothesis (n \u003c n + 1 arm) WRONG; old 01569's escape=true lines were all in Enum.map/2[non_empty_list(:bad)] / Enum.map_list/2[list(:bad)]; new 0 escape=true, no wrapper; census probe (wrapper with \u003e=1 diverging and \u003e=1 returning member) lib 0, matrix exactly ONE: 00750 (Keyword.update fn v -\u003e v + 1 end over int | binary); four hand candidates none: test RECAST onto 00750 (structural assertions unchanged; expected output [a: 2, s: 'x']); 01569's prose corrected. runtime_demand_test binary_demand: old [Matched, Matched] claimed 'the ask is made per clause set' (the tuple executable was asked Matched because the walk read the unreached binary clause); recast, renamed ..._asks_each_executable_what_its_reached_clauses_read: binary Matched, tuple TupleFields([Whole]). REMOVAL LEDGER: trivial_value_clause_ids + the walk's widening + its comment (claim 'codegen lowers every structural clause regardless of reachability' false; matrix green without); two closure-argument unwrap_or(any) fallbacks now plain indexes (misses 0 everywhere incl. 01008); entries_walked unmoved. BENCH CENSUS (backend dump lines changed / layout lines): 01252 0/0, 01253 0/0, running 0/0, tiny 7/0, 01817 4/0 (demand only), distill-telemetry.exs 1,087/238: layouts CHANGE (steps equal 2,048; whole-\u003eignore demands and lane-\u003enothing layouts of entries no run reaches). Bench slot requested: (a) fz2 build of the distiller compile cycles base vs change; (b) built distiller run on a fixed telemetry input.",
+      "timestamp": "2026-12-30T04:08:12Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "Runtime demand and facts preparation visit only the entries that are reached",
   "type": "task",
-  "updated_at": "2026-12-30T03:20:27Z"
+  "updated_at": "2026-12-30T04:08:12Z"
 }
