@@ -36,11 +36,15 @@
     {
       "text": "USER RULING relayed by json 1798608442 (verbatim; recorded as relayed): 'unknown is _never_ bottom, and it is _never_ top. it is _unknown_. ... any _unknown_ left over in a type or equation that must be resolved is an error.' Model: an unknown gets a type-symbol X; operations on X yield terms that mention X; when X is defined it is reified (not mutated). JSON's reading for this ticket's open question: assembling the system from symbols placed BEFORE analysis (offers mention them by construction) is favoured over recognising growth after the fact. A direction for the paper, not a decision.",
       "timestamp": "2026-12-30T05:27:55Z"
+    },
+    {
+      "text": "SYMBOL PAPER AUDIT (json 1798610333; unknown/SYMBOL-AUDIT.md): NOT YET. The form is confirmed under constructors (600,000 checks); but: the paper put the error at the STORE (refuses the user's own example); no answer for a key name nothing defines (the escaping closure); a list summary ending in a symbol loses values; three solver rules wrong (one refuses 126 of 1,200 systems that solve today). One revision running; then parked for the USER'S THREE DECISIONS: (1) one id per set for open terms, or per normalised term; (2) what an argument is when its callers cannot be seen; (3) whether a contract still open at use raises.",
+      "timestamp": "2026-12-30T05:59:24Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Unknowns that are recursive through each other are closed together",
   "type": "bug",
-  "updated_at": "2026-12-30T05:27:55Z"
+  "updated_at": "2026-12-30T05:59:24Z"
 }
