@@ -743,7 +743,9 @@ list capture is asked its head, an int capture its presence.
 The list axis is `ListShapes`: which shapes the test admits, plus one CELL
 question (`ConsQuestion`) per list clause that admits a cons cell — the same
 one-per-clause rule, for the same correlation reason. A cell question asks the
-head, and asks the TAIL too where the clause names it exactly (`ConsSig::tail`):
+head its own type (`ConsSig::head`, not the cells' `elem`: the first cell is the
+cell the test reads, so `[int | ...]` and `[binary | ...]` put disjoint
+questions), and asks the TAIL too where the clause names it exactly (`ConsSig::tail`):
 `[int | []]` and `[int | [int]]` ask the same head and disjoint tails, so the
 test tells one cell from two or more. The predicate envelope keeps an exact
 tail for the same reason, and the tail costs one more load. A clause with several positive signatures or
