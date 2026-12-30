@@ -32,11 +32,15 @@
     {
       "text": "USER DIRECTION relayed by elixir-parity 1798609693 (heard directly by EP; recorded as relayed): '[the 8-row activation input cap] is a bullshit, arbitrary cap put in place to catch pathological cases or bugs ... something the coordinator should assign to evaluate and have removed or turned into an internal compiler error for pathological cases or runaways _not_ something to be silently eaten.' ASSIGNED (coordinator decides owner): bugs-and-cleanup (who wrote this ticket's exception-cost and receiver evidence). DONE WHEN (added): the budget no longer changes any answer: EITHER deleted outright (with measurement showing nothing needs it) OR reaching a runaway row count stops the compile with an internal compiler error that names the function and the row count; NO silent join (a limit only stops the compile, loudly; the number is not 8: a threshold above anything a real program needs, set by census). STARTING POINTS: Remediation's redo commit 299793412 (branch fz-t93.10/redo-the-8-row-budget-is-deleted, local, not pushed; 585 lines out) and its red ledger above; EP's rip-out group B1 measuring the budget's reach and deletion on fz-ugf.19's WIP (numbers to come). The dependency fz-ugf.19 -\u003e fz-t93.10 that I added is REMOVED (the user wants this evaluated now); the older blockers (fz-9zq.62.112, fz-t93.7) are to be re-checked by the owner: still real or obsolete?",
       "timestamp": "2026-12-30T05:48:45Z"
+    },
+    {
+      "text": "EVIDENCE from fz-ugf.19's rip-out (elixir-parity 1798610594; local, reverted; fz-probes/ugf19/RIPOUT.md B1; tree = fz-ugf.19 WIP, NOT develop: B\u0026C re-measures on develop): REACH: on 01068/00420/00567/01151 the budget never crossed and RowSupport was never built; lib tests: 10 factorings, 233 widenings, 38 activations with RowSupport active (largest: canon schedule test 45, public_trace 20, frame-stack tests, callback re-read test, the budget's own tests). DELETION (budget + factored/widened rows + RowSupport + entry_row_support + calculate_supported_dispatch + budget_collapsed event): -263/+7 production lines. REDS: matrix 18: 01974-01979 x run/interp/build 'exceeded 15000 ms drive limit after 489 jobs' (frame stacks do not converge without the widening); lib 2: waiting_for_one_more_callback_does_not_reread_the_earlier_callbacks ('no entry found for key'; setup relied on the widening), a_frame_stack_is_asked_no_more_than_its_equations_need (+1 analysis on six J.* functions; J.continue/4 rows 6-\u003e5, J.object_push/5 6-\u003e4); distiller 1: derivations 19995 vs ceiling 19956 (+39); fz2_cli and exception_cost green. READING: the budget is currently what makes the 0197x decoders converge; deleting outright needs convergence from elsewhere (frame-stack growth folding); otherwise the done-when's ICE path applies. The cap silently makes programs finish.",
+      "timestamp": "2026-12-30T06:03:25Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The 8-row activation input budget is deleted",
   "type": "task",
-  "updated_at": "2026-12-30T05:48:45Z"
+  "updated_at": "2026-12-30T06:03:25Z"
 }
