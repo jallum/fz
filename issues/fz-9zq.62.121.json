@@ -48,11 +48,15 @@
     {
       "text": "OWNER ASSIGNED (coordinator, on the user's direction 2026-12-30, genuine: 'assign someone to deal with fz-9zq.62.121, as work seems like it'll grind to a halt if not diagnosed and addressed.'): json (holds the paper, the throwaway experiment 004adbf9c and its audit). It BLOCKS: fz-ugf.18 and fz-9zq.93 (formal); causes B of fz-t93.10 (9 of the 18 budget-deletion runaways: 01977-01979, v5, v5c, v8, a7, a6, a2); related: fz-9zq.93.13 (g8). FIRST DELIVERABLE: a DIAGNOSIS the user can rule on: (1) why each of the 7 'unreadable' fixtures and the 2 lib losses fail (closure answers, maps, structs, Enum.reduce-built tuples, a finite chain closed as endless, same-value field ties dropped) classified by cause; (2) the design that makes the terms READABLE (record at construction, not read after the fact?) so that no guess is needed: a term that cannot be read stays unknown (a hard error at use), never 'does not grow'; (3) what the user must decide, as questions with a recommendation; then BUILD (test first) the moment the design is ruled or needs no ruling. Resources: fz-probes/fold-proposal/system-fold/PAPER.md, growth-now/AUDIT.md, fz-probes/77-21-frames/ (Remediation's kernel-fold experiments), t93-10/PAPER.md (B's witnesses).",
       "timestamp": "2026-12-30T06:26:37Z"
+    },
+    {
+      "text": "REVIEWER ASSIGNED (coordinator, on the user's suggestion 2026-12-30, genuine: 'it seems bugs \u0026 cleanup could work with them to do review.'): bugs-and-cleanup reviews json's work on this ticket: they own the B witnesses (fz-t93.10 paper: 01977-01979, v5, v5c, v8, a7, a6, a2) and the per-witness census. Reviewer, not owner: reads the diagnosis and each design/commit, checks it against the witnesses and the user's unknown rule, re-runs the B-witness census on any built tree (unloaded), and reports to the coordinator. No builds of their own on this ticket without json's ask (disk, load).",
+      "timestamp": "2026-12-30T06:27:30Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Unknowns that are recursive through each other are closed together",
   "type": "bug",
-  "updated_at": "2026-12-30T06:26:37Z"
+  "updated_at": "2026-12-30T06:27:30Z"
 }
