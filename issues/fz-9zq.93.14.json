@@ -7,9 +7,15 @@
   "id": "fz-9zq.93.14",
   "labels": [],
   "parent": "fz-9zq.93",
+  "comments": [
+    {
+      "text": "JSON 1798616159: LOCAL fd0d46f0f on develop c5cdbae35 (worktree fz-wt-cell-form), NOT pushed, under independent audit; head + verdict mailed before any push. equivalent -\u003e stands_for: a key's rows stand while every new row lies inside a standing row and the new rows together (as TUPLE types) still hold every standing argument; removed: comparison of rows by count and position. Rejected: throwaway arm A (kept a replaced value alive); plain set equality (moved ~35 fixtures, some up). Red first: two unit tests + fixture 02431 (hit the drive limit on develop; now 1,101 jobs; prints Elixir's output). 1,875 fixtures: only 02431's job count changed; distiller 16,026 jobs before and after. Gate (loaded): lib 3,043 + other crates 2,038 + 1 ignored; matrix 5,697; clippy/fmt green.",
+      "timestamp": "2026-12-30T07:36:31Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A rebased conclusion keeps the closed type the fold gave its column",
   "type": "bug",
-  "updated_at": "2026-12-30T05:26:04Z"
+  "updated_at": "2026-12-30T07:36:31Z"
 }
