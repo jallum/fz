@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-ugf.19"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-ugf.5"
+  ],
   "created": "2026-12-30T05:52:30Z",
   "description": "Owner: elixir-parity (notes 1798609466 and 1798609931, 2026-12-30; BUILD_LEDGER.md). Board searched by EP and re-checked by the coordinator (activation_key_arrow, activation key, key widen, keying): nothing equal; nearest fz-9zq.37 (a callee fed from a cycle is keyed at the cycle's column) and fz-9zq.39 (one authority says what is fed by a cycle): related, not equal. FACT: activation-key normalisation (World::canonical_activation_key_inner -\u003e Types::activation_key_arrow) widens the arguments of a key; BASE does it too. In 01965 the recursive UU.gc_grow/4 slot 1 is keyed non_empty_list(int|binary, binary|[]) on both base and B; under fz-ugf.19's arm B (exact merge by value witnesses) gc_grow/4 and gc_1/2 slot 0 get the arguments [head: int, cells: int|binary|binary|[]] and keying drops head: int: B EXPOSES keying's widening on more paths (6 fixtures: 24 input sets and 27 return types wider). DONE WHEN: red = gc_1/2 (01965): the key keeps head: int (the argument types offered), or the widening is justified by a proof; the exposed fixtures (01944/01965/01977 mostly; 01909/02068/02138) narrow back; pins only fall; gate --workspace + matrix. The user's ruling on B's exposure is pending (EP recommends: accept the exposure and fix keying here).",
   "id": "fz-ugf.21",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "An activation's key keeps the argument types the caller offers: keying does not drop a record field or a slot's head",
   "type": "bug",
-  "updated_at": "2026-12-30T05:54:33Z"
+  "updated_at": "2026-12-30T05:54:38Z"
 }

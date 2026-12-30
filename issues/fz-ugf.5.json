@@ -2,7 +2,8 @@
   "assignee": "",
   "blocked_by": [
     "fz-ugf.1",
-    "fz-ugf.19"
+    "fz-ugf.19",
+    "fz-ugf.21"
   ],
   "blocks": [
     "fz-ugf.10"
@@ -26,5 +27,5 @@
   "status": "open",
   "title": "A map-key question is exact over the maps it covers; Stated and StatedOfPlainMaps go",
   "type": "task",
-  "updated_at": "2026-12-30T02:07:01Z"
+  "updated_at": "2026-12-30T05:54:38Z"
 }
