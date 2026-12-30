@@ -11,11 +11,15 @@
     {
       "text": "JSON 1798616159: LOCAL fd0d46f0f on develop c5cdbae35 (worktree fz-wt-cell-form), NOT pushed, under independent audit; head + verdict mailed before any push. equivalent -\u003e stands_for: a key's rows stand while every new row lies inside a standing row and the new rows together (as TUPLE types) still hold every standing argument; removed: comparison of rows by count and position. Rejected: throwaway arm A (kept a replaced value alive); plain set equality (moved ~35 fixtures, some up). Red first: two unit tests + fixture 02431 (hit the drive limit on develop; now 1,101 jobs; prints Elixir's output). 1,875 fixtures: only 02431's job count changed; distiller 16,026 jobs before and after. Gate (loaded): lib 3,043 + other crates 2,038 + 1 ignored; matrix 5,697; clippy/fmt green.",
       "timestamp": "2026-12-30T07:36:31Z"
+    },
+    {
+      "text": "AUDIT OF fd0d46f0f: FIX FIRST (json 1798617142; fz-probes/fold-proposal/growth-now/9314-COMMIT-AUDIT.md; counterexample growth-now/9314-audit/c3/; NOT pushed; tree clean at fd0d46f0f). After the new rule answers 'nothing moved', the key keeps its OLD, coarser rows and only the publisher's contribution is replaced: a safe superset, but analysis works row by row, so WHICH split is stored changes callee rows, return types and refusals: the result depends on HISTORY: after an edit a kept compiler differs from a fresh compile (t_none: 16 executables vs a fresh compiler's 17); with a catch-all clause that raises the commit REFUSES a valid program that both a fresh compile and the old comparison accept (t_add). The repo pins kept-equals-fresh for runtime demand (assert_edits_end_on_fresh). Not checked: a cold-compile counterexample. Also: a column-wise version of the rule passes every test in the commit (the test {(a|b, a|b)} vs {(a,a),(b,b)} is missing); the message says two tests go red on base, it is three; one doc sentence wrong; variables in rows: no false 'stands'; n4/n6map: reached, not new. TEACHES: cause stands; but 'is it news' is the wrong place: the store has no ONE split of a key's argument set. HOLISTIC FIX: a canonical split in the store (equal sets = equal rows; the old id comparison right again): same requirement as fz-9zq.106 from the store's side, and it meets the .62.121 design. NOT rebuilding tonight (first failed audit): next is that design on paper. Edit-path panic filed as fz-9zq.124.",
+      "timestamp": "2026-12-30T07:52:42Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A rebased conclusion keeps the closed type the fold gave its column",
   "type": "bug",
-  "updated_at": "2026-12-30T07:36:31Z"
+  "updated_at": "2026-12-30T07:52:42Z"
 }
