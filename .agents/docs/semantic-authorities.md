@@ -543,10 +543,19 @@ to a `reads: :field` extern (`forwarded_read`) is a field reader, the index
 parameter written plain or shifted by an integer literal (`i - 1`), and a call
 of it, by name or as a module value (`:erlang.element(2, t)`), with a constant
 index W holds `tuple_field_type(T, W + shift)` of the tuple argument.
-The narrowing is sound only if no other clause of the callee answers a value:
-`ActivationAnalysis::answering_clauses` lists the reachable clauses whose body
-answers one, and a call is narrowed only when that list is at most the first
-clause. `Kernel.elem/2` qualifies because each of its other clauses raises.
+The narrowing is sound only if no other clause of the callee answers a value.
+`ActivationAnalysis::clause_outcomes` says what each reachable clause gives
+(`ClauseOutcome::of` its joined `PathResult`):
+
+- `Answers`: a value.
+- `Silent`: provably nothing, because the clause never returns or returns `none`.
+- `Open`: nothing so far, but one of its paths waits on an answer nobody has yet.
+
+A call is narrowed only when every other clause, across every activation the
+call reaches, is `Silent`. An `Open` clause may still answer, and so may a
+callee not analysed yet, so either keeps the call whole. Each such decision is
+a `fz.compiler2.semantic.forwarded_read` event naming what the other clauses
+give. `Kernel.elem/2` qualifies because each of its other clauses raises.
 When the argument is entirely tuples and none the type admits the shifted field
 (a shifted index below zero admits none), the call can never answer on that
 path. The path claims the fault (`WalkClaims::field_past_every_arity`), and the

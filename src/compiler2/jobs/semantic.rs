@@ -37,8 +37,8 @@ use super::super::param_set::ParamSet;
 use super::super::protocol::ProtocolCallbackImpl;
 use super::super::semantic::{
     ActivationAnalysis, ActivationInput, Alternative, CallSiteAnswer, CallSiteKey, CallSiteResolution, CallSiteSummary,
-    CallSiteTargets, CallTargetSummary, CallVerdicts, NoReturnWhy, PathResult, Refusal, Refused, Rejection,
-    ReturnEvidence, SelectedCallee, TrimmedPlans, UndefinedFunction, UnknownWhy, Verdict, join_path_results,
+    CallSiteTargets, CallTargetSummary, CallVerdicts, ClauseOutcome, NoReturnWhy, PathResult, Refusal, Refused,
+    Rejection, ReturnEvidence, SelectedCallee, TrimmedPlans, UndefinedFunction, UnknownWhy, Verdict, join_path_results,
 };
 use super::super::semantic::{callee_check, callee_takes_no_call_of_arity};
 use super::super::types::{ClosureTarget, KeyAt, MapKey, MapTypeEntry, MapTypeKey, Ty, Types};
@@ -742,7 +742,7 @@ fn walk_activation(
     let entry_reachability = super::super::semantic::EntryReachability::new(reachable_clauses);
 
     let mut analysis_calls = Vec::new();
-    let mut answering_clauses = Vec::new();
+    let mut clause_outcomes = BTreeMap::new();
     let mut guarded_returns = Vec::new();
     let mut walks = EntryWalkTable::new();
     // The activation's return evidence. A path with no value yet is
@@ -812,12 +812,11 @@ fn walk_activation(
                         (clause.entry, values),
                     )
                 })?;
-                if clause_return
-                    .value_so_far()
-                    .is_some_and(|ty| !world.types().is_empty(&ty))
-                {
-                    answering_clauses.push(clause_id);
-                }
+                let outcome = ClauseOutcome::of(clause_return, world.types());
+                clause_outcomes
+                    .entry(clause_id)
+                    .and_modify(|joined: &mut ClauseOutcome| *joined = joined.join(outcome))
+                    .or_insert(outcome);
                 row_return = join_path_results(world.types_mut(), row_return, clause_return);
             }
             if guarded {
@@ -833,8 +832,6 @@ fn walk_activation(
             &mut warnings,
         );
     }
-    answering_clauses.sort_unstable();
-    answering_clauses.dedup();
     for (index, columns) in input_rows.iter().enumerate() {
         if is_extern {
             let row_return = extern_row_return(world, function, columns, walk.uses);
@@ -999,7 +996,7 @@ fn walk_activation(
         ActivationAnalysis {
             input_rows,
             entry_reachability,
-            answering_clauses,
+            clause_outcomes,
             trimmed,
             reachable_entries,
             unreachable_call_tails: Vec::new(),
@@ -1551,31 +1548,32 @@ fn forwarding_head(world: &World, function: FunctionId) -> Option<(Namespace, St
 /// function must be one that never answers a value.
 const READING_CLAUSE: u32 = 0;
 
-/// Whether every clause of `function` that `activation` reaches, other than
-/// the reading one, answers no value: only then is the call's value the
-/// reading clause's alone.
-fn only_reading_clause_answers(
+/// What the clauses of `function` other than the reading one give, across
+/// every activation the call reaches. A callee not analysed yet is open: what
+/// it gives is not known, which is not the same as nothing.
+fn other_clauses_outcome(
     world: &World,
     activations: &[ActivationContribution],
     function: FunctionId,
     uses: &mut UseCollector,
-) -> bool {
-    let mut callee_activations = activations
+) -> ClauseOutcome {
+    let mut callees = activations
         .iter()
         .filter(|callee| callee.key.function == function)
         .peekable();
-    if callee_activations.peek().is_none() {
-        return false;
+    if callees.peek().is_none() {
+        return ClauseOutcome::Open;
     }
-    callee_activations.all(|callee| {
+    for callee in callees {
         uses.read(FactKey::ActivationAnalyzed(callee.key.clone()));
-        world.activation_analysis(&callee.key).is_some_and(|analysis| {
-            analysis
-                .answering_clauses
-                .iter()
-                .all(|clause| *clause == READING_CLAUSE)
-        })
-    })
+        let outcome = world
+            .activation_analysis(&callee.key)
+            .map_or(ClauseOutcome::Open, |analysis| analysis.outcome_without(READING_CLAUSE));
+        if outcome != ClauseOutcome::Silent {
+            return outcome;
+        }
+    }
+    ClauseOutcome::Silent
 }
 
 /// The one function a call reaches: the one it names, or, for `m.f(a)`, the one
@@ -1602,6 +1600,7 @@ fn callee_function(callee: &DirectCallee, emission: Option<&CallEmission>) -> Op
 #[allow(clippy::too_many_arguments)]
 fn narrow_forwarded_read(
     world: &mut World,
+    tel: &impl crate::telemetry::Telemetry,
     activation: &ActivationKey,
     callsite: CallSiteId,
     emission: Option<&CallEmission>,
@@ -1626,9 +1625,15 @@ fn narrow_forwarded_read(
     else {
         return call_return;
     };
-    let sound =
-        emission.is_some_and(|emission| only_reading_clause_answers(world, &emission.activations, function, walk.uses));
-    if !sound {
+    let other_clauses = emission.map_or(ClauseOutcome::Open, |emission| {
+        other_clauses_outcome(world, &emission.activations, function, walk.uses)
+    });
+    tel.dispatch(
+        &["fz", "compiler2", "semantic", "forwarded_read"],
+        &crate::measurements! {},
+        &crate::metadata! { function_id: u64::from(function.as_u32()), other_clauses: other_clauses.name() },
+    );
+    if other_clauses != ClauseOutcome::Silent {
         return call_return;
     }
     let Some(tuple) = args.get(read.tuple).and_then(|arg| value_ty(values, arg.value)) else {

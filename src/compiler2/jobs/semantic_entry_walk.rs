@@ -316,6 +316,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         };
         let call_return = narrow_forwarded_read(
             self.world,
+            self.tel,
             self.activation,
             callsite,
             emission.as_ref(),

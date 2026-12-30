@@ -1,8 +1,8 @@
 use super::super::World;
 use super::super::identity::{ActivationKey, RootId};
 use super::super::semantic::{
-    CallSiteSummary, CallTargetSummary, CallableDemand, PathResult, Refused, Rejection, RuntimeDemand, SelectedCallee,
-    ShapeDemand, TUPLE_LANE_BUDGET, UnknownWhy, Verdict, callee_takes_no_call_of_arity,
+    CallSiteSummary, CallTargetSummary, CallableDemand, ClauseOutcome, NoReturnWhy, PathResult, Refused, Rejection,
+    RuntimeDemand, SelectedCallee, ShapeDemand, TUPLE_LANE_BUDGET, UnknownWhy, Verdict, callee_takes_no_call_of_arity,
 };
 use crate::diag::{Diagnostic, codes};
 use crate::dispatch_matrix::ProjectedProperty;
@@ -2600,4 +2600,50 @@ fn a_call_into_a_field_hands_its_target_the_destination_last() {
         [list, list, destination],
         "a call that fills a list tail hands the tail's destination after its arguments"
     );
+}
+
+/// A clause that gives no value so far is silent only when that is proven: a
+/// clause that never returns, or returns only `none`, is silent, while one
+/// whose answer nobody has yet is open. Unknown is not none.
+#[test]
+fn a_clause_is_silent_only_when_its_path_proves_it() {
+    let mut world = World::new();
+    let int = world.types_mut().int();
+    let none = world.types_mut().none();
+    let types = world.types();
+    let table = [
+        (PathResult::Value(int), ClauseOutcome::Answers),
+        (PathResult::ValueSoFar(int, UnknownWhy::Awaited), ClauseOutcome::Answers),
+        (
+            PathResult::NeverReturns(NoReturnWhy::Unreachable),
+            ClauseOutcome::Silent,
+        ),
+        (PathResult::Value(none), ClauseOutcome::Silent),
+        (PathResult::Unknown(UnknownWhy::Awaited), ClauseOutcome::Open),
+        (PathResult::Unknown(UnknownWhy::PartnerRead), ClauseOutcome::Open),
+        (
+            PathResult::ValueSoFar(none, UnknownWhy::PartnerRead),
+            ClauseOutcome::Open,
+        ),
+    ];
+    for (result, outcome) in table {
+        assert_eq!(ClauseOutcome::of(result, types), outcome, "{result:?}");
+    }
+}
+
+/// A clause reached by several input rows answers when any row gives a value,
+/// and is silent only when every row is.
+#[test]
+fn a_clause_reached_by_several_rows_joins_what_each_gives() {
+    use ClauseOutcome::{Answers, Open, Silent};
+    for (a, b, joined) in [
+        (Silent, Silent, Silent),
+        (Silent, Open, Open),
+        (Open, Answers, Answers),
+        (Silent, Answers, Answers),
+        (Open, Open, Open),
+    ] {
+        assert_eq!(a.join(b), joined, "{a:?} joined with {b:?}");
+        assert_eq!(b.join(a), joined, "{b:?} joined with {a:?}");
+    }
 }

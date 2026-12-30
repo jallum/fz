@@ -1430,14 +1430,57 @@ impl EntryReachability {
     }
 }
 
+/// What one reachable clause of an activation answers, as far as its walk
+/// knows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClauseOutcome {
+    /// The clause gives a value.
+    Answers,
+    /// The clause is proven to give none: it never returns, or what it
+    /// returns is `none`.
+    Silent,
+    /// The clause has given no value so far, and one of its paths is still
+    /// open: whether it gives one waits on an answer nobody has yet.
+    Open,
+}
+
+impl ClauseOutcome {
+    /// What a clause whose paths answered `result` gives. A path with no value
+    /// that is still open is not proof that none will come.
+    pub fn of(result: PathResult, types: &Types) -> Self {
+        match result {
+            PathResult::Value(ty) | PathResult::ValueSoFar(ty, _) if !types.is_empty(&ty) => Self::Answers,
+            PathResult::Value(_) | PathResult::NeverReturns(_) => Self::Silent,
+            PathResult::Unknown(_) | PathResult::ValueSoFar(..) => Self::Open,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Answers => "answers",
+            Self::Silent => "silent",
+            Self::Open => "open",
+        }
+    }
+
+    /// What a clause reached by several input rows gives: a value from any row
+    /// answers, and otherwise any row still open leaves it open.
+    pub fn join(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Answers, _) | (_, Self::Answers) => Self::Answers,
+            (Self::Open, _) | (_, Self::Open) => Self::Open,
+            (Self::Silent, Self::Silent) => Self::Silent,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActivationAnalysis {
     /// Correlated rows already read by the activation analysis.
     pub input_rows: Vec<Rc<[Ty]>>,
     pub entry_reachability: EntryReachability,
-    /// The reachable clauses whose body can answer a value: a clause that
-    /// only raises is absent.
-    pub answering_clauses: Vec<u32>,
+    /// What each reachable clause answers.
+    pub clause_outcomes: BTreeMap<u32, ClauseOutcome>,
     /// The dispatch plans these inputs leave.
     pub(crate) trimmed: TrimmedPlans,
     pub reachable_entries: Vec<ControlEntryId>,
@@ -1453,6 +1496,16 @@ pub struct ActivationAnalysis {
     /// and what they answer is unknown.
     pub unanswered_callsites: Vec<CallSiteId>,
     pub value_types: ValueMap<Ty>,
+}
+
+impl ActivationAnalysis {
+    /// What the reachable clauses other than `clause` give together.
+    pub fn outcome_without(&self, clause: u32) -> ClauseOutcome {
+        self.clause_outcomes
+            .iter()
+            .filter(|(other, _)| **other != clause)
+            .fold(ClauseOutcome::Silent, |joined, (_, outcome)| joined.join(*outcome))
+    }
 }
 
 /// The dispatch plans an activation's inputs leave, which are the plans it
