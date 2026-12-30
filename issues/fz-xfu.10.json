@@ -23,11 +23,15 @@
     {
       "text": "USER STEER on the escaping case (relayed by json 1798610333, verbatim; recorded as relayed; note the 'maybe'): 'sending to the mailbox is maybe one special case we have to tolerate.' JSON's reading (labelled; NOT a ruling): a boundary where a value leaves what the compiler can see may define a closure's argument as any by a STATED RULE (an entry for any argument): different from a reader defaulting on an unknown; everything else stays under 'unused = unknown; used and still unknown = hard error'. The investigation is enumerating every such boundary (mailbox, spawn, externs/providers, process dictionary, apply with a computed target) with whether the miscompile reproduces through each, so the user can see whether the mailbox is the one special case or one of several of the same kind.",
       "timestamp": "2026-12-30T05:59:21Z"
+    },
+    {
+      "text": "USER on the escaping case, firmer (relayed by json 1798610533, verbatim; recorded as relayed; phrased 'i think ... ?', still a question, NOT a ruling): 'you said it. as it comes out of the mailbox, it would have to take an any. so, weirdly, functions sent to a mailbox count as a use, and in that place i think we would have to assume that any unknowns become any?' JSON's reading (labelled): sending a function to a mailbox is a USE by a caller the compiler cannot see; at the send the function's still-unknown parameters are DEFINED as any: a rule at one boundary, not a reader defaulting on an unknown. Consequences JSON draws: applies to every function reachable inside the sent value; captures keep their types; visible callers still get their own exact activations beside the any entry; same question for the other boundaries the investigation is enumerating (spawn, externs/providers, process dictionary, apply with a computed target). JSON takes it as the direction for red tests and fix CANDIDATES; no fix built until the cause report is read and the boundary table seen.",
+      "timestamp": "2026-12-30T06:02:23Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-30T05:59:21Z"
+  "updated_at": "2026-12-30T06:02:23Z"
 }
