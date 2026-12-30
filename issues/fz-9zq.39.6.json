@@ -16,11 +16,15 @@
     {
       "text": "SAME QUESTION, new evidence (json 1798609260; .122 census fz-probes/fold-proposal/unknown/CENSUS-122.md): an activation seeded from a key takes the key's address names (root.rs:144; callable_target.rs has the capture types): 85 fixtures hold an open key name in a stored fact (rows 85, value types 81, call-site inputs 55, returns 43, call-site returns 10; reaches executable facts and native code); all 85 have a row seeded from a key. Traced: 01130 accident (callable_target.rs has the capture types; the seed keeps only the key); 00276 accident (b should be the lambda's return); 00195 genuinely unused (must stay unknown; no error). JSON's proposal (4) is this ticket: not filed separately (one question, one ticket); owner codex-static-reach (this ticket): say where it stands.",
       "timestamp": "2026-12-30T05:41:45Z"
+    },
+    {
+      "text": "LEAD (unverified; json 1798610983, from the symbol paper's delta audit): a SECOND visible wrong output with no mailbox: a Stream.map program prints [1] where Elixir prints [11]; it needs rows from evidence (this ticket). Not reproduced by the coordinator. The audit also notes 'rows from evidence can go first' is wrong because this ticket is stuck behind fz-t93.70/.67.",
+      "timestamp": "2026-12-30T06:09:53Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "A seeded activation takes its inputs from evidence, never from its key arrow",
   "type": "bug",
-  "updated_at": "2026-12-30T05:41:45Z"
+  "updated_at": "2026-12-30T06:09:53Z"
 }
