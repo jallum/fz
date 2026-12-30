@@ -11,11 +11,15 @@
     {
       "text": "NOTE (coordinator): fz-xfu.6.2 (#1713 dfcb519a2, CI green) deleted trivial_value_clause_ids plus the walk's widening and its comment (matrix green without it); this ticket's subject is gone on that stack: owner (elixir-parity) to confirm and propose close/fold after #1713 merges.",
       "timestamp": "2026-12-30T05:05:18Z"
+    },
+    {
+      "text": "EP 1798616403: already done by fz-xfu.6.2 (#1713 dfcb519a2, trivial_value_clause_ids deleted): fold/close after #1713 merges (coordinator closes after merge + develop push run).",
+      "timestamp": "2026-12-30T07:40:16Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Runtime demand walks exactly the reachable clauses (trivial_value_clause_ids is a compensation)",
   "type": "bug",
-  "updated_at": "2026-12-30T05:05:18Z"
+  "updated_at": "2026-12-30T07:40:16Z"
 }
