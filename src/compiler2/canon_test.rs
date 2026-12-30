@@ -443,7 +443,10 @@ fn backend_inventory_width_stays_pinned_on_the_target_fixtures() {
         ),
         (
             562, // mailbox_closure_each
-            36,
+            // `Enum.each([], double)` hands its lambda to `:lists.foldl` over
+            // an empty list, whose `[h | t]` entry no run reaches, so nothing
+            // calls the lambda and no `each_step` stands behind it.
+            34,
         ),
         (
             563, // mailbox_closure_reduce

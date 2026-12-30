@@ -1,14 +1,13 @@
 #---
-# purpose: "opaque call through a multi-clause function value whose selected clause depends on the argument's runtime type"
+# purpose: "a call through a multi-clause function value whose selected clause depends on the argument's runtime type"
 # count: memory
 #---
 #
 # # opaque_fn_mixed_return
 #
 # `mapper`'s integer clause returns a value; its atom clause diverges through
-# `panic`, so the published callable boundary carries one returning and one
-# divergent member. `mapper` is passed as a value to `Enum.map`, which calls it
-# opaquely. The taken path selects the integer clause and prints `2`.
+# `panic`. `mapper` is passed as a value to `Enum.map`, and the element's type
+# picks the clause: the taken path selects the integer clause and prints `2`.
 def mapper(x) when is_integer(x), do: x + 1
 def mapper(x) when is_atom(x), do: panic(x)
 

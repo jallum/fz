@@ -757,18 +757,6 @@ fn target_return_demand_contributions(
     contributions
 }
 
-fn trivial_value_clause_ids(body: &LoweredBody, reachable: &[u32]) -> Vec<u32> {
-    let LoweredBody::Clauses { clauses, entries, .. } = body;
-    (0..clauses.len() as u32)
-        .filter(|clause_id| !reachable.contains(clause_id))
-        .filter(|clause_id| {
-            let clause = &clauses[*clause_id as usize];
-            let entry = &entries[clause.entry.as_u32() as usize];
-            entry.steps.is_empty() && matches!(entry.tail, LoweredTail::Value { .. })
-        })
-        .collect()
-}
-
 #[derive(Debug, Clone)]
 pub(super) struct CallableFlowBuilder {
     direct_surfaces: ValueMap<BTreeSet<CallableSurface>>,
@@ -1328,18 +1316,7 @@ fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaI
     }
     let LoweredBody::Clauses { clauses, entries, .. } = &facts.body;
 
-    // Live-demand propagation is the authoritative "what must be
-    // Codegen lowers every structural clause regardless of
-    // the settled entry reachability, so a clause the type-level reachability
-    // analysis under-approximates as dead (e.g. a recursive base case whose
-    // list slot is over-narrowed) can still reach native lowering and crash
-    // when its return value was never marked live. Widen the walked clause
-    // set by the trivial delta `trivial_value_clause_ids` identifies.
-    let walked_clauses = facts
-        .reachable_clauses
-        .iter()
-        .copied()
-        .chain(trivial_value_clause_ids(facts.body, facts.reachable_clauses));
+    let walked_clauses = facts.reachable_clauses.iter().copied();
     let mut walks = EntryDemandWalkTable::new(facts.body.value_count());
     for clause_id in walked_clauses {
         let clause = &clauses[clause_id as usize];
@@ -1487,9 +1464,8 @@ impl EntryWalk for DemandWalk<'_, '_> {
     }
 
     fn resume(&mut self, mut visit: DemandVisit, answered: Option<LiveDemands>) -> ResumeResult<Self> {
-        let entries = self.entries;
-        let entry = &entries[visit.entry.as_u32() as usize];
-        match &entry.tail {
+        let (steps, tail) = self.as_lowered(visit.entry);
+        match tail {
             LoweredTail::Value { value, dest } => {
                 visit.live = match self.delivery(dest, answered, *value, None) {
                     Ok(live) => live,
@@ -1550,7 +1526,7 @@ impl EntryWalk for DemandWalk<'_, '_> {
                 self.after_branches(tail, &mut visit.live);
             }
         }
-        let live = self.finish_live(entry, visit.live, visit.tail_call_return);
+        let live = self.finish_live(steps, visit.live, visit.tail_call_return);
         Ok(Resumed::Answered(match visit.entered {
             true => self.finish_entered(visit.entry, live),
             false => live,
@@ -1558,7 +1534,7 @@ impl EntryWalk for DemandWalk<'_, '_> {
     }
 }
 
-impl DemandWalk<'_, '_> {
+impl<'a> DemandWalk<'a, '_> {
     /// A value or call has one successor. Its answer is the live map for
     /// this path. The result can already be read independently below the
     /// delivery, so its boundary demand joins the one carried back.
@@ -1716,15 +1692,27 @@ impl DemandWalk<'_, '_> {
     /// What an entry demands of every value it reads, once its tail has: its
     /// steps, read backwards, turn demands on the values they define into
     /// demands on the values they read.
+    /// The steps and tail of `entry` as the code that runs has them: an entry
+    /// control never reaches is lowered with no steps and an unreachable
+    /// tail, so it reads nothing.
+    fn as_lowered(&self, entry: ControlEntryId) -> (&'a [LoweredStep], &'a LoweredTail) {
+        const UNREACHED: &LoweredTail = &LoweredTail::Unreachable;
+        if !self.facts.reaches(entry) {
+            return (&[], UNREACHED);
+        }
+        let entry = &self.entries[entry.as_u32() as usize];
+        (&entry.steps, &entry.tail)
+    }
+
     fn finish_live(
         &mut self,
-        entry: &LoweredEntry,
+        steps: &[LoweredStep],
         mut live: LiveDemands,
         tail_call_return: Option<(CallSiteId, ValueId)>,
     ) -> LiveDemands {
         propagate_steps_reverse(
             self.types,
-            entry.steps.as_slice(),
+            steps,
             &mut live,
             self.facts,
             self.demands,
@@ -2674,16 +2662,7 @@ fn closure_callee_demand(
     check: CalleeCheck,
     need: ExecutableNeed,
 ) -> CallableDemand {
-    let actual_inputs: Vec<Ty> = args
-        .iter()
-        .map(|arg| {
-            facts
-                .value_types
-                .get(&arg.value)
-                .copied()
-                .unwrap_or(facts.demand_types.any)
-        })
-        .collect();
+    let actual_inputs: Vec<Ty> = args.iter().map(|arg| facts.value_types[&arg.value]).collect();
     if types.has_empty_argument(&actual_inputs) {
         return CallableDemand::default();
     }
