@@ -15,11 +15,15 @@
     {
       "text": "ARITY RULE PLACE (bugs-and-cleanup 1798613456; coordinator rules): there is NO single place where every function is formed with its arity: functions are minted in two World methods (reference_function world.rs:1929; the lambda definer world.rs ~5260) with no diagnostic channel; the parser has five argument-list parsers and quoted code builds definitions without the parser. Each FORM has exactly one place from source with diagnostics at hand: (1) named definitions parsed or quoted (def/defp/defmacro) in quoted_surface.rs (already emits parse/mixed-function-visibility at ~439); (2) fn literals in lower_lambda (jobs/body.rs:3746); (3) \u0026f/N and \u0026Mod.f/N captures in the capture lowering (jobs/body.rs ~1690-1755; \u0026:m.f/256 mints fn_ref_lit without any definition). RULING: ONE diag code and ONE checking function (one implementation of the rule), called at those three places; the kernel keeps its assert as the 'cannot happen' backstop with a message naming the rule; one message for all three ('\u003cform\u003e takes 256 arguments; a function takes at most 255'); red fixtures for all three forms (compile error, no panic) + wide65 + the kernel var test. The Arity newtype alternative (cannot hold more than 255, made at the same three places) is NOT taken now (bigger; reaches every reference_function caller): record it as an option here; no ticket unless the user wants arity typed throughout.",
       "timestamp": "2026-12-30T06:51:09Z"
+    },
+    {
+      "text": "DONE ACCEPTED (coordinator, 2026-12-30): PR #1715 draft, head 011e0609f (ls-remote verified), CI green at that head, MERGEABLE, label agent:bugs-and-cleanup. READY FOR THE USER. Close only after merge + a develop push CI run containing it green.",
+      "timestamp": "2026-12-30T07:47:52Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "A closure's 64th argument shares its return type variable",
   "type": "bug",
-  "updated_at": "2026-12-30T06:51:09Z"
+  "updated_at": "2026-12-30T07:47:52Z"
 }
