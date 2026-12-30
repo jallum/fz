@@ -5,7 +5,8 @@
   ],
   "blocks": [
     "fz-t93.10",
-    "fz-ugf.5"
+    "fz-ugf.5",
+    "fz-yh5.32"
   ],
   "created": "2026-12-30T02:06:59Z",
   "description": "Owner: elixir-parity (proposal 1798596388, 2026-12-29; arose in a design talk the owner heard DIRECTLY from the user; user framing: 'the types can only flow where the code can go'; board searched outcome_inputs, per path, one row per path, reachability walk, forward pass, dispatch DAG, row budget, ACTIVATION_INPUT_ROW_BUDGET, outcome type, clause input, joined row, record_bindings: nothing equal; nearest: fz-yh5.32 (a fold-in), fz-t93.10 (a candidate removal), fz-9zq.62.17 (pairing: subsumed or kept), fz-sc8.341 (closed)). FACT: compile_single_arm (dispatch_matrix/mod.rs) builds a DAG in which every question of an arm shares one on_miss node, so %%{first:, last:, step:}'s three miss edges meet at the next clause's node; ReachabilityCalculator walks the DAG as a TREE: visited is keyed (node, state) and records one (outcome, row) per path (outcome_inputs; outcome_paths, jobs/semantic.rs:1646: 'Reachability yields one row per path'); each clause is walked once per path (semantic.rs:695 'Analyze each reachable path before combining') and each walk calls on with its own type, so callee activations multiply. Measured by the fz-ugf.5 builder: a plain three-key map pattern at map gives g/1 three activations (one per failed key) where one type, 'map and not %%{first, last, step}', is exact; fixture 01068 goes 120 -\u003e 129 analyses. DESIGN (to be papered): one forward pass per activation over the DAG; each test splits its arriving type into hit and miss; each node joins what arrives; an outcome gets ONE type; an edge that receives none is unreachable (trimming falls out of the same pass); the state is one type over the WHOLE argument list, never Vec\u003cTy\u003e joined by column (cases are never mixed); bindings are subjects (PatternDispatchBinding = name + SubjectId; edges carry EdgeEvidence) so they project from the outcome's type. DONE WHEN: red first: g/1 is analysed once in the plain three-key probe; an outcome has one input type per activation; pins only fall, and fz-ugf.5's 01068 rise disappears; the removal ledger is worked. REMOVAL CANDIDATES (each measured, delete-and-measure): per-path rows (outcome_paths, analyze_paths' per-path combining); visited-by-state; record_bindings' split by alternative (relates to fz-9zq.62.17); ACTIVATION_INPUT_ROW_BUDGET (fz-t93.10 asks for its deletion); fz-yh5.32 folds in. Nothing removed without measurement. PLAN: fz-ugf.5 is held, its work kept uncommitted in fz-parity-u; a designer writes the paper (census of readers of outcome_inputs, hand answers, predictions, corpus counts) before any builder; JSON reviews it.",
@@ -30,5 +31,5 @@
   "status": "open",
   "title": "Types flow forward through a dispatch graph once: each outcome is reached with one type",
   "type": "task",
-  "updated_at": "2026-12-30T03:33:47Z"
+  "updated_at": "2026-12-30T03:33:48Z"
 }
