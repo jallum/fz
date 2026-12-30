@@ -7,9 +7,15 @@
   "id": "fz-jxo.10",
   "labels": [],
   "parent": "fz-jxo",
+  "comments": [
+    {
+      "text": "BENCH RESULT (codex-static-reach 1798590185, 2026-12-29 ~19:17-19:40 EST; prereg md5 843aa45d4b4b4055579632174ac0d1a6 + amendment md5 e3729f63652d5dfecf1dc2f7251a9d6f; control d3cc11017 (md5 a924d367, byte-equal to copy), change 50c5121ee (md5 b01d5a1e); release default; 36 rounds per input, tiny 144; 990 output digests verified; all A/A valid; slot VALID): CYCLES change vs copy (paired median, 95% sign interval): distill -0.159% [-0.315,+0.005] (24/36, p=0.0652) unresolved; 01252 -23.635% [-23.911,-23.394] (36/36, p=2.91e-11); 01253 -24.639% [-24.810,-24.022] (36/36, p=2.91e-11); running sum +0.347% [+0.055,+0.593] (10/36, p=0.0113) vs base +0.231% [-0.032,+0.455], inside arm spreads 2.171/4.191/2.718%: unresolved, inside the +-5% prediction; tiny -0.353% [-0.600,-0.148] (93/144); 01817 -0.039% [-0.302,+0.226] unresolved. copy vs control within +-0.2% on every input. INSTRUCTIONS (diagnostic): 01252 -28.645%, 01253 -28.450%, distill -0.069%, running +0.043%, tiny -0.202%, 01817 -0.037%. Predictions: 01252 and 01253 down \u003e5% (met; 01253 larger: met); running within +-5% (met); distill, 01817, tiny within +-1% (met). No other rise.",
+      "timestamp": "2026-12-30T00:23:21Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "A linear sequence of semantic deliveries carries one scope and publishes each binding once",
   "type": "bug",
-  "updated_at": "2026-12-29T23:45:31Z"
+  "updated_at": "2026-12-30T00:23:21Z"
 }
