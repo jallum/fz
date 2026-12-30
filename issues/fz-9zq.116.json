@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T02:22:05Z",
+  "description": "Owner: json (proposal 1798597290, 2026-12-29; AUDIT-79-ON-1684.md in fz-probes/fold-proposal/cell-form/build/). Board searched by the coordinator (address_remap, remap, addressed, address): nothing equal; NEAREST fz-9zq.62.63 (Addressing signed container types preserves their distinct variables, in progress, owner other): the same family, a different writer; json to check on that ticket's red whether it covers this and say so. FACT: address_remap_lists (addressed.rs:560-582; reached through address_inputs / activation_arrow / address_arrow) writes the cached elem/last field by field on a list cell with a known tail, so after a remap the elements and the tail name DIFFERENT captures: wrong content, not only a second id. Exists on develop and on #1684 and does not depend on json's rule branches. Related: fz-4f0 (replace_members writer, fixed), fz-9zq.79 (map_children writer; NOT sound: second failed audit), the solver's unfold_folded (subtracted cells only: ids split, answers right); all four are writers of one cache that fz-9zq.82's design deletes (a cell with a known tail stores head and tail only; elements and ending READ from the tail by one function). DONE WHEN: red first: a cell whose tail names capture k, remapped: its element type names the remapped capture (a value check, not an id check); green by the fz-9zq.82 design or by its own fix; sweep unchanged or fallen; gate --workspace + matrix. If fz-9zq.82 lands first and this red is green, close with that evidence.",
+  "id": "fz-9zq.116",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "Remapping an addressed list cell keeps its elements and its tail naming the same captures",
+  "type": "bug",
+  "updated_at": "2026-12-30T02:22:05Z"
+}
