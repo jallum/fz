@@ -16,11 +16,15 @@
     {
       "text": "SECOND AUDIT FAILED (json 1798604656; fz-probes/fold-proposal/n7i/AUDIT-2.md): by the playbook JSON STOPS building; local b66121b87 stays unpushed. Held: rule sound (0 of 1,702,808 covers refuted; no seed newly wrong; 344 crashing systems cured, 1 gained and that one reached (parent hits fz-9zq.105's assertion by the same path); round 1's refutations fixed by value; 474 fixtures re-run, none moved; fz-types 814, lib 3,038). Failed: (1) canonicality REGRESSION from revision 2's addition: 'node names something' left TRUE on a finished type with no name (see the ticket for the red); (2) census incomplete: reads of a stored type over a name. THE MISSING DATUM: a derived fact stored on the node and written at several moments of the solve = the list-cell cache again: a design step, not a third patch. JSON's options for the user: (a) re-scope to the ROUND-1 scope alone (union absorption at one place; sound; node-attribute sites named as not covered; JSON recommends it ONLY after a fresh audit of exactly that diff) or wait for the datum ticket; the choice is the USER'S. Tickets: fz-9zq.119, fz-9zq.120 filed; further witnesses (a - (any-int); (int-\u003ea) \u0026 (int-\u003eint)) go to fz-9zq.118 / .89; removal ticket fz-9zq.121.",
       "timestamp": "2026-12-30T04:24:41Z"
+    },
+    {
+      "text": "MISSION CHECK (json 1798606570; fz-probes/fold-proposal/n7i/REACH.md; counts only; parent c5cdbae35 vs local b66121b87; drive limit raised equally on both arms: limit/killed runs not measured, counts partial): all 10 arc witnesses REACH the question (a cover asked with an unsolved name in an operand; second walk runs) and in NONE does the second walk change an answer: 0 changed answers of 59,326 second walks. Per witness (calls with a name / second walks / answers changed): d_kind 166/4/0 (finishes on both, 1,003 jobs both, dumped types identical); g3 36,314/10/0; g4 39,324/908/0; g5 41,064/948/0; g7 41,840/477/0; noCC 353/13/0; swap2 855/477/0; swap3 14,090/4,634/0; seed 199 262,913/51,864/0; seed 206 22/1/0 (stack overflow both). Every witness but d_kind fails to finish on BOTH arms; the different-payload stack exists only as a kernel model (no .fz: not run). READING (json, for the user's scheduling call): the unknown-name family (fz-n7i, .81, .89, .118, .119, .120) is real kernel unsoundness but on this evidence decides no arc witness; recommends scheduling AFTER the fold, not before; fz-n7i's round-1 scope may land on its own merits after a fresh audit but is not on fz-9zq.93's path; same reading for the cell work (.79/.82): not shown to move a witness. USER decision: scheduling (after the fold vs before) and fz-n7i's scope.",
+      "timestamp": "2026-12-30T04:56:23Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] A recursive equation with a tuple less a tuple keeps the values the subtraction leaves",
   "type": "bug",
-  "updated_at": "2026-12-30T04:24:43Z"
+  "updated_at": "2026-12-30T04:56:23Z"
 }
