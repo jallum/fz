@@ -15,11 +15,15 @@
     {
       "text": "SILENT MISCOMPILE on develop c5cdbae35 (json 1798609260; found by the .122 census: fz-probes/fold-proposal/unknown/CENSUS-122.md; programs in unknown/w/; json has READ the report and programs, NOT yet re-run: the .10 investigation reproduces first: a strong lead until its first line comes back). PRIORITY RAISED to P0 (wrong output, exit 0). w/after_call.fz: send(self(), fn f -\u003e f.(1) + 10 end); receive do g -\u003e dbg(g.(fn x -\u003e x + 1 end)) end: Elixir prints 12; fz2 run and the built binary print 2, exit 0; fz2 interp stops 'reached entry 1, which analysis proved unreachable'; everything after the call inside the closure is dropped (w/after_call_seq.fz: the dbg after the call never runs). w/captured_map.fz: \u0026Enum.map/2 sent through the mailbox then called: run and binary segfault (rc 139), no output; Elixir [2, 3, 4]. CAUSE as reported: callee_has_no_inhabitants (src/compiler2/jobs/semantic.rs:2635) reads a callee slot that holds a bare name as 'no value can arrive', publishes none for the call, and the code after it is treated as unreachable: the unknown-read-as-bottom the user ruled out; it changes program output. DONE WHEN (adds): both programs print what Elixir prints in run, interp and build (red fixtures Elixir-stamped); the callee rule reads an unused closure's result as unknown, not none (earlier clause).",
       "timestamp": "2026-12-30T05:41:24Z"
+    },
+    {
+      "text": "REPRODUCED on a clean origin/develop c5cdbae35 build (json 1798609872; investigation table fz-probes/fold-proposal/unknown/XFU10-CAUSE.md; expected values from Elixir 1.19.4, run): 5 of 10 programs wrong or crashing: after_call 2 not 12 (run and binary, rc 0); after_call_seq 2 not {:after, 2} :done; after_call_list [2, 3] not [12, 23]; captured_map segfault rc 139; struct_handler 42 not [42, :end]. interp refuses all five ('reached entry N, which analysis proved unreachable'). Control (callee taken out of a tuple) right on all three paths. Mechanism trace, proof by throwaway change and red tests in progress; no fix built yet.",
+      "timestamp": "2026-12-30T05:51:21Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-30T05:41:24Z"
+  "updated_at": "2026-12-30T05:51:21Z"
 }
