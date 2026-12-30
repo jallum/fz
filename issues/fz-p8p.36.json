@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T04:08:11Z",
+  "description": "Owner: remediation (finding, note 1798603672; not part of fz-xfu.6.2's done-when). Board searched by the coordinator (WRAPPER_MEMBER_CENSUS, ARM_ORDER, census list, measured at, wrapper census): nothing equal; nearest fz-p8p (epic: drive tests test the drive; every test program is a self-describing fixture; parent). FACT: WRAPPER_MEMBER_CENSUS and ARM_ORDER_ARTIFACT_CENSUS in drive_test.rs are lists 'measured at' past commits; after fz-xfu.6.2 01569 has no wrapper, so its wrapper-census entry reaches nothing; other entries may have drifted the same way. DONE WHEN: both lists re-measured with the corpus sweep in dispatch-matrix.md; entries that no longer reach their subject dropped (or the list derived by the sweep so it cannot drift: prefer deleting the hand list); the lists carry no 'measured at' commit that can go stale; gate --workspace + matrix.",
+  "id": "fz-p8p.36",
+  "labels": [],
+  "parent": "fz-p8p",
+  "priority": 3,
+  "status": "open",
+  "title": "The drive tests' wrapper and arm-order census lists name only programs that still reach their subject",
+  "type": "task",
+  "updated_at": "2026-12-30T04:08:11Z"
+}
