@@ -19,11 +19,15 @@
     {
       "text": "01151 COUNT CENSUS (elixir-parity 1798601271; /Users/j5n/Workspace/fz-probes/ugf19/CENSUS.md; prediction registered first; counts only; fz-parity-u restored byte-identical and cleaned): the body against ONE merged type is CHEAPER on every count than against the separate rows: UndefinedFunctionError.message/1 body: union calls 257 -\u003e 17, subtype 10,658 -\u003e 34, dnf_intersect 169k -\u003e 0. The 5 path rows were never narrower (they differed only in which key the miss removed). The designer's inferred cause is REFUTED (missed prediction recorded). The growth is the MERGE: uniting 5 key-subtracted arrivals runs 112 unions of up to 59 map clauses = 3.92M of the job's 4.15M dnf_intersect (map-clause emptiness grows during union normalisation). FOR B: at a node where one arm's miss edges meet, B must form the type as ONE difference (input \\ the arm's whole hit), not a union of per-key pieces, or it inherits this cost; the designer is asked in R3 whether fz-9zq.117 (a union of map pieces equals a map difference: one id) must come first.",
       "timestamp": "2026-12-30T03:28:00Z"
+    },
+    {
+      "text": "BUILD PLAN B received (elixir-parity 1798601577; /Users/j5n/Workspace/fz-probes/ugf19/PAPER.md R3.1-R3.9; read-only, untested predictions; sent to JSON for review). Summary: dispatch_reachability.rs only; FlowState{whole, list_shapes}; order from dispatch_matrix/joins.rs; ArrivalState::meet gains a context parameter; an arm's miss = S minus D by construction (no union of pieces; fz-9zq.117 NOT a prerequisite); REMOVALS: visited-by-(node,state), fn visit, visited_states, max_root_slots, ReachabilityState.roots-\u003ewhole, one outcome row per path; staying: outcome_paths/analyze_paths/Paths/Arrivals::from_paths, RowSupport; after-B delete-and-measure tickets to propose: ACTIVATION_INPUT_ROW_BUDGET (fz-t93.10), fz-yh5.32; predictions (base): no rise; 00570 27-\u003e26; 01068 120-\u003e118; 00420\u003c=308; 00567\u003c=20; 01151 jobs\u003c=5,061 green; after .5 on B: 01068=119; tests red first via a new node_reached event (p3/p4/p6, one-difference unit test, control for two paths faulting at different reads); ONE commit. FOR THE USER: (1) two paths into one clause faulting at different reads: one merged type may change a refusal (red test finds out; user allows or it blocks B); (2) fz-9zq.112 order dependence: accept as stated risk or make a dependency.",
+      "timestamp": "2026-12-30T03:33:11Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Types flow forward through a dispatch graph once: each outcome is reached with one type",
   "type": "task",
-  "updated_at": "2026-12-30T03:28:00Z"
+  "updated_at": "2026-12-30T03:33:11Z"
 }
