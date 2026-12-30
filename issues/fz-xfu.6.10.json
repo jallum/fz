@@ -9,9 +9,15 @@
   "id": "fz-xfu.6.10",
   "labels": [],
   "parent": "fz-xfu.6",
+  "comments": [
+    {
+      "text": "PUSHED (remediation 1798602427): #1713 head 6b8206280 (ls-remote and gh verified; lease on 2d51b0c27); CI running; done mail on green. Red first: fixture 02493 (Elixir-stamped 1, 0, 5) red in run, interp AND build at 2d51b0c27; green in all three; .6.9 contract tests green (lib 3,048/0). Extended census (probe counting gated sites that would otherwise lay out non-bottom): distill-telemetry.exs 0 (fz2 build exit 0, 3.77 MB binary), tiny 0, running 0, 01252 0, 01253 0, 01817 0; control 01114 counts 1; all 27 matrix sites in the 8 guard-helper fixtures: NO BENCH (cannot touch a bench program). Removal ledger: the ungated read of capture value layouts for direct closures; the expect('ready captures have settled demands') (demands required up front with ?); searched native/interp/backend/transport for compensation for an over-wide direct closure capture: none. Probe removed before the commit. Pins: none moved; lib 3,048/0, matrix 5,700/0, clippy+doc clean; workspace test left to CI. Predicate carries_nothing_of(closure, capture) = !closure.is_first_class() \u0026\u0026 capture.is_ignore(); shares RuntimeDemand::is_ignore with demands_nothing (whose closure-call-return clause does not apply to a capture). .6.2 re-applied on 6b8206280: 02044 GREEN (run/interp/build); matrix 5,700/0; lib 3,046/3: the 3 reds are the named pin falls: backend_inventory_width (00562 36-\u003e34), drive_test mixed_public_callable, runtime_demand_test binary_demand (TupleFields([Whole])): to be re-pinned with explanations.",
+      "timestamp": "2026-12-30T03:47:22Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A direct closure's capture layout is what the closure asks of the capture",
   "type": "bug",
-  "updated_at": "2026-12-30T03:20:27Z"
+  "updated_at": "2026-12-30T03:47:22Z"
 }
