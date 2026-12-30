@@ -74,7 +74,14 @@ it (`any` when the subject's type has nothing there). It climbs no further than
 the nearest subject whose type is already known (`project_subject_from`): a
 receive projector is entered with the roots its matcher answered with, not with
 the message, so what it reads below a root is typed from that root
-(`DispatchState::known_subjects`). The `Var` is the subject
+(`DispatchState::known_subjects`). A `DispatchState` is built with one type per input
+(`DispatchState::new` asserts it): a clause dispatch takes the activation's
+joined input evidence, an in-body dispatch and a dispatched call
+(`lower_dispatch_call_tail`) the materialized types of the values they
+question, a guard helper the types of
+the expressions its caller hands it, and a receive matcher and a callable
+wrapper the types their input parameters were born with. So a projection
+that climbs to an input always finds that input's type. The `Var` is the subject
 of every test that follows and is handed to every clause that binds it, so it
 keeps that type. A clause that learns more -- `is_atom(form)` having passed --
 binds the narrower type to its own entry-block parameter, and the jump into the

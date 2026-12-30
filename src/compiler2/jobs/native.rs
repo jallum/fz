@@ -495,6 +495,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             .collect::<Result<Vec<_>, _>>()?;
         let mut state = DispatchState::resolved(
             vec![params[0]],
+            vec![ctx.ty_of(params[0])],
             Vec::new(),
             DispatchBindings {
                 pinned: params[1..].to_vec(),
@@ -574,7 +575,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             EffectSummary::default(),
         );
         let roots = ctx.entry_params(&root_tys);
-        let mut state = DispatchState::resolved(Vec::new(), Vec::new(), DispatchBindings::default());
+        let mut state = DispatchState::resolved(Vec::new(), Vec::new(), Vec::new(), DispatchBindings::default());
         for ((subject, root), ty) in outcome_roots.roots.iter().zip(roots).zip(root_tys) {
             state.values.insert(*subject, NativeBoundValue::Runtime(root));
             state.known_subjects.push((*subject, ty));
@@ -653,7 +654,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 }
                 let word_args = args.iter().copied().map(NativeBoundValue::Runtime).collect::<Vec<_>>();
                 let bindings = self.lower_argument_bindings(&mut ctx, selection, &word_args)?;
-                let mut state = DispatchState::new(word_args, Vec::new(), bindings);
+                let roots = args.iter().map(|arg| ctx.ty_of(*arg)).collect();
+                let mut state = DispatchState::new(word_args, roots, Vec::new(), bindings);
                 self.lower_dispatch_graph(
                     &mut ctx,
                     selection,
@@ -1354,13 +1356,18 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             )
             .collect::<Result<Vec<_>, _>>()?;
         let bindings = self.lower_argument_bindings(ctx, dispatch.plan(), &inputs)?;
+        // The activation's inputs, then the destination an `Into` executable
+        // takes beyond them.
+        let destination = self.world.types_mut().destination();
         let roots = self
             .world
             .activation_inputs_joined(&executable.key.activation)
             .expect("a lowered executable's activation has settled input evidence")
-            .to_vec();
-        let mut state = DispatchState::new(inputs, entry_vars.to_vec(), bindings)
-            .proven(roots)
+            .iter()
+            .copied()
+            .chain(std::iter::repeat_n(destination, executable.key.need.extra_inputs()))
+            .collect();
+        let mut state = DispatchState::new(inputs, roots, entry_vars.to_vec(), bindings)
             .reading(handed)
             .answering(property_reads);
         self.lower_dispatch_graph(
@@ -2589,22 +2596,18 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     .collect();
                 let pinned_vars = self.env_runtime_vars(ctx, executable, env, bindings.pinned.iter().copied());
                 let prepared = self.env_runtime_vars(ctx, executable, env, bindings.prepared.iter().copied());
+                let roots = inputs
+                    .iter()
+                    .map(|input| executable.abi.materialized.value_types[input])
+                    .collect();
                 let mut state = DispatchState::new(
                     input_values,
+                    roots,
                     Vec::new(),
                     DispatchBindings {
                         pinned: pinned_vars,
                         prepared,
                     },
-                )
-                .proven(
-                    inputs
-                        .iter()
-                        .map(|input| {
-                            let proven = executable.abi.materialized.value_types.get(input).copied();
-                            proven.unwrap_or_else(|| self.world.types_mut().any())
-                        })
-                        .collect(),
                 )
                 .reading(dispatch.argument_subjects());
                 self.lower_dispatch_graph(
@@ -3118,8 +3121,13 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 })
             })
             .collect::<Vec<_>>();
+        let roots = selector
+            .into_iter()
+            .chain(args.iter().map(|arg| arg.value))
+            .map(|value| executable.abi.materialized.value_types[&value])
+            .collect();
         let bindings = self.lower_argument_bindings(ctx, &dispatch.plan, &word_inputs)?;
-        let mut state = DispatchState::new(word_inputs, Vec::new(), bindings);
+        let mut state = DispatchState::new(word_inputs, roots, Vec::new(), bindings);
         let origin = BranchOrigin::User;
         self.lower_dispatch_graph(
             ctx,
@@ -5333,13 +5341,13 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             .collect::<Result<Vec<_>, _>>()?;
         let mut dispatch_state = DispatchState::resolved(
             input_vars,
+            roots,
             Vec::new(),
             DispatchBindings {
                 pinned: Vec::new(),
                 prepared,
             },
         )
-        .proven(roots)
         .reading(guard_body_subjects(&dispatch.bodies));
         self.lower_dispatch_graph(
             ctx,
@@ -7496,12 +7504,24 @@ impl ArrivalState for DispatchState {
 }
 
 impl DispatchState {
-    fn new(dispatch_inputs: Vec<NativeBoundValue>, forwarded_args: Vec<Var>, bindings: DispatchBindings<Var>) -> Self {
+    /// A state questioning `dispatch_inputs`, whose types are `roots`, one per
+    /// input: every subject the dispatch projects starts from one of them.
+    fn new(
+        dispatch_inputs: Vec<NativeBoundValue>,
+        roots: Vec<Ty>,
+        forwarded_args: Vec<Var>,
+        bindings: DispatchBindings<Var>,
+    ) -> Self {
+        assert_eq!(
+            dispatch_inputs.len(),
+            roots.len(),
+            "a dispatch state has one root type per input"
+        );
         Self {
             dispatch_inputs,
             forwarded_args,
             bindings,
-            roots: Vec::new(),
+            roots,
             known_subjects: Vec::new(),
             values: HashMap::default(),
             field_ends: HashMap::default(),
@@ -7519,11 +7539,6 @@ impl DispatchState {
             .iter()
             .find(|read| read.is_of(question, field))
             .map(|read| read.var)
-    }
-
-    fn proven(mut self, roots: Vec<Ty>) -> Self {
-        self.roots = roots;
-        self
     }
 
     /// The type of `subject` where the plan is entered, when it is one of the
@@ -7566,9 +7581,15 @@ impl DispatchState {
 
     /// A state whose dispatch inputs are each already one runtime word,
     /// rather than a value still in lane form.
-    fn resolved(dispatch_inputs: Vec<Var>, forwarded_args: Vec<Var>, bindings: DispatchBindings<Var>) -> Self {
+    fn resolved(
+        dispatch_inputs: Vec<Var>,
+        roots: Vec<Ty>,
+        forwarded_args: Vec<Var>,
+        bindings: DispatchBindings<Var>,
+    ) -> Self {
         Self::new(
             dispatch_inputs.into_iter().map(NativeBoundValue::Runtime).collect(),
+            roots,
             forwarded_args,
             bindings,
         )
