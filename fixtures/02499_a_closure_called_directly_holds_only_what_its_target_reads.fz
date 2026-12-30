@@ -1,0 +1,20 @@
+#---
+# purpose: A closure that is called directly holds only what its target reads. `c` is a value the `for` calls through a list, and the closure handed to `call_with` captures `c` but only passes it to `ignore`, which never reads it.
+# kind: run
+# oracle: self
+# oracle.stamp: abe1731e9285a069
+#---
+defmodule Main do
+  def ignore(_f, x), do: x
+  def call_with(f, x), do: f.(x)
+  def run(f), do: f.(0)
+
+  def main() do
+    c = fn a -> a + 1 end
+    for f <- [c, fn a -> a end], do: IO.inspect(run(f))
+    r = call_with(fn x -> ignore(c, x) end, 5)
+    IO.inspect(r)
+  end
+end
+
+Main.main()

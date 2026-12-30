@@ -459,6 +459,13 @@ compatible capture requirements of a position's settled targets. Several
 activations of one function can share one physical callable descriptor:
 function, source arity, and ordered capture layouts. An absent capture requires
 nothing; compatible tuple and callable requirements combine recursively.
+A closure built here lays out each capture from what its targets read of it
+(`local_callable_layout`): a closure that is only called directly carries
+nothing of a capture no target reads, as an entry is handed only the captures
+it reads, while a first-class closure keeps every capture whole. In
+`fixtures/02499_a_closure_called_directly_holds_only_what_its_target_reads.fz`
+the direct closure captures a callable its target ignores, built in an entry
+that was never handed it, and carries nothing of it.
 Source capture annotations belong to construction wrappers and never split
 this physical identity. The value travels as the required captures with no
 runtime identity lane (`TransportCarrier::Absent`). Which activation a
