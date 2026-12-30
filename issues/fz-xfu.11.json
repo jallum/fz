@@ -13,11 +13,15 @@
     {
       "text": "PAPER CORRECTION (remediation 1798611145): whole_return is NOT a pure cache: once a reader has observed the whole (whole_observed, set by project_activation_return's observe=true), define_guarded_returns stores join(prior whole, new fold), which keeps an observed answer from descending; observation is state, so project_activation_return STAYS as the \u0026mut 'read and mark observed' call (the description's 'removes project_activation_return' is wrong). DESIGN: the slot computes its whole when rows are published (define_guarded_returns), not at first read, keeping the observed-ascent rule exactly; then return_answer and World::activation_return are total (a published guarded answer is never None); project_whole is a plain read; covers_whole_return loses its no-whole fallback; the two telemetry pre-projections go (world.rs:5563, 5581). REMOVALS by name: the lazy get_or_insert_with in project_whole, covers_whole_return's no-whole branch, the two telemetry project_return(.., false) calls. RED FIRST: a guarded activation's World::activation_return is Some once published (today None). PREDICTION: types unchanged (same fold, same ascent); Ty interning at publish instead of first read: ids in dumps may shift order; meaning pins stay; a count pin that moves is reported before going on. Coordinator: ACK to build (own commit on #1713).",
       "timestamp": "2026-12-30T06:12:53Z"
+    },
+    {
+      "text": "DESIGN RULED (coordinator, on remediation 1798611171; supersedes the eager-whole ACK): the pinned laziness stands (semantic_test.rs:1746 guarded_returns_do_not_build_the_whole_type_until_a_reader_asks_for_it is a deliberate cost choice; undoing it needs a bench: distiller compile cycles, prereg, slot). BUILD DESIGN (1): World::activation_return goes; its two readers (return_proof.rs:167 Unanswered.answer, :217 return_text) take the answer through a read that cannot lie (a non-observing projection where \u0026mut World is held; otherwise the slot's own parts, text showing rows rather than a joined whole if that is what the parts give); thread \u0026mut or change the text, no cost question. RED FIRST: the diagnostic for a guarded activation whose whole is not yet projected says what stands there (today empty/None). DESIGN (2) eager whole is NOT proposed here: its own ticket only if a bench shows publish-time unions are free (cycles lead). PREDICTION: types and pins unchanged; text of diagnostics may change where it printed nothing. Removal ledger: World::activation_return and its None-lies contract.",
+      "timestamp": "2026-12-30T06:13:27Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A published return is read whole, whatever rows it has",
   "type": "bug",
-  "updated_at": "2026-12-30T06:12:53Z"
+  "updated_at": "2026-12-30T06:13:27Z"
 }
