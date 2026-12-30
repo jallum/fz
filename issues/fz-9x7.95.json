@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T06:32:54Z",
+  "description": "Source: gc finding 1798612342 (2026-12-30). Board searched by GC and re-checked by the coordinator (block_pool, resting chunk, pool in-use): nothing equal; same pattern as closed fz-9x7.58 'The spill-list test does not depend on other tests' pool traffic'. FACT: block_pool_test::taking_a_chunk_raises_in_use_by_its_size_and_the_peak_keeps_what_was_handed_out failed once under a loaded full run (12,304 'resting chunk is idle bytes'); passed alone x3 and in 2 more full runs: an order-dependent read of the shared pool. FIX: the test reads only its own chunks (as .58 did for the spill list); red first by forcing the other traffic.",
+  "id": "fz-9x7.95",
+  "labels": [],
+  "parent": "fz-9x7",
+  "priority": 3,
+  "status": "open",
+  "title": "The pool in-use test observes only its own chunks",
+  "type": "bug",
+  "updated_at": "2026-12-30T06:32:54Z"
+}
