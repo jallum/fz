@@ -6,7 +6,9 @@ use std::fmt;
 
 use crate::fast_hash::{HashMap, HashSet};
 
-use super::body::{ControlDestination, ControlEntryId, LoweredBody, LoweredClause, LoweredEntry, LoweredTail};
+use super::body::{
+    ControlDestination, ControlEntryId, LoweredBody, LoweredClause, LoweredEntry, LoweredStep, LoweredTail,
+};
 use super::executable_facts::ExecutableFacts;
 
 pub(crate) struct PrunedLoweredBody {
@@ -150,10 +152,19 @@ fn collect_reachable_entries(
     }
 }
 
-fn specialize_entry(entry: &LoweredEntry, is_reachable: bool) -> LoweredEntry {
-    if is_reachable {
-        return entry.clone();
+/// The steps and tail `entry` runs: its own when control reaches it, and
+/// otherwise none and an unreachable tail, since nothing arrives there.
+pub(crate) fn as_run(entry: &LoweredEntry, reached: bool) -> (&[LoweredStep], &LoweredTail) {
+    const UNREACHED: &LoweredTail = &LoweredTail::Unreachable;
+    if reached {
+        (&entry.steps, &entry.tail)
+    } else {
+        (&[], UNREACHED)
     }
+}
+
+fn specialize_entry(entry: &LoweredEntry, is_reachable: bool) -> LoweredEntry {
+    let (steps, tail) = as_run(entry, is_reachable);
     LoweredEntry {
         span: entry.span,
         origin: entry.origin.clone(),
@@ -162,8 +173,8 @@ fn specialize_entry(entry: &LoweredEntry, is_reachable: bool) -> LoweredEntry {
         capture_owners: entry.capture_owners.clone(),
         physical_captures: entry.physical_captures.clone(),
         physical_params: entry.physical_params.clone(),
-        steps: Vec::new(),
-        tail: LoweredTail::Unreachable,
+        steps: steps.to_vec(),
+        tail: tail.clone(),
     }
 }
 
