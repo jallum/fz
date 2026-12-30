@@ -31,11 +31,15 @@
     {
       "text": "FINDING (EP's .21 builder, 1798613405; local 1153de1e9 is NOT final: do not census it): its matrix showed a MISCOMPILE: 01944/02060 FunctionClauseError in :unicode_util.cpl/2; 01974-01977 native segfault 139. CAUSE (found and fixed in the tree): Types::runtime_type_predicate_lists asked a list clause's HEAD question with cons.elem instead of cons.head, and called it exact; once keys keep heads, two activations [int|..] and [binary|..] get the SAME run-time test and dispatch picks the wrong one. Red test added (fails without the fix); with the fix the programs pass by hand; matrix re-running. COORDINATOR: the defect predates .21 (masked while keys forgot heads): it lands as its OWN commit, test first, BEFORE .21's key change (correctness fixes land alone); EP states whether it is reachable on develop without .21 (a silent miscompile on develop would be a new P0).",
       "timestamp": "2026-12-30T06:50:30Z"
+    },
+    {
+      "text": "GATE on 69fdb0dcd ENDED (EP's builder 1798614210; loaded 31-194): fmt/clippy/doc clean; other crates green; MATRIX 5718/5721: only 01979 (x3) at the drive limit, 388 jobs every run (3 runs, load 31-148: deterministic): a REACHED cause-B witness (t93-10 PAPER; fz-9zq.62.121) now reached with the budget on; fz lib 17 reds + integ 2 reds, ALL count/pin rises (full list to come). Binary copy: /Users/j5n/Workspace/fz-probes/ugf21/bin/fz2-69fdb0dcd. THE REDS AND RISES ARE THE USER'S (no push, no recast, no ignore until they answer); options for 01979 to be stated by EP.",
+      "timestamp": "2026-12-30T07:03:49Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "An activation's key keeps the argument types the caller offers: keying does not drop a record field or a slot's head",
   "type": "bug",
-  "updated_at": "2026-12-30T06:50:30Z"
+  "updated_at": "2026-12-30T07:03:49Z"
 }
