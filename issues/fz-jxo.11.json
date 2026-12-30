@@ -15,11 +15,15 @@
     {
       "text": "STAKE MEASURED (static-reach 1798596659; window.html; pinned 1812753c3; local, loaded host, indicative; corrected for the cycle-counter read overhead via paired empty samples): finish_entered allocation + record, as a share of the DEMAND jobs / of the WHOLE BUILD (CLI start to link return): 01253 59.39%% / 7.394%%; 01252 59.08%% / 5.173%%; running1000 3.12%% / 0.109%%; distill 0.675%% / 0.054%% (precise fraction unresolvable: the two empty-sample corrections give 0.193-1.148%% / 0.016-0.092%%); tiny sign flips, unresolvable. So the MOST that removing capture recording could save: ~7.4%% of a 01253 build, ~5.2%% of 01252, ~0.1%% of running1000, \u003c= ~0.09%% of the distiller's build. Only the deferred-sum stress shape has a stake. COORDINATOR POSITION: the ticket stays open (998,001 slots for 999 values is work beyond source) but nothing is built for it until the user decides it is worth machinery that pays on a stress shape and ~0.05%% on the real workload; a read-only contiguity census is permitted meanwhile. Production still behind fz-xfu.6.9 and .6.2.",
       "timestamp": "2026-12-30T02:46:12Z"
+    },
+    {
+      "text": "CONTIGUITY CENSUS (static-reach 1798600038; slices/index.html; 1812753c3; local, loaded host, indicative; 16 output digests, canonical identities and 24,021 ordered job starts and causes match base): modeled direct rows plus widest slice per group: 01253 main 3,992,004 -\u003e 7,988 (two groups per evaluation: 999 and 998 slots: drop values 1 and 3, add 1,999); 01252 main 1,998,000 -\u003e 3,996; running1000 main 3,996 unchanged (IO.inspect saves 3); DISTILLER 16,327 -\u003e 14,805 (-1,522, 9.32%%; 422 groups and 705 views, longest 5); name order alone would merge 15 unequal overlapping answers on 13 distiller transitions; all 19 differences on adjacent eligible entries involve local uses/bindings. static-reach recommends AGAINST a general-purpose index on all functions. No candidate, no paper. Awaiting the user's decision on scope; production work behind fz-xfu.6.9 then .6.2. Combined with the stake (capture recording 7.4%% of a 01253 build, 0.054%% of the distiller's): the slot-count win on the distiller is 9%% of slots that cost ~0.05%% of the build.",
+      "timestamp": "2026-12-30T03:07:36Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A straight continuation chain records each capture demand once, not once per value",
   "type": "bug",
-  "updated_at": "2026-12-30T03:07:18Z"
+  "updated_at": "2026-12-30T03:07:36Z"
 }
