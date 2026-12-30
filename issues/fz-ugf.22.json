@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T06:17:51Z",
+  "description": "Source: elixir-parity fz-ugf.12 PAPER (fz-probes/ugf12/PAPER.md; 1798611396). Board searched by EP and re-checked by the coordinator (map value, MapValue, refine_map_field, arm_scope, case tuple, subject tuple): nothing equal (nearest fz-ugf.20 bindings paired; fz-naf.5.1 map field reads respect subtracted shapes). DESIGN: MapValue is lifted through refine_map_field. RED FIRST: a reachability case %{a: int|:x} -\u003e %{a: int} / %{a: :x} plus a fixture (Elixir-stamped). DELETES: narrow_by's keep-on-both-edges branch for map values. DEPENDS ON fz-ugf.19 step 1. Owner: elixir-parity.",
+  "id": "fz-ugf.22",
+  "labels": [],
+  "parent": "fz-ugf",
+  "priority": 2,
+  "status": "open",
+  "title": "A map pattern's atom-keyed value refines its map, as a struct field does",
+  "type": "task",
+  "updated_at": "2026-12-30T06:17:51Z"
+}
