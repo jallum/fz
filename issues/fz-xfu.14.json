@@ -7,9 +7,15 @@
   "id": "fz-xfu.14",
   "labels": [],
   "parent": "fz-xfu",
+  "comments": [
+    {
+      "text": "OWNER (coordinator, 2026-12-30): remediation, AFTER fz-xfu.11 (paper first; check fz-xfu.6.9 does not already cover it; red first from the programs in fz-probes/fold-proposal/unknown/XFU10-CAUSE.md). The description's 'Owner: unassigned' is superseded.",
+      "timestamp": "2026-12-30T06:13:11Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A closure taken from a visible map, list, tuple or struct is materialised, not refused as direct-only",
   "type": "bug",
-  "updated_at": "2026-12-30T06:13:02Z"
+  "updated_at": "2026-12-30T06:13:11Z"
 }
