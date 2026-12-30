@@ -56,3 +56,22 @@ fn a_bound_bitstring_field_is_typed_by_the_bits_its_size_and_unit_span() {
         settled.assert_keyed_only_at(&[helper], expected, intent);
     }
 }
+
+/// `<<_::binary>>` holds of exactly the binaries, so the clause after it sees
+/// the subject without them; `<<_::bits>>` holds of every bitstring, so the
+/// clause after it sees no bitstring at all. Fixture 02522 passes
+/// `binary | bitstring and not binary | int` through both.
+#[test]
+fn a_clause_after_a_whole_binary_or_bits_pattern_sees_the_subject_without_what_it_matched() {
+    let settled = Drive::fixture(2522).settle();
+    settled.assert_keyed_only_at(
+        &["rest"],
+        "int | bitstring and not binary",
+        "every binary matches <<_::binary>>, so a value that does not is a bitstring of partial bytes or an int",
+    );
+    settled.assert_keyed_only_at(
+        &["after_bits"],
+        "int",
+        "every bitstring matches <<_::bits>>, so a value that does not is an int",
+    );
+}

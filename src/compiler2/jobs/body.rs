@@ -5538,7 +5538,7 @@ fn emit_local_dispatch_error(
         PatternDispatchError::SourcePattern(
             SourcePatternError::UnknownSubject(_)
             | SourcePatternError::UnresolvedStruct(_)
-            | SourcePatternError::UnresolvedAtomType
+            | SourcePatternError::UnresolvedType
             | SourcePatternError::RowPatternArity { .. }
             | SourcePatternError::NonMonotonicBodyId { .. }
             | SourcePatternError::UndefinedPins(_)

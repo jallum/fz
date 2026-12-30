@@ -346,6 +346,34 @@ pub(crate) enum PatternSubjectRef {
     Subject(SubjectId),
 }
 
+/// What a bitstring pattern that is one unsized field of unit 8 or 1 holds of.
+/// Such a field reads every bit of its subject, so the pattern matches exactly
+/// the binaries (unit 8) or every bitstring (unit 1), and its field is the
+/// subject itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WholeRest {
+    Binary,
+    Bitstring,
+}
+
+impl WholeRest {
+    /// The one field of `fields` and what it holds of, when it is a whole rest.
+    fn of(fields: &[crate::ast::PatternField]) -> Option<(Self, &crate::ast::PatternField)> {
+        let [field] = fields else {
+            return None;
+        };
+        let spec = &field.spec;
+        if spec.size.is_some() || !matches!(spec.ty, crate::ast::BitType::Binary | crate::ast::BitType::Bits) {
+            return None;
+        }
+        match spec.unit.unwrap_or(spec.ty.default_unit()) {
+            8 => Some((Self::Binary, field)),
+            1 => Some((Self::Bitstring, field)),
+            _ => None,
+        }
+    }
+}
+
 pub(crate) trait PatternResolver<TypeHandle> {
     /// The type a struct pattern tests: the module's `__struct__` and the
     /// `written` fields the pattern names. A pattern proves only what it tests.
@@ -358,6 +386,10 @@ pub(crate) trait PatternResolver<TypeHandle> {
 
     /// The type of every atom, which `Pattern::AnyAtom` tests for.
     fn atom_type(&mut self) -> Result<TypeHandle, SourcePatternError>;
+
+    /// The type a bitstring pattern that is one whole rest tests for: every
+    /// binary, or every bitstring.
+    fn whole_rest_type(&mut self, rest: WholeRest) -> Result<TypeHandle, SourcePatternError>;
 
     /// The atom a module alias written in a guard stands for.
     fn module_alias_atom(&mut self, alias: &crate::modules::identity::ModuleName)
@@ -539,7 +571,11 @@ where
     }
 
     fn atom_type(&mut self) -> Result<TypeHandle, SourcePatternError> {
-        Err(SourcePatternError::UnresolvedAtomType)
+        Err(SourcePatternError::UnresolvedType)
+    }
+
+    fn whole_rest_type(&mut self, _rest: WholeRest) -> Result<TypeHandle, SourcePatternError> {
+        Err(SourcePatternError::UnresolvedType)
     }
 
     fn module_alias_atom(
@@ -1396,7 +1432,8 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
     /// A bitstring pattern is one question per field, each starting where the
     /// one before it ended, so that two clauses whose leading fields are the
     /// same subjects ask the same leading questions and share them. Only the
-    /// last asks that no bits remain.
+    /// last asks that no bits remain. A pattern that is one whole rest reads no
+    /// bits: it asks the subject's type, and its field is the subject.
     fn append_bitstring_pattern(
         &mut self,
         fields: &[crate::ast::PatternField],
@@ -1407,6 +1444,17 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
     ) -> Result<(), SourcePatternError> {
         let fields = &self.literal_cuts.cut(subject, fields);
         let subject_id = self.subject_id(subject)?;
+        if let Some((rest, field)) = WholeRest::of(fields) {
+            questions.push(RegionQuestion::type_region(subject_id, resolver.whole_rest_type(rest)?));
+            return self.append_pattern(
+                &field.value.node,
+                field.value.span,
+                subject,
+                questions,
+                bindings,
+                resolver,
+            );
+        }
         if fields.is_empty() {
             questions.push(bitstring_question(subject_id, None, None, true));
             return Ok(());

@@ -14,6 +14,7 @@ use crate::ast::{CallableName, ModuleTarget, Pattern, Spanned};
 use crate::dispatch_matrix::Region;
 use crate::dispatch_matrix::pattern::{
     GuardCallee, PatternBodyId, PatternDispatchPlan, PatternResolver, PatternRow, RowTarget, SourcePatternError,
+    WholeRest,
 };
 use crate::function_surface::FunctionSurface;
 use crate::ground_value::GroundValue;
@@ -133,6 +134,14 @@ where
 
     fn atom_type(&mut self) -> Result<Ty, SourcePatternError> {
         Ok(self.world.types_mut().atom())
+    }
+
+    fn whole_rest_type(&mut self, rest: WholeRest) -> Result<Ty, SourcePatternError> {
+        let types = self.world.types_mut();
+        Ok(match rest {
+            WholeRest::Binary => types.str_t(),
+            WholeRest::Bitstring => types.bitstring(),
+        })
     }
 
     fn module_alias_atom(

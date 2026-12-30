@@ -215,7 +215,18 @@ Four readers use it:
   reads a property takes its domain from `MapSize`'s hit
   (`property_read_by_test`).
 
-A bitstring pattern is one question per field, and a bitstring question's hit
+A bitstring pattern that is one unsized `binary` or `bits` field whose unit is 8
+or 1 (`<<rest::binary>>`, `<<rest::bits>>`, `"" <> rest`) reads every bit of its
+subject, so it reads none: `append_bitstring_pattern` asks it as
+`Type(binary)` (unit 8) or `Type(bitstring)` (unit 1) through
+`PatternResolver::whole_rest_type` (`WholeRest`), and matches the field's own
+pattern against the subject itself. `rest` binds the subject, with the
+subject's type met with the question's, and the plan holds no bitstring field.
+`Type` is exact, so the clause after `<<_::binary>>` sees its subject less
+`binary` (fixture `02522`). A rest with a size, a field before it, or another
+unit is a bitstring question like any other.
+
+Every other bitstring pattern is one question per field, and a bitstring question's hit
 follows Elixir's alignment rule (`Module.Types.Of.bitstring/4`), read from the
 plan that asks it (`PatternDispatchPlan::bits_past_whole_bytes`). Every field
 reads bits, so a passed question proves a bitstring. A question that ends the
@@ -237,8 +248,10 @@ while a guard is unfolded has no plan yet, so it proves a `bitstring`. A binary
 literal in a pattern compiles to sized bitstring fields like any other binary
 pattern. The meet with the subject's type does the rest: `int | binary` through
 `<<"-", _::binary>>` is `binary`, and through `<<_::4, _::bitstring>>` is still
-`binary`, since the subject holds no other bitstring. A miss proves nothing
-about a bitstring. Fixtures `02470`, `02471` and `02481` pin the keys, and
+`binary`, since the subject holds no other bitstring. A miss of a bitstring
+question proves nothing about a bitstring; the whole-rest pattern above is a
+type question, whose miss does. Fixtures `02470`, `02471`, `02481` and `02522`
+pin the keys, and
 `src/compiler2/bitstring_pattern_narrowing_test.rs` reads them.
 `record_rest_proof` keeps `rest_unproven`: a rest whose subject may still be a bitstring that is not a
 binary is tested at run time (`a_binary_rest_is_tested_unless_subject_and_prefix_are_both_whole_bytes`).

@@ -1,0 +1,33 @@
+#---
+# purpose: "<<_::binary>> holds of exactly the binaries and <<_::bits>> of every bitstring, so the clause after each sees its subject without them: rest/1 and after_bits/1 are keyed without binary and without bitstring, and every value reaches the clause Elixir picks"
+# oracle: self
+# oracle.stamp: 898dd02880567d37
+# root: main/0
+# snapshot.call_edges: call_edges
+#---
+defmodule Main do
+  def pick(0), do: "ab"
+  def pick(1), do: <<1::3>>
+  def pick(n), do: n
+
+  def kind(<<_::binary>> = b), do: {:binary, b}
+  def kind(x), do: rest(x)
+
+  def bits(<<_::bits>> = b), do: {:bits, b}
+  def bits(x), do: after_bits(x)
+
+  def rest(x), do: {:rest, x}
+  def after_bits(x), do: {:after_bits, x}
+
+  def main() do
+    n = length(System.argv())
+
+    for k <- [n, n + 1, n + 2] do
+      v = pick(k)
+      IO.inspect(kind(v))
+      IO.inspect(bits(v))
+    end
+  end
+end
+
+Main.main()

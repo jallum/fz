@@ -124,8 +124,9 @@ impl Prematch {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum SourcePatternError {
     UnresolvedStruct(crate::ast::ModuleTarget),
-    /// A resolver with no type calculator met `Pattern::AnyAtom`.
-    UnresolvedAtomType,
+    /// A resolver with no type calculator met a pattern that tests a type:
+    /// `Pattern::AnyAtom`, or a bitstring pattern that is one whole rest.
+    UnresolvedType,
     UnsupportedGuardExpr,
     UnsupportedMapKey,
     UnknownSubject(PatternSubjectRef),
