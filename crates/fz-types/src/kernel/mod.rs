@@ -64,6 +64,7 @@ pub use clash::{ClashFold, ClashKind};
 pub use recursive::RecursiveEquations;
 
 use addressed::AddrStep;
+pub use closure_surface_var::MAX_ARITY;
 #[cfg(any(test, feature = "test-support"))]
 pub use closure_surface_var::{ClosureSurfacePos, decode_closure_surface_var};
 use closure_surface_var::{closure_ret_var_id, closure_var_id};

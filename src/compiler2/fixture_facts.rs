@@ -306,7 +306,7 @@ fn stable_type_text(world: &World, rendered: String) -> String {
 /// Decode a bare free type-variable id (the `N` in a rendered `αN`) into a
 /// STABLE, definition-order-independent label.
 ///
-/// A closure-surface var packs `N = fn_id * 64 + position` (`closure_var_id`),
+/// A closure-surface var packs its owner and slot into `N` (`closure_var_id`),
 /// and `fn_id` is a registration-order counter — so the raw `αN` drifts
 /// whenever an unrelated function is defined ahead of the owning lambda. This
 /// projects the id back onto the owner's stable source provenance (the same

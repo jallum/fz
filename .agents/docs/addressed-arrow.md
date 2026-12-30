@@ -100,7 +100,8 @@ signatures build byte-identical arrows.
 
 `TypeVarId` carries its KIND in its top bit, with no out-of-band lookup. Bit 31
 SET means a structural address (minted by `address_id`); bit 31 CLEAR means a
-free var — a closure-surface var (`closure_var_id`, `fn_id*64+pos`), a resolver
+free var — a closure-surface var (`closure_var_id`: each function owns one slot
+per argument it can take, `MAX_ARITY` = 255, then one for its return), a resolver
 encounter var, or a typedef param. The two kinds densely overlap the low range
 otherwise (`closure_var_id(0,0) == 0 ==` the first address), so the tag is what
 lets display render `a0`/`r0` for addresses and `αN` for free vars without

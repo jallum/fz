@@ -174,6 +174,10 @@ module export: module <code>Math</code>, function <code>add</code>, arity
 different exports, just like <code>add(x)</code> and <code>add(x, y)</code>
 are different call shapes.</p>
 
+<p>A function takes at most 255 arguments, as on the BEAM. A <code>def</code>,
+an <code>fn</code> or a capture written with more is a compile error,
+<code>parse/too-many-arguments</code>.</p>
+
 <p>A module name is also a value: an atom. A variable that holds one can
 be called the same way, and the call reaches that module's function:</p>
 

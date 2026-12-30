@@ -15,6 +15,8 @@ pub const PARSE_INVALID_FUNCTION_DEFINITION: DiagCode = DiagCode("parse/invalid-
 pub const PARSE_MIXED_FUNCTION_VISIBILITY: DiagCode = DiagCode("parse/mixed-function-visibility");
 pub const PARSE_SPEC_NAME_MISMATCH: DiagCode = DiagCode("parse/spec-name-mismatch");
 pub const PARSE_SPEC_ARITY_MISMATCH: DiagCode = DiagCode("parse/spec-arity-mismatch");
+/// A `def`, `fn` or capture written with more arguments than a function takes.
+pub const PARSE_TOO_MANY_ARGUMENTS: DiagCode = DiagCode("parse/too-many-arguments");
 pub const PARSE_BITSTRING_BAD_MODIFIER: DiagCode = DiagCode("parse/bitstring-bad-modifier");
 pub const PARSE_BITSTRING_BAD_SIZE: DiagCode = DiagCode("parse/bitstring-bad-size");
 pub const PARSE_CONCAT_PATTERN_OPERAND: DiagCode = DiagCode("parse/concat-pattern-operand");
