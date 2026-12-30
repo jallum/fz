@@ -92,11 +92,15 @@
     {
       "text": "POP-RULE AUDIT BACK (json 1798617516; POP-AUDIT.md). CONFIRMED: ends by argument (no name nests; patterns a flat finite set) with two model limits (a closure-discovery cap; closure programs not reached; the decoders hold none); never narrower on what ran (three seeds never compared); 01979 exactness follows (outermost). REFUTED: 'no column is tied silently': seeds 1093/1192/1209 give 12/14/2 extra combinations where reading C gives 0: a row keeps only the frame's NAME, so the frame's tie to its row's sibling columns is dropped; variant H (keeps the tie) removes all of them: H's ending argument NOT audited. NOT SHOWN: a6's widening forced. DESIGN STATE for Q1 (model only): a case as the unknown, named from the source (push expressions; outermost constructor; outside entry), frames popped whole, equal columns recorded, the frame's tie to its row kept. OPEN before any build: H's ending argument; closures and map/struct frames; ONE KERNEL QUESTION: can a list type keep its frame alternatives apart (a kernel-only test, no compiler change): next.",
       "timestamp": "2026-12-30T07:58:46Z"
+    },
+    {
+      "text": "JSON 1798617578 (Q3/Q4 as the design stands): STARTED in order (stop 03:24 ET; pause 03:30 by the user's goal): (1) kernel-only test 'can a list type keep its frame alternatives apart' (scratch test in crates/fz-types, reverted; flat + tuple frames; crossed frames rejected; a pop gives the pair back; text in fz-probes/fold-proposal/system-fold/kernel-frames/); (2) H's ending argument (paper + model) with (3) closures and map/struct frames on paper; H's audit after. Q3 (who solves a circle spanning functions): UNCHANGED: the row store when a contribution arrives; plus .93.14's audit: the store must hold ONE canonical split of a key's argument set, which this design gives (cases named by the source). Q4 (system beside today's fold): UNCHANGED and firmer: NO side by side; terms and origins land first with nothing else changing, then the system replaces the fold AND the eight-row budget in ONE step (budget cannot go last: case counts are a product).",
+      "timestamp": "2026-12-30T07:59:47Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Unknowns that are recursive through each other are closed together",
   "type": "bug",
-  "updated_at": "2026-12-30T07:58:46Z"
+  "updated_at": "2026-12-30T07:59:47Z"
 }
