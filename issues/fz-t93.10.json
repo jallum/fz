@@ -55,11 +55,15 @@
     {
       "text": "BLOCKER DROPPED (coordinator, on B\u0026C's evaluation 1798612831): fz-t93.8 removed as a blocker: the budget path reads no scheduler or pop order (rebuild sorts members by cmp_activation_tys, semantic order; factoring tries columns by index; the widened row is a commutative join of all members); the tickets share only pins (both move work counts: whichever lands second re-pins). Remaining blocker: fz-9zq.62.112 (lands with the deletion, not before the causes). NOTE on bw 0.13.3: bw show prints the deepest open blocker (fz-t93.7, the open blocker of fz-t93.8) in place of the direct edge: the label hides the stored edge; recorded here, not filed.",
       "timestamp": "2026-12-30T06:40:49Z"
+    },
+    {
+      "text": "LOAD-GATED PAIR (B\u0026C 1798617565; probe tree on develop c5cdbae35; load 8-15; stock = 8-row budget; nojoin = budget 1,000,000): stock: fz lib 3,038 + 1 ignored; distill_telemetry 10/10; exception_cost 4/4. nojoin: lib 6 red: budget_factors_rows_with_identical_siblings_without_crossing_cohorts, budget_keeps_distinct_entry_evidence_for_the_same_frame, budget_widens_cohorts_that_no_sibling_column_separates (pin the budget itself), waiting_for_one_more_callback_does_not_reread_the_earlier_callbacks, type_equations_test::a_frame_stack_is_asked_no_more_than_its_equations_need (counts move by one each way: continue/4 (5,25)-\u003e(6,24), object_push/5 (4,20)-\u003e(6,19)); distiller ceiling red: derivations 20,055 vs 20,025 (+30; requests and reads inside); exception_cost 4/4. SO deleting the budget alone costs 30 derivations on the distiller and moves one equations pin; the three budget tests go with the budget: fits the paper's order (budget leaves in the SAME step as the system), not a lone deletion. Full: scratchpad k/t93/pair-full.txt.",
+      "timestamp": "2026-12-30T07:59:32Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The 8-row activation input budget is deleted",
   "type": "task",
-  "updated_at": "2026-12-30T06:40:49Z"
+  "updated_at": "2026-12-30T07:59:32Z"
 }
