@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T06:19:00Z",
+  "description": "Source: fz-t93.75 census (bugs-and-cleanup 1798611438, develop c5cdbae35; a lesser-model census audited by B\u0026C reading the lines). Board searched by B\u0026C and re-checked by the coordinator: nothing equal. FACT: crates/fz-types/src/kernel/closure_surface_var.rs:21-30: assert!(pos \u003c 64), and the return var is position 63: so argument 63 (a closure of arity 64) gets the RETURN var's id: a silent alias, not a cap; the assert lets it through. RED FIRST: a 64-arity closure whose 64th argument and return types differ (Elixir-stamped). Remove the aliasing by construction (separate id space for the return var).",
+  "id": "fz-t93.79",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 1,
+  "status": "open",
+  "title": "A closure's 64th argument shares its return type variable",
+  "type": "bug",
+  "updated_at": "2026-12-30T06:19:00Z"
+}
