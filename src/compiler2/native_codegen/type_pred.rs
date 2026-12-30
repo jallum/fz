@@ -8,14 +8,20 @@ use crate::compiler2::Ty;
 use crate::fz_ir::Var;
 use crate::types::Types;
 
+/// The type `v` was born with: native lowering types every variable it binds.
+pub(crate) fn born_ty(value_types: &HashMap<Var, Ty>, v: Var) -> Ty {
+    *value_types
+        .get(&v)
+        .unwrap_or_else(|| panic!("codegen invariant failed: {v:?} was bound without a type"))
+}
+
 pub(crate) fn var_ty_satisfies<T: Types<Ty = Ty>>(
     t: &mut T,
     value_types: &HashMap<Var, Ty>,
     v: Var,
     want: T::Ty,
 ) -> bool {
-    let got = value_types.get(&v).cloned().unwrap_or_else(|| t.any());
-    t.is_subtype(&got, &want)
+    t.is_subtype(&born_ty(value_types, v), &want)
 }
 
 /// True when `v`'s typer-inferred type is a subtype of `int_top` — the
@@ -103,7 +109,7 @@ pub(crate) fn ty_is_plain_map<T: Types<Ty = Ty>>(t: &mut T, value_types: &HashMa
 }
 
 pub(crate) fn ty_is_tuple<T: Types<Ty = Ty>>(t: &mut T, value_types: &HashMap<Var, Ty>, v: Var) -> bool {
-    let got = value_types.get(&v).cloned().unwrap_or_else(|| t.any());
+    let got = born_ty(value_types, v);
     t.is_tuple_type(&got)
 }
 
@@ -121,7 +127,7 @@ pub(crate) fn addressed_object_share<T: Types<Ty = Ty>>(
     let bitstrings = t.bitstring();
     let objects = t.union(tuples, maps);
     let objects = t.union(objects, bitstrings);
-    let addressed = value_types.get(&v).is_some_and(|got| t.is_subtype(got, &objects));
+    let addressed = t.is_subtype(&born_ty(value_types, v), &objects);
     addressed.then(|| share_class(t, value_types, v))
 }
 
@@ -191,7 +197,7 @@ pub(crate) fn share_class<T: Types<Ty = Ty>>(t: &mut T, value_types: &HashMap<Va
     if ty_is_any_list(t, value_types, v) {
         return ShareClass::Kind(ValueKind::LIST);
     }
-    let got = value_types.get(&v).cloned().unwrap_or_else(|| t.any());
+    let got = born_ty(value_types, v);
     let maps = t.map_top();
     let structs = t.union(tuples, maps);
     let lists = t.any_list();
@@ -231,8 +237,5 @@ pub(crate) fn descrs_value_disjoint<T: Types<Ty = Ty>>(
     a: Var,
     b: Var,
 ) -> bool {
-    match (value_types.get(&a), value_types.get(&b)) {
-        (Some(da), Some(db)) => t.is_value_disjoint(da, db),
-        _ => false,
-    }
+    t.is_value_disjoint(&born_ty(value_types, a), &born_ty(value_types, b))
 }

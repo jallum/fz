@@ -334,8 +334,11 @@ Every value a guard computes has a type, and `guard_expr_ty`
   helper's inputs set to the types of the expressions its caller hands it.
 
 Native gives a helper's dispatch those input types, so what the helper projects
-from its inputs is typed. The helpers form no cycle (`build_guard_dispatch`
-refuses one), so the recursion ends.
+from its inputs is typed, and the block where its bodies' answers join is born
+with the type of the helper call. A call whose type is `none` -- every body
+fails for what this caller hands it -- fails the guard and is not made, as an
+extern call whose row is `none` is not. The helpers form no cycle
+(`build_guard_dispatch` refuses one), so the recursion ends.
 
 **Which target a dispatch outcome selects** — owner `OutcomeId` in the
 completed `DispatchGraph`. Matrix construction assigns those ids densely;

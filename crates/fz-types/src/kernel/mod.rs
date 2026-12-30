@@ -5071,6 +5071,21 @@ impl Types {
         })
     }
 
+    /// What a closure of `a` holds at capture `index`: the union of that
+    /// capture over every closure literal `a` may be. A literal minted where
+    /// a capture held an int and one minted where it held a float are two
+    /// literals of one lambda, and the capture holds either. `None` when `a`
+    /// may be a callable that names no closure literal, or one with no such
+    /// capture.
+    pub fn closure_capture(&mut self, a: &Ty, index: usize) -> Option<Ty> {
+        let mut held = self.none();
+        for clause in self.callable_clauses(a)? {
+            let captured = *clause.closure?.captures.get(index)?;
+            held = self.union(held, captured);
+        }
+        Some(held)
+    }
+
     /// The arrows of `a`'s function axis, each a callable a call through a
     /// value of `a` may reach: a closure literal, or a function no clause
     /// names. A meet folds every pair of arrows of one arity into one arrow

@@ -49,7 +49,7 @@ use super::super::artifact::{
     NativeProgram,
 };
 use super::super::body::{ControlDestination, ControlEntryId, DispatchBindings, LoweredExtern, ValueId};
-use super::super::dispatch_reachability::project_subject;
+use super::super::dispatch_reachability::{bit_field_ty, project_subject};
 use super::super::identity::{FieldRecipe, RootId};
 use super::super::key_read::{KeyRead, key_read};
 use super::super::pull::{ProductKey, ProductReadContext, ProductValue, PullOutcome};
@@ -989,7 +989,9 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         entry_vars: &[Var],
     ) -> Result<Option<Var>, FatalError> {
         if !executable.asks_anything_of_inputs() {
-            return self.emit_extern_call(ctx, index, signature, entry_vars).map(Some);
+            return self
+                .emit_extern_call(ctx, index, executable, signature, entry_vars)
+                .map(Some);
         }
         let entry_tys = self.entry_value_tys(executable);
         let mut call_block = None;
@@ -1014,7 +1016,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             return Ok(None);
         };
         ctx.current_block = block;
-        self.emit_extern_call(ctx, index, signature, &lanes).map(Some)
+        self.emit_extern_call(ctx, index, executable, signature, &lanes)
+            .map(Some)
     }
 
     /// Calls extern executable `index` on `params`. A declared failure raises
@@ -1024,6 +1027,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         &mut self,
         ctx: &mut NativeFnCtx,
         index: usize,
+        executable: &BackendExecutable,
         signature: &LoweredExtern,
         params: &[Var],
     ) -> Result<Var, FatalError> {
@@ -1036,7 +1040,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         let callsite = ctx.fresh_callsite();
         let prim = Prim::Extern(callsite, extern_id, extern_args);
         if let ExternReturn::Checked(_, failure) = &signature.ret {
-            let (values, stmt_idx) = ctx.emit_let_many(2, prim);
+            let boolean = self.world.types_mut().bool();
+            let (values, stmt_idx) = ctx.emit_let_many(prim, &[executable.abi.materialized.return_ty, boolean]);
             register_extern_marshals(ctx, stmt_idx, marshal_plan);
             let (value, failed) = (values[0], values[1]);
             let raise_b = ctx.builder.block(vec![]);
@@ -1052,10 +1057,17 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             ctx.current_block = value_b;
             return Ok(value);
         }
-        let (value, stmt_idx) = ctx.emit_let(prim);
+        let answers_nothing = matches!(signature.ret, ExternReturn::Scalar(ExternTy::Unit | ExternTy::Never));
+        // A call that answers nothing binds a variable no value is ever in.
+        let returned = if answers_nothing {
+            self.world.types_mut().none()
+        } else {
+            executable.abi.materialized.return_ty
+        };
+        let (value, stmt_idx) = ctx.emit_let(prim, returned);
         register_extern_marshals(ctx, stmt_idx, marshal_plan);
-        if matches!(signature.ret, ExternReturn::Scalar(ExternTy::Unit | ExternTy::Never)) {
-            return Ok(ctx.emit_let(Prim::Const(Const::Nil)).0);
+        if answers_nothing {
+            return Ok(self.ground_var(ctx, &GroundValue::Nil));
         }
         Ok(value)
     }
@@ -1085,7 +1097,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     arguments.push(ExternArg::fixed(*position, ExternTy::I64));
                 }
                 (Some(ExternTy::BinaryCursor), [whole]) => {
-                    let from_the_start = ctx.emit_let(Prim::Const(Const::Int(0))).0;
+                    let from_the_start = self.ground_var(ctx, &GroundValue::Int(0));
                     arguments.push(ExternArg::fixed(*whole, ExternTy::Any));
                     arguments.push(ExternArg::fixed(from_the_start, ExternTy::I64));
                 }
@@ -1795,20 +1807,21 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     source: self.env_runtime_var(ctx, executable, env, retention.source),
                     permission: retention.permission,
                 });
-                let (mut cell, _) = ctx.emit_let(Prim::OpenListCell(head, retention));
-                let whole = executable.abi.materialized.value_types.get(&value).copied();
+                // Every cell of the list being built is typed as the whole list.
+                let whole = executable.abi.materialized.value_types[&value];
+                let (mut cell, _) = ctx.emit_let(Prim::OpenListCell(head, retention), whole);
                 let open_cell = cell;
                 for item in leading.iter().rev() {
-                    if let Some(ty) = whole {
-                        ctx.record_carried_type(cell, ty);
-                    }
                     let head = self.env_runtime_var(ctx, executable, env, *item);
-                    cell = ctx.emit_let(Prim::MakeList(vec![head], Some(cell), None)).0;
+                    cell = ctx.emit_let(Prim::MakeList(vec![head], Some(cell), None), whole).0;
                 }
-                let (destination, _) = ctx.emit_let(Prim::OpenSlot {
-                    object: open_cell,
-                    slot: OpenSlot::ListTail,
-                });
+                let (destination, _) = ctx.emit_let(
+                    Prim::OpenSlot {
+                        object: open_cell,
+                        slot: OpenSlot::ListTail,
+                    },
+                    executable.abi.materialized.value_types[&dest],
+                );
                 self.bind_runtime_value(ctx, executable, env, dest, destination);
                 self.bind_runtime_value(ctx, executable, env, value, cell);
                 return;
@@ -1852,14 +1865,17 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             _ => unreachable!("a list is opened above"),
         };
         let index = slot.expect("an open constructor has an open field");
-        let (object, _) = ctx.emit_let(object);
-        let (destination, _) = ctx.emit_let(Prim::OpenSlot {
-            object,
-            slot: OpenSlot::Field {
-                fields: field_count,
-                index,
+        let (object, _) = ctx.emit_let(object, executable.abi.materialized.value_types[&value]);
+        let (destination, _) = ctx.emit_let(
+            Prim::OpenSlot {
+                object,
+                slot: OpenSlot::Field {
+                    fields: field_count,
+                    index,
+                },
             },
-        });
+            executable.abi.materialized.value_types[&dest],
+        );
         self.bind_runtime_value(ctx, executable, env, dest, destination);
         self.bind_runtime_value(ctx, executable, env, value, object);
     }
@@ -1903,7 +1919,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                         }
                         if matches!(layout.carrier, super::super::pull::TransportCarrier::ValueRef(_)) {
                             let vars = self.env_runtime_vars(ctx, executable, env, item_values());
-                            let (var, _) = ctx.emit_let(Prim::MakeTuple(vars));
+                            let (var, _) =
+                                ctx.emit_let(Prim::MakeTuple(vars), executable.abi.materialized.value_types[value]);
                             self.bind_runtime_value(ctx, executable, env, *value, var);
                         } else {
                             let mut lanes = Vec::new();
@@ -1921,7 +1938,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                         }
                     } else {
                         let fields = self.env_runtime_vars(ctx, executable, env, item_values());
-                        let (var, _) = ctx.emit_let(Prim::MakeTuple(fields));
+                        let (var, _) =
+                            ctx.emit_let(Prim::MakeTuple(fields), executable.abi.materialized.value_types[value]);
                         self.bind_runtime_value(ctx, executable, env, *value, var);
                     }
                 }
@@ -1937,7 +1955,10 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                         source: self.env_runtime_var(ctx, executable, env, retention.source),
                         permission: retention.permission,
                     });
-                    let (var, _) = ctx.emit_let(Prim::MakeList(vars, tail, retention));
+                    let (var, _) = ctx.emit_let(
+                        Prim::MakeList(vars, tail, retention),
+                        executable.abi.materialized.value_types[value],
+                    );
                     self.bind_runtime_value(ctx, executable, env, *value, var);
                 }
                 BackendStep::Map {
@@ -1954,10 +1975,13 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                             )
                         })
                         .collect();
-                    let (var, _) = ctx.emit_let(Prim::MakeMap {
-                        entries,
-                        in_key_order: *in_key_order,
-                    });
+                    let (var, _) = ctx.emit_let(
+                        Prim::MakeMap {
+                            entries,
+                            in_key_order: *in_key_order,
+                        },
+                        executable.abi.materialized.value_types[value],
+                    );
                     self.bind_runtime_value(ctx, executable, env, *value, var);
                 }
                 BackendStep::MapUpdate {
@@ -1976,12 +2000,23 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                             )
                         })
                         .collect();
-                    let (mut map, _) = ctx.emit_let(Prim::MapUpdateCopy(base));
-                    for (key, value) in stores {
-                        (map, _) = ctx.emit_let(Prim::MapUpdateStore { map, key, value });
+                    // The map is threaded through the stores: between the base
+                    // and the update's result, it is one or the other's type.
+                    let updated = executable.abi.materialized.value_types[value];
+                    let types = self.world.types_mut();
+                    let between = types.union(ctx.ty_of(base), updated);
+                    let store_count = stores.len();
+                    let threaded = |stored: usize| if stored == store_count { updated } else { between };
+                    let (mut map, _) = ctx.emit_let(Prim::MapUpdateCopy(base), threaded(0));
+                    for (stored, (key, item)) in stores.into_iter().enumerate() {
+                        (map, _) = ctx.emit_let(Prim::MapUpdateStore { map, key, value: item }, threaded(stored + 1));
                     }
-                    let (missed, _) = ctx.emit_let(Prim::IsMapMiss(map));
-                    let (ok_var, _) = ctx.emit_let(Prim::UnOp(IrUnOp::Not, missed));
+                    let boolean = self.world.types_mut().bool();
+                    let (missed, _) = ctx.emit_let(Prim::IsMapMiss(map), boolean);
+                    let (ok_var, _) = ctx.emit_let(
+                        Prim::UnOp(IrUnOp::Not, missed),
+                        executable.abi.materialized.value_types[ok],
+                    );
                     self.bind_runtime_value(ctx, executable, env, *ok, ok_var);
                     self.bind_runtime_value(ctx, executable, env, *value, map);
                 }
@@ -2003,14 +2038,18 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                             value: self.env_runtime_var(ctx, executable, env, store.value),
                         })
                         .collect();
-                    let (var, _) = ctx.emit_let(Prim::StructWith {
-                        base,
-                        module: module.clone(),
-                        arity: *arity,
-                        stores,
-                        rewrite: *rewrite,
-                    });
-                    let (ok_var, _) = ctx.emit_let(Prim::Const(Const::True));
+                    let (var, _) = ctx.emit_let(
+                        Prim::StructWith {
+                            base,
+                            module: module.clone(),
+                            arity: *arity,
+                            stores,
+                            rewrite: *rewrite,
+                        },
+                        executable.abi.materialized.value_types[value],
+                    );
+                    let (ok_var, _) =
+                        ctx.emit_let(Prim::Const(Const::True), executable.abi.materialized.value_types[ok]);
                     self.bind_runtime_value(ctx, executable, env, *ok, ok_var);
                     self.bind_runtime_value(ctx, executable, env, *value, var);
                 }
@@ -2023,10 +2062,13 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     for (field, item) in fields {
                         lowered.push((field.clone(), self.env_runtime_var(ctx, executable, env, *item)));
                     }
-                    let (var, _) = ctx.emit_let(Prim::MakeStruct {
-                        module: module_name.clone(),
-                        fields: lowered,
-                    });
+                    let (var, _) = ctx.emit_let(
+                        Prim::MakeStruct {
+                            module: module_name.clone(),
+                            fields: lowered,
+                        },
+                        executable.abi.materialized.value_types[value],
+                    );
                     self.bind_runtime_value(ctx, executable, env, *value, var);
                 }
                 BackendStep::Open {
@@ -2043,7 +2085,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     let slot = self.open_slot(*recipe);
                     let dest = self.env_runtime_var(ctx, executable, env, *dest);
                     let value = self.env_runtime_var(ctx, executable, env, *value);
-                    ctx.emit_let(Prim::Fill { dest, value, slot });
+                    ctx.emit_effect(self.world.types_mut(), Prim::Fill { dest, value, slot });
                 }
                 BackendStep::Bitstring { value, fields } => {
                     let mut lowered = Vec::with_capacity(fields.len());
@@ -2058,7 +2100,10 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                             unit: field.spec.unit,
                         });
                     }
-                    let (var, _) = ctx.emit_let(Prim::MakeBitstring(lowered));
+                    let (var, _) = ctx.emit_let(
+                        Prim::MakeBitstring(lowered),
+                        executable.abi.materialized.value_types[value],
+                    );
                     self.bind_runtime_value(ctx, executable, env, *value, var);
                 }
                 BackendStep::FunctionRef {
@@ -2073,7 +2118,12 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     let shape = value_shape(executable, *value);
                     if let Some(identity) = construction {
                         let boundary = self.native_callable_boundary_for_construction(identity)?;
-                        let var = self.emit_callable_construction(ctx, boundary, Vec::new());
+                        let var = self.emit_callable_construction(
+                            ctx,
+                            boundary,
+                            Vec::new(),
+                            executable.abi.materialized.value_types[value],
+                        );
                         self.bind_runtime_value(ctx, executable, env, *value, var);
                     } else {
                         self.refuse_word_without_construction(executable, *value)?;
@@ -2119,7 +2169,12 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                             let local = env_local_value(env, capture)?;
                             capture_values.push(self.materialize_native_value(ctx, Some(ty), local)?);
                         }
-                        let var = self.emit_callable_construction(ctx, boundary, capture_values);
+                        let var = self.emit_callable_construction(
+                            ctx,
+                            boundary,
+                            capture_values,
+                            executable.abi.materialized.value_types[value],
+                        );
                         self.bind_runtime_value(ctx, executable, env, *value, var);
                     } else {
                         self.refuse_word_without_construction(executable, *value)?;
@@ -2165,18 +2220,25 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 BackendStep::BinaryOp { value, op, left, right } => {
                     let left = self.env_runtime_var(ctx, executable, env, *left);
                     let right = self.env_runtime_var(ctx, executable, env, *right);
-                    let (var, _) = ctx.emit_let(Prim::BinOp(lower_binop(*op), left, right));
+                    let (var, _) = ctx.emit_let(
+                        Prim::BinOp(lower_binop(*op), left, right),
+                        executable.abi.materialized.value_types[value],
+                    );
                     self.bind_runtime_value(ctx, executable, env, *value, var);
                 }
                 BackendStep::UnaryOp { value, op, input } => {
                     let input = self.env_runtime_var(ctx, executable, env, *input);
-                    let (var, _) = ctx.emit_let(Prim::UnOp(lower_unop(*op), input));
+                    let (var, _) = ctx.emit_let(
+                        Prim::UnOp(lower_unop(*op), input),
+                        executable.abi.materialized.value_types[value],
+                    );
                     self.bind_runtime_value(ctx, executable, env, *value, var);
                 }
                 BackendStep::MapIndex { value, base, key } => {
                     let base = self.env_runtime_var(ctx, executable, env, *base);
                     let key = self.env_runtime_var(ctx, executable, env, *key);
-                    let (var, _) = ctx.emit_let(Prim::MapGet(base, key));
+                    let (var, _) =
+                        ctx.emit_let(Prim::MapGet(base, key), executable.abi.materialized.value_types[value]);
                     self.bind_runtime_value(ctx, executable, env, *value, var);
                 }
                 BackendStep::FieldAccess {
@@ -2198,7 +2260,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     } else {
                         Prim::StructField(base, field.clone())
                     };
-                    let (var, _) = ctx.emit_let(prim);
+                    let (var, _) = ctx.emit_let(prim, executable.abi.materialized.value_types[value]);
                     self.bind_runtime_value(ctx, executable, env, *value, var);
                 }
                 BackendStep::StructSlot {
@@ -2209,16 +2271,19 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     field,
                 } => {
                     let base = self.env_runtime_var(ctx, executable, env, *base);
-                    let (var, _) = ctx.emit_let(Prim::StructSlot {
-                        base,
-                        module: module.clone(),
-                        slot: *slot,
-                        field: field.clone(),
-                    });
+                    let (var, _) = ctx.emit_let(
+                        Prim::StructSlot {
+                            base,
+                            module: module.clone(),
+                            slot: *slot,
+                            field: field.clone(),
+                        },
+                        executable.abi.materialized.value_types[value],
+                    );
                     self.bind_runtime_value(ctx, executable, env, *value, var);
                 }
                 BackendStep::PopHandler => {
-                    ctx.emit_let(Prim::PopHandler);
+                    ctx.emit_effect(self.world.types_mut(), Prim::PopHandler);
                 }
             }
         }
@@ -2652,10 +2717,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 let pinned_tys = bindings
                     .pinned
                     .iter()
-                    .map(|value| {
-                        let proven = executable.abi.materialized.value_types.get(value).copied();
-                        proven.unwrap_or_else(|| self.world.types_mut().any())
-                    })
+                    .map(|value| executable.abi.materialized.value_types[value])
                     .collect();
                 let matcher = self.lower_receive_matcher(ctx.fn_id, dispatch, outcomes, pinned_tys)?;
                 ctx.set_term(Term::ReceiveMatched {
@@ -2905,7 +2967,13 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     /// key put is a literal: the one build of all the entries, in the order
     /// `entries_in_key_order` gives, the put key replacing the value of an
     /// equal key the map holds.
-    fn fold_map_put(&mut self, ctx: &mut NativeFnCtx, signature: &LoweredExtern, lanes: &[Var]) -> Option<Var> {
+    fn fold_map_put(
+        &mut self,
+        ctx: &mut NativeFnCtx,
+        signature: &LoweredExtern,
+        returned: Ty,
+        lanes: &[Var],
+    ) -> Option<Var> {
         let ([map, key, value], "fz_map_put") = (lanes, signature.symbol.as_str()) else {
             return None;
         };
@@ -2923,14 +2991,21 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         let order = entries_in_key_order(keys.iter().map(Some).zip(0..))?;
         let (base, key_prim, value) = (base.clone(), key_prim.clone(), *value);
         // The put's own key may be read by nothing else, so the map names a key of its own.
-        let key = ctx.emit_let(key_prim).0;
+        let key_ty = keys
+            .last()
+            .expect("the put's own key is pushed last")
+            .ty(self.world.types_mut());
+        let key = ctx.emit_let(key_prim, key_ty).0;
         let written: Vec<(Var, Var)> = base.into_iter().chain([(key, value)]).collect();
         let entries = order.into_iter().map(|at| written[at]).collect();
         Some(
-            ctx.emit_let(Prim::MakeMap {
-                entries,
-                in_key_order: true,
-            })
+            ctx.emit_let(
+                Prim::MakeMap {
+                    entries,
+                    in_key_order: true,
+                },
+                returned,
+            )
             .0,
         )
     }
@@ -2946,7 +3021,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             return Some(*map);
         }
         let count = provenance.map_count()?;
-        Some(ctx.emit_let(Prim::Const(Const::Int(count as i64))).0)
+        Some(self.ground_var(ctx, &GroundValue::Int(count as i64)))
     }
 
     /// The literal a variable was made as, when it was made as one.
@@ -2977,7 +3052,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         lanes: Vec<Var>,
     ) -> Result<Option<Var>, FatalError> {
         if let Some(folded) = self
-            .fold_map_put(ctx, signature, &lanes)
+            .fold_map_put(ctx, signature, callee_executable.abi.materialized.return_ty, &lanes)
             .or_else(|| self.fold_map_count(ctx, signature, &lanes))
         {
             return Ok(Some(folded));
@@ -3038,7 +3113,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 NativeBoundValue::Runtime(if dispatch.plan.required_input(index) {
                     self.env_runtime_var(ctx, executable, env, value)
                 } else {
-                    ctx.emit_let(Prim::Const(Const::Nil)).0
+                    self.ground_var(ctx, &GroundValue::Nil)
                 })
             })
             .collect::<Vec<_>>();
@@ -3244,10 +3319,16 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             ));
         };
         let receiver = self.env_runtime_var(ctx, executable, env, selector);
-        let mut atom = |name: &str| ctx.emit_let(Prim::Const(Const::Atom(self.atom_id(name)))).0;
-        let function = atom(&undefined.function);
-        let modules = undefined.modules_without.iter().map(|module| atom(module)).collect();
-        let (modules_without, _) = ctx.emit_let(Prim::MakeList(modules, None, None));
+        let function = self.ground_var(ctx, &GroundValue::Atom(undefined.function.clone()));
+        let modules = undefined
+            .modules_without
+            .iter()
+            .map(|module| self.ground_var(ctx, &GroundValue::Atom(module.clone())))
+            .collect();
+        let types = self.world.types_mut();
+        let atom = types.atom();
+        let atoms = types.list(atom);
+        let (modules_without, _) = ctx.emit_let(Prim::MakeList(modules, None, None), atoms);
         ctx.set_term(Term::RaiseUndefined {
             receiver,
             function,
@@ -3430,13 +3511,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             reprs.extend(capture.layout.reprs.iter().copied());
         }
         for capture in &entry.physical_captures {
-            let ty = executable
-                .abi
-                .materialized
-                .value_types
-                .get(capture)
-                .copied()
-                .unwrap_or_else(|| self.world.types_mut().any());
+            let ty = executable.abi.materialized.value_types[capture];
             tys.push(ty);
             reprs.push(AbiValueRepr::for_ty(self.world, ty));
         }
@@ -4148,7 +4223,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 ));
             }
         };
-        let fields = fields
+        let fields: Vec<(String, Var)> = fields
             .into_iter()
             .map(|(name, held)| {
                 let value = match held {
@@ -4158,7 +4233,12 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 (name.to_string(), value)
             })
             .collect();
-        let (value, _) = ctx.emit_let(Prim::MakeStruct { module, fields });
+        let field_tys = fields
+            .iter()
+            .map(|(name, var): &(String, Var)| (super::super::types::MapKey::Atom(name.clone()), ctx.ty_of(*var)))
+            .collect::<Vec<_>>();
+        let raised = self.world.types_mut().struct_map(&module, &field_tys);
+        let (value, _) = ctx.emit_let(Prim::MakeStruct { module, fields }, raised);
         let reason = failure.reason().map(|reason| self.reason_var(ctx, reason, subject));
         ctx.set_term(Term::Raise { value, reason });
         Ok(())
@@ -4177,7 +4257,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                         FieldTerm::Literal(term) => self.literal_var(ctx, term),
                     })
                     .collect();
-                ctx.emit_let(Prim::MakeTuple(elements)).0
+                ctx.emit_make_tuple(self.world.types_mut(), elements)
             }
         }
     }
@@ -4244,7 +4324,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 }
             }
         };
-        ctx.emit_let(prim).0
+        let ty = super::semantic::literal_term_ty(self.world, term);
+        ctx.emit_let(prim, ty).0
     }
 
     /// The constant that is `value`. Its known type travels with it: a later
@@ -4260,10 +4341,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 Prim::ConstBitstring(bytes.clone(), 8 * bytes.len() as u64)
             }
         };
-        let var = ctx.emit_let(prim).0;
         let ty = value.ty(self.world.types_mut());
-        ctx.record_value_type(var, ty);
-        var
+        ctx.emit_let(prim, ty).0
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -4524,8 +4603,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         else {
             return Ok(None);
         };
+        let held = ctx.ty_of(subject);
         let types = self.world.types_mut();
-        let held = ctx.value_types.get(&subject).copied().unwrap_or_else(|| types.any());
         let domain = types.map_top();
         let tested_here = types.intersect(*tested, held);
         let in_domain_here = types.intersect(domain, held);
@@ -4591,16 +4670,15 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         let Some(NativeBoundValue::Runtime(var)) = state.values.get(&predicate.subject) else {
             return;
         };
+        let held = ctx.ty_of(*var);
         let types = self.world.types_mut();
         let any = types.any();
-        let held = ctx.value_types.get(var).copied().unwrap_or(any);
         let tuple = types.tuple(&vec![any; *arity as usize]);
         let proven = types.intersect(held, tuple);
         if proven == held {
             return;
         }
-        let (proven_var, _) = ctx.emit_let(Prim::Proven(*var));
-        ctx.record_value_type(proven_var, proven);
+        let (proven_var, _) = ctx.emit_let(Prim::Proven(*var), proven);
         state
             .values
             .insert(predicate.subject, NativeBoundValue::Runtime(proven_var));
@@ -4611,8 +4689,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     /// whose every value the predicate admits passes it, so the question needs
     /// no test and the successor it rules out is never lowered.
     fn settled_by_type(&self, ctx: &NativeFnCtx, var: Var, predicate: &RuntimeTypePredicate) -> Option<bool> {
-        let ty = ctx.value_types.get(&var)?;
-        let held = self.world.types().runtime_type_predicate(ty);
+        let held = self.world.types().runtime_type_predicate(&ctx.ty_of(var));
         if !held.overlaps(predicate) {
             return Some(false);
         }
@@ -4625,7 +4702,10 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         if let Some(admitted) = self.settled_by_type(ctx, var, &predicate) {
             return DispatchAnswer::Static(admitted);
         }
-        let (flag, _) = ctx.emit_let(Prim::RuntimeTypeTest(var, Box::new(predicate)));
+        let (flag, _) = ctx.emit_let(
+            Prim::RuntimeTypeTest(var, Box::new(predicate)),
+            self.world.types_mut().bool(),
+        );
         DispatchAnswer::Runtime(flag)
     }
 
@@ -4681,9 +4761,9 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             let mut matched = DispatchAnswer::Static(true);
             for (position, view) in shape.iter().zip(&views) {
                 let answer = self.lane_form_type_test(ctx, view, position)?;
-                matched = matched.and(ctx, answer);
+                matched = matched.and(ctx, self.world.types_mut().bool(), answer);
             }
-            admitted = admitted.or(ctx, matched);
+            admitted = admitted.or(ctx, self.world.types_mut().bool(), matched);
         }
         Ok(admitted)
     }
@@ -4708,9 +4788,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         let &[source, position] = lanes else {
             return Err(FatalError);
         };
-        let (bit_len, _) = ctx.emit_let(Prim::BinaryBitLen(source));
         let int = self.world.types_mut().int();
-        ctx.record_value_type(bit_len, int);
+        let (bit_len, _) = ctx.emit_let(Prim::BinaryBitLen(source), int);
         let rest = BitMatchField {
             ty: BitType::Binary,
             size: None,
@@ -4719,18 +4798,18 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             unit: None,
             is_last: true,
         };
-        let (whole_bytes, _) = ctx.emit_let(Prim::BitFieldFits {
-            pos: position,
-            bit_len,
-            field: rest,
-        });
-        let bool_ty = self.world.types_mut().bool();
-        ctx.record_value_type(whole_bytes, bool_ty);
+        let (whole_bytes, _) = ctx.emit_let(
+            Prim::BitFieldFits {
+                pos: position,
+                bit_len,
+                field: rest,
+            },
+            self.world.types_mut().bool(),
+        );
         if admitted.whole_bytes {
             return Ok(DispatchAnswer::Runtime(whole_bytes));
         }
-        let (partial_byte, _) = ctx.emit_let(Prim::UnOp(IrUnOp::Not, whole_bytes));
-        ctx.record_value_type(partial_byte, bool_ty);
+        let (partial_byte, _) = ctx.emit_let(Prim::UnOp(IrUnOp::Not, whole_bytes), self.world.types_mut().bool());
         Ok(DispatchAnswer::Runtime(partial_byte))
     }
 
@@ -4776,7 +4855,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     ListRegion::Empty => Prim::IsEmptyList(subject),
                     ListRegion::Cons => Prim::IsListCons(subject),
                 };
-                let (var, _) = ctx.emit_let(question);
+                let (var, _) = ctx.emit_let(question, self.world.types_mut().bool());
                 var
             }
             Region::TupleArity(arity) => {
@@ -4811,14 +4890,26 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     KeyRead::Module(_) => return Ok(RegionOutcome::Answer(DispatchAnswer::Static(true))),
                     KeyRead::Slot { module, field, .. } => {
                         let base = self.dispatch_subject_var(ctx, plan, state, subject)?;
-                        let (held, _) = ctx.emit_let(Prim::StructKeyHeld { base, module, field });
+                        let (held, _) = ctx.emit_let(
+                            Prim::StructKeyHeld { base, module, field },
+                            self.world.types_mut().bool(),
+                        );
                         return Ok(RegionOutcome::Answer(DispatchAnswer::Runtime(held)));
                     }
                     KeyRead::Scan | KeyRead::Runtime => {}
                 }
                 let map_var = self.dispatch_subject_var(ctx, plan, state, subject)?;
                 let key_var = self.dispatch_key_var(ctx, plan, state, key)?;
-                let (value, _) = ctx.emit_let(Prim::MatcherMapGet(map_var, key_var));
+                // The value at the key where the map holds it. Where it does
+                // not, the miss this answers is only ever asked `IsMapMiss`.
+                let types = self.world.types_mut();
+                let key_ty = ctx.ty_of(key_var);
+                let at = match types.as_atom_singleton(&key_ty) {
+                    Some(name) => super::super::types::KeyAt::Exact(super::super::types::MapKey::Atom(name)),
+                    None => super::super::types::KeyAt::OfType(key_ty),
+                };
+                let held = types.value_at(&ctx.ty_of(map_var), &at);
+                let (value, _) = ctx.emit_let(Prim::MatcherMapGet(map_var, key_var), held);
                 for result in &evidence.projections {
                     if let crate::dispatch_matrix::SubjectSource::Projection(projection) = plan.subject(*result)
                         && projection.source == subject
@@ -4827,9 +4918,12 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                         state.values.insert(*result, NativeBoundValue::Runtime(value));
                     }
                 }
-                let (is_miss, _) = ctx.emit_let(Prim::IsMapMiss(value));
-                let (false_v, _) = ctx.emit_let(Prim::Const(Const::False));
-                let (var, _) = ctx.emit_let(Prim::BinOp(IrBinOp::Identical, is_miss, false_v));
+                let (is_miss, _) = ctx.emit_let(Prim::IsMapMiss(value), self.world.types_mut().bool());
+                let false_v = self.ground_var(ctx, &GroundValue::Bool(false));
+                let (var, _) = ctx.emit_let(
+                    Prim::BinOp(IrBinOp::Identical, is_miss, false_v),
+                    self.world.types_mut().bool(),
+                );
                 var
             }
             Region::Equal(ComparisonValue::Const(value)) => {
@@ -4843,7 +4937,10 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 }
                 let subject = self.dispatch_subject_var(ctx, plan, state, subject)?;
                 let expected = lower_dispatch_const(ctx, &self.atoms, self.world.types_mut(), value)?;
-                let (var, _) = ctx.emit_let(Prim::BinOp(IrBinOp::Identical, subject, expected));
+                let (var, _) = ctx.emit_let(
+                    Prim::BinOp(IrBinOp::Identical, subject, expected),
+                    self.world.types_mut().bool(),
+                );
                 var
             }
             Region::Guard(guard) => {
@@ -4859,13 +4956,19 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             Region::Equal(ComparisonValue::Pinned(pinned)) => {
                 let subject = self.dispatch_subject_var(ctx, plan, state, subject)?;
                 let pinned = self.dispatch_pinned_var(state, *pinned)?;
-                let (var, _) = ctx.emit_let(Prim::BinOp(IrBinOp::Identical, subject, pinned));
+                let (var, _) = ctx.emit_let(
+                    Prim::BinOp(IrBinOp::Identical, subject, pinned),
+                    self.world.types_mut().bool(),
+                );
                 var
             }
             Region::Equal(ComparisonValue::Subject(earlier)) => {
                 let subject = self.dispatch_subject_var(ctx, plan, state, subject)?;
                 let earlier = self.dispatch_subject_var(ctx, plan, state, *earlier)?;
-                let (var, _) = ctx.emit_let(Prim::BinOp(IrBinOp::Identical, subject, earlier));
+                let (var, _) = ctx.emit_let(
+                    Prim::BinOp(IrBinOp::Identical, subject, earlier),
+                    self.world.types_mut().bool(),
+                );
                 var
             }
             Region::Bitstring(shape) => return self.lower_bitstring_region(ctx, plan, subject, shape, state),
@@ -4893,16 +4996,20 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             ExternReturn::Scalar(ExternTy::I64),
         );
         let callsite = ctx.fresh_callsite();
-        let (property, _) = ctx.emit_let(Prim::Extern(
-            callsite,
-            extern_id,
-            vec![ExternArg::fixed(subject, ExternTy::StoredValue)],
-        ));
         let int = self.world.types_mut().int();
-        ctx.record_value_type(property, int);
-        let (expected, _) = ctx.emit_let(Prim::Const(Const::Int(i64::from(size))));
-        ctx.record_value_type(expected, int);
-        let (is_size, _) = ctx.emit_let(Prim::BinOp(IrBinOp::Identical, property, expected));
+        let (property, _) = ctx.emit_let(
+            Prim::Extern(
+                callsite,
+                extern_id,
+                vec![ExternArg::fixed(subject, ExternTy::StoredValue)],
+            ),
+            int,
+        );
+        let (expected, _) = ctx.emit_let(Prim::Const(Const::Int(i64::from(size))), int);
+        let (is_size, _) = ctx.emit_let(
+            Prim::BinOp(IrBinOp::Identical, property, expected),
+            self.world.types_mut().bool(),
+        );
         Ok(is_size)
     }
 
@@ -4921,11 +5028,14 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         let Some(fail_b) = fail else {
             return Ok(value);
         };
-        let answer = ctx.builder.fresh_var();
+        let types = self.world.types_mut();
+        let failed = types.bool_lit(false);
+        let answered = types.union(ctx.ty_of(value), failed);
+        let answer = ctx.typed_params([&answered])[0];
         let done_b = ctx.builder.block(vec![answer]);
         ctx.set_term(Term::Goto(done_b, vec![value]));
         ctx.current_block = fail_b;
-        let (false_value, _) = ctx.emit_let(Prim::Const(Const::False));
+        let false_value = self.ground_var(ctx, &GroundValue::Bool(false));
         ctx.set_term(Term::Goto(done_b, vec![false_value]));
         ctx.current_block = done_b;
         Ok(answer)
@@ -4942,10 +5052,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         Ok(match expr {
             PatternGuardExpr::Const(value) => lower_dispatch_const(ctx, &self.atoms, self.world.types_mut(), value)?,
             PatternGuardExpr::EmptyList => {
-                let empty = ctx.emit_let(Prim::MakeList(Vec::new(), None, None)).0;
                 let ty = self.world.types_mut().empty_list();
-                ctx.record_value_type(empty, ty);
-                empty
+                ctx.emit_let(Prim::MakeList(Vec::new(), None, None), ty).0
             }
             PatternGuardExpr::Subject(subject) => self.dispatch_subject_var(ctx, plan, state, *subject)?,
             PatternGuardExpr::Unary {
@@ -4970,7 +5078,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 prepared,
                 dispatch,
             } => self.lower_guard_dispatch(ctx, plan, state, inputs, prepared, dispatch, fail)?,
-            PatternGuardExpr::Fails => Self::fail_guard(ctx, fail),
+            PatternGuardExpr::Fails => self.fail_guard(ctx, fail),
             PatternGuardExpr::Extern { extern_fn, args } => {
                 self.lower_guard_extern(ctx, plan, state, extern_fn, args, fail)?
             }
@@ -4982,14 +5090,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     /// comparison or a `not`. Recording that lets an enclosing `and`, `or` or
     /// `not` take the answer without testing it.
     fn emit_guard_boolean(&mut self, ctx: &mut NativeFnCtx, prim: Prim) -> Var {
-        let (answer, _) = ctx.emit_let(prim);
-        self.record_guard_boolean(ctx, answer);
-        answer
-    }
-
-    fn record_guard_boolean(&mut self, ctx: &mut NativeFnCtx, answer: Var) {
-        let boolean = self.world.types_mut().bool();
-        ctx.record_value_type(answer, boolean);
+        ctx.emit_let(prim, self.world.types_mut().bool()).0
     }
 
     /// An operand of `and`, `or` or `not`. In a guard an error fails the
@@ -5004,18 +5105,25 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         fail: &mut Option<BlockId>,
     ) -> Result<Var, FatalError> {
         let value = self.lower_guard_expr(ctx, plan, state, expr, fail)?;
-        let proven = ctx.value_types.get(&value).copied().is_some_and(|ty| {
-            let boolean = self.world.types_mut().bool();
-            self.world.types().is_subtype(&ty, &boolean)
-        });
+        let boolean = self.world.types_mut().bool();
+        let proven = self.world.types().is_subtype(&ctx.ty_of(value), &boolean);
         if proven {
             return Ok(value);
         }
-        let (true_v, _) = ctx.emit_let(Prim::Const(Const::True));
-        let (false_v, _) = ctx.emit_let(Prim::Const(Const::False));
-        let (is_true, _) = ctx.emit_let(Prim::BinOp(IrBinOp::Identical, value, true_v));
-        let (is_false, _) = ctx.emit_let(Prim::BinOp(IrBinOp::Identical, value, false_v));
-        let (is_boolean, _) = ctx.emit_let(Prim::BinOp(IrBinOp::Or, is_true, is_false));
+        let true_v = self.ground_var(ctx, &GroundValue::Bool(true));
+        let false_v = self.ground_var(ctx, &GroundValue::Bool(false));
+        let (is_true, _) = ctx.emit_let(
+            Prim::BinOp(IrBinOp::Identical, value, true_v),
+            self.world.types_mut().bool(),
+        );
+        let (is_false, _) = ctx.emit_let(
+            Prim::BinOp(IrBinOp::Identical, value, false_v),
+            self.world.types_mut().bool(),
+        );
+        let (is_boolean, _) = ctx.emit_let(
+            Prim::BinOp(IrBinOp::Or, is_true, is_false),
+            self.world.types_mut().bool(),
+        );
         let boolean_b = ctx.builder.block(vec![]);
         let fail_b = *fail.get_or_insert_with(|| ctx.builder.block(vec![]));
         ctx.set_term(Term::If {
@@ -5043,7 +5151,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         fail: &mut Option<BlockId>,
     ) -> Result<Var, FatalError> {
         let lhs = self.lower_guard_boolean(ctx, plan, state, lhs, fail)?;
-        let answer = ctx.builder.fresh_var();
+        let boolean = self.world.types_mut().bool();
+        let answer = ctx.typed_params([&boolean])[0];
         let done_b = ctx.builder.block(vec![answer]);
         let rhs_b = ctx.builder.block(vec![]);
         let decided_b = ctx.builder.block(vec![]);
@@ -5064,18 +5173,13 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             origin: BranchOrigin::ClauseDispatch,
         });
         ctx.current_block = decided_b;
-        let (decided, _) = ctx.emit_let(Prim::Const(if decided_when_truthy {
-            Const::True
-        } else {
-            Const::False
-        }));
+        let decided = self.ground_var(ctx, &GroundValue::Bool(decided_when_truthy));
         ctx.set_term(Term::Goto(done_b, vec![decided]));
         ctx.current_block = rhs_b;
         // What the right side builds exists only on the path that reaches it.
         let rhs = self.lower_guard_boolean(ctx, plan, &mut state.clone(), rhs, fail)?;
         ctx.set_term(Term::Goto(done_b, vec![rhs]));
         ctx.current_block = done_b;
-        self.record_guard_boolean(ctx, answer);
         Ok(answer)
     }
 
@@ -5095,14 +5199,14 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         if self.world.types().is_empty(&returned) {
             // Its contract says the call raises for every row it can be
             // given here, and a raise fails the guard: the call is not made.
-            return Ok(Self::fail_guard(ctx, fail));
+            return Ok(self.fail_guard(ctx, fail));
         }
         let mut extern_args = Vec::with_capacity(args.len());
         for (arg, ty) in args.iter().zip(&extern_fn.params) {
             let var = self.lower_guard_expr(ctx, plan, state, arg, fail)?;
             if *ty == ExternTy::BinaryCursor {
                 // A guard holds the binary whole: its view starts at 0.
-                let from_the_start = ctx.emit_let(Prim::Const(Const::Int(0))).0;
+                let from_the_start = self.ground_var(ctx, &GroundValue::Int(0));
                 extern_args.push(ExternArg::fixed(var, ExternTy::Any));
                 extern_args.push(ExternArg::fixed(from_the_start, ExternTy::I64));
             } else {
@@ -5114,7 +5218,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         let prim = Prim::Extern(callsite, extern_id, extern_args);
         let var = match &extern_fn.ret {
             ExternReturn::Checked(..) => {
-                let (values, _) = ctx.emit_let_many(2, prim);
+                let boolean = self.world.types_mut().bool();
+                let (values, _) = ctx.emit_let_many(prim, &[returned, boolean]);
                 let ok_b = ctx.builder.block(vec![]);
                 let fail_b = *fail.get_or_insert_with(|| ctx.builder.block(vec![]));
                 ctx.set_term(Term::If {
@@ -5126,9 +5231,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 ctx.current_block = ok_b;
                 values[0]
             }
-            ExternReturn::Scalar(_) => ctx.emit_let(prim).0,
+            ExternReturn::Scalar(_) => ctx.emit_let(prim, returned).0,
         };
-        ctx.record_value_type(var, returned);
         Ok(var)
     }
 
@@ -5148,11 +5252,11 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
 
     /// Leaves the guard through its failure block. What follows in the
     /// expression is unreachable, and goes on in a block nothing enters.
-    fn fail_guard(ctx: &mut NativeFnCtx, fail: &mut Option<BlockId>) -> Var {
+    fn fail_guard(&mut self, ctx: &mut NativeFnCtx, fail: &mut Option<BlockId>) -> Var {
         let fail_b = *fail.get_or_insert_with(|| ctx.builder.block(vec![]));
         ctx.set_term(Term::Goto(fail_b, vec![]));
         ctx.current_block = ctx.builder.block(vec![]);
-        ctx.emit_let(Prim::Const(Const::False)).0
+        self.ground_var(ctx, &GroundValue::Bool(false))
     }
 
     fn guard_extern_id(&mut self, extern_fn: &GuardExtern) -> ExternId {
@@ -5194,11 +5298,25 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         dispatch: &crate::dispatch_matrix::pattern::PatternGuardDispatch<Ty>,
         fail: &mut Option<BlockId>,
     ) -> Result<Var, FatalError> {
+        let pins = pinned_types(ctx, state);
+        let roots = super::dispatch::guard_exprs_tys(self.world, parent_plan, &state.roots, &pins, inputs)
+            .map_err(|untyped| self.untyped_guard_value(untyped))?;
+        let mut answered = self.world.types_mut().none();
+        for body in &dispatch.bodies {
+            let body = super::dispatch::guard_expr_ty(self.world, &dispatch.plan, &roots, &[], body)
+                .map_err(|untyped| self.untyped_guard_value(untyped))?;
+            answered = self.world.types_mut().union(answered, body);
+        }
+        if self.world.types().is_empty(&answered) {
+            // Every body fails for what this call hands the helper: the call
+            // fails the guard and is not made.
+            return Ok(self.fail_guard(ctx, fail));
+        }
         let input_vars = inputs
             .iter()
             .map(|input| self.lower_guard_expr(ctx, parent_plan, state, input, fail))
             .collect::<Result<Vec<_>, _>>()?;
-        let done_value = ctx.builder.fresh_var();
+        let done_value = ctx.typed_params([&answered])[0];
         let done_b = ctx.builder.block(vec![done_value]);
         let prepared = prepared_keys
             .iter()
@@ -5212,9 +5330,6 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let pins = pinned_types(ctx, state);
-        let roots = super::dispatch::guard_exprs_tys(self.world, parent_plan, &state.roots, &pins, inputs)
-            .map_err(|untyped| self.untyped_guard_value(untyped))?;
         let mut dispatch_state = DispatchState::resolved(
             input_vars,
             Vec::new(),
@@ -5225,40 +5340,17 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         )
         .proven(roots)
         .reading(guard_body_subjects(&dispatch.bodies));
-        let mut answers = Vec::new();
         self.lower_dispatch_graph(
             ctx,
             &dispatch.plan,
             BranchOrigin::ClauseDispatch,
             &mut dispatch_state,
             &mut |lowerer, ctx, leaf, state| {
-                lowerer.lower_guard_dispatch_leaf(
-                    ctx,
-                    &dispatch.plan,
-                    &dispatch.bodies,
-                    leaf,
-                    done_b,
-                    &mut answers,
-                    fail,
-                    state,
-                )
+                lowerer.lower_guard_dispatch_leaf(ctx, &dispatch.plan, &dispatch.bodies, leaf, done_b, fail, state)
             },
         )?;
-        if let Some(ty) = self.join_type(ctx, &answers) {
-            ctx.record_value_type(done_value, ty);
-        }
         ctx.current_block = done_b;
         Ok(done_value)
-    }
-
-    /// The type the join of a guard dispatch's bodies holds: the union of what
-    /// each body answered. The join takes the lane that type has, so bodies that
-    /// all answer an integer meet in a raw integer and the guard that reads it
-    /// never sees a box. One body of unknown type leaves the join untyped.
-    fn join_type(&mut self, ctx: &NativeFnCtx, answers: &[Var]) -> Option<Ty> {
-        let mut tys = answers.iter().map(|answer| ctx.value_types.get(answer).copied());
-        let first = tys.next()??;
-        tys.try_fold(first, |joined, ty| Some(self.world.types_mut().union(joined, ty?)))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -5269,7 +5361,6 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         bodies: &[PatternGuardExpr<Ty>],
         leaf: DispatchLeaf,
         done_b: BlockId,
-        answers: &mut Vec<Var>,
         fail: &mut Option<BlockId>,
         state: &mut DispatchState,
     ) -> Result<(), FatalError> {
@@ -5299,7 +5390,6 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     return Ok(());
                 }
                 let value = self.lower_guard_expr(ctx, plan, state, body, fail)?;
-                answers.push(value);
                 ctx.set_term(Term::Goto(done_b, vec![value]));
                 Ok(())
             }
@@ -5347,8 +5437,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             ),
             (None, Some(position)) => (position, FieldStart::PastCursor(Some(0))),
             (None, None) => {
-                let (zero, _) = ctx.emit_let(Prim::Const(Const::Int(0)));
-                ctx.record_value_type(zero, int);
+                let (zero, _) = ctx.emit_let(Prim::Const(Const::Int(0)), int);
                 (zero, FieldStart::Fixed(0))
             }
         };
@@ -5453,9 +5542,10 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         }
 
         if shape.require_done {
-            let (exhausted, _) = ctx.emit_let(Prim::BinOp(IrBinOp::Identical, pos, bit_len));
-            let bool_ty = self.world.types_mut().bool();
-            ctx.record_value_type(exhausted, bool_ty);
+            let (exhausted, _) = ctx.emit_let(
+                Prim::BinOp(IrBinOp::Identical, pos, bit_len),
+                self.world.types_mut().bool(),
+            );
             let matched_b = ctx.builder.block(vec![]);
             ctx.set_term(Term::If {
                 cond: exhausted,
@@ -5499,14 +5589,12 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     Some(_) => Prim::BinaryBitLen(source),
                     None => Prim::BitstringBitLen(source),
                 };
-                let (bit_len, _) = ctx.emit_let(prim);
-                ctx.record_value_type(bit_len, int);
+                let (bit_len, _) = ctx.emit_let(prim, int);
                 BinaryFacts { bit_len, base: None }
             }
         };
         if reads_bytes && facts.base.is_none() {
-            let (base, _) = ctx.emit_let(Prim::BitstringBase(source));
-            ctx.record_value_type(base, int);
+            let (base, _) = ctx.emit_let(Prim::BitstringBase(source), int);
             facts.base = Some(base);
         }
         state.binary_facts.insert(source, facts);
@@ -5606,13 +5694,15 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         };
         let float = self.world.types_mut().float();
         if let Some((byte_offset, bits)) = field.inline_float(start) {
-            let (value, _) = ctx.emit_let(Prim::BitReadFloat {
-                base: base_of_subject()?,
-                byte_offset,
-                bits,
-                endian: field.endian,
-            });
-            ctx.record_value_type(value, float);
+            let (value, _) = ctx.emit_let(
+                Prim::BitReadFloat {
+                    base: base_of_subject()?,
+                    byte_offset,
+                    bits,
+                    endian: field.endian,
+                },
+                float,
+            );
             return Ok(value);
         }
         let prim = match (start.load(), field.whole_byte_integer_width()) {
@@ -5632,14 +5722,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 field: field.clone(),
             },
         };
-        let (value, _) = ctx.emit_let(prim);
-        if field.ty.reads_as_integer() {
-            let int = self.world.types_mut().int();
-            ctx.record_value_type(value, int);
-        } else if field.ty == BitType::Float {
-            ctx.record_value_type(value, float);
-        }
-        Ok(value)
+        let read = bit_field_ty(self.world.types_mut(), field.ty);
+        Ok(ctx.emit_let(prim, read).0)
     }
 
     /// Whether `field` fits at `pos`, and for a field the runtime decodes
@@ -5657,24 +5741,26 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         let int = self.world.types_mut().int();
         let bool_ty = self.world.types_mut().bool();
         if !asks_runtime {
-            let (fits, _) = ctx.emit_let(Prim::BitFieldFits {
-                pos,
-                bit_len,
-                field: field.clone(),
-            });
-            ctx.record_value_type(fits, bool_ty);
+            let (fits, _) = ctx.emit_let(
+                Prim::BitFieldFits {
+                    pos,
+                    bit_len,
+                    field: field.clone(),
+                },
+                bool_ty,
+            );
             return (fits, None);
         }
-        let (end, _) = ctx.emit_let(Prim::BitFieldEnd {
-            source,
-            pos,
-            field: field.clone(),
-        });
-        ctx.record_value_type(end, int);
-        let (zero, _) = ctx.emit_let(Prim::Const(Const::Int(0)));
-        ctx.record_value_type(zero, int);
-        let (fits, _) = ctx.emit_let(Prim::BinOp(IrBinOp::Ge, end, zero));
-        ctx.record_value_type(fits, bool_ty);
+        let (end, _) = ctx.emit_let(
+            Prim::BitFieldEnd {
+                source,
+                pos,
+                field: field.clone(),
+            },
+            int,
+        );
+        let (zero, _) = ctx.emit_let(Prim::Const(Const::Int(0)), int);
+        let (fits, _) = ctx.emit_let(Prim::BinOp(IrBinOp::Ge, end, zero), bool_ty);
         (fits, Some(end))
     }
 
@@ -5688,9 +5774,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
 
     /// Leave for `miss` unless the float `value` is finite.
     fn require_finite(&mut self, ctx: &mut NativeFnCtx, value: Var, miss: BlockId) {
-        let (finite, _) = ctx.emit_let(Prim::FloatIsFinite(value));
-        let bool_ty = self.world.types_mut().bool();
-        ctx.record_value_type(finite, bool_ty);
+        let (finite, _) = ctx.emit_let(Prim::FloatIsFinite(value), self.world.types_mut().bool());
         let next_b = ctx.builder.block(vec![]);
         ctx.set_term(Term::If {
             cond: finite,
@@ -5704,9 +5788,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     /// Leave for `miss` unless `pos` is within the binary. A value that is not
     /// a binary has length -1, which no position is within.
     fn require_binary(&mut self, ctx: &mut NativeFnCtx, pos: Var, bit_len: Var, miss: BlockId) {
-        let (within, _) = ctx.emit_let(Prim::BinOp(IrBinOp::Ge, bit_len, pos));
-        let bool_ty = self.world.types_mut().bool();
-        ctx.record_value_type(within, bool_ty);
+        let (within, _) = ctx.emit_let(Prim::BinOp(IrBinOp::Ge, bit_len, pos), self.world.types_mut().bool());
         let next_b = ctx.builder.block(vec![]);
         ctx.set_term(Term::If {
             cond: within,
@@ -5720,9 +5802,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     /// The position after a field of known width that starts at `pos`; the
     /// position after a field the runtime decodes is the runtime's answer.
     fn emit_bit_next(&mut self, ctx: &mut NativeFnCtx, pos: Var, field: BitMatchField) -> Var {
-        let (next, _) = ctx.emit_let(Prim::BitFieldNext { pos, field });
         let int = self.world.types_mut().int();
-        ctx.record_value_type(next, int);
+        let (next, _) = ctx.emit_let(Prim::BitFieldNext { pos, field }, int);
         next
     }
 
@@ -5924,11 +6005,10 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         subject: SubjectId,
         prim: Prim,
     ) -> NativeBoundValue {
-        let (var, _) = ctx.emit_let(prim);
         let pins = pinned_types(ctx, state);
         let types = self.world.types_mut();
         let ty = project_subject(types, plan, &state.roots, &pins, subject);
-        ctx.record_value_type(var, ty);
+        let (var, _) = ctx.emit_let(prim, ty);
         NativeBoundValue::Runtime(var)
     }
 
@@ -5966,7 +6046,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             ComparisonValue::Const(GroundValue::Atom(name)) => Some(name.clone()),
             ComparisonValue::Pinned(pinned) => {
                 let var = state.bindings.pinned.get(pinned.0 as usize)?;
-                self.world.types().as_atom_singleton(ctx.value_types.get(var)?)
+                self.world.types().as_atom_singleton(&ctx.ty_of(*var))
             }
             ComparisonValue::Const(_) | ComparisonValue::Subject(_) => None,
         }
@@ -6218,7 +6298,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     ) -> Result<Var, FatalError> {
         let var = match value {
             NativeBoundValue::Absent if ty.is_some_and(|ty| self.ty_is_exact_empty_list(ty)) => {
-                ctx.emit_let(Prim::MakeList(Vec::new(), None, None)).0
+                let empty = self.world.types_mut().empty_list();
+                ctx.emit_let(Prim::MakeList(Vec::new(), None, None), empty).0
             }
             NativeBoundValue::Absent => {
                 return Err(incomplete_native_program(
@@ -6233,9 +6314,6 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             NativeBoundValue::Runtime(var) => *var,
             NativeBoundValue::Transport { shape, lanes } => self.materialize_transport_value(ctx, *shape, lanes)?,
         };
-        if let Some(ty) = ty {
-            ctx.value_types.entry(var).or_insert(ty);
-        }
         Ok(var)
     }
 
@@ -6253,8 +6331,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             }
             NativeBoundValue::Runtime(source) => {
                 let int = self.world.types_mut().int();
-                let (position, _) = ctx.emit_let(Prim::Const(Const::Int(0)));
-                ctx.record_value_type(position, int);
+                let (position, _) = ctx.emit_let(Prim::Const(Const::Int(0)), int);
                 Ok((*source, position))
             }
             NativeBoundValue::Absent | NativeBoundValue::Transport { .. } => Err(FatalError),
@@ -6278,14 +6355,15 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             unit: None,
             is_last: true,
         };
-        let (whole, _) = ctx.emit_let(Prim::BitReadField {
-            source,
-            pos: position,
-            field: rest,
-        });
-        if let Some(ty) = ctx.value_types.get(&source).copied() {
-            ctx.record_value_type(whole, ty);
-        }
+        let source_ty = ctx.ty_of(source);
+        let (whole, _) = ctx.emit_let(
+            Prim::BitReadField {
+                source,
+                pos: position,
+                field: rest,
+            },
+            source_ty,
+        );
         ctx.whole_cursors.insert((source, position), (ctx.current_block, whole));
         whole
     }
@@ -6334,7 +6412,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 for field in self.transport_field_views(shape, lanes)? {
                     vars.push(self.materialize_native_value(ctx, None, &field)?);
                 }
-                Ok(ctx.emit_let(Prim::MakeTuple(vars)).0)
+                Ok(ctx.emit_make_tuple(self.world.types_mut(), vars))
             }
             ShapeDescr::Union { .. } => self.materialize_union_lanes(ctx, shape, lanes),
             ShapeDescr::Callable(callable) => {
@@ -6400,6 +6478,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         ctx: &mut NativeFnCtx,
         boundary: NativeCallableBoundaryId,
         captures: Vec<Var>,
+        ty: Ty,
     ) -> Var {
         let identity = self.callable_boundaries[boundary.as_u32() as usize].identity_fn;
         let prim = if captures.is_empty() {
@@ -6407,7 +6486,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         } else {
             Prim::MakeClosure(ctx.fresh_callsite(), identity, captures)
         };
-        ctx.emit_let(prim).0
+        ctx.emit_let(prim, ty).0
     }
 
     fn transport_tuple_field(
@@ -6532,6 +6611,24 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     /// The layout of one field of a tuple or the capture of a callable. Shapes
     /// are interned and never change, so a caller that must call `&mut self`
     /// between fields reads each layout when it needs it.
+    /// The type capture `index` of a closure of type `closure` holds: what
+    /// each closure literal of that type holds there, or, where the type
+    /// names no literal (a closure folded to `fun`), what the one lane its
+    /// layout travels in carries.
+    fn capture_ty(&mut self, closure: Ty, index: usize, layout: TransportLayout) -> Ty {
+        if let Some(captured) = self.world.types_mut().closure_capture(&closure, index) {
+            return captured;
+        }
+        match self.world.layout_lane_ids(layout).as_slice() {
+            [lane] => self.world.lane(*lane).ty,
+            lanes => panic!(
+                "native lowering invariant failed: capture {index} of a closure of type {} travels in {} lanes and its type names none of them",
+                self.world.types().display(&closure),
+                lanes.len()
+            ),
+        }
+    }
+
     fn field_layout(&self, shape: ShapeId, index: usize) -> TransportLayout {
         self.world.field_layouts(shape).expect("a composite shape has fields")[index]
     }
@@ -6553,10 +6650,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         }
         let tuple = self.materialize_native_value(ctx, None, value)?;
         Ok((0..arity)
-            .map(|index| {
-                let (var, _) = ctx.emit_let(Prim::TupleField(tuple, index as u32));
-                NativeBoundValue::Runtime(var)
-            })
+            .map(|index| NativeBoundValue::Runtime(ctx.emit_tuple_field(self.world.types_mut(), tuple, index as u32)))
             .collect())
     }
 
@@ -6696,10 +6790,14 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                         if self.world.layout_width(layout) == 0 {
                             continue;
                         }
-                        let (capture, _) = ctx.emit_let(Prim::ClosureCapture {
-                            closure: *var,
-                            index: index as u32,
-                        });
+                        let captured = self.capture_ty(ctx.ty_of(*var), index, layout);
+                        let (capture, _) = ctx.emit_let(
+                            Prim::ClosureCapture {
+                                closure: *var,
+                                index: index as u32,
+                            },
+                            captured,
+                        );
                         self.encode_transport_layout(
                             ctx,
                             executable,
@@ -7135,7 +7233,8 @@ fn share_native_values(ctx: &mut NativeFnCtx, env: &ValueEnv, values: impl IntoI
         };
         for var in vars {
             if shared.insert(*var) {
-                ctx.emit_let(Prim::Share(*var));
+                let shared_ty = ctx.ty_of(*var);
+                ctx.emit_let(Prim::Share(*var), shared_ty);
             }
         }
     }
@@ -7199,10 +7298,7 @@ fn native_block_param_reprs(
     let mut reprs = HashMap::default();
     for block in &fn_ir.blocks {
         for param in &block.params {
-            let ty = value_types
-                .get(param)
-                .copied()
-                .unwrap_or_else(|| world.types_mut().any());
+            let ty = super::super::native_codegen::type_pred::born_ty(value_types, *param);
             reprs.insert(*param, AbiValueRepr::for_ty(world, ty));
         }
     }
@@ -7234,23 +7330,23 @@ enum RegionOutcome {
 impl DispatchAnswer {
     /// Both answers, with the settled side folded away rather than emitted as a
     /// constant to combine against.
-    fn and(self, ctx: &mut NativeFnCtx, other: Self) -> Self {
+    fn and(self, ctx: &mut NativeFnCtx, boolean: Ty, other: Self) -> Self {
         match (self, other) {
             (Self::Static(false), _) | (_, Self::Static(false)) => Self::Static(false),
             (Self::Static(true), answer) | (answer, Self::Static(true)) => answer,
             (Self::Runtime(left), Self::Runtime(right)) => {
-                Self::Runtime(ctx.emit_let(Prim::BinOp(IrBinOp::And, left, right)).0)
+                Self::Runtime(ctx.emit_let(Prim::BinOp(IrBinOp::And, left, right), boolean).0)
             }
         }
     }
 
     /// Either answer, folded the same way.
-    fn or(self, ctx: &mut NativeFnCtx, other: Self) -> Self {
+    fn or(self, ctx: &mut NativeFnCtx, boolean: Ty, other: Self) -> Self {
         match (self, other) {
             (Self::Static(true), _) | (_, Self::Static(true)) => Self::Static(true),
             (Self::Static(false), answer) | (answer, Self::Static(false)) => answer,
             (Self::Runtime(left), Self::Runtime(right)) => {
-                Self::Runtime(ctx.emit_let(Prim::BinOp(IrBinOp::Or, left, right)).0)
+                Self::Runtime(ctx.emit_let(Prim::BinOp(IrBinOp::Or, left, right), boolean).0)
             }
         }
     }
@@ -7258,12 +7354,7 @@ impl DispatchAnswer {
 
 /// The type each pinned operand of the plan holds, as lowering recorded it.
 fn pinned_types(ctx: &NativeFnCtx, state: &DispatchState) -> Vec<Option<Ty>> {
-    state
-        .bindings
-        .pinned
-        .iter()
-        .map(|var| ctx.value_types.get(var).copied())
-        .collect()
+    state.bindings.pinned.iter().map(|var| Some(ctx.ty_of(*var))).collect()
 }
 
 #[derive(Clone)]
@@ -7762,10 +7853,8 @@ impl NativeFnCtx {
     /// Calls machine function `callee` on `args` and answers the lanes it
     /// returns, of types `result_tys`.
     fn emit_machine_call(&mut self, callee: FnId, args: Vec<Var>, result_tys: &[Ty]) -> Vec<Var> {
-        let (lanes, _) = self.emit_let_many(result_tys.len(), Prim::MachineCall(callee, args));
-        for (lane, ty) in lanes.iter().zip(result_tys) {
-            self.record_lane_type(*lane, *ty);
-        }
+        let (lanes, _) = self.emit_let_many(Prim::MachineCall(callee, args), result_tys);
+        self.lane_typed.extend(lanes.iter().copied());
         lanes
     }
 
@@ -7785,7 +7874,8 @@ impl NativeFnCtx {
             .collect()
     }
 
-    fn emit_let(&mut self, prim: Prim) -> (Var, usize) {
+    /// Binds `prim` to a new `Var` of type `ty`: every `Var` is born typed.
+    fn emit_let(&mut self, prim: Prim, ty: Ty) -> (Var, usize) {
         let provenance = match &prim {
             Prim::Const(_) | Prim::ConstBitstring(..) => Some(Provenance::Literal(prim.clone())),
             Prim::MakeMap {
@@ -7807,6 +7897,7 @@ impl NativeFnCtx {
         let idx = *stmt_idx;
         *stmt_idx += 1;
         let var = self.builder.let_(self.current_block, prim);
+        self.record_value_type(var, ty);
         if let Some(provenance) = provenance {
             self.provenance.insert(var, provenance);
         }
@@ -7827,16 +7918,49 @@ impl NativeFnCtx {
         }
     }
 
-    fn emit_let_many(&mut self, arity: usize, prim: Prim) -> (Vec<Var>, usize) {
+    /// Binds each result of `prim` to a new `Var`, typed by `tys` in order.
+    fn emit_let_many(&mut self, prim: Prim, tys: &[Ty]) -> (Vec<Var>, usize) {
         let stmt_idx = self.stmt_counts.entry(self.current_block).or_insert(0);
         let idx = *stmt_idx;
         *stmt_idx += 1;
-        let vars = self.builder.let_many(self.current_block, arity, prim);
+        let vars = self.builder.let_many(self.current_block, tys.len(), prim);
+        for (var, ty) in vars.iter().zip(tys) {
+            self.record_value_type(*var, *ty);
+        }
         (vars, idx)
     }
 
     fn fresh_callsite(&self) -> CallsiteIdent {
         CallsiteIdent::from_source(Span::DUMMY)
+    }
+
+    /// The type `var` was born with.
+    fn ty_of(&self, var: Var) -> Ty {
+        *self.value_types.get(&var).unwrap_or_else(|| {
+            panic!(
+                "native lowering invariant failed: {var:?} was born without a type in {:?}",
+                self.origin
+            )
+        })
+    }
+
+    /// Emits `prim` for its effect alone. The variable it binds holds no
+    /// value, so its type is `none`.
+    fn emit_effect(&mut self, types: &mut Types, prim: Prim) {
+        self.emit_let(prim, types.none());
+    }
+
+    /// Reads field `index` of `tuple`: a value of that field of the tuple's type.
+    fn emit_tuple_field(&mut self, types: &mut Types, tuple: Var, index: u32) -> Var {
+        let ty = types.tuple_field_type(&self.ty_of(tuple), index as usize);
+        self.emit_let(Prim::TupleField(tuple, index), ty).0
+    }
+
+    /// Builds the tuple of `fields`: a value of the tuple of their types.
+    fn emit_make_tuple(&mut self, types: &mut Types, fields: Vec<Var>) -> Var {
+        let tys = fields.iter().map(|field| self.ty_of(*field)).collect::<Vec<_>>();
+        let ty = types.tuple(&tys);
+        self.emit_let(Prim::MakeTuple(fields), ty).0
     }
 
     /// A `Var` has one type for its whole life. Recording a second, different
@@ -8080,9 +8204,7 @@ fn lower_dispatch_const(
         DispatchShape::Nil => Prim::Const(Const::Nil),
         DispatchShape::Utf8Binary(bytes) => Prim::ConstBitstring(bytes.to_vec(), (bytes.len() * 8) as u64),
     };
-    let var = ctx.emit_let(prim).0;
-    ctx.record_value_type(var, value.ty(types));
-    Ok(var)
+    Ok(ctx.emit_let(prim, value.ty(types)).0)
 }
 
 fn lower_binop(op: crate::ast::BinOp) -> IrBinOp {

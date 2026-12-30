@@ -74,13 +74,26 @@ it (`any` when the subject's type has nothing there). The `Var` is the subject
 of every test that follows and is handed to every clause that binds it, so it
 keeps that type. A clause that learns more -- `is_atom(form)` having passed --
 binds the narrower type to its own entry-block parameter, and the jump into the
-block converts the value; the tested `Var` is never retyped. `NativeFnCtx`
-records a `Var`'s type once (`record_value_type`): a different second type is a
-lowering panic. The one permitted sharpening is a lane's own: a parameter, or
-a lane a machine call returns, is born with the type it travels in
-(`record_lane_type`) and takes the type of the value bound to it
-(`record_carried_type`). A constant's `Var` carries the exact type of the value
-it holds, so binding the value changes nothing.
+block converts the value; the tested `Var` is never retyped. Every
+`Var` native lowering binds is born typed: the three ways `NativeFnCtx` makes
+one -- `emit_let`, `emit_let_many` and `typed_params` -- each take its type, and
+`ty_of` reads it back, panicking on a `Var` that has none. The type comes from
+what the statement makes: a constant's ground value, the fields of a tuple it
+builds, the field of the tuple it reads, `bool` for a test, the row an extern's
+contract answers, the executable's materialized type for a value of the body,
+and `none` for a statement run only for its effect, which binds no value. A
+join is born after the paths into it are built, holding the union of what they
+deliver (`materialize_union_lanes`). A capture read from a closure holds what
+each closure literal of the closure's type holds there; where the type names no
+literal, because the self-nesting fold widened it to `fun`, the capture holds
+what the one lane of its layout carries. Codegen reads a `Var`'s type the same
+way (`type_pred::born_ty`), with no fallback. A type is recorded once
+(`record_value_type`): a different second type is a lowering panic. The one
+permitted sharpening is a lane's own: a parameter, or a lane a machine call
+returns, is born with the type it travels in (`record_lane_type`) and takes the
+type of the value bound to it (`record_carried_type`). A constant's `Var`
+carries the exact type of the value it holds, so binding the value changes
+nothing.
 
 The entry's input types are the activation's joined input evidence
 (`World::activation_inputs_joined`), never the executable's key. A key is an
