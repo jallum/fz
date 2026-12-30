@@ -52,11 +52,15 @@
     {
       "text": "REVIEWER ASSIGNED (coordinator, on the user's suggestion 2026-12-30, genuine: 'it seems bugs \u0026 cleanup could work with them to do review.'): bugs-and-cleanup reviews json's work on this ticket: they own the B witnesses (fz-t93.10 paper: 01977-01979, v5, v5c, v8, a7, a6, a2) and the per-witness census. Reviewer, not owner: reads the diagnosis and each design/commit, checks it against the witnesses and the user's unknown rule, re-runs the B-witness census on any built tree (unloaded), and reports to the coordinator. No builds of their own on this ticket without json's ask (disk, load).",
       "timestamp": "2026-12-30T06:27:30Z"
+    },
+    {
+      "text": "AUDIT OF THE EXPERIMENT IN (json 1798612629; fz-probes/fold-proposal/system-fold/AUDIT.md; lesser-model subagent; host LOADED; no full suite/matrix; the auditor read the paper before deriving hand types: NOT blind). CONFIRMED as an outcome: swap2, swap3, g3, g4, g5, g7, r1, noCC value/3 finish with rows equal to the hand types (subtype both ways). NOT shown: that each is open on develop in this run (loaded; growth-now's audit showed it earlier); seed 206 not exact in the first arm; cross closes nothing (0 systems): proves nothing; fallback counters not ported (taint not excluded); d_kind DIFFERS from develop (cont/4: 3 rows vs 1). CONFIRMED failures: g8 wider; adv5 mixes two cases: the mixing comes from the ROW BUDGET after the rule refuses the offer (inherent to closing one row at a time, not to how terms are read: ties to fz-t93.10). BREAKAGE: an unreadable term becomes a known constant (row_system.rs:655-659 in the scratch commit): the unknown-rule violation: fires in 8 of the 10 red fixtures; both lib 'losses' real (finite chain closed as endless; tuple-field ties dropped); one test (list nesting): the experiment is exact and the test should change; alternate_pushes pins deleted machinery; compiler2_contracts and 02060 not reached. STRUCK from the paper: 'partial admission and unsolved systems stop the compile' (both only trace and continue). REQUIREMENTS: never continue on an unread term; close ACROSS rows, not one row; offers not taken keep some closing; tuple-field ties and finite chains preserved; partial admission defined. EFFECT: recognising terms after the fact is REFUTED as built for two independent reasons (unread terms; one-row closing mixes through the budget). The diagnosis (system-fold/DIAGNOSIS.md, stop 03:10 ET) takes these as inputs.",
+      "timestamp": "2026-12-30T06:37:20Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Unknowns that are recursive through each other are closed together",
   "type": "bug",
-  "updated_at": "2026-12-30T06:27:30Z"
+  "updated_at": "2026-12-30T06:37:20Z"
 }
