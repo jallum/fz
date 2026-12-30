@@ -830,7 +830,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             Self::emit_native_no_return_call(ctx, DirectCallTarget::Local(member.target_fn), target_args);
             return Ok(());
         }
-        if Self::member_returns_wrapper_lanes(boundary, member) {
+        if self.member_returns_wrapper_lanes(boundary, member) {
             ctx.set_term(Term::TailCall {
                 ident: CallsiteIdent::from_source(Span::DUMMY),
                 callee: DirectCallTarget::Local(member.target_fn),
@@ -849,16 +849,23 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         Ok(())
     }
 
-    /// Whether the member hands back exactly the lanes the wrapper hands its
+    /// Whether the member hands back exactly what the wrapper hands its
     /// caller, so the wrapper can leave the member to return to that caller.
-    /// Every lane is compared, each lane's representation whole, so a return
-    /// that carries a destination lane matches only a wrapper that returns the
-    /// same one.
-    fn member_returns_wrapper_lanes(boundary: &NativeCallableBoundary, member: &NativeConstructionMember) -> bool {
-        boundary
-            .return_form
-            .return_reprs()
-            .is_some_and(|wrapper| *wrapper == *member.target_return.layout.reprs)
+    /// The wrapper hands back the whole value, so the member must too: lanes
+    /// alike in their representations are not enough when they carry the
+    /// pieces of a value, as one field's lane carries `{x}`.
+    fn member_returns_wrapper_lanes(
+        &self,
+        boundary: &NativeCallableBoundary,
+        member: &NativeConstructionMember,
+    ) -> bool {
+        let layout = &member.target_return.layout;
+        let whole = layout.reprs.is_empty() || matches!(self.world.shape(layout.structural), ShapeDescr::Lane(_));
+        whole
+            && boundary
+                .return_form
+                .return_reprs()
+                .is_some_and(|wrapper| *wrapper == *layout.reprs)
     }
 
     fn callable_wrapper_return_continuation(
