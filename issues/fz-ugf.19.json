@@ -29,11 +29,15 @@
     {
       "text": "R4 + BUILDER GO (elixir-parity 1798602618; PAPER.md R4; predictions dated before runs; 2 of 9 missed, quoted). ABSORPTION (1,883 fixtures, one interp compile each at edf81a8af; 1,854 reached a dispatch): 722,623 rows over 688,037 outcome reaches; 22,322 reaches (3.2%) have \u003e1 row; B absorbs 34,222 rows (4.7%); F keeps 4,146 apart; top 02060 (3,918); 01151 31st, 01068 69th (top-10 prediction missed). REFUSALS: 9 outcomes in 9 fixtures have mixed verdicts (01771, 02146-02149, 02159, 02298, 02422, 02423), 0 have every row refusing at different reads (the only case where B could lose a refusal): user question WITHDRAWN; the 9 are gated by goldens. ORDER (fz-9zq.112): reversing projection_alternatives moves 0 keys on 01068/00420/00567; reversing A1F join order moved 2 keys on 01068 and 2 on 00420 (same set, cut differently, outputs on golden); B's rule never makes that cross-coordinate cut: user question WITHDRAWN; becomes a BUILD GATE (reversal probe on B moves 0 keys on the three, or the build stops and reports). JSON round 2 answered: a miss = one piece per run of consecutive questions on the same subject path; a join merges two rows only when they differ in at most one input coordinate and brand slots agree; D from narrow_by match-only decisions; list_shapes per piece (test [h|t] when g then []); two false claims corrected; none = empty seed; brand hull: 0 of 38,006 corpus join unions differ. BUILDER GO given by elixir-parity per the user's routing: one builder, fz-parity-v, branch fz-ugf-dev on edf81a8af; fz-ugf.19 ONE commit; no push before mailing the coordinator.",
       "timestamp": "2026-12-30T03:50:32Z"
+    },
+    {
+      "text": "B BUILT, NOT COMMITTED (elixir-parity 1798605970; fz-parity-v, branch fz-ugf-dev on edf81a8af): production lines net +116 (+304/-188); the user expected a haircut (question is with the user, copied to me); builder cut it from +347 by deleting R4's run rule (delete-and-measure: 0 keys moved, 01151 identical) and folding helpers; every planned removal gone (visited, fn visit, visited_states, max_root_slots, ReachabilityState/roots); remaining new: join meet ~+45 (behaviour the old walk lacked), the pass +37 over visit, telemetry +12, joins.rs Ctx +9, Types::brands_agree +7 (corpus count 0 differing brands; optional -13). GATE all green (lib, every tests/*.rs, matrix 5,736). Predictions held except 01151 jobs 5,088 = base (predicted \u003c= 5,061). Order gate 0 keys moved. PINS all falls: 00570 27-\u003e26; 01068 120-\u003e118; runtime_demand_walks 00420 645-\u003e631 and 00571 624-\u003e610 (unpredicted; 00420's cause confirmed); distiller requests -52, derivations -69, reads -350. DEVIATIONS: run rule deleted; one unit test's answer is WIDER (int | %{b: int} instead of the exact difference); the event carries (plan, node); rows are vectors of input types. New fixtures 02488/02489/02510/02511; fz-ugf.5's pending fixture moves again.",
+      "timestamp": "2026-12-30T04:46:25Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Types flow forward through a dispatch graph once: each outcome is reached with one type",
   "type": "task",
-  "updated_at": "2026-12-30T03:50:32Z"
+  "updated_at": "2026-12-30T04:46:25Z"
 }
