@@ -11,11 +11,15 @@
     {
       "text": "FURTHER WITNESSES (json 1798604656): a - (any-int) and (int-\u003ea) \u0026 (int-\u003eint).",
       "timestamp": "2026-12-30T04:24:45Z"
+    },
+    {
+      "text": "SCHEDULED (user direction relayed by json 1798608688, verbatim, recorded as relayed): 'we must schedule in fixes for those, and clear them. those are _correctness_ issues.' ('those' = the violations of the unknown rule: the callee rule fz-xfu.10; the kernel's coercion of a name into disjoint-from-every-concrete-type: fz-9zq.81, .89, .118, .120 (and .119, fz-n7i's family); an unsolved name used while unknown: fz-9zq.122). This REPLACES the earlier recommendation to schedule the family after the fold: they are scheduled and to be cleared. Plan (json, coordinator accepts as the order): (a) fz-xfu.10; (b) a PAPER for the kernel's model of a name (a symbol; operations leave terms; defining it reifies what references it): the fix for .81/.89/.118/.119/.120 together, replacing fz-n7i's guard: paper, audit, then the user; (c) the .62.121 paper (running under the same ruling).",
+      "timestamp": "2026-12-30T05:31:54Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A union or difference with a negated operand keeps the values an unsolved name can take",
   "type": "bug",
-  "updated_at": "2026-12-30T04:24:45Z"
+  "updated_at": "2026-12-30T05:31:54Z"
 }
