@@ -15,11 +15,15 @@
     {
       "text": "SCOPE (remediation proposal 1798586465, accepted by the coordinator 2026-12-29): building found two more dispatch constructions the paper did not cover: guard helpers (inputs are guard expressions, untyped today) and the receive projector (seeds proved root subjects but project_subject climbs to the message). Clause dispatch also needed the Into destination appended to its roots (570 asserts; fixed in WIP). Order now: fz-xfu.6.4 -\u003e guard-expression ticket -\u003e projection ticket -\u003e this -\u003e fz-xfu.6.2; WIP saved fz-probes/none-unknown/xfu65-wip.patch.",
       "timestamp": "2026-12-29T23:21:31Z"
+    },
+    {
+      "text": "DONE MAIL ACCEPTED (remediation 1798596570; coordinator): commit dd267df10 = #1713 head (ls-remote verified), CI run 52657228474 green (lint + test); red native_test::every_dispatch_a_receive_lowers_knows_its_input_types (01592; red with the loud arm and no matcher root: index out of bounds on input 0; green with roots); removal ledger gone: DispatchState::proven; project_subject_from's unwrap_or(any) on a missing root (now an index); in-body dispatch materialized get(..).unwrap_or(any); rootless constructions (receive matcher, callable wrapper ~656, dispatched call tail ~3115, projector); new/resolved take one root per input and assert it; stale XFU65 probe helper guard_input_ty removed; lib 3,048/0, matrix 5,694/0, clippy clean; no types moved, no layout change: no bench. CLOSE after #1713 merges and a develop push run containing dd267df10 is green.",
+      "timestamp": "2026-12-30T02:09:53Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "A native DispatchState is constructed with its roots",
   "type": "task",
-  "updated_at": "2026-12-29T23:21:31Z"
+  "updated_at": "2026-12-30T02:09:53Z"
 }
