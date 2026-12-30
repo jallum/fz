@@ -1504,7 +1504,7 @@ pub(crate) fn capture_semantic_walks(tel: &ConfiguredTelemetry, walks: &Capture)
             recorder.handle(&Event {
                 name,
                 kind: EventKind::Event,
-                measurements: &crate::measurements! { entries_walked: walked.entries_walked },
+                measurements: &crate::measurements! { entries_walked: walked.entries_walked, scope_bindings: walked.scope_bindings },
                 metadata: &crate::metadata! {
                     function_id: u64::from(activation.function.as_u32()),
                     root_id: u64::from(activation.root.as_u32()),

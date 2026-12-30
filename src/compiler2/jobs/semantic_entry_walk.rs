@@ -3,16 +3,41 @@
 //! stack.
 
 use super::*;
-use crate::compiler2::body::{ControlDispatch, ControlEntryId, LoweredReceive, OutcomeEdge};
+use crate::compiler2::body::{BodyTables, ControlDispatch, ControlEntryId, LoweredReceive, OutcomeEdge, WaysIn};
 use crate::compiler2::dispatch_reachability::project_subject;
 use crate::compiler2::entry_walk::{EnterResult, Entered, EntryWalk, ResumeResult, Resumed};
 use crate::dispatch_matrix::pattern::PatternDispatchPlan;
+
+/// One incoming edge can carry several rows. Only a unique starting
+/// path followed by exclusive deliveries proves the entry is visited once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Arrivals {
+    Once,
+    Shared,
+}
+
+impl Arrivals {
+    pub(super) fn from_paths(count: usize) -> Self {
+        if count == 1 { Self::Once } else { Self::Shared }
+    }
+
+    fn delivered(self, ways: WaysIn) -> Self {
+        if ways.deliveries == 1 && ways.branches == 0 {
+            self
+        } else {
+            Self::Shared
+        }
+    }
+}
+
+type Incoming = (ControlEntryId, SemanticValues, Arrivals);
 
 /// Everything one walk of an activation's entries reads and writes.
 pub(super) struct EntryWalker<'a, 'u, T> {
     pub(super) world: &'a mut World,
     pub(super) tel: &'a T,
     pub(super) entries: &'a [LoweredEntry],
+    pub(super) tables: &'a BodyTables,
     pub(super) walks: &'a mut EntryWalkTable,
     pub(super) value_types: &'a mut ValueTypes,
     pub(super) calls: &'a mut Vec<CallEmission>,
@@ -24,17 +49,15 @@ pub(super) struct EntryWalker<'a, 'u, T> {
 /// and what its tail waits on.
 pub(super) struct EntryVisit<'a> {
     entry: ControlEntryId,
-    /// The scope it was entered with, which keys its answer.
-    scope: SemanticValues,
-    /// Where its claims begin.
-    mark: usize,
+    /// Only another arrival can ask for the answer and replay its claims.
+    memo: Option<(SemanticValues, usize)>,
     stage: Stage<'a>,
 }
 
 enum Stage<'a> {
     /// Its steps are applied; its tail has not started. It holds the values
     /// they leave.
-    Start(SemanticValues),
+    Start(SemanticValues, Arrivals),
     Waiting(Waiting<'a>),
 }
 
@@ -57,41 +80,47 @@ enum Waiting<'a> {
 }
 
 /// What a tail does next: wait on an entry it enters with a scope, or answer.
-type Next<'a> = Resumed<Waiting<'a>, (ControlEntryId, SemanticValues), PathResult>;
+type Next<'a> = Resumed<Waiting<'a>, Incoming, PathResult>;
 
 impl<'a, T: crate::telemetry::Telemetry> EntryWalk for EntryWalker<'a, '_, T> {
-    type Arg = (ControlEntryId, SemanticValues);
+    type Arg = Incoming;
     type Answer = PathResult;
     type Visit = EntryVisit<'a>;
     type Stop = WalkStop;
 
-    fn enter(&mut self, (entry_id, scope): (ControlEntryId, SemanticValues)) -> EnterResult<Self> {
-        // A join reached again with the same scope answers with the evidence
-        // it already recorded -- walking it again would record nothing new
-        // (`merge_value_types` and every call-emission join are idempotent on
-        // equal input), so the second arrival just takes the stored answer.
-        if let Some(answer) = self.walks.get(entry_id, &scope) {
-            self.walk.claims.selected.extend_from_slice(&answer.claims);
-            return Ok(Entered::Answered(answer.ty));
-        }
-        let mark = self.walk.claims.selected.len();
+    fn enter(&mut self, (entry_id, scope, arrivals): Incoming) -> EnterResult<Self> {
         let entry = &self.entries[entry_id.as_u32() as usize];
-        let mut local = scope.clone();
+        let memo = match arrivals {
+            Arrivals::Once => None,
+            Arrivals::Shared => {
+                if let Some(answer) = self.walks.get(entry_id, &scope) {
+                    self.walk.claims.selected.extend_from_slice(&answer.claims);
+                    return Ok(Entered::Answered(answer.ty));
+                }
+                self.walks.scope_bindings += scope.types.len() as u64;
+                Some((scope.clone(), self.walk.claims.selected.len()))
+            }
+        };
+        let mut local = scope;
         apply_steps(self.world, &entry.steps, &mut local, self.activation, self.walk)?;
-        merge_value_types(self.world, self.value_types, &local);
+        self.publish_entry_types(entry, &local, arrivals);
         Ok(Entered::Walking(EntryVisit {
             entry: entry_id,
-            scope,
-            mark,
-            stage: Stage::Start(local),
+            memo,
+            stage: Stage::Start(local, arrivals),
         }))
     }
 
     fn resume(&mut self, mut visit: EntryVisit<'a>, answered: Option<PathResult>) -> ResumeResult<Self> {
         let next = match visit.stage {
-            Stage::Start(local) => {
+            Stage::Start(local, arrivals) => {
                 let entries = self.entries;
-                self.start_tail(visit.entry, &entries[visit.entry.as_u32() as usize].tail, local)?
+                self.start_tail(
+                    visit.entry,
+                    &entries[visit.entry.as_u32() as usize].tail,
+                    local,
+                    arrivals,
+                )?
             }
             Stage::Waiting(waiting) => self.go_on(
                 waiting,
@@ -104,19 +133,8 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalk for EntryWalker<'a, '_, T> {
                 Resumed::Enter(visit, arg)
             }
             Resumed::Answered(answer) => {
-                // What an entry answers depends only on the entry and the
-                // scope flowing in, so the walk table records it under both.
-                let mut claims = self.walk.claims.selected[visit.mark..].to_vec();
-                claims.sort_unstable();
-                claims.dedup();
-                self.walks.record(
-                    visit.entry,
-                    visit.scope,
-                    EntryAnswer {
-                        ty: answer,
-                        claims: claims.into_boxed_slice(),
-                    },
-                );
+                self.walks
+                    .record(visit.entry, visit.memo, answer, &self.walk.claims.selected);
                 Resumed::Answered(answer)
             }
         })
@@ -124,13 +142,33 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalk for EntryWalker<'a, '_, T> {
 }
 
 impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
+    fn publish_entry_types(&mut self, entry: &LoweredEntry, local: &SemanticValues, arrivals: Arrivals) {
+        match arrivals {
+            Arrivals::Shared => {
+                self.walks.scope_bindings += local.types.len() as u64;
+                merge_value_types(self.world, self.value_types, local);
+            }
+            Arrivals::Once => {
+                let definitions = entry.steps.iter().flat_map(crate::compiler2::body::step_defined_values);
+                for value in entry.origin.input_value().into_iter().chain(definitions) {
+                    self.walks.scope_bindings += 1;
+                    if !local.is_unknown(value)
+                        && let Some(ty) = value_ty(local, value)
+                    {
+                        merge_value_type(self.world, self.value_types, value, ty);
+                    }
+                }
+            }
+        }
+    }
+
     /// What a tail waiting on an entry does once that entry has answered.
     fn go_on(&mut self, waiting: Waiting<'a>, answer: PathResult) -> Next<'a> {
         match waiting {
             Waiting::Delivered => Resumed::Answered(answer),
             Waiting::Then { else_entry, values } => {
                 let scope = entry_scope(self.entries, else_entry, &values, None, &[]);
-                Resumed::Enter(Waiting::Join { with: answer }, (else_entry, scope))
+                Resumed::Enter(Waiting::Join { with: answer }, (else_entry, scope, Arrivals::Shared))
             }
             Waiting::Join { with } => Resumed::Answered(join_path_results(self.world.types_mut(), with, answer)),
             Waiting::Arms(mut arms) => {
@@ -149,9 +187,10 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         entry_id: ControlEntryId,
         tail: &'a LoweredTail,
         values: SemanticValues,
+        arrivals: Arrivals,
     ) -> Result<Next<'a>, WalkStop> {
         match tail {
-            LoweredTail::Value { value, dest } => Ok(self.deliver_value(dest, *value, &values)),
+            LoweredTail::Value { value, dest } => Ok(self.deliver_value(dest, *value, values, arrivals)),
             LoweredTail::DirectCall {
                 value,
                 callsite,
@@ -160,7 +199,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                 dest,
             } => {
                 let result = self.direct_call(*callsite, callee, args, &values)?;
-                Ok(self.deliver_call_return(dest, *value, result, values))
+                Ok(self.deliver_call_return(dest, *value, result, values, arrivals))
             }
             LoweredTail::ClosureCall {
                 value,
@@ -170,7 +209,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                 dest,
             } => {
                 let result = self.closure_call(*callsite, *callee, args, &values)?;
-                Ok(self.deliver_call_return(dest, *value, result, values))
+                Ok(self.deliver_call_return(dest, *value, result, values, arrivals))
             }
             LoweredTail::If {
                 then_entry, else_entry, ..
@@ -180,7 +219,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                     else_entry: *else_entry,
                     values,
                 };
-                Ok(Resumed::Enter(waiting, (*then_entry, scope)))
+                Ok(Resumed::Enter(waiting, (*then_entry, scope, Arrivals::Shared)))
             }
             LoweredTail::Dispatch {
                 inputs,
@@ -204,7 +243,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                     values,
                     raised: None,
                 });
-                Ok(Resumed::Enter(waiting, (*body, scope)))
+                Ok(Resumed::Enter(waiting, (*body, scope, Arrivals::Shared)))
             }
             // Control no execution reaches contributes no value: the join
             // identity, not a type.
@@ -349,18 +388,19 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         value: ValueId,
         call_return: PathResult,
         mut values: SemanticValues,
+        arrivals: Arrivals,
     ) -> Next<'a> {
         if call_return.open() == Some(UnknownWhy::Awaited) {
             values.insert(value, any_ty(self.world));
             values.mark_unknown(value);
-            return self.deliver_value(dest, value, &values);
+            return self.deliver_value(dest, value, values, arrivals);
         }
         let Some(ty) = call_return.value_so_far() else {
             return Resumed::Answered(call_return);
         };
         values.insert(value, ty);
         merge_value_type(self.world, self.value_types, value, ty);
-        let next = self.deliver_value(dest, value, &values);
+        let next = self.deliver_value(dest, value, values, arrivals);
         let Some(why) = call_return.open() else {
             return next;
         };
@@ -371,7 +411,13 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         }
     }
 
-    fn deliver_value(&mut self, dest: &ControlDestination, value: ValueId, values: &SemanticValues) -> Next<'a> {
+    fn deliver_value(
+        &mut self,
+        dest: &ControlDestination,
+        value: ValueId,
+        mut values: SemanticValues,
+        arrivals: Arrivals,
+    ) -> Next<'a> {
         // The value may have picked up its unknown mark anywhere upstream in
         // this entry's steps, not only at a call tail, so a plain `Value` tail
         // delivering it flags the run too.
@@ -379,7 +425,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
             self.walk.mark_unknown();
         }
         // No evidence for the delivered value means no evidence for the path.
-        let Some(delivered) = value_ty(values, value) else {
+        let Some(delivered) = value_ty(&values, value) else {
             return Resumed::Answered(PathResult::Unknown(UnknownWhy::DeliveredValue));
         };
         // A proven-empty value is evidence: nothing flows past this point, the
@@ -390,8 +436,15 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         match dest {
             ControlDestination::Return => Resumed::Answered(PathResult::Value(delivered)),
             ControlDestination::Deliver(entry_id) => {
-                let scope = entry_scope(self.entries, *entry_id, values, Some((value, delivered)), &[]);
-                Resumed::Enter(Waiting::Delivered, (*entry_id, scope))
+                let target = &self.entries[entry_id.as_u32() as usize];
+                if arrivals.delivered(self.tables.ways_in(*entry_id)) == Arrivals::Once
+                    && let Some(input) = target.origin.input_value()
+                {
+                    values.bind_delivery(input, delivered, values.is_unknown(value));
+                    return Resumed::Enter(Waiting::Delivered, (*entry_id, values, Arrivals::Once));
+                }
+                let scope = entry_scope(self.entries, *entry_id, &values, Some((value, delivered)), &[]);
+                Resumed::Enter(Waiting::Delivered, (*entry_id, scope, Arrivals::Shared))
             }
         }
     }
@@ -486,7 +539,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
             match paths.next(self.walk) {
                 Some(path) => {
                     let scope = arms.arm_scope(self.world, self.entries, edge, path);
-                    return Resumed::Enter(Waiting::Arms(arms), (edge.target, scope));
+                    return Resumed::Enter(Waiting::Arms(arms), (edge.target, scope, Arrivals::Shared));
                 }
                 None => {
                     let (_, paths) = arms.arm.take().expect("the arm being walked");
@@ -497,7 +550,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         match arms.last {
             Some(last) => {
                 let scope = entry_scope(self.entries, last, &arms.values, None, &[]);
-                Resumed::Enter(Waiting::Join { with: arms.merged }, (last, scope))
+                Resumed::Enter(Waiting::Join { with: arms.merged }, (last, scope, Arrivals::Shared))
             }
             None => Resumed::Answered(arms.merged),
         }
@@ -534,7 +587,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                 .collect::<Vec<_>>();
             let handler = handlers.handler;
             let scope = entry_scope(self.entries, handler, &handlers.values, None, &params);
-            return Resumed::Enter(Waiting::Try(handlers), (handler, scope));
+            return Resumed::Enter(Waiting::Try(handlers), (handler, scope, Arrivals::Shared));
         }
         Resumed::Answered(raised.joined)
     }

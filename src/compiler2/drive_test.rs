@@ -834,6 +834,10 @@ fn compiler2_tuple_ownership_work_at_most_doubles_when_a_nested_chain_doubles() 
 /// `n` closures each capturing its own integer and all called at the end.
 fn long_body_source(shape: &str, n: usize) -> String {
     match shape {
+        "call_tuple" => {
+            let calls = (0..n).map(|i| format!("f({i})")).collect::<Vec<_>>().join(", ");
+            format!("def f(x), do: x + 1\ndef main() do\n  t = {{{calls}}}\n  dbg(tuple_size(t))\nend\n")
+        }
         "tuple" => {
             let defs = (0..n).map(|i| format!("  a{i} = {i} + 1\n")).collect::<String>();
             let items = (0..n).map(|i| format!("a{i}")).collect::<Vec<_>>().join(", ");
@@ -917,6 +921,26 @@ fn assert_doubling_from_at_most_doubles(shape: &str, n: usize, what: &str, event
     assert!(
         two <= 2 * one + 16,
         "{shape}: doubling the body took {what} from {one} to {two}"
+    );
+}
+
+#[test]
+fn a_sum_of_call_results_publishes_each_binding_once_along_the_chain() {
+    assert_doubling_at_most_doubles(
+        "seq",
+        "scope bindings",
+        &["fz", "compiler2", "semantic", "walk"],
+        "scope_bindings",
+    );
+}
+
+#[test]
+fn a_tuple_of_call_results_publishes_each_binding_once_along_the_chain() {
+    assert_doubling_at_most_doubles(
+        "call_tuple",
+        "scope bindings",
+        &["fz", "compiler2", "semantic", "walk"],
+        "scope_bindings",
     );
 }
 
