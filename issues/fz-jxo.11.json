@@ -11,11 +11,15 @@
     {
       "text": "STEP 1 CENSUS (static-reach 1798596363; pinned 1812753c3; local, loaded host, indicative; ri_cycles; denominator whole compiler parent CLI entry to link return, child linker excluded; numerator all DeriveRuntimeDemand jobs incl completion, all functions; 5 builds, median/min/max of per-build percent): 01253 12.57%% (12.04-13.04), 01252 8.54%% (7.77-9.25), running1000 3.51%% (3.43-3.72), distill 7.99%% (7.48-8.04), tiny 2.43%% (2.32-2.57); capture work is only a fraction of these. Eligibility: 01253 3,992,004/3,992,004 in 4,000 stretches; 01252 1,998,000/1,998,000; running1000 3,996/3,996; DISTILLER 8,161/16,327 = 49.98%% eligible, 4,990 stretches, 3,672 nonignored runs, 550 callable observations; 2,353 chains of which 1,700 length one, longest 25; tiny 0/0; only the stress fixtures have chains \u003e 25; 3,171 repeated eligible positions in the distiller (756 in Distill.timeline/2, 624 Distill.main/1). static-reach's recommendation: do not add per-position indexing to all jobs; look for a simpler representation based on existing body changes. COORDINATOR GATE: the interval design (second recorder, per-value intervals) is NOT approved to build; step 2 becomes a PAPER for a simpler representation, plus the missing number (capture-recording's share of the distiller's demand jobs). Production after fz-xfu.6.2.",
       "timestamp": "2026-12-30T02:06:25Z"
+    },
+    {
+      "text": "STAKE MEASURED (static-reach 1798596659; window.html; pinned 1812753c3; local, loaded host, indicative; corrected for the cycle-counter read overhead via paired empty samples): finish_entered allocation + record, as a share of the DEMAND jobs / of the WHOLE BUILD (CLI start to link return): 01253 59.39%% / 7.394%%; 01252 59.08%% / 5.173%%; running1000 3.12%% / 0.109%%; distill 0.675%% / 0.054%% (precise fraction unresolvable: the two empty-sample corrections give 0.193-1.148%% / 0.016-0.092%%); tiny sign flips, unresolvable. So the MOST that removing capture recording could save: ~7.4%% of a 01253 build, ~5.2%% of 01252, ~0.1%% of running1000, \u003c= ~0.09%% of the distiller's build. Only the deferred-sum stress shape has a stake. COORDINATOR POSITION: the ticket stays open (998,001 slots for 999 values is work beyond source) but nothing is built for it until the user decides it is worth machinery that pays on a stress shape and ~0.05%% on the real workload; a read-only contiguity census is permitted meanwhile. Production still behind fz-xfu.6.9 and .6.2.",
+      "timestamp": "2026-12-30T02:46:12Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A straight continuation chain records each capture demand once, not once per value",
   "type": "bug",
-  "updated_at": "2026-12-30T02:10:59Z"
+  "updated_at": "2026-12-30T02:46:12Z"
 }
