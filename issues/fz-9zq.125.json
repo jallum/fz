@@ -19,11 +19,15 @@
     {
       "text": "CAUSE 1 CONFIRMED BY A SECOND IMPLEMENTATION (B\u0026C 1798618247; A/B at the commit's own base: control 531e53a88 = c521870e4's parent, arm c521870e4 JSON's per-atom list cells; detached worktrees fz-125c/fz-125; debug opt1; load 10-14; interp; 15 s drive limit): n4: control drive limit (214 jobs) | arm ENDS at once, prints nothing (= Elixir); v_atom: control 215 | arm ENDS; n6map: control 167 | arm ENDS, prints %{} (= Elixir); n1: control 520 | arm 520 UNCHANGED (n1 is .93.14's own cause). One spelling of a list cell (one head per atom, as tuples) is enough for the two-kind stack to fold. B\u0026C WITHDRAWS 'cause 2' (it was seen only with a probe that keyed the walk per atom while the store still spelled cells two ways). NOT checked on the arm: matrix, lib, distiller (JSON's parked work). NEEDS: port the spelling onto develop (c521870e4 sits on 75ce7c04d merge_cells_that_agree_on_a_side, which develop replaced with merge_clauses_that_differ_only_in_head / merge_cells_that_differ_only_in_tail) + n4/v_atom/n6map as fixtures (red on develop today).",
       "timestamp": "2026-12-30T08:11:04Z"
+    },
+    {
+      "text": "JSON 1798618258: c521870e4 has NO current gate result (parked, never audited or pushed): a DESIGN WITNESS, not a commit ready to land. Its siblings (rule 1, fz-9zq.79) failed two audits; the cell paper's answer for that family is fz-9zq.82 (a cell stores head and tail only), parked on two user decisions: landing 'one head per atom' = PORT + full gate + independent audit, CHECKED AGAINST fz-9zq.82's design first (not built twice). JSON pauses at 03:30 ET (user's goal), audits B\u0026C's port. COORDINATOR: the port paper must state its relation to fz-9zq.82 first.",
+      "timestamp": "2026-12-30T08:11:20Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "[BUG] A stack of two-cell frames of two kinds never folds: the clash walk pairs list cells by the identity of their head",
   "type": "bug",
-  "updated_at": "2026-12-30T08:11:04Z"
+  "updated_at": "2026-12-30T08:11:20Z"
 }
