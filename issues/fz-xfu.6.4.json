@@ -11,9 +11,15 @@
   "id": "fz-xfu.6.4",
   "labels": [],
   "parent": "fz-xfu.6",
+  "comments": [
+    {
+      "text": "DONE MAIL ACCEPTED (remediation 1798595177; coordinator): commit d79394ca3 on #1713, pull_request run 52652770103 green at that head (verified); red native_test::every_var_a_native_body_binds_has_a_type (00418, 00747) green; fallbacks gone (block_param/native_block_param_reprs, lane_of, tuple_field_count, type_pred readers, native.rs:3437; one remaining read type_pred::born_ty panics on a missing type: 0 hits); run locally lib 3,046/0, fixture_matrix 5,694/0, guard_matrix 29, branching_test_code 5, proven_object_code 7, continuation_frame_code 2, fmt/clippy/doc clean; cargo test --workspace not run locally (CI gate). CLOSE after #1713 merges and a develop push run containing d79394ca3 is green.",
+      "timestamp": "2026-12-30T01:46:36Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "A native Var is born with its type",
   "type": "task",
-  "updated_at": "2026-12-29T23:26:06Z"
+  "updated_at": "2026-12-30T01:46:36Z"
 }
