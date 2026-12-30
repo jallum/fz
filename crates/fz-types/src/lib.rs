@@ -26,6 +26,8 @@ pub use types::{
     TypeVarId,
 };
 
+pub use kernel::MAX_ARITY;
+
 #[cfg(any(test, feature = "test-support"))]
 pub use kernel::{ClosureSurfacePos, ComparisonCacheStats, InterningWorkStats, decode_closure_surface_var};
 

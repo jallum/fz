@@ -1,5 +1,19 @@
 use crate::ast::{Attribute, FnClause, SpecDecl, TypeExprBody};
+use crate::diag::codes::DiagCode;
 use crate::source::Span;
+use fz_types::MAX_ARITY;
+
+/// Why a function written with `arity` arguments cannot exist: a function
+/// takes at most [`MAX_ARITY`], as on the BEAM. `form` names what was written
+/// (`def f/256`, a closure, a capture), for the message.
+pub(crate) fn arity_refusal(form: impl std::fmt::Display, arity: usize) -> Option<(DiagCode, String)> {
+    (arity > MAX_ARITY).then(|| {
+        (
+            crate::diag::codes::PARSE_TOO_MANY_ARGUMENTS,
+            format!("{form} takes {arity} arguments; a function takes at most {MAX_ARITY}"),
+        )
+    })
+}
 
 pub(crate) trait CallableSurface {
     fn name(&self) -> &str;

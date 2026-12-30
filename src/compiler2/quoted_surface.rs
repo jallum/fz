@@ -431,6 +431,12 @@ fn read_surface(source: &QuotedSourceRoot, sources: &SourceMap) -> Result<ScopeS
                         format!("invalid `{head_name}` function head: {error}"),
                     )
                 })?;
+                if let Some((code, message)) = crate::function_surface::arity_refusal(
+                    format!("`{head_name} {}/{}`", key.name, key.arity),
+                    key.arity,
+                ) {
+                    return Err(QuotedSourceError::user(code, Some(clause_span), message));
+                }
                 clause_order.note(&key, head, clause_span);
                 let entry = match groups.entry(key) {
                     Entry::Occupied(group) => {

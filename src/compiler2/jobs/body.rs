@@ -1750,6 +1750,14 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 }
             }
             Expr::FnRef { name, arity } => {
+                if let Some((code, message)) =
+                    crate::function_surface::arity_refusal(format!("the capture `&{name}/{arity}`"), *arity)
+                {
+                    return Err(emit_job_diagnostic(
+                        self.telemetry,
+                        Diagnostic::error(code, message, expr.span),
+                    ));
+                }
                 let value = self.fresh_value();
                 let function = self.resolve_callable_name(name, *arity, expr.span, "captured runtime function")?;
                 steps.push(ExprStep::FunctionRef { value, function });
@@ -3751,6 +3759,13 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         env: &HashMap<Var, ValueId>,
         steps: &mut Vec<ExprStep>,
     ) -> Result<ValueId, FatalError> {
+        let arity = clauses.first().map_or(0, |clause| clause.params.len());
+        if let Some((code, message)) = crate::function_surface::arity_refusal("a closure", arity) {
+            return Err(emit_job_diagnostic(
+                self.telemetry,
+                Diagnostic::error(code, message, span),
+            ));
+        }
         let value = self.fresh_value();
         let surface = FunctionSurface {
             name: "#lambda".to_string(),

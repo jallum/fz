@@ -116,13 +116,13 @@ struct BinderCorrelations {
 /// The `TypeVarId` space is partitioned by its top bit so a var's KIND is
 /// intrinsic to its id, with no out-of-band lookup. Bit 31 SET means a
 /// structural address (minted here by [`Types::address_id`]); bit 31 CLEAR
-/// means a free var — a closure-surface var (`closure_var_id`, `fn_id*64+pos`),
+/// means a free var — a closure-surface var (`closure_var_id`, one slot per
+/// argument and one for the return per function),
 /// a resolver encounter var, or a typedef param. The two kinds densely overlap
 /// the low range otherwise (`closure_var_id(0, 0) == 0 ==` the first address),
 /// so the tag is what lets display render `a0`/`r0` for canonical addresses and
 /// `αN` for free vars without guessing (fz-hwn.27.13). `closure_var_id` asserts
-/// it never reaches the tag, which only tightens the `fn_id * 64` < `u32`
-/// invariant the closure-var stride already relies on.
+/// it stays below the binder tag, which lies below this one.
 pub(super) const ADDRESS_TAG: u32 = 0x8000_0000;
 
 /// The structural address path behind an interned address id, or `None` when
