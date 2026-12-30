@@ -21,11 +21,15 @@
     {
       "text": "DONE-WHEN ADDITION (remediation agreed 2026-12-29; JSON's verdict fz-probes/fold-proposal/unknown-return/PARTNER-READ-COUNTS.md): (1) the check asserts reason NAMES, not counts: partner_read 37-\u003e231 and concluded reads 53-\u003e942 are INTENDED (all 231 proven never-returns at settle; leak 0; 711 callers' reads now unknown(partner_read), 231 conclude_return calls with proofs; total concluded reads 32,253-\u003e32,322); (2) the reason-fix lands: a function that raises after a helper that RETURNS is not concluded NeverReturns(NoBaseCase) (return_proof.rs:35 doc), red test first (JSON's added commit on #1696 fz-9zq.93.12); close .4 only after that commit is merged and the probe re-run shows the reason.",
       "timestamp": "2026-12-29T17:38:11Z"
+    },
+    {
+      "text": "DESIGN FINDING (remediation 1798607076; census scripts fz-probes/none-unknown/xfu4/): the remnant (answering_clauses counts an Unknown clause as silent) is shown HARMLESS TODAY (only_reading_clause_answers reads that differ: 0 at every evaluation; settled-analysis reads: 0) but the one-predicate fix cannot be right at both times: mid-derivation an open clause may answer; at settle a PartnerRead-open clause is proven silent (3,440 ValueSoFar(empty, PartnerRead) + 234 Unknown(PartnerRead) in settled analyses, 995 programs). The cause is upstream: conclude_return does not close the clause-level results it proves. FILED fz-xfu.9 (close the clause-level results at conclusion; blocks this ticket). The remnant is then fixed by the honest predicate (Unknown and open ValueSoFar count as answering) landing AFTER .9, correct at every time. Not a deferral: the remnant stays in .4's done-when and is blocked by the smallest step it needs.",
+      "timestamp": "2026-12-30T05:05:17Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A stored return is an outcome, closed in one place: verified after fz-9zq.93.12",
   "type": "task",
-  "updated_at": "2026-12-30T05:05:15Z"
+  "updated_at": "2026-12-30T05:05:17Z"
 }
