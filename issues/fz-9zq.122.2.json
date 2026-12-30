@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T05:41:27Z",
+  "description": "Owner: json (finding 1798609260). Board searched by the coordinator: nothing equal; nearest fz-9zq.81/.89 (kernel readings of a name). FACT: src/compiler2/jobs/semantic.rs:3222 reads a value test over a name as disjoint: 49 fixtures reach it. DONE WHEN: red by value first; a test over an unknown is unknown (or an error at use); census count; pins only fall; gate --workspace + matrix.",
+  "id": "fz-9zq.122.2",
+  "labels": [],
+  "parent": "fz-9zq.122",
+  "priority": 1,
+  "status": "open",
+  "title": "A value test over an unknown is not disjoint",
+  "type": "bug",
+  "updated_at": "2026-12-30T05:41:27Z"
+}
