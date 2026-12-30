@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T03:15:50Z",
+  "description": "Owner: elixir-parity (proposal 1798600522, 2026-12-29; kernel fault named in JSON's review of the fz-ugf.19 paper, real and separate). Board searched by the coordinator (union of map, map difference, map normal form): nothing equal; NEAREST fz-ugf.12 (P3 paper: a union of maps splits by key; blocked by fz-ugf.7): related, not equal. FACT: the kernel has no canonical spelling for a union of maps equal to a map difference: not(%%{first, last, step}) and its four disjoint pieces get different ids (an equal type, two ids: cases are not mixed but identity splits: relates to fz-9zq.112 and the 'one closed type has one id' rule). DONE WHEN: a red kernel test (not(%%{first, last, step}) and its four disjoint pieces get ONE id) is green through the map normal form, and 01068 on fz-ugf.5 keys Enum.reduce/3 at not(%%Range{...}); pins only fall; gate --workspace + matrix.",
+  "id": "fz-9zq.117",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 2,
+  "status": "open",
+  "title": "A union of map pieces that equals a map difference has the difference's one id",
+  "type": "bug",
+  "updated_at": "2026-12-30T03:15:50Z"
+}
