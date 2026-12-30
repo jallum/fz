@@ -583,12 +583,12 @@ impl<'a> TyCtx<'a> {
         self.types_lifetime(d.children().map(|(child, _)| child))
     }
 
-    /// How long a fact about `types` stays true: what they denote changes
-    /// while a cluster is being committed, and a node of a settle is taken
-    /// back when the settle ends.
+    /// How long a fact about `types` stays true. The descriptors of a cluster
+    /// being committed are respelled until the commit ends, and a node of a
+    /// settle is taken back when the settle ends.
     fn types_lifetime(&self, mut types: impl Iterator<Item = Ty>) -> recursive::AnswerLifetime {
         if !self.recursion.committing.is_empty() {
-            recursive::AnswerLifetime::Root
+            recursive::AnswerLifetime::Commit
         } else if types.any(|ty| self.attrs(&ty).unsettled()) {
             recursive::AnswerLifetime::Settle
         } else {
@@ -7062,6 +7062,12 @@ mod list_head_test;
 
 #[cfg(test)]
 mod widening_test;
+
+#[cfg(test)]
+mod key_before_normal_form_test;
+
+#[cfg(test)]
+mod empty_coordinate_test;
 
 #[cfg(test)]
 mod lane_union_test;

@@ -229,7 +229,7 @@ impl Meets {
         let table = match cx.types_lifetime(types.iter().flat_map(|factor| factor.types())) {
             super::recursive::AnswerLifetime::Lasting => &self.lasting,
             super::recursive::AnswerLifetime::Settle => &self.settling,
-            super::recursive::AnswerLifetime::Root => {
+            super::recursive::AnswerLifetime::Commit | super::recursive::AnswerLifetime::Root => {
                 return Rc::new(build());
             }
         };

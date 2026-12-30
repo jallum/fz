@@ -1239,3 +1239,30 @@ fn an_excluded_head_cannot_return_through_an_exact_tail_back_edge() {
     let grown = t.clash_fold_join(folded, genuine).unwrap_or(grown);
     assert!(t.is_subtype(&genuine, &grown));
 }
+
+/// A reopened family names its members through a binder. A cell whose tail
+/// was a member then ends in that binder, and what the cell holds is read
+/// from its new tail: a list of `:object | int` holds none of the lists that
+/// end in an unknown tail, so joining the two keeps both.
+#[test]
+fn a_cell_whose_tail_is_replaced_holds_what_its_new_tail_holds() {
+    let mut t = Types::new();
+    let (int, object) = (t.int(), t.atom_lit("object"));
+    let member = t.list(int);
+    let cell = t.cons_cell(object, member);
+    let binder = t.mint_binder();
+    let reference = t.type_var(binder);
+    let replaced = t.replace_members(cell, &[(member, reference)], true);
+    assert_eq!(
+        replaced,
+        t.cons_cell(object, reference),
+        "[:object | M] with M named by its binder is the cell [:object | α]"
+    );
+    let either = t.union(object, int);
+    let lists = t.list(either);
+    let joined = t.union(lists, replaced);
+    assert!(
+        t.is_subtype(&replaced, &joined),
+        "the join of [:object | int] and [:object | α] holds [:object | α]"
+    );
+}
