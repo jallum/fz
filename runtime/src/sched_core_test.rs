@@ -1031,3 +1031,78 @@ fn a_binary_made_on_a_heap_without_going_through_its_process_cuts_no_quantum() {
         "the binary bytes still make a collection due"
     );
 }
+
+/// Push six-word frames until the region holds three chunks, then release back
+/// to the first of them: the process went two chunk boundaries deep and came
+/// back. Returns with the three chunks still held.
+fn go_two_chunks_deep_and_back(process: &mut Process) {
+    let shape = crate::any_value::ContinuationShape {
+        words: 6,
+        refs: 0,
+        pairs: 0,
+    };
+    let push = |process: &mut Process| {
+        let at = process.region.push(shape.size());
+        // SAFETY: `at` is a fresh frame of `shape.size()` bytes; the header and
+        // the six raw words make it whole.
+        unsafe {
+            (at as *mut u64).write(shape.header_word(0));
+            for word in 0..6 {
+                crate::any_value::continuation_word_slot(at, word).write(word as u64);
+            }
+        }
+        at
+    };
+    push(process);
+    let mut first_past_the_base = None;
+    while process.region.chunk_count() < 3 {
+        let at = push(process);
+        first_past_the_base.get_or_insert(at);
+    }
+    process
+        .region
+        .release(first_past_the_base.expect("reaching a third chunk pushes past the first frame"));
+    assert_eq!(
+        process.region.chunk_count(),
+        3,
+        "a release moves the top and frees no chunk"
+    );
+}
+
+/// A process that parks gives back the chunks its frames no longer reach: it
+/// keeps the chunk its top is in and one spare.
+#[test]
+fn a_parked_process_holds_its_live_chunk_and_one_spare() {
+    let mut scheduler = Recording::new();
+    let mut process = new_process();
+    go_two_chunks_deep_and_back(&mut process);
+    process.state = ProcessState::Blocked;
+
+    assert_eq!(end_quantum(&mut scheduler, &mut process), Disposition::Parked);
+
+    assert!(scheduler.collections.is_empty(), "no collection was due");
+    assert_eq!(
+        process.region.chunk_count(),
+        2,
+        "the park trims to the live chunk and one spare"
+    );
+}
+
+/// A yield does not trim, so a process that only yields pays nothing for it.
+/// What it went deep for stays held until its next collection, which trims.
+#[test]
+fn a_yielding_process_keeps_its_chunks_until_its_next_collection() {
+    let mut scheduler = Recording::new();
+    let mut process = new_process();
+    make_yielding(&mut process);
+    go_two_chunks_deep_and_back(&mut process);
+
+    assert_eq!(end_quantum(&mut scheduler, &mut process), Disposition::Requeue);
+    assert!(scheduler.collections.is_empty(), "no collection was due");
+    assert_eq!(process.region.chunk_count(), 3, "a yield does not trim");
+
+    allocate_until_due(&mut process);
+    assert_eq!(end_quantum(&mut scheduler, &mut process), Disposition::Requeue);
+    assert_eq!(scheduler.collections.len(), 1, "the heap was due");
+    assert_eq!(process.region.chunk_count(), 2, "the collection trims");
+}

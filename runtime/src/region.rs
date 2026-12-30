@@ -647,6 +647,14 @@ impl Region {
 
     /// Return the chunks past the one after the one `top` is in: the next
     /// chunk is kept so that a push across a boundary does not allocate.
+    ///
+    /// The scheduler trims when a process parks, when it is collected, and
+    /// when it exits, never on a plain yield. So a parked process holds the
+    /// chunks of its live frames and one more, and a process that runs on holds
+    /// at most the deepest its frames have reached since it last parked or was
+    /// collected. A process that went deep once and then only yields, with no
+    /// park and no collection, keeps those chunks until it parks, collects or
+    /// exits.
     pub fn trim(&mut self) {
         if self.top == REGION_EMPTY_TOP {
             self.free_all();
