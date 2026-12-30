@@ -38,7 +38,7 @@ use crate::ground_value::{GroundValue, entries_in_key_order};
 use crate::runtime_type_predicate::{CallableShape, RuntimeTypePredicate, TuplePositions};
 use crate::source::Span;
 use crate::telemetry::TelemetryExt as _;
-use fz_runtime::any_value::{ValueKind, named_struct_key_count};
+use fz_runtime::any_value::named_struct_key_count;
 use fz_runtime::module_name::STRUCT_MODULE_FIELD;
 
 use super::super::artifact::{
@@ -4250,20 +4250,18 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     /// The constant that is `value`. Its known type travels with it: a later
     /// comparison against a raw atom or int then takes the fast path.
     fn ground_var(&mut self, ctx: &mut NativeFnCtx, value: &GroundValue) -> Var {
-        let (prim, ty) = match value {
-            GroundValue::Int(value) => (Const::Int(*value), self.world.types_mut().int()),
-            GroundValue::Float(bits) => (Const::Float(f64::from_bits(*bits)), self.world.types_mut().float()),
-            GroundValue::Atom(name) => (Const::Atom(self.atom_id(name)), self.world.types_mut().atom_lit(name)),
-            GroundValue::Bool(true) => (Const::True, self.world.types_mut().bool_lit(true)),
-            GroundValue::Bool(false) => (Const::False, self.world.types_mut().bool_lit(false)),
-            GroundValue::Nil => (Const::Nil, self.world.types_mut().nil()),
+        let prim = match value {
+            GroundValue::Int(value) => Prim::Const(Const::Int(*value)),
+            GroundValue::Float(bits) => Prim::Const(Const::Float(f64::from_bits(*bits))),
+            GroundValue::Atom(name) => Prim::Const(Const::Atom(self.atom_id(name))),
+            GroundValue::Bool(value) => Prim::Const(if *value { Const::True } else { Const::False }),
+            GroundValue::Nil => Prim::Const(Const::Nil),
             GroundValue::Binary(bytes) | GroundValue::Utf8Binary(bytes) => {
-                return ctx
-                    .emit_let(Prim::ConstBitstring(bytes.clone(), 8 * bytes.len() as u64))
-                    .0;
+                Prim::ConstBitstring(bytes.clone(), 8 * bytes.len() as u64)
             }
         };
-        let var = ctx.emit_let(Prim::Const(prim)).0;
+        let var = ctx.emit_let(prim).0;
+        let ty = value.ty(self.world.types_mut());
         ctx.record_value_type(var, ty);
         var
     }
@@ -4608,33 +4606,27 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             .insert(predicate.subject, NativeBoundValue::Runtime(proven_var));
     }
 
-    /// The answer a variable's scalar type gives a predicate, when the
-    /// predicate admits all of that scalar kind or none of it. A variable of
-    /// type `int` is an integer wherever it is held, so the question needs no
-    /// test and the successor it rules out is never lowered.
-    fn scalar_lane_answer(&mut self, ctx: &NativeFnCtx, var: Var, predicate: &RuntimeTypePredicate) -> Option<bool> {
-        let ty = ctx.value_types.get(&var).copied()?;
-        let kind = match AbiValueRepr::for_ty(self.world, ty) {
-            AbiValueRepr::RawInt => ValueKind::INT,
-            AbiValueRepr::RawF64 => ValueKind::FLOAT,
-            AbiValueRepr::RawAtom => ValueKind::ATOM,
-            AbiValueRepr::ValueRef | AbiValueRepr::Stored | AbiValueRepr::Destination => return None,
-        };
-        predicate.settled_for_scalar_lane(kind)
+    /// The answer the type of `var` gives `predicate`, when it gives one. A
+    /// value whose type shares no value with the predicate fails it, and one
+    /// whose every value the predicate admits passes it, so the question needs
+    /// no test and the successor it rules out is never lowered.
+    fn settled_by_type(&self, ctx: &NativeFnCtx, var: Var, predicate: &RuntimeTypePredicate) -> Option<bool> {
+        let ty = ctx.value_types.get(&var)?;
+        let held = self.world.types().runtime_type_predicate(ty);
+        if !held.overlaps(predicate) {
+            return Some(false);
+        }
+        held.contained_in(predicate).then_some(true)
     }
 
-    /// Whether a value held in this form can be a list. A tuple held as lanes
-    /// cannot, and a variable whose type has no list in it cannot, so a list
-    /// question of either is settled without reading it as a list.
-    fn value_may_be_list(&mut self, ctx: &NativeFnCtx, value: &NativeBoundValue) -> bool {
-        match value {
-            NativeBoundValue::Transport { .. } => false,
-            NativeBoundValue::Absent => true,
-            NativeBoundValue::Runtime(var) => match ctx.value_types.get(var).copied() {
-                Some(ty) => self.world.types().runtime_type_predicate(&ty).admits_a_list(),
-                None => true,
-            },
+    /// Asks `predicate` of `var`: by its type where that settles it, else by a
+    /// test at run time.
+    fn type_test(&mut self, ctx: &mut NativeFnCtx, var: Var, predicate: RuntimeTypePredicate) -> DispatchAnswer {
+        if let Some(admitted) = self.settled_by_type(ctx, var, &predicate) {
+            return DispatchAnswer::Static(admitted);
         }
+        let (flag, _) = ctx.emit_let(Prim::RuntimeTypeTest(var, Box::new(predicate)));
+        DispatchAnswer::Runtime(flag)
     }
 
     /// Ask a type test of a value in whatever form it is held.
@@ -4655,13 +4647,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         predicate: &RuntimeTypePredicate,
     ) -> Result<DispatchAnswer, FatalError> {
         let (shape, lanes) = match value {
-            NativeBoundValue::Runtime(var) => {
-                if let Some(admitted) = self.scalar_lane_answer(ctx, *var, predicate) {
-                    return Ok(DispatchAnswer::Static(admitted));
-                }
-                let (flag, _) = ctx.emit_let(Prim::RuntimeTypeTest(*var, Box::new(predicate.clone())));
-                return Ok(DispatchAnswer::Runtime(flag));
-            }
+            NativeBoundValue::Runtime(var) => return Ok(self.type_test(ctx, *var, predicate.clone())),
             NativeBoundValue::Absent => {
                 return Err(incomplete_native_program(
                     self.telemetry,
@@ -4769,11 +4755,23 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     .map(RegionOutcome::Answer);
             }
             Region::List(list) => {
-                let value = self.dispatch_subject_value(ctx, plan, state, subject)?;
-                if !self.value_may_be_list(ctx, value) {
+                // A tuple held as lanes is no list.
+                if let NativeBoundValue::Transport { .. } = self.dispatch_subject_value(ctx, plan, state, subject)? {
                     return Ok(RegionOutcome::Answer(DispatchAnswer::Static(false)));
                 }
                 let subject = self.dispatch_subject_var(ctx, plan, state, subject)?;
+                let types = self.world.types_mut();
+                let hit = match list {
+                    ListRegion::Empty => types.empty_list(),
+                    ListRegion::Cons => {
+                        let any = types.any();
+                        types.cons_cell(any, any)
+                    }
+                };
+                let hit = self.world.types().runtime_type_predicate(&hit);
+                if let Some(admitted) = self.settled_by_type(ctx, subject, &hit) {
+                    return Ok(RegionOutcome::Answer(DispatchAnswer::Static(admitted)));
+                }
                 let question = match list {
                     ListRegion::Empty => Prim::IsEmptyList(subject),
                     ListRegion::Cons => Prim::IsListCons(subject),
@@ -4791,15 +4789,13 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                         .map(RegionOutcome::Answer);
                 }
                 let subject = self.dispatch_subject_var(ctx, plan, state, subject)?;
-                let tuple_ty = RuntimeTypePredicate::tuple_arity(*arity as usize);
-                let (var, _) = ctx.emit_let(Prim::RuntimeTypeTest(subject, Box::new(tuple_ty)));
-                var
+                let tuple = RuntimeTypePredicate::tuple_arity(*arity as usize);
+                return Ok(RegionOutcome::Answer(self.type_test(ctx, subject, tuple)));
             }
             Region::Arity(arity) => {
                 let subject = self.dispatch_subject_var(ctx, plan, state, subject)?;
                 let callable = RuntimeTypePredicate::callable_arity(*arity as usize);
-                let (var, _) = ctx.emit_let(Prim::RuntimeTypeTest(subject, Box::new(callable)));
-                var
+                return Ok(RegionOutcome::Answer(self.type_test(ctx, subject, callable)));
             }
             Region::MapSize(size) => self.lower_property_is(ctx, plan, state, subject, "fz_map_size_of", *size)?,
             Region::ByteSize(size) => {
@@ -4807,11 +4803,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             }
             Region::MapKind => {
                 let subject = self.dispatch_subject_var(ctx, plan, state, subject)?;
-                let (var, _) = ctx.emit_let(Prim::RuntimeTypeTest(
-                    subject,
-                    Box::new(RuntimeTypePredicate::map_kind()),
-                ));
-                var
+                let map = RuntimeTypePredicate::map_kind();
+                return Ok(RegionOutcome::Answer(self.type_test(ctx, subject, map)));
             }
             Region::MapKeyPresent { key } => {
                 match self.literal_key_read(ctx, plan, state, subject, key) {
@@ -4893,15 +4886,12 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         size: u32,
     ) -> Result<Var, FatalError> {
         let subject = self.dispatch_subject_var(ctx, plan, state, subject)?;
-        let reader = GuardExtern::new(
+        let extern_id = self.wire_extern_id(
             ExternAbi::Fz,
             reader,
             &[ExternTy::StoredValue],
             ExternReturn::Scalar(ExternTy::I64),
-            false,
-        )
-        .expect("a property reader takes one stored word and kind and answers an integer");
-        let extern_id = self.guard_extern_id(&reader);
+        );
         let callsite = ctx.fresh_callsite();
         let (property, _) = ctx.emit_let(Prim::Extern(
             callsite,
@@ -5099,6 +5089,14 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         args: &[PatternGuardExpr<Ty>],
         fail: &mut Option<BlockId>,
     ) -> Result<Var, FatalError> {
+        let pins = pinned_types(ctx, state);
+        let returned = super::dispatch::guard_extern_ty(self.world, plan, &state.roots, &pins, extern_fn, args)
+            .map_err(|untyped| self.untyped_guard_value(untyped))?;
+        if self.world.types().is_empty(&returned) {
+            // Its contract says the call raises for every row it can be
+            // given here, and a raise fails the guard: the call is not made.
+            return Ok(Self::fail_guard(ctx, fail));
+        }
         let mut extern_args = Vec::with_capacity(args.len());
         for (arg, ty) in args.iter().zip(&extern_fn.params) {
             let var = self.lower_guard_expr(ctx, plan, state, arg, fail)?;
@@ -5114,8 +5112,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         let extern_id = self.guard_extern_id(extern_fn);
         let callsite = ctx.fresh_callsite();
         let prim = Prim::Extern(callsite, extern_id, extern_args);
-        let (var, lane) = match &extern_fn.ret {
-            ExternReturn::Checked(lane, _) => {
+        let var = match &extern_fn.ret {
+            ExternReturn::Checked(..) => {
                 let (values, _) = ctx.emit_let_many(2, prim);
                 let ok_b = ctx.builder.block(vec![]);
                 let fail_b = *fail.get_or_insert_with(|| ctx.builder.block(vec![]));
@@ -5126,34 +5124,21 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     origin: BranchOrigin::ClauseDispatch,
                 });
                 ctx.current_block = ok_b;
-                (values[0], *lane)
+                values[0]
             }
-            ExternReturn::Scalar(lane) => (ctx.emit_let(prim).0, *lane),
+            ExternReturn::Scalar(_) => ctx.emit_let(prim).0,
         };
-        match lane {
-            ExternTy::I64 => {
-                let int = self.world.types_mut().int();
-                ctx.record_value_type(var, int);
-            }
-            ExternTy::F64 => {
-                let float = self.world.types_mut().float();
-                ctx.record_value_type(var, float);
-            }
-            ExternTy::Bool => {
-                let boolean = self.world.types_mut().bool();
-                ctx.record_value_type(var, boolean);
-            }
-            ExternTy::Opaque(kind) => {
-                let opaque = match kind {
-                    ValueKind::PID => self.world.types_mut().pid(),
-                    ValueKind::REF => self.world.types_mut().reference(),
-                    other => unreachable!("an opaque extern lane is a pid or a reference, not {other:?}"),
-                };
-                ctx.record_value_type(var, opaque);
-            }
-            _ => {}
-        }
+        ctx.record_value_type(var, returned);
         Ok(var)
+    }
+
+    /// A guard computes a value native cannot type: the program is incomplete.
+    fn untyped_guard_value(&mut self, untyped: super::dispatch::UntypedGuardValue) -> FatalError {
+        incomplete_native_program(
+            self.telemetry,
+            self.root_id,
+            format!("a guard computes a value with no type: {untyped:?}"),
+        )
     }
 
     fn leave_guard_dispatch(ctx: &mut NativeFnCtx, fail: &mut Option<BlockId>) {
@@ -5171,18 +5156,28 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     }
 
     fn guard_extern_id(&mut self, extern_fn: &GuardExtern) -> ExternId {
-        let key = (extern_fn.abi, extern_fn.symbol.clone());
+        self.wire_extern_id(
+            extern_fn.abi,
+            &extern_fn.symbol,
+            &extern_fn.params,
+            extern_fn.ret.clone(),
+        )
+    }
+
+    /// The one declaration of the extern a guard calls through this wire.
+    fn wire_extern_id(&mut self, abi: ExternAbi, symbol: &str, params: &[ExternTy], ret: ExternReturn) -> ExternId {
+        let key = (abi, symbol.to_string());
         if let Some(id) = self.guard_extern_ids.get(&key) {
             return *id;
         }
         let id = ExternId(self.extern_decls.len() as u32);
         self.extern_decls.push(ExternDecl {
             id,
-            symbol: extern_fn.symbol.clone(),
-            params: ExternTy::wire_classes(&extern_fn.params),
+            symbol: symbol.to_string(),
+            params: ExternTy::wire_classes(params),
             variadic: false,
-            ret: extern_fn.ret.clone(),
-            abi: extern_fn.abi,
+            ret,
+            abi,
         });
         self.guard_extern_ids.insert(key, id);
         id
@@ -5217,6 +5212,9 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let pins = pinned_types(ctx, state);
+        let roots = super::dispatch::guard_exprs_tys(self.world, parent_plan, &state.roots, &pins, inputs)
+            .map_err(|untyped| self.untyped_guard_value(untyped))?;
         let mut dispatch_state = DispatchState::resolved(
             input_vars,
             Vec::new(),
@@ -5225,6 +5223,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 prepared,
             },
         )
+        .proven(roots)
         .reading(guard_body_subjects(&dispatch.bodies));
         let mut answers = Vec::new();
         self.lower_dispatch_graph(
@@ -8070,32 +8069,19 @@ fn lower_dispatch_const(
     value: &GroundValue,
 ) -> Result<Var, FatalError> {
     use crate::ground_value::DispatchShape;
-    let (var, ty) = match value
+    let prim = match value
         .as_dispatch_shape()
         .expect("lower_dispatch_const only ever sees a dispatch-matrix const")
     {
-        DispatchShape::Int(value) => (ctx.emit_let(Prim::Const(Const::Int(value))).0, types.int()),
-        DispatchShape::Float(bits) => (
-            ctx.emit_let(Prim::Const(Const::Float(f64::from_bits(bits)))).0,
-            types.float(),
-        ),
-        DispatchShape::Atom(name) => {
-            let atom = atoms.id_of(name).ok_or(FatalError)?;
-            (ctx.emit_let(Prim::Const(Const::Atom(atom))).0, types.atom())
-        }
-        DispatchShape::Bool(value) => (
-            ctx.emit_let(Prim::Const(if value { Const::True } else { Const::False }))
-                .0,
-            types.bool(),
-        ),
-        DispatchShape::Nil => (ctx.emit_let(Prim::Const(Const::Nil)).0, types.nil()),
-        DispatchShape::Utf8Binary(bytes) => {
-            return Ok(ctx
-                .emit_let(Prim::ConstBitstring(bytes.to_vec(), (bytes.len() * 8) as u64))
-                .0);
-        }
+        DispatchShape::Int(value) => Prim::Const(Const::Int(value)),
+        DispatchShape::Float(bits) => Prim::Const(Const::Float(f64::from_bits(bits))),
+        DispatchShape::Atom(name) => Prim::Const(Const::Atom(atoms.id_of(name).ok_or(FatalError)?)),
+        DispatchShape::Bool(value) => Prim::Const(if value { Const::True } else { Const::False }),
+        DispatchShape::Nil => Prim::Const(Const::Nil),
+        DispatchShape::Utf8Binary(bytes) => Prim::ConstBitstring(bytes.to_vec(), (bytes.len() * 8) as u64),
     };
-    ctx.record_value_type(var, ty);
+    let var = ctx.emit_let(prim).0;
+    ctx.record_value_type(var, value.ty(types));
     Ok(var)
 }
 

@@ -1445,9 +1445,16 @@ receive's matcher calls a guard's extern through `lower_guard_extern` like every
 other native dispatch. `===` and `!==` in a guard are the
 Kernel functions a body calls, so they reach `fz_op_identical*` and
 `fz_op_not_identical*` through this node. An extern returning `none` fails the
-guard without being called, and a `Checked` extern that reports failure fails it
-too. The interpreter calls the extern through `call_lowered_extern`;
-native lowering emits `Prim::Extern`. Domain checks live in the Kernel heads
+guard without being called. So does a call whose contract answers `none` for the
+row of its arguments' types, because it raises for every value that row holds.
+A `Checked` extern that reports failure fails the guard too. The interpreter calls the extern through `call_lowered_extern`;
+native lowering emits `Prim::Extern`. Its result has the type its contract
+returns for its arguments' types (`guard_extern_ty`, which asks `extern_row`
+as a body's call does), so `GuardExtern` carries the `FunctionId` it calls:
+the one name from `compiler2` that `dispatch_matrix`'s own code holds. A
+property reader that native makes for itself, such as the size reader a
+`map_size` test calls, has no function behind it. It is a bare wire
+(`wire_extern_id`), not a `GuardExtern`. Domain checks live in the Kernel heads
 that wrap the primitive (see [`pattern-matching`](pattern-matching.md)).
 
 ## Proof gates

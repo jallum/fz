@@ -378,6 +378,11 @@ impl<TypeHandle> GuardCallee<TypeHandle> {
 /// checked return declares: either way the clause does not match.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct GuardExtern {
+    /// The function the guard calls. Its declared contract, which `World`
+    /// holds, answers what the call returns for its argument types. This is
+    /// the one name from `compiler2` this module's own code takes: a handle,
+    /// so the contract keeps its one owner and its one implementation.
+    pub(crate) function: crate::compiler2::FunctionId,
     pub(crate) abi: ExternAbi,
     pub(crate) symbol: String,
     pub(crate) params: Vec<ExternTy>,
@@ -392,6 +397,7 @@ impl GuardExtern {
     /// here, where the node is made, so no evaluator is handed a call it
     /// cannot carry.
     pub(crate) fn new(
+        function: crate::compiler2::FunctionId,
         abi: ExternAbi,
         symbol: &str,
         params: &[ExternTy],
@@ -445,6 +451,7 @@ impl GuardExtern {
             )));
         }
         Ok(Self {
+            function,
             abi,
             symbol: symbol.to_string(),
             params: params.to_vec(),

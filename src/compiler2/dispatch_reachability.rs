@@ -918,7 +918,7 @@ fn map_value_key(
 
 /// The type of one pinned value: the input that delivers it when the rows
 /// carry a prematch, else the type the enclosing scope holds it at.
-fn pinned_ty(
+pub(crate) fn pinned_ty(
     plan: &PatternDispatchPlan<Ty>,
     roots: &[Ty],
     scope_pins: &[Option<Ty>],

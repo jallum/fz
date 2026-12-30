@@ -229,7 +229,14 @@ fn guard_extern(
     ret: crate::fz_ir::ExternReturn,
     variadic: bool,
 ) -> Result<crate::dispatch_matrix::pattern::GuardExtern, SourcePatternError> {
-    crate::dispatch_matrix::pattern::GuardExtern::new(crate::fz_ir::ExternAbi::C, "probe", params, ret, variadic)
+    crate::dispatch_matrix::pattern::GuardExtern::new(
+        crate::compiler2::FunctionId::from_coordinate(0),
+        crate::fz_ir::ExternAbi::C,
+        "probe",
+        params,
+        ret,
+        variadic,
+    )
 }
 
 #[test]
@@ -260,9 +267,23 @@ fn a_binary_parameter_is_admitted_only_to_a_guard_extern_of_the_fz_abi() {
     use crate::fz_ir::{ExternAbi, ExternReturn, ExternTy};
     let params = [ExternTy::Binary, ExternTy::Binary];
     let ret = ExternReturn::Scalar(ExternTy::Bool);
-    let fz = crate::dispatch_matrix::pattern::GuardExtern::new(ExternAbi::Fz, "probe", &params, ret.clone(), false);
+    let fz = crate::dispatch_matrix::pattern::GuardExtern::new(
+        crate::compiler2::FunctionId::from_coordinate(0),
+        ExternAbi::Fz,
+        "probe",
+        &params,
+        ret.clone(),
+        false,
+    );
     assert!(fz.is_ok(), "an fz binary crosses as its tagged word: {fz:?}");
-    let c = crate::dispatch_matrix::pattern::GuardExtern::new(ExternAbi::C, "probe", &params, ret, false);
+    let c = crate::dispatch_matrix::pattern::GuardExtern::new(
+        crate::compiler2::FunctionId::from_coordinate(0),
+        ExternAbi::C,
+        "probe",
+        &params,
+        ret,
+        false,
+    );
     assert!(matches!(c, Err(SourcePatternError::GuardExternClass { .. })));
 }
 

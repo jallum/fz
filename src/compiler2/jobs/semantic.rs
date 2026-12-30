@@ -3068,19 +3068,42 @@ fn extern_row_return(
     if !require_function_contract(world, function, uses) {
         return awaited(uses);
     }
+    match extern_row(world, function, input_types) {
+        ExternRow::NoCall => PathResult::NO_PATH,
+        ExternRow::Raises => PathResult::NeverReturns(NoReturnWhy::ContractRejects),
+        ExternRow::Returns(returned) => PathResult::Value(returned),
+        ExternRow::Undeclared => PathResult::Unknown(UnknownWhy::ExternWithoutContract),
+    }
+}
+
+/// What an extern does for one row of input types, by its settled contract.
+pub(crate) enum ExternRow {
+    /// A column holds no value, so no call is made with the row.
+    NoCall,
+    /// No part of the row fits the declared domain: the call raises.
+    Raises,
+    /// The call can return, and returns a value of this type.
+    Returns(Ty),
+    /// The contract declares no result for the row.
+    Undeclared,
+}
+
+/// What extern `function` does for `input_types`, read from its contract,
+/// which must be settled.
+pub(crate) fn extern_row(world: &mut World, function: FunctionId, input_types: &[Ty]) -> ExternRow {
     if world.types().has_empty_argument(input_types) {
-        return PathResult::NO_PATH;
+        return ExternRow::NoCall;
     }
     let declared = declared_row(world, function, input_types, false);
     if !declared.takes_some {
-        return PathResult::NeverReturns(NoReturnWhy::ContractRejects);
+        return ExternRow::Raises;
     }
     match declared.returns {
-        Some(declared) => PathResult::Value(match surface_reads(world, function) {
+        Some(declared) => ExternRow::Returns(match surface_reads(world, function) {
             Some(reads) => reads_return(world.types_mut(), reads, input_types, declared),
             None => declared,
         }),
-        None => PathResult::Unknown(UnknownWhy::ExternWithoutContract),
+        None => ExternRow::Undeclared,
     }
 }
 
@@ -3562,7 +3585,7 @@ fn value_ty(values: &SemanticValues, value: ValueId) -> Option<Ty> {
 /// value it builds from its parts' types.
 fn literal_term_ty(world: &mut World, term: &LiteralTerm) -> Ty {
     match term {
-        LiteralTerm::Ground(value) => literal_ty(world, value),
+        LiteralTerm::Ground(value) => value.ty(world.types_mut()),
         LiteralTerm::Function { .. } => unreachable!("a constant holds no function"),
         LiteralTerm::Tuple(items) => {
             let items = items
@@ -3700,21 +3723,6 @@ fn literal_prefix_ty(world: &mut World, items: &[LiteralTerm], depth: usize, sum
         let head = literal_term_ty(world, item);
         world.types_mut().cons_cell(head, tail)
     })
-}
-
-fn literal_ty(world: &mut World, literal: &GroundValue) -> Ty {
-    use crate::ground_value::BodyLiteral;
-    match literal
-        .as_body_literal()
-        .expect("literal_ty only ever sees a lowered-body literal")
-    {
-        BodyLiteral::Int(value) => world.types_mut().int_lit(value),
-        BodyLiteral::Float(bits) => world.types_mut().float_lit(f64::from_bits(bits)),
-        BodyLiteral::Binary(_) => world.types_mut().str_t(),
-        BodyLiteral::Atom(name) => world.types_mut().atom_lit(name),
-        BodyLiteral::Bool(value) => world.types_mut().bool_lit(value),
-        BodyLiteral::Nil => world.types_mut().nil(),
-    }
 }
 
 fn tuple_ty(types: &mut Types, values: &SemanticValues, items: &[crate::fz_ir::OwnershipUse<ValueId>]) -> Option<Ty> {
