@@ -25,11 +25,15 @@
     {
       "text": "BUILD PLAN B received (elixir-parity 1798601577; /Users/j5n/Workspace/fz-probes/ugf19/PAPER.md R3.1-R3.9; read-only, untested predictions; sent to JSON for review). Summary: dispatch_reachability.rs only; FlowState{whole, list_shapes}; order from dispatch_matrix/joins.rs; ArrivalState::meet gains a context parameter; an arm's miss = S minus D by construction (no union of pieces; fz-9zq.117 NOT a prerequisite); REMOVALS: visited-by-(node,state), fn visit, visited_states, max_root_slots, ReachabilityState.roots-\u003ewhole, one outcome row per path; staying: outcome_paths/analyze_paths/Paths/Arrivals::from_paths, RowSupport; after-B delete-and-measure tickets to propose: ACTIVATION_INPUT_ROW_BUDGET (fz-t93.10), fz-yh5.32; predictions (base): no rise; 00570 27-\u003e26; 01068 120-\u003e118; 00420\u003c=308; 00567\u003c=20; 01151 jobs\u003c=5,061 green; after .5 on B: 01068=119; tests red first via a new node_reached event (p3/p4/p6, one-difference unit test, control for two paths faulting at different reads); ONE commit. FOR THE USER: (1) two paths into one clause faulting at different reads: one merged type may change a refusal (red test finds out; user allows or it blocks B); (2) fz-9zq.112 order dependence: accept as stated risk or make a dependency.",
       "timestamp": "2026-12-30T03:33:11Z"
+    },
+    {
+      "text": "R4 + BUILDER GO (elixir-parity 1798602618; PAPER.md R4; predictions dated before runs; 2 of 9 missed, quoted). ABSORPTION (1,883 fixtures, one interp compile each at edf81a8af; 1,854 reached a dispatch): 722,623 rows over 688,037 outcome reaches; 22,322 reaches (3.2%) have \u003e1 row; B absorbs 34,222 rows (4.7%); F keeps 4,146 apart; top 02060 (3,918); 01151 31st, 01068 69th (top-10 prediction missed). REFUSALS: 9 outcomes in 9 fixtures have mixed verdicts (01771, 02146-02149, 02159, 02298, 02422, 02423), 0 have every row refusing at different reads (the only case where B could lose a refusal): user question WITHDRAWN; the 9 are gated by goldens. ORDER (fz-9zq.112): reversing projection_alternatives moves 0 keys on 01068/00420/00567; reversing A1F join order moved 2 keys on 01068 and 2 on 00420 (same set, cut differently, outputs on golden); B's rule never makes that cross-coordinate cut: user question WITHDRAWN; becomes a BUILD GATE (reversal probe on B moves 0 keys on the three, or the build stops and reports). JSON round 2 answered: a miss = one piece per run of consecutive questions on the same subject path; a join merges two rows only when they differ in at most one input coordinate and brand slots agree; D from narrow_by match-only decisions; list_shapes per piece (test [h|t] when g then []); two false claims corrected; none = empty seed; brand hull: 0 of 38,006 corpus join unions differ. BUILDER GO given by elixir-parity per the user's routing: one builder, fz-parity-v, branch fz-ugf-dev on edf81a8af; fz-ugf.19 ONE commit; no push before mailing the coordinator.",
+      "timestamp": "2026-12-30T03:50:32Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Types flow forward through a dispatch graph once: each outcome is reached with one type",
   "type": "task",
-  "updated_at": "2026-12-30T03:33:48Z"
+  "updated_at": "2026-12-30T03:50:32Z"
 }
