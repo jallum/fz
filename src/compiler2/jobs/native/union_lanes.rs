@@ -59,7 +59,8 @@ impl<T: crate::telemetry::Telemetry> NativeLowerer<'_, '_, T> {
 
     /// A union held as lanes, built whole: the tuple of the member the tag
     /// names, made of its first `arity` fields, or the tag itself for a bare
-    /// atom.
+    /// atom. The members are built first, so the join is born holding the
+    /// union of what they built.
     pub(super) fn materialize_union_lanes(
         &mut self,
         ctx: &mut NativeFnCtx,
@@ -69,8 +70,7 @@ impl<T: crate::telemetry::Telemetry> NativeLowerer<'_, '_, T> {
         let variants = self.world.union_variants(shape).ok_or(FatalError)?;
         let fields = self.transport_field_views(shape, lanes)?;
         let tag = union_tag_lane(&fields)?;
-        let whole = ctx.builder.fresh_var();
-        let done_b = ctx.builder.block(vec![whole]);
+        let mut built = Vec::with_capacity(variants.len());
         self.per_variant(
             ctx,
             &variants,
@@ -79,11 +79,21 @@ impl<T: crate::telemetry::Telemetry> NativeLowerer<'_, '_, T> {
                 Ok(())
             },
             |this, ctx, variant| {
-                let built = this.build_member(ctx, &fields, variant)?;
-                ctx.set_term(Term::Goto(done_b, vec![built]));
+                built.push((ctx.current_block, this.build_member(ctx, &fields, variant)?));
                 Ok(())
             },
         )?;
+        let types = self.world.types_mut();
+        let mut held = types.none();
+        for (_, member) in &built {
+            held = types.union(held, ctx.ty_of(*member));
+        }
+        let whole = ctx.typed_params([&held])[0];
+        let done_b = ctx.builder.block(vec![whole]);
+        for (member_b, member) in built {
+            ctx.current_block = member_b;
+            ctx.set_term(Term::Goto(done_b, vec![member]));
+        }
         ctx.current_block = done_b;
         Ok(whole)
     }
@@ -101,12 +111,13 @@ impl<T: crate::telemetry::Telemetry> NativeLowerer<'_, '_, T> {
         let variants = self.world.union_variants(shape).ok_or(FatalError)?;
         let fields = self.transport_field_views(shape, lanes)?;
         let tag = union_tag_lane(&fields)?;
+        let boolean = self.world.types_mut().bool();
         let mut admitted = DispatchAnswer::Static(false);
         for variant in variants.iter() {
             let is_member = DispatchAnswer::Runtime(self.tag_is(ctx, tag, &variant.tag));
             let matched = if variant.arity == 0 {
                 let admits_atom = predicate.atoms.values.contains(&variant.tag) != predicate.atoms.cofinite;
-                is_member.and(ctx, DispatchAnswer::Static(admits_atom))
+                is_member.and(ctx, boolean, DispatchAnswer::Static(admits_atom))
             } else {
                 match predicate.tuple_positions(variant.arity) {
                     TuplePositions::Never => DispatchAnswer::Static(false),
@@ -117,15 +128,15 @@ impl<T: crate::telemetry::Telemetry> NativeLowerer<'_, '_, T> {
                             let mut every = DispatchAnswer::Static(true);
                             for (position, field) in positions.iter().zip(&fields) {
                                 let answer = self.lane_form_type_test(ctx, field, position)?;
-                                every = every.and(ctx, answer);
+                                every = every.and(ctx, boolean, answer);
                             }
-                            some_shape = some_shape.or(ctx, every);
+                            some_shape = some_shape.or(ctx, boolean, every);
                         }
-                        is_member.and(ctx, some_shape)
+                        is_member.and(ctx, boolean, some_shape)
                     }
                 }
             };
-            admitted = admitted.or(ctx, matched);
+            admitted = admitted.or(ctx, boolean, matched);
         }
         Ok(admitted)
     }
@@ -163,10 +174,11 @@ impl<T: crate::telemetry::Telemetry> NativeLowerer<'_, '_, T> {
         let variants = self.world.union_variants(shape).ok_or(FatalError)?;
         let fields = self.transport_field_views(shape, lanes)?;
         let tag = union_tag_lane(&fields)?;
+        let boolean = self.world.types_mut().bool();
         let mut admitted = DispatchAnswer::Static(false);
         for variant in variants.iter().filter(|variant| variant.arity == arity) {
             let is_member = DispatchAnswer::Runtime(self.tag_is(ctx, tag, &variant.tag));
-            admitted = admitted.or(ctx, is_member);
+            admitted = admitted.or(ctx, boolean, is_member);
         }
         Ok(admitted)
     }
@@ -190,7 +202,7 @@ impl<T: crate::telemetry::Telemetry> NativeLowerer<'_, '_, T> {
             &variants,
             |this, ctx, variant, member_b, next_b| this.branch_when_boxed_is(ctx, var, variant, member_b, next_b),
             |this, ctx, variant| {
-                let fields = boxed_member_fields(ctx, var, variant);
+                let fields = boxed_member_fields(ctx, this.world.types_mut(), var, variant);
                 this.hand_member_lanes(ctx, executable, &fields, &layouts, done_b)
             },
         )?;
@@ -307,10 +319,11 @@ impl<T: crate::telemetry::Telemetry> NativeLowerer<'_, '_, T> {
             self.branch_on_tag(ctx, var, variant, member_b, next_b);
             return Ok(());
         }
-        let (arity_ok, _) = ctx.emit_let(Prim::RuntimeTypeTest(
-            var,
-            Box::new(RuntimeTypePredicate::tuple_arity(variant.arity)),
-        ));
+        let boolean = self.world.types_mut().bool();
+        let (arity_ok, _) = ctx.emit_let(
+            Prim::RuntimeTypeTest(var, Box::new(RuntimeTypePredicate::tuple_arity(variant.arity))),
+            boolean,
+        );
         let tagged_b = ctx.builder.block(vec![]);
         ctx.set_term(Term::If {
             cond: arity_ok,
@@ -319,7 +332,7 @@ impl<T: crate::telemetry::Telemetry> NativeLowerer<'_, '_, T> {
             origin: BranchOrigin::ClauseDispatch,
         });
         ctx.current_block = tagged_b;
-        let (head, _) = ctx.emit_let(Prim::TupleField(var, 0));
+        let head = ctx.emit_tuple_field(self.world.types_mut(), var, 0);
         self.branch_on_tag(ctx, head, variant, member_b, next_b);
         Ok(())
     }
@@ -390,11 +403,13 @@ impl<T: crate::telemetry::Telemetry> NativeLowerer<'_, '_, T> {
         value_id: Option<ValueId>,
         var: Var,
     ) -> Option<Vec<NativeBoundValue>> {
-        let ty = self.held_type(ctx, executable, value_id, var)?;
+        let ty = self.held_type(ctx, executable, value_id, var);
         if let Some(arity) = self.world.types().exact_tuple_arity(&ty) {
             return Some(
                 (0..arity)
-                    .map(|index| NativeBoundValue::Runtime(ctx.emit_let(Prim::TupleField(var, index as u32)).0))
+                    .map(|index| {
+                        NativeBoundValue::Runtime(ctx.emit_tuple_field(self.world.types_mut(), var, index as u32))
+                    })
                     .collect(),
             );
         }
@@ -405,16 +420,10 @@ impl<T: crate::telemetry::Telemetry> NativeLowerer<'_, '_, T> {
             .then(|| vec![NativeBoundValue::Runtime(var)])
     }
 
-    fn held_type(
-        &self,
-        ctx: &NativeFnCtx,
-        executable: &BackendExecutable,
-        value_id: Option<ValueId>,
-        var: Var,
-    ) -> Option<Ty> {
+    fn held_type(&self, ctx: &NativeFnCtx, executable: &BackendExecutable, value_id: Option<ValueId>, var: Var) -> Ty {
         value_id
             .and_then(|value_id| executable.abi.materialized.value_types.get(&value_id).copied())
-            .or_else(|| ctx.value_types.get(&var).copied())
+            .unwrap_or_else(|| ctx.ty_of(var))
     }
 
     /// The member `variant` built from the fields of a union held as lanes.
@@ -431,13 +440,15 @@ impl<T: crate::telemetry::Telemetry> NativeLowerer<'_, '_, T> {
         for field in &fields[..variant.arity] {
             vars.push(self.materialize_native_value(ctx, None, field)?);
         }
-        Ok(ctx.emit_let(Prim::MakeTuple(vars)).0)
+        Ok(ctx.emit_make_tuple(self.world.types_mut(), vars))
     }
 
     /// Whether the tag lane holds the atom `tag`.
     fn tag_is(&mut self, ctx: &mut NativeFnCtx, tag_lane: Var, tag: &str) -> Var {
         let expected = self.ground_var(ctx, &GroundValue::Atom(tag.to_string()));
-        ctx.emit_let(Prim::BinOp(IrBinOp::Identical, tag_lane, expected)).0
+        let boolean = self.world.types_mut().bool();
+        ctx.emit_let(Prim::BinOp(IrBinOp::Identical, tag_lane, expected), boolean)
+            .0
     }
 }
 
@@ -451,12 +462,17 @@ fn union_tag_lane(fields: &[NativeBoundValue]) -> Result<Var, FatalError> {
 
 /// The fields of the member `variant` read off the boxed value `var`, which
 /// the dispatch has proven to be that member.
-fn boxed_member_fields(ctx: &mut NativeFnCtx, var: Var, variant: &LaneVariant) -> Vec<NativeBoundValue> {
+fn boxed_member_fields(
+    ctx: &mut NativeFnCtx,
+    types: &mut Types,
+    var: Var,
+    variant: &LaneVariant,
+) -> Vec<NativeBoundValue> {
     if variant.arity == 0 {
         return vec![NativeBoundValue::Runtime(var)];
     }
     (0..variant.arity)
-        .map(|index| NativeBoundValue::Runtime(ctx.emit_let(Prim::TupleField(var, index as u32)).0))
+        .map(|index| NativeBoundValue::Runtime(ctx.emit_tuple_field(types, var, index as u32)))
         .collect()
 }
 

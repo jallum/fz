@@ -3588,7 +3588,7 @@ fn value_ty(values: &SemanticValues, value: ValueId) -> Option<Ty> {
 
 /// The type of a constant, by the rules a tuple, list or map step types the
 /// value it builds from its parts' types.
-fn literal_term_ty(world: &mut World, term: &LiteralTerm) -> Ty {
+pub(super) fn literal_term_ty(world: &mut World, term: &LiteralTerm) -> Ty {
     match term {
         LiteralTerm::Ground(value) => value.ty(world.types_mut()),
         LiteralTerm::Function { .. } => unreachable!("a constant holds no function"),

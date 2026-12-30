@@ -54,7 +54,7 @@ mod support;
 pub(crate) mod surface;
 mod terminator;
 mod tuple_row;
-mod type_pred;
+pub(crate) mod type_pred;
 mod value;
 pub(crate) mod variadic;
 
