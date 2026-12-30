@@ -9,9 +9,15 @@
   "id": "fz-xfu.8",
   "labels": [],
   "parent": "fz-xfu",
+  "comments": [
+    {
+      "text": "LEAD (remediation 1798612392): .agents/docs/fact-engine.md 'Absence is bottom' (around line 274) states the absent/bottom conflation as the design; the docs pass must reconcile it (the user's rule: unknown is never bottom).",
+      "timestamp": "2026-12-30T06:33:20Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "The documentation explains missing answers, from beginning to end",
   "type": "task",
-  "updated_at": "2026-12-29T15:25:43Z"
+  "updated_at": "2026-12-30T06:33:20Z"
 }
