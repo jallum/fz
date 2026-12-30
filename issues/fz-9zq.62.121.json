@@ -88,11 +88,15 @@
     {
       "text": "POP-RULE PAPER IN (json 1798617398; system-fold/POP-RULE.md; model cases-model/sites.py; Python model ONLY, nothing in the compiler; UNAUDITED: short audit started, stop 03:12 ET; NOT for the user's decision until the audit is back). CLAIM: a pop rule exists within the owner's rules: (1) every pushed SOURCE EXPRESSION is a name; its frames are whole tuples of that expression's variables; fields are atoms or names; (2) a pop returns one frame with all its fields together; (3) a row records which columns are the same value (one name per constructor fails: blends 01979 since [{:array, acc} | stack] is two constructors). Ends by argument (names/patterns/equalities come from the source, only added). RESULTS (model): ov1 and 01979 exact at the outermost level; dd, b4, adv5, g8, state machine exact; swap2, seed199, lag wider below the outermost level; two_pop exact through column equality (dead clause seen dead) but blends when the second column's tags are renamed; seed 351 ends in 60 rows; a6 keeps 4 unreal outermost combinations of 22; 188 random programs all ended; 25 with an outermost blend (15 remain with larger truth); no value lost where measured (three timed out). A SMALL change to DIAGNOSIS (b)6: the unknown is the pushed expression, not a column. Compiler needs: the term of (b)1 plus its ORIGIN (LoweredStep::Tuple and List already carry a ValueId; SemanticValues keeps only the type), whole frames, call-site chains, equality between columns. NOT REACHED; FIRST THING TO TEST IN THE KERNEL before any build: whether a list type can keep its frame alternatives apart (if not, the pairs are lost again); also map and struct frames, a2, the rest of 01160. Widening forced in general (two stacks); for a6 alone not proven forced.",
       "timestamp": "2026-12-30T07:56:47Z"
+    },
+    {
+      "text": "POP-RULE AUDIT BACK (json 1798617516; POP-AUDIT.md). CONFIRMED: ends by argument (no name nests; patterns a flat finite set) with two model limits (a closure-discovery cap; closure programs not reached; the decoders hold none); never narrower on what ran (three seeds never compared); 01979 exactness follows (outermost). REFUTED: 'no column is tied silently': seeds 1093/1192/1209 give 12/14/2 extra combinations where reading C gives 0: a row keeps only the frame's NAME, so the frame's tie to its row's sibling columns is dropped; variant H (keeps the tie) removes all of them: H's ending argument NOT audited. NOT SHOWN: a6's widening forced. DESIGN STATE for Q1 (model only): a case as the unknown, named from the source (push expressions; outermost constructor; outside entry), frames popped whole, equal columns recorded, the frame's tie to its row kept. OPEN before any build: H's ending argument; closures and map/struct frames; ONE KERNEL QUESTION: can a list type keep its frame alternatives apart (a kernel-only test, no compiler change): next.",
+      "timestamp": "2026-12-30T07:58:46Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Unknowns that are recursive through each other are closed together",
   "type": "bug",
-  "updated_at": "2026-12-30T07:56:47Z"
+  "updated_at": "2026-12-30T07:58:46Z"
 }
