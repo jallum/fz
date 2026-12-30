@@ -2357,7 +2357,7 @@ fn a_dynamic_map_key_without_a_kind_keeps_the_plain_map_approximation() {
     let mut world = World::new();
     let key = ValueId::from_u32(0);
     let value = ValueId::from_u32(1);
-    let mut values = SemanticValues::default();
+    let mut values = ProjectedScope::default();
     values.insert(key, world.types_mut().none());
     let int = world.types_mut().int();
     values.insert(value, int);
