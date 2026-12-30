@@ -47,11 +47,15 @@
     {
       "text": "AUDIT OF 2479b9eab: FIX FIRST (json 1798616643; fz-probes/fold-proposal/unknown/XFU10-COMMIT-AUDIT.md; reproducers unknown/w-xfu10/audit/; NOT pushed): the has_vars gate is UNSOUND (not by staleness: no stale bit found): when 'any' absorbs the closure in its carrier's type the type holds no variable, the mark is dropped and the ORIGINAL silent miscompile survives in ordinary programs, wrong with exit 0 on base AND head: d01 (map field from an if with a received value: prints 2, Elixir 12), c02 and b08 ([fn] ++ received), c03 (server process storing closures), a04/b04/b06 (received map key), b11/b13/b25 (reduce, struct, tree). Gate = true fixes all ten and brings back the 1,328 derivations: the earlier 'nothing left to define' explanation was FALSE: a type cannot say whether a value holds a closure. SCOPE: the P0 is wider than 'a closure sent to a mailbox': any closure whose carrier's type no longer names it. No regression; no over-reach. BOUNDARY TABLE (run/interp/native): FIXED: plain send; arg of a call on a received closure; exit reason through a monitor; caught throw/exit/error; mixed_kind, mixed_number (xfu.13's cases). STILL WRONG SILENT (same as base): Map.put then get/send; Map.to_list; put_elem; elem then send; Stream.map; the ten above. STILL WRONG LOUD: visible elem; mixed_closure (xfu.14). NOW: builder until 03:08 ET with one question: what can soundly say 'this closure literal can reach a hand-over' without re-deriving functions that hold none? first candidate: the existing decision that a closure escapes and gets a boxed entry. First failed audit; a second = stop building and ticket the missing datum (playbook 9).",
       "timestamp": "2026-12-30T07:44:14Z"
+    },
+    {
+      "text": "ALTITUDE EXPERIMENT (json 1798636224, state report; nothing pushed): form A2 = 'any at a boxed entry only where the surface is still unknown after the visible callers' rows', NO backward mark: ten of ten audit reproducers right (run and interp); 8 of 9 fixtures (loses 02516, fz-xfu.13's subject: wrong on base too); distiller 12,245 / 19,870 / 124,025 (BELOW base). NOT measured: lib, matrix, other fixtures, built binaries. Patch xfu10-altitude-attempt.patch (an experiment); unknown/XFU10-BUILD.md. THE USER'S QUESTION: A2 gives any to a boxed closure nobody hands over, against 'an unused fact stays unknown'. 2479b9eab stays UNPUSHED (unsound). A2 would be a new build with its own audit. JSON is paused at the user's 03:30 ET goal.",
+      "timestamp": "2026-12-30T17:56:51Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-30T07:44:14Z"
+  "updated_at": "2026-12-30T17:56:51Z"
 }
