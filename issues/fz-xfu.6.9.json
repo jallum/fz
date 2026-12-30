@@ -13,11 +13,15 @@
     {
       "text": "DEVELOP-VISIBLE TODAY (remediation 1798597585; fresh worktree + build at origin/develop c5cdbae35): the 13-line program (fz-probes/none-unknown/xfu62/ignored_capture_opaque.fz) under 'fz2 run' (native) fails to compile: error[artifact/incomplete-semantic-plan]: compiler2 native lowering for root 0: native executable lowering failed for index 13 ...: no program runs; 'fz2 interp' prints 1 and 2 (correct). A valid user program (a closure capturing a callable that it only hands to a function that ignores it, called through an opaque list) is refused by native and accepted by the interpreter: LOUD failure, not wrong output. The native message gives no reason: a bare FatalError from callable_id_for_shape on a Lane shape (same silent-diagnostic family as fz-sc8.422).",
       "timestamp": "2026-12-30T02:26:32Z"
+    },
+    {
+      "text": "DESIGN CHANGE (remediation 1798598188; coordinator records; the accepted paper's design is WITHDRAWN): the paper's fix (a closure stores only the captures its layout publishes lanes for) turned fixture 02492 green but turned up two lib reds that pin a deliberate contract: closure_denotation_test::first_class_closures_retain_complete_lexical_values_in_interp_and_jit ('closure identity retains the field unused by its executable body') and transport_contract_test::compiler2_unused_lexical_capture_is_retained_without_expanding_the_member_abi ('first-class closure identity retains the complete lexical capture'): a first-class closure's identity is its code plus ALL its captured values (as on BEAM). Reverted in full (no native, interp or artifact change). ACTUAL DEFECT, two lines in runtime_demand.rs in the first-class closure capture rule: (1) propagate_lambda_capture_demands ran closure_capture_boundary_demand on the callee's demand (ignore) and only AFTER forced Whole, so a retained capture was never upgraded as a stored value (whole with an empty callable part): now forces Whole first (retained_capture_demand, rule in its doc) then runs the boundary upgrade; (2) closure_capture_boundary_demand's direct-only branch (direct_only_capture_callable_demand) classified a callable capture read-but-not-called as DIRECT-ONLY even when the closure is first-class and so STORES it: now only when the closure is not first-class. The five 'type-derived sites' (native.rs 245/251/637/2169, ir_interp/backend.rs:1271) are NOT defects (annotation of the minted shape; one word per retained capture): withdrawn. Fixture 02492 green in run, interp, build; lib 3,048/0; matrix running; fixture to be renamed 02492_a_closure_keeps_a_callable_it_captures_but_never_calls. DONE-WHEN CHANGE FOR THE USER: my filed clause 'one authority for built/captured; the disagreeing second decisions removed (ledger)' is replaced by 'a first-class closure's retained capture is a first-class value; the contract tests stay'; carry to the user with the close; direct_only_capture_callable_demand stays pending a measured reach.",
+      "timestamp": "2026-12-30T02:36:50Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A value is built and captured only where its demand asks for it",
   "type": "bug",
-  "updated_at": "2026-12-30T02:26:32Z"
+  "updated_at": "2026-12-30T02:36:50Z"
 }
