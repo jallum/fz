@@ -9,9 +9,15 @@
   "id": "fz-xfu.9",
   "labels": [],
   "parent": "fz-xfu",
+  "comments": [
+    {
+      "text": "REDESIGN (remediation 1798607158; coordinator accepts): READERS CENSUS (rg + code, a3484f4fa): a settled ActivationAnalysis holds NO clause-level PathResult (each clause_return lives only inside the analysis job, jobs/semantic.rs ~792, folded into the return evidence); the one persisted clause datum is answering_clauses: Vec\u003cu32\u003e, whose one non-test reader is only_reading_clause_answers (~1551, via narrow_forwarded_read, mid-derivation and at final evaluation alike); the 3,440 + 234 'open in settled data' are NOT stored states: they are clauses LEFT OUT of answering_clauses (cannot say proven silent vs open); conclude_return is called only at settle (executable_facts.rs:367 + a test harness); rewriting a published analysis at conclusion would break 'facts are immutable once published' (PrunedBodyMemo). DEFECT one level down: answering_clauses collapses 'proven silent' and 'open' into absence (rust None for none, in a list). DESIGN (data model up): (1) the analysis records each reached clause's outcome as Answers (value so far non-empty) | Silent (NeverReturns, or Value(empty)) | Open(why) (Unknown, or ValueSoFar(empty, why)): one field replaces answering_clauses; the classification is ONE function on PathResult (the predicate test table: Unknown and NeverReturns in different rows); (2) only_reading_clause_answers asks each non-reading clause: Answers no; Silent yes; Open yes only when the callee's return is concluded (ReturnType fact settled, recorded as a use so the reader re-runs); (3) REMOVES answering_clauses and its comment ('a clause that only raises is absent'), plus the value_so_far-based filter at ~792. RESTATED TARGET (replaces 'settled data holds no open state'): no reader takes an open clause for silent without the conclusion (reads of Open-without-conclusion that answer silent: 0 by construction; stored 'unknown read as none': 0). Predictions: settled answers unchanged ((b) = 0); mid-derivation an Open clause now reads 'may answer' (no narrowing yet) where it read 'silent': census says that never changed a read: jobs/pins should not move; if job counts move that is the reader waiting for a settled return: report before going on. fz-xfu.4's remnant is FOLDED into this ticket's commit (incomplete alone is one thing); .4 stays blocked by .9, keeps its probe re-run and reason-name check; .4's done-when text unchanged.",
+      "timestamp": "2026-12-30T05:06:24Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A clause's outcome says answers, silent or open",
   "type": "task",
-  "updated_at": "2026-12-30T05:06:06Z"
+  "updated_at": "2026-12-30T05:06:24Z"
 }
