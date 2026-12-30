@@ -39,11 +39,15 @@
     {
       "text": "JSON 1798616159: LOCAL commit 2479b9eab on develop c5cdbae35 (worktree fz-wt-n7i), NOT pushed, under independent audit (stop 03:10 ET); head + verdict mailed to the coordinator BEFORE any push. CEILING RISE GONE: distiller 12,245 / 19,963 / 124,584 = base (the 1,328 were invented: the mark travelled over JSON data with nothing left to define: callee concluded inputs +755, caller return request +609, inputs inside a cycle +36, three small falls); now the mark travels only through values whose type still holds a variable; all type-kernel changes and the extern-result rule removed (compiler: 11 files +308 -103). Gate (loaded): lib 5,082 + 1 ignored; matrix 5,721; other binaries, poison, doc, clippy, fmt passed; only the six target fixtures changed output, all to correct; 9/9 built; loom not run. NOT fixed: closures in a map via Map.put / Stream.map (fz-9zq.39.6, silently wrong as on base); fz-xfu.14. fz-xfu.13's fixture 02516 passes (re-measure). AUDIT QUESTION: the gate reads has_vars, which fz-9zq.119 says can be stale: a program where the mark fails to arrive and the old miscompile returns?",
       "timestamp": "2026-12-30T07:36:29Z"
+    },
+    {
+      "text": "CORRECTION (json 1798616213): candidate B is NOT removed: it IS the commit (a hand-over to an unseen caller defines a still-unknown parameter as any, in one place). Removed: the first build's type-kernel changes and the extern-result rule. PR body wording: 'candidate B, not ruled; the mark travels only through values whose type holds a variable'. The audit's first item is the stale-has_vars hunt; the boundary-table re-run is added.",
+      "timestamp": "2026-12-30T07:37:00Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-30T07:36:29Z"
+  "updated_at": "2026-12-30T07:37:00Z"
 }
