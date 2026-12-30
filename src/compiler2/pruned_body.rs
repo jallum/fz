@@ -16,6 +16,13 @@ pub(crate) struct PrunedLoweredBody {
     pub(crate) original_entry_ids: Vec<ControlEntryId>,
 }
 
+/// The id `entry` of a pruned body had before pruning, which is the id
+/// transport positions use. Every entry the pruning kept is in
+/// `original_entry_ids`, so an entry that is not is a fault, not an id.
+pub(crate) fn original_entry_id(original_entry_ids: &[ControlEntryId], entry: ControlEntryId) -> ControlEntryId {
+    original_entry_ids[entry.as_u32() as usize]
+}
+
 /// The executable's body with every clause and entry its analysis proved
 /// unreachable removed. Every transport position an artifact asks for is a
 /// position of this body.

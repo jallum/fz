@@ -395,10 +395,7 @@ impl<'a> LocalPositions<'a> {
 
     /// The id transport positions use for the body's entry `entry`.
     fn original_entry_id(&self, entry: ControlEntryId) -> ControlEntryId {
-        self.original_entry_ids
-            .get(entry.as_u32() as usize)
-            .copied()
-            .unwrap_or(entry)
+        super::super::pruned_body::original_entry_id(self.original_entry_ids, entry)
     }
 }
 
@@ -1200,10 +1197,7 @@ fn call_return_flow(
     let caller_symbol = ExecutableSymbol::new(executable);
     match dest {
         ControlDestination::Deliver(entry) => {
-            let transport_entry = original_entry_ids
-                .get(entry.as_u32() as usize)
-                .copied()
-                .unwrap_or(*entry);
+            let transport_entry = super::super::pruned_body::original_entry_id(original_entry_ids, *entry);
             let resume = TransportPosition::ResumePayload {
                 executable: caller_symbol.clone(),
                 entry: transport_entry,
