@@ -7,9 +7,15 @@
   "id": "fz-xfu.10",
   "labels": [],
   "parent": "fz-xfu",
+  "comments": [
+    {
+      "text": "USER DIRECTION relayed by json 1798608688 (verbatim; recorded as relayed): '`fn f -\u003e f.(1) end` gets `[a0] =\u003e unknown` because f is never used in this example. if it were, it'd get properly typed and would not be unknown...' =\u003e DONE-WHEN CLARIFIED: the unused closure's call result is PUBLISHED AS UNKNOWN (not none, not any) and that is NOT an error; red test by value: unknown published when the callee is unused; int when called. (Order: after the .122 census frees its worktree.)",
+      "timestamp": "2026-12-30T05:31:49Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-30T05:27:54Z"
+  "updated_at": "2026-12-30T05:31:49Z"
 }
