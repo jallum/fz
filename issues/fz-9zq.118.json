@@ -7,9 +7,15 @@
   "id": "fz-9zq.118",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "FURTHER WITNESSES (json 1798604656): a - (any-int) and (int-\u003ea) \u0026 (int-\u003eint).",
+      "timestamp": "2026-12-30T04:24:45Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A union or difference with a negated operand keeps the values an unsolved name can take",
   "type": "bug",
-  "updated_at": "2026-12-30T03:18:28Z"
+  "updated_at": "2026-12-30T04:24:45Z"
 }
