@@ -7,9 +7,9 @@
   "id": "fz-t93.77",
   "labels": [],
   "parent": "fz-t93",
-  "priority": 1,
+  "priority": 3,
   "status": "in_progress",
-  "title": "Arrow emptiness over 32 or more positive arrows overflows its subset count",
+  "title": "A meet of arrows is an overload: emptiness and arrow matching read every arrow",
   "type": "bug",
-  "updated_at": "2026-12-30T06:24:45Z"
+  "updated_at": "2026-12-30T06:44:52Z"
 }
