@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T04:24:39Z",
+  "description": "Owner: json (finding 1798604656; fz-n7i's second audit: the census missed a whole class, on the PARENT too). Board searched by the coordinator (reading a field, read of a stored type, unsolved name): nothing equal; nearest fz-9zq.118 (union/difference with a negated operand), fz-9zq.89 (meets over a name), fz-9zq.81 (subtracting a variable). FACT: READS of a stored type over a name lose values: field 1 of {{a}, :x|:y} - {{a}-{int}, :x} reads :y, losing :x at a := int; list and map reads alike (split.rs, map_line.rs). DONE WHEN: red = the tuple case holds :x at a := int; list and map twins; checked by the same oracle (concrete types substituted for each name: 0 failures); no new wrong set on the sweeps; gate --workspace + matrix.",
+  "id": "fz-9zq.120",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "Reading a field, element or map value of a type over an unsolved name keeps every value the name allows",
+  "type": "bug",
+  "updated_at": "2026-12-30T04:24:39Z"
+}
