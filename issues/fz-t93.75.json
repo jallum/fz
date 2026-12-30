@@ -11,11 +11,15 @@
     {
       "text": "CENSUS DELIVERED (bugs-and-cleanup 1798611438; develop c5cdbae35; lesser-model census, B\u0026C audited the verdict rows). Added a fourth kind (d) representation choice (code differs past N, program means the same): no tickets. (c) changes an answer: row 1 fz-t93.10; row 2 MAX_ALTERNATIVES=1 -\u003e fz-yh5.19 (done-when added); row 3 -\u003e fz-t93.76; row 4 -\u003e fz-t93.77 (UNSOUND release answer); row 5 -\u003e fz-t93.78; row 6 -\u003e fz-t93.79 (silent alias); row 7 TUPLE_LANE_BUDGET=8 (semantic.rs:882, ABI argument registers): B\u0026C reads as (d), NOT proposed (coordinator accepts; the fz-rba tickets closed this design). (d): BorrowedParams 64, COPY_LIMIT 32, MIN_CHAIN 16, frame header counts, STRUCT_FIELD_LIMIT/MAP_SLOT_LIMIT, MAP_FLAT_MAX 32, MAX_COPY_BITS 512, LITERAL_STORE_BYTES 16, the load window 8..56 bits. UNDECIDED: LITERAL_FIELD_BITS 63 (literal_cuts.rs:23), JIT_ARENA_BYTES 2 GiB (clif.rs:72). (a): none. (b): folded into fz-9zq.62.120 (with the late-drive-limit finding). Excluded: TERM_DEPTH 12 (display only), BOUNDED_SPINE 8192 (a bit flag), INDEX_THRESHOLD 12, capacity caps, LITERAL_FIELD_BYTES 7. Doc fix: kernel/mod.rs:3437 says depth is capped in convergence_class_at, but no cap exists.",
       "timestamp": "2026-12-30T06:19:06Z"
+    },
+    {
+      "text": "(b) list addition from fz-t93.79 (bugs-and-cleanup): closure surface vars now take 256 slots per function (MAX_ARITY = 255 arguments, then the return), so the functions that can own surface vars are BINDER_TAG / 256 = 2^22 = 4,194,304 (was 2^30 / 64 = 2^24). Past that, closure_var_id's assert names the limit: 'function N is past the 4194304 functions whose surface vars fit below the binder tag'. Census (1,959 programs, develop + the change): the largest owner any program reaches is 931 (01806), so the limit is about 4,500x away. Arity itself is now a language rule (a), parse/too-many-arguments at 256, not a backstop.",
+      "timestamp": "2026-12-30T06:59:57Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Every analysis cap is found, sorted, and each that changes an answer is removed with the bug it hides",
   "type": "task",
-  "updated_at": "2026-12-30T06:19:06Z"
+  "updated_at": "2026-12-30T06:59:57Z"
 }
