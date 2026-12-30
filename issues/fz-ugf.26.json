@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T17:57:44Z",
+  "description": "Source: elixir-parity propose 2 of 2, 1798653435 (2026-12-30). Searched by EP (rows over subjects, plan subjects, projection_alternatives, binding_groups): nothing covers it. DESIGN: fz-probes/ugf19/PAPER.md sections R5 and R5.1, with the corrections found building it (fz-probes/ugf19/r5_step1.diff, 1857 lines, saved): (a) narrow_by keeps base's disjoint/contained check before any difference; (b) the reads(n) rule counts tests on fixed-path fields as answered exactly from the input type; (c) plain-map fields are MapValue subjects. DONE WHEN: production lines net NEGATIVE against its base (the build attempt was +280 without the kernel op: the reason it waits); every pin falls or holds; 02423, 00571, 02487, 02510's single activation, 01068 and 00570 hold; the 00567 canon test is green. REMOVAL LEDGER: split_bindings, two_bindings_vary, binding_groups, record_bindings, ProjectionLift, exact_projection_path, outcome_paths; with step 2 (one pass per activation): RowSupport plumbing, calculate_supported_dispatch, entry_row_support, the per-row entry loop, the cross-run ReachedEdges union (the 8-row budget itself stays fz-t93.10's). Owner: elixir-parity.",
+  "id": "fz-ugf.26",
+  "labels": [],
+  "parent": "fz-ugf",
+  "priority": 2,
+  "status": "open",
+  "title": "Reachability rows are over the plan's subjects: a binding reads its own subject, and one pass serves an activation's input rows",
+  "type": "task",
+  "updated_at": "2026-12-30T17:57:44Z"
+}
