@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9x7.11.17"
+  ],
   "blocks": [],
   "created": "2026-12-30T03:57:46Z",
   "description": "Owner: gc. USER DECISION relayed by gc (note 1798603041): (d) follows on top of (c). Board searched (age byte, young generation): nothing equal. The count-down age byte (young = 0x80|r, old = 0x7F, region 0x01; promotion is the borrow; the start count r is a runtime value) as sketched on the GC decision page option (d) (https://claude.ai/artifact/MLH5nHYMTG5k2h9VfE12Tn). DONE WHEN: paper first after (c)'s result (sketch only today); layout change: a bench slot with prereg (cycles lead) via the coordinator; pins only fall; gate --workspace + matrix. Blocked by the (c) ticket.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A value's age is a count-down byte: young = 0x80|r, old = 0x7F, region 0x01; promotion is the borrow",
   "type": "task",
-  "updated_at": "2026-12-30T03:57:46Z"
+  "updated_at": "2026-12-30T03:57:47Z"
 }

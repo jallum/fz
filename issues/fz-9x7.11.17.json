@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-9x7.11.18"
+  ],
   "created": "2026-12-30T03:57:44Z",
   "description": "Owner: gc. USER DECISION relayed by gc (note 1798603041; user said 'proceed' in session after gc's breakdown recommending (c) then (d)): (c) keep #1373's policy (fz-9x7.11.10) and size the young budget from survivors, as BEAM does, instead of from live_total (old bytes, garbage included); (a) and (b) are NOT taken. Board searched by the coordinator (young budget, young generation, age byte, survivors, nursery): nothing equal; nearest fz-9x7.11.10 (policy: old only after surviving two collections; this builds on it, does not replace it), fz-9x7.7 (nearly empty young generation does not collect at every park/yield; blocked by .11.10), fz-9x7.36 (minor's to-space guess). EVIDENCE: fz-probes/beam-underd-gc (M1 counts, cycles slot 2026-12-28: #1373 vs develop vs BEAM; decision page https://claude.ai/artifact/MLH5nHYMTG5k2h9VfE12Tn). DONE WHEN: PAPER FIRST (research, registered predictions, removal ledger; mailed as a propose; no build before it is accepted); then a build whose measured effect against #1373 shows (counts first, then a bench slot via the coordinator with prereg: cycles lead): young peak, majors, copied bytes, on the registered suites; pins only fall; gate --workspace + matrix; BEAM comparison arm kept.",
   "id": "fz-9x7.11.17",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "The young budget is sized from what survives a collection, not from the old generation's bytes",
   "type": "task",
-  "updated_at": "2026-12-30T03:57:44Z"
+  "updated_at": "2026-12-30T03:57:47Z"
 }
