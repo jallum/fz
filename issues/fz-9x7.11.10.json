@@ -36,11 +36,15 @@
     {
       "text": "CYCLES SLOT (gc 1798595734; bench, 20:48-20:55 EST, VALID: noise/r1373 resolves nowhere; 18 commands 14-29 s each; load 1.1-3.3; an idle mise beam.smp pid 9334 present, not in the arms' PATH; RESULT-cycles.md md5 66a086b3f998b16dad79dd99dc414802; raw kit-cycles/raw/). Cycles per list (mean of pass medians) develop / #1373 / M1 / BEAM(different system, rounds 1.0-2.2M): depth 0 1.374M / 1.442M / 1.356M / 1.80M; depth 40,000 1.246M / 1.248M / 1.182M / 1.63M. MISSES (predictions): underd0 #1373/dev predicted rise NOT RESOLVED (+4.9%%, every #1373 pass median above every develop one, rounds overlap); underd0 M1/#1373 predicted fall NOT RESOLVED (-6.0%%); underd40k #1373/dev predicted fall NOT RESOLVED (+0.1%%: 28%% fewer bytes copied did not show in cycles); underd40k M1/#1373 predicted fall NOT RESOLVED (-5.3%%). HITS: dist M1/#1373 RISE +130.9%% resolved; rhythm M1 FALL -14.4%% resolved; survive +3.1%% and json -1.9%% unresolved (allowed); 11 unmoved rows unresolved; maps (unpredicted) +3.1%% unresolved. Context resolved #1373 vs develop: fanin 4.4%% faster, reqrep 11.7%% faster, rhythm +12.9%% SLOWER (M1 brings it below develop). UnderD differences would need more rounds or a longer input; not requested. Decision page updated with a cycles section; option (d) (more generations and a count-down age byte; design sketch only, nothing built) added at the user's question.",
       "timestamp": "2026-12-30T01:56:13Z"
+    },
+    {
+      "text": "USER DECISION (relayed by gc 1798603041; user said 'proceed' in session after gc's breakdown recommending (c) then (d); recorded as relayed): #1373's policy STAYS (this ticket's design); options (a) and (b) are NOT taken. Follow-ups filed: fz-9x7.11.17 (young budget sized from survivors; paper first) and fz-9x7.11.18 (count-down age byte, blocked by .17).",
+      "timestamp": "2026-12-30T03:57:56Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A value becomes old only after it survives two collections (the policy round)",
   "type": "task",
-  "updated_at": "2026-12-30T01:56:13Z"
+  "updated_at": "2026-12-30T03:57:56Z"
 }
