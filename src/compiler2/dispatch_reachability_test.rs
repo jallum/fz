@@ -1286,3 +1286,35 @@ fn a_pinned_key_that_may_be_an_atom_or_a_binary_can_miss_a_map_holding_the_atom(
 
     assert!(pinned_key_can_miss(&mut types, input, key));
 }
+
+/// A projection climbs only as far as the nearest subject whose type is
+/// known. In `{{x}}`, once the inner tuple is known to be `{int}`, `x` is an
+/// int, whatever the outer input's type would have given.
+#[test]
+fn a_projection_stops_at_the_nearest_subject_whose_type_is_known() {
+    let mut types = Types::new();
+    let x = Spanned::dummy(Pattern::Var(Var::user("x")));
+    let inner = Spanned::dummy(Pattern::Tuple(vec![x]));
+    let plan = pattern_dispatch_from_source(SourcePatternRows::lexical(1, vec![row(Pattern::Tuple(vec![inner]), 0)]))
+        .expect("a nested tuple pattern compiles");
+    let bound = plan.outcome(OutcomeId(0)).expect("the one outcome").bindings[0].source;
+    let SubjectSource::Projection(projection) = plan.subject(bound) else {
+        panic!("x is read out of the inner tuple");
+    };
+    let inner_subject = projection.source;
+    let int = types.int();
+    let inner_ty = types.tuple(&[int]);
+    let any = types.any();
+
+    let known = |subject: SubjectId| (subject == inner_subject).then_some(inner_ty);
+    assert_eq!(
+        project_subject_from(&mut types, &plan, &[any], &[], &known, bound),
+        int,
+        "x is read from the inner tuple's known type"
+    );
+    assert_eq!(
+        project_subject(&mut types, &plan, &[any], &[], bound),
+        any,
+        "with nothing known, x is read from the input"
+    );
+}

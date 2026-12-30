@@ -856,6 +856,7 @@ fn exact_projection_path(plan: &PatternDispatchPlan<Ty>, subject: SubjectId) -> 
     }
 }
 
+/// The type of `subject`, projected from the types of the plan's inputs.
 pub(crate) fn project_subject(
     types: &mut Types,
     plan: &PatternDispatchPlan<Ty>,
@@ -863,13 +864,29 @@ pub(crate) fn project_subject(
     scope_pins: &[Option<Ty>],
     subject: SubjectId,
 ) -> Ty {
+    project_subject_from(types, plan, roots, scope_pins, &|_| None, subject)
+}
+
+/// The type of `subject`, projected from the nearest subject on its path whose
+/// type `known` gives, or from the plan's input types where none does.
+pub(crate) fn project_subject_from(
+    types: &mut Types,
+    plan: &PatternDispatchPlan<Ty>,
+    roots: &[Ty],
+    scope_pins: &[Option<Ty>],
+    known: &dyn Fn(SubjectId) -> Option<Ty>,
+    subject: SubjectId,
+) -> Ty {
+    if let Some(ty) = known(subject) {
+        return ty;
+    }
     let SubjectSource::Projection(projection) = plan.subject(subject) else {
         let SubjectSource::Input { ordinal } = plan.subject(subject) else {
             unreachable!()
         };
         return roots.get(*ordinal as usize).copied().unwrap_or_else(|| types.any());
     };
-    let source = project_subject(types, plan, roots, scope_pins, projection.source);
+    let source = project_subject_from(types, plan, roots, scope_pins, known, projection.source);
     match &projection.kind {
         ProjectionKind::TupleField(index) => types.tuple_field_type(&source, *index as usize),
         ProjectionKind::StructField(field) => types.value_at(&source, &KeyAt::Exact(MapKey::Atom(field.clone()))),

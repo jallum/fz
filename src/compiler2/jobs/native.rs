@@ -49,7 +49,7 @@ use super::super::artifact::{
     NativeProgram,
 };
 use super::super::body::{ControlDestination, ControlEntryId, DispatchBindings, LoweredExtern, ValueId};
-use super::super::dispatch_reachability::{bit_field_ty, project_subject};
+use super::super::dispatch_reachability::{bit_field_ty, project_subject_from};
 use super::super::identity::{FieldRecipe, RootId};
 use super::super::key_read::{KeyRead, key_read};
 use super::super::pull::{ProductKey, ProductReadContext, ProductValue, PullOutcome};
@@ -575,8 +575,9 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         );
         let roots = ctx.entry_params(&root_tys);
         let mut state = DispatchState::resolved(Vec::new(), Vec::new(), DispatchBindings::default());
-        for (subject, root) in outcome_roots.roots.iter().zip(roots) {
+        for ((subject, root), ty) in outcome_roots.roots.iter().zip(roots).zip(root_tys) {
             state.values.insert(*subject, NativeBoundValue::Runtime(root));
+            state.known_subjects.push((*subject, ty));
         }
         let values = edge
             .arguments
@@ -6007,7 +6008,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     ) -> NativeBoundValue {
         let pins = pinned_types(ctx, state);
         let types = self.world.types_mut();
-        let ty = project_subject(types, plan, &state.roots, &pins, subject);
+        let ty = state.subject_ty(types, plan, &pins, subject);
         let (var, _) = ctx.emit_let(prim, ty);
         NativeBoundValue::Runtime(var)
     }
@@ -6021,7 +6022,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         source: SubjectId,
         key: &str,
     ) -> KeyRead {
-        let base = project_subject(self.world.types_mut(), plan, &state.roots, &[], source);
+        let base = state.subject_ty(self.world.types_mut(), plan, &[], source);
         key_read(self.world, &base, key)
     }
 
@@ -7362,8 +7363,12 @@ struct DispatchState {
     dispatch_inputs: Vec<NativeBoundValue>,
     forwarded_args: Vec<Var>,
     bindings: DispatchBindings<Var>,
-    /// What the plan's inputs are proven to be; an input without one is `any`.
+    /// What the plan's inputs are proven to be.
     roots: Vec<Ty>,
+    /// Subjects other than the inputs whose types are known where the plan is
+    /// entered: the roots a receive matcher answered with, in its projector.
+    /// A projection climbs no further than one of these.
+    known_subjects: Vec<(SubjectId, Ty)>,
     values: HashMap<SubjectId, NativeBoundValue>,
     /// Where each bitstring field ended, by field subject, and what the text
     /// says of that position: the start of the next question of the same
@@ -7497,6 +7502,7 @@ impl DispatchState {
             forwarded_args,
             bindings,
             roots: Vec::new(),
+            known_subjects: Vec::new(),
             values: HashMap::default(),
             field_ends: HashMap::default(),
             outcome_reads: Vec::new(),
@@ -7518,6 +7524,34 @@ impl DispatchState {
     fn proven(mut self, roots: Vec<Ty>) -> Self {
         self.roots = roots;
         self
+    }
+
+    /// The type of `subject` where the plan is entered, when it is one of the
+    /// known subjects.
+    fn known_subject(&self, subject: SubjectId) -> Option<Ty> {
+        self.known_subjects
+            .iter()
+            .find(|(known, _)| *known == subject)
+            .map(|(_, ty)| *ty)
+    }
+
+    /// The type of `subject` within the plan: projected from the nearest known
+    /// subject on its path, else from the inputs.
+    fn subject_ty(
+        &self,
+        types: &mut Types,
+        plan: &PatternDispatchPlan<Ty>,
+        pins: &[Option<Ty>],
+        subject: SubjectId,
+    ) -> Ty {
+        project_subject_from(
+            types,
+            plan,
+            &self.roots,
+            pins,
+            &|known| self.known_subject(known),
+            subject,
+        )
     }
 
     fn answering(mut self, reads: Vec<PropertyRead>) -> Self {
