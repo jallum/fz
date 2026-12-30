@@ -9,9 +9,15 @@
   "id": "fz-yh5.19",
   "labels": [],
   "parent": "fz-yh5",
+  "comments": [
+    {
+      "text": "DONE-WHEN ADDITION (fz-t93.75 census, bugs-and-cleanup 1798611438): this IS the deletion of MAX_ALTERNATIVES = 1 (dispatch_matrix/pattern/unfold.rs:171; uses 276, 302; fallback 464-471): a guard disjunction with more than one live way stays ONE row with the guard as an opaque residue, so dispatch precision (types, reachability, diagnostics) differs. Delete-and-measure applies: the reds under deletion are witnesses of what the cap hides (classify new vs reached); cross-linked from fz-t93.75.",
+      "timestamp": "2026-12-30T06:19:02Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A guard `or` is split into one matrix row per disjunct",
   "type": "task",
-  "updated_at": "2026-11-25T14:33:30Z"
+  "updated_at": "2026-12-30T06:19:02Z"
 }
