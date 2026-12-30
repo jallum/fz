@@ -35,11 +35,15 @@
     {
       "text": "BUILD STOPPED BY ITS OWN RULE (json 1798613687): nothing committed or pushed. The fix works on the targets (02510, 02511, 02512, 02514, 02515, the unit test, 02516 green; fz lib 3,043 passed, loaded) but the distiller's derivations ROSE: 21,291 vs the 20,025 ceiling (base 19,963); requests and types dump unchanged; ALL of the rise is DeriveRuntimeDemand re-runs: the new mark travels BACKWARDS. NOT accepted, NOT asked for: the builder is back to explain the 1,328 by cause and cut them (the mark is probably at the wrong altitude: a fact of the value at the hand-over site, known forwards, not a demand that flows back) and to justify or shrink a 35-file diff. No PR until every ceiling holds and the full gate has run. Unaudited: the same rule made fz-xfu.13's mixed_kind / mixed_number probes and caught throw/exit right (to re-measure); Map.put/get probes pass only through an unpruned raise arm: NOT fixed (fz-9zq.39.6 stands). NEW SILENT FAULT filed as fz-xfu.15.",
       "timestamp": "2026-12-30T06:55:21Z"
+    },
+    {
+      "text": "JSON 1798616159: LOCAL commit 2479b9eab on develop c5cdbae35 (worktree fz-wt-n7i), NOT pushed, under independent audit (stop 03:10 ET); head + verdict mailed to the coordinator BEFORE any push. CEILING RISE GONE: distiller 12,245 / 19,963 / 124,584 = base (the 1,328 were invented: the mark travelled over JSON data with nothing left to define: callee concluded inputs +755, caller return request +609, inputs inside a cycle +36, three small falls); now the mark travels only through values whose type still holds a variable; all type-kernel changes and the extern-result rule removed (compiler: 11 files +308 -103). Gate (loaded): lib 5,082 + 1 ignored; matrix 5,721; other binaries, poison, doc, clippy, fmt passed; only the six target fixtures changed output, all to correct; 9/9 built; loom not run. NOT fixed: closures in a map via Map.put / Stream.map (fz-9zq.39.6, silently wrong as on base); fz-xfu.14. fz-xfu.13's fixture 02516 passes (re-measure). AUDIT QUESTION: the gate reads has_vars, which fz-9zq.119 says can be stale: a program where the mark fails to arrive and the old miscompile returns?",
+      "timestamp": "2026-12-30T07:36:29Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-30T06:55:21Z"
+  "updated_at": "2026-12-30T07:36:29Z"
 }
