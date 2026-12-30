@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-30T06:50:08Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-9zq.62",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "The canonical surface of a closure literal names its return the one way",
   "type": "bug",
-  "updated_at": "2026-12-30T06:50:08Z"
+  "updated_at": "2026-12-30T08:01:39Z"
 }
