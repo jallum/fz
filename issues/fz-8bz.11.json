@@ -11,9 +11,15 @@
   "id": "fz-8bz.11",
   "labels": [],
   "parent": "fz-8bz",
+  "comments": [
+    {
+      "text": "DONE-WHEN ADDITION (bugs-and-cleanup 1798614022; coordinator): discover_tests (compiler2/cli.rs:603 and 704) maps read_scope_surface's QuotedSourceError to a plain string (format!), dropping its code and span: a kind: test fixture whose module has a grouping error (parse/mixed-function-visibility, parse/invalid-function-definition, parse/too-many-arguments) prints the message with no code, and the matrix reports 'diagnostic telemetry did not contain code'; run/interp/build report the code (surface_read_diagnostic). This ticket DELETES discover_tests, so the defect dies with it: the replacement (ExUnit) must report a definition error WITH its code: red fixture first: a kind: test fixture with a mixed def/defp group expecting parse/mixed-function-visibility. No separate ticket (board searched: discover_tests, test discovery, loses its code: only fz-8bz.11/.12).",
+      "timestamp": "2026-12-30T07:00:49Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "fz2 test is ExUnit: the test(:name) item macro and its runner are gone",
   "type": "task",
-  "updated_at": "2026-12-02T03:09:51Z"
+  "updated_at": "2026-12-30T07:00:49Z"
 }
