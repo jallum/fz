@@ -9,9 +9,15 @@
   "id": "fz-xfu.6.9",
   "labels": [],
   "parent": "fz-xfu.6",
+  "comments": [
+    {
+      "text": "DEVELOP-VISIBLE TODAY (remediation 1798597585; fresh worktree + build at origin/develop c5cdbae35): the 13-line program (fz-probes/none-unknown/xfu62/ignored_capture_opaque.fz) under 'fz2 run' (native) fails to compile: error[artifact/incomplete-semantic-plan]: compiler2 native lowering for root 0: native executable lowering failed for index 13 ...: no program runs; 'fz2 interp' prints 1 and 2 (correct). A valid user program (a closure capturing a callable that it only hands to a function that ignores it, called through an opaque list) is refused by native and accepted by the interpreter: LOUD failure, not wrong output. The native message gives no reason: a bare FatalError from callable_id_for_shape on a Lane shape (same silent-diagnostic family as fz-sc8.422).",
+      "timestamp": "2026-12-30T02:26:32Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A value is built and captured only where its demand asks for it",
   "type": "bug",
-  "updated_at": "2026-12-30T02:24:22Z"
+  "updated_at": "2026-12-30T02:26:32Z"
 }
