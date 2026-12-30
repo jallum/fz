@@ -12,9 +12,15 @@
   "id": "fz-xfu.6.8",
   "labels": [],
   "parent": "fz-xfu.6",
+  "comments": [
+    {
+      "text": "RED REVISED (remediation 1798594398; coordinator accepts): the ticket's red was '01592 with the projector's roots loud'. With the projector fixed, the loud Input arm still fires in the receive MATCHER (built without roots; its one input is the message, born any: honest) and in two more rootless states (native.rs ~656, ~3115): giving every DispatchState its roots is fz-xfu.6.5, whose saved patch makes roots a constructor argument and carries the loud arm. So the 01592-loud red MOVES to .6.5 (it must be named in .6.5's done mail); .6.8's red is dispatch_reachability_test::a_projection_stops_at_the_nearest_subject_whose_type_is_known ({{x}}, inner tuple known {int} gives x = int; shown red by disabling the stop). Commit 7e9850c62 (local, on #1713's branch): one recursion project_subject_from(known); DispatchState::known_subjects; native's projections through subject_ty; clippy clean; lib 3,047/0; matrix 5,694/0; no types moved as predicted.",
+      "timestamp": "2026-12-30T01:33:39Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A projection is typed from the nearest subject whose type is known",
   "type": "task",
-  "updated_at": "2026-12-29T23:26:06Z"
+  "updated_at": "2026-12-30T01:33:39Z"
 }
