@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T06:18:55Z",
+  "description": "Source: fz-t93.75 census (bugs-and-cleanup 1798611438, develop c5cdbae35; a lesser-model census audited by B\u0026C reading the lines). Board searched by B\u0026C and re-checked by the coordinator: nothing equal. FACT: crates/fz-types/src/kernel/emptiness.rs:765: for mask in 0u32..(1u32 \u003c\u003c n_pos), n_pos = p.len(), no guard. Exponential; at 32 positive arrows the shift overflows: debug panics; release masks the shift (Cargo.toml sets no overflow-checks) and checks the WRONG subsets: the emptiness answer is UNSOUND. FIX by construction (a u64 or bitset mask, or the shared subset walk if one exists), not a cap. RED FIRST: a function type intersecting 32 arrows of one arity, minus one. Also measure the exponential: is a smaller n already a cliff? (a cliff is a finding for the cap census.)",
+  "id": "fz-t93.77",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 1,
+  "status": "open",
+  "title": "Arrow emptiness over 32 or more positive arrows overflows its subset count",
+  "type": "bug",
+  "updated_at": "2026-12-30T06:18:55Z"
+}
