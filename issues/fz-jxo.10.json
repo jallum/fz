@@ -2,6 +2,7 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-30T02:21:54Z",
   "created": "2026-12-29T23:43:43Z",
   "description": "From codex-static-reach's propose 1798587807 (2026-12-29); base d3cc11017; evidence ../fz-probes/codex-static-reach/evidence/post-1708/counters. Board searched (entry_scope, merge_value_types, scope, delivery, long body): only fz-jxo.7 (removed the separate call-result clone) and the parent fz-jxo; disjoint from fz-5zg (landed #1678) and fz-xfu.6.2; closed fz-p8p.31 (walk each join once) is adjacent history. MEASURED (01253 main, 4 analysis jobs, 8000 entry visits): entry_scope iterates 3,992,004 captures, EntryWalker::enter clones 4,000,000 bindings, merge_value_types examines 4,004,000 (3M identical, 1M unknown skipped, 4k new); no cache hits. N=250/500/1000 clones 250k/1M/4M; the running sum is the same 539 jobs with 2,992/5,992/11,992. 01252: 3,003,006 clones. Closure 50/100/200: 7,797/30,597/121,197. A plain sample puts 449/783 in analyze_activation. Proved this one leaf; the other jobs are not yet attributed (they stay under the parent). DONE WHEN: counted linear inherited/clone/merge work on a straight sum and tuple; full workspace and corpus parity; distinct rows and cache hits at shared entry contexts preserved (ways_in alone is unsafe); cycle bench (bench slot via the coordinator, prereg first). REMOVES: the successive projection/clone/remerge/cache of every delivery inside a straight sequence, together; precise boundary semantics kept; no second table. FILES: jobs/semantic.rs, semantic_entry_walk.rs, telemetry/tests, docs. Paper first (removal ledger, predictions by number, pins that may fall). Owner: codex-static-reach.\n\nDraft PR #1711 https://github.com/jallum/fz/pull/1711 50c5121ee. Full local workspace 10991 passed one ignored, 1874 interpreter samples match. 01253 counts 0 clones and 11996 checks as predicted. 01252 0 and 12012. Distiller 724 cache hits. Compile cycles vs copy −24.639% sum, −23.635% tuple. Running sum +0.347% unresolved within ranges. Report ../fz-probes/codex-static-reach/evidence/post-1708/index.html.",
   "id": "fz-jxo.10",
@@ -18,8 +19,8 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A linear sequence of semantic deliveries carries one scope and publishes each binding once",
   "type": "bug",
-  "updated_at": "2026-12-30T00:32:28Z"
+  "updated_at": "2026-12-30T02:21:54Z"
 }
