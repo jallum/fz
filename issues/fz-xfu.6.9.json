@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T02:24:20Z",
+  "description": "Owner: remediation (found tracing fz-xfu.6.2; note 1798597423, 2026-12-29; WIP saved at /Users/j5n/Workspace/fz-probes/none-unknown/xfu62/xfu62-wip.patch). Board searched by the coordinator (capture, ignored, demand asks, callable_id_for_shape, direct-only): nothing equal. FACT: what is BUILT or CAPTURED (steps, boundary capture inventories, callable capture layouts) is decided apart from what runtime DEMAND says is needed, and they disagree once demand says 'ignored'. EXISTING at base dd267df10 (no unreached code involved): a 13-line program fails in the native backend (callable_id_for_shape on a Lane shape: a Lambda step whose value nothing demands is still built) while the interpreter prints 1 and 2: fz-probes/none-unknown/xfu62/ignored_capture_opaque.fz: sum = fn a, b -\u003e a + b end; gs = [fn -\u003e ignore(sum, 1) end, fn -\u003e 2 end] (ignore(_f, x) = x); for g \u003c- gs, do: IO.inspect(run(g)) (run(f) = f.()). REACHED by fz-xfu.6.2's change: 02069 (run, build, interp): a Lambda with a construction captures sum; demand (reached-only) says sum is never needed first-class because :maps.fold on a non-map raises before calling fun; the boundary still captures it: native 'materialize direct-only callable'; 02044 (run, build): a direct Lambda captures tuple v3 = {v2, v1}; v2 is Omitted (no demand) but the lambda's capture layout still has a field for it: native 'materialize absent value'; not yet proven the same fault as the 13-line program (failure sites differ). Also with .6.2 lib pins that only FALL: 00562 inventory 36 -\u003e 34; 01569's mixed boundary; binary_demand: the tuple executable asks for TupleFields([Whole]) not Matched. DESIGN (to paper): one authority decides: capture inventories (boundary and direct) and kept Lambda steps follow runtime demand, so an ignored capture is dropped, not materialized. DONE WHEN: red first: the 13-line program (native agrees with interp) plus 02044 and 02069 under .6.2's change; one authority for built/captured; the disagreeing second decisions removed (ledger); pins only fall; gate --workspace + matrix. Blocks fz-xfu.6.2. Files overlap static-reach's announced fz-jxo.11 set (capture_owners, transport, backend): fz-jxo.11 is paper-only until after this and .6.2 land.",
+  "id": "fz-xfu.6.9",
+  "labels": [],
+  "parent": "fz-xfu.6",
+  "priority": 1,
+  "status": "open",
+  "title": "A value is built and captured only where its demand asks for it",
+  "type": "bug",
+  "updated_at": "2026-12-30T02:24:20Z"
+}
