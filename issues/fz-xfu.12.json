@@ -9,9 +9,15 @@
   "id": "fz-xfu.12",
   "labels": [],
   "parent": "fz-xfu",
+  "comments": [
+    {
+      "text": "DONE MAIL ACCEPTED (remediation 1798613188; coordinator): #1713 commit 6d78b2bee, CI run 52693602371 success (verified by gh at 06:47 UTC; branch head now 43382c895 with .11's run 52695557121 in progress). Three pruned-\u003eoriginal translations read the map directly through pruned_body::original_entry_id; rg finds no unwrap_or(entry)/unwrap_or(*entry) in src; for_test's empty map stays (no entries, never asked); prediction nothing moves held: lib 3,053/0; matrix 5,699/1 loaded (01806 build at the drive limit; alone 6.45 s at load 133); one test changed (backend_test's refused-return-flow test hand-built an entry over an empty map; now carries the one-entry map). CLOSE after #1713 (and #1703) merge + a develop push run containing it is green.",
+      "timestamp": "2026-12-30T06:47:02Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A pruned entry's original id is read, never guessed",
   "type": "task",
-  "updated_at": "2026-12-30T06:08:40Z"
+  "updated_at": "2026-12-30T06:47:02Z"
 }
