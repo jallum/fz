@@ -433,3 +433,20 @@ fn the_ending_of_a_cell_over_its_own_type_under_an_exclusion_is_found() {
     })[0];
     assert_eq!(t.list_terminator_type(&walked), binary);
 }
+
+#[test]
+fn a_list_test_asks_the_first_cell_its_own_type() {
+    let mut t = Types::new();
+    let int_first = int_headed(&mut t);
+    let binary = t.str_t();
+    let cells = int_or_binary(&mut t);
+    let rest = t.list(cells);
+    let binary_first = t.cons(binary, rest);
+    let int_ask = t.runtime_type_predicate(&int_first);
+    let binary_ask = t.runtime_type_predicate(&binary_first);
+    assert!(
+        !int_ask.overlaps_on_an_erasing_axis(&binary_ask),
+        "a list test reads the first cell, and these two lists' first cells are disjoint, so one test \
+         tells them apart: {int_ask:?} against {binary_ask:?}"
+    );
+}

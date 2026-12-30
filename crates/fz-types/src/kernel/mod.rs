@@ -4468,8 +4468,9 @@ impl Types {
 
     /// The list axis a runtime test can put to a value.
     ///
-    /// One cell question per list CLAUSE that admits a cons cell -- its head,
-    /// and its tail where the clause names the tail exactly -- because a
+    /// One cell question per list CLAUSE that admits a cons cell -- its first
+    /// cell's own type, which is the cell the test reads, and its tail where
+    /// the clause names the tail exactly -- because a
     /// clause is the unit the lattice keeps correlated -- the same reason
     /// [`Self::runtime_type_predicate_tuples`] keeps one shape per clause.
     ///
@@ -4507,7 +4508,7 @@ impl Types {
                 continue;
             };
             cells.push(ConsQuestion {
-                head: self.runtime_type_predicate_along(&cons.elem, entered),
+                head: self.runtime_type_predicate_along(&cons.head, entered),
                 tail: cons.tail.map(|tail| self.runtime_type_predicate_along(&tail, entered)),
             });
         }
