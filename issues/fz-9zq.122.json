@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T05:27:52Z",
+  "description": "Owner: json (note 1798608442, 2026-12-30). USER RULING (relayed verbatim by json; recorded as relayed, not heard by me; also in coordinator memory): 'unknown is _never_ bottom, and it is _never_ top. it is _unknown_. it is not possible to default or coerce unknown into anything. it's _unknown_. any _unknown_ left over in a type or equation that must be resolved is an error.' The user's model: an unknown gets a type-symbol X; operations on X yield terms that mention X; when X is defined it is reified into its actual meaning (not mutated) so final types do not include X. Board searched by the coordinator (unsolved name, stored row, mentions an unsolved, contracts with variables, variables are ignored): nothing equal; nearest fz-9zq.93.12 (a return that is not known is stored as not known), fz-9zq.118/.119/.120 (kernel readings of a name), fz-xfu (epic): related. FACT: an unsolved spec variable is left in a stored row: (int -\u003e a1_r)#closure in Enum.map's rows ('contracts with variables are ignored'). DONE WHEN: CENSUS FIRST (how many fixtures hold a stored row or published return that still mentions an unsolved name; by count); then a stored row or published return that mentions an unsolved name is a loud compile error naming the symbol (never a kept fact); every census hit either resolved or its error is a red fixture; pins only fall; gate --workspace + matrix.",
+  "id": "fz-9zq.122",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 1,
+  "status": "open",
+  "title": "A stored row or published return that still mentions an unsolved name is a compile error, not a kept fact",
+  "type": "bug",
+  "updated_at": "2026-12-30T05:27:52Z"
+}
