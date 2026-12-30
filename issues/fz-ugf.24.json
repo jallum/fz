@@ -9,9 +9,15 @@
   "id": "fz-ugf.24",
   "labels": [],
   "parent": "fz-ugf",
+  "comments": [
+    {
+      "text": "EP NOTE (1798615118): removing the [] merge gave lib reds 17 -\u003e 33 AND a WRONG OUTPUT: 02121 prints {1000, 5008} where Elixir prints {1000, 5006}: so removing [] EXPOSES A MISCOMPILE somewhere (cells no longer reused on every path); the red of this ticket is 02121; find that miscompile's own cause first (a separate ticket if it reproduces without the [] change).",
+      "timestamp": "2026-12-30T07:19:01Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "A list's class holds [] only where the offered alternative holds it",
   "type": "task",
-  "updated_at": "2026-12-30T07:18:45Z"
+  "updated_at": "2026-12-30T07:19:01Z"
 }
