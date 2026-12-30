@@ -13,9 +13,9 @@
       "timestamp": "2026-12-30T08:07:27Z"
     }
   ],
-  "priority": 2,
+  "priority": 3,
   "status": "in_progress",
   "title": "01978's two bare-variable closure returns on the experiment tree: free or shared with the row? (the re-mint fix is refuted)",
   "type": "bug",
-  "updated_at": "2026-12-30T08:07:28Z"
+  "updated_at": "2026-12-30T08:07:44Z"
 }
