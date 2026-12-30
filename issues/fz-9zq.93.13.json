@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T05:25:05Z",
+  "description": "Owner: json (finding 1798608273, 2026-12-30; fz-probes/fold-proposal/growth-now/g8.fz; NOTES.md and AUDIT.md; ledger G-50). Board searched by the coordinator (gives up, three-clause, push cycle, clash.rs, fold is asked): nothing equal; NEAREST fz-9zq.62.121 (Unknowns recursive through each other are closed together: the swap family, JSON's cause 1) and fz-t93.29.1.1 (list gaining a cons cell per call folds to its non-empty list): related, not equal. FACT: g8.fz (three clauses): zero input folds; the fold gives up at clash.rs:741, 88 times. DONE WHEN: red = g8 finishes with S as written by hand; a found cycle is not dropped; pins only fall; gate --workspace + matrix.",
+  "id": "fz-9zq.93.13",
+  "labels": [],
+  "parent": "fz-9zq.93",
+  "priority": 1,
+  "status": "open",
+  "title": "The fold gives up on a three-clause push cycle it has found",
+  "type": "bug",
+  "updated_at": "2026-12-30T05:25:05Z"
+}
