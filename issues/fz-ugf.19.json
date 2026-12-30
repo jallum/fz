@@ -36,11 +36,15 @@
     {
       "text": "RIP-OUT GROUP A read (elixir-parity 1798609349; /Users/j5n/Workspace/fz-probes/ugf19/RIPOUT.md; branch rip/ugf19 in fz-parity-u, local only; base WIP all green): A1 Paths/analyze_paths/outcome_paths (-109 prod): REVERTED: 4 reds, one cause: the rows still come from the binding split and without 'refuse only if every row refuses' a valid program is refused (02423 x3 + a lib test). A2 ReachedEdges (-15): REVERTED: live arms dropped (00571 output flips, MainFailed, a distiller FunctionClauseError, 131 matrix runs): a plan is calculated once per input row and per walk scope, so the union across calculations is needed. A3 the tel parameter + NODE_REACHED_EVENT + NullTelemetry (-26 incl. docs): KEPT, all green; whether the visit-once event is worth keeping goes to the user. A4 brands_agree: REVERTED (losing a brand mixes cases; 0 reach in the corpus). UPSTREAM LEADS: (1) the binding split yields nested overlapping rows (IO.inspect/2: one row is a subset of another, the body is walked twice): possibly the widening's cause; cross-checking; (2) the per-row entry loop (semantic.rs:694) runs one calculation per input row: seeding one pass with all rows is being tried in group B, then A2 retried. Group B running (B1 row budget + the seed-all-rows lead, the A2 retry, B2 record_projected_type). Incremental caches deleted (44G free).",
       "timestamp": "2026-12-30T05:42:38Z"
+    },
+    {
+      "text": "DIRECTION (user, heard directly by elixir-parity; relayed 1798609908): 'it seems like we should be folding here, and not dealing with special cases.' B as built (WIP 1302d2140: rows over inputs + a binding split bolted on after, net +116) is a HALF-STEP. R5 (designer): the pass's rows are over the plan's SUBJECTS (bindings are subjects, paired by construction); the caller-carried pairing is split once at the seed; the pass is seeded with ALL of an activation's rows; one disjoint split/merge rule everywhere. Expected deletions: the binding split (split_bindings/binding_groups/projection_alternatives for bindings), the per-row entry loop, the ReachedEdges union across runs; Paths becomes judging a union. TARGET: net-negative production lines. .19 is then rebuilt ONCE in that shape. Rip-out group B continues in fz-parity-u as evidence (B1 budget numbers to the coordinator and bugs-and-cleanup).",
+      "timestamp": "2026-12-30T05:51:59Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Types flow forward through a dispatch graph once: each outcome is reached with one type",
   "type": "task",
-  "updated_at": "2026-12-30T05:48:42Z"
+  "updated_at": "2026-12-30T05:51:59Z"
 }
