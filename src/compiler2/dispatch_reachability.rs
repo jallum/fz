@@ -884,7 +884,7 @@ pub(crate) fn project_subject_from(
         let SubjectSource::Input { ordinal } = plan.subject(subject) else {
             unreachable!()
         };
-        return roots.get(*ordinal as usize).copied().unwrap_or_else(|| types.any());
+        return roots[*ordinal as usize];
     };
     let source = project_subject_from(types, plan, roots, scope_pins, known, projection.source);
     match &projection.kind {

@@ -1096,6 +1096,7 @@ fn arrival_with_facts(facts: &[(Var, BinaryFacts)]) -> DispatchState {
     let mut state = DispatchState::new(
         Vec::new(),
         Vec::new(),
+        Vec::new(),
         DispatchBindings {
             pinned: Vec::new(),
             prepared: Vec::new(),
@@ -1418,4 +1419,25 @@ fn every_var_a_native_body_binds_has_a_type() {
             "fixture {fixture:05}: every bound Var has a type; these have none: {untyped:?}"
         );
     }
+}
+
+/// Every dispatch native lowers is entered knowing the type of each of its
+/// inputs, so a projection never reads an input it has no type for. A receive
+/// in 01592 lowers a matcher, whose one input is the message it is shown,
+/// and projectors, which read the clause's arguments out of the roots the
+/// matcher answered with.
+#[test]
+fn every_dispatch_a_receive_lowers_knows_its_input_types() {
+    let settled =
+        crate::compiler2::drive_harness::Drive::fixture(1592).dump_stage(crate::compiler2::dump::DumpStage::Native);
+    let program = settled.native_program();
+    let lowered = |prefix: &str| {
+        program
+            .module
+            .fns
+            .iter()
+            .any(|function| function.name.starts_with(prefix))
+    };
+    assert!(lowered("receive_matcher_"), "01592 lowers a receive matcher");
+    assert!(lowered("receive_projector_"), "01592 lowers a receive projector");
 }
