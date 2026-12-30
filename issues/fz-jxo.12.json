@@ -15,11 +15,15 @@
     {
       "text": "BENCH SLOT VOID by prereg (static-reach mail 1798595246; #1714 head 1812753c3 vs base 56fa51047; prereg md5 4873395c..., arms control/copy 26f3df32, change cde63104, archive bbefc37d; ran 20:42-20:47 EST on bench, load 1.55-\u003e2.67): 01253 copy-vs-control 95%% sign interval [-0.326,+1.215] breaches +1.0%% -\u003e whole slot void; NO speed claim. Diagnostic only: cycles change vs copy: running -1.468%% [-1.753,-1.308] (36/36 lower; widest spread 2.751%%, so would also miss the registered magnitude rule), 01252 -0.022%%, 01253 -0.587%% [-1.002,-0.062], tiny -0.418%%, distill +0.128%% [-0.025,+0.269], 01817 +0.372%% [-0.055,+0.683]; instructions vs copy (deterministic-ish): running -1.012%%, 01252 -0.293%%, 01253 -0.263%%, tiny -0.101%%, distill -0.015%%, 01817 +0.083%% [+0.030,+0.096] (a small RISE on 01817 to explain); 990 outputs matched per input. Next: raw by order for the noise source, then a NEW prereg (blind-ness lost: it must state this void slot's numbers were seen).",
       "timestamp": "2026-12-30T01:47:51Z"
+    },
+    {
+      "text": "01817 instruction rise UNLOCATED (static-reach 1798595766; local, loaded host, indicative; two diagnostic rounds): bench instructions +0.083%% vs copy (+0.002%% copy vs control) is not placed. Local probe of all 627 jobs + driver in eight pairs (56fa51047 vs 1812753c3): analysis inside -139k (walk_activation), AnalyzeActivation -188k, IndexCode -161k, DefineModule +274k (cannot explain or be mapped back), program -200k, all -850k median: does NOT reproduce the direction in aggregate; all job discriminants match the release trace in order; 16 outputs identical; 3,887 release events identical stripping time. Reported as unlocated; not chased by theory. Next: noise source for 01253, then a new prereg (numbers seen).",
+      "timestamp": "2026-12-30T01:56:35Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "A straight sequence looks up its semantic bindings in constant time",
   "type": "bug",
-  "updated_at": "2026-12-30T01:47:51Z"
+  "updated_at": "2026-12-30T01:56:35Z"
 }
