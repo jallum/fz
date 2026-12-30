@@ -8,7 +8,7 @@
     "fz-ugf.11"
   ],
   "created": "2026-12-29T16:52:19Z",
-  "description": "PLAN.md 2.2; audit C5, C7. Three walks sum remainder() over the previous chain (fields_before_span_whole_bytes, bits_past_whole_bytes, constructed_bitstring_ty); bitstring_target re-implements Types::bitstring_of_len; a bound binary-size(3)-unit(1) is typed binary though it spans 3 bits, bits-size(16) typed bitstring though whole bytes. One prefix_remainder(field); every bitstring type from bitstring_of_len. Removes two walks and the three-way match.",
+  "description": "PLAN.md 2.2; audit C5, C7. Three walks sum remainder() over the previous chain (fields_before_span_whole_bytes, bits_past_whole_bytes, constructed_bitstring_ty); bitstring_target re-implements Types::bitstring_of_len; a bound binary-size(3)-unit(1) is typed binary though it spans 3 bits, bits-size(16) typed bitstring though whole bytes. One prefix_remainder(field); every bitstring type from bitstring_of_len. Removes two walks and the three-way match.\n\nPR: #1704 (epic fz-ugf's one draft PR, label agent:elixir-parity).\n\nUSER DECISION (2026-12-29, heard directly by Elixir Parity): land fz-ugf.3 WITHOUT typing an unsized rest after whole bytes of a known binary as binary; that part is fz-ugf.18 (blocked by fz-9zq.62.121), an authorized deferral. Evidence: with it, the frame-stack program's analyses 155 -\u003e 232 (per-column clash fold, fz-9zq.62.121); the sound gated fold buys 4.9% of analyses (288 -\u003e 274, not cycles); JSON's review: the fold design is sound to pursue, not ready (cross-case links). Pushed in #1704 (commit message section 'Held back: fz-ugf.18').",
   "id": "fz-ugf.3",
   "labels": [],
   "parent": "fz-ugf",
@@ -22,5 +22,5 @@
   "status": "open",
   "title": "One bitstring remainder walk; a bound bitstring field is typed by its size and unit",
   "type": "task",
-  "updated_at": "2026-12-30T00:24:58Z"
+  "updated_at": "2026-12-30T00:46:12Z"
 }
