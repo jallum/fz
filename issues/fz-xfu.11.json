@@ -9,9 +9,15 @@
   "id": "fz-xfu.11",
   "labels": [],
   "parent": "fz-xfu",
+  "comments": [
+    {
+      "text": "PAPER CORRECTION (remediation 1798611145): whole_return is NOT a pure cache: once a reader has observed the whole (whole_observed, set by project_activation_return's observe=true), define_guarded_returns stores join(prior whole, new fold), which keeps an observed answer from descending; observation is state, so project_activation_return STAYS as the \u0026mut 'read and mark observed' call (the description's 'removes project_activation_return' is wrong). DESIGN: the slot computes its whole when rows are published (define_guarded_returns), not at first read, keeping the observed-ascent rule exactly; then return_answer and World::activation_return are total (a published guarded answer is never None); project_whole is a plain read; covers_whole_return loses its no-whole fallback; the two telemetry pre-projections go (world.rs:5563, 5581). REMOVALS by name: the lazy get_or_insert_with in project_whole, covers_whole_return's no-whole branch, the two telemetry project_return(.., false) calls. RED FIRST: a guarded activation's World::activation_return is Some once published (today None). PREDICTION: types unchanged (same fold, same ascent); Ty interning at publish instead of first read: ids in dumps may shift order; meaning pins stay; a count pin that moves is reported before going on. Coordinator: ACK to build (own commit on #1713).",
+      "timestamp": "2026-12-30T06:12:53Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A published return is read whole, whatever rows it has",
   "type": "bug",
-  "updated_at": "2026-12-30T06:00:29Z"
+  "updated_at": "2026-12-30T06:12:53Z"
 }
