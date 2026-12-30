@@ -51,11 +51,15 @@
     {
       "text": "R5 + R5.1 WRITTEN, REBUILD STARTED (elixir-parity 1798610333; fz-probes/ugf19/PAPER.md; fz-parity-v; local, no push): SHAPE: rows over plan SUBJECTS; one merge rule: rows merge unless they differ under 2+ subjects that a later test asks about or an outcome binds separately (reads(n), one backward walk per plan); exact union, brands_agree as the exactness check; a seed split for caller-carried pairing; bindings read from the row. LEDGER (R5.2) deleted: record_bindings/split_bindings/two_bindings_vary, binding_groups, projection_alternatives for bindings, ProjectionLift::Binding, narrow_by's lift-and-keep branch, RowSupport plumbing, calculate_supported_dispatch, entry_row_support, outcome_paths, the cross-run ReachedEdges union, the node event; Paths stays (judging a union). TARGET about -60 production lines vs edf81a8af, stated not promised; the build stops and names the line if not met. REMAINING SPECIAL CASES named: equality between two subjects stays on the parent tuple type; the list-spine split guard carried until delete-and-measure; case plans still union ReachedEdges (body walk per scope; a one-line ticket proposed); the row budget join is fz-t93.10. PREDICTIONS: 02510 single activation unchanged; 01068 118 (119 with .5); 00570 26; 02423 green with 4 rows; 02487/p3/p6/p7 pairs kept; 01151 \u003c= 5,088 jobs with clause 2's message tighter (not nil); the 6 widened fixtures stay wider (fz-ugf.21's red set). TWO local commits, each red first: (1) rows over subjects + the seed split; (2) one pass per activation; (2) proposed as its own ticket under .19, filed only if (1) stands alone green.",
       "timestamp": "2026-12-30T05:59:03Z"
+    },
+    {
+      "text": "R5 STEP 1 REBUILD DOES NOT FOLD (EP 1798614715; uncommitted on 1302d2140 in fz-parity-v; the build stopped by its own rule): about +280 production lines vs edf81a8af (target -60), from a rest row, set differences, conditions and a new reads.rs of 110 lines, each added for a red; ROOT CAUSE: projection_alternatives gives OVERLAPPING pieces (one per stored clause), so the seed carve hand-carves them. lib 3100/6 (load 75): 00420 pins +2/+2/+3 and the census +14/+2 (uncaused); 01899 callsites 24 -\u003e 22 (a fall, unchecked); a canon arena red on 00567 (a leftover '\u0026 not(...)' type). STEP 2 not started. QUESTION PUT TO THE USER by EP: (1, RECOMMENDED) land B (1302d2140, gated green, +116) as .19, and the R5 shape becomes its own ticket, blocked on a NEW kernel ticket 'a type's disjoint pieces' (board searched by the coordinator: disjoint, disjoint pieces, pieces of a type, set difference: nothing equal; nearest fz-9zq.117 map-difference one id; NOT filed until the user answers); (2) keep pushing R5 tonight; (3) stop .19 and re-plan from the kernel op. NOTE FOR THE USER: option (1) lands the shape the user earlier called a half-step ('it seems like we should be folding here, and not dealing with special cases'): that is their call.",
+      "timestamp": "2026-12-30T07:12:16Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Types flow forward through a dispatch graph once: each outcome is reached with one type",
   "type": "task",
-  "updated_at": "2026-12-30T06:18:02Z"
+  "updated_at": "2026-12-30T07:12:16Z"
 }
