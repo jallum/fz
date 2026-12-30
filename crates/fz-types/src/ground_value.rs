@@ -114,6 +114,19 @@ impl Ord for TotalFloat {
 }
 
 impl GroundValue {
+    /// The type of this value: the literal itself where a type can name one,
+    /// and the binaries for a binary.
+    pub fn ty(&self, types: &mut crate::Types) -> crate::Ty {
+        match self {
+            GroundValue::Int(value) => types.int_lit(*value),
+            GroundValue::Float(bits) => types.float_lit(f64::from_bits(*bits)),
+            GroundValue::Atom(name) => types.atom_lit(name),
+            GroundValue::Bool(value) => types.bool_lit(*value),
+            GroundValue::Nil => types.nil(),
+            GroundValue::Binary(_) | GroundValue::Utf8Binary(_) => types.str_t(),
+        }
+    }
+
     /// Whether this value is an atom -- `true`, `false` and `nil` included --
     /// the one kind of literal that is its own type.
     pub fn is_atom(&self) -> bool {

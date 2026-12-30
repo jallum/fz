@@ -8,18 +8,22 @@
 use crate::fast_hash::{HashMap, HashSet};
 use std::rc::Rc;
 
+use super::super::dispatch_reachability::{pinned_ty, project_subject};
 use super::super::drive::{FactKey, JobEffects, current_uses, emit_job_diagnostic};
 use super::super::identity::{FunctionId, FunctionSource};
 use super::super::namespace::{Namespace, NamespaceSymbol};
 use super::super::types::Ty;
 use super::super::world::{BareUser, World};
+use super::semantic::{ExternRow, extern_row};
 use super::type_predicate::{is_type_predicate, require_guard_callee};
 use crate::ast::{CallableName, Expr, Pattern, Spanned, UnOp, Var, VarContext};
 use crate::diag::Diagnostic;
 use crate::diag::codes;
+use crate::dispatch_matrix::PinnedValueId;
 use crate::dispatch_matrix::pattern::{
-    GuardCallee, GuardExtern, LastResort, PatternDispatchError, PatternPinnedInput, PatternRow, PatternSubjectRef,
-    SourcePatternError, SourcePatternRows, guard_dispatch_from_rows, pattern_dispatch_from_source_with_resolver,
+    GuardCallee, GuardExtern, LastResort, PatternDispatchError, PatternDispatchPlan, PatternGuardExpr,
+    PatternPinnedInput, PatternRow, PatternSubjectRef, SourcePatternError, SourcePatternRows, guard_dispatch_from_rows,
+    pattern_dispatch_from_source_with_resolver,
 };
 use crate::function_surface::FunctionSurface;
 use crate::source::Span;
@@ -403,7 +407,7 @@ fn build_guard_dispatch(
             .extern_wire(function)
             .expect("an extern's wire is settled before its guard callee is built");
         let callee = GuardCallee::Extern(Rc::new(
-            GuardExtern::new(wire.abi, &wire.symbol, &wire.params, wire.ret, wire.variadic)?
+            GuardExtern::new(function, wire.abi, &wire.symbol, &wire.params, wire.ret, wire.variadic)?
                 .projecting(surface.extern_projects),
         ));
         cache.insert(function, callee.clone());
@@ -928,4 +932,88 @@ fn emit_undefined_pins(tel: &impl crate::telemetry::Telemetry, pinned: &[Pattern
 
 fn function_label(def: &FunctionSurface) -> String {
     format!("{}/{}", def.name, def.arity())
+}
+
+/// What keeps a value a guard computes from having a type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum UntypedGuardValue {
+    /// A pinned value whose type no scope holds.
+    Pin(PinnedValueId),
+    /// An extern whose contract is not settled, or declares no result for the
+    /// row its arguments make.
+    Extern(String),
+}
+
+/// The type of the value `expr` computes, in a dispatch whose inputs have the
+/// types `roots` and whose enclosing scope holds its pins at `scope_pins`. A
+/// helper call answers what its bodies answer, each typed under the helper's
+/// own inputs: the types of the expressions handed to it. Helpers call one
+/// another without a cycle (`build_guard_dispatch` refuses one), so this
+/// recursion ends.
+pub(crate) fn guard_expr_ty(
+    world: &mut World,
+    plan: &PatternDispatchPlan<Ty>,
+    roots: &[Ty],
+    scope_pins: &[Option<Ty>],
+    expr: &PatternGuardExpr<Ty>,
+) -> Result<Ty, UntypedGuardValue> {
+    Ok(match expr {
+        PatternGuardExpr::Const(value) => value.ty(world.types_mut()),
+        PatternGuardExpr::EmptyList => world.types_mut().empty_list(),
+        PatternGuardExpr::Subject(subject) => project_subject(world.types_mut(), plan, roots, scope_pins, *subject),
+        PatternGuardExpr::Pinned(pin) => {
+            pinned_ty(plan, roots, scope_pins, *pin).ok_or(UntypedGuardValue::Pin(*pin))?
+        }
+        PatternGuardExpr::Unary { .. } | PatternGuardExpr::Binary { .. } => world.types_mut().bool(),
+        PatternGuardExpr::Fails => world.types_mut().none(),
+        PatternGuardExpr::Extern { extern_fn, args } => {
+            guard_extern_ty(world, plan, roots, scope_pins, extern_fn, args)?
+        }
+        PatternGuardExpr::Dispatch { inputs, dispatch, .. } => {
+            let helper_roots = guard_exprs_tys(world, plan, roots, scope_pins, inputs)?;
+            let mut answered = world.types_mut().none();
+            for body in &dispatch.bodies {
+                let body = guard_expr_ty(world, &dispatch.plan, &helper_roots, &[], body)?;
+                answered = world.types_mut().union(answered, body);
+            }
+            answered
+        }
+    })
+}
+
+/// The types of `exprs`, in order.
+pub(crate) fn guard_exprs_tys(
+    world: &mut World,
+    plan: &PatternDispatchPlan<Ty>,
+    roots: &[Ty],
+    scope_pins: &[Option<Ty>],
+    exprs: &[PatternGuardExpr<Ty>],
+) -> Result<Vec<Ty>, UntypedGuardValue> {
+    exprs
+        .iter()
+        .map(|expr| guard_expr_ty(world, plan, roots, scope_pins, expr))
+        .collect()
+}
+
+/// What a guard's call to `extern_fn` on `args` returns: its contract's
+/// answer for the row of the arguments' types, as for any call to it. A call
+/// that raises answers nothing, and fails the guard.
+pub(crate) fn guard_extern_ty(
+    world: &mut World,
+    plan: &PatternDispatchPlan<Ty>,
+    roots: &[Ty],
+    scope_pins: &[Option<Ty>],
+    extern_fn: &GuardExtern,
+    args: &[PatternGuardExpr<Ty>],
+) -> Result<Ty, UntypedGuardValue> {
+    let arg_tys = guard_exprs_tys(world, plan, roots, scope_pins, args)?;
+    let undeclared = || UntypedGuardValue::Extern(extern_fn.symbol.clone());
+    if world.function_contract(extern_fn.function).is_none() {
+        return Err(undeclared());
+    }
+    match extern_row(world, extern_fn.function, &arg_tys) {
+        ExternRow::NoCall | ExternRow::Raises => Ok(world.types_mut().none()),
+        ExternRow::Returns(returned) => Ok(returned),
+        ExternRow::Undeclared => Err(undeclared()),
+    }
 }

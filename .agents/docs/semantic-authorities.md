@@ -321,6 +321,22 @@ demands and indexed the arguments, so it refused the call (fz-5xp.74). Charging
 asserts every ordinal is inside the declared count, which keeps a recurrence at
 the plan that produced it rather than at whichever door reads it first.
 
+Every value a guard computes has a type, and `guard_expr_ty`
+(jobs/dispatch.rs) is the one function that says which:
+- a constant is its literal's type (`GroundValue::ty`);
+- a subject is its projection from the plan's input types, and a pin is its
+  scope's type;
+- a comparison or a boolean operator is `bool`, and a node that only fails is
+  `none`;
+- an extern call is what its contract returns for its arguments' types:
+  `extern_row`, the same answer a body's call gets;
+- a helper call is the union of the helper's bodies, each typed with the
+  helper's inputs set to the types of the expressions its caller hands it.
+
+Native gives a helper's dispatch those input types, so what the helper projects
+from its inputs is typed. The helpers form no cycle (`build_guard_dispatch`
+refuses one), so the recursion ends.
+
 **Which target a dispatch outcome selects** — owner `OutcomeId` in the
 completed `DispatchGraph`. Matrix construction assigns those ids densely;
 `PatternDispatchPlan` validates and retains the matching source payload in the

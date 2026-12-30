@@ -801,22 +801,27 @@ that `+` in a guard as in a body, and a failed operation (overflow, `rem` or
 `/` by zero) leaves the clause unmatched. `PatternGuardBinOp` keeps comparison
 and boolean operators; `PatternGuardUnaryOp` is `Not`.
 
-A helper's dispatch graph tests the clauses of every operand type, so a value
-held unboxed in one scalar lane meets tests of other lanes. A test the lane
-decides is answered without a branch: `settled_by_lane` asks `RuntimeTypePredicate::
-settled_for_scalar_lane` and `emit_runtime_type_branch` turns the answer into a
-plain jump, dispatch lowering
-(`lower_dispatch_test`, through `scalar_lane_answer`) lowers only the live
-successor, and the readers of a wrong lane (`as_raw_i64`, `as_raw_f64`)
-refuse rather than reinterpret.
+A helper's dispatch graph tests the clauses of every operand type, and is
+shared by every caller, so a value meets tests its own type already answers. In
+codegen, a test the lane decides is answered without a branch: `settled_by_lane`
+asks `RuntimeTypePredicate::settled_for_scalar_lane`, and
+`emit_runtime_type_branch` turns the answer into a plain jump.
 
-A list question (`Region::List`) of a value that cannot be a list is answered
-`false` the same way: entry dispatch asks `value_may_be_list`, which is false for
-a tuple held as lanes and for a variable whose type
-`RuntimeTypePredicate::admits_a_list` refuses. A helper whose clause head is a
-cons pattern, called with an integer, an atom or a tuple, therefore lowers only
-its failure successor, and the cons clause's `ListHead` and `ListTail` projections
-are never emitted for a value that is not a list.
+Dispatch lowering settles a test earlier, by the subject variable's type, in
+`settled_by_type` (jobs/native.rs). A type whose runtime predicate shares no
+value with the test's hit predicate fails the test. One whose predicate lies
+inside the hit predicate passes it. Nothing else is decided there.
+- It answers the tuple-arity, callable-arity and map-kind tests, the
+  lane-form type test (all through `type_test`) and the list questions
+  (`Region::List`, against the empty list or any cons cell).
+- A tuple held as lanes is no list.
+- Only the live successor is lowered. So a helper whose clause head is a cons
+  pattern, called with an integer, an atom or a tuple, lowers only its failure
+  successor, and its `ListHead` and `ListTail` projections are never emitted for
+  a value that is not a list.
+- Native therefore binds no value typed `none`.
+- The readers of a wrong lane (`as_raw_i64`, `as_raw_f64`) refuse rather than
+  reinterpret.
 
 `tests/guard_matrix_test.rs` runs 296 generated mixed-lane guard programs
 (`tests/guard_matrix/programs.json`, with Elixir's answers recorded in it) on the

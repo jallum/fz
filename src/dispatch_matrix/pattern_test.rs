@@ -710,6 +710,7 @@ fn aborting_extern() -> Rc<GuardExtern> {
     use crate::fz_ir::{ExternAbi, ExternReturn, ExternTy};
     Rc::new(
         GuardExtern::new(
+            crate::compiler2::FunctionId::from_coordinate(0),
             ExternAbi::C,
             "abort",
             &[ExternTy::Any],
@@ -1059,6 +1060,7 @@ fn projecting_extern(property: ProjectedProperty) -> Rc<GuardExtern> {
     use crate::fz_ir::{ExternAbi, ExternReturn, ExternTy};
     Rc::new(
         GuardExtern::new(
+            crate::compiler2::FunctionId::from_coordinate(0),
             ExternAbi::Fz,
             "count",
             &[ExternTy::Any],
@@ -1292,6 +1294,7 @@ fn a_guard_extern_may_return_a_binary_only_on_the_fz_abi() {
     use crate::fz_ir::{ExternAbi, ExternReturn, ExternTy};
     let part = |abi| {
         GuardExtern::new(
+            crate::compiler2::FunctionId::from_coordinate(0),
             abi,
             "part",
             &[ExternTy::I64],
