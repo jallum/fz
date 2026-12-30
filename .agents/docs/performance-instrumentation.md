@@ -219,13 +219,13 @@ value about every other again.
 **Entry walks** — `fz.compiler2.semantic.walk`, `fz.compiler2.runtime_demand.walk`
 and `fz.compiler2.executable_facts.walk`, one per activation/executable per
 walker, each carrying its `function_id` and `entries_walked`: how many
-`(entry, input)` pairs that walker actually answered. Type analysis keys an
-entry by the scope delivered to it, runtime demand by the outgoing demand,
+`(entry, input)` pairs that walker actually answered. Type analysis keys a
+shared entry by the scope delivered to it, runtime demand by the outgoing demand,
 and executable facts by the outgoing need; a walk table local to the run
 answers each key once and returns the cached answer on a repeat, so
 `entries_walked` stays proportional to the entry graph and the distinct
 scopes reaching it, not to how many branches arrive at a shared join. A
-delivered scope holds only the values that enter the entry (its input,
+shared scope holds only the values that enter the entry (its input,
 parameters and captures), each with its type and whether its content is still
 unknown, so arms that differ only in a value already consumed deliver the same
 scope. Doubling a chain of branches whose arms raise or call an unanalyzed
@@ -244,10 +244,17 @@ to reading every tail for each entry it lowers.
 walked, the `ReturnEvidence` the run came to (one `PathResult`, or one for each
 row of a function that answers row by row; see *What a path through the walk
 answers* in [semantic fixpoint](semantic-fixpoint.md)), and its `WalkOutcome`:
-the entries walked, and whether the run reached something it has to wait for and
+the entries walked, the number of scope bindings visited and whether the
+run reached something it has to wait for and
 so publishes no `ReturnType` claim. The event is not in the public
 `--log-telemetry` stream. A test reads it with `capture_semantic_walks`, which
 names the kind and the reason of the answer.
+
+`scope_bindings` counts the bindings copied for memo keys and the
+binding positions checked for the type summary at entry. On a straight
+chain with one starting path, each visit checks only its delivered input
+and its own definitions. Keeping every earlier call result alive until a
+final sum therefore adds no repeated scans of those results.
 
 `fz.compiler2.runtime_demand.walk` is emitted once per `DeriveRuntimeDemand` run,
 after the run has also resolved which call results flow into which values, and

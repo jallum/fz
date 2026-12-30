@@ -759,12 +759,23 @@ path with a `PathResult` (`semantic.rs`), not an `Option<Ty>`. It runs on
 `walk_entries` (`entry_walk.rs`): entering an entry applies its steps, and the
 visit then waits on what its tail enters -- the entry a value or call delivers
 to, an `if`'s arms, a decision's or a receive's arms one path at a time, a
-`try`'s body and handlers -- joining their answers, and records its own answer
-in the walk table. A body's length and its nesting cost heap, never the
-compiler's own stack.
+`try`'s body and handlers. The walk table records every entry reached.
+A body's length and nesting cost heap space on the walk's own stack.
 
-The walk records the known types in an entry’s local scope after applying
-its steps. A direct or closure call borrows that scope to resolve the call.
+When exactly one dispatched path starts the walk, the first entry owns
+its scope. A delivery to a resume entry with one incoming delivery and
+no incoming branch transfers ownership. Only the delivered input and
+the entry's own definitions need checking for the type summary. Earlier
+values keep their unique names, types, narrowing evidence and unknown
+marks. Integer literal evidence is local to the entry that wrote it.
+
+A branch, a join or multiple starting paths require exact scopes.
+One incoming edge can still carry different rows. The walk projects
+the input, parameters and captures, checks the whole local scope after
+applying the steps, and stores the answer and claims under the incoming
+scope for reuse. A visit proved unique needs no such snapshot.
+
+A direct or closure call borrows that scope to resolve the call.
 Delivery then owns the scope and adds the result. Only that result can add
 evidence to the activation’s type summary. For example, in `{f(), g()}`
 the result of `f()` stays available while `g()` is resolved. Delivering

@@ -159,6 +159,14 @@ impl SemanticValues {
         }
     }
 
+    fn bind_delivery(&mut self, input: ValueId, ty: Ty, unknown: bool) {
+        self.int_constants.clear();
+        self.insert(input, ty);
+        if unknown {
+            self.mark_unknown(input);
+        }
+    }
+
     fn contains_key(&self, value: &ValueId) -> bool {
         self.types.contains_key(value)
     }
@@ -190,18 +198,20 @@ impl SemanticValues {
     }
 }
 
-/// One walk's memo: an entry reached with a given incoming scope answers with
+/// A shared entry reached with a given incoming scope answers with
 /// the same return evidence every time, because that evidence is derived from
-/// nothing else. The first arrival walks and records the answer; a later
+/// nothing else. The first arrival walks and records the answer. A later
 /// arrival with an equal scope reuses it and walks nothing below it. The
-/// table lives for one [`analyze_activation`] call and is never published --
-/// its entries become `ActivationAnalysis.reachable_entries`.
+/// table lives for one [`analyze_activation`] call. Its keys give
+/// `ActivationAnalysis.reachable_entries`, including the entries reached
+/// exactly once whose answer maps stay empty.
 #[derive(Default)]
 struct EntryWalkTable {
     answers: HashMap<super::super::body::ControlEntryId, HashMap<SemanticValues, EntryAnswer>>,
     /// How many entries this walk actually visited, as opposed to answered
     /// from the memo. [`WalkOutcome`] reports it.
     entries_walked: u64,
+    scope_bindings: u64,
     /// The edges of each `case` this walk reached that some scope could take.
     cases: BTreeMap<super::super::body::ControlEntryId, ReachedEdges>,
     /// What each raise that writes its value where it is raised can hand a
@@ -243,9 +253,27 @@ impl EntryWalkTable {
         self.answers.get(&entry)?.get(values)
     }
 
-    fn record(&mut self, entry: super::super::body::ControlEntryId, values: SemanticValues, answer: EntryAnswer) {
-        self.answers.entry(entry).or_default().insert(values, answer);
+    fn record(
+        &mut self,
+        entry: super::super::body::ControlEntryId,
+        memo: Option<(SemanticValues, usize)>,
+        ty: PathResult,
+        selected: &[usize],
+    ) {
         self.entries_walked += 1;
+        let answers = self.answers.entry(entry).or_default();
+        if let Some((scope, mark)) = memo {
+            let mut claims = selected[mark..].to_vec();
+            claims.sort_unstable();
+            claims.dedup();
+            answers.insert(
+                scope,
+                EntryAnswer {
+                    ty,
+                    claims: claims.into_boxed_slice(),
+                },
+            );
+        }
     }
 }
 
@@ -689,7 +717,14 @@ fn walk_activation(
     // follows, where its declaration answers for each.
     let lowered_body = (!is_extern).then(|| world.lowered_body(function));
     let mut value_types = ValueMap::for_values(lowered_body.as_ref().map_or(0, |body| body.value_count()));
-    if let Some(LoweredBody::Clauses { clauses, entries, .. }) = lowered_body.as_deref() {
+    if let Some(LoweredBody::Clauses {
+        clauses,
+        entries,
+        tables,
+        ..
+    }) = lowered_body.as_deref()
+    {
+        let arrivals = Arrivals::from_paths(row_clause_inputs.iter().flatten().map(|(_, paths)| paths.len()).sum());
         for ((row_entry, row_clauses), inputs) in row_entries.iter().zip(row_clause_inputs).zip(&input_rows) {
             let mut row_return = PathResult::NO_PATH;
             for (clause_id, paths) in row_clauses {
@@ -731,13 +766,14 @@ fn walk_activation(
                             world,
                             tel,
                             entries: entries.as_slice(),
+                            tables,
                             walks: &mut walks,
                             value_types: &mut value_types,
                             calls: &mut analysis_calls,
                             activation,
                             walk,
                         },
-                        (clause.entry, values),
+                        (clause.entry, values, arrivals),
                     )
                 })?;
                 if clause_return
@@ -880,6 +916,7 @@ fn walk_activation(
     let withheld = walk.withholds_return();
     let walked = WalkOutcome {
         entries_walked: walks.entries_walked,
+        scope_bindings: walks.scope_bindings,
         withheld,
     };
     // Raised before the publish takes the evidence, which the event only lends.
@@ -1076,6 +1113,9 @@ pub struct WalkOutcome {
     /// this grows with the entries the body contains rather than with the number
     /// of paths that reach them.
     pub entries_walked: u64,
+    /// Type bindings copied for incoming scope keys or examined for the
+    /// per-entry contribution to the activation's type summary.
+    pub scope_bindings: u64,
     /// Whether it reached something it has to wait for, so that its answer is
     /// not published.
     pub withheld: bool,
@@ -1645,13 +1685,7 @@ fn entry_scope(
     if let Some((source, value)) = delivered
         && let Some(input) = entry.origin.input_value()
     {
-        scope.insert(input, value);
-        // The delivered value crosses into the child entry under a new
-        // name; its unknown-ness must cross with it, or a value built from
-        // an awaited call would look like ordinary evidence one step later.
-        if values.is_unknown(source) {
-            scope.mark_unknown(input);
-        }
+        scope.bind_delivery(input, value, values.is_unknown(source));
     }
     for (param, value) in params {
         scope.insert(*param, *value);
@@ -3928,4 +3962,4 @@ mod semantic_test;
 #[path = "semantic_entry_walk.rs"]
 mod semantic_entry_walk;
 use super::super::entry_walk::walk_entries;
-use semantic_entry_walk::{EntryWalker, Paths};
+use semantic_entry_walk::{Arrivals, EntryWalker, Paths};

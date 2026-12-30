@@ -1,3 +1,4 @@
+use super::{Arrivals, SemanticValues, ValueId, WaysIn, World, any_ty};
 use crate::compiler2::drive_harness::{capture_semantic_walks, entries_walked, on_a_small_stack};
 use crate::compiler2::{CodeSubmission, Compiler2, ExecutableNeed, RootSubmission};
 use crate::telemetry::{Capture, ConfiguredTelemetry};
@@ -55,4 +56,42 @@ fn a_chain_of_two_thousand_ifs_walks_on_a_small_stack() {
         deepest_walk(steps) >= 2_000 * 3,
         "each if walks its own entry and both arms"
     );
+}
+
+#[test]
+fn a_single_edge_can_still_deliver_two_input_rows() {
+    let edge = WaysIn {
+        deliveries: 1,
+        branches: 0,
+    };
+    assert_eq!(Arrivals::from_paths(2).delivered(edge), Arrivals::Shared);
+    assert_eq!(Arrivals::from_paths(1).delivered(edge), Arrivals::Once);
+}
+
+#[test]
+fn a_join_ends_exclusive_delivery_even_after_the_arms_converge() {
+    let join = WaysIn {
+        deliveries: 2,
+        branches: 0,
+    };
+    let next = WaysIn {
+        deliveries: 1,
+        branches: 0,
+    };
+    assert_eq!(Arrivals::Once.delivered(join).delivered(next), Arrivals::Shared);
+}
+
+#[test]
+fn an_awaited_result_stays_unknown_and_literals_belong_to_the_entry_that_wrote_them() {
+    let mut world = World::new();
+    let literal = ValueId::from_u32(1);
+    let input = ValueId::from_u32(2);
+    let mut values = SemanticValues::default();
+    let placeholder = any_ty(&mut world);
+    values.insert(literal, placeholder);
+    values.int_constants.insert(literal, 3);
+    values.bind_delivery(input, placeholder, true);
+    assert!(values.is_unknown(input));
+    assert!(values.get(&literal).is_some());
+    assert!(!values.int_constants.contains_key(&literal));
 }
