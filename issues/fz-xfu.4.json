@@ -8,6 +8,7 @@
   "blocks": [
     "fz-xfu.7"
   ],
+  "closed_at": "2026-12-31T23:30:34Z",
   "created": "2026-12-29T15:25:27Z",
   "description": "Rules 2 and 3 of fz-xfu. Built by fz-9zq.93.12 (#1689, #1690, #1696): the store keeps PathResult with four states (Value | ValueSoFar(ty, why) | Unknown(why) | NeverReturns(why)); World::conclude_return is the one place a cycle closes, with or without a value (event return_type.closed); executable facts hold a concluded return; an unknown reaching settled code is the error artifact/incomplete-semantic-plan. This ticket builds nothing beside that line.\n\nWork: (1) re-run the probe over the matrix: concluded reads of an unknown must be 0. (2) Judge the one remnant seen in review: answering_clauses (jobs/semantic.rs, value_so_far non-empty) counts an Unknown clause as answering nothing, and only_reading_clause_answers then allows a narrowing; show it cannot reach settled code, or fix it red-first. Done when both are shown.",
   "id": "fz-xfu.4",
@@ -42,8 +43,8 @@
     }
   ],
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "A stored return is an outcome, closed in one place: verified after fz-9zq.93.12",
   "type": "task",
-  "updated_at": "2026-12-31T23:30:14Z"
+  "updated_at": "2026-12-31T23:30:34Z"
 }
