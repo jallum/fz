@@ -23,11 +23,15 @@
     {
       "text": "OWNER ASSIGNED by the coordinator 2026-12-31: make-distiller-fast (the ticket's named owner; it had no assignee). Occurrences: develop push run 53025139603 (f97cb7ce8) tripped the 15 s wall-clock limit after 15,649 jobs in the coverage build; local compile of the same work ~2.5 s; codex-static-reach proved f97cb7ce8 does not change the work (identical jobs/requests/derivations). Related fz-ucu (the limit counts wall time, not CPU).",
       "timestamp": "2026-12-31T21:05:40Z"
+    },
+    {
+      "text": "make-distiller-fast (1798751227): QUESTIONS: (1) 01951 does not cross ACTIVATION_INPUT_ROW_BUDGET (5,358 jobs at budget 8 and 1,000,000): closed; (2) the count rise is the single commit 3fc1a3611 (fz-9zq.62.17, +1,007 jobs, +23% on 01951); the per-job rise is 19cdacf52; no fix path open (.62.110 abandoned 12-19); (3) optimised test profile with debug assertions in the matrix: unmeasured, a CI change, the user's call. STILL THEIR READ with two corrections: the stop is a wall-clock stop on a slow runner (same code red and green: 2a3e626ad red / 57b348e86 green; d3cc11017 push red / PR run green; f97cb7ce8 leaves 16,030 jobs identical); 'cannot fix' was too strong: a cut in work reduces the red rate, cannot make it zero; the stops now come at 15,649-15,680 of 16,030 jobs (~98%) vs 14.4k of 14.76k on 12-02: margin ~0 and shrinking with every job. Ticket endpoint: fz-ucu (limit counted in CPU time). PROPOSED MEASUREMENT (held): thread CPU time beside the wall time in distiller_compile_drive_time.md (test file only + one cat in ci.yml), predictions registered (loaded runner: wall/CPU \u003e 1.3, CPU same fast vs slow; slow clock: wall ~ CPU, CPU slow \u003e\u003e fast; heavier job: ~15 s everywhere).",
+      "timestamp": "2026-12-31T21:07:41Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] The distiller's compile inside the coverage build fits the 15 s drive limit with room",
   "type": "bug",
-  "updated_at": "2026-12-31T21:05:40Z"
+  "updated_at": "2026-12-31T21:07:41Z"
 }
