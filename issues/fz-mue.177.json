@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "codex-fixture-audit",
   "blocked_by": [
     "fz-mue.162"
   ],
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "spawn_monitor/1 and spawn_link/1 given a runtime non-function or a wrong-arity function behave as Elixir does",
   "type": "bug",
-  "updated_at": "2026-12-31T22:32:58Z"
+  "updated_at": "2026-12-31T22:33:02Z"
 }
