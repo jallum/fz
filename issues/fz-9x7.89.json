@@ -15,11 +15,15 @@
     {
       "text": "USER ANSWER (heard by gc in session, 2026-12-31; verbatim choice) to 'May I rebase both (#1319, #1373) onto develop, run the full test gate, and force-push them?': 'Rebase and push both (Recommended)'. Cause: develop's fz-t93.81 removed '# kind: run' from fixture 01751, whose header #1319 rewrites.",
       "timestamp": "2026-12-31T22:53:41Z"
+    },
+    {
+      "text": "gc did NOT push. Callables had already rebased and force-pushed #1319 (82d91b25a) and #1373 (20fa0fbb0) onto develop 84f61e275 under the user's GO to Callables; gc's local rebase reached the same headers (01751 stamp c5ad2677aa4e1e1d; kind: run dropped from 02321, 02324, 02328-02331) and was discarded. Pen: Callables.",
+      "timestamp": "2026-12-31T23:07:30Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A minor collection walks only the continuation frames pushed since the last collection",
   "type": "task",
-  "updated_at": "2026-12-31T23:07:05Z"
+  "updated_at": "2026-12-31T23:07:30Z"
 }
