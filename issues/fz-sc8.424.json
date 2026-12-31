@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T23:30:56Z",
+  "description": "Source: elixir-parity propose 1798759824, from fz-probes/pr1704/ceiling-9/REPORT.md. Board searched (bw list --grep ceiling --all): fz-0ja (moves files, closed), fz-ep5.6 (fz-ep5.4's move measured on its merge parent, closed): nothing covers the recording rule. FACT: tests/distill_telemetry/ceiling_moves/README.md says a delta is 'the change's measured figure minus the ceiling it was measured against'. That hides slack: the slack before a change is silently eaten by it. fz-xfu.10's real cost was +94 vs its parent but recorded +31 (63 of slack absorbed); #1704's stack rose +5 unrecorded the same way. DONE WHEN: README and the test's explanation say a move is the change's measured delta against its PARENT (the tree the change is based on), the slack is a visible number, and a change that lands within existing slack records its (positive) spend instead of nothing; ceilings after the change equal measured counts or say how much slack remains and why; the existing files are not rewritten (history). The tripwire rule (ticket playbook section 7) still decides what is acceptable. Owner: make-distiller-fast proposed (owns the distiller's pins).",
+  "id": "fz-sc8.424",
+  "labels": [],
+  "parent": "fz-sc8",
+  "priority": 2,
+  "status": "open",
+  "title": "A ceiling move records the change's measured delta against its parent, not against the ceiling",
+  "type": "task",
+  "updated_at": "2026-12-31T23:30:56Z"
+}
