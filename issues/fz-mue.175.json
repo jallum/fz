@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "bugs-and-cleanup",
   "blocked_by": [
     "fz-mue.174"
   ],
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "A size expression may read a name both pinned and from an earlier segment, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-31T20:50:19Z"
+  "updated_at": "2026-12-31T20:50:24Z"
 }
