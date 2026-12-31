@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T07:52:39Z",
+  "description": "Unchanged-source audit on ffd84d945ffc56f5b46a883f49e8d3ed69d0ff2b, Elixir 1.19.5 and OTP 28.5.0.1.\n\nElixir emits a deprecation warning for the braced hex escape and diagnoses \\u{D800}. Fz names the source spelling \\x{D800} and diagnoses the surrogate without the deprecation warning.\n\n- fixtures/01227_a_braced_hex_escape_of_a_surrogate_is_rejected.fz — Elixir exit 1; Fz exits run 1, interp 1, build 1. Elixir diagnostic: error: invalid or reserved Unicode code point \\u{D800}. Syntax error after: \\u Fz diagnostic: error[parse/expected-token]: invalid or reserved Unicode code point \\x{D800}\n\nReproduce by passing the original fixture path and its declared arguments to Elixir and running its named trials in cargo test --test fixture_matrix. The parent epic carries raw captures.",
+  "id": "fz-ub4.34",
+  "labels": [],
+  "parent": "fz-ub4",
+  "priority": 2,
+  "status": "open",
+  "title": "A braced hex surrogate is diagnosed and highlighted differently",
+  "type": "task",
+  "updated_at": "2026-12-31T07:52:39Z"
+}
