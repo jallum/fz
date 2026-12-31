@@ -871,7 +871,7 @@ pub(super) fn collect_local_pattern_requirements(
         }
         Pattern::Bitstring(fields) => {
             for field in fields {
-                if let Some(PatternBitSize::Expr(size)) = &field.spec.size {
+                if let Some(PatternBitSize::Expr { expr: size, .. }) = &field.spec.size {
                     collect_local_guard_requirements(world, tel, namespace, user, size, reads, waits)?;
                 }
                 collect_local_pattern_requirements(world, tel, namespace, user, owner, &field.value, reads, waits)?;

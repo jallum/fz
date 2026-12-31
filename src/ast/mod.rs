@@ -694,10 +694,15 @@ pub enum PatternBitSize {
     /// `::size(n)` where n is a name bound before the pattern began or by an
     /// earlier field of it
     Var(Var),
+    /// `::size(^n)`: only the binding `n` had before the pattern began, even
+    /// when an earlier field of the same bitstring binds a variable `n`.
+    Pinned(Var),
     /// `::size(n * 2 - 1)`: any other expression over names in scope. Its names
     /// are earlier fields of the same bitstring or names bound before the
-    /// pattern began, and an expression that errors fails the match.
-    Expr(Box<Spanned<Expr>>),
+    /// pattern began, and an expression that errors fails the match. A name in
+    /// `pinned` was written `^name`: it is read as the variable, and means only
+    /// the binding from before the pattern began.
+    Expr { expr: Box<Spanned<Expr>>, pinned: Vec<Var> },
     /// A pinned `binary` segment with no size of its own: it is exactly as long
     /// as the binary the pinned variable holds, so `<<^p::binary, rest::binary>>`
     /// is `p` followed by the remainder. Only a pattern has one.
@@ -709,9 +714,89 @@ impl From<BitSize> for PatternBitSize {
         match size {
             BitSize::Literal(bits) => PatternBitSize::Literal(bits),
             BitSize::Var(name) => PatternBitSize::Var(name),
-            BitSize::Expr(expr) => PatternBitSize::Expr(expr),
+            BitSize::Expr(expr) => PatternBitSize::of_expr(*expr),
         }
     }
+}
+
+impl PatternBitSize {
+    /// The size a pattern's `size(expr)` names. A pin is a pattern's own
+    /// form, so it is taken out of the expression here and no reader of the
+    /// size ever meets a call to `^`. A name written both pinned and bare
+    /// keeps its pin as written, since one variable cannot stand for both.
+    fn of_expr(expr: Spanned<Expr>) -> Self {
+        if let Some(name) = pinned_variable(&expr.node) {
+            return PatternBitSize::Pinned(name.clone());
+        }
+        let mut names = SizeNames::default();
+        names.collect(&expr.node);
+        let pinned: Vec<Var> = names.pinned.difference(&names.bare).cloned().collect();
+        let expr = unpin(expr, &pinned);
+        PatternBitSize::Expr {
+            expr: Box::new(expr),
+            pinned,
+        }
+    }
+}
+
+/// The variable `^name` pins, when `expr` is a pin.
+fn pinned_variable(expr: &Expr) -> Option<&Var> {
+    let Expr::Call(target, args) = expr else {
+        return None;
+    };
+    let [arg] = args.as_slice() else {
+        return None;
+    };
+    let pin = CallableName::for_call(&target.node, 1).is_some_and(|name| name.module.is_none() && name.name == "^");
+    match &arg.node {
+        Expr::Var(name) if pin => Some(name),
+        _ => None,
+    }
+}
+
+/// The names a size expression writes pinned and bare, through the forms a
+/// size expression is made of.
+#[derive(Default)]
+struct SizeNames {
+    pinned: std::collections::BTreeSet<Var>,
+    bare: std::collections::BTreeSet<Var>,
+}
+
+impl SizeNames {
+    fn collect(&mut self, expr: &Expr) {
+        if let Some(name) = pinned_variable(expr) {
+            self.pinned.insert(name.clone());
+            return;
+        }
+        match expr {
+            Expr::Var(name) => {
+                self.bare.insert(name.clone());
+            }
+            Expr::BinOp(_, left, right) => {
+                self.collect(&left.node);
+                self.collect(&right.node);
+            }
+            Expr::UnOp(_, inner) | Expr::Ascribe(inner, _) => self.collect(&inner.node),
+            Expr::Call(_, args) => args.iter().for_each(|arg| self.collect(&arg.node)),
+            _ => {}
+        }
+    }
+}
+
+/// `expr` with each pin of a name in `pinned` read as its variable.
+fn unpin(expr: Spanned<Expr>, pinned: &[Var]) -> Spanned<Expr> {
+    if let Some(name) = pinned_variable(&expr.node).filter(|name| pinned.contains(name)) {
+        return Spanned::new(Expr::Var(name.clone()), expr.span);
+    }
+    let unpin_box = |inner: Box<Spanned<Expr>>| Box::new(unpin(*inner, pinned));
+    let node = match expr.node {
+        Expr::BinOp(op, left, right) => Expr::BinOp(op, unpin_box(left), unpin_box(right)),
+        Expr::UnOp(op, inner) => Expr::UnOp(op, unpin_box(inner)),
+        Expr::Ascribe(inner, ty) => Expr::Ascribe(unpin_box(inner), ty),
+        Expr::Call(target, args) => Expr::Call(target, args.into_iter().map(|arg| unpin(arg, pinned)).collect()),
+        other => other,
+    };
+    Spanned::new(node, expr.span)
 }
 
 impl From<BitFieldSpec> for BitFieldSpec<PatternBitSize> {

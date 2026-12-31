@@ -1,0 +1,11 @@
+"ab"
+{:took, "ab", "cd"}
+:too_short
+{:pinned_reads_outer, 97, "b"}
+{:no_match, 1}
+{:bare_reads_earlier, 2, "ab"}
+{:doubled, "abcd"}
+:too_short
+{:nested, "abc"}
+:nested_no_match
+{:received, <<5::size(3)>>, 13}

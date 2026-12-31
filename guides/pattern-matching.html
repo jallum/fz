@@ -242,6 +242,18 @@ and names bound before the pattern, as in Elixir:
 A size that cannot be computed, is negative, or runs past the end of the
 binary is a miss, so the next clause is tried.</p>
 
+<p>A size may also pin a variable bound before the pattern, alone or inside
+the expression: <code>&lt;&lt;h :: binary-size(^n), rest :: binary&gt;&gt;</code>
+or <code>binary-size(^m * 2)</code>. A pin always reads the binding from
+before the pattern, even when an earlier segment binds the same name, where a
+bare name reads the earlier segment's:</p>
+
+<pre>n = 1
+<span class="kw">case</span> &lt;&lt;2, <span class="str">"abcd"</span>&gt;&gt; <span class="kw">do</span>
+  &lt;&lt;n :: 8, h :: binary-size(^n), t :: binary-size(n), _ :: binary&gt;&gt; -&gt;
+    {h, t}  <span class="com"># {"a", "bc"}: ^n is the outer n, 1; n is the segment's, 2</span>
+<span class="kw">end</span></pre>
+
 <p>A <code>fn</code> head <em>does</em> have bindings before it &mdash;
 everything it closes over &mdash; so a lambda can pin a capture:</p>
 
