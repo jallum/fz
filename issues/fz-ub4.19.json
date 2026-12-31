@@ -7,9 +7,9 @@
   "id": "fz-ub4.19",
   "labels": [],
   "parent": "fz-ub4",
-  "priority": 2,
+  "priority": 3,
   "status": "open",
   "title": "Fz checks declared argument domains for calls Elixir accepts",
   "type": "task",
-  "updated_at": "2026-12-31T07:52:32Z"
+  "updated_at": "2026-12-31T09:21:08Z"
 }
