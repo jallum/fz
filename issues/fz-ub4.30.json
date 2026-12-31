@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "codex-fixture-audit",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T07:52:33Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Fz dbg output omits the expression and location Elixir includes",
   "type": "task",
-  "updated_at": "2026-12-31T09:21:12Z"
+  "updated_at": "2026-12-31T15:42:08Z"
 }
