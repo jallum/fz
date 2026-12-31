@@ -16,9 +16,9 @@
       "timestamp": "2026-12-31T08:41:17Z"
     }
   ],
-  "priority": 3,
+  "priority": 2,
   "status": "open",
   "title": "An integer segment wider than 64 bits raises or works as in Elixir instead of panicking the runtime",
   "type": "bug",
-  "updated_at": "2026-12-31T08:41:17Z"
+  "updated_at": "2026-12-31T08:41:21Z"
 }
