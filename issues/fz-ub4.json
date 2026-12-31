@@ -22,11 +22,15 @@
     {
       "text": "DISPOSITIONS PROPOSED (codex-fixture-audit 1798732798; nothing closed: closing a ticket or changing a done-when needs the user's word): .5 version-pin note only (01927 follows the corrected step-times-stride; pinned 1.19.5 differs); .18 document the tokenization difference; .19 and .20 close as deliberate/label policy (fz enforces declared argument contracts and rejects proven faults before execution; .agents/docs/specs.md); .21 close as deliberate (01136 says why); .30 close as documented (fixtures guide + charlists.md: dbg/1 is IO.inspect/1); .31 close as deliberate, link fz-sc8.120 (01383 requires rejection naming String.nope); .32 covered by fz-mue.131 (closed fz-mue.130 records the user's approved compile-time refusal; 02048 pins it); .33 document differing diagnostics (01229); .34 record diagnostic ordering difference (01227; fz-mue.30 covers the deprecation warning); .35 FOCUSED PARSER FIX if the user approves: done-when: 00554 points at the missing return type after '::' with source unchanged, all lanes refuse that malformed annotation, the dangling-attribute diagnostic still covers a complete attribute with no function declaration (codex-fixture-audit asked the user directly); .36 close as deliberate (02105 pins the clearer fz error); .37 close as deliberate (02269 requires keeping the empty-clause warning). .6 carried by fz-mue.162 (witness 02404); .7 loud refusal exists, formatting = fz-xlx.5 (user: close as covered or keep as tracker); .11 and .15 the user's 64-bit decision (.15 silent wrong).",
       "timestamp": "2026-12-31T16:00:33Z"
+    },
+    {
+      "text": "USER RULE (2026-12-31, relayed verbatim by codex-fixture-audit 1798733348): 'in places where we can do _better_ than elixir, due to it's limitations (.6 is a good example), we should note the discrepancy and keep our model. you are right to ask.' APPLIED: fz-ub4.6 CLOSED as deliberate (fz-mue.162's wrong-arity half voided). NOT yet applied to the other C/B proposals (.5 .18-.21 .30-.37) or .7/.35: the user did not address them; codex-fixture-audit did not take it as approval; I will ask the user whether the rule closes the 'deliberate' proposals in one word.",
+      "timestamp": "2026-12-31T16:09:40Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Record discrepancies between unchanged Fz fixtures and Elixir",
   "type": "epic",
-  "updated_at": "2026-12-31T16:00:33Z"
+  "updated_at": "2026-12-31T16:09:40Z"
 }
