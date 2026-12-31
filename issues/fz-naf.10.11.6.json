@@ -13,11 +13,15 @@
     {
       "text": "SCOPE (bugs-and-cleanup audit 1798731509): real LIST heads never reach the brand gap (0 inexact differences across every real list union of 2+ heads in hello, m0, the distiller, 01860); JSON's three brand cases are TUPLE unions. So this ticket is a precondition of the TUPLE follow-on (fz-naf.10.11.2), NOT of the list build: the user's A/B brand question on fz-naf.10.11.1 is therefore moot for lists; add the edge fz-naf.10.11.6 -\u003e fz-naf.10.11.2.",
       "timestamp": "2026-12-31T15:39:01Z"
+    },
+    {
+      "text": "BRAND PROPOSAL (JSON 1798732874; page /Users/j5n/Workspace/fz-probes/naf-10-11/brands/proposal.html; NOTES.md, probe-a/b.patch, model.py; develop be58dcc9a throwaway): MEASURED: programs brand one thing, utf8(binary); hull unions and inexact differences per program: hello 0, m0 0, distiller 1 per compile, 01860 0 hulls + 1 inexact difference; across 1,953 fixtures 4 KEEP a hulled value type (semantic.rs:371), 3 hull a tuple field, none keeps an inexact difference. On develop a union of three tuples gets two ids by order and one admits a value no member holds. PROBES: A (exact where one rectangle suffices) removes 0 (all 15 cases need two pieces); B (two-piece difference; hull joins declined inside tuples and cells) fixes the order fault inside products but flat types still hull, both KNOWN-WRONG pins still pass (still wrong), cut-then-join gives another id, one test expects the hull. MODELS (512 sets): one slot per type: 512 faulty; kinds per brand name: exact, one id; brand as its own kind: exact, 387 with several ids. RECOMMENDED: Descr = { other: kinds, named: name -\u003e kinds where it differs } (at most two entries in any real type): removes the slot, the hull, descr.rs:778's give-up, same_structure_by_construction, both pins. PLAN: cause first for the NEW FINDING (filed as fz-naf.10.11.7: a list difference with a branded head does not return); red first; kinds behind accessors as its own no-behaviour commit (~428 direct reads, rough search); the data model with its removals; counts at the exact base. TWO QUESTIONS FOR THE USER (on the page): data model or a smaller patch (recommend the data model); order (recommend after lists, before tuples).",
+      "timestamp": "2026-12-31T16:01:56Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A brand's difference and union are exact: a partial overlap returns its pieces and a join never takes the hull",
   "type": "bug",
-  "updated_at": "2026-12-31T15:39:04Z"
+  "updated_at": "2026-12-31T16:01:56Z"
 }
