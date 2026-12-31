@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "codex-fixture-audit",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T16:12:58Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "The Processes guide records that a wrong-arity closure passed to spawn/1 is refused in the caller, as a deliberate difference from Elixir",
   "type": "task",
-  "updated_at": "2026-12-31T16:12:58Z"
+  "updated_at": "2026-12-31T16:13:04Z"
 }
