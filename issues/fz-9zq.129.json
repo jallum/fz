@@ -1,7 +1,9 @@
 {
   "assignee": "json",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-9zq.130"
+  ],
   "created": "2026-12-31T20:46:43Z",
   "description": "FOUND by JSON (1798749966) in the real-code count of the general list form (fz-probes/naf-10-11/general-form/count/NOTES.md, be58dcc9a, outputs unchanged): interner ids of a few neighbouring types SWAP between two runs of the same binary on the distiller and 01860, while the types are identical. Cause UNTRACED. Board searched by the coordinator (nondetermin, same on every run, interner id, deterministic): same family, not duplicates: fz-t93.31 (open P3: the work a program costs does not depend on job order), fz-t93.29 (open P2: remaining order-dependent plans traced), fz-9zq.59 (closed: one fz2 binary compiles 01860 two ways, fold count depends on run order), fz-9zq.46 and fz-t93.66 (closed: start count / changed list). WHY IT MATTERS: an id that depends on run order is a canonicality hole of its own AND makes every measurement of ids/two-id pairs (fz-naf.10.11.1's counts) noisy. DONE-WHEN: (1) a reproducer: the two runs, the swapped ids and the types; (2) the cause named (which publication order or hash iteration); (3) red test that fails when the order changes; (4) ids equal across N runs of the same binary on the distiller and 01860; the fix is by construction (no sort afterwards that hides it). Owner: JSON proposes; the cause may overlap fz-t93.31's.",
   "id": "fz-9zq.129",
@@ -17,5 +19,5 @@
   "status": "open",
   "title": "Type ids are the same on every run of one binary",
   "type": "bug",
-  "updated_at": "2026-12-31T22:04:16Z"
+  "updated_at": "2026-12-31T23:52:20Z"
 }
