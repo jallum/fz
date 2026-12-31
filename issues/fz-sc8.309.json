@@ -32,11 +32,15 @@
     {
       "text": "SPEC PROBE RESULT (elixir-parity 1798742545; fz-probes/sc309/spec/table.txt): parameters all match Elixir on base and prototype f29c7dc4f; RETURNS: the fz-i89 defect on base (3 cases, now on fz-i89). With WRITTEN types closed the prototype ADDS one wrong answer via that path (x_ret: a spec'd return of a grown struct: has_key?(:z) false, Elixir true) and ONE refusal (x_handbuilt: a hand-built %{__struct__: S, ..., z: 3} into @spec f(%S{}) is a compile-time spec/violation: consistent with fz's admission rule and Dialyzer's closed reading). THIS CHANGES THE PAGE: going to the user: (A) land sc8.309 with WRITTEN types OPEN until fz-i89 lands (built values closed; no new wrong answer): RECOMMENDED; (B) closed now (one more instance of fz-i89's defect until it lands).",
       "timestamp": "2026-12-31T18:43:14Z"
+    },
+    {
+      "text": "USER DECISION on fz-i89 relayed (see fz-i89, 2026-12-31): strict spec diagnostic; written %S{} types stay OPEN by design; built values closed; patterns open; the (A)/(B) question is ANSWERED (A-equivalent: written types open). No follow-up ticket. The x_handbuilt refusal disappears.",
+      "timestamp": "2026-12-31T19:12:57Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A struct type has exactly the keys its defstruct declares",
   "type": "task",
-  "updated_at": "2026-12-31T18:43:14Z"
+  "updated_at": "2026-12-31T19:12:57Z"
 }
