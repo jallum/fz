@@ -11,11 +11,15 @@
     {
       "text": "VERIFIED (B\u0026C 1798615790): kernel test in the probe tree (not committed): list(int) and non_empty_list(int) both print '[int]'; they differ (==: false); list(int) meets [] (true), non_empty_list(int) does not (false). The red holds as written.",
       "timestamp": "2026-12-30T07:30:00Z"
+    },
+    {
+      "text": "Draft PR #1719, head 427f98b8d, base ffd84d945. list(int) [int], non_empty_list(int) [int, ...]; other list forms non-empty by spelling, ([] | ...) when they admit []. Four tests built on the old display hole keep their guards; product-drive order test now measures all 33,900 live pairs.",
+      "timestamp": "2026-12-31T08:10:13Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "[BUG] A list type prints the same whether or not it holds []",
   "type": "bug",
-  "updated_at": "2026-12-31T07:42:34Z"
+  "updated_at": "2026-12-31T08:10:13Z"
 }
