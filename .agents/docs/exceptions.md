@@ -649,8 +649,9 @@ struct that is not an exception is accepted, as in Elixir. Matching itself is
 on the name's atom (`rescue_arms`). A clause that binds `e in Mod` matches the bound
 value against the pattern `%Mod{}` as well, so `e` has the type of `Mod`, not the
 union of every exception the program can raise. A struct pattern's type is
-`World::struct_pattern_ty`: `__struct__` and the fields the pattern writes, which
-is all it tests at run time, so `%Mod{}` proves no declared field.
+`World::struct_pattern_ty`: `__struct__` is the module, which is all `%Mod{}`
+tests at run time, so it proves no declared field; each field a pattern writes
+is a map-key question of its own (`pattern-matching.md`).
 
 A `try` with only a `do` block is `missing :catch/:rescue/:after option in
 "try"`; a repeated section is `duplicate "rescue" clauses given for "try"`; a

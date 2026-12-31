@@ -1071,15 +1071,18 @@ every domain `none`; both share `struct_map_over`):
 
 Every other `%Range{}` stays open, holding other keys too:
 
-- a pattern (`World::struct_pattern_ty`): at run time it tests `__struct__`
-  and the fields it writes, so a map built by hand that names `Range`, and a
+- a pattern (`World::struct_pattern_ty`): at run time it tests `__struct__`,
+  and each field it writes is a map-key question of its own
+  ([pattern matching](pattern-matching.md)), so a map built by hand that names `Range`, and a
   `%Range{}` that lost a field or grew a key, still match it (fixture
   `02514`); a closed pattern would compile such a clause away;
 - a written type (`@spec`, `@type`, `@callback`, a typed parameter;
   `World::struct_record_ty`): a value is proven to be of it by a `%Range{}`
   pattern, which proves only the open struct, and a written type promises no
   more than is proven (a spec is never tighter than what is computed,
-  fz-i89). A closed written type makes a call that passes a map naming
+  fz-i89). So it requires only the fields it writes: a `%Range{}` return that
+  lost a field may lack it, and a key question about it is asked at run time.
+  A closed written type makes a call that passes a map naming
   `Range` that grew a key a `spec/violation`, and a `%Range{}` return that
   grew a key answer `Map.has_key?/2` wrongly; Elixir runs both (fixture
   `02515`);

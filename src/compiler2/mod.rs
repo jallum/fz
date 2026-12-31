@@ -207,6 +207,8 @@ mod list_reuse_test;
 #[cfg(test)]
 mod map_entry_types_test;
 #[cfg(test)]
+mod map_key_decision_test;
+#[cfg(test)]
 mod map_key_literal_test;
 #[cfg(test)]
 mod map_value_lookup_test;

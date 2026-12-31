@@ -4010,33 +4010,30 @@ impl World {
     }
 
     /// The type of `%Module{..}` written with `written` field types: the
-    /// declared fields in the schema's order, a field the record leaves out
-    /// `any`. A written type holds other keys too: a value is proven to be of
-    /// it by a `%Module{}` pattern, and the pattern tests only `__struct__`
-    /// and the fields it names. A module with no published schema keeps the
-    /// written order.
+    /// fields it writes, in the schema's order. A written type holds other
+    /// keys and may lack a declared field it does not write: a value is
+    /// proven to be of it by a `%Module{}` pattern, and the pattern tests
+    /// only `__struct__` and the fields it names. A module with no published
+    /// schema keeps the written order.
     pub(crate) fn struct_record_ty(&mut self, module: ModuleId, written: Vec<(String, Ty)>) -> Ty {
-        let any = self.types.any();
         let Some(schema) = self.struct_defs.get(module) else {
             let (names, tys): (Vec<String>, Vec<Ty>) = written.into_iter().unzip();
             return struct_value_ty(&self.modules, &mut self.types, module, &names, &tys);
         };
-        let by_name: HashMap<String, Ty> = written.into_iter().collect();
-        let tys: Vec<Ty> = schema
+        let mut by_name: HashMap<String, Ty> = written.into_iter().collect();
+        let (names, tys): (Vec<String>, Vec<Ty>) = schema
             .fields
             .iter()
-            .map(|name| by_name.get(name).copied().unwrap_or(any))
-            .collect();
-        struct_value_ty(&self.modules, &mut self.types, module, &schema.fields, &tys)
+            .filter_map(|name| Some((name.clone(), by_name.remove(name)?)))
+            .unzip();
+        struct_value_ty(&self.modules, &mut self.types, module, &names, &tys)
     }
 
-    /// The type a pattern `%Module{..}` tests: `__struct__` is the module, and
-    /// each field the pattern writes is present. A pattern tests no other
-    /// field, so a map that lost one still passes it.
-    pub(crate) fn struct_pattern_ty(&mut self, module: ModuleId, written: &[String]) -> Ty {
-        let any = self.types.any();
-        let tys = vec![any; written.len()];
-        struct_value_ty(&self.modules, &mut self.types, module, written, &tys)
+    /// The type a pattern `%Module{..}` tests before its fields: `__struct__`
+    /// is the module. Each field the pattern writes is a question of its own,
+    /// so a map that lost a field still passes this one.
+    pub(crate) fn struct_pattern_ty(&mut self, module: ModuleId) -> Ty {
+        struct_value_ty(&self.modules, &mut self.types, module, &[], &[])
     }
 
     /// The module a written name means in scope `head`. This is the one

@@ -15549,7 +15549,7 @@ fn driven_backend_program_of(name: &str, text: String) -> (Compiler2<ConfiguredT
 
 #[test]
 fn compiler2_source_struct_patterns_publish_typed_tests_and_named_field_evidence() {
-    use crate::dispatch_matrix::{ProjectionKind, SubjectSource};
+    use crate::dispatch_matrix::{ComparisonValue, GroundValue, ProjectionKind, SubjectSource};
 
     let (compiler, program) = driven_backend_program("fixtures/01614_source_struct_pattern_fields.fz");
     let plans = artifact_plans(compiler.world(), &program);
@@ -15569,18 +15569,39 @@ fn compiler2_source_struct_patterns_publish_typed_tests_and_named_field_evidence
                     let SubjectSource::Projection(projection) = plan.subject(*result) else {
                         panic!("field evidence must name a projected subject");
                     };
-                    let ProjectionKind::StructField(_) = &projection.kind else {
+                    let ProjectionKind::StructField(field) = &projection.kind else {
                         continue;
                     };
-                    let Region::Type(ty) = predicate.region else {
-                        panic!("a named field projection must be owned by a successful type discriminator");
+                    let Region::MapKeyPresent {
+                        key: ComparisonValue::Const(GroundValue::Atom(key)),
+                    } = &predicate.region
+                    else {
+                        panic!("a named field projection must be owned by the question that finds the field");
                     };
-                    assert_eq!(
-                        compiler.world().types().struct_modules([ty]).len(),
-                        1,
-                        "a source struct question must retain exactly one World module identity"
-                    );
+                    assert_eq!(key, field, "a field is projected by the question that finds that field");
                     assert_eq!(projection.source, predicate.subject);
+                    let struct_tests = plan
+                        .graph
+                        .nodes
+                        .iter()
+                        .filter_map(|node| match node {
+                            crate::dispatch_matrix::DispatchNode::Test { predicate: test, .. }
+                                if test.subject == predicate.subject =>
+                            {
+                                match test.region {
+                                    Region::Type(ty) => Some(ty),
+                                    _ => None,
+                                }
+                            }
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>();
+                    assert!(
+                        struct_tests
+                            .iter()
+                            .any(|ty| compiler.world().types().struct_modules([*ty]).len() == 1),
+                        "the subject whose field is found is first asked its struct, one World module identity"
+                    );
                     assert!(
                         on_miss.evidence.projections.is_empty(),
                         "a rejected schema grants no access to its fields"
@@ -27681,7 +27702,7 @@ fn rescued_exception(program: &str, exception: &str, declared: &[&str], defined_
     let error = error.expect("the program can raise an error");
     let world = settled.compiler_mut().world_mut();
     let module = world.reference_module(module_name(exception));
-    let of_exception = world.struct_pattern_ty(module, &[]);
+    let of_exception = world.struct_pattern_ty(module);
     let handed = world.types_mut().intersect(error, of_exception);
     let names = std::iter::once(fz_runtime::failure::EXCEPTION_FIELD)
         .chain(declared.iter().copied())

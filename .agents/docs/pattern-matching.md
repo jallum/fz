@@ -103,8 +103,8 @@ A key that is neither is `SourcePatternError::UnsupportedMapKey`.
 A literal key becomes a `MapKey` in one place, `GroundValue::as_map_key`: an
 atom is that atom, `nil`, `true` and `false` are the atoms of those names, an
 integer is itself, and a float or a binary has no `MapKey` (it is read by its
-kind, `KeyAt::OfType`). The map-key question's region proof
-(`select_by_map_key`), the projection of a bound value (`map_value_key`) and
+kind, `KeyAt::OfType`). The key a map-key question names
+(`named_map_key`, `src/compiler2/region_proof.rs`), the projection of a bound value (`map_value_key`) and
 the lowering of a map literal (`literal_term_ty`, `lowered_map_key`) all call it.
 `fixtures/01767_a_map_pattern_looks_a_key_up_by_the_value_of_a_pinned_variable.fz`
 checks the pinned form against Elixir on all three paths.
@@ -124,14 +124,20 @@ needed. A subject the types prove is a map that names no module is not asked
 its kind first. A struct, a value not proven a map whose kind is not `MAP`, a
 walk that reaches a collision node and every other kind of key call
 `fz_map_read` in `MATCHER` mode, which answers a word and a kind like the inline search.
-A pinned key whose type is exactly one atom (`Map.get(m, :b)`) and a subject
-that is a plain map holding that key as a required field answer the question
-`MapKeyPresent` as the atom written in the pattern would: the miss edge is dead,
-the value's type carries no `nil` and the code no test for it. A struct type's
-required field is not such a proof, since a struct that lost the field is still
-of an open struct type (a `%S{}` pattern's or a written one's). A struct pattern proves only what it tests (`World::struct_pattern_ty`):
-`__struct__` and the fields it writes, so after a head `%S{}` a question about a literal
-key finds both edges open, as in Elixir (fixture `02484`).
+A key the question names, a literal or a pin whose type is exactly one atom
+(`Map.get(m, :b)`), proves the same thing: a map passes exactly when it lies in
+`%{k => any}`, the open map that requires the key. A subject whose type holds
+the key as a required field, a plain map or a struct, takes only the hit edge:
+the miss edge is dead, the value's type carries no `nil` and the code no test
+for it. A struct type requires a field only where something proved it: a value
+built by `%S{...}` holds every declared field, and a head's hit is the pattern's
+type met with the subject's, so a built struct passed through a `%S{}` head
+keeps them. A struct pattern proves only what it tests: `%S{f: p}` is
+`%{__struct__: S, f: p}`, one type question on `World::struct_pattern_ty` (the
+maps whose `__struct__` is `S`) and then one `MapKeyPresent` question for each
+field it writes, whose hit edge projects the `StructField`. So a struct that
+lost a field (`Map.delete`) passes `%S{}` and the key question is asked at run
+time, as in Elixir (fixtures `02484`, `02513`).
 A pinned key typed as one atom or something else (`int | :a`) is not that atom:
 `as_atom_singleton` answers only for a type that is exactly the atom, so the
 key is read by its type and the miss edge stays.
@@ -189,7 +195,8 @@ and drop it (fixtures 02538, 02539).
 | `TupleArity(n)` | the tuples of `n` fields | the same |
 | `List(Empty)`, `List(Cons)` | `[]`, every non-empty list | the same |
 | `MapKind` | every map | the same |
-| `MapKeyPresent`, `MapSize` | every map | none |
+| `MapKeyPresent` a key it names (a literal map key, or a pin of one atom) | `%{k => any}` | the same |
+| `MapKeyPresent` a key known only by type; `MapSize` | every map | none |
 | `Arity(n)` | the functions of `n` arguments | the same |
 | `ByteSize` | every bitstring | none |
 | `Bitstring` | by the alignment rule below | none |
@@ -201,11 +208,18 @@ Four readers use it:
   subject's type disjoint from `hit` to the miss edge only, and one inside
   `miss` to the hit edge only. Otherwise, on an exact projection path, the hit
   edge takes the alternative met with `hit` lifted to the root, and the miss
-  edge takes it less the lifted `miss`, or whole when there is no miss. A
-  map-key question is the one exception: `select_by_map_key` selects whole
-  alternatives by whether they hold the key, without narrowing them. An
+  edge takes it less the lifted `miss`, or whole when there is no miss. So
+  after `%{a: _}` a `map` subject is `%{a => any}` on the hit edge and a map
+  without `a` on the miss edge. A key known only by type also kills the hit
+  edge of a map that can hold nothing at it (`key_present_holds_nothing`). An
   equality with an earlier subject narrows both subjects, each by the other's
   type, as described under "A Repeated Variable Is An Equality Question".
+  Each dispatch an activation's walk reaches (its entry dispatch and each
+  `case`) is lent to the raw event `fz.compiler2.semantic.dispatch_reached`:
+  the plan, the input types the walk reaches it at, and the
+  `DispatchReachability` (the edges of each test those types can take). A
+  test none of whose visits takes the miss edge was decided at compile time;
+  `map_key_decision_test.rs` reads the map-key decisions from it.
 - `not` asks the complement of a question with a miss
   (`RegionProof::complement`), described below.
 - A question about a literal fails when the literal's type is disjoint from

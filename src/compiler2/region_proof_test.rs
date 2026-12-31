@@ -175,14 +175,51 @@ fn a_map_question_passes_exactly_the_maps() {
     assert_exactly(&mut types, Region::MapKind, map);
 }
 
-/// What finding a key proves beyond "a map" is the reachability calculator's
-/// map-key selection, whose rules wait on how a struct's fields are read.
+/// `%{a: _}` passes exactly the maps that hold `a`, a struct included: a
+/// struct type holds a field only where something proved it.
 #[test]
-fn a_map_key_question_proves_here_only_that_a_value_holding_the_key_is_a_map() {
+fn a_map_key_question_passes_exactly_the_maps_that_hold_the_key() {
+    let mut types = Types::new();
+    let any = types.any();
+    let holders = types.map(&[(MapKey::Atom("a".to_string()), any)]);
+    let key = ComparisonValue::Const(GroundValue::Atom("a".to_string()));
+    assert_exactly(&mut types, Region::MapKeyPresent { key }, holders);
+}
+
+/// `%{^k => _}` with `k` held at `:a` asks what `%{a: _}` asks.
+#[test]
+fn a_pinned_key_of_one_atom_proves_what_that_literal_key_proves() {
+    let mut types = Types::new();
+    let a = types.atom_lit("a");
+    let pinned = Region::MapKeyPresent {
+        key: ComparisonValue::Pinned(PinnedValueId(0)),
+    };
+    let literal = Region::MapKeyPresent {
+        key: ComparisonValue::Const(GroundValue::Atom("a".to_string())),
+    };
+    let literal = proof(&mut types, literal);
+    assert_eq!(held_proof(&mut types, &pinned, a), literal);
+}
+
+/// A key known only by its type names no field, so finding it proves a map
+/// and missing it proves nothing.
+#[test]
+fn a_key_known_only_by_its_type_proves_only_a_map() {
     let mut types = Types::new();
     let map = types.map_top();
-    let key = ComparisonValue::Const(GroundValue::Atom("a".to_string()));
-    assert_holders(&mut types, Region::MapKeyPresent { key }, map);
+    let atoms = types.atom();
+    for key in [
+        Region::MapKeyPresent {
+            key: ComparisonValue::Const(GroundValue::Float(1.5f64.to_bits())),
+        },
+        Region::MapKeyPresent {
+            key: ComparisonValue::Pinned(PinnedValueId(0)),
+        },
+    ] {
+        let proof = held_proof(&mut types, &key, atoms);
+        assert_eq!(proof.hit(), Some(map), "{key:?}");
+        assert_eq!(proof.miss(), None, "{key:?}");
+    }
 }
 
 #[test]
@@ -305,6 +342,9 @@ fn an_exact_question_on_atoms_lists_tuples_maps_or_arities_has_a_complement_a_ty
         Region::List(ListRegion::Empty),
         Region::TupleArity(2),
         Region::MapKind,
+        Region::MapKeyPresent {
+            key: ComparisonValue::Const(GroundValue::Atom("a".to_string())),
+        },
         Region::Arity(2),
     ] {
         let proof = proof(&mut types, region.clone());
@@ -325,9 +365,6 @@ fn a_question_that_only_narrows_where_it_matched_has_no_complement() {
     for region in [
         Region::Equal(ComparisonValue::Const(GroundValue::Int(3))),
         Region::MapSize(0),
-        Region::MapKeyPresent {
-            key: ComparisonValue::Const(GroundValue::Atom("a".to_string())),
-        },
     ] {
         let proof = proof(&mut types, region.clone());
         assert_eq!(proof.complement(&mut types), None, "{region:?}");
@@ -478,7 +515,7 @@ fn statement_for(region: &Region<Ty>, types: &mut Types) -> Statement {
             }),
         },
         Region::MapKeyPresent { .. } => Statement {
-            proves: Proves::Holders(types.map_top()),
+            proves: Proves::Exactly(types.map(&[(MapKey::Atom("a".to_string()), any)])),
             next: Some(Region::MapSize(1)),
         },
         Region::MapSize(_) => Statement {

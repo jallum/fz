@@ -47,6 +47,13 @@ use super::keying;
 use fz_engine::FatalError;
 use fz_runtime::failure::RaiseKind;
 
+/// The event that lends each dispatch an activation's walk reaches: the plan,
+/// the input types the walk reaches it at, and the edges of each of its tests
+/// those types can take, which are the decisions the activation's trimmed
+/// plans keep. A test whose miss edge no input can take was decided at compile
+/// time.
+const DISPATCH_REACHED: &[&str] = &["fz", "compiler2", "semantic", "dispatch_reached"];
+
 /// A failure that ends the current semantic walk.
 #[derive(Debug)]
 pub(super) enum WalkStop {
@@ -729,6 +736,7 @@ fn walk_activation(
     for columns in &input_rows {
         let dispatch_reachability =
             calculate_supported_dispatch(world.types_mut(), &entry_dispatch, columns, &[], &support);
+        tel.raw_event3(DISPATCH_REACHED, &*entry_dispatch, columns, &dispatch_reachability);
         entry_edges.absorb(&dispatch_reachability);
         let clause_inputs = outcome_paths(dispatch_reachability.outcome_inputs)
             .into_iter()
