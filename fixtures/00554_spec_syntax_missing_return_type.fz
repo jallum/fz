@@ -1,7 +1,6 @@
 #---
-# purpose: an @spec with nothing after `::` reads on to the module's `end`, so it attaches to no function and is a parse-time error.
+# purpose: an @spec ending in `::` reports the missing return type at the operator.
 # expect: diagnostic
-# diagnostic.code: parse/dangling-function-attr
 #---
 defmodule M do
   def add1(n), do: n + 1

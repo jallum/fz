@@ -212,6 +212,8 @@ newline to guess intent.
   before it can end an expression; after an infix-only operator, a comma or a
   `-`, the expression continues. The enclosing block's `end` always ends it.
   The payload leaves the newlines out, since a type expression never needs one.
+  When the payload ends in `::`, the front door reports the missing type at
+  the operator before it can try to attach the attribute to a function.
 
   `@spec` heads (`decode_spec_attribute`) are read from the payload up to the
   first top-level `::` (outside every bracket). A head is `name(T1, ...)` when
