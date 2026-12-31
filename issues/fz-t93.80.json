@@ -15,11 +15,15 @@
     {
       "text": "Draft PR #1719, head 427f98b8d, base ffd84d945. list(int) [int], non_empty_list(int) [int, ...]; other list forms non-empty by spelling, ([] | ...) when they admit []. Four tests built on the old display hole keep their guards; product-drive order test now measures all 33,900 live pairs.",
       "timestamp": "2026-12-31T08:10:13Z"
+    },
+    {
+      "text": "DONE ACCEPTED (coordinator): PR #1719 (draft, label agent:bugs-and-cleanup) CI green AT head 427f98b8d (lint, test; verified with gh). Display pins moved (types_test, drive_test, six call_edges snapshots: ', ...' only) per the ticket; closes only after the user merges #1719 and a develop push run containing it is green.",
+      "timestamp": "2026-12-31T08:31:56Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "[BUG] A list type prints the same whether or not it holds []",
   "type": "bug",
-  "updated_at": "2026-12-31T08:10:13Z"
+  "updated_at": "2026-12-31T08:31:56Z"
 }
