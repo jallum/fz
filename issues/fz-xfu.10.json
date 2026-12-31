@@ -97,11 +97,15 @@
     {
       "text": "USER (relayed verbatim by remediation 1798733396): 'i expect to merge 1713 as soon as it clears CI.' REMEDIATION'S READING (not the user's words): order B: the ORIGINAL gate stands (every backward name), judged on top of #1713; re-recording the backward names and re-running the forward pass on 349c4de8e (probe trees only); nothing committed or pushed before #1713 is on develop. #1713 was marked ready from the user's GitHub account.",
       "timestamp": "2026-12-31T16:10:05Z"
+    },
+    {
+      "text": "FORWARD RECORD ON #1713's HEAD 349c4de8e (remediation 1798733621): BOTH passes re-recorded on that base: the ORIGINAL completeness gate is MET: backward names 713 (333 programs + 380 fixtures), forward MISSED 0, EXTRA 71; the earlier inference about fz-xfu.6.2 is now TESTED (the 9 misses were the .6.2 entries). STILL OPEN before a PR: cost as work-graph facts (derivations at or under 20,025; requests no higher than develop) and the 71 extra names. NEXT: wire it as facts on develop once #1713 is merged. Nothing committed or pushed.",
+      "timestamp": "2026-12-31T16:13:49Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-31T16:10:05Z"
+  "updated_at": "2026-12-31T16:13:49Z"
 }
