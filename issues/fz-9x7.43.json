@@ -39,11 +39,15 @@
     {
       "text": "gc did NOT push. Callables had already rebased and force-pushed #1319 (82d91b25a) and #1373 (20fa0fbb0) onto develop 84f61e275 under the user's GO to Callables; gc's local rebase reached the same headers (01751 stamp c5ad2677aa4e1e1d; kind: run dropped from 02321, 02324, 02328-02331) and was discarded. Pen: Callables.",
       "timestamp": "2026-12-31T23:07:27Z"
+    },
+    {
+      "text": "#1319 GREEN at 82d91b25ac0286c3af7d7d9e8d8b266c2137d289 (lint+test success; head verified gh + ls-remote; merge ref = develop 84f61e275 + 82d91b25a, fresh). ACCEPTED: ready for the user (it is already non-draft). #1373 (20fa0fbb0, stacked on it) still running. Closes only after merge + a green develop push run.",
+      "timestamp": "2026-12-31T23:24:21Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A continuation lives in its process's continuation region and is given back by one store",
   "type": "feature",
-  "updated_at": "2026-12-31T23:07:27Z"
+  "updated_at": "2026-12-31T23:24:21Z"
 }
