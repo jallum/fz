@@ -15,11 +15,15 @@
     {
       "text": "Draft PR #1720, head e9597e612, base ffd84d945. Kind is data: kind: test marks a file of tests, else a program. has_main, its self-test and 214 kind: run workarounds removed; 127 self-oracle stamps regenerated (goldens unchanged). Matrix: base 5,712/5,715 (3 = red 02554), after 5,714/5,714.",
       "timestamp": "2026-12-31T08:38:21Z"
+    },
+    {
+      "text": "DONE ACCEPTED (coordinator): PR #1720 (draft, label agent:bugs-and-cleanup) CI green AT head e9597e612 (lint, test; verified with gh); mergeable on develop be58dcc9a. Closes only after the user merges #1720 and a develop push run containing it is green.",
+      "timestamp": "2026-12-31T09:06:03Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "The fixture matrix decides run-or-test from the text 'def main(' instead of asking whether the file defines main/0",
   "type": "bug",
-  "updated_at": "2026-12-31T08:38:21Z"
+  "updated_at": "2026-12-31T09:06:03Z"
 }
