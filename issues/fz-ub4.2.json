@@ -11,9 +11,15 @@
   "id": "fz-ub4.2",
   "labels": [],
   "parent": "fz-ub4",
+  "comments": [
+    {
+      "text": "The audit also found 51 runnable probes tied to bare Fz entry points in compiler tests. Adding output in main can pollute test stdout or change the compiler facts, so those conversions need assertions that preserve the entry and its contract.",
+      "timestamp": "2026-12-31T07:38:26Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Verify runnable fixtures against Elixir and adopt agreed oracles",
   "type": "task",
-  "updated_at": "2026-12-31T07:27:40Z"
+  "updated_at": "2026-12-31T07:38:26Z"
 }
