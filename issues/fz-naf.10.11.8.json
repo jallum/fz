@@ -9,9 +9,15 @@
   "id": "fz-naf.10.11.8",
   "labels": [],
   "parent": "fz-naf.10.11",
+  "comments": [
+    {
+      "text": "Now BLOCKS fz-naf.10.11.1 (user's ruling 'simple, fold, clean, _correct_ and elegant', relayed by json 1798741590): the general recursive form is the design of .1; this ticket's subject is part of it.",
+      "timestamp": "2026-12-31T18:26:51Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A recursive list whose heads overlap under different tails has one id",
   "type": "bug",
-  "updated_at": "2026-12-31T18:26:48Z"
+  "updated_at": "2026-12-31T18:26:51Z"
 }
