@@ -17,11 +17,15 @@
     {
       "text": "CI RED at 7000ebcad (run 53051355248): the_distiller_compiles_inside_its_ceilings: derivations 20,001 vs ceiling 19,992 (+9); requests 12,240 (12,434) and reads 127,346 (127,385) inside. Develop 84f61e275 passes. Same +9 as #1704 at c7a24b1d1 (different code): cause unknown. Matrix and later binaries did not run. B\u0026C to measure which hunk adds the 9; any ceiling move is the user's.",
       "timestamp": "2026-12-31T23:06:32Z"
+    },
+    {
+      "text": "CORRECTION (B\u0026C 1798758608): the red at 7000ebcad was NOT this change: refs/pull/1729/merge was a stale 'Merge 7000ebcad into c7a24b1d1' (#1704's head) after the retarget. Local, 3 runs each: develop 84f61e275 and 7000ebcad both derivations 20,061/20,061 and reads 127,735/127,735: fz-mue.174 adds 0. Closed/reopened the draft to rebuild the merge ref (now Merge 7000ebcad into 84f61e275, f775c8ab1); new run 53053348783. #1704's +9 is real and its own.",
+      "timestamp": "2026-12-31T23:10:25Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "A bitstring segment's size may be a pinned variable, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-31T23:06:32Z"
+  "updated_at": "2026-12-31T23:10:25Z"
 }
