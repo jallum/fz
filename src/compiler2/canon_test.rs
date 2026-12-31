@@ -242,11 +242,11 @@ fn duplicate_ceiling(number: u32) -> usize {
     }
 }
 
-/// The measured display hole, pinned directly: the lattice distinguishes three
-/// list forms and `Types::display` renders two of them identically as `[T]`.
-/// A canonical form that inherited that would report two different types equal.
+/// The lattice distinguishes three list forms -- `[]`, a list that may be
+/// empty, and one that may not -- and so does the canonical form: one that
+/// conflated them would report two different types equal.
 #[test]
-fn canon_distinguishes_the_three_list_forms_display_conflates() {
+fn canon_distinguishes_the_three_list_forms() {
     let mut compiler = Compiler2::new(ConfiguredTelemetry::new());
     let (empty, possibly_empty, non_empty) = {
         let types = compiler.types_mut_for_test();
@@ -258,11 +258,6 @@ fn canon_distinguishes_the_three_list_forms_display_conflates() {
     let labels = |fn_id| function_label(world, FunctionId::from_closure_target(fn_id));
     let mut canon = TyCanon::new(&labels);
 
-    assert_eq!(
-        types.display(&possibly_empty),
-        types.display(&non_empty),
-        "the display hole this test guards against must still be present"
-    );
     let rendered: Vec<String> = [empty, possibly_empty, non_empty]
         .iter()
         .map(|ty| canon.render(types, *ty).to_string())

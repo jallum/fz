@@ -3,39 +3,39 @@ Main.left/1[int | binary] | @244-249 | direct | Main.gl/1(binary) => binary => b
 Main.literal/1[int | binary] | @481-486 | direct | Main.gx/1(binary) => binary => binary
 Main.main/0[] | @634-655 | direct | Kernel.length/1([binary]) => int => int
 Main.main/0[] | @641-654 | direct | System.argv/0() => [binary] => [binary]
-Main.main/0[] | @661-943 | direct | Enum.reduce/3([int], [], (a2_p0, a2_p1 -> a2_r)) => [binary | :no] => [binary | :no]
-Main.main/0[] | @661-943 | direct | Enum.reverse/1([binary | :no]) => [binary | :no] => [binary | :no]
+Main.main/0[] | @661-943 | direct | Enum.reduce/3([int, ...], [], (a2_p0, a2_p1 -> a2_r)) => [binary | :no, ...] => [binary | :no, ...]
+Main.main/0[] | @661-943 | direct | Enum.reverse/1([binary | :no, ...]) => [binary | :no, ...] => [binary | :no, ...]
 Main.main/0[] | @674-679 | direct | Kernel.+/2(int, int) => int => int
-Main.main/0#lambda@0/2[int, [binary | :no]] | @690-732 | direct | IO.inspect/2(binary | :no, [{:label, binary}]) => binary | :no => binary | :no
-Main.main/0#lambda@0/2[int, [binary | :no]] | @701-715 | direct | Main.right/1(int | binary) => binary | :no => binary | :no
-Main.main/0#lambda@0/2[int, [binary | :no]] | @707-714 | direct | Main.pick/1(int) => int | binary => int | binary
-Main.main/0#lambda@0/2[int, [binary | :no]] | @739-779 | direct | IO.inspect/2(binary | :no, [{:label, binary}]) => binary | :no => binary | :no
-Main.main/0#lambda@0/2[int, [binary | :no]] | @750-763 | direct | Main.left/1(int | binary) => binary | :no => binary | :no
-Main.main/0#lambda@0/2[int, [binary | :no]] | @755-762 | direct | Main.pick/1(int) => int | binary => int | binary
-Main.main/0#lambda@0/2[int, [binary | :no]] | @786-828 | direct | IO.inspect/2(binary | :no, [{:label, binary}]) => binary | :no => binary | :no
-Main.main/0#lambda@0/2[int, [binary | :no]] | @797-812 | direct | Main.within/1(int | binary) => binary | :no => binary | :no
-Main.main/0#lambda@0/2[int, [binary | :no]] | @804-811 | direct | Main.pick/1(int) => int | binary => int | binary
-Main.main/0#lambda@0/2[int, [binary | :no]] | @835-882 | direct | IO.inspect/2(binary | :no, [{:label, binary}]) => binary | :no => binary | :no
-Main.main/0#lambda@0/2[int, [binary | :no]] | @846-865 | direct | Main.inner/1({int | binary, :a}) => binary | :no => binary | :no
-Main.main/0#lambda@0/2[int, [binary | :no]] | @852-864 | direct | Main.pick_pair/1(int) => {int | binary, :a} => {int | binary, :a}
-Main.main/0#lambda@0/2[int, [binary | :no]] | @889-935 | direct | IO.inspect/2(binary | :no, [{:label, binary}]) => binary | :no => binary | :no
-Main.main/0#lambda@0/2[int, [binary | :no]] | @900-916 | direct | Main.literal/1(int | binary) => binary | :no => binary | :no
-Main.main/0#lambda@0/2[int, [binary | :no]] | @908-915 | direct | Main.pick/1(int) => int | binary => int | binary
-Main.main/0#lambda@0/2[int, []] | @690-732 | direct | IO.inspect/2(binary | :no, [{:label, binary}]) => binary | :no => binary | :no
+Main.main/0#lambda@0/2[int, [binary | :no, ...]] | @690-732 | direct | IO.inspect/2(binary | :no, [{:label, binary}, ...]) => binary | :no => binary | :no
+Main.main/0#lambda@0/2[int, [binary | :no, ...]] | @701-715 | direct | Main.right/1(int | binary) => binary | :no => binary | :no
+Main.main/0#lambda@0/2[int, [binary | :no, ...]] | @707-714 | direct | Main.pick/1(int) => int | binary => int | binary
+Main.main/0#lambda@0/2[int, [binary | :no, ...]] | @739-779 | direct | IO.inspect/2(binary | :no, [{:label, binary}, ...]) => binary | :no => binary | :no
+Main.main/0#lambda@0/2[int, [binary | :no, ...]] | @750-763 | direct | Main.left/1(int | binary) => binary | :no => binary | :no
+Main.main/0#lambda@0/2[int, [binary | :no, ...]] | @755-762 | direct | Main.pick/1(int) => int | binary => int | binary
+Main.main/0#lambda@0/2[int, [binary | :no, ...]] | @786-828 | direct | IO.inspect/2(binary | :no, [{:label, binary}, ...]) => binary | :no => binary | :no
+Main.main/0#lambda@0/2[int, [binary | :no, ...]] | @797-812 | direct | Main.within/1(int | binary) => binary | :no => binary | :no
+Main.main/0#lambda@0/2[int, [binary | :no, ...]] | @804-811 | direct | Main.pick/1(int) => int | binary => int | binary
+Main.main/0#lambda@0/2[int, [binary | :no, ...]] | @835-882 | direct | IO.inspect/2(binary | :no, [{:label, binary}, ...]) => binary | :no => binary | :no
+Main.main/0#lambda@0/2[int, [binary | :no, ...]] | @846-865 | direct | Main.inner/1({int | binary, :a}) => binary | :no => binary | :no
+Main.main/0#lambda@0/2[int, [binary | :no, ...]] | @852-864 | direct | Main.pick_pair/1(int) => {int | binary, :a} => {int | binary, :a}
+Main.main/0#lambda@0/2[int, [binary | :no, ...]] | @889-935 | direct | IO.inspect/2(binary | :no, [{:label, binary}, ...]) => binary | :no => binary | :no
+Main.main/0#lambda@0/2[int, [binary | :no, ...]] | @900-916 | direct | Main.literal/1(int | binary) => binary | :no => binary | :no
+Main.main/0#lambda@0/2[int, [binary | :no, ...]] | @908-915 | direct | Main.pick/1(int) => int | binary => int | binary
+Main.main/0#lambda@0/2[int, []] | @690-732 | direct | IO.inspect/2(binary | :no, [{:label, binary}, ...]) => binary | :no => binary | :no
 Main.main/0#lambda@0/2[int, []] | @701-715 | direct | Main.right/1(int | binary) => binary | :no => binary | :no
 Main.main/0#lambda@0/2[int, []] | @707-714 | direct | Main.pick/1(int) => int | binary => int | binary
-Main.main/0#lambda@0/2[int, []] | @739-779 | direct | IO.inspect/2(binary | :no, [{:label, binary}]) => binary | :no => binary | :no
+Main.main/0#lambda@0/2[int, []] | @739-779 | direct | IO.inspect/2(binary | :no, [{:label, binary}, ...]) => binary | :no => binary | :no
 Main.main/0#lambda@0/2[int, []] | @750-763 | direct | Main.left/1(int | binary) => binary | :no => binary | :no
 Main.main/0#lambda@0/2[int, []] | @755-762 | direct | Main.pick/1(int) => int | binary => int | binary
-Main.main/0#lambda@0/2[int, []] | @786-828 | direct | IO.inspect/2(binary | :no, [{:label, binary}]) => binary | :no => binary | :no
+Main.main/0#lambda@0/2[int, []] | @786-828 | direct | IO.inspect/2(binary | :no, [{:label, binary}, ...]) => binary | :no => binary | :no
 Main.main/0#lambda@0/2[int, []] | @797-812 | direct | Main.within/1(int | binary) => binary | :no => binary | :no
 Main.main/0#lambda@0/2[int, []] | @804-811 | direct | Main.pick/1(int) => int | binary => int | binary
-Main.main/0#lambda@0/2[int, []] | @835-882 | direct | IO.inspect/2(binary | :no, [{:label, binary}]) => binary | :no => binary | :no
+Main.main/0#lambda@0/2[int, []] | @835-882 | direct | IO.inspect/2(binary | :no, [{:label, binary}, ...]) => binary | :no => binary | :no
 Main.main/0#lambda@0/2[int, []] | @846-865 | direct | Main.inner/1({int | binary, :a}) => binary | :no => binary | :no
 Main.main/0#lambda@0/2[int, []] | @852-864 | direct | Main.pick_pair/1(int) => {int | binary, :a} => {int | binary, :a}
-Main.main/0#lambda@0/2[int, []] | @889-935 | direct | IO.inspect/2(binary | :no, [{:label, binary}]) => binary | :no => binary | :no
+Main.main/0#lambda@0/2[int, []] | @889-935 | direct | IO.inspect/2(binary | :no, [{:label, binary}, ...]) => binary | :no => binary | :no
 Main.main/0#lambda@0/2[int, []] | @900-916 | direct | Main.literal/1(int | binary) => binary | :no => binary | :no
 Main.main/0#lambda@0/2[int, []] | @908-915 | direct | Main.pick/1(int) => int | binary => int | binary
 Main.right/1[int | binary] | @173-178 | direct | Main.gr/1(binary) => binary => binary
 Main.within/1[int | binary] | @339-344 | direct | Main.gc/1(binary) => binary => binary
-main/0[] | @955-966 | direct | Main.main/0() => [binary | :no] => [binary | :no]
+main/0[] | @955-966 | direct | Main.main/0() => [binary | :no, ...] => [binary | :no, ...]

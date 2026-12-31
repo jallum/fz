@@ -1654,7 +1654,7 @@ fn terminal_unresolved_inventory_uses_semantic_order_across_type_mint_histories(
                 super::ActivationKey::from_inputs(root, function, &[non_empty], world.types_mut());
             (list, non_empty, list_activation, non_empty_activation)
         };
-        assert_eq!(world.types().display(&list), world.types().display(&non_empty));
+        assert_ne!(list, non_empty);
         let raw_order = list_activation.arrow < non_empty_activation.arrow;
         let list_fact = FactKey::Executable(super::ExecutableKey {
             activation: list_activation,

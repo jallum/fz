@@ -24948,7 +24948,7 @@ fn compiler2_string_constant_dispatch_keeps_the_miss_arm_reachable() {
 
 #[test]
 fn a_constructed_frame_delivers_the_saved_value_and_its_suffix() {
-    for (saved, expected) in [(":saved", "{:matched, [:last]}"), (":different", ":other")] {
+    for (saved, expected) in [(":saved", "{:matched, [:last, ...]}"), (":different", ":other")] {
         let source = format!(
             "def take([:marker, :saved | suffix]), do: {{:matched, suffix}}\n\
              def take(_), do: :other\n\
@@ -26077,7 +26077,7 @@ fn compiler2_native_program_publishes_construction_owned_callable_wrappers() {
 }
 
 #[test]
-fn activation_jobs_facts_and_uses_share_one_order_across_display_collisions_and_mint_histories() {
+fn activation_jobs_facts_and_uses_share_one_order_across_mint_histories() {
     use fz_engine::SemanticOrd;
 
     let ordered = |non_empty_first: bool| {
@@ -26098,7 +26098,7 @@ fn activation_jobs_facts_and_uses_share_one_order_across_display_collisions_and_
             let non_empty_key = ActivationKey::from_inputs(root, function, &[non_empty], &mut types);
             (list, non_empty, list_key, non_empty_key)
         };
-        assert_eq!(types.display(&list), types.display(&non_empty));
+        assert_ne!(list, non_empty);
         let raw_order = list_key.arrow < non_empty_key.arrow;
 
         let jobs = [
@@ -26303,10 +26303,8 @@ fn compiler2_no_ascent_rung_sits_on_a_freight_slot_of_a_recursive_key() {
         let (compiler, program) = driven_backend_program(fixture);
         let world = compiler.world();
         let types = world.types();
-        // `Types::display` renders `list(int)` and `non_empty_list(int)` alike
-        // (`canon_test`'s display hole), and those two are DISJOINT rather than
-        // a ladder. `TyCanon` is the comparand the `--dump backend=` keys and
-        // the corpus census both read, so the gate reads what they read.
+        // `TyCanon` is the comparand the `--dump backend=` keys and the corpus
+        // census both read, so the gate reads what they read.
         let labels = |fn_id| crate::compiler2::canon::function_label(world, FunctionId::from_closure_target(fn_id));
         let mut canon = crate::compiler2::TyCanon::new(&labels);
         let mut columns_by_function: HashMap<crate::compiler2::FunctionId, Vec<Vec<String>>> = HashMap::default();
