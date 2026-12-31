@@ -9,9 +9,15 @@
   "id": "fz-t93.73",
   "labels": [],
   "parent": "fz-t93",
+  "comments": [
+    {
+      "text": "Second read (bugs-and-cleanup) at be58dcc9a, 191 streams: 71 confirmed; polled is 49 (paper 38; 02047 22 vs 13), three methods agree. Cause: d3cc11017 (fz-jxo.8) adds 9 cross-drive re-descents in 02047 through materialized_executable (parent dc5b58e01: 13; it: 22). Cycle closure: all 49 polled re-runs search exactly as their prior run, none closes a new cycle (14 re-close a group of one the prior run already closed). Build constraint: the recorded waits must share the pending formula's lifetime (reject_group leaves no formula, so the member runs). Report: fz-probes/t93-73-remeasure; full mail to the Coordinator and fz-engine-2.",
+      "timestamp": "2026-12-31T09:17:13Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "A re-request of a pending product whose waits have not moved re-runs its producer",
   "type": "task",
-  "updated_at": "2026-12-20T22:38:34Z"
+  "updated_at": "2026-12-31T09:17:13Z"
 }
