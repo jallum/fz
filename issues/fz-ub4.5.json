@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "codex-fixture-audit",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T07:25:27Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Stepped Enum.slice results differ from pinned Elixir",
   "type": "task",
-  "updated_at": "2026-12-31T09:21:06Z"
+  "updated_at": "2026-12-31T15:41:57Z"
 }
