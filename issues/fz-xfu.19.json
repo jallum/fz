@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "elixir-parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T17:08:57Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Native dispatch reads its roots as the values they can be at run time",
   "type": "bug",
-  "updated_at": "2026-12-31T17:08:57Z"
+  "updated_at": "2026-12-31T17:08:58Z"
 }
