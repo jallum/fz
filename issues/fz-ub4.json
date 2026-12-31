@@ -6,9 +6,15 @@
   "description": "Run every active behavioral fixture without an Elixir oracle exactly as committed on a recorded develop revision. Use CI-pinned Elixir and OTP. For each original fixture Elixir can evaluate or meaningfully reject, compare the applicable Fz execution paths. File one child ticket for each confirmed discrepancy, citing the original fixture, the output or diagnostic on each side, and the reproducer. Keep fixture source, goldens, harness and compiler unchanged during this audit. Record inapplicable originals separately.",
   "id": "fz-ub4",
   "labels": [],
+  "comments": [
+    {
+      "text": "Completed the original-source audit at ffd84d945ffc56f5b46a883f49e8d3ed69d0ff2b on Darwin arm64 with Elixir 1.19.5 and OTP 28.5.0.1. All 884 originals were evaluated in Elixir. 100 supported meaningful same-source comparison, of which 48 exhibited 17 distinct tracked discrepancies and 52 agreed on the tested behavior or rejection. The other 784 exercised definitions or facilities unavailable to Elixir as written. The attached TSV identifies all 884 and links confirmed discrepancies to their child tickets. The gzipped JSONL retains stdout, stderr and lane exit status. Reproduction: build fz2 with cargo build --bin fz2, place the attached input manifest beside the runner, and run FZ_FIXTURE_AUDIT_DIR=/path/to/attachments python3 /path/to/recheck-unchanged-fixtures.py from the recorded develop checkout with the pinned Elixir on PATH. The audit worktree has no repository changes.",
+      "timestamp": "2026-12-31T07:53:45Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Record discrepancies between unchanged Fz fixtures and Elixir",
   "type": "epic",
-  "updated_at": "2026-12-31T07:50:34Z"
+  "updated_at": "2026-12-31T07:53:45Z"
 }
