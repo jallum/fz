@@ -81,7 +81,12 @@ joined input evidence, an in-body dispatch and a dispatched call
 question, a guard helper the types of
 the expressions its caller hands it, and a receive matcher and a callable
 wrapper the types their input parameters were born with. So a projection
-that climbs to an input always finds that input's type. The `Var` is the subject
+that climbs to an input always finds that input's type. The state holds each
+root as its `runtime_envelope`, the values the input can be at run time, as
+semantic reachability does: a root typed by a type variable (`a0`, the
+parameter of a function that arrived in a message) is any value there, so
+the first field of a tuple it holds is `any`, not the `none` the typing
+relation would project. The `Var` is the subject
 of every test that follows and is handed to every clause that binds it, so it
 keeps that type. A clause that learns more -- `is_atom(form)` having passed --
 binds the narrower type to its own entry-block parameter, and the jump into the
@@ -827,7 +832,9 @@ is `Projected`) and, per input, the property values the tests walked so far have
 read (`properties`; `meet` keeps only a value both arrivals agree on).
 `property_read_by_test` accepts a `Region::Type` test when its matched edge
 goes to an outcome that reads the property of this input, and `tested ∩ held`
-lies within the property's domain and the domain within `tested`.
+lies within the property's domain and the domain within `tested`, where `held`
+is what the subject can be at run time (`runtime_ty_of`): a type variable there
+is any value, never an empty meet that makes both containments hold.
 `lower_property_test` then emits `Term::IfProperty { subject, property, then_b,
 else_b }`: `then_b` takes the property as its one integer parameter. A clause
 entry is made once, so every arrival serves the same inputs (`clause_entry_block`

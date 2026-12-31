@@ -1,0 +1,30 @@
+#---
+# purpose: A captured function that arrives in a message has a type variable for its parameter. Called with a struct, it takes the struct clause, and called with a plain map it takes the map clause, as Elixir does: at run time the parameter can be any value, so the struct test is asked, not settled by the variable's type.
+# oracle: self
+# oracle.stamp: f4c2f194ff976cb2
+#---
+defmodule S do
+  defstruct [:a]
+end
+
+defmodule W do
+  def take(%S{} = s), do: {:struct, map_size(s)}
+  def take(m) when is_map(m), do: {:map, map_size(m)}
+  def take(_), do: :other
+end
+
+defmodule Main do
+  def arrive(v) do
+    send(self(), v)
+    receive do
+      m -> m
+    end
+  end
+
+  def main do
+    IO.inspect(arrive(&W.take/1).(%{x: 1}))
+    IO.inspect(arrive(&W.take/1).(%S{a: 1}))
+  end
+end
+
+Main.main()

@@ -1,0 +1,28 @@
+#---
+# purpose: A captured function that arrives in a message has a type variable for its parameter. Called with a tuple, it takes the first clause whose pattern the tuple's values match, as Elixir does: the tuple's fields can be any value at run time, so the `{1, b}` clause is tested, not skipped.
+# oracle: self
+# oracle.stamp: 0f5a661fc435a734
+#---
+defmodule W do
+  def take({1, b}), do: {:tuple_of_one, b}
+  def take(t) when is_tuple(t), do: {:tuple, tuple_size(t)}
+  def take(other), do: {:other, other}
+end
+
+defmodule Main do
+  def arrive(v) do
+    send(self(), v)
+
+    receive do
+      m -> m
+    end
+  end
+
+  def main do
+    IO.inspect(arrive(&W.take/1).({1, 2}))
+    IO.inspect(arrive(&W.take/1).({3, 4}))
+    IO.inspect(arrive(&W.take/1).(:x))
+  end
+end
+
+Main.main()
