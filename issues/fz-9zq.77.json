@@ -19,11 +19,15 @@
     {
       "text": "JSON column (b) (1798750790; fz-probes/naf-10-11/stack-tests/WITNESS.md, raw/ported-tests.patch = 33 red tests applying to bd13e0fb0; ported TEST code only; control 759/0 on clean develop; with ported tests A=develop bd13e0fb0: 772 pass/33 fail, B=develop+#1684: 773/32; every failure is the test's own assertion, no panic/hang): #1666's witnesses: SIX OF NINE now pass on develop (incl. a_cell_headed_by_a_list_of_itself...); THREE still FAIL on both arms (an_empty_list_less_cells..., subtracting_what_needs..., substituting_nothing...). Seeds review/rec.rs: 0 of 10 PANIC on develop (the ticket's panic is gone: #1709); seeds 1, 5, 6 DID NOT FINISH in 110 s, each stalling after recursive returns, in the later union/intersect/difference step. Not run: the separate seed-199 fz2 run panic. RE-SCOPE: (i) the three failing witnesses, (ii) the three non-finishing seeds. Board duplicate check by the coordinator: related open tickets fz-9zq.84 (list_tail_type does not return on the third tail of a fold join) and fz-9zq.107 (three-member system panics; in progress): check whether the hang seeds are those before filing a new ticket. The PR #1666 is CLOSE (the user's to close).",
       "timestamp": "2026-12-31T21:00:24Z"
+    },
+    {
+      "text": "RE-SCOPED by the coordinator 2026-12-31 after the user's word ('yes. close the old stack if the work has been replaced', relayed by JSON 1798752354; #1663-#1668 now CLOSED, branches kept; tests saved in fz-probes/naf-10-11/stack-tests/raw/ported-tests.patch = 33 reds). The original panic is GONE on develop (#1709). REMAINING (JSON column (b), 1798750790): (i) three witnesses still FAIL on develop: an_empty_list_less_cells..., subtracting_what_needs..., substituting_nothing...; (ii) three seeds do NOT finish in 110 s (review/rec.rs seeds 1, 5, 6; stall after recursive returns, in the later union/intersect/difference step); not run: the seed-199 fz2 run panic. Related open: fz-9zq.84, fz-9zq.107: JSON checks whether the seeds are those and states the distinction. Build later and on develop.",
+      "timestamp": "2026-12-31T21:26:09Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A union, meet or difference over a solved recursive system returns, and the three failing witnesses of #1666 pass",
   "type": "bug",
-  "updated_at": "2026-12-31T21:26:08Z"
+  "updated_at": "2026-12-31T21:26:09Z"
 }
