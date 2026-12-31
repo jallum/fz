@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-ugf.19"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-ugf.27"
+  ],
   "created": "2026-12-30T06:17:56Z",
   "description": "Source: elixir-parity fz-ugf.12 PAPER (fz-probes/ugf12/PAPER.md; 1798611396). Board searched (same terms): nothing equal. DESIGN: case {a, b} arms narrow a and b. RED FIRST: a fixture g(:ok) / h(int, :e) / k(int, binary) per Elixir. DELETES: arm_scope's input-only loop (semantic_entry_walk.rs:686-691). DEPENDS ON fz-ugf.19 step 1. Owner: elixir-parity.",
   "id": "fz-ugf.23",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "A case narrows the values its subject tuple was built from",
   "type": "task",
-  "updated_at": "2026-12-30T06:18:02Z"
+  "updated_at": "2026-12-31T00:24:26Z"
 }
