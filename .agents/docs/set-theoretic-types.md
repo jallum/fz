@@ -140,6 +140,27 @@ intersection also accepts repeated factors within its right operand.
 The persistence boundary (`Types::intern`) canonicalizes every descriptor
 entering the interner.
 
+Its first pass drops IDLE NEGATIVES (`axis::drop_idle_negatives`): a negative
+the rest of its clause is already disjoint from takes nothing away (`A ∧ ¬N =
+A` when `A ∧ N = ∅`), so it is dropped from the clause. "The rest" includes
+the other negatives, so a negative another one already covers goes too: a map
+literal carries `¬%{__struct__: atom}`, so `%{1 => :a}` less `%Range{}` is the
+literal itself, one id, not a second spelling with `& not(%Range{...})`. A
+negative is idle when its clause with that negative made positive denotes
+nothing, asked of the axis's own clause emptiness. It runs on the tuple,
+resource and map axes. The list normal form below already rewrites a list
+clause to the lists it denotes, so a subtraction that removes nothing is gone
+there too; the callable axis keeps what was written, for the reasons the
+absorption exclusion gives. A clause's negatives are put in canonical order
+first, and each is asked about against those still kept, so of two negatives
+that each make the other idle the first in that order stays, whatever order
+the operations wrote them in. A clause that names a type variable keeps its
+negatives: the kernel reads a variable as disjoint from every other value,
+and a substitution can undo that (`{α, int} \ {int, int}` is empty once `α` is
+`int`). The pass runs before the tuple normalizer, so a tuple clause it leaves
+a plain rectangle is carved with its siblings: `({int, int} \ {atom, atom}) ∨
+{int, atom}` is `{int, int | atom}`.
+
 `Types::widen_literals` maps a type to the same type with every finite atom set
 (a literal atom, a union of them, `true`, `false`, `nil`, `boolean`) replaced by
 `atom`, through tuple elements, list elements, resource payloads, map field

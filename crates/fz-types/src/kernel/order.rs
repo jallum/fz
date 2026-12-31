@@ -109,7 +109,7 @@ pub(super) type CallableOrigins = HashMap<ClosureTarget, Arc<fz_runtime::functio
 
 /// A signature that knows its own place in the canonical order. One impl per
 /// DNF axis, so the clause and axis walks below are written once.
-trait OrderedSig: Sized {
+pub(super) trait OrderedSig: Sized {
     fn cmp_sig(order: &ClauseOrder<'_>, a: &Self, b: &Self) -> Ordering;
 }
 
@@ -159,6 +159,15 @@ impl<'a> ClauseOrder<'a> {
         self.sort_axis(&mut d.resources);
         self.sort_axis(&mut d.funcs);
         self.sort_axis(&mut d.maps);
+    }
+
+    /// Each clause's negatives in canonical order, the clauses left where they
+    /// are, for a rewrite whose outcome must not depend on the order a
+    /// construction wrote them in.
+    pub(super) fn sort_negatives<T: OrderedSig + PartialEq>(&self, clauses: &mut [Conj<T>]) {
+        for clause in clauses {
+            self.sort_factors(&mut clause.neg);
+        }
     }
 
     fn sort_axis<T: OrderedSig + PartialEq>(&self, clauses: &mut [Conj<T>]) {

@@ -1371,6 +1371,143 @@ fn a_struct_is_a_map_and_a_map_literal_is_not_a_struct() {
     );
 }
 
+/// `A ∧ ¬N = A` when no value of `A` is in `N`: a map literal is no struct, so
+/// taking a `Range` away from one removes nothing, and the result is the
+/// literal's own id rather than a second spelling of it.
+#[test]
+fn a_map_difference_whose_operands_are_disjoint_is_its_left_operand() {
+    let mut t = Types::new();
+    let int = t.int();
+    let a = t.atom_lit("a");
+    let literal = t.map_literal(&[(MapKey::Int(1), a)]);
+    let range = t.struct_map(
+        &module_name("Range"),
+        &[
+            (MapKey::Atom("first".to_string()), int),
+            (MapKey::Atom("last".to_string()), int),
+            (MapKey::Atom("step".to_string()), int),
+        ],
+    );
+    assert!(
+        t.is_disjoint(&literal, &range),
+        "every Range names a module and no literal does"
+    );
+
+    let without_range = t.difference(literal, range);
+
+    let exact = t.map(&[(MapKey::Int(1), a)]);
+    let exact_literal = t.intersect(exact, literal);
+    assert!(
+        t.is_subtype(&exact_literal, &without_range),
+        "the literal's own maps are all still there"
+    );
+    assert_eq!(
+        t.display(&without_range),
+        t.display(&literal),
+        "nothing subtracted is written"
+    );
+    assert_eq!(without_range, literal, "one type, one id");
+}
+
+/// The same rule on tuples, and through a negative another negative already
+/// covers: `{int, int}` holds no pair of atoms, and every tuple outside
+/// `{atom, any}` is outside `{:a, int}` too.
+#[test]
+fn a_negative_its_clause_is_already_disjoint_from_is_dropped_on_the_tuple_axis() {
+    let mut t = Types::new();
+    let (int, atom, any) = (t.int(), t.atom(), t.any());
+    let a = t.atom_lit("a");
+
+    let int_pair = t.tuple(&[int, int]);
+    let atom_pair = t.tuple(&[atom, atom]);
+    assert_eq!(
+        t.difference(int_pair, atom_pair),
+        int_pair,
+        "no pair of ints is a pair of atoms"
+    );
+
+    let any_pair = t.tuple(&[any, any]);
+    let atom_first = t.tuple(&[atom, any]);
+    let not_atom_first = t.difference(any_pair, atom_first);
+    let a_then_int = t.tuple(&[a, int]);
+    assert_eq!(
+        t.difference(not_atom_first, a_then_int),
+        not_atom_first,
+        "a pair whose first is no atom never starts with :a"
+    );
+}
+
+/// Within maps whose `k` is an int or an atom, `%{k: int}` and `%{k: int |
+/// float}` take the same maps away, so each makes the other idle. Which one
+/// stays is a function of the clause, not of the order they were subtracted
+/// in.
+#[test]
+fn of_two_negatives_that_take_the_same_away_one_stays_whatever_the_order() {
+    let mut t = Types::new();
+    let (int, atom, float) = (t.int(), t.atom(), t.float());
+    let k = MapKey::Atom("k".to_string());
+    let int_or_atom = t.union(int, atom);
+    let int_or_float = t.union(int, float);
+    let either = t.map(&[(k.clone(), int_or_atom)]);
+    let int_at_k = t.map(&[(k.clone(), int)]);
+    let number_at_k = t.map(&[(k.clone(), int_or_float)]);
+
+    let int_first = t.difference(either, int_at_k);
+    let int_first = t.difference(int_first, number_at_k);
+    let number_first = t.difference(either, number_at_k);
+    let number_first = t.difference(number_first, int_at_k);
+
+    let atom_at_k = t.map(&[(k, atom)]);
+    assert!(t.is_equivalent(&int_first, &atom_at_k), "{}", t.display(&int_first));
+    assert_eq!(
+        int_first,
+        number_first,
+        "two orders, one survivor: {} | {}",
+        t.display(&int_first),
+        t.display(&number_first)
+    );
+}
+
+/// A variable is read as disjoint from every other value only until it is
+/// substituted, so a negative is idle only in a clause that names none:
+/// `{α, int} \ {int, int}` is empty once `α` is `int`, not `{int, int}`.
+#[test]
+fn a_clause_that_names_a_variable_keeps_its_negatives() {
+    let mut t = Types::new();
+    let int = t.int();
+    let alpha = t.type_var(TypeVarId(0));
+    let open_pair = t.tuple(&[alpha, int]);
+    let int_pair = t.tuple(&[int, int]);
+    let without_int_pairs = t.difference(open_pair, int_pair);
+
+    let alpha_is_int = Sigma::from_iter([(TypeVarId(0), int)]);
+    let instantiated = t.instantiate(&without_int_pairs, &alpha_is_int);
+    assert!(
+        t.is_empty(&instantiated),
+        "a pair of ints less every pair of ints is nothing: {}",
+        t.display(&instantiated)
+    );
+}
+
+/// A clause rid of a negative that took nothing away is a plain rectangle, and
+/// the tuple axis carves plain rectangles into one form: so the union below is
+/// the one pair it denotes, whichever way it was reached.
+#[test]
+fn a_clause_rid_of_an_idle_negative_is_carved_with_its_siblings() {
+    let mut t = Types::new();
+    let (int, atom) = (t.int(), t.atom());
+    let int_pair = t.tuple(&[int, int]);
+    let atom_pair = t.tuple(&[atom, atom]);
+    let int_then_atom = t.tuple(&[int, atom]);
+    let written_with_idle_negative = t.difference(int_pair, atom_pair);
+    let joined = t.union(written_with_idle_negative, int_then_atom);
+
+    let int_or_atom = t.union(int, atom);
+    let carved = t.tuple(&[int, int_or_atom]);
+    assert!(t.is_equivalent(&joined, &carved));
+    assert_eq!(joined, carved, "one union of pairs, one carving, one id");
+}
+
 /// A subtracted shape that allows every value at a key, present or absent,
 /// says nothing about that key, however "every value" is written: a function
 /// type beside everything it is not is every value under a second identity.
