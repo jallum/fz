@@ -11,11 +11,15 @@
     {
       "text": "PR #1723 (draft, agent:elixir-parity) head a9c216270 (one commit on develop 5e9f824e7; verified gh + ls-remote). Now fixes TWO silent wrong answers on develop (Elixir 1.19.5 goldens, red on run/build at base): fixture 02535 (captured function, tuple arg: wrong clause) and 02536 (struct arg: %S{} test settled false by settled_by_type reading a0: {:map,2} instead of {:struct,2}). Sites reading runtime_envelope now: DispatchState roots, hold_as_proven, settled_by_type, property_read_by_test, lower_guard_boolean. Invariant test covers 02535. Full local gate green; no count moved. Accept only on green CI AT a9c216270.",
       "timestamp": "2026-12-31T17:35:26Z"
+    },
+    {
+      "text": "DONE ACCEPTED (coordinator): PR #1723 (draft, agent:elixir-parity) CI run 53009515885 success AT head a9c216270 (gh + ls-remote verified; lint, test; mergeable). Fixes silent wrong answers 02535 and 02536 (Elixir 1.19.5 goldens, red at base). Ready for the user's review/merge; closes only after merge + a develop push CI run containing it is green. #1704 rebases onto it after (mechanical).",
+      "timestamp": "2026-12-31T17:54:17Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Native dispatch reads its roots as the values they can be at run time",
   "type": "bug",
-  "updated_at": "2026-12-31T17:35:26Z"
+  "updated_at": "2026-12-31T17:54:17Z"
 }
