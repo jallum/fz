@@ -2,14 +2,16 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-31T07:53:52Z",
+  "close_reason": "Superseded by the unchanged-source audit. This provisional ticket described a rewritten probe or work outside the observation and filing scope. See the original-source ledger attached to fz-ub4.",
   "created": "2026-12-31T07:35:04Z",
   "description": "00785 on ffd84d945 is an Fz runtime abort. Under pinned Elixir the same IO.puts calls print before and a, on separate lines, and exit 0. Check against any in-flight chardata work, then update the fixture when list chardata works across the matrix.",
   "id": "fz-ub4.13",
   "labels": [],
   "parent": "fz-ub4",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "IO.puts accepts lists of chardata in the same cases as Elixir",
   "type": "bug",
-  "updated_at": "2026-12-31T07:35:04Z"
+  "updated_at": "2026-12-31T07:53:52Z"
 }
