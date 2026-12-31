@@ -4,14 +4,16 @@
     "fz-p8p.21"
   ],
   "blocks": [],
+  "closed_at": "2026-12-31T07:53:55Z",
+  "close_reason": "Superseded by the unchanged-source audit. This provisional ticket described a rewritten probe or work outside the observation and filing scope. See the original-source ledger attached to fz-ub4.",
   "created": "2026-12-31T07:42:12Z",
   "description": "On the pinned Elixir toolchain the module form of 00075 refuses f/0 imported from both A and B. Fz intentionally records last-import-wins today; fz-p8p.21 owns the parity change. In 00063 the filtered-out call mul/2 is already rejected by Elixir at compile time and the Fz fixture catches a runtime UndefinedFunctionError. Exercise both as paired diagnostic fixtures when the import behavior agrees.",
   "id": "fz-ub4.16",
   "labels": [],
   "parent": "fz-ub4",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "Record the conflicting import and filtered import differences exposed by the oracle audit",
   "type": "task",
-  "updated_at": "2026-12-31T07:42:15Z"
+  "updated_at": "2026-12-31T07:53:55Z"
 }
