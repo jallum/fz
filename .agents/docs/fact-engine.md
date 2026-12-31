@@ -272,9 +272,13 @@ a readable slot.
 
 ### Absence is bottom
 
-For a cumulative fact, absence and bottom are the same answer: the store
-maintains a join, a join has a bottom, and `World::activation_return` gates on
-revision presence and returns `None` for both. So a first claim that carries
+For a cumulative fact, a `Current` reader reads absence and bottom alike: the
+store maintains a join, a join has a bottom, and the empty join gives what an
+absent key gives. The two are still told apart where the answer is read: for a
+return the bottom is `PathResult::NO_PATH` (the join of no paths, a proof that
+nothing returns), and `World::activation_return` answers `None` while nothing
+is published and `NeverReturns(NoPath)` once a claim at bottom is. Neither
+holds a value, and neither is an unknown. So a first claim that carries
 no content — `analyze_activation` claiming `ReturnType` on a run none of
 whose reached paths saw an unknown, but whose body answers nothing (every
 path a dead end) — announces a publisher and moves nothing. It is minted at

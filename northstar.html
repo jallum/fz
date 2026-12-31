@@ -390,9 +390,12 @@ first user ScopeCode(source)
       </p>
       <p>
         Facts come in two shapes. A <em>replacing</em> fact has one answer that a fresh run
-        overwrites. A <em>cumulative</em> fact joins the contributions of every publisher, and
-        absence is bottom: a claim at bottom is a real claim with revision zero, so "nobody has
-        said anything yet" is readable and distinct from "the answer is empty". Activation inputs
+        overwrites. A <em>cumulative</em> fact joins the contributions of every publisher. A first
+        claim that carries no content is present at revision zero and wakes no reader
+        (<code>facts::appearance_revision</code>): it announces a publisher, and its content is the
+        join's bottom. For a return that bottom is a proof that nothing returns
+        (<code>PathResult::NO_PATH</code>, the join of no paths), never an unknown: a run that reaches
+        an unknown publishes nothing (<code>analyze_activation</code>). Activation inputs
         are the model case: each call contributes a whole input row, rows join as a set of
         alternatives, and a wider row covers the rows it dominates. Joining columns across rows
         would invent calls that never happened, so it never happens.
@@ -933,9 +936,11 @@ ReturnType(root, main/0#lambda@0/2, [int, int]) = int</code></pre>
         observe those events instead of poking through world internals.
       </p>
       <p>
-        Every presentation keeps three answers apart. <em>Unknown</em> is a return not yet
-        published; it is bottom, the join identity, and it is rendered as unpublished.
-        <em>None</em> is a computed empty type. <em>Any</em> is a computed top. A dump or trace
+        Every presentation keeps three answers apart. <em>Unknown</em> is unknown: no evidence
+        yet, with the reason the answer is still open (<code>PathResult::Unknown</code>). It is
+        neither bottom nor top: joined with an answer it leaves that answer open rather than
+        disappearing into it (<code>join_path_results</code>), and it is rendered as
+        <code>unknown</code> with its reason. <em>None</em> is a computed empty type. <em>Any</em> is a computed top. A dump or trace
         that prints one of these with another's word has lost the distinction the fixpoint
         exists to make.
       </p>
@@ -991,7 +996,7 @@ ReturnType(root, main/0#lambda@0/2, [int, int]) = int</code></pre>
         <li><strong>Represent, don't name:</strong> <code>Types</code> carries no naming duty; a type name is an identity defined by <code>TypeDefined</code>, settled at the surface tier before any semantic question is asked.</li>
         <li><strong>One logical fact, one key:</strong> whole callsite summaries replace split partial facts.</li>
         <li><strong>No separate type loop:</strong> activation-input joins are ordinary cumulative facts.</li>
-        <li><strong>Unknown, none, and any stay apart:</strong> bottom is a readable claim, never the empty type, in every fact and every presentation.</li>
+        <li><strong>Unknown, none, and any stay apart:</strong> unknown is never bottom, never top, never the empty type and never any, in every fact and every presentation.</li>
         <li><strong>Lazy runtime bootstrap:</strong> the prelude and the runtime library warm only when demanded.</li>
         <li><strong>Product-keyed artifacts:</strong> artifact producers return exact fact and product waits; nothing self-schedules follow-up work.</li>
         <li><strong>Artifact isolation:</strong> materialization consumes settled local facts and named products, then final root packaging follows and shares only exact reachable backend product values.</li>
