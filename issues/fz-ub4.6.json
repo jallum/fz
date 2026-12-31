@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-mue.162"
+  ],
   "blocks": [],
   "created": "2026-12-31T07:25:28Z",
   "description": "Fixture 02404 on ffd84d945 agrees with its golden (true followed by FunctionClauseError) on run, interp and build. Elixir 1.19.5 / OTP 28.5.0.1 prints true twice. Existing runtime fix fz-mue.162 owns this discrepancy. Check the original fixture on all four paths and add oracle: self when it agrees.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Convert fixture 02404 after spawn accepts an arbitrary fun arity as Elixir does",
   "type": "task",
-  "updated_at": "2026-12-31T07:25:28Z"
+  "updated_at": "2026-12-31T07:25:31Z"
 }
