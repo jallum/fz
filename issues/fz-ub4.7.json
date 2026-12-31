@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T07:25:30Z",
+  "description": "Fixture 01946 on ffd84d945 prints the intentional Fz unsupported-operation message on run, interp and build. Elixir 1.19.5 / OTP 28.5.0.1 prints 1, 1 + 2, and foo. fz-xlx.5 owns finishing the formatter. Verify the shared examples under both implementations when that lands.",
+  "id": "fz-ub4.7",
+  "labels": [],
+  "parent": "fz-ub4",
+  "priority": 2,
+  "status": "open",
+  "title": "Use Elixir as the oracle for Macro.to_string once the formatter lands",
+  "type": "task",
+  "updated_at": "2026-12-31T07:25:30Z"
+}
