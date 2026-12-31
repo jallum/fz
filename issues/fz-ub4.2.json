@@ -7,7 +7,7 @@
     "fz-ub4.4"
   ],
   "created": "2026-12-31T07:21:24Z",
-  "description": "Preserve fixture intent while adapting incidental syntax. Compare Elixir and all applicable Fz lanes, stamp agreed fixtures, and give every runnable candidate a disposition. File distinct confirmed divergences as sibling bugs.",
+  "description": "Compare the pinned Elixir result with each applicable Fz lane on the same committed source and arguments. File a child of fz-ub4 for each verified discrepancy. Record intentional differences and fixtures that cannot exercise the same behavior in Elixir as written.",
   "id": "fz-ub4.2",
   "labels": [],
   "parent": "fz-ub4",
@@ -19,7 +19,7 @@
   ],
   "priority": 2,
   "status": "in_progress",
-  "title": "Verify runnable fixtures against Elixir and adopt agreed oracles",
+  "title": "Compare the unchanged runnable fixtures on Fz and Elixir",
   "type": "task",
-  "updated_at": "2026-12-31T07:38:26Z"
+  "updated_at": "2026-12-31T07:50:36Z"
 }
