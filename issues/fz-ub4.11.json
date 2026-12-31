@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T07:35:01Z",
+  "description": "Intentional representation difference. Fixture 00755/00756 abort in Fz where Elixir 1.19.5 parses the out-of-range decimal into a bignum. 01084, 01095, 01105 and 01179 likewise differ for overflow; 01321 and 01710 cover JSON at the same boundary. Keep the Fz boundary tests. Record which in-range examples can independently use a shared-source oracle.",
+  "id": "fz-ub4.11",
+  "labels": [],
+  "parent": "fz-ub4",
+  "priority": 2,
+  "status": "open",
+  "title": "Track the 64-bit integer boundary fixtures against BEAM bignums",
+  "type": "task",
+  "updated_at": "2026-12-31T07:35:01Z"
+}
