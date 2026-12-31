@@ -11,11 +11,15 @@
     {
       "text": "Pushed to develop as 8249cf3db (fast-forward from 40472c263): northstar.html's three passages say unknown is unknown (PathResult::Unknown; join identity is PathResult::NO_PATH); fact-engine.md 'Absence is bottom' one sentence corrected (activation_return answers None vs NeverReturns(NoPath)). Docs only.",
       "timestamp": "2026-12-31T15:55:29Z"
+    },
+    {
+      "text": "DONE (coordinator verified): 8249cf3db is on origin/develop (fast-forward of 40472c263; docs only): northstar.html's three passages now say unknown is unknown (never bottom, never top, never the empty type, never any; cites PathResult::Unknown / join_path_results / analyze_activation) and .agents/docs/fact-engine.md 'Absence is bottom' reworded where the code contradicts it (NO_PATH vs None, NeverReturns(NoPath)). Pushed directly to develop on the user's word. Closes when a develop push CI run at or after 8249cf3db is green.",
+      "timestamp": "2026-12-31T15:55:46Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "northstar.html calls an unknown return bottom, the join identity; unknown is unknown",
   "type": "bug",
-  "updated_at": "2026-12-31T15:55:29Z"
+  "updated_at": "2026-12-31T15:55:46Z"
 }
