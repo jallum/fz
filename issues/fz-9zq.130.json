@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [
     "fz-9zq.129"
   ],
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "The clash plan visits its projections in an order the program gives",
   "type": "task",
-  "updated_at": "2026-12-31T23:52:20Z"
+  "updated_at": "2026-12-31T23:52:22Z"
 }
