@@ -7,13 +7,13 @@
     "fz-ub4.4"
   ],
   "created": "2026-12-31T07:21:25Z",
-  "description": "Identify Fz-only compiler contracts and shared rejection cases. For the shared cases check the diagnostic reason and phase on both compilers. Add a persistent rejection oracle for verified equivalent cases. File distinct unintended divergences as sibling bugs.",
+  "description": "Distinguish a genuine Elixir compiler rejection of the tested construct from an unrelated failure to parse or invoke Fz-only syntax. File a child of fz-ub4 for each confirmed difference in acceptance, phase or reason. Keep both compilers and all fixtures unchanged.",
   "id": "fz-ub4.3",
   "labels": [],
   "parent": "fz-ub4",
   "priority": 2,
   "status": "in_progress",
-  "title": "Verify compile-diagnostic fixtures against Elixir",
+  "title": "Compare the unchanged compile-diagnostic fixtures on Fz and Elixir",
   "type": "task",
-  "updated_at": "2026-12-31T07:28:53Z"
+  "updated_at": "2026-12-31T07:50:38Z"
 }
