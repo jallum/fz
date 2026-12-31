@@ -9342,43 +9342,51 @@ fn compiler2_native_union_returned_unchanged_inside_a_cycle_keeps_its_lanes() {
 
     let printed_whole = format!("{module}def main(), do: IO.inspect(C.val(<<?[, 1, 2, 3, ?]>>))\n");
     assert_dispatched_on_its_tag_lane(&lowered_clif_of(&printed_whole, "item"));
-
-    for program in [&taken_apart, &printed_whole] {
-        assert_eq!(
-            own_input_demands_kept_compiling(program),
-            0,
-            "each answer for a function's own inputs contains the one before it, so the lanes are what the last \
-             answer asked and nothing is held over from an earlier one"
-        );
-    }
 }
 
-/// How many runtime-demand evaluations, compiling `source`, answered without
-/// something the run had already asked of the executable's calls to itself.
-fn own_input_demands_kept_compiling(source: &str) -> u64 {
-    let tel = ConfiguredTelemetry::new();
-    let walks = Capture::new();
-    walks.install(&tel, &["fz", "compiler2", "runtime_demand", "walk"]);
-    let mut compiler = Compiler2::new(tel);
-    compiler.submit_code(CodeSubmission {
-        name: Some("own_input_demands.fz".to_string()),
-        text: source.to_string(),
-    });
-    let root = compiler.submit_root(RootSubmission {
-        module_name: None,
-        name: "main".to_string(),
-        arity: 0,
-        need: ExecutableNeed::Value,
-    });
-    compiler.compile_root_jit(root).expect("the program should JIT-compile");
-    walks
-        .events()
-        .iter()
-        .map(|event| match event.measurements.get("own_input_demands_kept") {
-            Some(Value::U64(kept)) => *kept,
-            other => panic!("the walk reports own_input_demands_kept, found {other:?}"),
-        })
-        .sum()
+/// A pair whose halves swap on each call to itself. The last clause reads
+/// `width` fields of the first half, and only the call to itself carries that
+/// reading over to the second half. At a width of 5 the pair is asked for 10
+/// lanes, past [`crate::compiler2::semantic::TUPLE_LANE_BUDGET`], and is asked
+/// for whole; asked for whole, the body reads only its two halves, so the next
+/// answer asks for less than the one before it. No type here contains itself.
+fn halves_swapped_by_a_call_to_itself(width: usize) -> String {
+    let names = (1..=width).map(|i| format!("a{i}")).collect::<Vec<_>>();
+    let numbers = |from: usize| {
+        (from..from + width)
+            .map(|n| n.to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    format!(
+        "def f({{{{{}}}, _q}}, 0), do: {}\n\
+         def f({{p, q}}, n), do: f({{q, p}}, n - 1)\n\
+         def main(), do: f({{{{{}}}, {{{}}}}}, 3)\n",
+        names.join(", "),
+        names.join(" + "),
+        numbers(1),
+        numbers(6),
+    )
+}
+
+/// Three swaps leave the second half in front, so the sum is of its fields,
+/// as Elixir computes it: 40 for halves of five past the lane budget, 30 for
+/// halves of four within it. A call to itself whose answers do not only climb
+/// still compiles, and the interpreter and the native code agree.
+#[test]
+fn compiler2_a_call_to_itself_answered_with_less_than_it_asked_computes_the_value() {
+    for (width, sum) in [(5, 40), (4, 30)] {
+        let source = halves_swapped_by_a_call_to_itself(width);
+        let mut compiler = Compiler2::new(ConfiguredTelemetry::new());
+        let root = main_root(&mut compiler);
+        assert_eq!(
+            run_program(&mut compiler, root, &source),
+            Ok(sum),
+            "interpreted:\n{source}"
+        );
+        let (_, status) = run_value_root("halves_swapped.fz", &source);
+        assert_eq!(status, sum, "native:\n{source}");
+    }
 }
 
 /// The loop holds its union in lanes: it asks lane 0 which member it holds

@@ -552,7 +552,7 @@ mod tests {
 mod binary_demand {
     use super::*;
     use crate::compiler2::{ExecutableNeed, World};
-    use crate::telemetry::{Capture, ConfiguredTelemetry, Value};
+    use crate::telemetry::ConfiguredTelemetry;
 
     /// The input demands of every executable of the function called `name`,
     /// after the program has settled its backend product.
@@ -584,41 +584,6 @@ mod binary_demand {
         let all = input_demands_of(source, name);
         assert_eq!(all.len(), 1, "one executable of {name}: {all:?}");
         all[0][index].clone()
-    }
-
-    /// Where every answer contains what was asked before it, keeping what was
-    /// asked changes nothing: a loop that only climbs reports no answer kept.
-    #[test]
-    fn a_function_whose_own_answers_only_climb_keeps_nothing() {
-        let tel = ConfiguredTelemetry::new();
-        let walks = Capture::new();
-        walks.install(&tel, &["fz", "compiler2", "runtime_demand", "walk"]);
-
-        let all = settled_input_demands_of(
-            "def count(<<_, rest::binary>>, n), do: count(rest, n + 1)\n\
-             def count(<<>>, n), do: n\n\
-             def main(), do: count(\"hello world\", 0)\n",
-            "count",
-            &tel,
-        );
-
-        assert_eq!(all.len(), 1, "one executable of count: {all:?}");
-        assert_eq!(all[0][0], ShapeDemand::Matched);
-        assert_eq!(own_input_demands_kept(&walks), 0);
-    }
-
-    /// How many evaluations, over every runtime-demand run, answered without
-    /// something the run had already asked of the executable's calls to
-    /// itself.
-    fn own_input_demands_kept(walks: &Capture) -> u64 {
-        walks
-            .events()
-            .iter()
-            .map(|event| match event.measurements.get("own_input_demands_kept") {
-                Some(Value::U64(kept)) => *kept,
-                other => panic!("the walk reports own_input_demands_kept, found {other:?}"),
-            })
-            .sum()
     }
 
     /// A binary that is only read from the front is matched: the consumer

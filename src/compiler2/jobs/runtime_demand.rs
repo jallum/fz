@@ -272,15 +272,8 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
     let mut loaded_target_demands = ordered_peers.into_iter().collect::<HashSet<_>>();
     let mut callable_target_reads = HashSet::default();
     let mut runtime_demand_evaluations = 0;
-    let mut own_input_demands_kept = 0;
     let (mut derived, plans, unresolved_construction_targets) = loop {
-        let derived = derive_up_before_down(
-            world.types(),
-            &mut input,
-            calls_itself,
-            &mut runtime_demand_evaluations,
-            &mut own_input_demands_kept,
-        );
+        let derived = derive_up_before_down(world.types(), &mut input, calls_itself, &mut runtime_demand_evaluations);
         let (plans, requested, unresolved) =
             plan_callable_flows(world, &input, &derived.callable_flows, &derived.demand);
         callable_target_reads.extend(requested);
@@ -455,7 +448,6 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
         derived.demands_merged,
         input.facts.sources_inspected.get(),
         return_requests,
-        own_input_demands_kept,
         standing_demands_kept,
     );
     let inputs_changed = if blocked {
@@ -539,18 +531,13 @@ impl CalleeAnswers {
 /// Derives the executable's answers, its own input demands first. A call to
 /// itself reads what this run has asked of such calls so far: nothing before
 /// the first answer, and after it the join of every answer. The run stops at
-/// the first answer that asks nothing more. What it sends down is what that
-/// last evaluation computed, and the input demands it publishes are what was
-/// asked, so a caller hands over exactly what the body was derived against.
+/// the first answer that asks nothing more, and what it sends down and
+/// publishes is what that last evaluation computed.
 ///
-/// What was asked is kept, not replaced by the newest answer, because an
-/// answer need not contain the one before it. A reading of more lanes than
-/// [`crate::compiler2::semantic::TUPLE_LANE_BUDGET`] is answered `Whole`, so
-/// asking a call to itself for more can be answered with less, and two
-/// answers can then follow each other without end. What was asked only
-/// climbs, and demands held within the budget have no endless climb.
-/// `own_input_demands_kept` counts the answers that left out something
-/// already asked.
+/// What was asked only climbs, so the run ends. An answer need not contain
+/// the one before it: a reading of more lanes than
+/// [`crate::compiler2::semantic::TUPLE_LANE_BUDGET`] is asked for `Whole`, and
+/// a body asked for its argument whole may read only the argument's fields.
 ///
 /// What was asked lives in `input` and so spans the whole run. When the
 /// run's inputs grow -- a callee's answer is loaded, a construction target is
@@ -561,25 +548,16 @@ fn derive_up_before_down(
     input: &mut RuntimeDemandFormulaInput<'_>,
     calls_itself: bool,
     evaluations: &mut u64,
-    own_input_demands_kept: &mut u64,
 ) -> DerivedExecutableDemand {
     loop {
         *evaluations += 1;
-        let mut derived = derive_executable_runtime_demand(types, input);
+        let derived = derive_executable_runtime_demand(types, input);
         if !calls_itself {
             return derived;
         }
-        let answered = &mut derived.demand.input_demands;
         let first_answer = !input.current.target_inputs.contains_key(input.member);
         let asked = input.current.target_inputs.entry(input.member.clone()).or_default();
-        let settled = !ask_more(asked, answered) && !first_answer;
-        if asked != answered {
-            *own_input_demands_kept += 1;
-            if settled {
-                answered.clone_from(asked);
-            }
-        }
-        if settled {
+        if !ask_more(asked, &derived.demand.input_demands) && !first_answer {
             return derived;
         }
     }
@@ -1347,9 +1325,6 @@ fn read_input_demands_against(facts: &RuntimeDemandFacts<'_>, input_demands: &mu
 /// value comes from or whether it is called: one per value asked.
 /// `return_requests` counts requests folded into per-callee return demands,
 /// including repeated requests for the same target.
-/// `own_input_demands_kept` counts the evaluations whose answer for the
-/// executable's own inputs left out something the run had already asked of
-/// its calls to itself.
 fn emit_runtime_demand_walk(
     tel: &impl Telemetry,
     function: FunctionId,
@@ -1358,7 +1333,6 @@ fn emit_runtime_demand_walk(
     demands_merged: u64,
     sources_inspected: u64,
     return_requests: u64,
-    own_input_demands_kept: u64,
     standing_demands_kept: bool,
 ) {
     let mut measurements = crate::measurements! {
@@ -1367,7 +1341,6 @@ fn emit_runtime_demand_walk(
         demands_merged: demands_merged,
         sources_inspected: sources_inspected,
         return_requests: return_requests,
-        own_input_demands_kept: own_input_demands_kept,
     };
     if standing_demands_kept {
         measurements.0.push(("standing_demands_kept", 1_u64.into()));
