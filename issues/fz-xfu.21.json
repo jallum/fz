@@ -7,9 +7,16 @@
   "id": "fz-xfu.21",
   "labels": [],
   "parent": "fz-xfu",
+  "comments": [
+    {
+      "text": "USER RULING, verbatim (2026-12-31, remediation session): \"whatever computation can determine that, if cheap, can make the determinition _in place of having a mark at all_.\" then \"if we can't compute it, then we can't check it, ya?\" then \"proceed.\" The last answered two asks: close this ticket and do the mark cleanup as its own small ticket; and change fz-xfu.6.12 (see there). REASON (remediation): the compiler sees only the declaration, never the Rust, so a mark is a promise like the declared types; a check that could judge it would replace it.",
+      "author": "remediation",
+      "timestamp": "2026-12-31T23:19:28Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "An extern's borrows: mark is checked against what its body does with the argument",
   "type": "task",
-  "updated_at": "2026-12-31T21:05:38Z"
+  "updated_at": "2026-12-31T23:19:28Z"
 }
