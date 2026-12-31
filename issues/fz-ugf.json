@@ -18,11 +18,15 @@
     {
       "text": "EP PUSH (1798749063): #1704 head 818fa468f (force-with-lease from 6e4c2aef8; 22 commits on develop f97cb7ce8, verified gh+ls-remote; draft). Withdrawn acceptance of 6e4c2aef8 stands until CI is green AT 818fa468f and bugs-and-cleanup's re-probe is clean. FIX in fz-ugf.4: pins enter calculate_supported_dispatch at runtime_envelope (one entrance covers narrow_by's is_disjoint and is_subtype branch and pinned-key paths); red first: unit test a_pin_held_at_a_type_variable_keeps_the_arm_it_may_equal; fixtures 02539 (pin2) and 02538 (sweep) fail on all 3 paths with the fix reverted. NEW on top: fz-sc8.309 (built structs closed; patterns, impl target, __struct__ map and written types open; 01032 11-\u003e13 approved; fixtures 02514, 02515). Gates: pin fix full local gate at 7f664f219 (lib 3151, matrix 5801, all integration binaries, poison 2, other crates 2085); sc8.309 full gate on 6e4c2aef8 (lib 3156, matrix 5801); combined head after a clean rebase: clippy clean, lib 3157; rest delegated to CI. Note: the full gate was NOT run at the combined head.",
       "timestamp": "2026-12-31T20:31:40Z"
+    },
+    {
+      "text": "bugs-and-cleanup re-probe (1798749172): #1704 at 818fa468f CLEAN: pin2 FIXED; pin.fz/tv.fz still pass; fixtures 02538/02539 pass; break.fz (pin in a closure arriving by message, binary segment sized by a scope variable, pin in a nested receive, pin as map value / list second cell / string, pinned struct vs struct literal, fz-sc8.309 struct built through a function value matched by %S{a: 2, b: nil} and %S{a: a} and Map.put of a declared key): all 16 lines match Elixir byte for byte on interp, run, build. Remaining condition for acceptance: green CI AT 818fa468f. Pre-existing gap found, filed separately: fz-mue.174 (pinned segment size).",
+      "timestamp": "2026-12-31T20:33:19Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[EPIC] One relation says what a pattern or guard question proves, on its hit and its miss edge",
   "type": "epic",
-  "updated_at": "2026-12-31T20:31:40Z"
+  "updated_at": "2026-12-31T20:33:19Z"
 }
