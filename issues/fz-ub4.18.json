@@ -3,13 +3,13 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T07:42:19Z",
-  "description": "Pinned Elixir for 01220 recognizes ready? followed by a character token and rejects the call to ready?/1 later rather than rejecting the second question mark as invalid in an identifier. In 01229 Elixir warns about the unknown character escape ?\\\\x and rejects the following token 41, while Fz refuses the escape itself. Decide whether these should be Fz-only diagnostics or rewritten around a shared parse rejection.",
+  "description": "Unchanged-source audit on ffd84d945ffc56f5b46a883f49e8d3ed69d0ff2b, Elixir 1.19.5 and OTP 28.5.0.1.\n\nElixir parses a character literal after ready? and rejects the resulting unresolved ready?/1 call. Fz stops during parsing with its newline-character-literal diagnostic.\n\n- fixtures/01220_a_second_question_mark_after_a_name_is_rejected.fz — Elixir exit 1; Fz exits run 1, interp 1, build 1. Elixir diagnostic: error: undefined function ready?/1 (there is no such import) Fz diagnostic: error[parse/expected-token]: write the newline character literal as `?\\n`\n\nReproduce by passing the original fixture path and its declared arguments to Elixir and running its named trials in cargo test --test fixture_matrix. The parent epic carries raw captures.",
   "id": "fz-ub4.18",
   "labels": [],
   "parent": "fz-ub4",
   "priority": 2,
   "status": "open",
-  "title": "Keep the parser witnesses for trailing question marks and character hex escapes honest",
+  "title": "A second question mark changes the rejection phase and reason",
   "type": "task",
-  "updated_at": "2026-12-31T07:42:19Z"
+  "updated_at": "2026-12-31T07:52:28Z"
 }
