@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-naf.10.11.1"
+  ],
   "created": "2026-12-31T16:02:36Z",
   "description": "FILED from codex-return-fold's audit (1798732823) and JSON's first-build contract (1798732921; PAPER 0b/0c). Witness: A = [] | [A | :a], D = [A | :b], B = A | D; X = [A | :t] | [B | :u] and Y = [A | (:t | :u)] | [D | :u] are equal over all finite terms but get different ids (the equal-tail shortcut does not canonicalise overlapping recursive heads with UNEQUAL tails). The general answer is determinising the group: a subset construction over reachable list types, 2^|Q| worst case (argued, not proved; Q includes older reachable list types): to be DESIGNED AND COUNTED ON ITS OWN (paper first; a count on real code before any build; no cap proposed). OUTSIDE the first build's supported fragment (fz-naf.10.11.1): the build pins today's behaviour for this case with a test naming this ticket. DONE-WHEN: X and Y get one id (red first); counts on 01860 and the distiller stated against today; one commit; no panic, no cap.",
   "id": "fz-naf.10.11.8",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A recursive list whose heads overlap under different tails has one id",
   "type": "bug",
-  "updated_at": "2026-12-31T18:26:46Z"
+  "updated_at": "2026-12-31T18:26:48Z"
 }

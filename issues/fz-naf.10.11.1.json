@@ -1,6 +1,8 @@
 {
   "assignee": "json",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-naf.10.11.8"
+  ],
   "blocks": [
     "fz-9zq.125",
     "fz-naf.10.11.2"
@@ -80,5 +82,5 @@
   "status": "open",
   "title": "[BUG] A list's heads merge before its tails, once each: a second normal-form pass changes nothing",
   "type": "bug",
-  "updated_at": "2026-12-31T18:26:46Z"
+  "updated_at": "2026-12-31T18:26:48Z"
 }
