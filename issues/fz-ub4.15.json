@@ -7,9 +7,9 @@
   "id": "fz-ub4.15",
   "labels": [],
   "parent": "fz-ub4",
-  "priority": 2,
+  "priority": 1,
   "status": "open",
   "title": "An unsigned 64-bit binary field is returned as a signed integer in Fz",
   "type": "bug",
-  "updated_at": "2026-12-31T07:52:27Z"
+  "updated_at": "2026-12-31T09:21:23Z"
 }
