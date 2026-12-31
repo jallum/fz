@@ -4,6 +4,7 @@
   "blocks": [
     "fz-sc8.192.24",
     "fz-ugf.22",
+    "fz-ugf.29",
     "fz-ugf.5"
   ],
   "created": "2026-11-28T19:56:22Z",
@@ -29,5 +30,5 @@
   "status": "open",
   "title": "A struct type has exactly the keys its defstruct declares",
   "type": "task",
-  "updated_at": "2026-12-31T15:12:10Z"
+  "updated_at": "2026-12-31T18:41:06Z"
 }
