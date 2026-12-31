@@ -2,6 +2,7 @@
   "assignee": "codex-fixture-audit",
   "blocked_by": [],
   "blocks": [
+    "fz-mue.177",
     "fz-ub4.6"
   ],
   "created": "2026-12-21T03:04:17Z",
@@ -35,5 +36,5 @@
   "status": "open",
   "title": "spawn/1, spawn_monitor/1 and spawn_link/1 given a value that is not a function raise ArgumentError, as in Elixir (a function of the wrong arity keeps fz's caller-side refusal: a deliberate deviation)",
   "type": "bug",
-  "updated_at": "2026-12-31T22:32:38Z"
+  "updated_at": "2026-12-31T22:32:58Z"
 }

@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-mue.162"
+  ],
   "blocks": [],
   "created": "2026-12-31T22:32:54Z",
   "description": "Source: coordinator, split from fz-mue.162 2026-12-31 because codex-fixture-audit's PR (user-approved 'proceed.', explicit spawn/1-only proposal) changes spawn/1 only; spawn_monitor and spawn_link are separately observable contracts. Evidence (Bugs and Cleanup probe, #1727 review, and fz-mue.162): a wrong-arity fn arriving by MESSAGE given to spawn_monitor or spawn_link makes fz raise FunctionClauseError (Kernel.fz_spawn/1) in the PARENT. Elixir: spawn_monitor raises ArgumentError in the parent; spawn_link: the child dies ({:EXIT, pid, {:badarity, _}}); spawn: the child dies. Non-function at runtime: the same ArgumentError contract as spawn/1. Board searched (bw list --grep spawn_monitor / spawn_link --all): only fz-mue.162. Done when: spawn_monitor/1 and spawn_link/1 print what Elixir 1.19.5 prints for both cases on interp, run and build as oracle self fixtures; each case run in isolation in Elixir first (lessons fz-ub4.7, fz-ub4.40). Build after fz-mue.162 lands (same lib code). Owner: codex-fixture-audit proposed.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "spawn_monitor/1 and spawn_link/1 given a runtime non-function or a wrong-arity function behave as Elixir does",
   "type": "bug",
-  "updated_at": "2026-12-31T22:32:54Z"
+  "updated_at": "2026-12-31T22:32:58Z"
 }
