@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T07:52:36Z",
+  "description": "Unchanged-source audit on ffd84d945ffc56f5b46a883f49e8d3ed69d0ff2b, Elixir 1.19.5 and OTP 28.5.0.1.\n\nRecord.defrecord evaluates System.unique_integer() and the program prints a record tuple in Elixir. Fz refuses the definition because its Record implementation only evaluates constant defaults.\n\n- fixtures/02048_a_record_default_that_is_not_a_constant_is_refused_when_the_record_is_defined.fz — Elixir exit 0; Fz exits run 1, interp 1, build 1. Fz diagnostic: error[lower/unsupported]: ** (ArgumentError) invalid value for record field n: fz evaluates only constant record defaults (literals, remote captures, and lists, tuples or maps of those) until definition-time evaluation (fz-mue.131)\n\nReproduce by passing the original fixture path and its declared arguments to Elixir and running its named trials in cargo test --test fixture_matrix. The parent epic carries raw captures.",
+  "id": "fz-ub4.32",
+  "labels": [],
+  "parent": "fz-ub4",
+  "priority": 2,
+  "status": "open",
+  "title": "Record defaults can evaluate a nonconstant expression in Elixir",
+  "type": "task",
+  "updated_at": "2026-12-31T07:52:36Z"
+}
