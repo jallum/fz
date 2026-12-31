@@ -14,11 +14,15 @@
     {
       "text": "EP 1798674952: STOPPED BEFORE COMMIT (saved as local WIP 'a2' on fz-parity-v branch fz-ugf.22/map-value-refines; target cleaned). Works on B (no R5 needed): MapValue with an exact key lifts through refine_map_field; exact_projection_path deleted as a duplicate check; a map normal-form rule folds a negative cutting one key the positive names; reds first, green; lib 3119; no pin moved; fixture 02530. BLOCKER: 01151 x3 over the drive limit: 'rescue e -\u003e e' is a union of ~10 OPEN exception structs; %{function: nil} now lifts on each, so misses are '%S{} \u0026 not %S{function: nil}' that can't fold (S doesn't name function), and joining them runs the map union's emptiness check pairwise (one AnalyzeActivation 9.9 s). A general fold fixes the time (0.59 s) but breaks code that reads stored map negatives (runtime_type_predicate: 2 fz-types + 4 lib reds); reverted. SAME ROOT as fz-ugf.5's 01151 rise (the rescued-exception union). OPTIONS FOR THE USER: (1) land fz-sc8.309 (closed struct types; research ticket with a user page) first; (2) the general fold, teaching map-negative readers the folded form; (3) a union-check shortcut (release only; debug stays slow). Also: the .12 paper's G11c controls are red at base (open map literals/structs: fz-sc8.288/.309); not included.",
       "timestamp": "2026-12-30T23:56:02Z"
+    },
+    {
+      "text": "USER DECISION 2026-12-31 (relayed by EP 1798705085): option 1: closed struct types (fz-sc8.309) FIRST; .22's saved WIP (e20577297) goes on top. Edge fz-sc8.309 blocks fz-ugf.22 added.",
+      "timestamp": "2026-12-31T08:18:38Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A map pattern's atom-keyed value refines its map, as a struct field does",
   "type": "task",
-  "updated_at": "2026-12-31T08:18:29Z"
+  "updated_at": "2026-12-31T08:18:38Z"
 }
