@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T07:52:35Z",
+  "description": "Unchanged-source audit on ffd84d945ffc56f5b46a883f49e8d3ed69d0ff2b, Elixir 1.19.5 and OTP 28.5.0.1.\n\nThe original evaluates and prints the string \"Elixir.Foo.Bar\" in Elixir. Fz fails to compile with resolve/type-alias for String.nope. Keep this separate from @spec argument-domain enforcement.\n\n- fixtures/01383_a_spec_naming_a_type_its_module_does_not_define_is_refused.fz — Elixir exit 0; Fz exits run 1, interp 1, build 1. Fz diagnostic: error[resolve/type-alias]: unknown type name `String.nope`\n\nReproduce by passing the original fixture path and its declared arguments to Elixir and running its named trials in cargo test --test fixture_matrix. The parent epic carries raw captures.",
+  "id": "fz-ub4.31",
+  "labels": [],
+  "parent": "fz-ub4",
+  "priority": 2,
+  "status": "open",
+  "title": "The unknown remote type String.nope is refused only in Fz",
+  "type": "task",
+  "updated_at": "2026-12-31T07:52:35Z"
+}
