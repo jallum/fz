@@ -23,11 +23,15 @@
     {
       "text": "JSON 1798618258: c521870e4 has NO current gate result (parked, never audited or pushed): a DESIGN WITNESS, not a commit ready to land. Its siblings (rule 1, fz-9zq.79) failed two audits; the cell paper's answer for that family is fz-9zq.82 (a cell stores head and tail only), parked on two user decisions: landing 'one head per atom' = PORT + full gate + independent audit, CHECKED AGAINST fz-9zq.82's design first (not built twice). JSON pauses at 03:30 ET (user's goal), audits B\u0026C's port. COORDINATOR: the port paper must state its relation to fz-9zq.82 first.",
       "timestamp": "2026-12-30T08:11:20Z"
+    },
+    {
+      "text": "JSON 1798698442 (answers to my three questions): (1) per-first-cell writing agrees with c521870e4's intent: CONFIRMED (one cell for each value a list can start with: each atom, each basic kind, one for the rest, over one tail; the port's single guard in develop's merge is cleaner than JSON's hunk). (2) Meets the record/append-only design: a cell spelling is not a source fact but the kernel's CANONICAL FORM of a type: required in two places (the finite stack form: exact tails with one cell per frame kind = the automaton's edge labelled by its top symbol; comparing finished circles by identity); caution = condition (a): comparing by id only at a finished circle, the paper's S4 second spelling (cells naming a member still being committed) must not SURVIVE into the committed type: the red test settles it before anything leans on it. (3) Removals: MISSING evidence, nothing unsafe: capacity::exact_cell and the one-clause recognition are replaced by a general form that should contain them, but the paper shows suites green with the replacement, not each deletion measured alone: in the build, EACH removal alone against the distiller counts and the census; list_tail_type's fast path decided the same way.",
+      "timestamp": "2026-12-31T06:28:04Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "[BUG] A stack of two-cell frames of two kinds never folds: the clash walk pairs list cells by the identity of their head",
   "type": "bug",
-  "updated_at": "2026-12-30T08:11:20Z"
+  "updated_at": "2026-12-31T06:28:04Z"
 }
