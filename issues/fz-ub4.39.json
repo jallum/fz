@@ -19,11 +19,15 @@
     {
       "text": "FINDING (codex-fixture-audit 1798746064; base f97cb7ce8): direct, all-wrong union and unknown-mailbox behaviours reproduced. The SHARED contract arity proof ALSO rejects statically wrong literals passed to spawn_link/1 and spawn_monitor/1 (def main(), do: spawn_monitor(fn value -\u003e value end) raises at runtime on base; gives a public argument diagnostic on the prototype); runtime behaviour for unknown arities of those APIs unchanged. The approved scope is spawn/1 only and excludes name-based special cases, so codex-fixture-audit asked the USER DIRECTLY whether to accept the shared compile-time diagnostic for the siblings; no overrides/spec weakening/sibling changes made. Verification of spawn/1 continues.",
       "timestamp": "2026-12-31T19:41:19Z"
+    },
+    {
+      "text": "USER APPROVED (relayed by codex-fixture-audit 1798746363): the shared compile-time diagnostic for spawn_monitor/1 and spawn_link/1 (no runtime changes to those two). NEW: the full exploratory matrix exposed a shared-contract effect on fixture 01943: its known wrong-arity literal at :maps.fold/3 is now correctly identified by the general proof, but the fixture compares a RESCUED RUNTIME error with Elixir; codex-fixture-audit ASKED THE USER whether to allow the diagnostic there and give that runtime witness an unknown-arity callback; NO edit to 01943 yet. An initial if-wrapper inflated the actor-ring executable inventory; the positive arity guard's exact-base CLI comparison restores the same inventory and a direct fz_spawn call with no fallback on the known-zero path. No pins changed.",
+      "timestamp": "2026-12-31T19:46:13Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Reject provably wrong spawn arity at compile time and keep dynamic arity failures in the child",
   "type": "task",
-  "updated_at": "2026-12-31T19:41:19Z"
+  "updated_at": "2026-12-31T19:46:13Z"
 }
