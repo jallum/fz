@@ -23,11 +23,15 @@
     {
       "text": "BENCH RESULT (codex-static-reach consume-study at 4b3f23c51, 1798758398; 600 builds, outputs identical; lock released, no remote leftovers; raw in fz-probes/codex-static-reach/evidence/consume-study/): all predictions within bands; cycles not resolved vs copy (paired medians distill +0.153%, 01253 -0.003%, running +0.145%, 01252 +0.182%, 01817 +0.094%, tiny +0.028%, all below spreads); Consume vs Keep -0.031..+0.383%; same 21,346 job starts and 1,504,088 capture coordinates; peak at recording 01253 22,756,640 -\u003e 22,887,712 -\u003e 17,504,176, distill 6,176 -\u003e 7,216 -\u003e 6,320 (+144 vs develop). BackendEntry.captures instrumented separately: all arms identical there; spare bytes 211,288 (distill) / 19,483,296 (01253). THIS TICKET (BackendEntry.captures exact sizing) IS NOT SUBSUMED by the LoweredEntry final-owner work: keep it as its own ticket.",
       "timestamp": "2026-12-31T23:07:46Z"
+    },
+    {
+      "text": "EVIDENCE FILE: fz-probes/codex-static-reach/evidence/consume-study/backend.json (proof of unchanged BackendEntry.captures spare capacities across all arms); report: .../consume-study/index.html.",
+      "timestamp": "2026-12-31T23:08:00Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "A backend entry's capture list is allocated at its exact length",
   "type": "task",
-  "updated_at": "2026-12-31T23:07:46Z"
+  "updated_at": "2026-12-31T23:08:00Z"
 }
