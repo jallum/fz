@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T07:52:40Z",
+  "description": "Unchanged-source audit on ffd84d945ffc56f5b46a883f49e8d3ed69d0ff2b, Elixir 1.19.5 and OTP 28.5.0.1.\n\nElixir diagnoses syntax before the reserved word end. Fz instead reports that @spec does not attach to any function definition. Both refuse the same original.\n\n- fixtures/00554_spec_syntax_missing_return_type.fz — Elixir exit 1; Fz exits run 1, interp 1, build 1. Elixir diagnostic: error: syntax error before: end. \"end\" is a reserved word in Elixir and therefore its usage is limited. For instance, it can't be used as a variable or be defined nor invoked as a regular function Fz diagnostic: error[parse/dangling-function-attr]: `@spec` does not attach to any function definition: function attributes must be followed by their function's clauses\n\nReproduce by passing the original fixture path and its declared arguments to Elixir and running its named trials in cargo test --test fixture_matrix. The parent epic carries raw captures.",
+  "id": "fz-ub4.35",
+  "labels": [],
+  "parent": "fz-ub4",
+  "priority": 2,
+  "status": "open",
+  "title": "The missing @spec return type is diagnosed as a dangling attribute in Fz",
+  "type": "task",
+  "updated_at": "2026-12-31T07:52:40Z"
+}
