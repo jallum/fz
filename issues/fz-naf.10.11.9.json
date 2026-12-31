@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T16:15:56Z",
+  "description": "FOUND by JSON's kernel probe on the audit's two-id pairs (1798733740; fz-probes/naf-10-11/tail-pairs/NOTES.md, probe.patch, raw/; be58dcc9a; PAPER section 0d). A group is placed, then normalised to a key already solved and answered with the OLDER one (recursive.rs:1313); the dead id stays in Recursion::members (inserted at recursive.rs:1186, never removed). Retained garbage: it MISLED an audit (6 of m0's 9 'tail pairs' were live/dead, 3 dead/dead: no real two-id pair). DONE-WHEN: a group answered by an older one leaves no member; the audit-style probe over m0 counts no dead id; red first (a test that reads Recursion::members after such an answer); counts unmoved or each move named; one commit. P3.",
+  "id": "fz-naf.10.11.9",
+  "labels": [],
+  "parent": "fz-naf.10.11",
+  "priority": 3,
+  "status": "open",
+  "title": "A recursive group that is answered by an older one leaves no members behind",
+  "type": "bug",
+  "updated_at": "2026-12-31T16:15:56Z"
+}
