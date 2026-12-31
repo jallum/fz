@@ -7,9 +7,15 @@
   "id": "fz-ub4.38",
   "labels": [],
   "parent": "fz-ub4",
+  "comments": [
+    {
+      "text": "DONE ACCEPTED (coordinator): PR #1722 (draft, label agent:codex-fixture-audit) CI green AT head cafacb5d8 (lint, test; verified with gh and git ls-remote); docs only (README.md + guides/processes.html); mergeable on develop 5e9f824e7. Closes only after the user merges #1722 and a develop push run containing it is green.",
+      "timestamp": "2026-12-31T17:00:28Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "The Processes guide records that a wrong-arity closure passed to spawn/1 is refused in the caller, as a deliberate difference from Elixir",
   "type": "task",
-  "updated_at": "2026-12-31T16:13:04Z"
+  "updated_at": "2026-12-31T17:00:28Z"
 }
