@@ -7,9 +7,15 @@
   "id": "fz-t93.76",
   "labels": [],
   "parent": "fz-t93",
+  "comments": [
+    {
+      "text": "B\u0026C 1798699299: REACHED, WORSE THAN FILED: a valid 65-parameter program CRASHES the compiler on develop ffd84d945 (programs fz-probes/t93-76/last6{2,3,4}.fz: def f(p0..pN, 0, acc), do: acc; recursive clause f(p.., k - 1, [{k, acc} | acc]); main prints length(f(0.., 5, [])); Elixir prints 5 for all three). Accumulator at slot 62/63: fz prints 5; at slot 64 (65 params): fz2 interp aborts 'thread main has overflowed its stack' (8 s). CAUSE (by experiment): the cycle supplies slots [63, 64] but the keying mask is a u64: cycle_supplied_mask drops slot 64 with no message (keying.rs:1121); the call is keyed with the growing accumulator's type instead of the entry's: the key climbs until the stack goes; widening the mask to 128 bits in a probe tree makes slot-64 print 5. THE SAME CAP IN FIVE PLACES, three types for one question: (1) compiler2/keying.rs:32 cycle_supplied: u64 + jobs/keying.rs:1121 filter (silent drop: this crash); (2) jobs/semantic.rs:3365 (0..len.min(u64::BITS)) (silent); (3) identity.rs:126 SuppliedSlots(u64): from_slots asserts \u003c64, contains() false past 63 (silent); (4) telemetry/jsonl.rs:2360 writes the supplied set as one u64; (5) artifact.rs:1824 BorrowedParams(u64) (fail-safe: copy instead of borrow). PLAN: ONE type, a set of parameter positions sized by fz_types::MAX_ARITY = 255 (256 bits) for SuppliedSlots, keying's cycle_supplied, BorrowedParams; every \u003c u64::BITS test deleted (a position past MAX_ARITY cannot exist: arity refusal at parse); telemetry writes a list of slot numbers (jsonl_test.rs:1080). Red first: fixture 02553 (last64 shape, oracle self, prints 5; today a stack overflow on run/interp/build) + existing keying tests kept. Removal ledger: three u64 masks, five width tests, BorrowedParams' past-the-width doc sentence. Priority raised to P1 (a compiler crash on a valid program, develop-visible).",
+      "timestamp": "2026-12-31T06:42:00Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "A function with 64 or more parameters keys its cycle-supplied slots past 63 as if nothing supplied them",
   "type": "bug",
-  "updated_at": "2026-12-31T06:41:59Z"
+  "updated_at": "2026-12-31T06:42:00Z"
 }
