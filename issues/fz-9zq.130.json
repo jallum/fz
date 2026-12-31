@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T23:52:18Z",
+  "description": "Source: json complete 1798761117 (fz-9zq.129). Known left over: apply_plan in clash.rs visits its projections in hash order: same shape as the seven loops fz-9zq.129 fixes, no witness, not reached by either measured program. Board searched (apply_plan, hash order): nothing equal. DONE WHEN: a witness (a program whose type ids differ between compiles because of it) or a proof that it is order-independent; if a witness, the same fix as fz-9zq.129 (a collection whose order the program gives) with a red test that fails first. Blocked by fz-9zq.129 landing (same test file). Owner: json proposed.",
+  "id": "fz-9zq.130",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 3,
+  "status": "open",
+  "title": "The clash plan visits its projections in an order the program gives",
+  "type": "task",
+  "updated_at": "2026-12-31T23:52:18Z"
+}
