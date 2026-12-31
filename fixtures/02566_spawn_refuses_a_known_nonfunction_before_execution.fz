@@ -1,0 +1,5 @@
+#---
+# purpose: "a statically known non-function violates the spawn/1 callback contract before any execution starts"
+# expect: diagnostic
+#---
+def main(), do: spawn(23)

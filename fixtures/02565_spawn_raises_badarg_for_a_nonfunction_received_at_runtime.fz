@@ -1,0 +1,27 @@
+#---
+# purpose: "a non-function received by spawn/1 raises Elixir's ArgumentError in the caller and exposes :badarg to catch"
+# oracle: self
+# oracle.stamp: 52cba4b57a7d966e
+#---
+defmodule Main do
+  def main() do
+    send(self(), 23)
+    value = receive do message -> message end
+
+    try do
+      IO.inspect({:returned, spawn(value)})
+    rescue
+      error ->
+        IO.inspect(error.__struct__)
+        IO.write(Exception.message(error))
+    end
+
+    try do
+      IO.inspect({:returned, spawn(value)})
+    catch
+      :error, reason -> IO.inspect({:caught_in_caller, reason})
+    end
+  end
+end
+
+Main.main()
