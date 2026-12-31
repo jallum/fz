@@ -11,11 +11,15 @@
     {
       "text": "RECURRENCE 2026-12-29: develop PUSH run 52638261023 at d3cc11017 (fz-jxo.8) FAILED in the coverage job: tests/distill_telemetry_test.rs:81 the_distiller_compiles_inside_its_ceilings: 'fz2 interp: compiler2 root 0 exceeded 15000 ms drive limit after 15680 jobs with 1 pending' (9 passed, 1 failed in that binary; lib 3,027 passed). The same commit's pull_request run (#1705) was green; three other develop push runs were in progress at the time (a loaded runner). This is the wall-clock limit this ticket names; nothing in d3cc11017's work changed the job count (15,680 jobs). fz-jxo.8 closes on a green push run of a later develop head that contains it.",
       "timestamp": "2026-12-30T00:38:21Z"
+    },
+    {
+      "text": "OCCURRENCE 2026-12-31: develop PUSH run 53025139603 (head f97cb7ce8, fz-xfu.18, PR #1726's own CI was green): the_distiller_compiles_inside_its_ceilings FAILED in the coverage build: 'fz2 interp: compiler2 root 0 exceeded 15000 ms drive limit after 15649 jobs with 1 pending' (tests/distill_telemetry_test.rs:81). All other tests green in that run (lib 3057 passed). Not a regression from f97cb7ce8 (it changes backend capture reads only; the stop came at 15649 of ~20k jobs, wall clock). Re-running the failed job for the verdict on f97cb7ce8. Related: fz-ucu (drive limit counts the compile's own CPU time so load cannot turn a compile into a refusal).",
+      "timestamp": "2026-12-31T20:22:06Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] The distiller's compile inside the coverage build fits the 15 s drive limit with room",
   "type": "bug",
-  "updated_at": "2026-12-30T00:38:21Z"
+  "updated_at": "2026-12-31T20:22:06Z"
 }
