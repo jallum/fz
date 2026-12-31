@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T07:35:04Z",
+  "description": "00785 on ffd84d945 is an Fz runtime abort. Under pinned Elixir the same IO.puts calls print before and a, on separate lines, and exit 0. Check against any in-flight chardata work, then update the fixture when list chardata works across the matrix.",
+  "id": "fz-ub4.13",
+  "labels": [],
+  "parent": "fz-ub4",
+  "priority": 2,
+  "status": "open",
+  "title": "IO.puts accepts lists of chardata in the same cases as Elixir",
+  "type": "bug",
+  "updated_at": "2026-12-31T07:35:04Z"
+}
