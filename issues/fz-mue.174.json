@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T20:33:17Z",
+  "description": "Found by bugs-and-cleanup (1798749172) while re-probing #1704; pre-existing (same on develop be58dcc9a and #1704 818fa468f), NOT from that PR. Board searched by the coordinator (size(^, pinned, binary-size, segment size): only fz-mue.23 'A bitstring segment's size may be an expression' (closed) is adjacent. COORDINATOR RAN THE ISOLATED ONE-LINER under Elixir 1.19.5: fz-probes/pr1704/sizepin.fz (n = 2; case \"abcd\" do \u003c\u003ch::binary-size(^n), _::binary\u003e\u003e -\u003e IO.inspect(h) end) prints \"ab\". fz refuses at compile time: error[lower/unbound]: compiler2 guard call ^/1 is unresolved in this namespace. LOUD (compile-time refusal), not silent. DONE-WHEN: the repro prints \"ab\" on interp, run and build, matching Elixir; a fixture (number from the Bugs and Cleanup block 02550-02559); pinned size also in a nested pattern and a receive pattern.",
+  "id": "fz-mue.174",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 2,
+  "status": "open",
+  "title": "A bitstring segment's size may be a pinned variable, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-12-31T20:33:17Z"
+}
