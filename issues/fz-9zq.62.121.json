@@ -156,11 +156,15 @@
     {
       "text": "JSON 1798698481: B\u0026C's six points + gate note ACCEPTED and applied to proposal-62-121.html (same path): S2 now says the blend appears when heads are kept and the budget no longer joins (01979 6/118, 01977 41/500) while develop's budget arm shows none (0/24, 0/19): it shows where the blend appears, not that one switch causes it; witness row tagged by what each program ran under (01979, v8, a6 from the 1,959-program census, heads kept, budget on; 01977, 01978, v5, v5c, a7 from budget-off runs; no budget-off census exists); fold_joint_step semantic.rs:1820 and fold_joint_input (clash.rs) in the fold row; n4/v_atom/n6map in the S2 table as in flight (fz-9zq.125); the budget row names factor_within_budget, the Widened row, the three lib tests, the equations pin, +30 derivations; S9 judges the distiller counts for step 7 as a whole; kernel-frames row marked not independently audited. GATE (step 3): circle = a set of functions recursive through each other with at least one growing argument; reported per circle and per program; corpus = B\u0026C's 1,959 list + the library; THRESHOLD PROPOSED 'stop if more than one growing circle in ten falls to the marked product', marked as the USER'S to change before the count runs (JSON has no evidence for one in ten over another number: a line drawn so the count can fail).",
       "timestamp": "2026-12-31T06:28:21Z"
+    },
+    {
+      "text": "PARKED on the user's word (see fz-naf.10.11.1, 2026-12-31): canonicality first, then re-evaluate. USER'S WORD 2026-12-31 (to JSON, relayed verbatim in json 1798728328): 'Fair, but there's risk you didn't list here: yet another tangent. We _know_ that canonicality is a huge assumption we depend on, that slipped and caused lots of hurt. We should fix that, then re-evaluate.' CONSEQUENCE (coordinator): canonical ids (fz-naf.10.11.1 + fz-naf.10.11.2 + fz-9zq.28; paper fz-probes/naf-10-11/normal-form/PAPER.md) are THE work now; everything else of JSON's (the .62.121 proposal page and its questions, records, views, the fz-xfu.10/.13 fold-in, the census of circles) is PARKED until it is fixed and the user re-evaluates; no further experiments on those. Order: independent audit of paper+model (codex-return-fold named), in parallel the read-only count of overlapping first sides in real code, then brands, then red first (the 18, B\u0026C's two kernel tests + three fixtures 02550-02552 [commit d758fcf8c], tuple order tests), then the build.",
+      "timestamp": "2026-12-31T14:45:57Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Unknowns that are recursive through each other are closed together",
   "type": "bug",
-  "updated_at": "2026-12-31T06:28:21Z"
+  "updated_at": "2026-12-31T14:45:57Z"
 }
