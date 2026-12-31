@@ -1605,7 +1605,8 @@ The process counts each binary it marks in `binaries_shared`, reported on
 A mark protects a value from the in-place update or cell reuse another holder
 would otherwise suffer; a callee that only reads a parameter never keeps it, so
 the mark on its argument protects nothing. `ExecutableEffects(E)` carries a
-`BorrowedParams` mask beside its effects (`jobs/borrows.rs`): parameter `i` is
+`ParamSet` of borrowed parameters beside its effects (`jobs/borrows.rs`;
+the set has a place for every parameter a function can take): parameter `i` is
 borrowed when every use in `E`'s specialized body is a dispatch or guard input,
 an extern argument, or an argument to a callee position that is itself
 borrowed. Returned, delivered, stored, captured, an update base or retention

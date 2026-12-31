@@ -15,6 +15,7 @@ use super::super::body::{
 use super::super::drive::{AnswerUse, FactKey, Job, JobEffects, UseCollector, current_uses};
 use super::super::identity::{FunctionId, ModuleId};
 use super::super::keying::{BodyKeying, InputDemand};
+use super::super::param_set::ParamSet;
 use super::super::world::{BodyShape, World};
 use crate::telemetry::TelemetryExt as _;
 use fz_engine::{FactReadiness, FactUse, FatalError};
@@ -234,7 +235,7 @@ pub(super) fn derive_recursive(world: &mut World, function: FunctionId) -> Resul
             BodyKeying {
                 recursive: false,
                 consumes_callable_identity: false,
-                cycle_supplied: 0,
+                cycle_supplied: ParamSet::default(),
                 cycle_inputs_bounded: false,
             },
             Vec::new(),
@@ -295,7 +296,7 @@ pub(super) fn derive_recursive(world: &mut World, function: FunctionId) -> Resul
     let keying = BodyKeying {
         recursive,
         consumes_callable_identity: body_consumes_callable_identity(world, function),
-        cycle_supplied: cycle_supplied_mask(world, function, &members),
+        cycle_supplied: cycle_supplied_slots(world, function, &members),
         cycle_inputs_bounded,
     };
     Ok(publish_recursive(world, function, keying, reads))
@@ -1105,13 +1106,14 @@ fn cycle_members(world: &World, function: FunctionId, reach: &BTreeSet<FunctionI
         .collect()
 }
 
-/// The whole input slots of `callee` that its call cycle supplies, one bit
-/// per slot.
-fn cycle_supplied_mask(world: &World, callee: FunctionId, members: &[FunctionId]) -> u64 {
-    supplied_positions(&cycle_handoffs(world, members))
-        .into_iter()
-        .filter(|(function, slot, path)| *function == callee && path.is_empty() && *slot < u64::BITS as usize)
-        .fold(0, |mask, (_, slot, _)| mask | (1 << slot))
+/// The whole input slots of `callee` that its call cycle supplies.
+fn cycle_supplied_slots(world: &World, callee: FunctionId, members: &[FunctionId]) -> ParamSet {
+    ParamSet::from_positions(
+        supplied_positions(&cycle_handoffs(world, members))
+            .into_iter()
+            .filter(|(function, _, path)| *function == callee && path.is_empty())
+            .map(|(_, slot, _)| slot),
+    )
 }
 
 /// One "this call hands `position` a value" record of a call between members

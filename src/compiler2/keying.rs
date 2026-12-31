@@ -9,6 +9,7 @@
 use crate::dispatch_matrix::demand::DispatchDemand;
 
 use super::identity::FunctionId;
+use super::param_set::ParamSet;
 
 #[derive(Debug, Clone)]
 pub(crate) struct FunctionFactMap<T> {
@@ -29,7 +30,7 @@ pub(crate) struct BodyKeying {
     pub(crate) consumes_callable_identity: bool,
     /// The whole input slots the function's call cycle supplies, one bit per
     /// slot: each is rebuilt somewhere round the cycle rather than carried.
-    pub(crate) cycle_supplied: u64,
+    pub(crate) cycle_supplied: ParamSet,
     /// Every direct in-cycle input is a fixed value or bounded view of an input.
     pub(crate) cycle_inputs_bounded: bool,
 }

@@ -352,7 +352,8 @@ mod tests {
     /// its owner.
     #[test]
     fn an_ask_from_outside_a_cycle_moves_its_fact_even_when_it_asks_nothing_new() {
-        use crate::compiler2::identity::{CycleSeat, SuppliedSlots};
+        use crate::compiler2::ParamSet;
+        use crate::compiler2::identity::CycleSeat;
         let mut world = World::new();
         let tel = ConfiguredTelemetry::new();
         let activation = test_key(&mut world, &tel);
@@ -364,7 +365,7 @@ mod tests {
             activation: ActivationKey {
                 seat: Some(CycleSeat {
                     entry: (activation.function, activation.arrow),
-                    supplied: SuppliedSlots::from_slots([0]),
+                    supplied: ParamSet::from_positions([0]),
                 }),
                 ..activation
             },

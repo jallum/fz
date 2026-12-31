@@ -29,10 +29,11 @@ use super::super::dispatch_reachability::{
     ReachedEdges, calculate_dispatch_reachability, calculate_supported_dispatch,
 };
 use super::super::drive::{AnswerUse, FactKey, Job, JobEffects, UseCollector, current_uses, emit_job_diagnostic};
-use super::super::identity::{ActivationKey, CycleSeat, FunctionId, ModuleId, Raised, SuppliedSlots};
+use super::super::identity::{ActivationKey, CycleSeat, FunctionId, ModuleId, Raised};
 use super::super::map_base::{BaseObservation, BaseVerdict, MapReach, maybe_not_a_map_warning, not_a_map_error};
 use super::super::module_interface::{InterfaceRequester, ReferencingCall};
 use super::super::namespace::NamespaceSymbol;
+use super::super::param_set::ParamSet;
 use super::super::protocol::ProtocolCallbackImpl;
 use super::super::semantic::{
     ActivationAnalysis, ActivationInput, Alternative, CallSiteAnswer, CallSiteKey, CallSiteResolution, CallSiteSummary,
@@ -3312,7 +3313,7 @@ fn partner_return(answer: PathResult) -> PathResult {
 /// function in the cycle. The actual arguments still flow into the callee's
 /// input evidence unchanged.
 fn call_key(world: &mut World, caller: &ActivationKey, function: FunctionId, arg_types: &[Ty]) -> ActivationKey {
-    let supplied = cycle_supplied_slots(world, caller, function, arg_types);
+    let supplied = call_supplied_slots(world, caller, function, arg_types);
     if supplied.is_empty() {
         return world.activation_key(caller.root, function, arg_types);
     }
@@ -3320,7 +3321,7 @@ fn call_key(world: &mut World, caller: &ActivationKey, function: FunctionId, arg
     if function == entry.0 {
         let mut key_types = arg_types.to_vec();
         let own = world.types().arrow_params(&entry.1);
-        for &slot in &supplied {
+        for slot in supplied.positions() {
             if let (Some(key_type), Some(own_type)) = (key_types.get_mut(slot), own.get(slot)) {
                 *key_type = *own_type;
             }
@@ -3334,16 +3335,13 @@ fn call_key(world: &mut World, caller: &ActivationKey, function: FunctionId, arg
                 .zip(types.arrow_params(&entry.1))
                 .enumerate()
                 .any(|(slot, (new, original))| {
-                    !supplied.contains(&slot) && new != original && types.is_disjoint(new, original)
+                    !supplied.contains(slot) && new != original && types.is_disjoint(new, original)
                 });
         if !separates_entry {
             return key;
         }
     }
-    let seat = CycleSeat {
-        entry,
-        supplied: SuppliedSlots::from_slots(supplied.iter().copied()),
-    };
+    let seat = CycleSeat { entry, supplied };
     world.seated_activation_key(caller.root, function, arg_types, seat)
 }
 
@@ -3351,29 +3349,26 @@ fn call_key(world: &mut World, caller: &ActivationKey, function: FunctionId, arg
 /// cycle supplies; none when the call leaves the cycle, or when no argument
 /// carries a constructor, since only such an argument can be a rung of an
 /// ascent.
-fn cycle_supplied_slots(world: &World, caller: &ActivationKey, function: FunctionId, arg_types: &[Ty]) -> Vec<usize> {
+fn call_supplied_slots(world: &World, caller: &ActivationKey, function: FunctionId, arg_types: &[Ty]) -> ParamSet {
     if !world.types().any_carries_constructors(arg_types) {
-        return Vec::new();
+        return ParamSet::default();
     }
-    let supplied = world.body_keying(function).map_or(0, |keying| keying.cycle_supplied);
-    let mask = if supplied != 0 && world.reach_returns_to(function, caller.function) {
-        supplied
-    } else {
-        0
-    };
+    let supplied = world
+        .body_keying(function)
+        .map_or_else(ParamSet::default, |keying| keying.cycle_supplied);
+    if supplied.is_empty() || !world.reach_returns_to(function, caller.function) {
+        return ParamSet::default();
+    }
     let demand = world.input_demand(function);
-    (0..arg_types.len().min(u64::BITS as usize))
-        .filter(|slot| mask & (1 << slot) != 0)
-        .filter(|&slot| {
-            let inspected = demand
-                .and_then(|d| d.local_dispatch.get(slot))
-                .is_some_and(|d| d.asks_anything());
-            !inspected
-                || world
-                    .types()
-                    .any_carries_constructors(std::slice::from_ref(&arg_types[slot]))
-        })
-        .collect()
+    ParamSet::from_positions(supplied.positions().filter(|&slot| {
+        let inspected = demand
+            .and_then(|d| d.local_dispatch.get(slot))
+            .is_some_and(|d| d.asks_anything());
+        !inspected
+            || world
+                .types()
+                .any_carries_constructors(std::slice::from_ref(&arg_types[slot]))
+    }))
 }
 
 /// VERDICT (fz-rh2.17.5.9): body readiness. A runtime module's defimpls

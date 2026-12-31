@@ -809,7 +809,8 @@ mod reconcile_test {
 
 #[test]
 fn activations_order_by_their_entry_after_their_function_and_arrow() {
-    use super::super::identity::{ActivationKey, CycleSeat, SuppliedSlots};
+    use super::super::identity::{ActivationKey, CycleSeat};
+    use super::super::param_set::ParamSet;
     use super::super::types::Types;
     use fz_engine::SemanticOrd;
     use std::cmp::Ordering;
@@ -827,7 +828,7 @@ fn activations_order_by_their_entry_after_their_function_and_arrow() {
         arrow,
         seat,
     };
-    let none = SuppliedSlots::default();
+    let none = ParamSet::default();
 
     let own = key(None);
     let from_first = key(Some(CycleSeat {
@@ -840,7 +841,7 @@ fn activations_order_by_their_entry_after_their_function_and_arrow() {
     }));
     let from_first_supplying = key(Some(CycleSeat {
         entry: (first, arrow),
-        supplied: SuppliedSlots::from_slots([0]),
+        supplied: ParamSet::from_positions([0]),
     }));
 
     assert_eq!(own.semantic_cmp(&own, &types), Ordering::Equal);
@@ -860,7 +861,8 @@ fn activations_order_by_their_entry_after_their_function_and_arrow() {
 
 #[test]
 fn a_seated_key_reads_a_supplied_slot_as_supplied_and_a_kept_slot_as_its_type() {
-    use super::super::identity::{ActivationKey, CycleSeat, KeySlot, SuppliedSlots};
+    use super::super::identity::{ActivationKey, CycleSeat, KeySlot};
+    use super::super::param_set::ParamSet;
     use super::super::types::Types;
 
     let mut types = Types::new();
@@ -874,7 +876,7 @@ fn a_seated_key_reads_a_supplied_slot_as_supplied_and_a_kept_slot_as_its_type() 
     let plain = ActivationKey::from_inputs(root, go, &[int, float], &mut types);
     let seat = CycleSeat {
         entry: (entry, entry_arrow),
-        supplied: SuppliedSlots::from_slots([1]),
+        supplied: ParamSet::from_positions([1]),
     };
 
     let seated = plain.clone().seated(seat, &mut types);

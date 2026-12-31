@@ -1077,7 +1077,7 @@ fn an_activation_that_entered_a_cycle_names_the_entry_in_its_identity() {
     let entered = ActivationKey {
         seat: Some(crate::compiler2::CycleSeat {
             entry: (FunctionId::from_coordinate(2), arrow),
-            supplied: crate::compiler2::SuppliedSlots::from_slots([0, 2]),
+            supplied: crate::compiler2::ParamSet::from_positions([0, 2]),
         }),
         ..own
     };
@@ -1093,7 +1093,7 @@ fn an_activation_that_entered_a_cycle_names_the_entry_in_its_identity() {
     assert_eq!(
         nested,
         format!(
-            "{plain},\"cycle_entry\":{{\"function_id\":2,\"arrow\":{},\"supplied\":5}}",
+            "{plain},\"cycle_entry\":{{\"function_id\":2,\"arrow\":{},\"supplied\":[0,2]}}",
             arrow.as_u32()
         ),
         "the entry and the slots the cycle supplies are a nested identity beside the activation's own"

@@ -24,8 +24,7 @@ use super::super::artifact::{
     AbiReadyCallEdge, AbiReadyExecutable, BackendBody, BackendCallArg, BackendClause, BackendConstructionCapture,
     BackendConstructionMemberAdapter, BackendConstructionWrapper, BackendEntry, BackendEntryCapture,
     BackendEntryOrigin, BackendExecutable, BackendOpen, BackendProgram, BackendReturnFlow, BackendStep, BackendTail,
-    BackendValueLayout, BorrowedParams, CallEdge, CallReturnFlow, CallTarget, ClosureCallEdge, DirectCallEdge,
-    DispatchCallArm,
+    BackendValueLayout, CallEdge, CallReturnFlow, CallTarget, ClosureCallEdge, DirectCallEdge, DispatchCallArm,
 };
 use super::super::body::{
     CallArg, CallSiteId, ControlEntryId, ControlEntryOrigin, LoweredBody, LoweredEntry, LoweredMapKey, LoweredStep,
@@ -35,6 +34,7 @@ use super::super::drive::{FactKey, Job, emit_job_diagnostic};
 use super::super::env_projection::macro_env_module_name;
 use super::super::identity::{ActivationKey, ExecutableKey, ModuleId, RootId, RootKind};
 use super::super::key_read::{KeyRead, key_read, known_struct};
+use super::super::param_set::ParamSet;
 use super::super::pull::{ProductKey, ProductReadContext, ProductValue, PullOutcome, PullWait};
 use super::super::transport::{
     BoundaryFacts, BoundaryId, CallableFacts, CallableId, ExecutableSymbol, PhysicalLaneSource, TransportPosition,
@@ -1012,7 +1012,7 @@ struct BackendLowerer<'a, 'tel, T: crate::telemetry::Telemetry> {
     return_endpoints: ReturnEndpoints<'a>,
     constructions: ValueMap<TransportPosition>,
     /// What each callee a shared argument reaches does to its parameters.
-    borrows: HashMap<ExecutableKey, BorrowedParams>,
+    borrows: HashMap<ExecutableKey, ParamSet>,
 }
 
 impl<'a, 'tel, T: crate::telemetry::Telemetry> BackendLowerer<'a, 'tel, T> {
@@ -1024,7 +1024,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> BackendLowerer<'a, 'tel, T> {
         value_types: &'a ValueMap<Ty>,
         return_endpoints: ReturnEndpoints<'a>,
         constructions: ValueMap<TransportPosition>,
-        borrows: HashMap<ExecutableKey, BorrowedParams>,
+        borrows: HashMap<ExecutableKey, ParamSet>,
     ) -> Self {
         Self {
             world,

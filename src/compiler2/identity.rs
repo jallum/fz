@@ -11,6 +11,7 @@ use crate::types::ClosureTarget;
 use super::code::SourceOwner;
 use super::module_interface::{InterfaceExpectation, ModuleInterface};
 use super::namespace::{Namespace, NamespaceSymbol};
+use super::param_set::ParamSet;
 use super::quoted_surface::ScopeSurface;
 use super::source::{Horizon, QuotedSourceRoot};
 use super::type_expr::{TypeDefBody, TypeExpr};
@@ -118,35 +119,7 @@ pub struct CycleSeat {
     /// The activation that entered the cycle.
     pub entry: (FunctionId, Ty),
     /// The input slots the cycle supplies. The key holds no type there.
-    pub supplied: SuppliedSlots,
-}
-
-/// A set of input slots, as a bit mask over slot indexes.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SuppliedSlots(u64);
-
-impl SuppliedSlots {
-    pub fn from_slots(slots: impl IntoIterator<Item = usize>) -> Self {
-        Self(slots.into_iter().fold(0, |mask, slot| {
-            assert!(
-                slot < u64::BITS as usize,
-                "slot {slot} is past the last a slot set can hold"
-            );
-            mask | (1 << slot)
-        }))
-    }
-
-    pub fn contains(self, slot: usize) -> bool {
-        slot < u64::BITS as usize && self.0 & (1 << slot) != 0
-    }
-
-    pub fn is_empty(self) -> bool {
-        self.0 == 0
-    }
-
-    pub fn bits(self) -> u64 {
-        self.0
-    }
+    pub supplied: ParamSet,
 }
 
 /// What an activation key says about one input slot: a type, or that the

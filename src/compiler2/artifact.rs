@@ -31,6 +31,7 @@ use super::body::{
     LoweredExtern, OutcomeEdge, ReceiveAfter, ValueId,
 };
 use super::identity::{ExecutableKey, FieldRecipe, FunctionId};
+use super::param_set::ParamSet;
 use super::semantic::{ExecutableRuntimeDemand, UndefinedFunction};
 use super::transport::{
     BoundaryId, CallableConstructionOwner, CallableId, ExecutableSymbol, LaneId, ShapeDescr, ShapeId, TransportCarrier,
@@ -1818,33 +1819,13 @@ fn same_lane_repr(world: &mut super::world::World, from: LaneId, to: LaneId) -> 
     AbiValueRepr::for_ty(world, from) == AbiValueRepr::for_ty(world, to)
 }
 
-/// Which parameters of an executable it only reads. Bit `i` is parameter `i`;
-/// a parameter past the mask's width is never borrowed.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct BorrowedParams(u64);
-
-impl BorrowedParams {
-    pub const ALL: Self = Self(u64::MAX);
-
-    pub fn contains(self, position: usize) -> bool {
-        position < u64::BITS as usize && self.0 & (1 << position) != 0
-    }
-
-    pub fn with(self, position: usize) -> Self {
-        if position < u64::BITS as usize {
-            Self(self.0 | 1 << position)
-        } else {
-            self
-        }
-    }
-}
-
 /// What the effects product answers for one executable: its transitive
 /// effects, and which of its parameters it only reads.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ExecutableSummary {
     pub effects: EffectSummary,
-    pub borrowed: BorrowedParams,
+    /// Which parameters of the executable it only reads.
+    pub borrowed: ParamSet,
 }
 
 #[cfg(test)]
@@ -1852,7 +1833,7 @@ impl From<EffectSummary> for ExecutableSummary {
     fn from(effects: EffectSummary) -> Self {
         Self {
             effects,
-            borrowed: BorrowedParams::default(),
+            borrowed: ParamSet::default(),
         }
     }
 }

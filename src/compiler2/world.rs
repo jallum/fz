@@ -2528,7 +2528,7 @@ impl World {
     /// by `function`'s keying answer.
     pub(crate) fn supplies_slots_from_its_cycle(&self, function: FunctionId) -> bool {
         self.body_keying(function)
-            .is_some_and(|keying| keying.cycle_supplied != 0)
+            .is_some_and(|keying| !keying.cycle_supplied.is_empty())
     }
 
     pub(crate) fn static_callees(&self, function: FunctionId) -> &[FunctionId] {

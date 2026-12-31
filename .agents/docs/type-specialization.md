@@ -323,8 +323,9 @@ type that repeats itself before it reaches the key. Folding the two axes would
 have to raise a returned position to `Whole`, which has no collapse at all.
 
 Positions the call CYCLE supplies are found as a LEAST FIXPOINT, once per
-function, and published as `BodyKeying::cycle_supplied`, one bit per whole input
-slot, on its `Recursive` fact. The cycle of a function is its `static_reach`
+function, and published as `BodyKeying::cycle_supplied`, a `ParamSet` of whole
+input slots with a place for every parameter a function can take, on its
+`Recursive` fact. The cycle of a function is its `static_reach`
 members that reach it back (`cycle_members`, `jobs/keying.rs`); a self-recursive
 function is the cycle of one. `derive_recursive` waits for the `LoweredBody` of
 every member and reads each direct call among them. A position (function, slot,
