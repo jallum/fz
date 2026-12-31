@@ -17,11 +17,15 @@
     {
       "text": "USER DECISION 2026-12-31 (relayed by elixir-parity 1798727867; the user's reply verbatim: 'Accepted'): the 01817 drain-pin rise is APPROVED: fz2_cli the_drain_arbiter_publishes_readiness_only_movement...: ActivationAnalyzed 31-\u003e32, CallSiteTargets 35-\u003e36, ReturnType 31-\u003e32 (work falls: jobs 627-\u003e625, analyses 93-\u003e91, activations 36-\u003e35). EP commits, moves onto the rebased stack, gates, then sends the push notice.",
       "timestamp": "2026-12-31T14:38:08Z"
+    },
+    {
+      "text": "DONE ACCEPTED (coordinator): d80f6eed8 on #1704, CI run 52984413758 success AT that head (gh verified; ls-remote fz-ugf = d80f6eed8). Pin rise approved by the user ('Accepted'). Closes only after the user merges #1704 and a develop push CI run containing it is green. Note: the 01152 membership pins in the done-when concern fz-mue.147's faithful port (not on this branch); the ticket's own red is the telemetry test.",
+      "timestamp": "2026-12-31T15:09:08Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A call through a struct's own module dispatches each struct to its own module, never across every pair",
   "type": "bug",
-  "updated_at": "2026-12-31T14:38:08Z"
+  "updated_at": "2026-12-31T15:09:08Z"
 }
