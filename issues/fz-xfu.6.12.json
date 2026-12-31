@@ -22,7 +22,7 @@
   ],
   "priority": 2,
   "status": "open",
-  "title": "Runtime demand walks the pruned body",
+  "title": "Pruning keeps the body's own entry ids: delete the renumbering, original_entry_ids and the translations; later steps skip dropped entries",
   "type": "task",
-  "updated_at": "2026-12-31T23:19:33Z"
+  "updated_at": "2026-12-31T23:20:15Z"
 }
