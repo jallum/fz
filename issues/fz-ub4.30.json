@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T07:52:33Z",
+  "description": "Unchanged-source audit on ffd84d945ffc56f5b46a883f49e8d3ed69d0ff2b, Elixir 1.19.5 and OTP 28.5.0.1.\n\nElixir dbg prints a location, the source expression and a #=\u003e marker, sometimes with multiline formatting. Fz prints the value only. After reading values out of the raw captures, 01168 and 01710 also differ independently in their underlying numbers and have their own tickets.\n\n- fixtures/01162_a_binary_field_nothing_reads_is_only_checked.fz — Elixir exit 0; Fz exits run 0, interp 0, build 0.\n- fixtures/01168_a_whole_byte_integer_field_is_read_the_same_from_every_binary.fz — Elixir exit 0; Fz exits run 0, interp 0, build 0.\n- fixtures/01169_a_value_that_is_not_a_binary_misses_every_binary_match.fz — Elixir exit 0; Fz exits run 0, interp 0, build 0.\n- fixtures/01290_a_caller_reads_a_recursive_decoders_return_type_once.fz — Elixir exit 0; Fz exits run 0, interp 0, build 0.\n- fixtures/01374_a_guard_tests_only_an_operand_that_may_not_be_a_boolean.fz — Elixir exit 0; Fz exits run 0, interp 0, build 0.\n- fixtures/01703_a_receive_binding_the_body_never_reads_is_not_stored.fz — Elixir exit 0; Fz exits run 0, interp 0, build 0.\n- fixtures/01704_a_case_binding_the_arm_never_reads_is_not_handed_to_it.fz — Elixir exit 0; Fz exits run 0, interp 0, build 0.\n- fixtures/01706_a_float_carried_across_a_join_stays_raw.fz — Elixir exit 0; Fz exits run 0, interp 0, build 0.\n- fixtures/01708_a_json_unicode_escape_boxes_no_digit.fz — Elixir exit 0; Fz exits run 0, interp 0, build 0.\n- fixtures/01710_a_json_integer_adds_its_digits_and_overflow_raises.fz — Elixir exit 0; Fz exits run 0, interp 0, build 0.\n- fixtures/01745_a_struct_update_stores_a_number_held_in_a_register_without_boxing_it.fz — Elixir exit 0; Fz exits run 0, interp 0, build 0.\n- fixtures/01747_a_sent_number_is_not_boxed_from_send_to_receive.fz — Elixir exit 0; Fz exits run 0, interp 0, build 0.\n- fixtures/02109_put_elem_and_setelement_store_an_integer_a_float_and_an_atom_without_boxing_it.fz — Elixir exit 0; Fz exits run 0, interp 0, build 0.\n\nReproduce by passing the original fixture path and its declared arguments to Elixir and running its named trials in cargo test --test fixture_matrix. The parent epic carries raw captures.",
+  "id": "fz-ub4.30",
+  "labels": [],
+  "parent": "fz-ub4",
+  "priority": 2,
+  "status": "open",
+  "title": "Fz dbg output omits the expression and location Elixir includes",
+  "type": "task",
+  "updated_at": "2026-12-31T07:52:33Z"
+}
