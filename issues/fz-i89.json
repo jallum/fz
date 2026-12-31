@@ -37,11 +37,15 @@
     {
       "text": "DECIDED 2026-12-31 by the user (verbatim): 'i think the diagnostic is the right move here. this is a real problem that could silently blow up something if `any` is smuggled as an `integer`, like in this instance.' and 'i think we can make this a compiler error if the diagnostic is _excellent_.' Reading STRICT: a @spec whose return is tighter than what the body computes is a compile error; the diagnostic writes the fix (case/guard on the returned value: 'case x do i when is_integer(i) -\u003e i end', or a wider spec). The spec seed in refine_observed_return goes. Evidence: fz-probes/sc309/spec/table.txt (base wrong answers: n/is_integer, mk_shrunk, mk_fake with doors disagreeing); Dialyzer reads specs as a seed (fz-probes/sc309/dialyzer/), fz can't because it compiles on its beliefs. Cost measurement (lib + fixture functions whose computed return is wider than their spec) running. Proposal page: https://claude.ai/artifact/AfXCY4myEAa4tP6iZioWZ6",
       "timestamp": "2026-12-31T19:12:34Z"
+    },
+    {
+      "text": "USER DECISION, 2026-12-31 (relayed verbatim by elixir-parity 1798744354, heard directly by EP): 'i think the diagnostic is the right move here. this is a real problem that could silently blow up something if `any` is smuggled as an `integer`, like in this instance.' Prior message (verbatim): 'i think we can make this a compiler error if the diagnostic is _excellent_.' EP's READING (labelled as theirs): STRICT. A @spec whose return is tighter than what the body computes is a compile error (spec/unproven-return) whose diagnostic WRITES THE FIX (a case/guard on the returned value, or a wider spec). Supersedes the seed in refine_observed_return (jobs/semantic.rs ~3269). Dialyzer reads specs as a seed (fz-probes/sc309/dialyzer/); fz cannot, because it compiles on its beliefs. EP's consequence (stated to the user): a written %S{} type stays OPEN by design (the only fix for an unproven return is a pattern, which proves only an open %S{}); fz-sc8.309 = built values closed, patterns and written types open; no follow-up ticket; the x_handbuilt refusal disappears. NEXT (EP): (1) fz-sc8.309 for landing on #1704 (tree v), written types open; (2) measure the cost of strict: spec'd functions in lib/ and fixtures whose computed return is wider than their spec (tree u, instrumentation only). NOTE for the board: fz-qb4 (A body whose reachable return is wholly outside its @spec result is a compile error; blocked by this ticket) is the narrow cousin of the strict rule: reconcile when the measurement lands. fz-sc8.354/.360 (Stream chain) were filed against the run-time-enforce design: whether they still block under strict is for EP's measurement to answer (they stay as blockers until it does).",
+      "timestamp": "2026-12-31T19:12:55Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A caller trusts only a @spec result that something proved",
   "type": "bug",
-  "updated_at": "2026-12-31T19:12:34Z"
+  "updated_at": "2026-12-31T19:12:55Z"
 }
