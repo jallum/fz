@@ -16,9 +16,9 @@
       "timestamp": "2026-12-29T19:36:07Z"
     }
   ],
-  "priority": 2,
+  "priority": 1,
   "status": "open",
   "title": "[BUG] A list's heads merge before its tails, once each: a second normal-form pass changes nothing",
   "type": "bug",
-  "updated_at": "2026-12-31T06:34:45Z"
+  "updated_at": "2026-12-31T06:35:07Z"
 }
