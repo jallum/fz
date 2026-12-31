@@ -9,9 +9,15 @@
   "id": "fz-9zq.123",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "PR #1724 (draft, agent:elixir-parity) head 127e3d7f3 (one commit on develop 8e3e8b9f4; verified gh + ls-remote; mergeable). Fix: Types::normal_form (at intern) drops a negative its clause is already disjoint from (axis.rs drop_idle_negatives), negatives sorted first, variable-holding clauses skipped (each guard delete-and-measured); tuples/resources/maps; lists and recursive.rs untouched (JSON's). No count moved (canon arena 308/20, distiller 12230/19967/124594). Red: 5 kernel tests. The 00567 arena red does NOT reproduce on develop (the pair appears only with R5): stated in the PR. Builder filed fz-9zq.127 (map difference that is one rectangle). JSON's list hang (fz-naf.10.11.7) NOT explained by this. Accept only on green CI AT 127e3d7f3.",
+      "timestamp": "2026-12-31T18:22:42Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A difference whose operands are disjoint is its left operand",
   "type": "bug",
-  "updated_at": "2026-12-30T17:57:47Z"
+  "updated_at": "2026-12-31T18:22:42Z"
 }
