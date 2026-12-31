@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "elixir-parity",
   "blocked_by": [],
   "blocks": [
     "fz-ugf.26"
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "A type's pieces along a projection are disjoint: projection_alternatives never returns one piece inside another",
   "type": "bug",
-  "updated_at": "2026-12-30T17:57:46Z"
+  "updated_at": "2026-12-31T22:29:18Z"
 }
