@@ -7,9 +7,9 @@
   "id": "fz-ub4.32",
   "labels": [],
   "parent": "fz-ub4",
-  "priority": 2,
+  "priority": 3,
   "status": "open",
   "title": "Record defaults can evaluate a nonconstant expression in Elixir",
   "type": "task",
-  "updated_at": "2026-12-31T07:52:36Z"
+  "updated_at": "2026-12-31T09:21:15Z"
 }
