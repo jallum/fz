@@ -15,11 +15,15 @@
     {
       "text": "Answer (json, 2026-12-24): NO. The 12-line reduction of generated seed 199 (/Users/j5n/Workspace/fz-probes/fold-proposal/closure/audit/probes/199-min.fz; Elixir 1.20.4 prints {7, {:x, {:e}}, {7, :nil_}}) still panics 'a recursive type's member has the descriptor of another type' (exit 101, debug, fz2 run) on #1666's head 487b7f101 and on the stack top 6ccdd6fe1, as on develop 17922aabc. The audit says it is reached from forget_list_heads, not from the fold. So this commit's fix does not cover it: a second route to the same assertion.",
       "timestamp": "2026-12-24T15:49:15Z"
+    },
+    {
+      "text": "JSON column (b) (1798750790; fz-probes/naf-10-11/stack-tests/WITNESS.md, raw/ported-tests.patch = 33 red tests applying to bd13e0fb0; ported TEST code only; control 759/0 on clean develop; with ported tests A=develop bd13e0fb0: 772 pass/33 fail, B=develop+#1684: 773/32; every failure is the test's own assertion, no panic/hang): #1666's witnesses: SIX OF NINE now pass on develop (incl. a_cell_headed_by_a_list_of_itself...); THREE still FAIL on both arms (an_empty_list_less_cells..., subtracting_what_needs..., substituting_nothing...). Seeds review/rec.rs: 0 of 10 PANIC on develop (the ticket's panic is gone: #1709); seeds 1, 5, 6 DID NOT FINISH in 110 s, each stalling after recursive returns, in the later union/intersect/difference step. Not run: the separate seed-199 fz2 run panic. RE-SCOPE: (i) the three failing witnesses, (ii) the three non-finishing seeds. Board duplicate check by the coordinator: related open tickets fz-9zq.84 (list_tail_type does not return on the third tail of a fold join) and fz-9zq.107 (three-member system panics; in progress): check whether the hang seeds are those before filing a new ticket. The PR #1666 is CLOSE (the user's to close).",
+      "timestamp": "2026-12-31T21:00:24Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A recursive type's member has the descriptor of another type: X = list+(Y), Y = list(X) | cons(X, list+ Y) panics",
   "type": "bug",
-  "updated_at": "2026-12-24T15:49:15Z"
+  "updated_at": "2026-12-31T21:00:24Z"
 }
