@@ -13,11 +13,16 @@
     {
       "text": "PAPER (remediation 1798610887; fz-probes/none-unknown/xfu612/PAPER.md; tree 3ec8c203d; probe xfu612/apply.py): VERDICT: do not build as written. FACTS: as_lowered already gone (.6.11); ExecutableFacts.reached_entries cannot go (pruning itself pruned_body.rs:30 and prepare_runtime_demand_type_inputs executable_facts.rs:732 read it): only RuntimeDemandFacts::reaches (one caller, a binary search) would go; walking the pruned body re-keys entry_capture_demands (the only entry-keyed demand result) to pruned ids, but its two readers (jobs/transport.rs:605, jobs/backend.rs:605) key by TransportPosition::EntryCapture.entry, an ORIGINAL id: A) translate back = a reverse map + two translations to remove one binary search: more added than removed: REJECTED; B) move transport positions to pruned ids = one entry id space after pruning: removes original_entry_ids everywhere and five translation sites, but re-keys transport (resume/capture readers of facts.body, transport_layouts, OutcomeSubject clause owners) and changes every dump that prints entry ids. SCALE (matrix, per process): 1,047,535 entries kept, 15,524 stubs (1.5%): dispatch 12,430, deliver 1,689, try 1,408, if/receive 0; #1704 removes the dispatch ones leaving ~3,100 (0.3%); distiller: demand visits to unreached entries 1.0% of one ~10% job. PROPOSAL 1: close .6.12 or retitle 'After pruning there is one entry id space' (design B), parked behind #1704, off this epic's path (motive: one id space, not demand-walk cycles). COORDINATOR: .6.12's done-when CHANGES under either option: that is the user's word; no close, no retitle until then (Remediation's design B stays recorded as the candidate).",
       "timestamp": "2026-12-30T06:08:41Z"
+    },
+    {
+      "text": "USER, verbatim (2026-12-31, remediation session): \"why do we bother to renumber? seems like neatness where it doesn't matter.\" and, to the ask to change this ticket to \"Pruning keeps the body's own entry ids\", \"proceed.\" EXPERIMENT (tree 84f61e275, xfu612/keep-entry-ids.patch): no renumbering, dropped entries left as empty stubs: 124 lines gone from pruned_body.rs before the translation sites; exit code and stdout length equal on every fixture compared; distiller +11 steps, +30 reads; backend dumps +2.3% (later steps still visit the stubs; the real change must skip them). Library and matrix tests on it: running, result to follow here. Waits for #1704.",
+      "author": "remediation",
+      "timestamp": "2026-12-31T23:19:33Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Runtime demand walks the pruned body",
   "type": "task",
-  "updated_at": "2026-12-30T06:08:41Z"
+  "updated_at": "2026-12-31T23:19:33Z"
 }
