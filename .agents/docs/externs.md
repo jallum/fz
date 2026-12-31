@@ -991,8 +991,15 @@ passed to it gets an entry that takes any argument (see
 [A function handed to a caller nobody sees](semantic-fixpoint.md#a-function-handed-to-a-caller-nobody-sees)),
 which costs code and loses nothing. Writing it on an extern that passes a value
 on is a false promise, and the function can then run on a value it was not
-compiled for. An extern that borrows one argument and passes on another is
-left unmarked.
+compiled for. Nothing refuses a false promise: the compiler sees the declaration
+and never the native code, so whoever writes the native code answers for the
+mark, as they do for the declared types. An extern that borrows one argument and
+passes on another is left unmarked.
+
+Because each mark is a promise nobody checks, only an extern whose mark makes
+programs smaller carries one. In `lib` those are `fz_inspect`, `fz_list_length`,
+`fz_map_put` and `fz_value_cmp_ref`: without the mark, a program that uses them
+on a value holding a function can grow to several times its size.
 
 ### A call that delivers its argument
 

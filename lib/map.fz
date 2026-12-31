@@ -511,7 +511,7 @@ defmodule Map do
   def delete(map, key) when is_map(map), do: fz_map_delete(map, key)
   def delete(map, _key), do: __raise__(%BadMapError{term: map}, {:badmap, map})
 
-  extern "fz" defp fz_map_delete(map, stored_value) :: map, borrows: true
+  extern "fz" defp fz_map_delete(map, stored_value) :: map
 
   @doc """
   Returns the entries as a `{key, value}` list, in the map's iteration order.

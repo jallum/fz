@@ -281,5 +281,5 @@ defmodule :maps do
   defp from_list_failed(:not_a_proper_list), do: Kernel.__badarg__("not a proper list")
   defp from_list_failed(:not_a_list), do: Kernel.__badarg__("not a list")
 
-  extern "fz" defp fz_map_from_list(stored_value) :: map | :not_a_pair | :not_a_proper_list | :not_a_list, borrows: true
+  extern "fz" defp fz_map_from_list(stored_value) :: map | :not_a_pair | :not_a_proper_list | :not_a_list
 end

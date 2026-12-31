@@ -126,7 +126,7 @@ defmodule Kernel do
 
   defp checked_inspect_options(_, _), do: raise(%ArgumentError{message: "inspect/2 options must be a keyword list"})
 
-  extern "fz" defp fz_inspect_with(stored_value, keyword) :: utf8, borrows: true
+  extern "fz" defp fz_inspect_with(stored_value, keyword) :: utf8
 
   @doc """
   Raises `value` as a throw: the nearest `catch` clause that takes a throw
@@ -1030,14 +1030,14 @@ defmodule Kernel do
   def __construction_failed__(segments),
     do: __raise__(%ArgumentError{message: fz_construction_failure_message(segments)}, :badarg)
 
-  extern "fz" defp fz_construction_failure_message(list) :: binary, borrows: true
+  extern "fz" defp fz_construction_failure_message(list) :: binary
 
   # `unquote(value)` inside a quote is lowered to a test of `value` and, when
   # it is not quoted code, a raise of `ArgumentError`: Elixir's `quote` builds
   # a call of `:elixir_quote.unquote/1` that raises the same way.
-  extern "fz" defp fz_shallow_valid_ast(stored_value) :: boolean, borrows: true
+  extern "fz" defp fz_shallow_valid_ast(stored_value) :: boolean
 
-  extern "fz" defp fz_unquote_raise(stored_value) :: none, borrows: true, raises: ArgumentError
+  extern "fz" defp fz_unquote_raise(stored_value) :: none, raises: ArgumentError
 
   # Unary minus. Every binary operator is a typed clause family, so a
   # dynamically-typed operand dispatches; unary minus was lowered straight to
@@ -2245,7 +2245,7 @@ defmodule Kernel do
   extern "C" defp fz_op_eq_if(integer, float) :: boolean
   extern "C" defp fz_op_eq_fi(float, integer) :: boolean
   extern "fz" defp fz_op_eq_bb(binary, binary) :: boolean
-  extern "fz" defp fz_op_eq(stored_value, stored_value) :: boolean, borrows: true
+  extern "fz" defp fz_op_eq(stored_value, stored_value) :: boolean
 
   @doc """
   Returns whether `left` and `right` are not equal; the negation of `==/2`.
@@ -2277,7 +2277,7 @@ defmodule Kernel do
   extern "C" defp fz_op_neq_if(integer, float) :: boolean
   extern "C" defp fz_op_neq_fi(float, integer) :: boolean
   extern "fz" defp fz_op_neq_bb(binary, binary) :: boolean
-  extern "fz" defp fz_op_neq(stored_value, stored_value) :: boolean, borrows: true
+  extern "fz" defp fz_op_neq(stored_value, stored_value) :: boolean
 
   # `===` asks whether two values are the same value, where `==` compares
   # numbers by value: `1 == 1.0` is true and `1 === 1.0` is false. Membership,
@@ -2312,7 +2312,7 @@ defmodule Kernel do
 
   extern "C" defp fz_op_identical_ii(integer, integer) :: boolean
   extern "C" defp fz_op_identical_ff(float, float) :: boolean
-  extern "fz" defp fz_op_identical(stored_value, stored_value) :: boolean, borrows: true
+  extern "fz" defp fz_op_identical(stored_value, stored_value) :: boolean
 
   @doc """
   Returns whether `left` and `right` are not the same value; the negation
@@ -2342,5 +2342,5 @@ defmodule Kernel do
 
   extern "C" defp fz_op_not_identical_ii(integer, integer) :: boolean
   extern "C" defp fz_op_not_identical_ff(float, float) :: boolean
-  extern "fz" defp fz_op_not_identical(stored_value, stored_value) :: boolean, borrows: true
+  extern "fz" defp fz_op_not_identical(stored_value, stored_value) :: boolean
 end

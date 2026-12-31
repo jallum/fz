@@ -130,12 +130,12 @@ defmodule :erlang do
     raises: ArgumentError, reason: :badarg,
     do: fz_tuple_put(tuple, index - 1, value)
 
-  extern "fz" defp fz_tuple_put(tuple, integer, stored_value) :: tuple, borrows: true
+  extern "fz" defp fz_tuple_put(tuple, integer, stored_value) :: tuple
 
   @spec list_to_tuple(any) :: tuple
   def list_to_tuple(list) when is_list(list), raises: ArgumentError, reason: :badarg, do: fz_list_to_tuple(list, length(list))
 
-  extern "fz" defp fz_list_to_tuple(maybe_improper_list(any, any), integer) :: tuple, borrows: true
+  extern "fz" defp fz_list_to_tuple(maybe_improper_list(any, any), integer) :: tuple
 
   @doc """
   Returns the `index`th element of `tuple`, counting from 1.
