@@ -7,9 +7,15 @@
   "id": "fz-ub4.40",
   "labels": [],
   "parent": "fz-ub4",
+  "comments": [
+    {
+      "text": "bugs-and-cleanup: Elixir's answer depends on its atom table (String.to_existing_atom in tag_option: a fresh name is :unknown and normalize_value swallows the next token; an existing atom under strict is :undefined and doesn't). Measured: --bogus x / -z x swallow in Elixir, --ok x / --help x / --name x don't. fz deliberately never swallows (moduledoc, fz-sc8.16). Design question sent to the Coordinator; probe fz-probes/ub4-40/cases.{exs,fz}.",
+      "timestamp": "2026-12-31T19:32:52Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "OptionParser.parse with strict: reads a --no- prefix of an undeclared switch as Elixir does",
   "type": "bug",
-  "updated_at": "2026-12-31T19:30:08Z"
+  "updated_at": "2026-12-31T19:32:52Z"
 }
