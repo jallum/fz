@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "codex-fixture-audit",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T07:52:36Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Record defaults can evaluate a nonconstant expression in Elixir",
   "type": "task",
-  "updated_at": "2026-12-31T09:21:15Z"
+  "updated_at": "2026-12-31T15:42:11Z"
 }
