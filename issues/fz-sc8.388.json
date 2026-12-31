@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "make-distiller-fast",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-02T23:58:43Z",
@@ -25,5 +25,5 @@
   "status": "open",
   "title": "[BUG] The distiller's compile inside the coverage build fits the 15 s drive limit with room",
   "type": "bug",
-  "updated_at": "2026-12-31T20:24:33Z"
+  "updated_at": "2026-12-31T21:05:39Z"
 }
