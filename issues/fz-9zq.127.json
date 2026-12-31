@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T18:12:25Z",
+  "description": "Found building fz-9zq.123 (kernel test of_two_negatives_that_take_the_same_away_one_stays_whatever_the_order). FACT: %{k: int | atom} less %{k: int} interns as '%{:k: int | atom} \u0026 not(%{:k: int})', beside its plain equal %{k: atom}: two ids for one type. The tuple axis already has this rule (Types::normalize_tuple_coordinate_difference: P less N, where N covers P on every coordinate but one, is the rectangle P with that coordinate P_k less N_k); the map axis has none. Related, not equal: fz-9zq.117 (a union of map pieces equal to a map difference), fz-9zq.32 (map clauses that differ only in keys fuse). DONE WHEN: a red kernel test (that pair, one id, value checked on both sides) is green through the map normal form; pins only fall; workspace gate + matrix.",
+  "id": "fz-9zq.127",
+  "labels": [],
+  "parent": "fz-9zq",
+  "priority": 2,
+  "status": "open",
+  "title": "A map difference that is one rectangle is written as that rectangle",
+  "type": "bug",
+  "updated_at": "2026-12-31T18:12:25Z"
+}
