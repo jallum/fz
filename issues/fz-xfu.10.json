@@ -77,11 +77,15 @@
     {
       "text": "USER ANSWERS on the paper (relayed verbatim by remediation 1798732041): '1. agreed. 2. explain how these would work. 3. yes'. (1) DECIDED: an extern hands its arguments over unless it declares otherwise. (3) DECIDED: run-time apply is its own ticket: filed as fz-xfu.16 (blocked by fz-xfu.10). (2) OPEN: forward fact vs backward mark: remediation is explaining both to the user; no build until they choose. P0 stays open.",
       "timestamp": "2026-12-31T15:47:41Z"
+    },
+    {
+      "text": "USER DECISION on question 2 (relayed verbatim by remediation 1798732170): 'option 2 feels like the more ./northstar.html approach.' Remediation reads it as: the FORWARD fact (second approach), with go-ahead for its first step (their reading, not the user's words). STARTED: the forward record only, as ordinary work-graph facts, no change to compiled output. GATE: contains every function the backward mark recorded on the 177 programs and 1,889 fixtures; distiller at or under 20,025 derivations; if either fails, stop and report. FILES: src/compiler2 facts, jobs/runtime_demand.rs, jobs/semantic.rs. P0 stays open.",
+      "timestamp": "2026-12-31T15:49:51Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-31T15:47:41Z"
+  "updated_at": "2026-12-31T15:49:51Z"
 }
