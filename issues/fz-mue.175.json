@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T20:50:14Z",
+  "description": "Leftover of fz-mue.174, found by bugs-and-cleanup (1798750181). COORDINATOR RAN THE ISOLATED ONE-LINER under Elixir 1.19.5 (fz-probes/pr1704/mixed.fz: n = 1; case \u003c\u003c2, \"abcd\"\u003e\u003e do \u003c\u003cn::8, h::binary-size(^n + n), _::binary\u003e\u003e -\u003e IO.inspect({n, h}) end) and it prints {2, \"abc\"} (^n is the outer 1, n is the segment's 2, size 3). fz refuses loudly (a name written both pinned and bare in one size). Board searched (both pinned, size expression): only fz-mue.23 (closed, adjacent). DONE-WHEN: the repro prints {2, \"abc\"} on interp, run and build; fixture from the 02550-02559 block; blocked by fz-mue.174 landing.",
+  "id": "fz-mue.175",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "A size expression may read a name both pinned and from an earlier segment, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-12-31T20:50:14Z"
+}
