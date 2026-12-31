@@ -34,11 +34,15 @@
     {
       "text": "SCOPE (coordinator 2026-12-31): this PR (cfa's, user-approved spawn/1-only) covers spawn/1. spawn_monitor/1 and spawn_link/1 are SPLIT to a new ticket (see board: child of fz-mue, blocked by this one), not dropped. When this lands: retitle to spawn/1 only.",
       "timestamp": "2026-12-31T22:33:05Z"
+    },
+    {
+      "text": "#1730 GREEN at 4860e747a334c794401b48bc2d4aa8d3a7cc067e (lint+test success; head verified gh + ls-remote; merge ref = develop 84f61e275 + 4860e747a, fresh). ACCEPTED: ready for the user. Closes only after merge + a green develop PUSH run; fz-ub4.39 after that too (retitle this to spawn/1 only on landing; spawn_monitor/link = fz-mue.177).",
+      "timestamp": "2026-12-31T23:24:19Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "spawn/1, spawn_monitor/1 and spawn_link/1 given a value that is not a function raise ArgumentError, as in Elixir (a function of the wrong arity keeps fz's caller-side refusal: a deliberate deviation)",
   "type": "bug",
-  "updated_at": "2026-12-31T22:33:05Z"
+  "updated_at": "2026-12-31T23:24:19Z"
 }
