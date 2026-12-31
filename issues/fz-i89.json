@@ -33,11 +33,15 @@
     {
       "text": "EVIDENCE from elixir-parity (1798742545; spec probe fz-probes/sc309/spec/table.txt; Elixir 1.19.5, base d80f6eed8, three doors, values direct and by message): refine_observed_return (jobs/semantic.rs ~3269; applied ~813, ~2347, ~2575) intersects an any body return with the spec's return UNCHECKED. ON BASE: (a) @spec n :: integer returning :atom by message: is_integer folds true (Elixir false); (b) @spec mk_shrunk :: %S{} returning a struct without :b: case keeps %{b: _} (Elixir :no_b); (c) @spec mk_fake :: %S{} returning %{}: run/build true, interp false (doors disagree). Parameters are fine: a written %S{} never decides anything on a parameter.",
       "timestamp": "2026-12-31T18:43:11Z"
+    },
+    {
+      "text": "DECIDED 2026-12-31 by the user (verbatim): 'i think the diagnostic is the right move here. this is a real problem that could silently blow up something if `any` is smuggled as an `integer`, like in this instance.' and 'i think we can make this a compiler error if the diagnostic is _excellent_.' Reading STRICT: a @spec whose return is tighter than what the body computes is a compile error; the diagnostic writes the fix (case/guard on the returned value: 'case x do i when is_integer(i) -\u003e i end', or a wider spec). The spec seed in refine_observed_return goes. Evidence: fz-probes/sc309/spec/table.txt (base wrong answers: n/is_integer, mk_shrunk, mk_fake with doors disagreeing); Dialyzer reads specs as a seed (fz-probes/sc309/dialyzer/), fz can't because it compiles on its beliefs. Cost measurement (lib + fixture functions whose computed return is wider than their spec) running. Proposal page: https://claude.ai/artifact/AfXCY4myEAa4tP6iZioWZ6",
+      "timestamp": "2026-12-31T19:12:34Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A caller trusts only a @spec result that something proved",
   "type": "bug",
-  "updated_at": "2026-12-31T18:43:11Z"
+  "updated_at": "2026-12-31T19:12:34Z"
 }
