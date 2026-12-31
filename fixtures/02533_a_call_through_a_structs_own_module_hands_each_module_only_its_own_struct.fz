@@ -1,0 +1,73 @@
+#---
+# purpose: "m.f(s), with m the module of the struct s is (bound by %m{} = s or read as s.__struct__), calls the f of s's own module with s alone: over Circle | Square, Circle.area/1 is analysed on Circle and Square.area/1 on Square, whether s is a parameter or the result of a call; a plain map that names a module in __struct__ is dispatched like the struct it names"
+# oracle: self
+# oracle.stamp: cbc5dcdd77542dd8
+# root: main/0
+# snapshot.call_edges: call_edges
+#---
+#
+# Elixir guarantees the module is the struct's own, so a function whose head
+# matches only one struct is never called with another.
+defmodule Circle do
+  defstruct [:radius]
+  def area(%Circle{radius: r}), do: 3 * r * r
+end
+
+defmodule Square do
+  defstruct [:side]
+  def area(%Square{side: s}), do: s * s
+end
+
+defmodule Greeting do
+  defstruct [:name]
+  def hello(%{name: name}), do: "hello " <> name
+end
+
+defmodule Farewell do
+  defstruct [:name]
+  def hello(%{name: name}), do: "goodbye " <> name
+end
+
+defmodule Shapes do
+  def pick(n) do
+    if n > 1, do: %Circle{radius: n}, else: %Square{side: n}
+  end
+
+  def by_pattern(%module{} = shape), do: module.area(shape)
+
+  def by_field(shape), do: shape.__struct__.area(shape)
+
+  def by_awaited_call(n) do
+    case pick(n) do
+      %module{} = shape -> module.area(shape)
+    end
+  end
+end
+
+defmodule Named do
+  def pick(n) do
+    if n > 1,
+      do: %{__struct__: Greeting, name: "ann"},
+      else: %{__struct__: Farewell, name: "bob"}
+  end
+
+  def by_pattern(%module{} = named), do: module.hello(named)
+
+  def by_field(named), do: named.__struct__.hello(named)
+end
+
+defmodule Main do
+  def main() do
+    n = length(System.argv()) + 1
+    IO.inspect(Shapes.by_pattern(Shapes.pick(n)))
+    IO.inspect(Shapes.by_pattern(Shapes.pick(n + 2)))
+    IO.inspect(Shapes.by_field(Shapes.pick(n)))
+    IO.inspect(Shapes.by_field(Shapes.pick(n + 2)))
+    IO.inspect(Shapes.by_awaited_call(n))
+    IO.inspect(Shapes.by_awaited_call(n + 2))
+    IO.inspect(Named.by_pattern(Named.pick(n + 1)))
+    IO.inspect(Named.by_field(Named.pick(n)))
+  end
+end
+
+Main.main()

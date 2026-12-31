@@ -1198,6 +1198,34 @@ fn a_type_names_its_one_struct_only_when_every_value_is_that_struct() {
 }
 
 #[test]
+fn the_maps_naming_a_module_are_its_structs_whatever_fields_they_hold() {
+    let mut t = Types::new();
+    let key = |name: &str| MapKey::Atom(name.to_string());
+    let point = ModuleName::from_segments(vec!["Point".into()]);
+    let size = ModuleName::from_segments(vec!["Size".into()]);
+    let int = t.int();
+    let a_point = t.struct_map(&point, &[(key("x"), int)]);
+    let a_size = t.struct_map(&size, &[(key("w"), int)]);
+    let either = t.union(a_point, a_size);
+    let point_atom = t.atom_lit(&point.atom_name());
+    let points = t.maps_naming(point_atom);
+
+    let own = t.intersect(either, points);
+    assert!(
+        t.is_equivalent(&own, &a_point),
+        "of Point | Size, only the Point names Point"
+    );
+    let other = t.intersect(a_size, points);
+    assert!(t.is_empty(&other), "a Size never names Point");
+    let plain = t.map(&[(key("x"), int)]);
+    let plain_point = t.intersect(plain, points);
+    assert!(
+        !t.is_empty(&plain_point),
+        "a map that writes the key by hand names the module too"
+    );
+}
+
+#[test]
 fn listed_structs_names_each_struct_a_type_can_be() {
     let mut t = Types::new();
     let key = |name: &str| MapKey::Atom(name.to_string());

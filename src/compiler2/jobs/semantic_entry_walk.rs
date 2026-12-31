@@ -300,7 +300,11 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                 arg_types,
                 &mut self.walk.call(callsite, values),
             )?,
-            DirectCallee::ModuleValue { module, function } => {
+            DirectCallee::ModuleValue {
+                module,
+                function,
+                struct_argument,
+            } => {
                 let Some(module_ty) = value_ty(values, *module) else {
                     return Ok(self.reached_without(callsite, UnknownWhy::ModuleValueOperand));
                 };
@@ -312,6 +316,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                     module_ty,
                     function,
                     arg_types,
+                    *struct_argument,
                     &mut self.walk.call(callsite, values),
                 )?
             }

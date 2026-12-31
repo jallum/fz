@@ -482,7 +482,10 @@ pub struct CallTargetSummary<R = PathResult> {
     /// the target was chosen by narrowing it: nothing says the value ever
     /// reaches this target, and the call faulting here proves nothing about
     /// the call site. Only a protocol dispatch chooses targets by their
-    /// argument; every other target takes exactly what was sent.
+    /// argument. A call on a module value that is an argument's `__struct__`
+    /// hands each target only that argument's structs of its own module, but
+    /// the module value chose the target, and every value it chose it for
+    /// reaches it.
     pub narrowed: bool,
     /// The semantic call surface this callsite can send to the callee.
     ///

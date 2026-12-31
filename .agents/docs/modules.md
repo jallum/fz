@@ -399,9 +399,10 @@ count that name as a use of the variable, so `value = 3; value(1)` warns that
 `m` holds. A field read is the same syntax without the call (`m.f`), and
 `m.f.(a)` calls the closure that field holds. Body lowering emits
 `LoweredTail::DirectCall` whose callee is
-`DirectCallee::ModuleValue { module, function }`: the value of `m`, lowered
-before the arguments, and the name `f`. The module is not one of the call's
-arguments.
+`DirectCallee::ModuleValue { module, function, struct_argument }`: the value
+of `m`, lowered before the arguments, the name `f`, and the argument whose
+`__struct__` `m` is, when the body says so. The module is not one of the
+call's arguments.
 
 Semantic analysis resolves the call from the type of `m`
 (`jobs::semantic::resolve_module_value_call`, `module_value_receiver`). The
@@ -436,6 +437,24 @@ stands without a row of the caller's behind it. A protocol callback among the
 callees is resolved by `resolve_protocol_call` after the direct callees are
 prepared; that call is all-or-none among its own targets, not with the
 module-value call's other callees.
+
+`m` is the module of one of the call's own arguments when the body reads it
+from that argument's `__struct__`: `%m{} = s; m.f(s)`, `s.__struct__.f(s)`, or
+the same through a `case` on a call's result. Body construction records that
+argument's position in `struct_argument` (`jobs::body::record_struct_arguments`):
+`m` and the argument come from one source (`origin_source_path` over
+`collect_value_origins`), `m` one `__struct__` projection further in. Each
+callee is then handed that argument narrowed (`narrow_input`, which protocol
+dispatch also narrows its receiver with) to `Types::maps_naming` its selector,
+so `Circle.area/1` is analysed on the `%Circle{}` of `Circle | Square` alone
+and `KeyError.message/1` on the rescued `%KeyError{}` alone. A module that no
+value of the argument names is no callee. A direct callee's surface keeps the
+argument as the call holds it: the run-time choice reads `m`, and a narrowed
+surface would test the argument's struct again after `m` named it. A protocol
+callback's targets keep the surface they are chosen among by. The miss keeps
+the unnarrowed arguments. Fixture `02533` pins both spellings on interp, run
+and build, and its call-edge snapshot shows each `area/1` analysed on its own
+struct.
 
 The values no module claims are the receiver's type less the selectors. When
 that is not empty the call has one more target, the miss:

@@ -1811,6 +1811,13 @@ fn resolve_direct_call(
 /// The type has to be a finite set of atoms. One atom leaves one target, an
 /// ordinary direct call; several leave a choice the run-time dispatch makes
 /// by reading the module value.
+///
+/// When `m` is the `__struct__` of the argument at `struct_argument`, each
+/// target is handed that argument narrowed to the maps that name its own
+/// module, and a module no value of the argument names is no target. The
+/// narrowing is what the target is analysed on. The run-time choice reads the
+/// module value, and a surface narrowed the same way would have it test the
+/// argument's struct again after the module named it.
 #[allow(clippy::too_many_arguments)]
 fn resolve_module_value_call(
     world: &mut World,
@@ -1820,6 +1827,7 @@ fn resolve_module_value_call(
     module_ty: Ty,
     function: &str,
     arg_types: Vec<Ty>,
+    struct_argument: Option<usize>,
     call: &mut CallResolution,
 ) -> Result<(Option<CallEmission>, PathResult), WalkStop> {
     if callee_has_no_inhabitants(world.types(), module_ty) || arg_types.iter().any(|arg| world.types().is_empty(arg)) {
@@ -1857,6 +1865,16 @@ fn resolve_module_value_call(
     // wait standing with no row of the caller's behind it.
     let mut planned = Vec::new();
     for (selector, callee) in receiver.callees {
+        let inputs = match struct_argument {
+            Some(index) => {
+                let own_structs = world.types_mut().maps_naming(selector);
+                narrow_input(world, &arg_types, index, own_structs)
+            }
+            None => arg_types.clone(),
+        };
+        if world.types().has_empty_argument(&inputs) {
+            continue;
+        }
         let plan = if world.protocol_callback(callee).is_some() {
             None
         } else {
@@ -1864,14 +1882,14 @@ fn resolve_module_value_call(
                 world,
                 caller,
                 callee,
-                arg_types.clone(),
+                inputs.clone(),
                 callsite.span(),
                 call,
             )?)
         };
-        planned.push((selector, callee, plan));
+        planned.push((selector, callee, inputs, plan));
     }
-    if let Some(unready) = planned.iter().find_map(|(_, _, plan)| match plan {
+    if let Some(unready) = planned.iter().find_map(|(_, _, _, plan)| match plan {
         Some(DirectCallPlan::Done((CallSiteResolution::Unresolved(_), _, awaited))) => Some(*awaited),
         _ => None,
     }) {
@@ -1880,18 +1898,28 @@ fn resolve_module_value_call(
     let mut targets = Vec::new();
     let mut activations = Vec::new();
     let mut call_return = PathResult::NeverReturns(NoReturnWhy::NoTargets);
-    for (selector, callee, plan) in planned {
+    for (selector, callee, inputs, plan) in planned {
+        // A direct callee is chosen by the module value alone, so its surface
+        // keeps the struct argument as the call holds it. A protocol
+        // callback's impls are chosen among by that argument, so theirs keep
+        // what each impl takes.
+        let chosen_by_module_alone = struct_argument.filter(|_| plan.is_some());
         let (resolution, callee_activations, callee_return) = match plan {
-            None => resolve_function_call(world, tel, caller, callee, arg_types.clone(), callsite.span(), call)?,
+            None => resolve_function_call(world, tel, caller, callee, inputs, callsite.span(), call)?,
             Some(DirectCallPlan::Done(resolved)) => resolved,
             Some(DirectCallPlan::Keyed(keyed)) => prepare_keyed_call(world, call, caller, keyed),
         };
         let CallSiteResolution::Resolved(summary) = resolution else {
             return unresolved(callee_return);
         };
-        targets.extend(summary.targets.into_iter().map(|target| CallTargetSummary {
-            selector: Some(selector),
-            ..target
+        targets.extend(summary.targets.into_iter().map(|mut target| {
+            if let Some(index) = chosen_by_module_alone {
+                target.surface_inputs[index] = arg_types[index];
+            }
+            CallTargetSummary {
+                selector: Some(selector),
+                ..target
+            }
         }));
         activations.extend(callee_activations);
         call_return = join_path_results(world.types_mut(), call_return, callee_return);
@@ -2527,7 +2555,7 @@ fn resolve_protocol_call(
         // yet ready may still have its keying facts settled for the row this
         // call holds, asked here rather than waited for a second run.
         for (selected, overlap) in &matches {
-            let held = refine_protocol_target_inputs(world, &input_types, *overlap);
+            let held = narrow_input(world, &input_types, 0, *overlap);
             let _ = world.require_call_key_facts(caller.root, selected.function, &held, call.uses);
         }
         return Ok(unresolved_callee(awaited(call.uses)));
@@ -2546,7 +2574,7 @@ fn resolve_protocol_call(
             keyed = false;
             continue;
         };
-        let refined = refine_protocol_target_inputs(world, &sent, overlap);
+        let refined = narrow_input(world, &sent, 0, overlap);
         let (refined, contract_return_ty, rejection) = refine_function_call_surface(
             world,
             selected.function,
@@ -3616,12 +3644,14 @@ fn narrows_an_argument(types: &Types, sent: &[Ty], input: &[Ty]) -> bool {
         .any(|(sent, input)| types.is_subtype(input, sent) && !types.is_subtype(sent, input))
 }
 
-fn refine_protocol_target_inputs(world: &mut World, input_types: &[Ty], target_ty: Ty) -> Vec<Ty> {
-    let mut refined = input_types.to_vec();
-    if let Some(receiver) = refined.first_mut() {
-        *receiver = world.types_mut().intersect(*receiver, target_ty);
+/// `inputs` with the one at `index` narrowed to its overlap with `target`:
+/// what a target chosen by that input's value is handed.
+fn narrow_input(world: &mut World, inputs: &[Ty], index: usize, target: Ty) -> Vec<Ty> {
+    let mut narrowed = inputs.to_vec();
+    if let Some(input) = narrowed.get_mut(index) {
+        *input = world.types_mut().intersect(*input, target);
     }
-    refined
+    narrowed
 }
 
 fn call_target_summary(

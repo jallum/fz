@@ -22,7 +22,7 @@ use crate::dispatch_matrix::pattern::{
     SourcePatternRows, pattern_dispatch_from_source, pattern_dispatch_from_source_with_resolver,
 };
 use fz_runtime::any_value::ValueKind;
-use fz_runtime::module_name::RESOURCE_PAYLOAD_FIELD;
+use fz_runtime::module_name::{RESOURCE_PAYLOAD_FIELD, STRUCT_MODULE_FIELD};
 
 use crate::function_surface::FunctionSurface;
 use crate::ground_value::GroundValue;
@@ -1888,6 +1888,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                         callee: DirectCallee::ModuleValue {
                             module,
                             function: function.to_string(),
+                            struct_argument: None,
                         },
                         args: lowered_args,
                     });
@@ -3903,6 +3904,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         .with_entry_plan(entry_plan);
         drop_unread_outcome_arguments(&mut body);
         self.construct_entry_captures(&mut body);
+        record_struct_arguments(&mut body);
         body
     }
 
@@ -4344,6 +4346,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             callee: DirectCallee::ModuleValue {
                 module,
                 function: function.function.to_string(),
+                struct_argument: None,
             },
             args: args.into_iter().map(shared_arg).collect(),
         });
@@ -4599,6 +4602,66 @@ fn list_source_origin(
 }
 
 type SourcePath = (SubjectOriginRoot, Vec<crate::dispatch_matrix::ProjectionKind>);
+
+/// Marks each call `m.f(..)` whose module `m` is the `__struct__` of one of
+/// its arguments, read from the same source the argument is.
+fn record_struct_arguments(body: &mut LoweredBody) {
+    use super::super::executable_facts::collect_value_origins;
+    let LoweredBody::Clauses { entries, .. } = &*body;
+    let module_calls = entries
+        .iter()
+        .enumerate()
+        .filter_map(|(entry, lowered)| match &lowered.tail {
+            LoweredTail::DirectCall {
+                callee: DirectCallee::ModuleValue { module, .. },
+                args,
+                ..
+            } => Some((ControlEntryId::from_u32(entry as u32), *module, args)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    if module_calls.is_empty() {
+        return;
+    }
+    let origins = collect_value_origins(body, None);
+    let struct_arguments = module_calls
+        .into_iter()
+        .filter_map(|(entry, module, args)| Some((entry, struct_argument(body, &origins, module, args)?)))
+        .collect::<Vec<_>>();
+    for (entry, argument) in struct_arguments {
+        body.set_struct_argument(entry, argument);
+    }
+}
+
+/// The position of the argument whose `__struct__` `module` is: the one read
+/// from the source `module` was read from, one projection short of it.
+fn struct_argument(
+    body: &LoweredBody,
+    origins: &ValueMap<super::super::executable_facts::TransportOrigin>,
+    module: ValueId,
+    args: &[CallArg],
+) -> Option<usize> {
+    use super::super::executable_facts::TransportOrigin;
+    let source_of = |value| origin_source_path(body, origins, &TransportOrigin::LocalValue(value));
+    let (root, mut path) = source_of(module)?;
+    if !path.pop().is_some_and(|last| names_struct_module(&last)) {
+        return None;
+    }
+    let structure = Some((root, path));
+    args.iter().position(|arg| source_of(arg.value) == structure)
+}
+
+/// Whether a projection reads a map's `__struct__`.
+fn names_struct_module(kind: &crate::dispatch_matrix::ProjectionKind) -> bool {
+    use crate::dispatch_matrix::{ComparisonValue, ProjectionKind};
+    match kind {
+        ProjectionKind::StructField(field) => field == STRUCT_MODULE_FIELD,
+        ProjectionKind::MapValue {
+            key: ComparisonValue::Const(GroundValue::Atom(key)),
+        } => key == STRUCT_MODULE_FIELD,
+        _ => false,
+    }
+}
 
 fn origin_source_path(
     body: &LoweredBody,

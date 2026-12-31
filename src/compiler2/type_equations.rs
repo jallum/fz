@@ -353,7 +353,7 @@ impl<'a> Terms<'a> {
                 ..
             } => super::canon::function_label(self.world, *function),
             LoweredTail::DirectCall {
-                callee: DirectCallee::ModuleValue { module, function },
+                callee: DirectCallee::ModuleValue { module, function, .. },
                 ..
             } => format!("{}.{function}", self.term(*module)),
             LoweredTail::ClosureCall { callee, .. } => format!("{}.", self.term(*callee)),
