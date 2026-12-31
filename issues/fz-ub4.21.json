@@ -7,9 +7,9 @@
   "id": "fz-ub4.21",
   "labels": [],
   "parent": "fz-ub4",
-  "priority": 2,
+  "priority": 3,
   "status": "open",
   "title": "Macro.escape accepts a PID in Elixir and refuses it in Fz",
   "type": "task",
-  "updated_at": "2026-12-31T07:52:31Z"
+  "updated_at": "2026-12-31T09:21:11Z"
 }
