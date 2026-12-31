@@ -11,11 +11,15 @@
     {
       "text": "A2 AUDIT SUMMARY (remediation 1798653509): A2 cannot fix this ticket (no fact about handing over); recommendation: decide .10 and .13 as ONE design question for the user. Details on fz-xfu.10.",
       "timestamp": "2026-12-30T17:58:45Z"
+    },
+    {
+      "text": "USER DIRECTION 2026-12-31, given to remediation directly, relayed verbatim (1798729037): 'We should have a holistic way to perform this augmentation for functions that leave the compiler's view. apply is one such, this would be another, ya?' Remediation's reading (NOT the user's words): one mechanism for .10 and .13, no interim; the user did not rule on fz-xfu.4, fz-xfu.6.12 or merge order. Remediation's context: apply/3 today is a macro over literal names (lib/kernel.fz:321), apply/2 does not exist; a run-time apply(m,f,args) or m.f() on a received module would leave view and has NO construction site, so a fact recorded only from construction sites would not cover it: the fact should be about the FUNCTION ('an unseen caller may enter it'), construction hand-over one source, dynamic naming another. .13 also hits NAMED functions: f=\u0026wrap/1; f.(1); send(self(), f); received and called with :a prints [26] native vs [:a] interp/Elixir (ffd84d945 binary); called by name the answer is right. COORDINATOR: owner = remediation (paper first, no build; the user spoke to them); JSON's records/views work is parked behind canonicality and stays as evidence.",
+      "timestamp": "2026-12-31T14:57:32Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A function that is both called in view and sent keeps an entry for callers the compiler cannot see",
   "type": "bug",
-  "updated_at": "2026-12-30T17:58:45Z"
+  "updated_at": "2026-12-31T14:57:32Z"
 }
