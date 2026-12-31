@@ -17,11 +17,15 @@
     {
       "text": "DONE MAIL ACCEPTED (remediation 1798603373; coordinator): #1713 head 6b8206280 (ls-remote verified), CI run 52672773659 success (lint + test); fixture 02493 red in run/interp/build at 2d51b0c27, green in all three; 02044 green under .6.2 re-applied (matrix 5,700/0 with .6.2); removal ledger: ungated read of capture value layouts for non-first-class closures; expect('ready captures have settled demands'); no downstream compensation; pins none moved (lib 3,048/0, matrix 5,700/0); .6.9 contract tests green; probe never committed; no bench (census 0 on distiller, tiny, running, 01252, 01253, 01817; control 01114: 1). CLOSE needs #1703 and #1713 merged and a develop push run containing 6b8206280 green.",
       "timestamp": "2026-12-30T04:03:04Z"
+    },
+    {
+      "text": "FIXTURE NUMBER (coordinator, 2026-12-31; asked by codex-static-reach 1798733473): this ticket's fixture is 02499 (develop's arity fixtures own 02492/02493); renumbered in #1713's rebase. 02496 stays reserved.",
+      "timestamp": "2026-12-31T16:14:58Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A direct closure's capture layout is what the closure asks of the capture",
   "type": "bug",
-  "updated_at": "2026-12-30T04:03:04Z"
+  "updated_at": "2026-12-31T16:14:58Z"
 }
