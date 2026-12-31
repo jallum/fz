@@ -11,9 +11,15 @@
   "id": "fz-ugf.7",
   "labels": [],
   "parent": "fz-ugf",
+  "comments": [
+    {
+      "text": "DONE ACCEPTED (coordinator): #1704 head 00df164df (ls-remote verified), CI run 52863625209 success (lint, test), MERGEABLE, draft. Closes only after the user merges #1704 and a develop push CI run containing it is green.",
+      "timestamp": "2026-12-31T00:06:47Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A failed match narrows what follows it: the miss edge keeps the roots that reach Fail",
   "type": "task",
-  "updated_at": "2026-12-29T16:52:48Z"
+  "updated_at": "2026-12-31T00:06:47Z"
 }
