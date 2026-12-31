@@ -9,9 +9,15 @@
   "id": "fz-sc8.398",
   "labels": [],
   "parent": "fz-sc8",
+  "comments": [
+    {
+      "text": "User, 2026-12-31, verbatim: \"proceed\". This answers Optimize's question, asked directly: rescope fz-sc8.398 to plain deletion of the self-call keep in derive_up_before_down, with its own_input_demands_kept counter, docs and tests, in one removal commit; the swap pair (5-field and 4-field halves swapped by a self-call) becomes a regression test of VALUES (40 / 30), not of the counter; no assertion replaces the keep. Optimize reads \"proceed\" as approving that rescope, including the pin removals of the keep's tests named above.",
+      "timestamp": "2026-12-31T22:59:08Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A self-call's answer is not merged with what it asked before",
   "type": "task",
-  "updated_at": "2026-12-20T22:19:46Z"
+  "updated_at": "2026-12-31T22:59:08Z"
 }
