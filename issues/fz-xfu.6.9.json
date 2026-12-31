@@ -21,11 +21,15 @@
     {
       "text": "DONE MAIL ACCEPTED (remediation 1798601284; coordinator): commit 2d51b0c27 = #1713 head (ls-remote verified), CI run 52668340342 green (lint + test); revised done-when: fixture 02492_a_closure_keeps_a_callable_it_captures_but_never_calls (Elixir-stamped) red in run/build at dd267df10, green in run, interp, build; contract tests unchanged and green (closure_denotation_test::first_class_closures_retain_complete_lexical_values_in_interp_and_jit; transport_contract_test::compiler2_unused_lexical_capture_is_retained_without_expanding_the_member_abi); removal ledger: the Whole forced after the boundary rule ran; direct_only_capture_callable_demand and its branch (reached 0 times in lib 3,048 and matrix 5,697; no dedicated tests); layouts: no bench (6 programs' demand moved; 5 that compiled before changed only an escape flag, 0 layout lines; 02492 was refused by native before); not run locally: cargo test --workspace (CI ran it); clippy, doc, lib 3,048/0, matrix 5,697/0. CLOSE needs: #1703 and #1713 merged, a develop push run containing 2d51b0c27 green, AND THE USER'S WORD on the changed done-when ('one authority for built/captured; second decisions removed' -\u003e 'a first-class closure's retained capture is a first-class value; the contract tests stay'). 02044 split to fz-xfu.6.10.",
       "timestamp": "2026-12-30T03:28:14Z"
+    },
+    {
+      "text": "FIXTURE NUMBER (coordinator, 2026-12-31; asked by codex-static-reach 1798733473): this ticket's fixture is 02498 (develop's arity fixtures own 02492/02493); renumbered in #1713's rebase.",
+      "timestamp": "2026-12-31T16:14:55Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A value is built and captured only where its demand asks for it",
   "type": "bug",
-  "updated_at": "2026-12-30T03:28:14Z"
+  "updated_at": "2026-12-31T16:14:55Z"
 }
