@@ -5,13 +5,13 @@
   ],
   "blocks": [],
   "created": "2026-12-31T07:25:30Z",
-  "description": "Fixture 01946 on ffd84d945 prints the intentional Fz unsupported-operation message on run, interp and build. Elixir 1.19.5 / OTP 28.5.0.1 prints 1, 1 + 2, and foo. fz-xlx.5 owns finishing the formatter. Verify the shared examples under both implementations when that lands.",
+  "description": "Unchanged-source audit on ffd84d945ffc56f5b46a883f49e8d3ed69d0ff2b, Elixir 1.19.5 and OTP 28.5.0.1.\n\nElixir prints 1, 1 + 2, and foo on separate lines. Fz prints its unsupported-operation message for each. Formatter work is tracked by fz-xlx.5.\n\n- fixtures/01946_macro_to_string_raises_until_the_formatter_is_ported.fz — Elixir exit 0; Fz exits run 0, interp 0, build 0.\n\nReproduce by passing the original fixture path and its declared arguments to Elixir and running its named trials in cargo test --test fixture_matrix. The parent epic carries raw captures.",
   "id": "fz-ub4.7",
   "labels": [],
   "parent": "fz-ub4",
   "priority": 2,
   "status": "open",
-  "title": "Use Elixir as the oracle for Macro.to_string once the formatter lands",
+  "title": "Macro.to_string reports unsupported output for terms Elixir formats",
   "type": "task",
-  "updated_at": "2026-12-31T07:25:32Z"
+  "updated_at": "2026-12-31T07:52:24Z"
 }
