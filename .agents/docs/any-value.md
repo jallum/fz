@@ -935,9 +935,11 @@ struct's declared field (`slot` is the field's position in its `defstruct`),
 `KeyRead::Module` for `__struct__`, `KeyRead::Scan` for an atom key of a base
 whose type is a plain map (`Types::plain_map`: no `__struct__` atom key), and
 `KeyRead::Runtime` for every other base (a map that may be a struct, a
-resource, a union of two structs, `any`) and for a key the schema lacks: struct
-types are open, so a value of the type may have grown the key, and a `%Pt{}`
-pattern admits a map that lost a field. `Scan` does not say the key is held:
+resource, a union of two structs, `any`) and for a key the schema lacks:
+`sole_struct` knows a struct by the module it names, and a map naming the
+module may have grown the key (only a struct the program builds is closed,
+`set-theoretic-types.md`), and a `%Pt{}` pattern admits a map that lost a
+field. `Scan` does not say the key is held:
 a read that finds `b` absent answers nil, and the field read `m.b` is a `%{b: v}`
 key match whose miss raises `KeyError`. Every single-literal-key read
 site asks it:
@@ -1167,9 +1169,9 @@ stored into by `Prim::StructWith`, is in its own layout and answers
 `struct_map_key_count` of its fields (one more than the field count: the
 `__struct__` key counts, as `map_size(%Pt{})` does in Elixir). The map or
 struct is then read by nothing and is not built. A struct that arrives as a
-parameter is not folded, though its type names one module: a type that names
-a struct is open, and a struct grown by a put of a new key is in the entries
-layout, still of that type, with more keys than its schema has; it reads the
+parameter is not folded, though its type names one module: a `%Pt{}` pattern
+or written type is open, and a struct grown by a put of a new key is in the
+entries layout, still of that type, with more keys than its schema has; it reads the
 count from its header, whichever layout it is in. A `Map.put` of
 a key known only at run time, or of a map of another origin, is counted at run
 time.

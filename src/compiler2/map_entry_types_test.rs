@@ -147,11 +147,6 @@ fn a_map_that_writes_no_kind_of_key_is_open_and_its_keys_and_values_are_any() {
     probe_returns("map", "%{a: 1}", "Map.values(m)", open, "values of an open map");
 }
 
-fn list_of_any(types: &mut Types) -> Ty {
-    let any = types.any();
-    types.list(any)
-}
-
 fn list_of_any_pairs(types: &mut Types) -> Ty {
     let any = types.any();
     let pair = types.tuple(&[any, any]);
@@ -171,7 +166,38 @@ fn the_entries_of_an_open_map_are_a_list_of_pairs() {
     );
 }
 
-/// A struct read as a map lists its keys, values and pairs as lists.
+/// `[:__struct__ | :a | :b]`: the keys a built `%Pt{}` holds.
+fn list_of_pt_keys(types: &mut Types) -> Ty {
+    let keys = ["__struct__", "a", "b"].map(|key| types.atom_lit(key));
+    let key = keys
+        .into_iter()
+        .reduce(|acc, key| types.union(acc, key))
+        .expect("Pt holds keys");
+    types.list(key)
+}
+
+/// `[int | Pt]`: the values a built `%Pt{a: 1, b: 2}` holds.
+fn list_of_pt_values(types: &mut Types) -> Ty {
+    let (int, pt) = (types.int(), types.atom_lit("Elixir.Pt"));
+    let value = types.union(int, pt);
+    types.list(value)
+}
+
+/// `[{:__struct__, Pt} | {:a | :b, int}]`: the entries of a built
+/// `%Pt{a: 1, b: 2}`.
+fn list_of_pt_entries(types: &mut Types) -> Ty {
+    let (struct_key, pt) = (types.atom_lit("__struct__"), types.atom_lit("Elixir.Pt"));
+    let module = types.tuple(&[struct_key, pt]);
+    let (a, b, int) = (types.atom_lit("a"), types.atom_lit("b"), types.int());
+    let field = types.union(a, b);
+    let field = types.tuple(&[field, int]);
+    let entry = types.union(module, field);
+    types.list(entry)
+}
+
+/// A struct read as a map lists its keys, values and pairs as lists. A built
+/// `%Pt{}` holds exactly the keys its defstruct declares, so each list holds
+/// what those keys and their values are.
 #[test]
 fn a_struct_read_as_a_map_lists_its_parts_as_lists() {
     let program = |body: &str| {
@@ -180,9 +206,13 @@ fn a_struct_read_as_a_map_lists_its_parts_as_lists() {
         )
     };
     for (body, expected, intent) in [
-        ("Map.keys(m)", list_of_any as fn(&mut Types) -> Ty, "keys of a struct"),
-        ("Map.values(m)", list_of_any, "values of a struct"),
-        ("Map.to_list(m)", list_of_any_pairs, "entries of a struct"),
+        (
+            "Map.keys(m)",
+            list_of_pt_keys as fn(&mut Types) -> Ty,
+            "keys of a built struct",
+        ),
+        ("Map.values(m)", list_of_pt_values, "values of a built struct"),
+        ("Map.to_list(m)", list_of_pt_entries, "entries of a built struct"),
     ] {
         let mut settled = Drive::source("map_entry_types.fz", &program(body)).settle();
         let function = settled.functions().id_in_module("Main", "probe", 1);

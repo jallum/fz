@@ -46,7 +46,7 @@ fn the_struct_key_of_one_known_struct_is_its_module() {
 }
 
 #[test]
-fn a_key_the_schema_lacks_is_read_at_run_time_because_struct_types_are_open() {
+fn a_key_the_schema_lacks_is_read_at_run_time_because_a_map_naming_the_struct_may_have_grown_it() {
     let mut settled = Drive::fixture(FIXTURE).settle();
     let ty = pt3_ty(&mut settled);
     assert_eq!(

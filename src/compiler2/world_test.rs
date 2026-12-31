@@ -2940,6 +2940,40 @@ fn a_raised_exception_keeps_only_the_keys_its_raise_proves() {
     );
 }
 
+/// An exception the runtime builds from a published `defexception` holds the
+/// fields it declares and no other key, so a handler handed it never finds a
+/// key the exception does not declare.
+#[test]
+fn an_exception_the_runtime_builds_holds_exactly_its_declared_fields() {
+    let mut world = World::new();
+    let key_error = named_module(&mut world, "KeyError");
+    let fields = [EXCEPTION_FIELD, "key", "term", "message"].map(str::to_string).to_vec();
+    world.define_struct_def(
+        key_error,
+        super::structdef::StructDef {
+            fields,
+            defaults: Default::default(),
+            span: crate::source::Span::DUMMY,
+        },
+    );
+    let Raised::Exception { shape, .. } = world.declared_exception(key_error) else {
+        panic!("a KeyError the runtime raises is an exception");
+    };
+    let any = world.types_mut().any();
+    let declared = exception_of(&mut world, key_error, &[("key", any), ("term", any), ("message", any)]);
+    assert!(
+        world.types_mut().is_subtype(&shape, &declared),
+        "it holds every declared field"
+    );
+    let holds_z = world
+        .types_mut()
+        .map(&[(super::types::MapKey::Atom("z".to_string()), any)]);
+    assert!(
+        world.types_mut().is_disjoint(&shape, &holds_z),
+        "it holds no key KeyError does not declare"
+    );
+}
+
 /// `delivers:` reaches the function's surface as the kind it names.
 #[test]
 fn an_extern_that_delivers_carries_its_kind() {

@@ -1362,7 +1362,7 @@ fn apply_step_evidence(
             // step), so the field names travel with the step itself — no
             // separate schema lookup needed here.
             let field_names = fields.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>();
-            let struct_ty = world.struct_module_value_ty(*module, &field_names, &field_tys);
+            let struct_ty = world.struct_literal_ty(*module, &field_names, &field_tys);
             values.insert(*value, struct_ty);
         }
         LoweredStep::Bitstring { value, fields } => {
