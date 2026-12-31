@@ -29,8 +29,8 @@ use super::{
 };
 use crate::ast::{BinOp, CallableName, Expr, Spanned, UnOp, Var};
 use crate::dispatch_matrix::{
-    ComparisonValue, GroundValue, ListRegion, ProjectedProperty, ProjectionKind, Region, RegionPredicate,
-    RegionQuestion, Subject, SubjectId, SubjectSource,
+    ComparisonValue, GroundValue, ProjectedProperty, ProjectionKind, Region, RegionPredicate, RegionQuestion, Subject,
+    SubjectId, SubjectSource,
 };
 use crate::fast_hash::HashMap;
 
@@ -106,11 +106,12 @@ impl<TypeHandle: Clone + PartialEq> Conjunction<TypeHandle> {
         self.residual.is_empty() && !self.partial && matches!(self.refused, None | Some(Refusal::False))
     }
 
-    /// The facts that hold where these do not: one way for each question, which
-    /// that question's complement asks (`not (a and b)` is `not a or not b`).
+    /// The facts that hold where these do not: one way for each subject asked,
+    /// which the complement of everything asked of that subject asks
+    /// (`not (a and b)` is `not a or not b`).
     fn negated(
         &self,
-        complement: &mut impl FnMut(&Region<TypeHandle>) -> Option<Region<TypeHandle>>,
+        complement: &mut impl FnMut(&[Region<TypeHandle>]) -> Option<Region<TypeHandle>>,
     ) -> Option<Alternatives<TypeHandle>> {
         if !self.cannot_raise() {
             return None;
@@ -122,19 +123,31 @@ impl<TypeHandle: Clone + PartialEq> Conjunction<TypeHandle> {
             return Some(Alternatives::refused(Refusal::False));
         }
         let ways = self
-            .questions
-            .iter()
-            .map(|question| {
-                let region = complement(&question.predicate.region)?;
+            .regions_by_subject()
+            .into_iter()
+            .map(|(subject, regions)| {
+                let region = complement(&regions)?;
                 let mut way = Self::default();
-                way.ask(RegionQuestion::new(RegionPredicate::new(
-                    question.predicate.subject,
-                    region,
-                )));
+                way.ask(RegionQuestion::new(RegionPredicate::new(subject, region)));
                 Some(way)
             })
             .collect::<Option<Vec<_>>>()?;
         Some(Alternatives::normalized(ways))
+    }
+
+    /// The questions asked, gathered by the subject they ask, in the order each
+    /// subject is first asked.
+    fn regions_by_subject(&self) -> Vec<(SubjectId, Vec<Region<TypeHandle>>)> {
+        let mut by_subject: Vec<(SubjectId, Vec<Region<TypeHandle>>)> = Vec::new();
+        for question in &self.questions {
+            let subject = question.predicate.subject;
+            let region = question.predicate.region.clone();
+            match by_subject.iter_mut().find(|(asked, _)| *asked == subject) {
+                Some((_, regions)) => regions.push(region),
+                None => by_subject.push((subject, vec![region])),
+            }
+        }
+        by_subject
     }
 
     /// These facts asked after `prefix`, the questions it already asks left out.
@@ -280,7 +293,10 @@ impl<TypeHandle: Clone + PartialEq> Alternatives<TypeHandle> {
     /// Every way has to be questions that each have a complement, and none may
     /// raise, because `not` of an exception is the exception. `None` otherwise,
     /// or when the product is longer than a plan keeps.
-    fn negated(&self, complement: &mut impl FnMut(&Region<TypeHandle>) -> Option<Region<TypeHandle>>) -> Option<Self> {
+    fn negated(
+        &self,
+        complement: &mut impl FnMut(&[Region<TypeHandle>]) -> Option<Region<TypeHandle>>,
+    ) -> Option<Self> {
         let mut none_hold = Self::single(Conjunction::default());
         for way in &self.ways {
             none_hold = none_hold.and(&way.negated(complement)?)?;
@@ -624,7 +640,7 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
             return Ok(None);
         };
         let admitted = self.admit(operand, bound, resolver, literals)?;
-        Ok(admitted.negated(&mut |region| resolver.complement(region)))
+        Ok(admitted.negated(&mut |regions| resolver.complement(regions)))
     }
 
     /// A conjunct that is an `or` with one live side, as the facts of that
@@ -1291,31 +1307,29 @@ fn atom_name(value: &GroundValue) -> &str {
     }
 }
 
-/// A literal is a value no tuple, list or map is, and the facts that name a
-/// type or a constant are decided by the value itself.
+/// A question about a literal. A literal is a scalar, so no tuple, list, map
+/// or function question holds of it; an equality and a byte size compare the
+/// value itself; a type or bitstring question is decided by the literal's
+/// type, which only a resolver that reads types can name.
 fn decide_at_constant<TypeHandle, F: PatternResolver<TypeHandle>>(
     region: &Region<TypeHandle>,
     value: &GroundValue,
     resolver: &mut F,
 ) -> Option<Asked<TypeHandle>> {
     let verdict = match region {
-        Region::Type(ty) => resolver.ground_has_type(value, ty)?,
         Region::Equal(ComparisonValue::Const(constant)) => constant == value,
-        Region::TupleArity(_)
-        | Region::Arity(_)
-        | Region::MapSize(_)
-        | Region::MapKind
-        | Region::MapKeyPresent { .. } => false,
         Region::ByteSize(size) => match value {
             GroundValue::Binary(bytes) | GroundValue::Utf8Binary(bytes) => bytes.len() == *size as usize,
             _ => false,
         },
-        Region::List(ListRegion::Empty | ListRegion::Cons) => false,
-        Region::Equal(ComparisonValue::Pinned(_) | ComparisonValue::Subject(_))
-        | Region::Bitstring(_)
-        | Region::Guard(_) => {
-            return None;
-        }
+        Region::TupleArity(_)
+        | Region::Arity(_)
+        | Region::MapSize(_)
+        | Region::MapKind
+        | Region::MapKeyPresent { .. }
+        | Region::List(_) => false,
+        Region::Type(_) | Region::Bitstring(_) => resolver.holds_at_literal(region, value)?,
+        Region::Equal(ComparisonValue::Pinned(_) | ComparisonValue::Subject(_)) | Region::Guard(_) => return None,
     };
     Some(if verdict { Asked::Holds } else { Asked::Refused })
 }

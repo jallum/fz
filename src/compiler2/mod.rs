@@ -50,6 +50,7 @@ mod quoted_expander;
 mod quoted_function;
 mod quoted_surface;
 mod reach;
+mod region_proof;
 mod resolve;
 mod runtime;
 mod scope;

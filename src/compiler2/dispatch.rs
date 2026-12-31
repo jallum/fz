@@ -11,10 +11,10 @@
 use std::rc::Rc;
 
 use crate::ast::{CallableName, ModuleTarget, Pattern, Spanned};
+use crate::dispatch_matrix::Region;
 use crate::dispatch_matrix::pattern::{
     GuardCallee, PatternBodyId, PatternDispatchPlan, PatternResolver, PatternRow, RowTarget, SourcePatternError,
 };
-use crate::dispatch_matrix::{ListRegion, Region};
 use crate::function_surface::FunctionSurface;
 use crate::ground_value::GroundValue;
 use crate::source::Span;
@@ -151,37 +151,19 @@ where
         self.world.types().is_literal_blind(ty)
     }
 
-    fn complement(&mut self, region: &Region<Ty>) -> Option<Region<Ty>> {
+    fn complement(&mut self, regions: &[Region<Ty>]) -> Option<Region<Ty>> {
         let types = self.world.types_mut();
-        let any = types.any();
-        let excluded = match region {
-            Region::Type(ty) => *ty,
-            Region::TupleArity(arity) => types.tuple(&vec![any; *arity as usize]),
-            Region::MapKind => types.map_top(),
-            Region::List(ListRegion::Empty) => types.empty_list(),
-            Region::List(ListRegion::Cons)
-            | Region::Equal(_)
-            | Region::MapKeyPresent { .. }
-            | Region::Arity(_)
-            | Region::MapSize(_)
-            | Region::ByteSize(_)
-            | Region::Bitstring(_)
-            | Region::Guard(_) => return None,
-        };
-        types.runtime_complement(excluded).map(Region::Type)
+        let (first, rest) = regions.split_first()?;
+        let first = first.proves(types, None);
+        let all = rest
+            .iter()
+            .fold(first, |all, region| all.and(region.proves(types, None), types));
+        all.complement(types).map(Region::Type)
     }
 
-    fn ground_has_type(&mut self, value: &GroundValue, ty: &Ty) -> Option<bool> {
+    fn holds_at_literal(&mut self, region: &Region<Ty>, literal: &GroundValue) -> Option<bool> {
         let types = self.world.types_mut();
-        let literal = match value {
-            GroundValue::Int(_) => types.int(),
-            GroundValue::Float(_) => types.float(),
-            GroundValue::Atom(name) => types.atom_lit(name),
-            GroundValue::Bool(value) => types.bool_lit(*value),
-            GroundValue::Nil => types.nil(),
-            GroundValue::Binary(_) | GroundValue::Utf8Binary(_) => return None,
-        };
-        Some(types.is_subtype(&literal, ty))
+        region.proves(types, None).at_literal(types, literal)
     }
 
     /// The bodies some input can reach: the typed reachability calculator asked

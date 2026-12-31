@@ -1,0 +1,28 @@
+#---
+# purpose: A named function reached only through a function value that arrived in a message is lowered knowing nothing of its arguments, its parameters typed by type variables, and its clause tests still ask the values that arrive -- a map's kind and then its key, an integer's kind -- so it takes the clause Elixir takes.
+# oracle: self
+# oracle.stamp: fc482688c1fe47a9
+#---
+defmodule W do
+  def take(%{a: 1}), do: :map_of_a_one
+  def take(%{}), do: :map
+  def take(n) when is_integer(n), do: {:integer, n + 1}
+  def take(other), do: {:other, other}
+end
+
+defmodule Main do
+  def arrive(value) do
+    send(self(), value)
+
+    receive do
+      message -> message
+    end
+  end
+
+  def main() do
+    take = arrive(&W.take/1)
+    Enum.each([%{a: 1}, %{b: 1}, 3, :x], fn value -> IO.inspect(take.(value)) end)
+  end
+end
+
+Main.main()

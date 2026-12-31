@@ -6,10 +6,10 @@ use std::rc::Rc;
 use crate::ast::BitType;
 use crate::dispatch_matrix::pattern::PatternDispatchPlan;
 use crate::dispatch_matrix::{
-    BitstringShape, ComparisonValue, DispatchNode, GraphNodeId, ListRegion, LiveEdges, OutcomeId, PinnedValueId,
-    ProjectionKind, ProofSense, Region, RegionPredicate, SubjectId, SubjectSource,
+    ComparisonValue, DispatchNode, GraphNodeId, ListRegion, LiveEdges, OutcomeId, PinnedValueId, ProjectionKind,
+    ProofSense, Region, RegionPredicate, SubjectId, SubjectSource,
 };
-use crate::ground_value::{DispatchShape, GroundValue};
+use crate::ground_value::GroundValue;
 
 use super::semantic::ActivationInputRow;
 use super::types::{KeyAt, MapKey, Ty, Types};
@@ -459,7 +459,11 @@ impl ReachabilityCalculator<'_> {
         if sense == ProofSense::Holds && self.key_present_holds_nothing(&state, predicate) {
             return None;
         }
-        let Some(target) = self.target_of(&state, &predicate.region) else {
+        if let Region::MapKeyPresent { key } = &predicate.region {
+            return self.select_by_map_key(state, subject, key, sense);
+        }
+        let proof = predicate.region.proves(self.types, Some(self.plan));
+        let Some(hit) = proof.hit() else {
             return Some(state);
         };
         let ordinal = subject_input(self.plan, subject)?;
@@ -471,71 +475,105 @@ impl ReachabilityCalculator<'_> {
         for alternative in alternatives {
             row[ordinal] = alternative;
             let projected = project_subject(self.types, self.plan, &row, self.scope_pins, subject);
-            let mut target = target;
-            if target.kind == TargetKind::StatedOfPlainMaps {
-                let plain = self.types.plain_map();
-                if !self.types.is_subtype(&projected, &plain) {
-                    matched = join_optional(self.types, matched, alternative);
-                    missed = join_optional(self.types, missed, alternative);
-                    continue;
-                }
-                target.kind = TargetKind::Stated;
-            }
-            let overlap = self.types.intersect(projected, target.ty);
-            if self.types.is_empty(&overlap) {
+            if self.types.is_disjoint(&projected, &hit) {
                 missed = join_optional(self.types, missed, alternative);
                 continue;
             }
-            if target.kind == TargetKind::Narrows {
-                let narrowed = if exact_projection_path(self.plan, subject) {
-                    lift_projection_constraint(
-                        self.types,
-                        self.plan,
-                        &row,
-                        self.scope_pins,
-                        subject,
-                        target.ty,
-                        ProjectionLift::LimitToMaximumArity,
-                    )
-                    .map(|(_, lifted)| self.types.intersect(alternative, lifted))
-                } else {
-                    None
-                };
-                matched = join_optional(self.types, matched, narrowed.unwrap_or(alternative));
-                missed = join_optional(self.types, missed, alternative);
-                continue;
-            }
-            if self.types.is_subtype(&projected, &target.ty) {
+            if proof.miss().is_some() && self.types.is_subtype(&projected, &hit) {
                 matched = join_optional(self.types, matched, alternative);
                 continue;
             }
-            if target.kind == TargetKind::Exact
-                && exact_projection_path(self.plan, subject)
-                && let Some((lifted_ordinal, lifted)) = lift_projection_constraint(
+            let lifted = if exact_projection_path(self.plan, subject) {
+                lift_projection_constraint(
                     self.types,
                     self.plan,
                     &row,
                     self.scope_pins,
                     subject,
-                    target.ty,
+                    hit,
                     ProjectionLift::LimitToMaximumArity,
                 )
-            {
-                debug_assert_eq!(lifted_ordinal, ordinal);
-                let match_alternative = self.types.intersect(alternative, lifted);
-                if !self.types.is_empty(&match_alternative) {
-                    matched = join_optional(self.types, matched, match_alternative);
-                }
-                let miss_alternative = self.types.difference(alternative, lifted);
-                if !self.types.is_empty(&miss_alternative) {
-                    missed = join_optional(self.types, missed, miss_alternative);
-                }
-                continue;
-            }
+            } else {
+                None
+            };
             // A positional or value-only projection is not representable in
             // the root type. Retain the original alternative on both edges.
-            matched = join_optional(self.types, matched, alternative);
-            missed = join_optional(self.types, missed, alternative);
+            let Some((lifted_ordinal, lifted)) = lifted else {
+                matched = join_optional(self.types, matched, alternative);
+                missed = join_optional(self.types, missed, alternative);
+                continue;
+            };
+            debug_assert_eq!(lifted_ordinal, ordinal);
+            let match_alternative = self.types.intersect(alternative, lifted);
+            if !self.types.is_empty(&match_alternative) {
+                matched = join_optional(self.types, matched, match_alternative);
+            }
+            let miss_alternative = match proof.miss() {
+                Some(_) => self.types.difference(alternative, lifted),
+                None => alternative,
+            };
+            if !self.types.is_empty(&miss_alternative) {
+                missed = join_optional(self.types, missed, miss_alternative);
+            }
+        }
+        let selected = match sense {
+            ProofSense::Holds => matched,
+            ProofSense::DoesNotHold => missed,
+        }?;
+        if selected != root {
+            state.to_mut().roots[ordinal] = selected;
+        }
+        Some(state)
+    }
+
+    /// What a map-key question selects, until fz-ugf.5 decides what finding a
+    /// key proves of a struct: a whole alternative every value of which holds
+    /// the key takes only the edge that finds it, one no value of which can
+    /// hold it takes only the other, and every other alternative takes both
+    /// unnarrowed. The key is an atom the source wrote, or one a pinned
+    /// variable holds as exactly one atom; a pinned key selects among plain
+    /// maps only, since a struct type's required field is a fact about the
+    /// struct as built and not about every value of the type.
+    fn select_by_map_key<'s>(
+        &mut self,
+        mut state: Cow<'s, ReachabilityState>,
+        subject: SubjectId,
+        key: &ComparisonValue,
+        sense: ProofSense,
+    ) -> Option<Cow<'s, ReachabilityState>> {
+        let key_atom = match key {
+            ComparisonValue::Const(GroundValue::Atom(name)) => MapKey::Atom(name.clone()),
+            ComparisonValue::Const(GroundValue::Nil) => MapKey::Atom("nil".to_string()),
+            ComparisonValue::Pinned(_) => {
+                match map_value_key(self.types, self.plan, &state.roots, self.scope_pins, key) {
+                    Some(KeyAt::Exact(key @ MapKey::Atom(_))) => key,
+                    _ => return Some(state),
+                }
+            }
+            ComparisonValue::Const(_) | ComparisonValue::Subject(_) => return Some(state),
+        };
+        let of_plain_maps_only = matches!(key, ComparisonValue::Pinned(_));
+        let any = self.types.any();
+        let holders = self.types.map(&[(key_atom, any)]);
+        let ordinal = subject_input(self.plan, subject)?;
+        let root = *state.roots.get(ordinal)?;
+        let alternatives = self.types.projection_alternatives(root);
+        let mut matched = None;
+        let mut missed = None;
+        let mut row = state.roots.clone();
+        for alternative in alternatives {
+            row[ordinal] = alternative;
+            let projected = project_subject(self.types, self.plan, &row, self.scope_pins, subject);
+            let plain = self.types.plain_map();
+            let selects = !of_plain_maps_only || self.types.is_subtype(&projected, &plain);
+            if selects && self.types.is_disjoint(&projected, &holders) {
+                missed = join_optional(self.types, missed, alternative);
+            } else if selects && self.types.is_subtype(&projected, &holders) {
+                matched = join_optional(self.types, matched, alternative);
+            } else {
+                matched = join_optional(self.types, matched, alternative);
+                missed = join_optional(self.types, missed, alternative);
+            }
         }
         let selected = match sense {
             ProofSense::Holds => matched,
@@ -589,66 +627,6 @@ impl ReachabilityCalculator<'_> {
         )
     }
 
-    /// What passing a bitstring question proves, by Elixir's alignment rule:
-    /// every field reads bits, so the subject is a bitstring; a question that
-    /// ends the pattern (the last field, or an unsized `binary` rest, which
-    /// takes whatever remains) fixes the subject's length, so when each field
-    /// says how many bits it spans past a whole byte, the subject is a binary
-    /// if they sum to whole bytes and a bitstring that is not a binary if not.
-    fn bitstring_target(&mut self, shape: &BitstringShape) -> PredicateTarget {
-        let ty = match self.bits_past_whole_bytes(shape) {
-            Some(0) => self.types.str_t(),
-            Some(_) => self.types.bitstring_no_binary(),
-            None => self.types.bitstring(),
-        };
-        narrows(ty)
-    }
-
-    /// The bits the whole bitstring spans past a whole byte, when this question
-    /// ends the pattern and every field up to it says how many it spans.
-    fn bits_past_whole_bytes(&self, shape: &BitstringShape) -> Option<u64> {
-        let Some(last) = shape.fields.last() else {
-            return shape.require_done.then_some(0);
-        };
-        let rest = &self.plan.bitstring_extraction(*last).spec;
-        let takes_the_rest = rest.kind == BitType::Binary && rest.size.is_none();
-        if !(shape.require_done || takes_the_rest) {
-            return None;
-        }
-        let mut past = 0;
-        let mut field = Some(*last);
-        while let Some(current) = field {
-            let extraction = self.plan.bitstring_extraction(current);
-            past += extraction.spec.remainder()?;
-            field = extraction.previous;
-        }
-        Some(past % 8)
-    }
-
-    /// The type a question tests its subject against. A key a pinned variable
-    /// holds as one atom is asked as that atom would be written.
-    fn target_of(&mut self, state: &ReachabilityState, region: &Region<Ty>) -> Option<PredicateTarget> {
-        if let Region::Bitstring(shape) = region {
-            return Some(self.bitstring_target(shape));
-        }
-        let Region::MapKeyPresent {
-            key: key @ ComparisonValue::Pinned(_),
-        } = region
-        else {
-            return predicate_target(self.types, region);
-        };
-        let Some(KeyAt::Exact(key @ MapKey::Atom(_))) =
-            map_value_key(self.types, self.plan, &state.roots, self.scope_pins, key)
-        else {
-            return None;
-        };
-        let any = self.types.any();
-        Some(PredicateTarget {
-            ty: self.types.map(&[(key, any)]),
-            kind: TargetKind::StatedOfPlainMaps,
-        })
-    }
-
     /// A key found present binds the value the map holds there, and a map that
     /// can hold nothing at the key has no such value: the edge that finds the
     /// key is dead. A key written as an atom already says so through its
@@ -700,109 +678,6 @@ impl ReachabilityCalculator<'_> {
             }
         }
     }
-}
-
-/// The type a question tests a subject against, and how well that type says
-/// what the question asks.
-#[derive(Clone, Copy)]
-struct PredicateTarget {
-    ty: Ty,
-    kind: TargetKind,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum TargetKind {
-    /// The question holds of exactly the values of the type.
-    Exact,
-    /// Every value that holds the question is of the type, and a value of the
-    /// type may or may not hold it: a type whose values have no map of the
-    /// asked size in them is refused, one that does is left open.
-    Narrows,
-    /// Every value of the type holds the question, and a value outside the
-    /// type may hold it too, so the type cannot be taken away on the miss edge.
-    Stated,
-    /// `Stated`, for the values of the type that are plain maps only. A struct
-    /// type's required field is a fact about the struct as built, not about
-    /// every value of the type, so a struct holds no such proof.
-    StatedOfPlainMaps,
-}
-
-impl PredicateTarget {
-    fn exact(ty: Ty) -> Self {
-        Self {
-            ty,
-            kind: TargetKind::Exact,
-        }
-    }
-}
-
-fn narrows(ty: Ty) -> PredicateTarget {
-    PredicateTarget {
-        ty,
-        kind: TargetKind::Narrows,
-    }
-}
-
-fn predicate_target(types: &mut Types, region: &Region<Ty>) -> Option<PredicateTarget> {
-    let ty = match region {
-        Region::Type(ty) => *ty,
-        Region::Equal(ComparisonValue::Const(value)) => match value.as_dispatch_shape()? {
-            DispatchShape::Atom(name) => types.atom_lit(name),
-            DispatchShape::Bool(value) => types.bool_lit(value),
-            DispatchShape::Nil => types.nil(),
-            DispatchShape::Int(_) => return Some(narrows(types.int())),
-            DispatchShape::Float(_) => return Some(narrows(types.float())),
-            DispatchShape::Utf8Binary(_) => return Some(narrows(types.str_t())),
-        },
-        // A bitstring question reads the fields its plan holds, which only
-        // `ReachabilityWalk::target_of` can reach.
-        Region::Equal(ComparisonValue::Pinned(_) | ComparisonValue::Subject(_))
-        | Region::Guard(_)
-        | Region::Bitstring(_) => return None,
-        Region::TupleArity(arity) => {
-            let any = types.any();
-            let fields = types.repeat(any, *arity as usize);
-            types.tuple(&fields)
-        }
-        Region::List(ListRegion::Empty) => types.empty_list(),
-        // The cons test reads one cell, so it passes every non-empty list,
-        // proper or not.
-        Region::List(ListRegion::Cons) => {
-            let any = types.any();
-            types.cons(any, any)
-        }
-        Region::MapKind => types.map_top(),
-        Region::MapKeyPresent { key } => {
-            let map_key = match key.as_const()? {
-                GroundValue::Atom(name) => crate::ground_value::MapKey::Atom(name.clone()),
-                GroundValue::Nil => crate::ground_value::MapKey::Atom("nil".to_string()),
-                GroundValue::Int(_)
-                | GroundValue::Float(_)
-                | GroundValue::Bool(_)
-                | GroundValue::Binary(_)
-                | GroundValue::Utf8Binary(_) => return None,
-            };
-            let any = types.any();
-            return Some(PredicateTarget {
-                ty: types.map(&[(map_key, any)]),
-                kind: TargetKind::Stated,
-            });
-        }
-        Region::Arity(arity) => types.fun_of_arity(*arity as usize),
-        Region::MapSize(_) => {
-            return Some(PredicateTarget {
-                ty: types.map_top(),
-                kind: TargetKind::Narrows,
-            });
-        }
-        Region::ByteSize(_) => {
-            return Some(PredicateTarget {
-                ty: types.bitstring(),
-                kind: TargetKind::Narrows,
-            });
-        }
-    };
-    Some(PredicateTarget::exact(ty))
 }
 
 fn subject_input(plan: &PatternDispatchPlan<Ty>, subject: SubjectId) -> Option<usize> {

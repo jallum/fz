@@ -226,17 +226,6 @@ pub(crate) enum ComparisonValue {
     Subject(SubjectId),
 }
 
-impl ComparisonValue {
-    /// The value itself when the source wrote it, and nothing when it is
-    /// whatever a pinned variable or an earlier subject holds at run time.
-    pub(crate) fn as_const(&self) -> Option<&GroundValue> {
-        match self {
-            Self::Const(value) => Some(value),
-            Self::Pinned(_) | Self::Subject(_) => None,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum ListRegion {
     Empty,

@@ -4570,7 +4570,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     origin: walk.origin,
                 });
                 ctx.current_block = then_b;
-                self.hold_as_proven(ctx, predicate, &mut match_state);
+                self.hold_as_proven(ctx, plan, predicate, &mut match_state);
                 self.lower_dispatch_edge(ctx, walk, on_match.target, &mut match_state)?;
                 ctx.current_block = else_b;
                 self.lower_dispatch_edge(ctx, walk, on_miss.target, state)
@@ -4622,7 +4622,10 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         };
         let held = self.runtime_ty_of(ctx, subject);
         let types = self.world.types_mut();
-        let domain = types.map_top();
+        // A map-size question proves its subject a map whichever size it asks.
+        let Some(domain) = Region::MapSize(0).proves(types, Some(plan)).hit() else {
+            return Ok(None);
+        };
         let tested_here = types.intersect(*tested, held);
         let in_domain_here = types.intersect(domain, held);
         let test_implies_property = types.is_subtype(&tested_here, &domain);
@@ -4673,17 +4676,18 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
 
     /// On the edge a passed test selects, the subject is held as what the test
     /// proved of it, so the reads that follow know it: a tuple of a tested
-    /// arity has its fields at fixed offsets. A test that proves nothing the
-    /// subject's type does not already say leaves the subject as it is held.
+    /// arity has its fields at fixed offsets. What it proved is met with what
+    /// the subject can be at run time, its type's run-time envelope: a type
+    /// variable meets no kind of value, yet the value it stands for passed the
+    /// test. A test that proves nothing the subject's type does not already
+    /// say leaves the subject as it is held.
     fn hold_as_proven(
         &mut self,
         ctx: &mut NativeFnCtx,
+        plan: &PatternDispatchPlan<Ty>,
         predicate: &crate::dispatch_matrix::RegionPredicate<Ty>,
         state: &mut DispatchState,
     ) {
-        let Region::TupleArity(arity) = &predicate.region else {
-            return;
-        };
         let Some(NativeBoundValue::Runtime(var)) = state.values.get(&predicate.subject) else {
             return;
         };
@@ -4691,9 +4695,10 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         let held = ctx.ty_of(var);
         let can_be = self.runtime_ty_of(ctx, var);
         let types = self.world.types_mut();
-        let any = types.any();
-        let tuple = types.tuple(&vec![any; *arity as usize]);
-        let proven = types.intersect(can_be, tuple);
+        let Some(hit) = predicate.region.proves(types, Some(plan)).hit() else {
+            return;
+        };
+        let proven = types.intersect(can_be, hit);
         if proven == held {
             return;
         }
@@ -4722,6 +4727,31 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             return Some(false);
         }
         held.contained_in(predicate).then_some(true)
+    }
+
+    /// Whether no value the subject can be at run time lies in what passing
+    /// `region` proves of it. The question then fails for every value the
+    /// subject can be: it needs no test, and the edge that passes it, which
+    /// would hold the subject as `none`, is never lowered. The types are
+    /// compared as values (`is_value_disjoint`), not as types: a type
+    /// variable is disjoint from `int` as a type, yet the value it stands for
+    /// can be an integer.
+    fn ruled_out_by_proof(
+        &mut self,
+        ctx: &mut NativeFnCtx,
+        plan: &PatternDispatchPlan<Ty>,
+        state: &mut DispatchState,
+        subject: SubjectId,
+        region: &Region<Ty>,
+    ) -> Result<bool, FatalError> {
+        let Some(hit) = region.proves(self.world.types_mut(), Some(plan)).hit() else {
+            return Ok(false);
+        };
+        let &NativeBoundValue::Runtime(var) = self.dispatch_subject_value(ctx, plan, state, subject)? else {
+            return Ok(false);
+        };
+        let held = ctx.ty_of(var);
+        Ok(self.world.types_mut().is_value_disjoint(&held, &hit))
     }
 
     /// Asks `predicate` of `var`: by its type where that settles it, else by a
@@ -4851,6 +4881,9 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         evidence: &crate::dispatch_matrix::EdgeEvidence<Ty>,
         state: &mut DispatchState,
     ) -> Result<RegionOutcome, FatalError> {
+        if self.ruled_out_by_proof(ctx, plan, state, subject, region)? {
+            return Ok(RegionOutcome::Answer(DispatchAnswer::Static(false)));
+        }
         Ok(RegionOutcome::Answer(DispatchAnswer::Runtime(match region {
             Region::Type(ty) => {
                 // The value is asked in the form it is held: a tuple delivered
