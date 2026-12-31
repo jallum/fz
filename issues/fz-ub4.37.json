@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T07:52:43Z",
+  "description": "Unchanged-source audit on ffd84d945ffc56f5b46a883f49e8d3ed69d0ff2b, Elixir 1.19.5 and OTP 28.5.0.1.\n\nFz emits parse/empty-clause-body before rejecting the later end. Elixir rejects with MismatchedDelimiterError and does not emit the earlier empty-clause warning.\n\n- fixtures/02269_a_warning_for_an_empty_clause_is_kept_when_a_later_syntax_error_stops_the_file.fz — Elixir exit 1; Fz exits run 1, interp 1, build 1. Elixir diagnostic: error: unexpected reserved word: end Fz diagnostic: error[parse/expected-token]: unsupported expression prefix in compiler2 front door: End\n\nReproduce by passing the original fixture path and its declared arguments to Elixir and running its named trials in cargo test --test fixture_matrix. The parent epic carries raw captures.",
+  "id": "fz-ub4.37",
+  "labels": [],
+  "parent": "fz-ub4",
+  "priority": 2,
+  "status": "open",
+  "title": "Only Fz reports the empty-clause warning before a later parse failure",
+  "type": "task",
+  "updated_at": "2026-12-31T07:52:43Z"
+}
