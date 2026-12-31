@@ -16,7 +16,7 @@ use super::code::SourceOwner;
 use super::identity::{ActivationKey, ExecutableKey, FunctionId, ModuleId, RootId, TypeName};
 use super::pull::{ProductKey, ProductScope};
 use super::reach::ReachSeed;
-use super::semantic::{CallSiteKey, CallableConstructionTargetKey};
+use super::semantic::{CallSiteKey, CallableConstructionKey, CallableConstructionTargetKey};
 use super::types::{Ty, Types};
 use super::work_start::{JobStartCause, WorkStartReason};
 use super::world::World;
@@ -277,6 +277,7 @@ pub enum Job {
     AnalyzeActivation(ActivationKey),
     DeriveExecutableFacts(ExecutableKey),
     DeriveCallableConstructionTarget(CallableConstructionTargetKey),
+    DeriveUnseenCaller(CallableConstructionKey),
     DeriveRuntimeDemand(ExecutableKey),
     DeriveTransportLayout(ExecutableKey, TransportLayoutPart),
 }
@@ -313,6 +314,7 @@ impl SemanticOrd<Types> for Job {
                 (Job::DeriveTransportLayout(left, left_part), Job::DeriveTransportLayout(right, right_part)) => {
                     left_part.cmp(right_part).then_with(|| left.semantic_cmp(right, types))
                 }
+                (Job::DeriveUnseenCaller(left), Job::DeriveUnseenCaller(right)) => left.semantic_cmp(right, types),
                 (Job::DeriveCallableConstructionTarget(left), Job::DeriveCallableConstructionTarget(right)) => {
                     left.semantic_cmp(right, types)
                 }
@@ -347,6 +349,7 @@ fn job_order_rank(job: &Job) -> u8 {
         Job::DeriveExecutableReach(..) => 24,
         Job::CheckDeclarations(_) => 25,
         Job::DeriveTransportLayout(..) => 26,
+        Job::DeriveUnseenCaller(_) => 27,
     }
 }
 
@@ -398,6 +401,8 @@ pub enum FactKey {
     Executable(ExecutableKey),
     ExecutableFacts(ExecutableKey),
     CallableConstructionTarget(CallableConstructionTargetKey),
+    /// Whether a caller the compiler cannot see may enter the callable.
+    UnseenCaller(CallableConstructionKey),
     RuntimeDemandInput(ExecutableKey),
     RuntimeDemand(ExecutableKey),
     RuntimeDemandInputs(ExecutableKey),
@@ -410,6 +415,8 @@ pub enum FactKey {
     /// outside it reads.
     TransportBody(ExecutableKey),
     IncomingInputSlot(super::incoming_inputs::InputSlot),
+    /// Everyone who gets what an executable returns.
+    ReturnReceivers(ExecutableKey),
 }
 
 impl SemanticOrd<Types> for FactKey {
@@ -461,6 +468,7 @@ impl FactKey {
             FactKey::Executable(_) => "an executable",
             FactKey::ExecutableFacts(_) => "an executable's facts",
             FactKey::CallableConstructionTarget(_) => "a callable's construction target",
+            FactKey::UnseenCaller(_) => "whether an unseen caller may enter a callable",
             FactKey::RuntimeDemandInput(_) => "an executable's runtime-demand input",
             FactKey::RuntimeDemand(_) => "an executable's runtime demand",
             FactKey::RuntimeDemandInputs(_) => "an executable's runtime-demand inputs",
@@ -468,6 +476,7 @@ impl FactKey {
             FactKey::TransportReturn(_) => "an executable's return layout",
             FactKey::TransportBody(_) => "an executable's transport body",
             FactKey::IncomingInputSlot(_) => "an incoming input slot",
+            FactKey::ReturnReceivers(_) => "who receives an executable's return",
         }
     }
 
@@ -504,6 +513,7 @@ impl FactKey {
                 .semantic_cmp(right, types)
                 .then_with(|| types.cmp_activation_tys(a, b)),
             (FactKey::CallSiteTargets(left), FactKey::CallSiteTargets(right)) => left.semantic_cmp(right, types),
+            (FactKey::UnseenCaller(left), FactKey::UnseenCaller(right)) => left.semantic_cmp(right, types),
             (FactKey::CallableConstructionTarget(left), FactKey::CallableConstructionTarget(right)) => {
                 left.semantic_cmp(right, types)
             }
@@ -515,7 +525,8 @@ impl FactKey {
             | (FactKey::RuntimeDemandInputs(left), FactKey::RuntimeDemandInputs(right))
             | (FactKey::TransportInputs(left), FactKey::TransportInputs(right))
             | (FactKey::TransportReturn(left), FactKey::TransportReturn(right))
-            | (FactKey::TransportBody(left), FactKey::TransportBody(right)) => left.semantic_cmp(right, types),
+            | (FactKey::TransportBody(left), FactKey::TransportBody(right))
+            | (FactKey::ReturnReceivers(left), FactKey::ReturnReceivers(right)) => left.semantic_cmp(right, types),
             _ => std::cmp::Ordering::Equal,
         }
     }
@@ -564,6 +575,8 @@ fn fact_diagnostic_rank(fact: &FactKey) -> u8 {
         FactKey::TransportReturn(_) => 43,
         FactKey::TransportBody(_) => 44,
         FactKey::ReturnForInputs(..) => 45,
+        FactKey::ReturnReceivers(_) => 46,
+        FactKey::UnseenCaller(_) => 47,
     }
 }
 
@@ -580,6 +593,7 @@ impl ClaimShape for FactKey {
                 | FactKey::ActivationInputs(_)
                 | FactKey::RuntimeDemandInput(_)
                 | FactKey::IncomingInputSlot(_)
+                | FactKey::ReturnReceivers(_)
         )
     }
 }
@@ -864,6 +878,8 @@ pub(crate) struct JobEffects {
     pub(crate) runtime_demand_input_contributions: Vec<(ExecutableKey, super::semantic::TargetDemandContribution)>,
     pub(crate) incoming_input_contributions:
         crate::fast_hash::HashMap<super::incoming_inputs::InputSlot, super::incoming_inputs::IncomingInputSources>,
+    pub(crate) return_receiver_contributions:
+        crate::fast_hash::HashMap<ExecutableKey, super::incoming_inputs::ReturnReceivers>,
     /// What the demand sent to each callee stands on, when that is less than
     /// everything the run read.
     pub(crate) send_reads: crate::fast_hash::HashMap<ExecutableKey, Vec<FactUse<FactKey>>>,
@@ -1233,9 +1249,10 @@ impl World {
             }
             FactKey::ExecutableFacts(executable) => Some(Job::DeriveExecutableFacts(executable.clone())),
             FactKey::CallableConstructionTarget(key) => Some(Job::DeriveCallableConstructionTarget(key.clone())),
-            FactKey::RuntimeDemand(executable) | FactKey::RuntimeDemandInputs(executable) => {
-                Some(Job::DeriveRuntimeDemand(executable.clone()))
-            }
+            FactKey::UnseenCaller(key) => Some(Job::DeriveUnseenCaller(key.clone())),
+            FactKey::RuntimeDemand(executable)
+            | FactKey::RuntimeDemandInputs(executable)
+            | FactKey::ReturnReceivers(executable) => Some(Job::DeriveRuntimeDemand(executable.clone())),
             FactKey::IncomingInputSlot(slot) => Some(Job::DeriveRuntimeDemand(slot.executable.clone())),
             _ => None,
         }

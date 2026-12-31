@@ -295,8 +295,9 @@ reader only packages the distinct multi-argument clause shape
 guard; it does not own `when` precedence. The `when` following an `extern`
 return type remains a different production: it introduces type-variable
 constraints, not a guard expression.
-A comma after that return type begins the other tail (`parse_extern_option`),
-one of four options: `raises: Alias, message: "text"` (`parse_extern_raises`),
+A comma after that return type begins the other tail (`parse_extern_options`):
+`borrows: true`, which promises that what the extern is given comes back at most
+in its result, alone or ahead of `raises:`, or one of four options: `raises: Alias, message: "text"` (`parse_extern_raises`),
 which names the exception a failing extern raises, `delivers: :kind`
 (`parse_extern_delivers`), which names the kind of raise the extern hands its
 argument to a handler with, `projects: :property` (`parse_extern_projects`),

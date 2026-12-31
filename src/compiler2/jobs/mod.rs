@@ -44,6 +44,7 @@ mod type_predicate;
 #[cfg(test)]
 mod type_predicate_test;
 mod types;
+mod unseen_caller;
 
 pub(crate) fn run<T: crate::telemetry::RawSpanTelemetry>(
     context: &mut ExecutionContext<'_, T>,
@@ -88,6 +89,7 @@ pub(crate) fn run<T: crate::telemetry::RawSpanTelemetry>(
         Job::AnalyzeActivation(activation) => semantic::analyze_activation(world, tel, activation),
         Job::DeriveExecutableFacts(executable) => executable_facts::derive_executable_facts(world, tel, executable),
         Job::DeriveCallableConstructionTarget(key) => callable_target::derive(world, key),
+        Job::DeriveUnseenCaller(key) => unseen_caller::derive(world, tel, key),
         Job::DeriveRuntimeDemand(executable) => runtime_demand::derive_runtime_demand_fact(world, tel, executable),
     }
 }
@@ -158,6 +160,7 @@ impl Job {
             | Job::DeriveExecutableFacts(executable)
             | Job::DeriveTransportLayout(executable, _)
             | Job::DeriveRuntimeDemand(executable) => Some(&executable.activation),
+            Job::DeriveUnseenCaller(construction) => Some(&construction.owner.activation),
             _ => None,
         }
     }
@@ -192,6 +195,7 @@ impl Job {
             | Job::DeriveExecutableFacts(executable)
             | Job::DeriveTransportLayout(executable, _)
             | Job::DeriveRuntimeDemand(executable) => Some(executable.activation.function),
+            Job::DeriveUnseenCaller(construction) => Some(construction.owner.activation.function),
             _ => None,
         }
     }
@@ -258,7 +262,8 @@ impl Job {
             | Job::ReifyGuardDispatch(_)
             | Job::PlanEntryDispatch(_)
             | Job::SeedActivation(_)
-            | Job::DeriveCallableConstructionTarget(_) => Vec::new(),
+            | Job::DeriveCallableConstructionTarget(_)
+            | Job::DeriveUnseenCaller(_) => Vec::new(),
             Job::DeriveExecutableFacts(executable) => {
                 settled_uses(executable_facts::derive_executable_facts_gates(world, executable))
             }

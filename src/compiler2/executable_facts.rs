@@ -20,16 +20,18 @@ use super::body::{
 };
 use super::callsite_dispatch::{CallRoute, call_route};
 use super::callsite_needs::{NeedContext, callsite_needs};
+use super::derived_view::DerivedView;
 use super::drive::{FactKey, emit_job_diagnostic};
 use super::identity::{ActivationKey, KeySlot};
 use super::identity::{ExecutableKey, ExecutableNeed, FunctionId};
 use super::into_body::{DerivedTys, derive_into_body};
-use super::pruned_body::{PrunedBodyMemo, PrunedLoweredBody};
+use super::pruned_body::{PrunedLoweredBody, prune_executable_body};
 use super::semantic::{
     ActivationAnalysis, CallSiteKey, CallableActivationInput, CallableDemand, CallableSurface, Lanes, RuntimeDemand,
     RuntimeDemandTypeInputs, RuntimeDemandTypeProjection, SettledCallSite, ShapeDemand,
 };
 use super::types::{ClosureTarget, Ty, Types};
+use super::value_flow::ValueFlow;
 use super::value_sources::ValueSources;
 use super::world::{ConcludedReturn, Unanswered, World};
 
@@ -66,7 +68,8 @@ pub(crate) struct ExecutableFacts {
     pub(super) return_origins: Box<[TransportOrigin]>,
     pub(crate) demand_types: RuntimeDemandTypeInputs,
     pub(crate) callable_activation_inputs: Vec<CallableActivationInput>,
-    pub(super) pruned: PrunedBodyMemo,
+    pub(super) pruned: DerivedView<PrunedLoweredBody>,
+    pub(super) value_flow: DerivedView<ValueFlow>,
 }
 
 impl ExecutableFacts {
@@ -74,7 +77,12 @@ impl ExecutableFacts {
     /// removed. Every transport position an artifact asks for is a position
     /// of this body.
     pub(crate) fn pruned_body(&self) -> &PrunedLoweredBody {
-        self.pruned.of(self)
+        self.pruned.get_or_derive(|| prune_executable_body(self))
+    }
+
+    /// Where this body, derived for `need`, takes each of its values.
+    pub(crate) fn value_flow(&self, need: ExecutableNeed, types: &Types) -> &ValueFlow {
+        self.value_flow.get_or_derive(|| ValueFlow::of(self, need, types))
     }
 
     pub(crate) fn reached_entries(&self) -> &[ControlEntryId] {
@@ -566,7 +574,8 @@ pub(crate) fn project_executable_facts(
         return_origins,
         demand_types,
         callable_activation_inputs,
-        pruned: PrunedBodyMemo::default(),
+        pruned: DerivedView::default(),
+        value_flow: DerivedView::default(),
     })
 }
 

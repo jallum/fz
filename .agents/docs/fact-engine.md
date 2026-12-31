@@ -1216,6 +1216,11 @@ the `RuntimeDemandInputs(target)` sub-facts named by direct or first-class
 callable edges. `CallableConstructionTarget(owner, value, surface)` supplies an
 exact first-class target. Newly exposed local callables extend that finite
 keyed read set until it stops growing; there is no function or executable scan.
+For a callable with a parameter no visible call typed, the formula also waits
+for `UnseenCaller(owner, value)`. `DeriveUnseenCaller` waits for the
+`ExecutableFacts` of each executable its walk enters. It reads `RuntimeDemand`,
+for the entries that hold a capture, and `ReturnReceivers` without waiting, so
+it never waits for the formula that asked it.
 
 When testing a parked job for a wake, the scheduler starts at the last unmet
 wait and wraps around the list before admitting the job. A readiness check
@@ -1748,7 +1753,8 @@ The target formula claims empty own slots, making absence of incoming edges
 an authoritative readable answer. Callable construction reads that one settled
 fact directly and consumes its immutable, typed-sorted source slice. Its slot
 and shape prerequisites are named together. Equal publication retains the
-joined allocation and revision.
+joined allocation and revision. `ReturnReceivers(E)` is contributed, joined and
+withdrawn the same way.
 `RuntimeDemand(E)` is an ordinary replacing World fact. Its formula records
 current reads of exact direct and construction targets, then reads only those
 targets' `RuntimeDemandInputs(E)` sub-facts. The sub-fact projects the input

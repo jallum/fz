@@ -61,6 +61,9 @@ pub struct FunctionSurface {
     /// The kind an extern's `delivers:` tail declares, when calling it hands
     /// its first argument to the nearest handler.
     pub extern_delivers: Option<fz_runtime::failure::RaiseKind>,
+    /// Whether an extern's `borrows: true` tail promises that what it is given
+    /// comes back at most in its result.
+    pub extern_borrows: bool,
     /// The property an extern's `projects:` tail declares it reads of its one
     /// argument and nothing else.
     pub(crate) extern_projects: Option<crate::dispatch_matrix::ProjectedProperty>,
@@ -69,6 +72,14 @@ pub struct FunctionSurface {
     pub(crate) extern_reads: Option<ExternReads>,
     pub attrs: Vec<Attribute>,
     pub span: Span,
+}
+
+impl FunctionSurface {
+    /// Whether an extern lets nothing it is given reach other code: it says so,
+    /// or says it only reads or measures its argument.
+    pub(crate) fn extern_only_borrows(&self) -> bool {
+        self.extern_borrows || self.extern_projects.is_some() || self.extern_reads.is_some()
+    }
 }
 
 /// What an extern's result is, as a function of its argument types.

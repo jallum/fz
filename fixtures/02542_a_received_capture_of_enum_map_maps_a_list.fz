@@ -1,0 +1,17 @@
+#---
+# purpose: "A capture of Enum.map/2 sent through the mailbox maps the list it is called with"
+# kind: run
+# oracle: self
+# oracle.stamp: 225c38305ea004dc
+#---
+defmodule Main do
+  def main() do
+    send(self(), {:f, &Enum.map/2})
+
+    receive do
+      {:f, g} -> IO.inspect(g.([1, 2, 3], fn x -> x + 1 end))
+    end
+  end
+end
+
+Main.main()

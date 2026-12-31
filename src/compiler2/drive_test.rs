@@ -16057,7 +16057,7 @@ const SOURCE_ORDER_BLIND_ESCAPES: &[&str] = &[];
 /// walk only reports the kinds it saw; a row appearing or leaving is the
 /// census fixtures changing shape, which wants looking at either way.
 const SOURCE_ORDER_PLANS_ON_THE_CENSUS: &[(&str, usize, usize)] =
-    &[("case", 64, 39), ("entry", 128, 121), ("receive", 2, 0)];
+    &[("case", 65, 39), ("entry", 136, 123), ("receive", 2, 0)];
 
 /// The subjects at which seating `early` before `late` lets a value reach a
 /// body that never named it: the two arms put one and the same question there,
@@ -16582,29 +16582,29 @@ fn compiler2_no_value_reaches_a_construction_member_that_never_named_it() {
 /// cure, or a fixture that stopped exercising the property, and all three want
 /// the table edited deliberately rather than a number re-blessed.
 const SURFACE_MEMBERSHIP_CENSUS: [(&str, &str, usize, usize); 13] = [
-    ("fixtures/01429_closure_capture_requirement_projection.fz", "", 37, 0),
+    ("fixtures/01429_closure_capture_requirement_projection.fz", "", 43, 0),
     (
         "fixtures/01429_closure_capture_requirement_projection.fz",
         "arms:6",
-        37,
+        43,
         0,
     ),
     (
         "fixtures/01429_closure_capture_requirement_projection.fz",
         "wrappers:1",
-        37,
+        43,
         0,
     ),
     (
         "fixtures/01429_closure_capture_requirement_projection.fz",
         "wrappers:6",
-        37,
+        43,
         0,
     ),
     (
         "fixtures/01429_closure_capture_requirement_projection.fz",
         "wrappers:reverse",
-        37,
+        43,
         0,
     ),
     ("fixtures/00613_enum_over_runtime_typed_values.fz", "", 5, 0),
@@ -16612,19 +16612,19 @@ const SURFACE_MEMBERSHIP_CENSUS: [(&str, &str, usize, usize); 13] = [
     (
         "fixtures/01125_a_never_returning_closure_call_over_decoded_records_asks_nothing_of_the_boxed_return.fz",
         "",
-        5,
+        3,
         0,
     ),
     (
         "fixtures/01130_a_reducer_wrapped_in_a_new_closure_on_each_lap_compiles_and_reduces.fz",
         "",
-        6,
+        4,
         0,
     ),
     (
         "fixtures/01135_two_reduces_over_one_value_through_a_user_enumerable_each_keep_their_own_accumulator_type.fz",
         "",
-        6,
+        4,
         0,
     ),
     ("fixtures/01425_callable_union_capture_containment.fz", "", 6, 0),
@@ -16642,7 +16642,7 @@ const SURFACE_MEMBERSHIP_CENSUS: [(&str, &str, usize, usize); 13] = [
 /// the inertness claim on the same comparand.
 ///
 /// `01429_closure_capture_requirement_projection` is the subject because it
-/// publishes three wrappers of two members each, so there is an order to move.
+/// publishes wrappers of several members, so there is an order to move.
 /// Which member the mint order lists first is what this perturbation moves: a
 /// choice nothing but the interner makes, which is what this gate holds to one
 /// answer. Where a wrapper's members are NOT all covering, the mint order used
@@ -16756,8 +16756,8 @@ fn compiler2_a_selection_sites_label_names_the_wrapper_the_dump_prints() {
         both_numbers_differ += usize::from(canonical != wrapper as usize);
     }
     assert_eq!(
-        checked, 3,
-        "{fixture} is the subject because it publishes three wrapper member selections; a fixture \
+        checked, 7,
+        "{fixture} is the subject because it publishes seven wrapper member selections; a fixture \
          with none proves nothing here",
     );
     assert_eq!(
@@ -26332,9 +26332,6 @@ fn compiler2_no_ascent_rung_sits_on_a_freight_slot_of_a_recursive_key() {
                 // the demand plays no part in it.
                 continue;
             }
-            let demand = world
-                .input_demand(*function)
-                .expect("a keyed activation should have published its input demand");
             for low in columns {
                 for high in columns {
                     for (slot, (low, high)) in low.iter().zip(high.iter()).enumerate() {
@@ -26342,6 +26339,9 @@ fn compiler2_no_ascent_rung_sits_on_a_freight_slot_of_a_recursive_key() {
                             continue;
                         }
                         readings += 1;
+                        let demand = world
+                            .input_demand(*function)
+                            .expect("a key with a list in it is made from its function's input demand");
                         let ignored = |axis: &Vec<crate::dispatch_matrix::demand::DispatchDemand>| {
                             matches!(
                                 axis.get(slot),

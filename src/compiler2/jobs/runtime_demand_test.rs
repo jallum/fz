@@ -178,6 +178,7 @@ fn step_facts() -> (ExecutableKey, ExecutableFacts) {
         demand_types: RuntimeDemandTypeInputs::new(any, destination),
         callable_activation_inputs: Vec::new(),
         pruned: Default::default(),
+        value_flow: Default::default(),
     };
     (member, facts)
 }
@@ -351,6 +352,7 @@ fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads()
         demand_types: RuntimeDemandTypeInputs::new(any, destination),
         callable_activation_inputs: Vec::new(),
         pruned: Default::default(),
+        value_flow: Default::default(),
     };
     let facts = facts.runtime_demand_facts(&projections);
     let snapshot = RuntimeDemandFormulaSnapshot::new(executable, RuntimeDemand::ignore(), HashMap::default());
@@ -429,6 +431,7 @@ mod tests {
             demand_types: RuntimeDemandTypeInputs::new(any, destination),
             callable_activation_inputs: Vec::new(),
             pruned: Default::default(),
+            value_flow: Default::default(),
         };
         let projections = HashMap::default();
         let facts = facts.runtime_demand_facts(&projections);

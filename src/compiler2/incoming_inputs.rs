@@ -1,4 +1,5 @@
-//! Exact, source-owned transport edges into one executable input.
+//! The exact links between executables: what flows into each input, and who
+//! receives each return.
 
 use crate::fast_hash::HashSet;
 use std::rc::Rc;
@@ -48,18 +49,46 @@ impl SemanticOrd<Types> for IncomingInputSource {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub(crate) struct IncomingInputSources(pub Rc<[IncomingInputSource]>);
+/// Someone who gets what an executable returns.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ReturnReceiver {
+    pub executable: ExecutableKey,
+    /// The result of a call that enters the executable, or a callable that
+    /// does: whoever that callable reaches can call it for the return.
+    pub value: ValueId,
+}
 
-impl IncomingInputSources {
-    pub(crate) fn new(sources: HashSet<IncomingInputSource>, types: &Types) -> Self {
-        let mut sources = sources.into_iter().collect::<Vec<_>>();
-        sources.sort_by(|left, right| left.semantic_cmp(right, types));
-        Self(sources.into())
+impl SemanticOrd<Types> for ReturnReceiver {
+    fn semantic_cmp(&self, other: &Self, types: &Types) -> std::cmp::Ordering {
+        self.executable
+            .semantic_cmp(&other.executable, types)
+            .then_with(|| self.value.as_u32().cmp(&other.value.as_u32()))
     }
 }
 
-impl JoinContribution for IncomingInputSources {
+pub(crate) type IncomingInputSources = ExactLinks<IncomingInputSource>;
+pub(crate) type ReturnReceivers = ExactLinks<ReturnReceiver>;
+
+/// A set of links in semantic order. A link that arrives or leaves always
+/// changes the set, so whoever reads it hears of every one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ExactLinks<T>(pub Rc<[T]>);
+
+impl<T> Default for ExactLinks<T> {
+    fn default() -> Self {
+        Self(Rc::from([]))
+    }
+}
+
+impl<T: SemanticOrd<Types>> ExactLinks<T> {
+    pub(crate) fn new(links: HashSet<T>, types: &Types) -> Self {
+        let mut links = links.into_iter().collect::<Vec<_>>();
+        links.sort_by(|left, right| left.semantic_cmp(right, types));
+        Self(links.into())
+    }
+}
+
+impl<T: Clone + PartialEq + SemanticOrd<Types>> JoinContribution for ExactLinks<T> {
     type Ctx = Types;
     const EXACT: bool = true;
 
@@ -84,11 +113,11 @@ impl JoinContribution for IncomingInputSources {
     }
 }
 
-impl IncomingInputSources {
-    /// The union of two sources already in semantic order, in semantic order:
+impl<T: Clone + PartialEq + SemanticOrd<Types>> ExactLinks<T> {
+    /// The union of two sets already in semantic order, in semantic order:
     /// one linear merge, so joining a contribution never re-sorts what both
     /// sides already hold in order.
-    fn merged_with(&self, other: &Self, types: &Types) -> Vec<IncomingInputSource> {
+    fn merged_with(&self, other: &Self, types: &Types) -> Vec<T> {
         let (mut left, mut right) = (self.0.iter().peekable(), other.0.iter().peekable());
         let mut merged = Vec::with_capacity(self.0.len() + other.0.len());
         loop {
@@ -97,11 +126,11 @@ impl IncomingInputSources {
                     std::cmp::Ordering::Less => left.next(),
                     std::cmp::Ordering::Greater => right.next(),
                     std::cmp::Ordering::Equal => {
-                        let source = left.next();
-                        if source == right.peek().copied() {
+                        let link = left.next();
+                        if link == right.peek().copied() {
                             right.next();
                         }
-                        source
+                        link
                     }
                 },
                 (Some(_), None) => left.next(),

@@ -262,6 +262,7 @@ fn resolve_extern_wire(
         ret,
         raises,
         projects: surface.extern_projects,
+        borrows: surface.extern_only_borrows(),
     })
 }
 

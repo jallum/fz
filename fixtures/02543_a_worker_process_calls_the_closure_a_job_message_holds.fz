@@ -1,0 +1,22 @@
+#---
+# purpose: "A worker process takes a closure out of a job message, calls it with a function, and sends the sum back"
+# kind: run
+# oracle: self
+# oracle.stamp: 2fa0d438f0afce5c
+#---
+defmodule Main do
+  def worker() do
+    receive do
+      {:job, g, from} -> send(from, {:done, g.(fn x -> x * 2 end)})
+    end
+  end
+
+  def main() do
+    pid = spawn(fn -> worker() end)
+    send(pid, {:job, fn f -> f.(20) + 2 end, self()})
+    receive do
+      {:done, v} -> IO.inspect(v)
+    end
+  end
+end
+Main.main()

@@ -1,0 +1,22 @@
+#---
+# purpose: "A recursive function builds a list of closures, another sends it, and the receiver calls each one"
+# kind: run
+# oracle: self
+# oracle.stamp: 14433dec8083dac3
+#---
+defmodule Main do
+  def adders([]), do: []
+  def adders([n | rest]), do: [fn f -> f.(n) + 10 end | adders(rest)]
+
+  def post(jobs), do: send(self(), jobs)
+
+  def main() do
+    post(adders([1, 2, 3]))
+
+    receive do
+      jobs -> IO.inspect(Enum.map(jobs, fn job -> job.(fn x -> x * 2 end) end))
+    end
+  end
+end
+
+Main.main()

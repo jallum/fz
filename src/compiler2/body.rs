@@ -145,6 +145,9 @@ pub struct LoweredExtern {
     /// The one property of its argument the extern reads, when it declares
     /// `projects:`.
     pub projects: Option<crate::dispatch_matrix::ProjectedProperty>,
+    /// Whether what the extern is given comes back at most in its result. When
+    /// not, it may reach a caller the compiler cannot see.
+    pub borrows: bool,
 }
 
 /// The size a construction field writes. Only a pattern sizes a field by the
@@ -654,6 +657,15 @@ impl LoweredBody {
     pub(crate) fn call_args(&self, callsite: CallSiteId) -> Option<&[CallArg]> {
         match self.callsite_tail(callsite)? {
             LoweredTail::DirectCall { args, .. } | LoweredTail::ClosureCall { args, .. } => Some(args),
+            _ => None,
+        }
+    }
+
+    /// The value the call at `callsite` binds its result to, or `None` when no
+    /// entry of this body makes that call.
+    pub(crate) fn call_result(&self, callsite: CallSiteId) -> Option<ValueId> {
+        match self.callsite_tail(callsite)? {
+            LoweredTail::DirectCall { value, .. } | LoweredTail::ClosureCall { value, .. } => Some(*value),
             _ => None,
         }
     }

@@ -586,7 +586,7 @@ fn compiler2_frontdoor_extern_takes_one_well_formed_option() {
         ),
         (
             "extern \"C\" defp f(integer) :: integer, throws: ArithmeticError\n",
-            "expected `raises:`, `delivers:`, `projects:` or `reads:` after the extern return type, got `throws:`; an extern takes one of them",
+            "expected `borrows:`, `raises:`, `delivers:`, `projects:` or `reads:` after the extern return type, got `throws:`",
         ),
         (
             "extern \"fz\" defp f(any) :: none, delivers: :panic\n",
@@ -601,6 +601,14 @@ fn compiler2_frontdoor_extern_takes_one_well_formed_option() {
             "`reads:` names what the extern returns, `:field`, `:keys`, `:values` or `:entries`, got the atom `:pairs`",
         ),
         (
+            "extern \"fz\" defp f(any) :: integer, borrows: false\n",
+            "`borrows:` takes `true`: an extern that does not say so may keep or pass on what it is given, got",
+        ),
+        (
+            "extern \"fz\" defp f(any) :: none, borrows: true, delivers: :throw\n",
+            "only `raises:` goes with `borrows: true`, got `delivers:`",
+        ),
+        (
             "extern \"fz\" defp f(any) :: none, delivers: Throw\n",
             "`delivers:` names the kind a handler receives, `:error`, `:throw` or `:exit`, got",
         ),
@@ -609,6 +617,30 @@ fn compiler2_frontdoor_extern_takes_one_well_formed_option() {
         let error = parse_quoted_program("extern_option.fz", source, &tel)
             .expect_err("a malformed extern option is a parse error");
         assert!(error.msg.contains(message), "{source}: {error:?}");
+    }
+}
+
+/// An extern can borrow what it is given and still fail.
+#[test]
+fn compiler2_frontdoor_extern_borrows_stands_alone_or_beside_raises() {
+    let tel = ConfiguredTelemetry::new();
+    for (tail, raises) in [("borrows: true", false), ("borrows: true, raises: ArgumentError", true)] {
+        let root = parse_quoted_program(
+            "extern_borrows.fz",
+            &format!("extern \"fz\" defp f(any) :: any, {tail}\n"),
+            &tel,
+        )
+        .expect("an extern that borrows parses");
+        let form = root.cursor().list_items().unwrap()[0]
+            .ast_node(&root.sources)
+            .unwrap()
+            .unwrap();
+        let details = form.tail.list_items().unwrap()[1].clone();
+        assert!(
+            details.map_value("borrows").unwrap().is_some(),
+            "{tail}: the promise rides the declaration"
+        );
+        assert_eq!(details.map_value("raises").unwrap().is_some(), raises, "{tail}");
     }
 }
 

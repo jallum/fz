@@ -1,0 +1,15 @@
+#---
+# purpose: "A closure called here with a number is also sent, and the receiver calls it with an atom"
+# kind: run
+# oracle: self
+# oracle.stamp: cd7841eff670ed17
+#---
+defmodule Main do
+  def main() do
+    h = fn x -> [x] end
+    IO.inspect(h.(1))
+    send(self(), h)
+    receive do g -> IO.inspect(g.(:a)) end
+  end
+end
+Main.main()

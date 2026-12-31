@@ -302,6 +302,47 @@ GROUNDNESS. Collapsing any pair of them is a known defect class.
   nothing instantiates, so a callee that may be any function but one written
   beside a literal (`any ∨ λ`, or any value but `:keep` ∨ λ) is ground.
 
+### A function handed to a caller nobody sees
+
+A closure's parameter is unknown until a call says what it is passed. Most
+functions get that from a call the compiler sees. A function that is sent in a
+message, thrown, or shown in an error may be called by code the compiler never
+sees, with anything. For such a function a parameter that is still unknown is
+`any`, so `send(self(), fn f -> f.(1) + 10 end)` gets a body for `f = any`, in
+which `f.(1)` is a dynamic edge and answers `any`.
+
+`UnseenCaller(owner, value)` says whether that can happen to the callable
+`owner` builds at `value`. `DeriveUnseenCaller` answers it by following the
+callable forward from where it is built: into the tuples, lists, maps and
+captures that hold it, into the functions it is passed to, and back to every
+caller that gets it returned (`ReturnReceivers(E)`). `ExecutableFacts::value_flow`
+is the map of one body the walk reads. It answers `MayEnter` as soon as the
+callable leaves:
+
+- through a whole-value argument of an extern that does not say it borrows
+  (`send/2`, `Process.exit/2`, `throw/1`, `exit/1`);
+- as an input a failing dispatch shows in what it raises;
+- as the callee or an argument of a closure call whose callee is not proven
+  (`callee_check`): the call cannot say which function it enters, and one it
+  refuses is held by the error it raises;
+- through a call that crosses a provider boundary.
+
+An extern that says it borrows (see
+[externs](externs.md#a-call-that-only-borrows-its-arguments)) hands what it was
+given back at most in its result, so the walk goes on through what the extern
+returns. A callable returned by a callable that is
+itself followed goes wherever that one goes. A captured callable leaves only if
+the body that captured it lets it out.
+
+When the walk runs out of places it answers `NoneFound`. That says nothing was
+found in the program as it stands, not that nothing ever will be: the walk is
+subscribed to every fact it read, and runs again when one of them moves.
+
+`DeriveRuntimeDemand` asks only about a callable that has a parameter no visible
+call typed, and `as_an_unseen_caller_enters` is the one place such a parameter
+becomes `any`. Everywhere else, and for a function that never leaves, it stays
+unknown.
+
 The walk ends a path at a call that never returns, so it gives the call's
 result no type. `project_executable_facts` records that result as `none` where
 the settled callsite's return is `none`, which is only where the call is proven
