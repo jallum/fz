@@ -4,14 +4,16 @@
     "fz-9un"
   ],
   "blocks": [],
+  "closed_at": "2026-12-31T07:53:53Z",
+  "close_reason": "Superseded by the unchanged-source audit. This provisional ticket described a rewritten probe or work outside the observation and filing scope. See the original-source ledger attached to fz-ub4.",
   "created": "2026-12-31T07:35:06Z",
   "description": "01029 (inspect(1, foo: 1)) and 01030 (inspect(1, limit: -1)) raise in Fz and print the string 1 under pinned Elixir. Keep tests for actual invalid inputs and add shared-source results for these examples when Inspect options agree.",
   "id": "fz-ub4.14",
   "labels": [],
   "parent": "fz-ub4",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "Reconcile inspect option validation with the pinned Elixir",
   "type": "bug",
-  "updated_at": "2026-12-31T07:35:07Z"
+  "updated_at": "2026-12-31T07:53:53Z"
 }
