@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T07:42:19Z",
+  "description": "Pinned Elixir for 01220 recognizes ready? followed by a character token and rejects the call to ready?/1 later rather than rejecting the second question mark as invalid in an identifier. In 01229 Elixir warns about the unknown character escape ?\\\\x and rejects the following token 41, while Fz refuses the escape itself. Decide whether these should be Fz-only diagnostics or rewritten around a shared parse rejection.",
+  "id": "fz-ub4.18",
+  "labels": [],
+  "parent": "fz-ub4",
+  "priority": 2,
+  "status": "open",
+  "title": "Keep the parser witnesses for trailing question marks and character hex escapes honest",
+  "type": "task",
+  "updated_at": "2026-12-31T07:42:19Z"
+}
