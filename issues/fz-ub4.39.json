@@ -31,11 +31,15 @@
     {
       "text": "USER (verbatim, relayed by codex-fixture-audit 1798747950): reviewed #1727's explicit non-function fallback: 'yeah. no. let's clean that, and the like up in this ticket.' PLAN: remove the catch-all that preserved the private fz_spawn/1 exception metadata; red-first fixture 02565 for the public Kernel.spawn/1 clause error; inspect the diff for similar compatibility-only logic; same PR, one amended commit. c4bb1ef0a is SUPERSEDED (CI result applies only to it); the user is to wait for the new head. Per-test table + list of removed compat logic go in the body.",
       "timestamp": "2026-12-31T20:12:48Z"
+    },
+    {
+      "text": "#1727 MERGED by the user at 20:37:26Z as c4bb1ef0a (merge commit bd13e0fb0), BEFORE codex-fixture-audit's amendment (the user's cleanup ruling: remove the non-function catch-all and similar compat logic). The amend plan is therefore replaced by a FOLLOW-UP PR off bd13e0fb0 (one commit, red-first 02565, list + per-test table). Ticket stays OPEN until that lands and a develop push run is green.",
+      "timestamp": "2026-12-31T20:40:59Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Reject provably wrong spawn arity at compile time and keep dynamic arity failures in the child",
   "type": "task",
-  "updated_at": "2026-12-31T20:12:48Z"
+  "updated_at": "2026-12-31T20:40:59Z"
 }
