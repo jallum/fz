@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "callables",
   "blocked_by": [
     "fz-9x7.42",
     "fz-9x7.44.9",
@@ -41,5 +41,5 @@
   "status": "open",
   "title": "A continuation lives in its process's continuation region and is given back by one store",
   "type": "feature",
-  "updated_at": "2026-12-31T22:53:37Z"
+  "updated_at": "2026-12-31T23:06:52Z"
 }
