@@ -81,11 +81,15 @@
     {
       "text": "USER DECISION on question 2 (relayed verbatim by remediation 1798732170): 'option 2 feels like the more ./northstar.html approach.' Remediation reads it as: the FORWARD fact (second approach), with go-ahead for its first step (their reading, not the user's words). STARTED: the forward record only, as ordinary work-graph facts, no change to compiled output. GATE: contains every function the backward mark recorded on the 177 programs and 1,889 fixtures; distiller at or under 20,025 derivations; if either fails, stop and report. FILES: src/compiler2 facts, jobs/runtime_demand.rs, jobs/semantic.rs. P0 stays open.",
       "timestamp": "2026-12-31T15:49:51Z"
+    },
+    {
+      "text": "NOTE: codex-static-reach's backend paper filed fz-xfu.18 (delete capture_positions_for_entry's temporary vector); not part of the forward record; after #1713.",
+      "timestamp": "2026-12-31T15:58:09Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-31T15:49:51Z"
+  "updated_at": "2026-12-31T15:58:09Z"
 }
