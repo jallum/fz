@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T20:46:43Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Type ids are the same on every run of one binary",
   "type": "bug",
-  "updated_at": "2026-12-31T20:46:43Z"
+  "updated_at": "2026-12-31T20:46:47Z"
 }
