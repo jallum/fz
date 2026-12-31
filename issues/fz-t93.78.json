@@ -7,9 +7,15 @@
   "id": "fz-t93.78",
   "labels": [],
   "parent": "fz-t93",
+  "comments": [
+    {
+      "text": "Draft PR #1718, head 8ba24e27f, base ffd84d945. Walk limit deleted; Brent's cycle check reports a cyclic spine as a corrupt heap. Corpus sweep under the tripwire: identical outcomes; the limit fired at develop in 01293/01294 (unjudged), judged in full now.",
+      "timestamp": "2026-12-31T07:42:24Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "A list longer than 65,536 cells passes the surface-membership test unjudged",
   "type": "bug",
-  "updated_at": "2026-12-31T07:05:07Z"
+  "updated_at": "2026-12-31T07:42:24Z"
 }
