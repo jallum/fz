@@ -7,9 +7,9 @@
   "id": "fz-ub4.35",
   "labels": [],
   "parent": "fz-ub4",
-  "priority": 2,
+  "priority": 3,
   "status": "open",
   "title": "The missing @spec return type is diagnosed as a dangling attribute in Fz",
   "type": "task",
-  "updated_at": "2026-12-31T07:52:40Z"
+  "updated_at": "2026-12-31T09:21:18Z"
 }
