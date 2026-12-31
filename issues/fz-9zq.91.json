@@ -20,11 +20,15 @@
     {
       "text": "WITNESS from JSON's ID CHECK (2026-12-29; fz-probes/fold-proposal/integration/ID-CHECK.md): list cells: union(P, T) with T inside P gets a new id for the same set: P = [:a|:a] | [:a|:b] | [:b|:a or :b], T = [:b|:a] (the three-of-four-corners pair), 86 distinct pairs on the re-offer path; same-set-new-id pairs left with #1663: cells 21 / 21 on integration/kernel-fixes-2; cells with a subtraction 21 / 11; summaries 7 / 7. Guard: fz-9zq.115.",
       "timestamp": "2026-12-29T16:50:22Z"
+    },
+    {
+      "text": "DONE-WHEN ADDITION: refold_cells (clash.rs:538/:546) is deleted in the commit that lands the cell form; tracked as fz-9zq.128 (blocked by this ticket).",
+      "timestamp": "2026-12-31T20:41:46Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A list is one stored form: maybe [], maybe a cell of head and tail only",
   "type": "feature",
-  "updated_at": "2026-12-31T20:41:35Z"
+  "updated_at": "2026-12-31T20:41:46Z"
 }
