@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9zq.91"
+  ],
   "blocks": [],
   "created": "2026-12-31T20:41:32Z",
   "description": "REMOVAL OWED (scaffolding from fz-4f0 / #1710, c51dabb98). refold_cells is on origin/develop (clash.rs:538 call, :546 definition; JSON 1798749671). It refreshes the stored elem / last after a tail is replaced, so it goes when those stored fields go: fz-9zq.91 (a list is one stored form: head and tail only; fz-9zq.82's design). DONE-WHEN: refold_cells and every call deleted in the commit that lands the cell form; a grep census (refold_cells, and any other refresh of elem/last after a tail replacement) shows none; fz-4f0's clash_test red and the types_test union sweep guard stay and pass. Blocked by fz-9zq.91 (do not start before). Supersedes the removal-owed note on fz-9zq.80.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "refold_cells is deleted when a cell stores its head and tail only",
   "type": "task",
-  "updated_at": "2026-12-31T20:41:32Z"
+  "updated_at": "2026-12-31T20:41:35Z"
 }
