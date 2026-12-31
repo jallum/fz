@@ -183,8 +183,9 @@ Compiler2 owns the active contract path:
     arrow every instantiation's callable fits. `{binary, int} | {int, int}` into
     `pick({integer, a})` narrows
     to `{int, int}` and binds `a := int`. A column disjoint from the domain
-    refuses the clause. A witness that still carries type variables is evidence
-    in flight and passes unchanged.
+    refuses the clause. A witness that still carries type variables remains
+    open. When both the witness and the domain describe only functions,
+    their arities can prove them disjoint even with variables in their arrows.
   - `any` is the widest overlap: it means the call site does not know the
     argument's type, the way Elixir reads a `dynamic()` argument. It narrows to
     the domain, so `resource(t)` applied to a handle typed `any` answers on the

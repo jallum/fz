@@ -294,6 +294,7 @@ fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads()
     let (first, second) = (ValueId::from_u32(0), ValueId::from_u32(1));
     let args = [first, second].map(|value| CallArg {
         value,
+        span: crate::source::Span::DUMMY,
         ascription: None,
         ownership: crate::fz_ir::OwnershipMode::Share,
     });

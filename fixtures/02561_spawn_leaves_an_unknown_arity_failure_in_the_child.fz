@@ -1,0 +1,20 @@
+#---
+# purpose: spawn returns a PID for a function received through a mailbox, and its caller observes badarity as the child's exit reason.
+#---
+def main() do
+  send(self(), fn value -> value end)
+  callback = receive do value -> value end
+  pid = spawn(callback)
+  ref = Process.monitor(pid)
+
+  is_pid(pid) || raise("spawn must return a pid to its caller")
+
+  receive do
+    {:DOWN, ^ref, :process, ^pid, {{:badarity, {function, []}}, _stacktrace}} ->
+      is_function(function, 1) || raise("badarity must hold the original function")
+    {:DOWN, ^ref, :process, ^pid, reason} ->
+      raise("expected the child to exit with badarity, got #{inspect(reason)}")
+  after
+    1000 -> raise("the child exit was not delivered")
+  end
+end

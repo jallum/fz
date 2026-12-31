@@ -18,6 +18,7 @@ fn entry(tail: LoweredTail) -> LoweredEntry {
 fn arg(value: u32) -> CallArg {
     CallArg {
         value: ValueId::from_u32(value),
+        span: crate::source::Span::DUMMY,
         ascription: None,
         ownership: OwnershipMode::Share,
     }

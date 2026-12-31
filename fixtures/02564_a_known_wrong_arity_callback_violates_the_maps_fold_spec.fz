@@ -1,0 +1,7 @@
+#---
+# purpose: "the callback arity in an ordinary spec rejects a provably two-argument callback to the three-argument maps fold"
+# expect: diagnostic
+#---
+def main() do
+  :maps.fold(fn _k, acc -> acc end, 0, %{a: 1})
+end

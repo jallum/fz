@@ -273,6 +273,7 @@ fn push_destination_arg(tail: &mut LoweredTail, destination: ValueId) {
     };
     args.push(CallArg {
         value: destination,
+        span: crate::source::Span::DUMMY,
         ascription: None,
         ownership: OwnershipMode::Transfer,
     });

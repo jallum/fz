@@ -74,6 +74,13 @@ process running it, and returns the new process's <strong>pid</strong> —
 a value of its own kind that identifies it, as in Elixir: <code>is_pid/1</code>
 is true for it and <code>is_integer/1</code> is not.</p>
 
+<p>If Fz can prove that the function takes arguments, it rejects the call
+during compilation and points to the argument to <code>spawn/1</code>.
+For example, write <code>spawn(fn -&gt; work.(value) end)</code> to call
+<code>work</code> with a value in the new process. If a function of the
+wrong arity reaches <code>spawn/1</code> at runtime, the caller gets a pid
+and the child fails with <code>:badarity</code>.</p>
+
 <pre><span class="kw">def</span> <span class="fn">child</span>() <span class="kw">do</span>
   <span class="fn">dbg</span>(<span class="atm">:hello</span>)
 <span class="kw">end</span>

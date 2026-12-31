@@ -14,7 +14,6 @@ use every_door::on_every_door;
 
 const CALLS: &str = r#"
 defmodule M do
-  @spec take(term(), (term(), map() -> iodata())) :: iodata()
   def take(x, _f) when is_binary(x), do: x
   def take(_x, f), do: f.(1, %{})
 
@@ -203,7 +202,8 @@ fn mapping_a_list_that_arrived_in_a_message_with_an_atom_raises_badfun_for_the_a
 
 /// A value the compiler has typed as a number, and a function it has typed as
 /// taking one argument that is called with two, raise too: they are rescued
-/// where they were once a fault of the compiler or of the process.
+/// where they were once a fault of the compiler or of the process. `M.take/2`
+/// has no callback contract, so the test reaches the invocation itself.
 #[test]
 fn a_call_the_compiler_can_see_is_wrong_raises_instead_of_faulting() {
     prints(

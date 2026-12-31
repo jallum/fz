@@ -1,7 +1,7 @@
 #---
 # purpose: ":maps.iterator, next and fold walk an empty map, a flat map, a struct and a trie of 100 keys that crosses the 32-entry batch boundary; Map.filter, reject and split_with walk the same way; each misuse raises what Elixir raises"
 # oracle: self
-# oracle.stamp: 18f4a8fb33781a6d
+# oracle.stamp: 48276f39d9950a80
 #---
 defmodule Pt do
   defstruct [:x, :y]
@@ -67,7 +67,11 @@ defmodule Main do
     attempt("iterator(1)", fn -> :maps.iterator(1) end)
     attempt("next(:bad)", fn -> :maps.next(:bad) end)
     attempt("fold non-map", fn -> :maps.fold(fn _k, _v, acc -> acc end, 0, :nope) end)
-    attempt("fold arity-2 fun", fn -> :maps.fold(fn _k, acc -> acc end, 0, %{a: 1}) end)
+    send(self(), {:fold_callback, fn _k, acc -> acc end})
+    callback = receive do
+      {:fold_callback, fun} -> fun
+    end
+    attempt("fold arity-2 fun", fn -> :maps.fold(callback, 0, %{a: 1}) end)
   end
 end
 

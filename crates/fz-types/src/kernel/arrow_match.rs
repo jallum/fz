@@ -268,10 +268,15 @@ impl Types {
 
     /// Narrow `witness` to one column of [`Types::clause_domain_at_every_instantiation`]: the
     /// part of the witness the domain admits. A witness already inside the
-    /// domain, and a witness still carrying variables (evidence in flight),
-    /// are left as they are.
+    /// domain is left as it is. Variables leave the witness open, but
+    /// variables inside a function's arrow cannot change its arity.
     pub fn narrow_to_clause_domain(&mut self, witness: Ty, domain: Ty) -> Ty {
-        if self.has_vars(&witness) || self.is_subtype(&witness, &domain) {
+        if self.has_vars(&witness) {
+            if self.disjoint_callable_arities(&witness, &domain).is_some() {
+                return self.none();
+            }
+            witness
+        } else if self.is_subtype(&witness, &domain) {
             witness
         } else {
             self.intersect(witness, domain)

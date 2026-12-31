@@ -771,6 +771,11 @@ defmodule Kernel do
   Starts a process that applies the zero-argument function `fun`, and
   returns its pid.
 
+  If the compiler can prove that the function takes arguments, it reports
+  an error at the argument to `spawn/1`. If the arity becomes known only at
+  runtime and the function takes arguments, the spawned process exits with
+  a `:badarity` exception.
+
   ## Examples
 
       me = Kernel.self()
@@ -782,7 +787,12 @@ defmodule Kernel do
 
   """
   @spec spawn((-> any)) :: pid
-  def spawn(fun), do: fz_spawn(fun)
+  def spawn(fun) when is_function(fun, 0), do: fz_spawn(fun)
+
+  def spawn(fun) when is_function(fun), do: fz_spawn(fn -> fun.() end)
+
+  def spawn(_),
+    do: __raise__(%FunctionClauseError{module: Kernel, function: :fz_spawn, arity: 1}, :function_clause)
 
   extern "fz" defp fz_spawn((-> any)) :: pid
 

@@ -1,0 +1,7 @@
+error[spec/violation]: spawn/1 expects a zero-argument function, but argument 1 takes 1 argument
+  --> fixtures/02560_spawn_refuses_a_provably_wrong_arity_at_the_argument.fz:2:9
+   |
+2 |   spawn(fn x -> x end)
+   |         ^^^^^^^^^^^^^
+   |
+   = help: Pass a zero-argument function, or wrap the call, for example `fn -> callback.(value) end`.
