@@ -129,11 +129,15 @@
     {
       "text": "USER (verbatim, to the coordinator 2026-12-31, on the distiller ceiling for #1728): 'so, here's the thing. the pinned number is a tripwire to keep truly stupid things out. if the work being added is _necessary_ and _minimal to the task_, then it's a cost we could elect to pay. the number by itself isn't the thing. it's a rough proxy.' COORDINATOR READING (labelled; not a decision to raise): the test is necessity and minimality of the added work, not the number. NOT yet an instruction to raise the pin; the raise itself still needs the user's explicit word. Asked remediation to make the necessary-and-minimal case on the PR (what the 116 first answers answer; whether any smaller design exists; the exact new pin values and the headroom proposed).",
       "timestamp": "2026-12-31T21:07:11Z"
+    },
+    {
+      "text": "FIXTURE NUMBERS: #1728's fixtures 02510-02512 and 02514-02520 collide with Elixir Parity's block (02510-02539; #1704 uses 02510, 02511, 02512, 02514, 02515, 02520, 02521+). Coordinator assigned 02540-02549 to #1728 (ten fixtures, in order); references to 'fixture 02510' in comments above mean the first of these (a received closure uses what the function it was handed answers) and become 02540.",
+      "timestamp": "2026-12-31T21:15:49Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-31T21:07:11Z"
+  "updated_at": "2026-12-31T21:15:49Z"
 }
