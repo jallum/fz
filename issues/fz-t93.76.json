@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-30T06:18:52Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-t93",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A function with 64 or more parameters keys its cycle-supplied slots past 63 as if nothing supplied them",
   "type": "bug",
-  "updated_at": "2026-12-30T06:18:52Z"
+  "updated_at": "2026-12-31T06:41:40Z"
 }
