@@ -2,6 +2,7 @@
   "assignee": "json",
   "blocked_by": [],
   "blocks": [
+    "fz-9zq.125",
     "fz-naf.10.11.2"
   ],
   "created": "2026-12-23T05:01:52Z",
@@ -19,5 +20,5 @@
   "status": "open",
   "title": "[BUG] A list's heads merge before its tails, once each: a second normal-form pass changes nothing",
   "type": "bug",
-  "updated_at": "2026-12-29T19:36:07Z"
+  "updated_at": "2026-12-31T06:34:45Z"
 }

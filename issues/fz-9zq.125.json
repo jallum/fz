@@ -1,6 +1,8 @@
 {
   "assignee": "Jason Allum",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-naf.10.11.1"
+  ],
   "blocks": [],
   "created": "2026-12-30T08:01:44Z",
   "description": "Source: bugs-and-cleanup propose 1798617678 (2026-12-30); notes fz-probes/n4cause/NOTES.md (develop c5cdbae35, probe tree with env switches). Board searched by B\u0026C (cell_head, head identity, two frame kinds, Head::Cell, clash walk, never folds, WholeInput, two-cell frame, merged head): nearest fz-9zq.62.72 and fz-9zq.62.85, neither equal. NOT the a4/a4c family (fz-9zq.93.11: those need heads kept and sit in settle). FACT: n4 and n6map stop on PLAIN develop in normalize_contributions \u003e clash_fold_join \u003e clash_fold \u003e fold_clash \u003e is_subtype (shallow): endless, not slow (n4 does not end in 300 s with the drive limit raised): the stack's type climbs one nesting level per round and the clash fold NEVER fires (135 calls, depth 0 -\u003e 17, no mu). TRIGGER: two frame kinds each pushed as two flat cells (v_atom hangs the same; arrays only (v_one) or one tuple cell per frame (v_tuple) finish at once). CAUSE 1 (seen): the clash walk's Pf keys a list cell by its head's interned identity (clash.rs cell_head): the two iterates spell the same stack two ways: stored = one clause per kind ([:array | $0] | [:object | $0]; 2 heads), offered = merged ([:array | :object | ...]; 1 head): descend finds no partner; cuts=0 where the one-kind program gives cuts=1 and folds. Tuples split per atom tag (tuple_heads); cells do not: one question, two implementations. CAUSE 2 (seen, not explained): keying cell heads per atom (probe switch) lets the walk find cuts, but the merged offer's walk ends Incomplete and per-contribution folds never reach the stored row: still no fold, n4 209 jobs, n1 gets worse (569 -\u003e 166): per-tag keys alone are NOT the fix. RED: v_atom.fz / n4.fz as a fixture printing Elixir's answer on run, interp and build (today: drive limit, 131 jobs); a fz-types test that the walk of the two spellings of the same stack finds the cut the one-kind stack finds. DONE WHEN: cause 2 named (why the walk ends Incomplete / the folds do not reach the row) and fixed; n1/n4/n6map/v_* end with Elixir's answers; matrix and distiller unchanged or each move labelled. HOLISTIC NOTE: same requirement as fz-9zq.62.121's open kernel question and fz-9zq.93.14's audit (the store spells one set two ways): a canonical spelling of list cells (one head per atom, as tuples) is the likely shape: NOT proven; coordinate with json (62.121/93.14/106) before any build. Owner: bugs-and-cleanup after fz-9zq.62.125; design on paper first.",
@@ -33,5 +35,5 @@
   "status": "in_progress",
   "title": "[BUG] A stack of two-cell frames of two kinds never folds: the clash walk pairs list cells by the identity of their head",
   "type": "bug",
-  "updated_at": "2026-12-31T06:28:04Z"
+  "updated_at": "2026-12-31T06:34:45Z"
 }
