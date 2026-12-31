@@ -14,11 +14,15 @@
     {
       "text": "TRIAGE (bugs-and-cleanup 1798708850, develop be58dcc9a, CI's Elixir 1.19.5-otp-28; script fz-probes/ub4-triage.py; read-only): all 17 still differ (50 fixture runs); fz's outputs equal the audit's captures; run/interp/build agree. CLASSES: A wrong answer: .6 (spawn wrong arity; carried by fz-mue.162), .7 (Macro.to_string placeholder string: SILENT; P1; loud refusal until fz-xlx.5). D user decision: .11 (JSON ints beyond 64 bits; loud error tuple), .15 (unsigned 64-bit field read signed: SILENT; P1). C version/pin/deliberate: .5 (Enumerable.Range.slice step), .19 (@spec domains enforced by policy; 7 fixtures), .21 (compile-time PID escape), .32 (record default System.unique_integer: fz-mue.131). B diagnostics: .18, .20 (15 fixtures: compile-time vs runtime phase is deliberate), .30 (dbg format only; values equal on 11/13, the other 2 are .15/.11), .31, .33-.37. Priorities set by the coordinator: .7 and .15 P1; .6 P2; every other child P3. Silent wrong answers first: .7, .15; the 64-bit decision (fz-q5m, .11, .15) is the user's.",
       "timestamp": "2026-12-31T09:21:27Z"
+    },
+    {
+      "text": "OWNER (user's word 2026-12-31: 'give ub4 to the codex agent that set it up'): codex-fixture-audit owns fz-ub4 and its children (.5 .6 .7 .18-.21 .30-.37 assigned; .11 and .15 stay unassigned: they wait on the user's 64-bit decision with fz-q5m).",
+      "timestamp": "2026-12-31T15:42:20Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Record discrepancies between unchanged Fz fixtures and Elixir",
   "type": "epic",
-  "updated_at": "2026-12-31T15:42:19Z"
+  "updated_at": "2026-12-31T15:42:20Z"
 }
