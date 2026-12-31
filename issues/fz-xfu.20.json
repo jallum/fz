@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "codex-static-reach",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T20:00:55Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A backend entry's capture list is allocated at its exact length",
   "type": "task",
-  "updated_at": "2026-12-31T20:00:55Z"
+  "updated_at": "2026-12-31T20:00:56Z"
 }
