@@ -15,11 +15,15 @@
     {
       "text": "RISE CAUSED (EP 1798678813; measured; worktree restored to ugf28-wip.patch): 68 of the +70 (01068 118 -\u003e 188) come from lib/stream.fz's %Stream{enum:, funs:} MISS edge: ablation (remove every %Stream on the miss) gives 120. No new activation runs on a value 01068 builds: the second lap exists only because a key question's miss edge can't record 'lacks :enum', so %Stream{} returns whole into the Stream impl; growth is distinct shapes closed at depth 2 by widening: NOT a .62.121 fold fault. PRECISE FIX = fz-ugf.5 (an exact map-key miss edge). ORDER: fz-sc8.311 -\u003e fz-ugf.5 -\u003e fz-ugf.28 -\u003e fz-ugf.6: the user's fz-sc8.311 answer is the gate. The other +2 (Enumerable.Range.reduce/3 1-\u003e2, Range.reduce/5 1-\u003e2: a plain reducer now reaches the Range impl) are UNEXPLAINED: traced on top of .5. USER'S CHOICE: (a) that order (EP recommends) or (b) land .28 now with the rise re-pinned and its cause stated, tightened by .5 later. NOTE: .28 is a develop-visible SILENT MISCOMPILE: option (a) leaves it open until .5 lands.",
       "timestamp": "2026-12-31T01:00:21Z"
+    },
+    {
+      "text": "CORRECTION (coordinator): my verification of this bug was run with the asdf-default Elixir 1.19.4 (elixir --version in the probe dir), NOT '1.20.4' as the ticket text says; CI pins 1.19.5 (.github/workflows/ci.yml:38). The observed difference ({:other, ...} in Elixir vs {:struct_a, nil} in fz) is a struct-pattern field-presence test and is not version-sensitive as far as known, but the golden for fixture 02532 must be produced with the CI-pinned 1.19.5. EP: please confirm which Elixir produced your goldens (02524, 02525, 02531, 02532) and regenerate any with 1.19.5 if they differ.",
+      "timestamp": "2026-12-31T08:01:26Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] A struct pattern tests that each field it writes is present, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-31T01:00:21Z"
+  "updated_at": "2026-12-31T08:01:26Z"
 }
