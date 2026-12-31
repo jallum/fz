@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T07:46:35Z",
+  "description": "The shared-source candidate for 00116 spent the matrix 20 CPU seconds in Elixir before it was terminated. Fz’s fixture expects an explicit compile-time expansion limit failure. Preserve the local bound and keep this case outside compiler diagnostic parity unless Elixir reports an equivalent refusal.",
+  "id": "fz-ub4.29",
+  "labels": [],
+  "parent": "fz-ub4",
+  "priority": 2,
+  "status": "open",
+  "title": "Track the runaway macro expansion guard difference with pinned Elixir",
+  "type": "task",
+  "updated_at": "2026-12-31T07:46:35Z"
+}
