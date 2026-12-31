@@ -17,11 +17,15 @@
     {
       "text": "SECOND READ (bugs-and-cleanup 1798708628, develop be58dcc9a; read-only; copied to fz-engine-2): (b) figures: DIFFERS on the polled count (cause named), CONFIRMED on the 71 and the method. Sample 191 streams (190 interp + distiller). Paper @5e26b9ada vs B\u0026C @be58dcc9a: evaluations 135,461 / 136,251; re-runs of a pending product 61,540 / 61,896; woke-memo-kept-formula 71 / 71; POLLED 38 / 49 (python 49 = replay 20+29 = the engine's own 'repeated' flag 49: ALL THREE METHODS AGREE); same drive / later 29 / 9 vs 29 / 20; in 02047 13 / 22; kinds 32E/3B/3A vs 34E/5B/5A/5 materialized_executable (new). THE DIFFERENCE IS CODE: d3cc11017 (fz-jxo.8, 'The compiler settles waits that a product demand just registered'): deterministic; 02047 at dc5b58e01 (parent) gives 13, at d3cc11017 gives 22: 9 added cross-drive re-descents (3 each materialized/backend/abi_executable) = the paper's Cause 2 shape 2 ('the stack does not outlive a drive'), now through materialization; same-drive polled runs (29) unchanged. The paper's mechanism holds; its counts and kind list are stale; shape 2 grows 9 -\u003e 20, so Fix 2's cross-drive half carries more weight. (c) CYCLE CLOSURE: CONFIRMED on the data: on all 49 polled re-runs the recursive_group searches are identical to the prior run's; 14 of the 49 do close a cycle (executable_effects in a group of one reading itself: 00731, 00748, 01139, 01320, 01368, 01506, 01772, 02047 x5, 02363, the distiller) and in every one the prior run had already closed exactly the same cycles: no stream has a cycle that closes only because the owner re-ran. CONSTRAINT FOR THE BUILD: two paths make a product wait on itself (reject_group, finish_completion): both take away the pending formula; Fix 2 is safe only if 'intact' means 'a pending formula is recorded' and the recorded waits live and die with the formula (the paper's 'PendingProduct keeps its last waits beside its formula, one lifetime'); pin with a test: a rejected group's members run on the next pull. UNPROVEN: a general proof that no program needs the re-run (191 streams + the code path); skip_intact_ancestor.diff not re-run. Streams kept at fz-probes/t93-73-remeasure/streams (967M; delete on word).",
       "timestamp": "2026-12-31T09:17:20Z"
+    },
+    {
+      "text": "2026-12-31 re-measure (fz-engine-2, develop 84f61e275, 192 streams + distiller): polled re-runs 49 (was 38 at 5e26b9ada); same drive 29, later drive 20 (was 9); unmarked arrivals 71 (unchanged). woken_vs_polled.py and the Rust replay probe agree (20 nothing moved + 29 other movement only). Matches bugs-and-cleanup's independent read at be58dcc9a, which traces the rise to fz-jxo.8 (d3cc11017). Paper updated: fz-probes/t93_73/paper.md.",
+      "timestamp": "2026-12-31T22:41:21Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "A re-request of a pending product whose waits have not moved re-runs its producer",
   "type": "task",
-  "updated_at": "2026-12-31T09:17:20Z"
+  "updated_at": "2026-12-31T22:41:21Z"
 }
