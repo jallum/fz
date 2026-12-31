@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T15:58:05Z",
+  "description": "FILED on codex-static-reach's backend paper (1798732666; /Users/j5n/Workspace/fz-probes/codex-static-reach/evidence/backend-owners/index.html; read-only at #1713 head c03968b7f; loaded host, indicative). capture_positions_for_entry builds a temporary vector that is immediately re-destructured: delete it. No layout sharing or publication change needed for that. Measured on 10 matched release builds (distiller: 3632 calls, 1827 nonempty, 4847 positions, 2277 inherited, 87 differing local demands): ALL inherited backend layouts and values equal their owners'; owner-only runtime publication is NOT established (so no publication change is warranted by this evidence). DONE-WHEN: the temporary vector and the immediate re-destructuring are gone (code removed, not wrapped); output unchanged (counts/pins at the exact base unmoved, each move named); one commit. Base: after #1713 merges (it is on #1713's sites). Owner proposal: remediation (holds the sites).",
+  "id": "fz-xfu.18",
+  "labels": [],
+  "parent": "fz-xfu",
+  "priority": 3,
+  "status": "open",
+  "title": "A backend entry's capture positions are not collected into a temporary vector and destructured again at once",
+  "type": "task",
+  "updated_at": "2026-12-31T15:58:05Z"
+}
