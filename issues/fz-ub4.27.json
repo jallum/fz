@@ -2,14 +2,16 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-31T07:54:04Z",
+  "close_reason": "Superseded by the unchanged-source audit. This provisional ticket described a rewritten probe or work outside the observation and filing scope. See the original-source ledger attached to fz-ub4.",
   "created": "2026-12-31T07:46:32Z",
   "description": "Adapted 02493 yields a FunctionClauseError in :v3_core.function/3 under Elixir 1.19.5 / OTP 28.5.0.1. 02494 yields an internal error in sys_core_fold. Fz gives named arity diagnostics. 02495 does produce a meaningful shared diagnostic and has an oracle. Check later pins before relying on the internal crash messages.",
   "id": "fz-ub4.27",
   "labels": [],
   "parent": "fz-ub4",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "Track pinned Elixir’s compiler failures on the 256-argument witnesses",
   "type": "task",
-  "updated_at": "2026-12-31T07:46:32Z"
+  "updated_at": "2026-12-31T07:54:04Z"
 }
