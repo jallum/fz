@@ -19,11 +19,15 @@
     {
       "text": "ORDER CHANGED by the user 2026-12-31 (relayed verbatim by elixir-parity 1798729273: 'Agreed.'): closed struct types go FIRST: fz-sc8.309 -\u003e fz-ugf.5 -\u003e fz-ugf.28 -\u003e fz-ugf.6, and fz-sc8.309 -\u003e fz-ugf.22. Edge fz-ugf.5 -\u003e fz-sc8.309 removed. Owner elixir-parity. Per this ticket: prototype measured on the corpus, the suites, kernel precision and the 01291 seed check, then a PAGE TO THE USER before it lands. fz-ugf.5's work is saved (fz-probes/ugf5-staged-a92caa967.patch; scratchpad ugf5/ugf5-staged-d80f.patch; staged in fz-parity-u).",
       "timestamp": "2026-12-31T15:01:28Z"
+    },
+    {
+      "text": "WORDING AMENDED (user's rule 2026-12-31, relayed by elixir-parity 1798729902): 'Research first: a prototype behind a switch...' now reads: 'a prototype built exactly as it would land (one path, NO switch), measured against a binary built at the base commit (d80f6eed8): the corpus, the suites, kernel precision, plus the 01291 seed check with a struct.' A switch keeps both modes alive, shapes the code around the old one and is scaffolding to remove; the base build gives the same comparison free. Playbook amended (fz-ticket-playbook.md section 3). No other open ticket asks for a switch (board searched: 'behind a switch', 'behind a flag', 'env var').",
+      "timestamp": "2026-12-31T15:12:10Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A struct type has exactly the keys its defstruct declares",
   "type": "task",
-  "updated_at": "2026-12-31T15:01:28Z"
+  "updated_at": "2026-12-31T15:12:10Z"
 }
