@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "codex-fixture-audit",
   "blocked_by": [
     "fz-mue.162"
   ],
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "A function of the wrong arity passed to spawn differs from Elixir",
   "type": "task",
-  "updated_at": "2026-12-31T07:52:23Z"
+  "updated_at": "2026-12-31T15:41:59Z"
 }
