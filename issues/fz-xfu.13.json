@@ -2,6 +2,7 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-31T23:28:23Z",
   "created": "2026-12-30T06:12:28Z",
   "description": "Source: json cause report XFU10-CAUSE.md (1798611096; fz-probes/fold-proposal/unknown/; local red tests 66332b51f on fz-xfu.10/unknown-callee in fz-wt-n7i, unpushed). Board searched (called in view, ground_dispatch_surfaces, unseen caller, sent and called, entry for callers): nothing equal; nearest fz-xfu.10 (same place: a send is a use by an unseen caller). SILENT WRONG OUTPUT, no name involved: h = fn x -\u003e [x] end; h.(1); send(self(), h); the receiver passes :a: prints [26], rc 0, Elixir [:a]; with a float: 2.5 in, 4612811918334230529 out, Elixir 3.5. CAUSE (as reported): ground_dispatch_surfaces publishes only the visible caller's entry, so the unseen caller reaches an entry built for the visible one. Report cases: boundary2, mixed_kind, mixed_number. Relation to fz-xfu.10: the user's direction 'functions sent to a mailbox count as a use; unknowns become any' (relayed, a question) would give the sent function its any entry beside the visible caller's exact activation (JSON's option B): this ticket is the red that proves B reaches a function that ALSO has visible callers. DONE WHEN: the three report cases print Elixir's output on run, interp and build; red first (fixtures from the report); counts of boundary entries before/after. Owner: json (same investigation as fz-xfu.10), no fix before the user rules on B/C/A.",
   "id": "fz-xfu.13",
@@ -18,8 +19,8 @@
     }
   ],
   "priority": 0,
-  "status": "open",
+  "status": "closed",
   "title": "A function that is both called in view and sent keeps an entry for callers the compiler cannot see",
   "type": "bug",
-  "updated_at": "2026-12-31T14:57:32Z"
+  "updated_at": "2026-12-31T23:28:23Z"
 }
