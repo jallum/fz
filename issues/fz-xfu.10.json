@@ -85,11 +85,15 @@
     {
       "text": "NOTE: codex-static-reach's backend paper filed fz-xfu.18 (delete capture_positions_for_entry's temporary vector); not part of the forward record; after #1713.",
       "timestamp": "2026-12-31T15:58:09Z"
+    },
+    {
+      "text": "FORWARD RECORD: STOPPED AND REPORTING (remediation 1798732844): the gate as worded is NOT met; nothing committed or pushed; P0 stays open. Throwaway pass over FINISHED facts (base 40472c263; paper addendum fz-probes/none-unknown/xfu10-13/PAPER.md, evidence forward/): MISSED 9 of 700 backward names (8 files); all 9 reappear when the pass also reads entries proved unreachable, which develop's backward walk reads (fz-xfu.6.2 is NOT on develop: it is in #1713). With forward names only: 177 programs same verdicts as backward (161 run / 163 interp); the nine target fixtures right on both; 231 other fixtures unchanged. DISTILLER 19,932 derivations (ceiling 20,025) but requests 12,283 vs 12,245 on develop with ONE extra function marked (Collectable.Map.into/1#lambda@0/2). NOT MEASURED: derivations as work-graph facts. PROPOSED GATE (for the user; the gate's wording is theirs to change): every backward name reached by LIVE code, same answers, derivations at or under 20,025, requests no higher than develop. COORDINATOR NOTE: the 9 misses disappear with fz-xfu.6.2 (#1713) merged: the forward build may be best based after #1713 lands; the user to choose.",
+      "timestamp": "2026-12-31T16:01:30Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-31T15:58:09Z"
+  "updated_at": "2026-12-31T16:01:30Z"
 }
