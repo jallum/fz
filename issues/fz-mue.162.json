@@ -13,11 +13,15 @@
     {
       "text": "Elixir Parity, 2026-12-20, from Callables (fz-sc8.413, paper fz-probes/s413/paper.md), not verified by me: (1) the 'cause unknown' note: spawn/1 given (fn/0 | int) is not refused because FunctionContract::admits_instantiated_clause (src/compiler2/contract.rs) judges only a ground column and a closure type carries type variables (types.has_vars), so the column passes unjudged and the extern entry test decides at run time; Callables has asked the Coordinator to put to the user whether that changes. (2) spawn_pick_closure1: on develop the call site dropped the one-argument member and native ran it with no argument; after fz-sc8.413 the probe prints true / FunctionClauseError on all three paths, pinned by fixture 02404, which names this ticket as carrier of the deviation: when this ticket lands, 02404's expected output moves to Elixir's and becomes oracle: self. Related: fz-mue.64.",
       "timestamp": "2026-12-21T03:21:09Z"
+    },
+    {
+      "text": "DONE-WHEN CHANGED on the user's word: USER'S WORD 2026-12-31 (to codex-fixture-audit, relayed verbatim 1798733348): 'in places where we can do _better_ than elixir, due to it's limitations (.6 is a good example), we should note the discrepancy and keep our model. you are right to ask'. For the WRONG-ARITY function case: keep fz's caller-side refusal (FunctionClauseError in the caller; Elixir starts a process that ends with BadArityError) and RECORD the deviation as deliberate (fixture 02404 already states it); the BadArityError-child half of this ticket is VOID. STILL OPEN here: the NON-FUNCTION argument case (ArgumentError '1st argument: not a fun', as in Elixir): the user did not address it in this reply: unchanged. The five probes' expected output for spawn_pick_closure1 / spawn_received_closure1 becomes fz's own (the deviation), not Elixir's. fz-ub4.6 closed as deliberate.",
+      "timestamp": "2026-12-31T16:09:37Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "spawn/1, spawn_monitor/1 and spawn_link/1 given a value that is not a function raise ArgumentError, as in Elixir (a function of the wrong arity keeps fz's caller-side refusal: a deliberate deviation)",
   "type": "bug",
-  "updated_at": "2026-12-31T16:09:35Z"
+  "updated_at": "2026-12-31T16:09:37Z"
 }
