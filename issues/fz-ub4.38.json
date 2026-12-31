@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T16:12:58Z",
+  "description": "Placed by the coordinator on codex-fixture-audit's proposal (1798733489) and the user's word (relayed verbatim 1798733348: 'in places where we can do _better_ than elixir, due to it's limitations (.6 is a good example), we should note the discrepancy and keep our model.'). WHERE: guides/processes.html#spawn, immediately after the paragraph that specifies the zero-argument callable contract; link the README's spawn(f) entry to that anchor. ENTRY (proposed): 'A closure passed to spawn/1 must take zero arguments. When a closure of another arity reaches this call, Fz raises FunctionClauseError in the caller before starting a process. Elixir returns a PID and the child exits with BadArityError. Fz rejects the call at the point where the caller can handle the error. Fixture 02404 exercises a choice between a zero-argument and a one-argument closure on all three Fz paths.' It does NOT describe non-function arguments (fz-mue.162). DONE-WHEN: the guide entry + README link in one commit; docs only; provable against fixture 02404 on all three paths; a general 'differences' index only when several entries exist. Closed fz-ub4.6 is the decision record.",
+  "id": "fz-ub4.38",
+  "labels": [],
+  "parent": "fz-ub4",
+  "priority": 3,
+  "status": "open",
+  "title": "The Processes guide records that a wrong-arity closure passed to spawn/1 is refused in the caller, as a deliberate difference from Elixir",
+  "type": "task",
+  "updated_at": "2026-12-31T16:12:58Z"
+}
