@@ -11,9 +11,15 @@
   "id": "fz-ugf.23",
   "labels": [],
   "parent": "fz-ugf",
+  "comments": [
+    {
+      "text": "EP 1798676647: BUILT 2023601e8, rebased onto #1704's 38bd72d1c as 3f9e4aad6 (clean cherry-pick); full gate running on the rebased tree before the push notice. No R5 needed: each arm's row already holds the subject tuple's type, so each item's type is that row's field; a case records its tuple literal's items (BuiltItem, recursive) and arm_scope narrows them; the old input-only loop is the no-items case. Reds: case_tuple_narrowing_test 2/2 red at base; fixture 02531 with Elixir's golden (g(:ok), h(int, :e), k(int, binary); guard variant int). No pin moved; 01151 green. Tighter than Elixir where proven (other_first/1 :ok vs Elixir's :ok | int; the p4 pair case was already tighter at base). STALE: the description's 'DEPENDS ON .19 step 1' and the .20 edge: .20 is in #1704 and R5 was not needed (the .19 edge clears when .19 closes after merge).",
+      "timestamp": "2026-12-31T00:24:27Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A case narrows the values its subject tuple was built from",
   "type": "task",
-  "updated_at": "2026-12-31T00:24:26Z"
+  "updated_at": "2026-12-31T00:24:27Z"
 }
