@@ -18,11 +18,16 @@
       "text": "USER, verbatim (2026-12-31, remediation session): \"why do we bother to renumber? seems like neatness where it doesn't matter.\" and, to the ask to change this ticket to \"Pruning keeps the body's own entry ids\", \"proceed.\" EXPERIMENT (tree 84f61e275, xfu612/keep-entry-ids.patch): no renumbering, dropped entries left as empty stubs: 124 lines gone from pruned_body.rs before the translation sites; exit code and stdout length equal on every fixture compared; distiller +11 steps, +30 reads; backend dumps +2.3% (later steps still visit the stubs; the real change must skip them). Library and matrix tests on it: running, result to follow here. Waits for #1704.",
       "author": "remediation",
       "timestamp": "2026-12-31T23:19:33Z"
+    },
+    {
+      "text": "TEST RESULT of the experiment (tree 84f61e275): matrix 5,770 of 5,771, library 3,065 of 3,069. The five: fixture 01460 retention counts; a_callee_copied_into_its_only_caller_has_no_body_of_its_own; a_delivered_call_to_a_frame_free_callee_builds_no_continuation; elem_tuple_size_and_put_elem_on_a_tuple_call_the_runtime_only_to_copy; the work census (2,814 for 2,813). None compares an entry id. Likely one cause, not proven: later steps treat the stubs as live entries (jobs/native.rs:7042 makes a block per entry), so sole-caller and copy decisions change. The real change must skip dropped entries and pass these five unedited.",
+      "author": "remediation",
+      "timestamp": "2026-12-31T23:21:08Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Pruning keeps the body's own entry ids: delete the renumbering, original_entry_ids and the translations; later steps skip dropped entries",
   "type": "task",
-  "updated_at": "2026-12-31T23:20:15Z"
+  "updated_at": "2026-12-31T23:21:08Z"
 }
