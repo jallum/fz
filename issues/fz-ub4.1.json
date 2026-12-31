@@ -10,9 +10,15 @@
   "id": "fz-ub4.1",
   "labels": [],
   "parent": "fz-ub4",
+  "comments": [
+    {
+      "text": "Baseline ffd84d945ffc56f5b46a883f49e8d3ed69d0ff2b, Elixir 1.19.5 and OTP 28.5.0.1 on Darwin arm64. Inventory from matrix discovery and metadata. Ran all 884 original files and 740 mechanical adaptations with matrix argument and isolation rules. Exit status and stdout columns are observations. Reproduction: apply audit-runner.patch in a disposable checkout, then run FZ_ORACLE_AUDIT_DIR=/abs/records cargo test --test fixture_matrix audit:: -- --test-threads 6. For adapted probes, pass the fixture paths on stdin to elixir adapt.exs /abs/inputs, and set FZ_ORACLE_AUDIT_INPUTS=/abs/inputs on the second run.",
+      "timestamp": "2026-12-31T07:27:35Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Inventory oracle-free fixtures and capture baseline results",
   "type": "task",
-  "updated_at": "2026-12-31T07:21:33Z"
+  "updated_at": "2026-12-31T07:27:35Z"
 }
