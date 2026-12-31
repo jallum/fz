@@ -13,11 +13,15 @@
     {
       "text": "LEAD (remediation 1798612392): .agents/docs/fact-engine.md 'Absence is bottom' (around line 274) states the absent/bottom conflation as the design; the docs pass must reconcile it (the user's rule: unknown is never bottom).",
       "timestamp": "2026-12-30T06:33:20Z"
+    },
+    {
+      "text": "FINDING (remediation 1798732170): northstar.html says unknown 'is bottom, the join identity' (line 937) and 'bottom is a readable claim' (line 994: 'Unknown, none, and any stay apart: bottom is a readable claim, never the empty type...'), which contradicts the user's standing ruling ('unknown is never bottom' / never top). Fold into this ticket's scope: the documentation fix (reconcile northstar.html's unknown/bottom wording with the ruling; cite the user's words) must land with the docs.",
+      "timestamp": "2026-12-31T15:49:53Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "The documentation explains missing answers, from beginning to end",
   "type": "task",
-  "updated_at": "2026-12-30T06:33:20Z"
+  "updated_at": "2026-12-31T15:49:53Z"
 }
