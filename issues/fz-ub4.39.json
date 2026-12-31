@@ -15,11 +15,15 @@
     {
       "text": "USER APPROVED the HTML proposal (relayed verbatim by codex-fixture-audit 1798745358): 'accepted.' BUILD APPROVED as proposed (fz-spawn-arity-proposal.html): red first in an own worktree off fetched develop; callable contract arity evidence, the user-site diagnostic, spawn/1 child fallback, tests and docs; no pin rises, no spawn_monitor/link, no non-function behaviour change; #1722 stays unmerged until the semantics land (then superseded). FIXTURE BLOCK ASSIGNED: 02560-02569 (codex-fixture-audit); they first try the existing harness and 02404. Draft PR labelled agent:codex-fixture-audit; accept on green CI AT the named head.",
       "timestamp": "2026-12-31T19:29:35Z"
+    },
+    {
+      "text": "FINDING (codex-fixture-audit 1798746064; base f97cb7ce8): direct, all-wrong union and unknown-mailbox behaviours reproduced. The SHARED contract arity proof ALSO rejects statically wrong literals passed to spawn_link/1 and spawn_monitor/1 (def main(), do: spawn_monitor(fn value -\u003e value end) raises at runtime on base; gives a public argument diagnostic on the prototype); runtime behaviour for unknown arities of those APIs unchanged. The approved scope is spawn/1 only and excludes name-based special cases, so codex-fixture-audit asked the USER DIRECTLY whether to accept the shared compile-time diagnostic for the siblings; no overrides/spec weakening/sibling changes made. Verification of spawn/1 continues.",
+      "timestamp": "2026-12-31T19:41:19Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Reject provably wrong spawn arity at compile time and keep dynamic arity failures in the child",
   "type": "task",
-  "updated_at": "2026-12-31T19:29:35Z"
+  "updated_at": "2026-12-31T19:41:19Z"
 }
