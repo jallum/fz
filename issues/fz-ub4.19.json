@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T07:42:21Z",
+  "description": "The compiler audit recorded Elixir accepting diagnostics such as 00634 (script and bare main), 00674 (written-out concat in a match), 00871 (runtime apply args), 00873 and 00881 (repeat definitions), 01012 and 01013 (unsupported comprehension surfaces). See the per-fixture audit rows for expected diagnostic and the evidence. Preserve deliberate stricter checks and link real parity gaps to their feature owners before converting them.",
+  "id": "fz-ub4.19",
+  "labels": [],
+  "parent": "fz-ub4",
+  "priority": 2,
+  "status": "open",
+  "title": "Track accepted Elixir programs that Fz intentionally diagnoses early",
+  "type": "task",
+  "updated_at": "2026-12-31T07:42:21Z"
+}
