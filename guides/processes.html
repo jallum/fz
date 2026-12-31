@@ -74,6 +74,14 @@ process running it, and returns the new process's <strong>pid</strong> —
 a value of its own kind that identifies it, as in Elixir: <code>is_pid/1</code>
 is true for it and <code>is_integer/1</code> is not.</p>
 
+<p>When a closure of another arity reaches <code>spawn/1</code>, fz raises
+<code>FunctionClauseError</code> in the caller before starting a process.
+The caller can handle the error at the call site. Elixir returns a pid and
+the child exits with <code>BadArityError</code>. Fixture
+<a href="../fixtures/02404_a_value_that_is_a_closure_of_either_arity_keeps_both_when_it_is_handed_to_spawn.fz">02404</a>
+exercises a choice between a zero-argument and a one-argument closure on
+all three fz paths.</p>
+
 <pre><span class="kw">def</span> <span class="fn">child</span>() <span class="kw">do</span>
   <span class="fn">dbg</span>(<span class="atm">:hello</span>)
 <span class="kw">end</span>

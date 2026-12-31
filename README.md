@@ -209,7 +209,7 @@ memory; they talk by passing messages.
 
 Three primitives carry the entire story:
 
-- `spawn(f)` — start a new process running `f`, return its pid
+- [`spawn(f)`](guides/processes.html#spawn) — start a new process running `f`, return its pid
 - `send(pid, msg)` — drop a message in someone's mailbox
 - `receive do … end` — pattern-match a message out of your own mailbox
 
