@@ -10,11 +10,15 @@
     {
       "text": "PR #1704 ACCEPTED (coordinator): CI run 53018298827 success AT head 6e4c2aef8 (gh + ls-remote verified; lint, test; mergeable, no conflicts against develop 1c4f5fbfe by merge-tree; draft). 21 commits, rebased onto 8e3e8b9f4 (#1723). fz-ugf.1 carries the run-time-relation fix (ruled_out_by_proof via is_value_disjoint; hold_as_proven uses develop's runtime_ty_of). Ready for the user to mark ready and merge. fz-sc8.48 and fz-sc8.311 close after merge + a develop push run.",
       "timestamp": "2026-12-31T18:55:10Z"
+    },
+    {
+      "text": "ACCEPTANCE OF 6e4c2aef8 WITHDRAWN (coordinator, 2026-12-31 19:45Z): Bugs and Cleanup's independent read-only review (1798746066) found a REGRESSION (silent wrong answer on all three paths): a pin typed by a type variable kills its own arm (fz-ugf.4's operand_type keeps the type variable; narrow_by asks the typing relation is_disjoint; pin2.fz: Elixir :three_equal vs #1704 :three_differ). Probes /Users/j5n/Workspace/fz-probes/pr1704/. Elixir Parity to reproduce, fix red-first (value-side prune), fold into fz-ugf.4, push notice; I re-accept only on green CI AT the new head. The user is told NOT to merge 6e4c2aef8.",
+      "timestamp": "2026-12-31T19:41:48Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[EPIC] One relation says what a pattern or guard question proves, on its hit and its miss edge",
   "type": "epic",
-  "updated_at": "2026-12-31T18:55:10Z"
+  "updated_at": "2026-12-31T19:41:48Z"
 }
