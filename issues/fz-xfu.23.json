@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T23:22:18Z",
+  "description": "Source: coordinator, from the user's question 2026-12-31 ('does the playbook cover the notion of...': pins are a tripwire/indicator, not the signal; work must be proportional; if justified and minimal, present it WITH an explanation). The rule lives only in coordination files (fz-ticket-playbook.md section 7, AGENT-INSTRUCTIONS.md): agents that read the repo alone (fresh sessions, Codex) do not get it. Board searched: tripwire (only dispatch-matrix's unrelated dynamic tripwire). DONE WHEN: .agents/rules.md (or the doc agents read first) states the rule with the user's words, how to present a trip (count, steps, reason, measured alternatives), and where ceiling moves go (tests/distill_telemetry/ceiling_moves/README.md points to it); docs only; no code.",
+  "id": "fz-xfu.23",
+  "labels": [],
+  "parent": "fz-xfu",
+  "priority": 3,
+  "status": "open",
+  "title": "The pins-are-tripwires rule is written in the repo's agent rules",
+  "type": "task",
+  "updated_at": "2026-12-31T23:22:18Z"
+}
