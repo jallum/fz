@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "bugs-and-cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T19:30:06Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "OptionParser.parse with strict: reads a --no- prefix of an undeclared switch as Elixir does",
   "type": "bug",
-  "updated_at": "2026-12-31T19:30:06Z"
+  "updated_at": "2026-12-31T19:30:08Z"
 }
