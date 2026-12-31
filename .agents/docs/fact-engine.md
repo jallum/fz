@@ -1334,22 +1334,19 @@ same question of its callees' `InputDemand` (see type-specialization.md). An una
 - A call to itself is answered within the run (`derive_up_before_down`), so it
   is not a read. The call reads what the run has asked of such calls so far:
   nothing before the first evaluation's answer, then the join of every answer.
-  The run stops at the first answer that asks nothing more, publishes what was
-  asked as its input demands, and sends down what that last evaluation
-  computed, so a caller hands over what the body was derived against. What was
-  asked is kept, not replaced by the newest answer, because an answer need not
-  contain the one before it: a reading of more than `TUPLE_LANE_BUDGET` lanes is
-  answered `Whole` (see pipeline.md), so asking for more can be answered with
-  less. In `eval({:add, a, b}), do: eval(a) + eval(b)`, asked for three fields
-  the body reads each operand's three fields too, and asked that, the two
-  operands together pass the budget and the answer is three fields again. What
-  was asked only climbs, and no climb of demands held within the budget is
-  endless. It spans the whole run: when the run's inputs grow (a callee's
-  answer is loaded, a construction target is resolved) and the derivation is
-  entered again, it starts from what was asked under the earlier inputs. It
-  starts empty in every run, since a run never reads its own executable's
-  standing answer (`CalleeAnswers::read`). `fz.compiler2.runtime_demand.walk`
-  counts the answers that left something out (`own_input_demands_kept`).
+  The run stops at the first answer that asks nothing more, and publishes and
+  sends down what that last evaluation computed. What was asked only climbs,
+  so the run ends. An answer need not contain the one before it: a reading of
+  more than `TUPLE_LANE_BUDGET` lanes is asked for `Whole` (see pipeline.md),
+  and a body asked for its argument whole may read only its fields. In
+  `f({p, q}, n), do: f({q, p}, n - 1)`, where another clause reads five fields
+  of the first half, the swap carries that reading to the second half; ten
+  lanes pass the budget, so the pair is asked for whole, and the next answer
+  asks only for the two halves. What was asked spans the whole run: when the
+  run's inputs grow (a callee's answer is loaded, a construction target is
+  resolved) and the derivation is entered again, it starts from what was asked
+  under the earlier inputs. It starts empty in every run, since a run never
+  reads its own executable's standing answer (`CalleeAnswers::read`).
 
 When different executable keys recur through each other, an unblocked member of an
 open group joins its standing input demand into its conclusion. The input-demand

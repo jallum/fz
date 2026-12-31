@@ -273,12 +273,7 @@ is answered from the body's definition table (`LoweredBody::value_definition`)
 and `ValueSources`, built once per executable, so the count is one per value
 asked. A body of closures held across their calls doubles it when the body
 doubles; a count that grows with the square is a question that went back to
-searching every step. Its third measurement, `own_input_demands_kept`, counts
-the evaluations of that run whose answer for the executable's own inputs left
-out something the run had already asked of its calls to itself (see *Executable
-facts and runtime demand* in [fact engine](fact-engine.md)). It is zero wherever each answer
-contains the one before it; `eval({:add, a, b}), do: eval(a) + eval(b)` over
-tagged tuples is a program where it is not. A walk reports
+searching every step. A walk reports
 `standing_demands_kept: 1` when joining the standing input vector of a recursive
 group changes the conclusion it would otherwise publish. `return_requests`
 counts requests folded into per-callee return demands in one run. Two calls
