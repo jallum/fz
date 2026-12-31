@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T19:04:13Z",
+  "description": "PROPOSAL from codex-fixture-audit (1798743832), asked for by the USER (relayed verbatim): 'the problem i have with 1722 is that this turns a runtime error that would have killed the child into one that causes an exception in the parent _at runtime_. if there's a way we could catch this at comp-time, then i think we're justified in deviating from elixir, as that is _strictly_ better. read, grok, propose.' NOT APPROVED YET: do not start before the user answers. Board searched (spawn, spawn/1, arity): fz-mue.162 owns non-functions; closed fz-sc8.413 guards preservation of the two closures; related open fz-sc8.135 (entry halt kind; spawning any other function refused loudly). EVIDENCE (exact develop 1c4f5fbfe): all three lanes compile even a literal spawn(fn x -\u003e x end), then the caller raises at runtime; a guard is_function(f, 0) already lets safe mixed inputs take the spawn path; 02404's activation dump shows started(1) and started(2) share Main.started/1(int) whose spawn operand is a union of zero- and one-arg closure shapes; the type system stores closure arity independently of open parameter/result variables; the contract overlap path can skip narrowing a var-carrying witness and treat an unsuccessful arrow instantiation as inconclusive. PROPOSAL: recognise a SOUND proof of arity disjointness from already-known callable shapes, using the existing contract and user-callsite rejection mechanism; do NOT ground open values, discard union members, or special-case Kernel.spawn by name. DONE-WHEN: known zero-arity closures compile; sure wrong arity gives a user-site compile diagnostic on all lanes; cases retaining a possible zero-arity closure or unknown arity keep Elixir's spawn/1 failure location for wrong-arity funs; guard refinement still works; a dynamic fallback may start a zero-argument closure that applies the original fun in the child (a mailbox-barrier proof shows all three lanes can report {:badarity, {fun, []}} to the monitor after returning a PID: today's Erlang reason, no Fz BadArityError struct claimed); normal zero-arity calls stay on the direct path; limited to spawn/1 (related APIs and non-function args need their own contract check). RECONCILIATION if approved: fz-ub4.6 (closed as deliberate) and fz-ub4.38 / PR #1722 (docs) are amended to the new policy; #1722 stays UNMERGED until the user decides. Probe files: /tmp/fz-ub4-audit/triage/spawn-static.py, 02404.activations.txt, spawn-child-proof.fz.",
+  "id": "fz-ub4.39",
+  "labels": [],
+  "parent": "fz-ub4",
+  "priority": 2,
+  "status": "open",
+  "title": "Reject provably wrong spawn arity at compile time and keep dynamic arity failures in the child",
+  "type": "task",
+  "updated_at": "2026-12-31T19:04:13Z"
+}
