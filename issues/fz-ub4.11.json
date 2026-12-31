@@ -3,13 +3,13 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T07:35:01Z",
-  "description": "Intentional representation difference. Fixture 00755/00756 abort in Fz where Elixir 1.19.5 parses the out-of-range decimal into a bignum. 01084, 01095, 01105 and 01179 likewise differ for overflow; 01321 and 01710 cover JSON at the same boundary. Keep the Fz boundary tests. Record which in-range examples can independently use a shared-source oracle.",
+  "description": "Unchanged-source audit on ffd84d945ffc56f5b46a883f49e8d3ed69d0ff2b, Elixir 1.19.5 and OTP 28.5.0.1.\n\nPinned Elixir returns arbitrary-precision integers. Fz refuses the first values outside the signed 64-bit range and the larger literals. The current fixtures deliberately pin Fz overflow behavior.\n\n- fixtures/01321_a_json_integer_beyond_64_bits_is_an_unexpected_sequence.fz — Elixir exit 0; Fz exits run 0, interp 0, build 0.\n- fixtures/01710_a_json_integer_adds_its_digits_and_overflow_raises.fz — Elixir exit 0; Fz exits run 0, interp 0, build 0.\n\nReproduce by passing the original fixture path and its declared arguments to Elixir and running its named trials in cargo test --test fixture_matrix. The parent epic carries raw captures.",
   "id": "fz-ub4.11",
   "labels": [],
   "parent": "fz-ub4",
   "priority": 2,
   "status": "open",
-  "title": "Track the 64-bit integer boundary fixtures against BEAM bignums",
+  "title": "JSON decimal integers outside the signed word range differ",
   "type": "task",
-  "updated_at": "2026-12-31T07:35:01Z"
+  "updated_at": "2026-12-31T07:52:26Z"
 }
