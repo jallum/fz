@@ -11,9 +11,15 @@
   "id": "fz-ugf.29",
   "labels": [],
   "parent": "fz-ugf",
+  "comments": [
+    {
+      "text": "From elixir-parity: RED and DONE-WHEN, before building.\nCAUSE (fz-probes/sc309/PAPER.md s6 and s8.1): raises_of -\u003e declared_exception (jobs/semantic.rs ~1098 at d80f6eed8) builds the shape of an exception the RUNTIME raises (FunctionClauseError, MatchError, UndefinedFunctionError, ...) from struct_defs with no StructDefined wait. If the exception module has not published yet, the shape is %X{__exception__: true} with none of its declared fields, so it stays open under closed struct types; whether it is open or closed depends on publication order.\nRED (fails first): (1) a drive_test: a program whose only FunctionClauseError comes from the runtime (a call no clause matches, inside try/rescue e in FunctionClauseError -\u003e e.function), compiled with nothing else building a FunctionClauseError first: the rescued binding's type holds FunctionClauseError's declared fields (closed, with fz-sc8.309), and is the same type whichever order the modules publish in; (2) the same for MatchError and UndefinedFunctionError. Evidence the red is real: fz-probes/sc309/payoff/t01151_touch.fz (a function that builds the three structs first) closes their shapes and drops each X.message/1's rise from 2-\u003e7 to +1.\nDONE WHEN: the shape of a runtime-raised exception is built after its StructDefined (one wait; reuse struct_record_ty's existing wait, no second path); the reds pass; 01151 measured on fz-sc8.309 + this (jobs, activations; base 5008 / 308) and reported; no program's output changes; any count that rises comes to the user as necessary-and-minimal or not.",
+      "timestamp": "2026-12-31T18:41:25Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A runtime-raised exception's shape waits for its defexception",
   "type": "task",
-  "updated_at": "2026-12-31T18:41:08Z"
+  "updated_at": "2026-12-31T18:41:25Z"
 }
