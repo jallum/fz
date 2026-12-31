@@ -21,11 +21,15 @@
     {
       "text": "2026-12-31 re-measure (fz-engine-2, develop 84f61e275, 192 streams + distiller): polled re-runs 49 (was 38 at 5e26b9ada); same drive 29, later drive 20 (was 9); unmarked arrivals 71 (unchanged). woken_vs_polled.py and the Rust replay probe agree (20 nothing moved + 29 other movement only). Matches bugs-and-cleanup's independent read at be58dcc9a, which traces the rise to fz-jxo.8 (d3cc11017). Paper updated: fz-probes/t93_73/paper.md.",
       "timestamp": "2026-12-31T22:41:21Z"
+    },
+    {
+      "text": "2026-12-31 rise at exact commits (fz-engine-2; same sample, same census script, one debug build per commit): polled later-drive re-runs dc5b58e01 9 -\u003e d3cc11017 (fz-jxo.8) 20 -\u003e 84f61e275 20; same-drive 29 and unmarked 71 unchanged throughout. All +11 is fz-jxo.8: it demands a root's chain earlier (02047 root 0 first evaluated at drive 29, was 94), the chain correctly waits on facts, and later drives re-walk it from the root (02047 drives 53 and 80: 8 polled runs). None of the 11 is necessary (nothing they waited on moved). Fix 2's cross-drive half removes them; step 3's red test must include 02047. Details: fz-probes/t93_73/paper.md, section 'The rise, at exact commits'.",
+      "timestamp": "2026-12-31T23:05:12Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "A re-request of a pending product whose waits have not moved re-runs its producer",
   "type": "task",
-  "updated_at": "2026-12-31T22:41:21Z"
+  "updated_at": "2026-12-31T23:05:12Z"
 }
