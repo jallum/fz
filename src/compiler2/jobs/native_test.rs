@@ -1094,6 +1094,7 @@ fn a_cursor_answers_a_length_question_from_its_lanes_without_being_built() {
 
 fn arrival_with_facts(facts: &[(Var, BinaryFacts)]) -> DispatchState {
     let mut state = DispatchState::new(
+        &mut Types::new(),
         Vec::new(),
         Vec::new(),
         Vec::new(),
@@ -1353,10 +1354,13 @@ fn a_guard_helper_reads_its_input_as_the_type_its_caller_handed_it() {
 /// a test. In 01813 and 02041, a guard helper reads the
 /// head of an options list that holds only atoms, and its plan, shared with
 /// every caller, asks whether that head is a tuple. The atom's type answers
-/// no, so the tuple's fields are never read.
+/// no, so the tuple's fields are never read. In 02535 a function that arrived
+/// in a message is called with a tuple: its parameter's type is a type
+/// variable, which at run time is any value, so the tuple it passes is held as
+/// a tuple, not as `none`.
 #[test]
 fn native_binds_no_value_a_settled_test_rules_out() {
-    for fixture in [1813, 2041] {
+    for fixture in [1813, 2041, 2535] {
         let settled = crate::compiler2::drive_harness::Drive::fixture(fixture)
             .dump_stage(crate::compiler2::dump::DumpStage::Native);
         let program = settled.native_program();

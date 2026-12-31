@@ -46,7 +46,10 @@ should consume `PatternDispatchPlan` or the underlying `DispatchGraph` directly.
   tuple type, so its fields are read at fixed offsets.
 - `hold_as_proven` in `jobs/native.rs` runs on the edge a passed test selects:
   after a tuple-arity test the subject is rebound to a `Prim::Proven` variable
-  of the tuple type, and every read below that edge takes its type from it. A
+  of the tuple type, and every read below that edge takes its type from it.
+  The tuple type is met with what the subject can be at run time
+  (`runtime_ty_of`, its type's runtime envelope), so a subject typed by a type
+  variable is held as a tuple of that arity, never as `none`. A
   join keeps the rebinding only when every arrival made the same one.
 
 Once a typed plan leaves its producer, `Rc<PatternDispatchPlan<Ty>>` is its
@@ -808,7 +811,11 @@ asks `RuntimeTypePredicate::settled_for_scalar_lane`, and
 `emit_runtime_type_branch` turns the answer into a plain jump.
 
 Dispatch lowering settles a test earlier, by the subject variable's type, in
-`settled_by_type` (jobs/native.rs). A type whose runtime predicate shares no
+`settled_by_type` (jobs/native.rs). It reads what the variable can be at run
+time (`runtime_ty_of`, the runtime envelope of its type), never the typing
+relation: a variable typed by a type variable can be any value, so a struct
+test of a function's parameter that arrived in a message is asked, not
+settled false. A type whose runtime predicate shares no
 value with the test's hit predicate fails the test. One whose predicate lies
 inside the hit predicate passes it. Nothing else is decided there.
 - It answers the tuple-arity, callable-arity and map-kind tests, the

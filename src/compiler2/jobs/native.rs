@@ -494,6 +494,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             .map(|key| lower_dispatch_const(&mut ctx, &self.atoms, self.world.types_mut(), key))
             .collect::<Result<Vec<_>, _>>()?;
         let mut state = DispatchState::resolved(
+            self.world.types_mut(),
             vec![params[0]],
             vec![ctx.ty_of(params[0])],
             Vec::new(),
@@ -575,7 +576,13 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             EffectSummary::default(),
         );
         let roots = ctx.entry_params(&root_tys);
-        let mut state = DispatchState::resolved(Vec::new(), Vec::new(), Vec::new(), DispatchBindings::default());
+        let mut state = DispatchState::resolved(
+            self.world.types_mut(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            DispatchBindings::default(),
+        );
         for ((subject, root), ty) in outcome_roots.roots.iter().zip(roots).zip(root_tys) {
             state.values.insert(*subject, NativeBoundValue::Runtime(root));
             state.known_subjects.push((*subject, ty));
@@ -655,7 +662,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 let word_args = args.iter().copied().map(NativeBoundValue::Runtime).collect::<Vec<_>>();
                 let bindings = self.lower_argument_bindings(&mut ctx, selection, &word_args)?;
                 let roots = args.iter().map(|arg| ctx.ty_of(*arg)).collect();
-                let mut state = DispatchState::new(word_args, roots, Vec::new(), bindings);
+                let mut state = DispatchState::new(self.world.types_mut(), word_args, roots, Vec::new(), bindings);
                 self.lower_dispatch_graph(
                     &mut ctx,
                     selection,
@@ -1367,7 +1374,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             .copied()
             .chain(std::iter::repeat_n(destination, executable.key.need.extra_inputs()))
             .collect();
-        let mut state = DispatchState::new(inputs, roots, entry_vars.to_vec(), bindings)
+        let mut state = DispatchState::new(self.world.types_mut(), inputs, roots, entry_vars.to_vec(), bindings)
             .reading(handed)
             .answering(property_reads);
         self.lower_dispatch_graph(
@@ -2601,6 +2608,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     .map(|input| executable.abi.materialized.value_types[input])
                     .collect();
                 let mut state = DispatchState::new(
+                    self.world.types_mut(),
                     input_values,
                     roots,
                     Vec::new(),
@@ -3127,7 +3135,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             .map(|value| executable.abi.materialized.value_types[&value])
             .collect();
         let bindings = self.lower_argument_bindings(ctx, &dispatch.plan, &word_inputs)?;
-        let mut state = DispatchState::new(word_inputs, roots, Vec::new(), bindings);
+        let mut state = DispatchState::new(self.world.types_mut(), word_inputs, roots, Vec::new(), bindings);
         let origin = BranchOrigin::User;
         self.lower_dispatch_graph(
             ctx,
@@ -4612,7 +4620,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         else {
             return Ok(None);
         };
-        let held = ctx.ty_of(subject);
+        let held = self.runtime_ty_of(ctx, subject);
         let types = self.world.types_mut();
         let domain = types.map_top();
         let tested_here = types.intersect(*tested, held);
@@ -4679,26 +4687,37 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         let Some(NativeBoundValue::Runtime(var)) = state.values.get(&predicate.subject) else {
             return;
         };
-        let held = ctx.ty_of(*var);
+        let var = *var;
+        let held = ctx.ty_of(var);
+        let can_be = self.runtime_ty_of(ctx, var);
         let types = self.world.types_mut();
         let any = types.any();
         let tuple = types.tuple(&vec![any; *arity as usize]);
-        let proven = types.intersect(held, tuple);
+        let proven = types.intersect(can_be, tuple);
         if proven == held {
             return;
         }
-        let (proven_var, _) = ctx.emit_let(Prim::Proven(*var), proven);
+        let (proven_var, _) = ctx.emit_let(Prim::Proven(var), proven);
         state
             .values
             .insert(predicate.subject, NativeBoundValue::Runtime(proven_var));
+    }
+
+    /// The values `var` can be at run time: its type's runtime envelope, where
+    /// a type variable is any value. A run-time question about `var` is
+    /// answered from this, never from the typing relation.
+    fn runtime_ty_of(&mut self, ctx: &NativeFnCtx, var: Var) -> Ty {
+        let ty = ctx.ty_of(var);
+        self.world.types_mut().runtime_envelope(ty)
     }
 
     /// The answer the type of `var` gives `predicate`, when it gives one. A
     /// value whose type shares no value with the predicate fails it, and one
     /// whose every value the predicate admits passes it, so the question needs
     /// no test and the successor it rules out is never lowered.
-    fn settled_by_type(&self, ctx: &NativeFnCtx, var: Var, predicate: &RuntimeTypePredicate) -> Option<bool> {
-        let held = self.world.types().runtime_type_predicate(&ctx.ty_of(var));
+    fn settled_by_type(&mut self, ctx: &NativeFnCtx, var: Var, predicate: &RuntimeTypePredicate) -> Option<bool> {
+        let can_be = self.runtime_ty_of(ctx, var);
+        let held = self.world.types().runtime_type_predicate(&can_be);
         if !held.overlaps(predicate) {
             return Some(false);
         }
@@ -5115,7 +5134,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     ) -> Result<Var, FatalError> {
         let value = self.lower_guard_expr(ctx, plan, state, expr, fail)?;
         let boolean = self.world.types_mut().bool();
-        let proven = self.world.types().is_subtype(&ctx.ty_of(value), &boolean);
+        let can_be = self.runtime_ty_of(ctx, value);
+        let proven = self.world.types().is_subtype(&can_be, &boolean);
         if proven {
             return Ok(value);
         }
@@ -5340,6 +5360,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let mut dispatch_state = DispatchState::resolved(
+            self.world.types_mut(),
             input_vars,
             roots,
             Vec::new(),
@@ -7371,7 +7392,7 @@ struct DispatchState {
     dispatch_inputs: Vec<NativeBoundValue>,
     forwarded_args: Vec<Var>,
     bindings: DispatchBindings<Var>,
-    /// What the plan's inputs are proven to be.
+    /// The values the plan's inputs can be at run time.
     roots: Vec<Ty>,
     /// Subjects other than the inputs whose types are known where the plan is
     /// entered: the roots a receive matcher answered with, in its projector.
@@ -7506,7 +7527,11 @@ impl ArrivalState for DispatchState {
 impl DispatchState {
     /// A state questioning `dispatch_inputs`, whose types are `roots`, one per
     /// input: every subject the dispatch projects starts from one of them.
+    /// The state holds each root as the values it can be at run time (its
+    /// runtime envelope), as reachability reads them: a type variable there is
+    /// any value, so no field of it is ruled out.
     fn new(
+        types: &mut Types,
         dispatch_inputs: Vec<NativeBoundValue>,
         roots: Vec<Ty>,
         forwarded_args: Vec<Var>,
@@ -7521,7 +7546,7 @@ impl DispatchState {
             dispatch_inputs,
             forwarded_args,
             bindings,
-            roots,
+            roots: roots.into_iter().map(|root| types.runtime_envelope(root)).collect(),
             known_subjects: Vec::new(),
             values: HashMap::default(),
             field_ends: HashMap::default(),
@@ -7582,12 +7607,14 @@ impl DispatchState {
     /// A state whose dispatch inputs are each already one runtime word,
     /// rather than a value still in lane form.
     fn resolved(
+        types: &mut Types,
         dispatch_inputs: Vec<Var>,
         roots: Vec<Ty>,
         forwarded_args: Vec<Var>,
         bindings: DispatchBindings<Var>,
     ) -> Self {
         Self::new(
+            types,
             dispatch_inputs.into_iter().map(NativeBoundValue::Runtime).collect(),
             roots,
             forwarded_args,

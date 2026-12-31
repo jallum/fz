@@ -185,6 +185,7 @@ gh pr list --state open --limit 200 --json files --jq '.[].files[].path' | grep 
 | `02450-02469` | fz-sm4 / fz-75p |
 | `02470-02489` | Elixir Parity (fz-i89, fz-sc8.418) |
 | `02490-02509` | fz-jxo (fz-xfu.6.9 holds `02498` and fz-xfu.6.10 holds `02499`) |
+| `02510-02539` | Elixir Parity (fz-ugf; fz-xfu.19 holds `02535` and `02536`) |
 | `02550-02559` | Bugs and Cleanup (fz-9zq.125 holds `02550`-`02552`, fz-t93.76 holds `02553`) |
 
 
