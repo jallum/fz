@@ -34,11 +34,16 @@
       "text": "USER RULING, verbatim (2026-12-31, remediation session): \"1. yes.\" The question was: drop the reason-wording condition so fz-xfu.4 can close while fz-hoy stays open as its own bug. (Remediation reading: done-when (3), reason names, no longer gates .4; (1) and (2) were shown at 3ec8c203d.)",
       "author": "remediation",
       "timestamp": "2026-12-31T22:46:09Z"
+    },
+    {
+      "text": "RE-CHECK on develop 84f61e275 (#1728 in; probe xfu4c/apply.py applied to a throwaway tree; every fixture, 1,900, interpreter only, 0 timeouts; the 3ec8c203d counts were the whole matrix, so totals differ, not states). (1) MET: 412,204 concluded reads, 0 found nothing in the store; at settle 132,745 conclusions, 0 unanswered: value 123,427, none 6,810, NeverReturns 2,435, NoBaseCase 73. 1,116 reads were handed Unknown(PartnerRead) and 124,242 ValueSoFar(PartnerRead) mid-cycle, which the caller closes at its own settle (the amended design). (2) MET by fz-xfu.9, merged: answering_clauses and only_reading_clause_answers no longer exist; a clause outcome says answers, silent or open. (3) reason names: dropped by the user; fz-hoy.",
+      "author": "remediation",
+      "timestamp": "2026-12-31T23:30:14Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A stored return is an outcome, closed in one place: verified after fz-9zq.93.12",
   "type": "task",
-  "updated_at": "2026-12-31T22:46:09Z"
+  "updated_at": "2026-12-31T23:30:14Z"
 }
