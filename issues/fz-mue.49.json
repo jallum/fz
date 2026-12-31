@@ -13,11 +13,15 @@
     {
       "text": "2026-11-20: fixtures 01810 (mue.22) and 01812 (mue.8) avoid IO.inspect of long tuples because of this gap. When this lands, those fixtures inspect their long tuples directly.",
       "timestamp": "2026-11-20T21:41:47Z"
+    },
+    {
+      "text": "REPRODUCER from remediation (1798748101), found while auditing #1728: fz-probes/fold-proposal/unknown/w-xfu10/audit/a31_many.fz (24 tuples): Elixir prints one tuple per line; run and interp print one line; same values. Develop differs from Elixir on this program too (wrapping not separated from the P0 there). No new ticket filed: this is the open ticket.",
+      "timestamp": "2026-12-31T20:15:22Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "IO.inspect wraps a long value at 80 columns, as Elixir's pretty printer does",
   "type": "bug",
-  "updated_at": "2026-11-28T16:12:59Z"
+  "updated_at": "2026-12-31T20:15:22Z"
 }
