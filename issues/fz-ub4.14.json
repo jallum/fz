@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-9un"
+  ],
   "blocks": [],
   "created": "2026-12-31T07:35:06Z",
   "description": "01029 (inspect(1, foo: 1)) and 01030 (inspect(1, limit: -1)) raise in Fz and print the string 1 under pinned Elixir. Keep tests for actual invalid inputs and add shared-source results for these examples when Inspect options agree.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Reconcile inspect option validation with the pinned Elixir",
   "type": "bug",
-  "updated_at": "2026-12-31T07:35:06Z"
+  "updated_at": "2026-12-31T07:35:07Z"
 }
