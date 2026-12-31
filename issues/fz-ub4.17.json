@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T07:42:17Z",
+  "description": "Pinned Elixir includes __protocol__/1, impl_for/1 and impl_for!/1 in protocol reflection, while the Fz fixtures 00096–00100 see only the declared callbacks. In 01550 the module value expected by the Fz fixture is :Shapes and Elixir returns Shapes. Confirm intended reflection contracts before enabling oracles for those assertions.",
+  "id": "fz-ub4.17",
+  "labels": [],
+  "parent": "fz-ub4",
+  "priority": 2,
+  "status": "open",
+  "title": "Record the reflection contract differences in fixtures 00096–00100 and 01550",
+  "type": "task",
+  "updated_at": "2026-12-31T07:42:17Z"
+}
