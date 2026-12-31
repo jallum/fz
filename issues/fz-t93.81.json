@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T07:04:47Z",
+  "description": "Source: bugs-and-cleanup 1798700660 (fz-t93.76 build, 2026-12-31). FACT: fixture_matrix.rs has_main tests the TEXT 'def main(' or 'def main '. A fixture written 'def main, do: ...' is run as a TEST file with 0 tests and fails as 'fz2 never started a program (0 readiness bytes); stderr: \u003cempty\u003e': misleading; it made B\u0026C's first draft of 02553 look red at base for the wrong reason (0.03 s, not the overflow). No existing fixture is affected (B\u0026C grepped). Board searched by the coordinator ('main'): nothing equal. DONE WHEN: the matrix asks the compiler (or the parsed module) whether the file defines main/0; a red test: a fixture written with 'def main, do:' runs as a program; the text test is deleted. Owner: bugs-and-cleanup.",
+  "id": "fz-t93.81",
+  "labels": [],
+  "parent": "fz-t93",
+  "priority": 3,
+  "status": "open",
+  "title": "The fixture matrix decides run-or-test from the text 'def main(' instead of asking whether the file defines main/0",
+  "type": "bug",
+  "updated_at": "2026-12-31T07:04:47Z"
+}
