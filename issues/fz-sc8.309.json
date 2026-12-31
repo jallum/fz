@@ -28,11 +28,15 @@
     {
       "text": "USER decisions (relayed verbatim by elixir-parity 1798742440): 'agreed on all three points of the proposal. proceed.' EP's reading: (1) land fz-sc8.309 closed for built/written structs, patterns open; written types close ONLY if the running spec probe shows fz does not trust a @spec unchecked (else they stay open; result stated before the commit); (2) 01032 surface-membership observations 11 -\u003e 13 approved as necessary and minimal (re-pin with that reason; no follow-up ticket); (3) order: sc8.309 -\u003e exceptions ticket fz-ugf.29 -\u003e fz-ugf.5 rebuilt and measured (01151 residual + corpus-wide precision) -\u003e fz-ugf.22 -\u003e fz-ugf.28 (re-traced) -\u003e fz-ugf.6. 'proceed' also covers starting .5's corpus-wide precision measurement now in parallel (base d80f6eed8 vs .5's WIP). Max two live targets.",
       "timestamp": "2026-12-31T18:41:10Z"
+    },
+    {
+      "text": "SPEC PROBE RESULT (elixir-parity 1798742545; fz-probes/sc309/spec/table.txt): parameters all match Elixir on base and prototype f29c7dc4f; RETURNS: the fz-i89 defect on base (3 cases, now on fz-i89). With WRITTEN types closed the prototype ADDS one wrong answer via that path (x_ret: a spec'd return of a grown struct: has_key?(:z) false, Elixir true) and ONE refusal (x_handbuilt: a hand-built %{__struct__: S, ..., z: 3} into @spec f(%S{}) is a compile-time spec/violation: consistent with fz's admission rule and Dialyzer's closed reading). THIS CHANGES THE PAGE: going to the user: (A) land sc8.309 with WRITTEN types OPEN until fz-i89 lands (built values closed; no new wrong answer): RECOMMENDED; (B) closed now (one more instance of fz-i89's defect until it lands).",
+      "timestamp": "2026-12-31T18:43:14Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A struct type has exactly the keys its defstruct declares",
   "type": "task",
-  "updated_at": "2026-12-31T18:41:10Z"
+  "updated_at": "2026-12-31T18:43:14Z"
 }
