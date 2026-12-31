@@ -11,11 +11,15 @@
     {
       "text": "USER DECISION 2026-12-31 (relayed by EP 1798705085): the +1-per-clause entries_walked pin rises are APPROVED (counter definition, no work change). EP builds it next on the rebased stack.",
       "timestamp": "2026-12-31T08:18:42Z"
+    },
+    {
+      "text": "DONE ACCEPTED (coordinator): cd71c61d2 on #1704, CI run 52933803348 success AT that head (gh run view verified; fz-ugf head by ls-remote = cd71c61d2). The +1 pin rises were approved by the user 2026-12-31 (relayed: 'i accept the recommendation'). Closes only after the user merges #1704 and a develop push CI run containing it is green.",
+      "timestamp": "2026-12-31T09:12:35Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Runtime demand's entries_walked counts a clause's own entry like the other walks",
   "type": "task",
-  "updated_at": "2026-12-31T08:18:42Z"
+  "updated_at": "2026-12-31T09:12:35Z"
 }
