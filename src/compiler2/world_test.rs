@@ -1,5 +1,6 @@
 use crate::dispatch_matrix::demand::DispatchDemand;
 
+use super::body::HandlerBinds;
 use super::definition_time;
 use super::identity::{DeclaredCallableKind, Raised};
 use super::keying::{BodyKeying, InputDemand};
@@ -2731,6 +2732,24 @@ fn named_module(world: &mut World, name: &str) -> ModuleId {
     world.reference_module(crate::modules::identity::ModuleName::from_segments(vec![name.into()]))
 }
 
+/// `name`, with its `defexception` declaring `fields` published.
+fn defined_exception(world: &mut World, name: &str, fields: &[&str]) -> ModuleId {
+    let module = named_module(world, name);
+    let fields = std::iter::once(EXCEPTION_FIELD)
+        .chain(fields.iter().copied())
+        .map(str::to_string)
+        .collect();
+    world.define_struct_def(
+        module,
+        super::structdef::StructDef {
+            fields,
+            defaults: Default::default(),
+            span: crate::source::Span::DUMMY,
+        },
+    );
+    module
+}
+
 /// A struct of `module` flagged as an exception, carrying `fields` besides.
 fn exception_of(world: &mut World, module: ModuleId, fields: &[(&str, super::types::Ty)]) -> super::types::Ty {
     let flag = world.types_mut().bool_lit(true);
@@ -2751,13 +2770,13 @@ fn a_raise_is_news_once_and_makes_its_exception_nameable() {
     let key_error = named_module(&mut world, "KeyError");
 
     let mut changed = Vec::new();
-    let raised = world.declared_exception(key_error);
+    let raised = Raised::Declared(key_error);
     world.note_raisable(root, RaiseKind::Error, raised, &mut changed);
     assert_eq!(changed, [FactKey::NameableModules, FactKey::Raisable(root)]);
     assert!(world.nameable_modules().any(|module| module == key_error));
 
     let mut changed = Vec::new();
-    let raised = world.declared_exception(key_error);
+    let raised = Raised::Declared(key_error);
     world.note_raisable(root, RaiseKind::Error, raised, &mut changed);
     assert_eq!(changed, [], "the same raise again is not news");
 
@@ -2786,7 +2805,7 @@ fn a_raise_a_known_shape_already_covers_is_not_news() {
         world.note_raisable(root, RaiseKind::Error, raised, &mut changed);
     }
     assert_eq!(changed, [FactKey::NameableModules, FactKey::Raisable(root)]);
-    let handed = world.raisable_ty(root, RaiseKind::Error);
+    let handed = world.raisable_ty(root, RaiseKind::Error, &HandlerBinds::Every);
 
     let mut changed = Vec::new();
     for raised in world.raised_by(&with_key) {
@@ -2797,7 +2816,132 @@ fn a_raise_a_known_shape_already_covers_is_not_news() {
         [],
         "a KeyError that proves `key` is already a KeyError a handler is handed"
     );
-    assert_eq!(world.raisable_ty(root, RaiseKind::Error), handed);
+    assert_eq!(world.raisable_ty(root, RaiseKind::Error, &HandlerBinds::Every), handed);
+}
+
+/// A raise of a shape the program's runtime raises already hand over changes
+/// nothing a handler reads, once the declaration says what they hold. Until
+/// then nothing says it, so the shape is kept.
+#[test]
+fn a_raise_its_declaration_already_covers_is_not_news() {
+    let root = RootId::for_test(0);
+    let news_of_a_built_key_error = |world: &mut World, key_error: ModuleId| {
+        let any = world.types_mut().any();
+        let flag = world.types_mut().bool_lit(true);
+        let names = [EXCEPTION_FIELD, "key"].map(str::to_string);
+        let built = world.struct_literal_ty(key_error, &names, &[flag, any]);
+        world.note_raisable(root, RaiseKind::Error, Raised::Declared(key_error), &mut Vec::new());
+        let mut changed = Vec::new();
+        for raised in world.raised_by(&built) {
+            world.note_raisable(root, RaiseKind::Error, raised, &mut changed);
+        }
+        changed
+    };
+
+    let mut world = World::new();
+    let key_error = defined_exception(&mut world, "KeyError", &["key"]);
+    assert_eq!(news_of_a_built_key_error(&mut world, key_error), []);
+
+    let mut world = World::new();
+    let key_error = named_module(&mut world, "KeyError");
+    assert_eq!(
+        news_of_a_built_key_error(&mut world, key_error),
+        [FactKey::Raisable(root)]
+    );
+}
+
+/// A runtime raise of an exception some raise already hands over changes
+/// nothing a handler reads, so no handler waits on its definition. Before the
+/// definition publishes, only a shape that covers every exception of the
+/// module is known to cover it.
+#[test]
+fn a_runtime_raise_a_known_shape_already_covers_is_not_news() {
+    let root = RootId::for_test(0);
+    let news_after_a_raise_of = |world: &mut World, key_error: ModuleId, raised: super::types::Ty| {
+        for raised in world.raised_by(&raised) {
+            world.note_raisable(root, RaiseKind::Error, raised, &mut Vec::new());
+        }
+        let mut changed = Vec::new();
+        world.note_raisable(root, RaiseKind::Error, Raised::Declared(key_error), &mut changed);
+        let waits = world
+            .raisable_declarations(root, RaiseKind::Error, &HandlerBinds::Every)
+            .count();
+        (changed, waits)
+    };
+
+    let mut world = World::new();
+    let key_error = defined_exception(&mut world, "KeyError", &["key"]);
+    let built = world.declared_exception(key_error);
+    assert_eq!(news_after_a_raise_of(&mut world, key_error, built), (vec![], 0));
+
+    let mut world = World::new();
+    let key_error = named_module(&mut world, "KeyError");
+    let any_key_error = exception_of(&mut world, key_error, &[]);
+    assert_eq!(news_after_a_raise_of(&mut world, key_error, any_key_error), (vec![], 0));
+
+    let mut world = World::new();
+    let key_error = named_module(&mut world, "KeyError");
+    let any = world.types_mut().any();
+    let with_key = exception_of(&mut world, key_error, &[("key", any)]);
+    assert_eq!(
+        news_after_a_raise_of(&mut world, key_error, with_key),
+        (vec![FactKey::Raisable(root)], 1)
+    );
+}
+
+/// A raise the runtime builds from a `defexception` is recorded as its module
+/// alone: its shape is the declaration's, which a handler whose clauses bind
+/// it reads once the definition has published, so the modules are listed for
+/// that handler to wait on. A handler no clause of which binds it waits on
+/// nothing and passes it on unshaped. A raise of any other value makes the
+/// handler's type `any`, which waits on no definition.
+#[test]
+fn a_declared_raise_is_its_module_until_a_handler_reads_it() {
+    let mut world = World::new();
+    let root = RootId::for_test(0);
+    let key_error = named_module(&mut world, "KeyError");
+    let mut changed = Vec::new();
+    world.note_raisable(root, RaiseKind::Error, Raised::Declared(key_error), &mut changed);
+    assert_eq!(
+        world
+            .raisable_declarations(root, RaiseKind::Error, &HandlerBinds::Every)
+            .collect::<Vec<_>>(),
+        [key_error],
+        "the handler waits on KeyError's definition"
+    );
+    assert_eq!(
+        world
+            .raisable_declarations(root, RaiseKind::Throw, &HandlerBinds::Every)
+            .count(),
+        0
+    );
+    let binds_none = HandlerBinds::Modules(Vec::new());
+    assert_eq!(
+        world.raisable_declarations(root, RaiseKind::Error, &binds_none).count(),
+        0,
+        "a handler whose clauses bind no KeyError waits on no definition"
+    );
+    let flag = world.types_mut().bool_lit(true);
+    let identity = world.struct_value_ty(key_error, &[EXCEPTION_FIELD.to_string()], &[flag]);
+    assert_eq!(
+        world.raisable_ty(root, RaiseKind::Error, &binds_none),
+        Some(identity),
+        "a KeyError no clause binds passes through as its module's exception, unshaped"
+    );
+
+    world.note_raisable(root, RaiseKind::Error, Raised::Anything, &mut changed);
+    assert_eq!(
+        world
+            .raisable_declarations(root, RaiseKind::Error, &HandlerBinds::Every)
+            .count(),
+        0,
+        "`any` needs no definition"
+    );
+    let any = world.types_mut().any();
+    assert_eq!(
+        world.raisable_ty(root, RaiseKind::Error, &HandlerBinds::Every),
+        Some(any)
+    );
 }
 
 /// A raise reaches only the handlers of the program that makes it. A
@@ -2809,54 +2953,73 @@ fn a_raise_is_news_only_to_its_own_program() {
     let mut world = World::new();
     let program = RootId::for_test(0);
     let macro_program = RootId::for_test(1);
-    let key_error = named_module(&mut world, "KeyError");
+    let key_error = defined_exception(&mut world, "KeyError", &[]);
 
     let mut changed = Vec::new();
-    let raised = world.declared_exception(key_error);
+    let raised = Raised::Declared(key_error);
     world.note_raisable(program, RaiseKind::Error, raised, &mut changed);
     assert!(changed.contains(&FactKey::Raisable(program)));
     assert!(!changed.contains(&FactKey::Raisable(macro_program)));
-    assert_eq!(world.raisable_ty(macro_program, RaiseKind::Error), None);
-    assert!(world.raisable_ty(program, RaiseKind::Error).is_some());
+    assert_eq!(
+        world.raisable_ty(macro_program, RaiseKind::Error, &HandlerBinds::Every),
+        None
+    );
+    assert!(
+        world
+            .raisable_ty(program, RaiseKind::Error, &HandlerBinds::Every)
+            .is_some()
+    );
 }
 
 /// Each kind of raise is its own answer: a handler clause for a kind the
 /// program never raises has nothing to run on. Within a kind the answer is
-/// one open struct per exception, until some raise hands over a value no
+/// one struct per exception, until some raise hands over a value no
 /// exception accounts for and the answer is `any`.
 #[test]
 fn a_kind_hands_a_handler_its_exceptions_until_something_else_is_raised() {
     let mut world = World::new();
     let root = RootId::for_test(0);
-    let key_error = named_module(&mut world, "KeyError");
-    let argument_error = named_module(&mut world, "ArgumentError");
+    let key_error = defined_exception(&mut world, "KeyError", &[]);
+    let argument_error = defined_exception(&mut world, "ArgumentError", &[]);
     let mut changed = Vec::new();
     for kind in RaiseKind::ALL {
-        assert_eq!(world.raisable_ty(root, kind), None, "nothing is raised yet");
+        assert_eq!(
+            world.raisable_ty(root, kind, &HandlerBinds::Every),
+            None,
+            "nothing is raised yet"
+        );
     }
 
-    let raised = world.declared_exception(key_error);
+    let raised = Raised::Declared(key_error);
     world.note_raisable(root, RaiseKind::Error, raised, &mut changed);
-    let raised = world.declared_exception(argument_error);
+    let raised = Raised::Declared(argument_error);
     world.note_raisable(root, RaiseKind::Error, raised, &mut changed);
-    let a_key_error = exception_of(&mut world, key_error, &[]);
-    let an_argument_error = exception_of(&mut world, argument_error, &[]);
+    let flag = world.types_mut().bool_lit(true);
+    let exception = [EXCEPTION_FIELD.to_string()];
+    let a_key_error = world.struct_literal_ty(key_error, &exception, &[flag]);
+    let an_argument_error = world.struct_literal_ty(argument_error, &exception, &[flag]);
     let either = world.types_mut().union(a_key_error, an_argument_error);
-    assert_eq!(world.raisable_ty(root, RaiseKind::Error), Some(either));
     assert_eq!(
-        world.raisable_ty(root, RaiseKind::Throw),
+        world.raisable_ty(root, RaiseKind::Error, &HandlerBinds::Every),
+        Some(either)
+    );
+    assert_eq!(
+        world.raisable_ty(root, RaiseKind::Throw, &HandlerBinds::Every),
         None,
         "an error is not a throw"
     );
     assert_eq!(
-        world.raisable_ty(root, RaiseKind::Exit),
+        world.raisable_ty(root, RaiseKind::Exit, &HandlerBinds::Every),
         None,
         "an error is not an exit"
     );
 
     world.note_raisable(root, RaiseKind::Error, Raised::Anything, &mut changed);
     let any = world.types_mut().any();
-    assert_eq!(world.raisable_ty(root, RaiseKind::Error), Some(any));
+    assert_eq!(
+        world.raisable_ty(root, RaiseKind::Error, &HandlerBinds::Every),
+        Some(any)
+    );
 }
 
 /// A raised value is recorded by the exception modules it surely belongs to,
@@ -2934,7 +3097,7 @@ fn a_raised_exception_keeps_only_the_keys_its_raise_proves() {
     }
     let bare = exception_of(&mut world, key_error, &[]);
     assert_eq!(
-        world.raisable_ty(root, RaiseKind::Error),
+        world.raisable_ty(root, RaiseKind::Error, &HandlerBinds::Every),
         Some(bare),
         "the raise that lost `key` leaves the handler no `key`"
     );
@@ -2946,19 +3109,8 @@ fn a_raised_exception_keeps_only_the_keys_its_raise_proves() {
 #[test]
 fn an_exception_the_runtime_builds_holds_exactly_its_declared_fields() {
     let mut world = World::new();
-    let key_error = named_module(&mut world, "KeyError");
-    let fields = [EXCEPTION_FIELD, "key", "term", "message"].map(str::to_string).to_vec();
-    world.define_struct_def(
-        key_error,
-        super::structdef::StructDef {
-            fields,
-            defaults: Default::default(),
-            span: crate::source::Span::DUMMY,
-        },
-    );
-    let Raised::Exception { shape, .. } = world.declared_exception(key_error) else {
-        panic!("a KeyError the runtime raises is an exception");
-    };
+    let key_error = defined_exception(&mut world, "KeyError", &["key", "term", "message"]);
+    let shape = world.declared_exception(key_error);
     let any = world.types_mut().any();
     let declared = exception_of(&mut world, key_error, &[("key", any), ("term", any), ("message", any)]);
     assert!(

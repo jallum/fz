@@ -103,7 +103,7 @@ enum Waiting<'a> {
         with: PathResult,
     },
     Arms(Arms<'a>),
-    Try(TryArms),
+    Try(TryArms<'a>),
 }
 
 /// What a tail does next: wait on an entry it enters with a scope, or answer.
@@ -258,10 +258,13 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                 let arms = self.start_receive(receive, values);
                 Ok(self.advance_arms(arms))
             }
-            LoweredTail::Try { body, handler, .. } => {
+            LoweredTail::Try {
+                body, handler, binds, ..
+            } => {
                 let scope = entry_scope(self.entries, *body, &values, None, &[]);
                 let waiting = Waiting::Try(TryArms {
                     handler: *handler,
+                    binds,
                     values,
                     raised: None,
                 });
@@ -587,11 +590,15 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
 
     /// Enters the handler for the next kind of raise the program can make, or
     /// answers the join of the body and every handler.
-    fn advance_handlers(&mut self, mut handlers: TryArms) -> Next<'a> {
+    fn advance_handlers(&mut self, mut handlers: TryArms<'a>) -> Next<'a> {
         let raised = handlers.raised.as_mut().expect("the body of the try has answered");
         while let Some(&kind) = RaiseKind::ALL.get(raised.next_kind) {
             raised.next_kind += 1;
-            let Some(raised_ty) = self.world.raisable_ty(self.activation.root, kind) else {
+            if !self.bound_declarations_defined(kind, handlers.binds) {
+                raised.joined = join_path_results(self.world.types_mut(), raised.joined, awaited(self.walk.uses));
+                continue;
+            }
+            let Some(raised_ty) = self.world.raisable_ty(self.activation.root, kind, handlers.binds) else {
                 continue;
             };
             let kind_is_error = kind == RaiseKind::Error;
@@ -619,6 +626,25 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
             return Resumed::Enter(Waiting::Try(handlers), (handler, EntryScope::Projected(scope)));
         }
         Resumed::Answered(raised.joined)
+    }
+
+    /// Whether every exception module whose declared exception a raise of
+    /// `kind` can hand the handler, and a clause of the handler binds, has
+    /// published its `defexception`: the clause is handed the exception as
+    /// declared, so the handler waits for each one that has not. An exception
+    /// no clause binds passes through unread, and needs no definition.
+    fn bound_declarations_defined(&mut self, kind: RaiseKind, binds: &HandlerBinds) -> bool {
+        let mut defined = true;
+        for module in self.world.raisable_declarations(self.activation.root, kind, binds) {
+            let fact = FactKey::StructDefined(module);
+            if self.world.has_fact(&fact) {
+                self.walk.uses.read(fact);
+            } else {
+                self.walk.uses.wait(fact);
+                defined = false;
+            }
+        }
+        defined
     }
 }
 
@@ -759,8 +785,10 @@ fn narrow_built(types: &mut Types, values: &mut ProjectedScope, value: ValueId, 
 
 /// A `try`: its body, then a handler for each kind of raise its program can
 /// make, on what that kind hands over.
-struct TryArms {
+struct TryArms<'a> {
     handler: ControlEntryId,
+    /// The exceptions whose value a clause of the handler binds.
+    binds: &'a HandlerBinds,
     values: EntryScope,
     /// Present once the body has answered.
     raised: Option<Handlers>,
@@ -774,7 +802,7 @@ struct Handlers {
     joined: PathResult,
 }
 
-impl TryArms {
+impl TryArms<'_> {
     fn absorb(&mut self, world: &mut World, walk: &mut SemanticWalk, activation: &ActivationKey, answer: PathResult) {
         match &mut self.raised {
             None => {

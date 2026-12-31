@@ -27657,12 +27657,157 @@ fn defined_exceptions(settled: &Settled) -> Vec<String> {
     exceptions
 }
 
-/// What a raise of each kind hands a handler in a settled drive's program,
-/// in the order error, throw, exit.
+/// What a raise of each kind hands a bare `rescue e` in a settled drive's
+/// program, in the order error, throw, exit.
 fn raisable_tys(settled: &mut Settled) -> [Option<Ty>; 3] {
     let root = settled.root();
     let world = settled.compiler_mut().world_mut();
-    RaiseKind::ALL.map(|kind| world.raisable_ty(root, kind))
+    RaiseKind::ALL.map(|kind| world.raisable_ty(root, kind, &super::body::HandlerBinds::Every))
+}
+
+/// What a handler of `program` is handed of an error of `exception`, as the
+/// handler's program prints it, and whether that is exactly a struct of
+/// `exception` holding each of `declared` and no other key. `program` writes
+/// `{built}` where `main/0` begins: building an `%exception{}` there makes
+/// `main/0`'s lowering wait for the `defexception`, so it is defined before any
+/// raise is analysed; left empty, nothing asks for it before the raise does.
+fn rescued_exception(program: &str, exception: &str, declared: &[&str], defined_first: bool) -> (String, bool) {
+    let built = if defined_first {
+        format!("_ = %{exception}{{}}\n  ")
+    } else {
+        String::new()
+    };
+    let drive = Drive::source("runtime_raised_exception.fz", &program.replace("{built}", &built));
+    let mut settled = drive.settle();
+    let [error, _, _] = raisable_tys(&mut settled);
+    let error = error.expect("the program can raise an error");
+    let world = settled.compiler_mut().world_mut();
+    let module = world.reference_module(module_name(exception));
+    let of_exception = world.struct_pattern_ty(module, &[]);
+    let handed = world.types_mut().intersect(error, of_exception);
+    let names = std::iter::once(fz_runtime::failure::EXCEPTION_FIELD)
+        .chain(declared.iter().copied())
+        .map(str::to_string)
+        .collect::<Vec<_>>();
+    let any = world.types_mut().any();
+    let mut tys = vec![any; names.len()];
+    tys[0] = world.types_mut().bool_lit(true);
+    let exactly_declared = world.struct_literal_ty(module, &names, &tys);
+    let types = world.types_mut();
+    let is_declared = types.is_subtype(&handed, &exactly_declared) && types.is_subtype(&exactly_declared, &handed);
+    (types.display(&handed), is_declared)
+}
+
+/// An exception the runtime raises is built from its `defexception`: a
+/// handler is handed every field the module declares and no other key, the
+/// same type whichever order the exception's module and the raise's analysis
+/// run in. Handed the bare `%X{__exception__: true}` instead, the handler
+/// would find a declared field possibly missing, and only because nothing
+/// else in the program had built an `%X{}` first.
+fn assert_rescued_runtime_exception_is_its_declaration(program: &str, exception: &str, declared: &[&str]) {
+    let (first, first_is_declared) = rescued_exception(program, exception, declared, true);
+    let (late, late_is_declared) = rescued_exception(program, exception, declared, false);
+    assert!(
+        first_is_declared,
+        "{exception} defined before the raise is analysed: the handler is handed its declared shape, not {first}"
+    );
+    assert!(
+        late_is_declared,
+        "{exception} left to the drive: the handler is handed its declared shape, not {late}"
+    );
+    assert_eq!(first, late, "{exception}: one type whichever order");
+}
+
+/// A call no clause of `one/1` matches raises `FunctionClauseError`, and the
+/// handler names no exception.
+#[test]
+fn a_rescued_function_clause_error_holds_its_declared_fields_whatever_the_order() {
+    assert_rescued_runtime_exception_is_its_declaration(
+        "defmodule P do\n  def one(1), do: :one\nend\n\
+         def main() do\n  {built}try do\n    P.one(length(System.argv()) + 2)\n  \
+         rescue\n    e -> e\n  end\nend\n",
+        "FunctionClauseError",
+        &["module", "function", "arity", "kind", "args", "clauses"],
+    );
+}
+
+/// A match `{:ok, v} = ` that `:error` fails raises `MatchError`, and the
+/// handler names no exception.
+#[test]
+fn a_rescued_match_error_holds_its_declared_fields_whatever_the_order() {
+    assert_rescued_runtime_exception_is_its_declaration(
+        "defmodule P do\n  def pick([]), do: {:ok, 1}\n  def pick(_), do: :error\nend\n\
+         def main() do\n  {built}try do\n    {:ok, v} = P.pick(System.argv())\n    v\n  \
+         rescue\n    e -> e\n  end\nend\n",
+        "MatchError",
+        &["term"],
+    );
+}
+
+/// A call through a module value the types cannot name, which names a module
+/// without the function, raises `UndefinedFunctionError`, and the handler
+/// names no exception.
+#[test]
+fn a_rescued_undefined_function_error_holds_its_declared_fields_whatever_the_order() {
+    assert_rescued_runtime_exception_is_its_declaration(
+        "defmodule P do\n  def go(), do: 1\nend\n\
+         defmodule Q do\n  def stay(), do: 2\nend\n\
+         def main() do\n  {built}m = String.to_atom(\"Elixir.Q\")\n  \
+         try do\n    m.go()\n  rescue\n    e -> e\n  end\nend\n",
+        "UndefinedFunctionError",
+        &["module", "function", "arity", "reason", "message"],
+    );
+}
+
+/// A handler needs a runtime-raised exception's declaration only when one of
+/// its clauses binds that exception's value. `rescue e in KeyError` never lets
+/// a `FunctionClauseError` reach its body, so the program defines no
+/// `FunctionClauseError` to shape one; a bare `rescue e` binds it, and does.
+#[test]
+fn only_a_clause_that_binds_a_runtime_exception_defines_its_module() {
+    let program = |clause: &str| {
+        format!(
+            "defmodule P do\n  def one(1), do: :one\nend\n\
+             def main() do\n  try do\n    P.one(length(System.argv()) + 2)\n  \
+             rescue\n    {clause}\n  end\nend\n"
+        )
+    };
+    let defined = |clause: &str| defined_exceptions(&Drive::source("binding_clause.fz", &program(clause)).settle());
+    assert!(
+        !defined("e in KeyError -> e.key").contains(&"FunctionClauseError".to_string()),
+        "no clause binds the FunctionClauseError"
+    );
+    assert!(
+        defined("e -> e").contains(&"FunctionClauseError".to_string()),
+        "the bare rescue binds the FunctionClauseError"
+    );
+}
+
+/// A handler is handed a runtime-raised exception as its `defexception`
+/// declares it. A program that defines the exception's module without one
+/// leaves nothing to hand over, and the compile stops on that module, as a
+/// `%FunctionClauseError{}` literal would, rather than hand the handler a
+/// guess.
+#[test]
+fn a_rescued_runtime_exception_whose_module_declares_none_is_refused() {
+    let drive = Drive::source(
+        "exception_module_without_defexception.fz",
+        "defmodule FunctionClauseError do\n  def x(), do: 1\nend\n\
+         defmodule P do\n  def one(1), do: :one\nend\n\
+         def main() do\n  try do\n    P.one(length(System.argv()) + 2)\n  rescue\n    e -> e\n  end\nend\n",
+    );
+    let capture = Capture::new();
+    capture.install(drive.telemetry(), &["fz", "diag", "error"]);
+    let (_, outcome) = drive.drive();
+    assert!(matches!(outcome, DriveOutcome::Unresolved { .. }), "{outcome:?}");
+    let diagnostic = capture
+        .last(&["fz", "diag", "error"])
+        .expect("the stalled wait is reported");
+    assert_eq!(metadata_str(&diagnostic, "code"), codes::RESOLVE_NOT_A_STRUCT.0);
+    assert_eq!(
+        metadata_str(&diagnostic, "message"),
+        "module `FunctionClauseError` is not a struct"
+    );
 }
 
 /// The module of every function a settled drive analysed a call to.

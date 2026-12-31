@@ -21,8 +21,8 @@ use crate::source::Span;
 use crate::telemetry::TelemetryExt as _;
 
 use super::super::body::{
-    CallArg, CallSiteId, ControlDestination, DirectCallee, LoweredBody, LoweredEntry, LoweredMapKey, LoweredStep,
-    LoweredTail, ValueId,
+    CallArg, CallSiteId, ControlDestination, DirectCallee, HandlerBinds, LoweredBody, LoweredEntry, LoweredMapKey,
+    LoweredStep, LoweredTail, ValueId,
 };
 use super::super::dispatch_reachability::{
     ReachedEdges, calculate_dispatch_reachability, calculate_supported_dispatch,
@@ -1087,7 +1087,7 @@ fn superseded_activations(world: &World, activation: &ActivationKey, calls: &[Ca
 /// What this activation can raise. A decision the types leave able to fail,
 /// a call whose receiver reaches beyond every target, a call through a value
 /// not proven to be a function of its arity, and the failure an extern declares each raise an
-/// error of one exception module. An extern
+/// error of one exception module, the exception its `defexception` declares. An extern
 /// that delivers its argument raises whatever it is called with, under the
 /// kind it declares.
 fn raises_of(
@@ -1130,10 +1130,7 @@ fn raises_of(
         .into_iter()
         .map(|atom| {
             let name = ModuleName::from_atom_name(&atom).expect("an exception's atom names a module");
-            {
-                let module = world.reference_module(name);
-                (RaiseKind::Error, world.declared_exception(module))
-            }
+            (RaiseKind::Error, Raised::Declared(world.reference_module(name)))
         })
         .collect::<Vec<_>>();
     if let Some(kind) = delivers {

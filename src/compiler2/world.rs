@@ -32,7 +32,7 @@ use crate::telemetry::{Telemetry, TelemetryExt as _};
 
 use super::SourceOwner;
 use super::artifact::{BackendProgram, TransportLayouts};
-use super::body::{LoweredBody, LoweredBodyMap, LoweredExtern};
+use super::body::{HandlerBinds, LoweredBody, LoweredBodyMap, LoweredExtern};
 use super::code::{CodeMap, CodeState, QuotedCodeSource};
 use super::contract::{FunctionContract, FunctionContractMap};
 use super::definition_cycle::{DefinitionCycle, WaitForGraph};
@@ -2198,10 +2198,10 @@ impl World {
     /// Records that a raise of `kind` in `root`'s program can hand a handler
     /// `raised`, and that a value can name an exception's module: a raised
     /// exception is asked for its message through it. The facts this is news
-    /// to join `changed`. A shape a handler is already handed is not kept: it
-    /// would change nothing a handler reads.
+    /// to join `changed`. A raise every handler is already handed is not kept:
+    /// it would change nothing a handler reads.
     pub(crate) fn note_raisable(&mut self, root: RootId, kind: RaiseKind, raised: Raised, changed: &mut Vec<FactKey>) {
-        if let Raised::Exception { module, .. } = raised
+        if let Raised::Exception { module, .. } | Raised::Declared(module) = raised
             && self.note_nameable_module(module)
         {
             changed.push(FactKey::NameableModules);
@@ -2214,21 +2214,63 @@ impl World {
         }
     }
 
-    /// Whether a handler of `kind` in `root`'s program is already handed
-    /// every value of `raised`'s shape.
+    /// Whether every handler of `kind` in `root`'s program is already handed
+    /// all that `raised` is. A declared exception is its declaration's shape
+    /// once that has published. Until then it covers nothing, and only what
+    /// covers every exception of its module covers it.
     fn handler_is_handed(&mut self, root: RootId, kind: RaiseKind, raised: Raised) -> bool {
-        let Raised::Exception { shape, .. } = raised else {
+        let Some(of_kind) = self.raisable.get(&root).map(|raisable| raisable.of(kind)) else {
             return false;
         };
-        self.raisable_ty(root, kind)
-            .is_some_and(|handed| self.types.is_subtype(&shape, &handed))
+        if of_kind.anything_else() {
+            return true;
+        }
+        let shapes = of_kind.shapes().collect::<Vec<_>>();
+        let (Raised::Exception { module, .. } | Raised::Declared(module)) = raised else {
+            return false;
+        };
+        let is_noted = of_kind.declared().any(|declared| declared == module);
+        let declared = self
+            .struct_defs
+            .get(module)
+            .is_some()
+            .then(|| self.declared_exception(module));
+        let raised = match raised {
+            Raised::Exception { shape, .. } => shape,
+            _ => declared.unwrap_or_else(|| self.exception_ty(module)),
+        };
+        let handed = self.union_of(shapes.into_iter().chain(declared.filter(|_| is_noted)));
+        self.types.is_subtype(&raised, &handed)
+    }
+
+    /// The exception modules whose declared exception a raise of `kind` can
+    /// hand a handler in `root`'s program and `binds` binds, while no raise of
+    /// that kind hands over any other value. A reader waits for each one's
+    /// `StructDefined` before it asks `raisable_ty`.
+    pub(crate) fn raisable_declarations<'a>(
+        &'a self,
+        root: RootId,
+        kind: RaiseKind,
+        binds: &'a HandlerBinds,
+    ) -> impl Iterator<Item = ModuleId> + 'a {
+        self.raisable
+            .get(&root)
+            .map(|raisable| raisable.of(kind))
+            .filter(|of_kind| !of_kind.anything_else())
+            .into_iter()
+            .flat_map(|of_kind| of_kind.declared())
+            .filter(|module| binds.binds(*module))
     }
 
     /// The type of what a raise of `kind` hands a handler in `root`'s
-    /// program: the union of every shape of exception that program can raise,
-    /// and `any` once some raise hands over another value. `None` while the
-    /// program raises nothing of that kind.
-    pub(crate) fn raisable_ty(&mut self, root: RootId, kind: RaiseKind) -> Option<Ty> {
+    /// program whose clauses bind `binds`: the union of every shape of
+    /// exception that program can raise and of each declared exception it can
+    /// raise, and `any` once some raise hands over another value. A declared
+    /// exception a clause binds is its declaration's shape; one no clause
+    /// binds passes the handler unread, so it is only its module's exception,
+    /// which needs no definition. `None` while the program raises nothing of
+    /// that kind.
+    pub(crate) fn raisable_ty(&mut self, root: RootId, kind: RaiseKind, binds: &HandlerBinds) -> Option<Ty> {
         let of_kind = self.raisable.get(&root)?.of(kind);
         if of_kind.is_empty() {
             return None;
@@ -2237,12 +2279,21 @@ impl World {
             return Some(self.types.any());
         }
         let shapes = of_kind.shapes().collect::<Vec<_>>();
+        let declared = of_kind.declared().collect::<Vec<_>>();
+        let shapes = self.union_of(shapes);
+        Some(declared.into_iter().fold(shapes, |so_far, module| {
+            let exception = if binds.binds(module) {
+                self.declared_exception(module)
+            } else {
+                self.exception_ty(module)
+            };
+            self.types.union(so_far, exception)
+        }))
+    }
+
+    fn union_of(&mut self, tys: impl IntoIterator<Item = Ty>) -> Ty {
         let none = self.types.none();
-        Some(
-            shapes
-                .into_iter()
-                .fold(none, |so_far, shape| self.types.union(so_far, shape)),
-        )
+        tys.into_iter().fold(none, |so_far, ty| self.types.union(so_far, ty))
     }
 
     /// What a value of `ty` is when raised: an exception shape for each
@@ -2277,12 +2328,20 @@ impl World {
 
     /// An exception the runtime builds of `module` from its declaration: every
     /// declared field is present, none is typed, and the runtime adds no other
-    /// key.
-    pub(crate) fn declared_exception(&mut self, module: ModuleId) -> Raised {
+    /// key. Its reader waits for `StructDefined(module)` first.
+    pub(crate) fn declared_exception(&mut self, module: ModuleId) -> Ty {
+        let fields = &self
+            .struct_defs
+            .get(module)
+            .expect("a declared exception's reader waits for its defexception")
+            .fields;
+        let any = self.types.any();
         let is_exception = self.types.bool_lit(true);
-        let written = vec![(EXCEPTION_FIELD.to_string(), is_exception)];
-        let shape = self.struct_over_schema(module, written, closed_struct_value_ty);
-        Raised::Exception { module, shape }
+        let tys = fields
+            .iter()
+            .map(|name| if name == EXCEPTION_FIELD { is_exception } else { any })
+            .collect::<Vec<_>>();
+        closed_struct_value_ty(&self.modules, &mut self.types, module, fields, &tys)
     }
 
     /// A struct of `module` that says it is an exception, with each key
@@ -3955,16 +4014,9 @@ impl World {
     /// declared fields in the schema's order, a field the record leaves out
     /// `any`. A written type holds other keys too: a value is proven to be of
     /// it by a `%Module{}` pattern, and the pattern tests only `__struct__`
-    /// and the fields it names.
+    /// and the fields it names. A module with no published schema keeps the
+    /// written order.
     pub(crate) fn struct_record_ty(&mut self, module: ModuleId, written: Vec<(String, Ty)>) -> Ty {
-        self.struct_over_schema(module, written, struct_value_ty)
-    }
-
-    /// The struct `of` builds over `module`'s published schema, each declared
-    /// field typed as `written` types it and `any` otherwise. A module with no
-    /// published schema keeps the written fields in their order and leaves
-    /// other keys open.
-    fn struct_over_schema(&mut self, module: ModuleId, written: Vec<(String, Ty)>, of: StructOf) -> Ty {
         let any = self.types.any();
         let Some(schema) = self.struct_defs.get(module) else {
             let (names, tys): (Vec<String>, Vec<Ty>) = written.into_iter().unzip();
@@ -3976,7 +4028,7 @@ impl World {
             .iter()
             .map(|name| by_name.get(name).copied().unwrap_or(any))
             .collect();
-        of(&self.modules, &mut self.types, module, &schema.fields, &tys)
+        struct_value_ty(&self.modules, &mut self.types, module, &schema.fields, &tys)
     }
 
     /// The type a pattern `%Module{..}` tests: `__struct__` is the module, and
@@ -6028,10 +6080,6 @@ fn struct_value_ty(
     let (name, fields) = struct_fields(modules, module, field_names, field_tys);
     types.struct_map(&name, &fields)
 }
-
-/// A struct of `module` over `field_names` typed by `field_tys`: open
-/// (`struct_value_ty`) or closed (`closed_struct_value_ty`).
-type StructOf = fn(&ModuleMap, &mut Types, ModuleId, &[String], &[Ty]) -> Ty;
 
 /// The struct of `module` holding exactly `field_names` and `__struct__`.
 fn closed_struct_value_ty(
