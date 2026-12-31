@@ -2,14 +2,16 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-31T07:54:00Z",
+  "close_reason": "Superseded by the unchanged-source audit. This provisional ticket described a rewritten probe or work outside the observation and filing scope. See the original-source ledger attached to fz-ub4.",
   "created": "2026-12-31T07:42:40Z",
   "description": "Follow the audit ledger entries marked review. Evidence includes the exact evaluation and the mechanical candidate output. Establish which incidental changes would preserve purpose, compiler-test dependence, and diagnostics, then adopt a shared oracle wherever they agree.",
   "id": "fz-ub4.24",
   "labels": [],
   "parent": "fz-ub4",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "Classify scratch adaptations that do not yet preserve the fixture contract",
   "type": "task",
-  "updated_at": "2026-12-31T07:42:40Z"
+  "updated_at": "2026-12-31T07:54:00Z"
 }
