@@ -7,9 +7,15 @@
   "id": "fz-ub4.39",
   "labels": [],
   "parent": "fz-ub4",
+  "comments": [
+    {
+      "text": "USER (verbatim, relayed by codex-fixture-audit 1798744708): 'i think this should be a compiler error with an _excellent_ diagnostic where we can catch it, and where we can't, we let it through to fail the way that elixir does now.' Next user message: 'propose'. DIRECTION is the user's; the BUILD is NOT yet approved (the user asked for a proposal: this one). REFINED PROPOSAL / DONE-WHEN (codex-fixture-audit): a known one-argument closure gives: 'spawn/1 expects a zero-argument function, but this argument takes 1 argument.' with the argument underlined at the user's spawn call, naming each possible arity if all are wrong; when actionable show how to capture a value with fn -\u003e callback.(value) end; never name the private fz_spawn extern as the call to fix; uses existing callable shape evidence and the call contract, no unrelated parameter/return solving; a reachable zero-arg alternative or open arity prevents the fatal diagnostic. Run/interp/build refuse a provably wrong-arity closure before execution with the user-site message/span; guarded and known zero-arity calls still succeed; a mixed or mailbox-supplied wrong-arity fun returns a PID to the parent and a monitor observes the child's badarity failure (verify actual outcomes with pinned Elixir); preserve the scheduler's zero-argument entry; direct path for known zero-arity calls. NOT spawn_monitor/1, spawn_link/1 or non-function inputs. #1722 stays unmerged and is superseded once the semantics land.",
+      "timestamp": "2026-12-31T19:18:42Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Reject provably wrong spawn arity at compile time and keep dynamic arity failures in the child",
   "type": "task",
-  "updated_at": "2026-12-31T19:04:15Z"
+  "updated_at": "2026-12-31T19:18:42Z"
 }
