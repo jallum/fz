@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-sc8.87"
+  ],
   "blocks": [],
   "created": "2026-12-31T07:34:56Z",
   "description": "Fixture 00776 agrees on :built then File.Error exiting 1, but fz calls the reason I/O error and Elixir 1.19.5 / OTP 28.5.0.1 reports no such file or directory. Use the existing fz-sc8.87 implementation work, then adopt a shared-source abort oracle. The public File.open fixture 02104 also pins the coarser error atom, which should be audited with the File errno work.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Use Elixir to check the missing File.stream! exception once Fz reports errno",
   "type": "task",
-  "updated_at": "2026-12-31T07:34:56Z"
+  "updated_at": "2026-12-31T07:34:57Z"
 }
