@@ -1,0 +1,16 @@
+Main.f/2[:a | :b | :nil, int | :nil | :x] | @93-100 | direct-multi | Main.g/2(:a | :nil, int | :nil | :x) => {:a | :nil, int | :nil | :x} || Main.g/2(:b, int | :nil) => {:b, int | :nil} => {:a | :b | :nil, int | :nil} | {:a | :nil, int | :nil | :x}
+Main.main/0[] | @153-174 | direct | Kernel.length/1([binary]) => int => int
+Main.main/0[] | @160-173 | direct | System.argv/0() => [binary] => [binary]
+Main.main/0[] | @179-235 | direct | IO.inspect/1(:first | :second | {:a | :b | :nil, int | :nil} | {:a | :nil, int | :nil | :x}) => :first | :second | {:a | :b | :nil, int | :nil} | {:a | :nil, int | :nil | :x} => :first | :second | {:a | :b | :nil, int | :nil} | {:a | :nil, int | :nil | :x}
+Main.main/0[] | @190-234 | direct | Main.f/2(:a | :b | :nil, int | :nil | :x) => :first | :second | {:a | :b | :nil, int | :nil} | {:a | :nil, int | :nil | :x} => :first | :second | {:a | :b | :nil, int | :nil} | {:a | :nil, int | :nil | :x}
+Main.main/0[] | @192-212 | direct | Enum.at/2([head: :a, cells: :a | :b], int) => :a | :b | :nil => :a | :b | :nil
+Main.main/0[] | @214-233 | direct | Enum.at/2([head: :x, cells: int | :x], int) => int | :nil | :x => int | :nil | :x
+Main.main/0[] | @240-296 | direct | IO.inspect/1(:first | :second | {:a | :b | :nil, int | :nil} | {:a | :nil, int | :nil | :x}) => :first | :second | {:a | :b | :nil, int | :nil} | {:a | :nil, int | :nil | :x} => :first | :second | {:a | :b | :nil, int | :nil} | {:a | :nil, int | :nil | :x}
+Main.main/0[] | @251-295 | direct | Main.f/2(:a | :b | :nil, int | :nil | :x) => :first | :second | {:a | :b | :nil, int | :nil} | {:a | :nil, int | :nil | :x} => :first | :second | {:a | :b | :nil, int | :nil} | {:a | :nil, int | :nil | :x}
+Main.main/0[] | @253-273 | direct | Enum.at/2([head: :b, cells: :a | :b], int) => :a | :b | :nil => :a | :b | :nil
+Main.main/0[] | @275-294 | direct | Enum.at/2([head: int, cells: int | :x], int) => int | :nil | :x => int | :nil | :x
+Main.main/0[] | @301-357 | direct | IO.inspect/1(:first | :second | {:a | :b | :nil, int | :nil} | {:a | :nil, int | :nil | :x}) => :first | :second | {:a | :b | :nil, int | :nil} | {:a | :nil, int | :nil | :x} => :first | :second | {:a | :b | :nil, int | :nil} | {:a | :nil, int | :nil | :x}
+Main.main/0[] | @312-356 | direct | Main.f/2(:a | :b | :nil, int | :nil | :x) => :first | :second | {:a | :b | :nil, int | :nil} | {:a | :nil, int | :nil | :x} => :first | :second | {:a | :b | :nil, int | :nil} | {:a | :nil, int | :nil | :x}
+Main.main/0[] | @314-334 | direct | Enum.at/2([head: :b, cells: :a | :b], int) => :a | :b | :nil => :a | :b | :nil
+Main.main/0[] | @336-355 | direct | Enum.at/2([head: :x, cells: int | :x], int) => int | :nil | :x => int | :nil | :x
+main/0[] | @369-380 | direct | Main.main/0() => :first | :second | {:a | :b | :nil, int | :nil} | {:a | :nil, int | :nil | :x} => :first | :second | {:a | :b | :nil, int | :nil} | {:a | :nil, int | :nil | :x}

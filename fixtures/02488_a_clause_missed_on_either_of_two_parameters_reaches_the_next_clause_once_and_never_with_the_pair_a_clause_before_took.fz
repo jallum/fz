@@ -1,0 +1,23 @@
+#---
+# purpose: "the misses of two clauses over two parameters reach the catch-all clause together, once: f(:a, 1), f(:b, :x), then f(x, y) -> g(x, y) analyses g only at pairs the first two clauses can miss, so no g key holds {:b, :x}"
+# oracle: self
+# oracle.stamp: 807a371bef3060d4
+# root: main/0
+# snapshot.call_edges: call_edges
+#---
+defmodule Main do
+  def f(:a, 1), do: :first
+  def f(:b, :x), do: :second
+  def f(x, y), do: g(x, y)
+
+  def g(x, y), do: {x, y}
+
+  def main() do
+    i = length(System.argv())
+    IO.inspect(f(Enum.at([:a, :b], i), Enum.at([:x, 1], i)))
+    IO.inspect(f(Enum.at([:b, :a], i), Enum.at([1, :x], i)))
+    IO.inspect(f(Enum.at([:b, :a], i), Enum.at([:x, 1], i)))
+  end
+end
+
+Main.main()

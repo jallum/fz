@@ -1677,15 +1677,16 @@ fn field_past_every_arity(types: &Types, tuple: &Ty, index: i64, span: Span) -> 
     .with_label("this read always fails")
 }
 
-/// The paths that reach each outcome, in outcome order. Reachability yields one
-/// row per path -- a clause `%{b: b}` is missed by non-maps and by maps
-/// without `b` -- and every path of one outcome binds the same clause.
+/// The rows that reach each outcome, in outcome order. Reachability yields the
+/// rows of the outcome's node -- `(:b, :x)` and `(:a, :y)` stay two rows, as
+/// their union would hold `(:a, :x)` -- and every row of one outcome binds the
+/// same clause.
 fn outcome_paths(outcome_inputs: Vec<(OutcomeId, Vec<Ty>)>) -> Vec<(OutcomeId, Vec<Vec<Ty>>)> {
     let mut grouped: Vec<(OutcomeId, Vec<Vec<Ty>>)> = Vec::new();
-    for (outcome, roots) in outcome_inputs {
+    for (outcome, inputs) in outcome_inputs {
         match grouped.last_mut() {
-            Some((last, paths)) if *last == outcome => paths.push(roots),
-            _ => grouped.push((outcome, vec![roots])),
+            Some((last, paths)) if *last == outcome => paths.push(inputs),
+            _ => grouped.push((outcome, vec![inputs])),
         }
     }
     grouped

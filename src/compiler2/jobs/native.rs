@@ -4412,7 +4412,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             joins: DispatchJoins::default(),
         };
         self.lower_dispatch_node(ctx, &mut walk, plan.graph.root, state)?;
-        while let Some(join) = walk.joins.next() {
+        while let Some(join) = walk.joins.next(&mut ()) {
             ctx.current_block = join.block;
             let mut state = join.state;
             self.lower_dispatch_node(ctx, &mut walk, join.node, &mut state)?;
@@ -4497,7 +4497,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         let target = self.first_unsettled(walk.plan, target, state);
         let joined = walk
             .joins
-            .arrive(&walk.plan.graph, target, state, || ctx.builder.block(vec![]));
+            .arrive(&walk.plan.graph, target, || state.clone(), || ctx.builder.block(vec![]));
         match joined {
             Some(block) => {
                 ctx.set_term(Term::Goto(block, vec![]));
@@ -7526,7 +7526,9 @@ struct BinaryFacts {
 /// was cached on, so one every arrival holds dominates the join. Nothing else
 /// in a state varies between arrivals.
 impl ArrivalState for DispatchState {
-    fn meet(arrivals: Vec<Self>) -> Self {
+    type Ctx = ();
+
+    fn meet(arrivals: Vec<Self>, _: &mut ()) -> Self {
         let mut arrivals = arrivals.into_iter();
         let mut met = arrivals.next().expect("a join is reached by an arrival");
         for other in arrivals {

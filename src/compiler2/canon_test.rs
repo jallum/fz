@@ -461,8 +461,10 @@ fn backend_inventory_width_stays_pinned_on_the_target_fixtures() {
             // reachable `==` clauses emit: `fz_op_eq_ii`, `fz_op_eq_fi` and
             // the `any`/`any` `fz_op_eq`. `spawn` hands its closure to the
             // runtime as it is, so no wrapper lambda or handler specialization
-            // stands beside each spawned closure.
-            27,
+            // stands beside each spawned closure. A dispatch join merges rows
+            // that differ in one input, so `fz_op_eq/2`'s `binary` and other-term
+            // rows over an `int` reach it as one.
+            26,
         ),
         (
             571, // enum_predicate_search

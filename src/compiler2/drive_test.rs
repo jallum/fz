@@ -28926,9 +28926,12 @@ fn compiler2_a_stream_over_any_enumerable_keeps_its_activations_finite() {
     for (label, expected) in measured {
         assert_eq!(counted(label), expected, "activations of {label}");
     }
+    // A dispatch join merges rows that differ in one input, so
+    // `Kernel.compare/2` and `Kernel.fz_value_cmp_ref/2` are keyed once at
+    // `int | float` beside a non-number, not once at each.
     assert_eq!(
         activations.values().map(BTreeSet::len).sum::<usize>(),
-        120,
+        118,
         "activations of the whole program"
     );
 }

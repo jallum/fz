@@ -571,8 +571,8 @@ run time, which raises Elixir's `ArgumentError`.
 `calculate_dispatch_reachability` (`compiler2/dispatch_reachability.rs`).
 Activation analysis calls it for every function-clause plan and every `case`
 plan it reaches, and folds the answer into the walk it already makes. A
-`TestEdges` records, per test node, which of its two edges some visit could
-take. `ReachedEdges` joins those records over every scope that reaches the same
+`TestEdges` records, per test node, which of its two edges some row that
+reached it could take. `ReachedEdges` joins those records over every scope that reaches the same
 plan, and `trimmed()` rebuilds the plan from them through
 `DispatchGraphBuilder` (`PatternDispatchPlan::trimmed`): a test with one live
 edge becomes its child, an arm no live edge reaches goes, a fail nothing

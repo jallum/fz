@@ -1,0 +1,5 @@
+# A dispatch join merges rows that differ in one input, so a clause reached
+# by several misses of one input is analysed once, at their union.
+total requests -52
+derivations -69
+reads handed -350

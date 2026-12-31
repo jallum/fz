@@ -4178,6 +4178,13 @@ impl Types {
         }
     }
 
+    /// Whether two types carry the same brand slot. Their union is then exact
+    /// on the brand axis; across two slots it is a hull, `Meters(int) | utf8`
+    /// widening to "int or binary, any brand".
+    pub fn brands_agree(&self, a: &Ty, b: &Ty) -> bool {
+        self.descr(a).brands == self.descr(b).brands
+    }
+
     #[cfg(test)]
     pub fn brand_singleton(&self, a: &Ty) -> Option<String> {
         self.descr(a).as_brand_singleton().map(String::from)

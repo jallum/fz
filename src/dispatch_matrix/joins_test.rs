@@ -11,7 +11,9 @@ use std::collections::BTreeMap;
 struct Known(BTreeMap<&'static str, u32>);
 
 impl ArrivalState for Known {
-    fn meet(arrivals: Vec<Self>) -> Self {
+    type Ctx = ();
+
+    fn meet(arrivals: Vec<Self>, _: &mut ()) -> Self {
         let mut arrivals = arrivals.into_iter();
         let mut met = arrivals.next().expect("a reached join has an arrival");
         for other in arrivals {
@@ -65,10 +67,10 @@ fn an_edge_to_a_node_with_one_edge_in_is_emitted_where_it_stands() {
     let mut joins = DispatchJoins::<u32, Known>::default();
 
     assert_eq!(
-        joins.arrive(&graph, low, &known(&[]), || unreachable!("a non-join gets no block")),
+        joins.arrive(&graph, low, || known(&[]), || unreachable!("a non-join gets no block")),
         None
     );
-    assert!(joins.next().is_none());
+    assert!(joins.next(&mut ()).is_none());
 }
 
 #[test]
@@ -77,14 +79,24 @@ fn every_arrival_at_a_join_jumps_to_the_one_block_made_for_it() {
     let mut joins = DispatchJoins::<u32, Known>::default();
     let mut made = 0;
 
-    let first = joins.arrive(&graph, fail, &known(&[]), || {
-        made += 1;
-        7
-    });
-    let second = joins.arrive(&graph, fail, &known(&[]), || {
-        made += 1;
-        8
-    });
+    let first = joins.arrive(
+        &graph,
+        fail,
+        || known(&[]),
+        || {
+            made += 1;
+            7
+        },
+    );
+    let second = joins.arrive(
+        &graph,
+        fail,
+        || known(&[]),
+        || {
+            made += 1;
+            8
+        },
+    );
 
     assert_eq!((first, second, made), (Some(7), Some(7), 1));
 }
@@ -93,10 +105,10 @@ fn every_arrival_at_a_join_jumps_to_the_one_block_made_for_it() {
 fn a_join_keeps_only_what_every_arrival_holds() {
     let (graph, [fail, ..]) = graph_with_two_joins();
     let mut joins = DispatchJoins::<u32, Known>::default();
-    joins.arrive(&graph, fail, &known(&[("a", 1), ("b", 2), ("c", 3)]), || 0);
-    joins.arrive(&graph, fail, &known(&[("a", 1), ("b", 9)]), || 0);
+    joins.arrive(&graph, fail, || known(&[("a", 1), ("b", 2), ("c", 3)]), || 0);
+    joins.arrive(&graph, fail, || known(&[("a", 1), ("b", 9)]), || 0);
 
-    let ready = joins.next().expect("fail was reached");
+    let ready = joins.next(&mut ()).expect("fail was reached");
 
     assert_eq!(
         ready.state,
@@ -109,19 +121,22 @@ fn a_join_keeps_only_what_every_arrival_holds() {
 fn a_join_one_arrival_reached_keeps_that_arrival_whole() {
     let (graph, [fail, ..]) = graph_with_two_joins();
     let mut joins = DispatchJoins::<u32, Known>::default();
-    joins.arrive(&graph, fail, &known(&[("a", 1), ("b", 2)]), || 0);
+    joins.arrive(&graph, fail, || known(&[("a", 1), ("b", 2)]), || 0);
 
-    assert_eq!(joins.next().expect("reached").state, known(&[("a", 1), ("b", 2)]));
+    assert_eq!(
+        joins.next(&mut ()).expect("reached").state,
+        known(&[("a", 1), ("b", 2)])
+    );
 }
 
 #[test]
 fn joins_are_ready_from_the_largest_id_down() {
     let (graph, [fail, out, ..]) = graph_with_two_joins();
     let mut joins = DispatchJoins::<u32, Known>::default();
-    joins.arrive(&graph, fail, &known(&[]), || 0);
-    joins.arrive(&graph, out, &known(&[]), || 1);
+    joins.arrive(&graph, fail, || known(&[]), || 0);
+    joins.arrive(&graph, out, || known(&[]), || 1);
 
-    let order: Vec<_> = std::iter::from_fn(|| joins.next().map(|ready| ready.node)).collect();
+    let order: Vec<_> = std::iter::from_fn(|| joins.next(&mut ()).map(|ready| ready.node)).collect();
 
     assert_eq!(
         order,
