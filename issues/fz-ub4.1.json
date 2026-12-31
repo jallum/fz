@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-ub4.2"
+  ],
   "created": "2026-12-31T07:21:23Z",
   "description": "Use fixture metadata and matrix routing to record one row for every active oracle-free fixture, evaluate the exact source in pinned Elixir, preserve args and isolated execution, and capture baseline outputs and statuses. Record the input revision, toolchain and reproducible commands.",
   "id": "fz-ub4.1",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Inventory oracle-free fixtures and capture baseline results",
   "type": "task",
-  "updated_at": "2026-12-31T07:21:23Z"
+  "updated_at": "2026-12-31T07:21:28Z"
 }
