@@ -50,11 +50,15 @@
     {
       "text": "SCOPE (user decision 2026-12-31, relayed verbatim by JSON 1798730329: 'Split the tuples into their own follow-on ticket.' / 'We'll work that next.'): THIS BUILD IS LISTS ONLY: the form for cells (heads pairwise disjoint, tails pairwise distinct), recursive groups solved and minimised before ids (the part of fz-9zq.28 that lists need), list(T) as the one-cell node, clash walk pairing by shared atoms. RED: JSON's 18 + d758fcf8c (fz-probes/n4cause/red-for-naf-10-11-1.patch). Tuples: fz-naf.10.11.2 (re-scoped), next. Cells with tuple heads are as canonical as tuples are until .10.11.2 lands. Gate before the build: independent audit of PAPER sections 3, 4, 6-9 (codex-return-fold; section 5 and the tuple tables out of scope).",
       "timestamp": "2026-12-31T15:19:31Z"
+    },
+    {
+      "text": "BRANDS (JSON 1798730593; BRANDS.md; PAPER section 13): the list form must split heads exactly; the kernel's brand difference is inexact on purpose (descr.rs:778) and union is a hull. USER DECISION PUT TO THEM BY JSON: (A) exact brands first (new ticket fz-naf.10.11.6, the real home of the dangling 'fz-kdt.203' citations), then lists: nothing known-wrong shipped, one more prerequisite; (B) lists now with two inseparable heads treated as ONE region (union head, joined tails): order-free, the kernel's existing brand policy, but 3 real unions get a wider tail until the brand ticket lands. JSON leans A by the no-crutches rule if the brand ticket is as small as it reads (size unmeasured). No blocking edge until the user decides.",
+      "timestamp": "2026-12-31T15:23:39Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] A list's heads merge before its tails, once each: a second normal-form pass changes nothing",
   "type": "bug",
-  "updated_at": "2026-12-31T15:19:31Z"
+  "updated_at": "2026-12-31T15:23:39Z"
 }
