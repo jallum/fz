@@ -29,11 +29,15 @@
     {
       "text": "S2 RESULT (gc 1798612342; fz-probes/beam-underd-gc/RESULT-s2.md md5 17e790ee66f631b959d20c5d778d9238; LOADED: load average 98-226; local; archive c1eaf913, fz2 bec1b98d; one function body, no layout change; outputs equal everywhere). UNDERD: depth 0: minors 102 -\u003e 72, majors 59 -\u003e 48, total 151.3 -\u003e 84.1 MB (BEAM 98.3), peak 7.13 -\u003e 8.90; depth 40,000: minors 66 -\u003e 39, majors 23 -\u003e 11, total 74.2 -\u003e 38.8 MB (BEAM 65.7), peak 13.45 -\u003e 15.01; determinism: two runs identical at both depths. SUITE: dist 62 -\u003e 63 minors; copied x0.740; reqrep ~40,000 (hit); MISSES on small counts: rhythm 13 -\u003e 16, survive 18 -\u003e 16, json 9 -\u003e 8; peak rises NOT predicted: reqrep x1.725, rhythm x1.180, survive x1.116. MATRIX: S2 5,627 passed / 3 FAILED; base 61a7affd7 5,630 / 0; all three NEW and UNPREDICTED: (1) a_matched_reply_fixture_collects_only_the_child_and_only_where_it_yields: bytes copied 512,000 -\u003e 640,000 (RISE); (2) a_large_list_passed_back_and_forth_crosses_as_one_gift_per_message_on_every_path: second collection copied 192,000 -\u003e 320,000 (RISE): cause of (1) and (2): after a 64,000-byte copy S2's budget is 192,000 (#1373's is the 64,000 live), so the next collection (a major on both arms) copies more young data; (3) a_collection_that_finds_a_builders_last_cell_open_is_seen_in_minor_and_major_passes...: no major found the open cell: the case is reached through collection timing; the guard is still needed. LIB: S2 1,175 / 2 failed (the predicted, user-approved recasts: gift tip, table_max); predicted greens held. FLAKE (not S2's): block_pool_test taking_a_chunk... failed once (loaded): filed as fz-9x7.95. GC STOPS BEFORE THE COMMIT: the registered HOLDS conditions are met but 3 unpredicted new reds (2 copy-count RISES; 1 lost timing-reached case) go to the user.",
       "timestamp": "2026-12-30T06:32:57Z"
+    },
+    {
+      "text": "USER ANSWERS (heard by gc in session, 2026-12-31; verbatim choices): to 'Should those two pinned numbers be allowed to rise?' (matched-reply 512,000 -\u003e 640,000; large list 192,000 -\u003e 320,000): 'Allow, bench decides (Recommended)'. To 'May I rewrite the test to force a major collection while the cell is open?' (a_collection_that_finds_a_builders_last_cell_open...): 'Rewrite it (Recommended)'. Reading (gc's): both rises are the designed consequence of the rule (budget 3 x 64,000 = 192,000 lets the next collection find more of a surviving structure); the open-cell test is a test-design fix (reach the case directly, not via budget timing), part of S2's commit. S2 is re-counted on the rebased stack before landing.",
+      "timestamp": "2026-12-31T22:53:33Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The young budget is sized from what survives a collection, not from the old generation's bytes",
   "type": "task",
-  "updated_at": "2026-12-30T06:32:57Z"
+  "updated_at": "2026-12-31T22:53:33Z"
 }
