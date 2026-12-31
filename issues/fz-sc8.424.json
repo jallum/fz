@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "make-distiller-fast",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T23:30:56Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A ceiling move records the change's measured delta against its parent, not against the ceiling",
   "type": "task",
-  "updated_at": "2026-12-31T23:30:56Z"
+  "updated_at": "2026-12-31T23:30:59Z"
 }
