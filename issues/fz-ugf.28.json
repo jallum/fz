@@ -7,9 +7,15 @@
   "id": "fz-ugf.28",
   "labels": [],
   "parent": "fz-ugf",
+  "comments": [
+    {
+      "text": "EP 1798678697: built, UNCOMMITTED: fixes the miscompile (fixture 02532 green on three paths) BUT 01068 activations go 118 -\u003e 188 (Stream.compose/2#lambda 3 -\u003e 22): Stream-named maps lacking :enum/:funs now (correctly) reach 'source' in lib/stream.fz:46-48. EP measuring the cause before it goes to the user: ablation; whether the growth is distinct shapes or lap-by-lap nesting; whether any new work runs on a value the program can build. A rise is the user's; and 'correctly reachable' is not 'harmless': a count that moves means behaviour changed (oracle first).",
+      "timestamp": "2026-12-31T00:58:28Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] A struct pattern tests that each field it writes is present, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-31T00:37:22Z"
+  "updated_at": "2026-12-31T00:58:28Z"
 }
