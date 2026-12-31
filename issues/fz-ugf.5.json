@@ -31,11 +31,15 @@
     {
       "text": "EP 1798674952: fz-ugf.22's blocker has the SAME ROOT as this ticket's 01151 rise: the rescued-exception union (~10 open exception structs). One user decision covers both: fz-sc8.311 reopen (key-only narrowing of X.message/1) AND/OR fz-sc8.309 (closed struct types) first; see fz-ugf.22's options (1)-(3).",
       "timestamp": "2026-12-30T23:56:03Z"
+    },
+    {
+      "text": "From elixir-parity: corpus precision measured (fz-probes/ugf5/PRECISION.md; base d80f6eed8 vs WIP 3b2299299, 1976 fixtures, library included): 23 fixtures return narrower or drop a call; 516 changed activations: 437 more precise, 0 less. One output change: 02513, a base miscompile (%S{a: a} matching a struct without :a; fz-ugf.28's bug) fixed. 01151 297-\u003e366 analysed activations, every return identical to base: the price of that precision. User (2026-12-31): '.5 is on good footing when we get there. noted.' Re-measure on fz-sc8.309 + fz-ugf.29 before landing; then check what remains of fz-ugf.28.",
+      "timestamp": "2026-12-31T19:08:37Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A map-key question is exact over the maps it covers; Stated and StatedOfPlainMaps go",
   "type": "task",
-  "updated_at": "2026-12-31T18:41:08Z"
+  "updated_at": "2026-12-31T19:08:37Z"
 }
