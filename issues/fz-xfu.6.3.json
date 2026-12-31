@@ -2,6 +2,7 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-31T16:58:25Z",
   "created": "2026-12-29T21:41:42Z",
   "description": "From remediation's fz-xfu.5 REPORT.md (fz-probes/none-unknown/xfu5/REPORT.md), split of fz-xfu.6 by the coordinator on remediation's proposal 1798580479 (2026-12-29); one commit each, on the fz-xfu PR. Red first with the matching test from the report; paper-first note before building (removal ledger, per-site predictions to 0, pins expected to move; falls free, rises the user's). Types only tighten. Gate --workspace + matrix; bench cycles for any step that changes layouts. CAUSE 3 (fixture 00531): all 31,956 surface-input misses are index==len, extra=1. Removes the surface_inputs.get(index) fallback (runtime_demand.rs:2463) and the raw-index/offset split. Done when: the red test for cause 3 passes; the site reaches 0 hits; the fallback is gone.",
   "id": "fz-xfu.6.3",
@@ -14,8 +15,8 @@
     }
   ],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A target's surface for an Into need carries the collector input",
   "type": "task",
-  "updated_at": "2026-12-29T22:51:30Z"
+  "updated_at": "2026-12-31T16:58:25Z"
 }
