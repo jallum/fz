@@ -25,11 +25,15 @@
     {
       "text": "OWNERSHIP (coordinator 2026-12-31): TRANSFERRED to codex-fixture-audit as the follow-up to #1727 (their message 1798756292; the user approved the Parity+ proposal, verbatim 'proceed.'; approved delta: known non-functions such as spawn(23) stay compile-refused; runtime non-functions passed to spawn/1 give Elixir's ArgumentError (caught :badarg), the 1st-argument message, the caller location and no PID). Title still says wrong arity is a 'deliberate deviation', which the user's later rulings and fz-ub4.39 overtook: retitle when the PR lands. Fixtures 02565-02566 in cfa's own block 02560-02569 are theirs for this. One PR off current develop (4b3f23c51); remove the temporary exact old Fz compatibility clause; per-test table; list of other compat-only logic found.",
       "timestamp": "2026-12-31T22:31:47Z"
+    },
+    {
+      "text": "USER approved the spawn/1 Parity+ proposal with “proceed.” My reading: retain compile refusal when the argument is provably invalid; match Elixir at runtime for spawn/1 non-functions (ArgumentError, :badarg, caller, “1st argument: not a fun”). This approval follows the proposal scoped to spawn/1. spawn_link/1 and spawn_monitor/1 require their own runtime contracts and are outside this PR.",
+      "timestamp": "2026-12-31T22:32:38Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "spawn/1, spawn_monitor/1 and spawn_link/1 given a value that is not a function raise ArgumentError, as in Elixir (a function of the wrong arity keeps fz's caller-side refusal: a deliberate deviation)",
   "type": "bug",
-  "updated_at": "2026-12-31T22:31:47Z"
+  "updated_at": "2026-12-31T22:32:38Z"
 }
