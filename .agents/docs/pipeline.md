@@ -1404,7 +1404,7 @@ The next products narrow the contract:
 
 - `ExecutableEffects(E)` joins the local effect already materialized for `E`
   with the exact `ExecutableEffects(callee)` products named by its symbolic
-  call edges, and carries the `BorrowedParams` mask of the parameters `E` only
+  call edges, and carries the `ParamSet` of the parameters `E` only
   reads (see [any value](any-value.md#a-call-argument-whose-callee-only-reads-it)).
 - `AbiExecutable(E)` reads `MaterializedExecutable(E)`,
   `ExecutableEffects(E)`, and the exact transport products for executable

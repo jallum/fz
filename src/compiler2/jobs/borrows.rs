@@ -17,12 +17,13 @@
 //! The answer is per executable, because the executable's key decides which
 //! clauses the body keeps.
 
-use super::super::artifact::{BorrowedParams, MaterializedExecutable};
+use super::super::artifact::MaterializedExecutable;
 use super::super::body::{
     ControlEntryId, LoweredBody, LoweredClause, LoweredEntry, LoweredStep, LoweredTail, SubjectOriginRoot,
     SubjectOwner, ValueId, ValueRole, outcome_argument_subjects, step_used_values, tail_used_values,
 };
 use super::super::identity::ExecutableKey;
+use super::super::param_set::ParamSet;
 use crate::fast_hash::HashMap;
 
 /// The parameters of `materialized` that are only read. `callee_borrowed`
@@ -31,9 +32,9 @@ use crate::fast_hash::HashMap;
 pub(crate) fn borrowed_params(
     materialized: &MaterializedExecutable,
     callee_borrowed: impl Fn(&ExecutableKey, usize) -> bool,
-) -> BorrowedParams {
+) -> ParamSet {
     let Some(uses) = param_uses(materialized) else {
-        return BorrowedParams::ALL;
+        return ParamSet::ALL;
     };
     uses.iter()
         .enumerate()
@@ -41,7 +42,7 @@ pub(crate) fn borrowed_params(
             ParamUse::Escapes => false,
             ParamUse::Reads { passes } => passes.iter().all(|(callee, at)| callee_borrowed(callee, *at)),
         })
-        .fold(BorrowedParams::default(), |mask, (position, _)| mask.with(position))
+        .fold(ParamSet::default(), |mask, (position, _)| mask.with(position))
 }
 
 /// What the body alone shows of one parameter.

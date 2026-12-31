@@ -2356,8 +2356,14 @@ fn write_seat(out: &mut String, seat: Option<crate::compiler2::CycleSeat>) {
     push_u64(out, function.as_u32() as u64);
     out.push_str(",\"arrow\":");
     push_u64(out, arrow.as_u32() as u64);
-    out.push_str(",\"supplied\":");
-    push_u64(out, supplied.bits());
+    out.push_str(",\"supplied\":[");
+    for (at, slot) in supplied.positions().enumerate() {
+        if at > 0 {
+            out.push(',');
+        }
+        push_u64(out, slot as u64);
+    }
+    out.push(']');
     out.push('}');
 }
 

@@ -10,7 +10,7 @@ use super::transport::{
     TransportCarrier, TransportClass, TransportInterners, TransportLayout, TransportPosition, TransportStore,
 };
 use super::types::Types;
-use super::{ActivationKey, CycleSeat, ExecutableKey, ExecutableNeed, RootId, SuppliedSlots};
+use super::{ActivationKey, CycleSeat, ExecutableKey, ExecutableNeed, ParamSet, RootId};
 use fz_engine::SemanticOrd;
 
 const ORDERING_METHODS: [&str; 9] = [
@@ -494,7 +494,7 @@ fn an_activation_symbol_is_identified_by_its_function_arrow_and_entry_alone() {
         arrow,
         seat: Some(CycleSeat {
             entry: (enter, entry_arrow),
-            supplied: SuppliedSlots::default(),
+            supplied: ParamSet::default(),
         }),
     };
     let own = ActivationSymbol {
@@ -505,7 +505,7 @@ fn an_activation_symbol_is_identified_by_its_function_arrow_and_entry_alone() {
 
     assert_eq!(
         bytes_written_by(&entered),
-        bytes_written_by(&(add, arrow, Some(((enter, entry_arrow), SuppliedSlots::default())))),
+        bytes_written_by(&(add, arrow, Some(((enter, entry_arrow), ParamSet::default())))),
         "hashing an activation symbol writes its function, arrow, entry and supplied slots and nothing derived from them"
     );
     assert_ne!(
@@ -557,7 +557,7 @@ fn an_activation_symbol_built_from_a_key_keeps_the_entry_of_the_cycle_the_key_ru
     let activation = ActivationKey::from_inputs(RootId::for_test(0), function, &[int, int], &mut types);
     let seat = CycleSeat {
         entry: (enter, entry_arrow),
-        supplied: SuppliedSlots::from_slots([1]),
+        supplied: ParamSet::from_positions([1]),
     };
     let activation = activation.seated(seat, &mut types);
     let key = ExecutableKey {
@@ -571,7 +571,7 @@ fn an_activation_symbol_built_from_a_key_keeps_the_entry_of_the_cycle_the_key_ru
         symbol.activation.seat,
         Some(CycleSeat {
             entry: (enter, entry_arrow),
-            supplied: SuppliedSlots::from_slots([1]),
+            supplied: ParamSet::from_positions([1]),
         })
     );
 }

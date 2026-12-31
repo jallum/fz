@@ -17,10 +17,9 @@ use crate::telemetry::TelemetryExt as _;
 
 use super::super::artifact::{
     AbiExecutableTransport, AbiReadyCallEdge, AbiReadyExecutable, AbiValueRepr, BackendReturnLayout,
-    BackendSemanticInputLayout, BackendValueLayout, BorrowedParams, CallEdge, CallReturnFlow, CallTarget,
-    ClosureCallEdge, DirectCallEdge, DispatchCallArm, DispatchCallEdge, EffectSummary, ExecutableSummary,
-    MaterializedCallEdge, MaterializedExecutable, PositionedCallableConstructionOwner, TransportLayouts,
-    same_physical_layout,
+    BackendSemanticInputLayout, BackendValueLayout, CallEdge, CallReturnFlow, CallTarget, ClosureCallEdge,
+    DirectCallEdge, DispatchCallArm, DispatchCallEdge, EffectSummary, ExecutableSummary, MaterializedCallEdge,
+    MaterializedExecutable, PositionedCallableConstructionOwner, TransportLayouts, same_physical_layout,
 };
 use super::super::body::{
     CallArg, CallSiteId, CaptureOwner, ControlDestination, ControlEntryId, ControlEntryOrigin, DirectCallee,
@@ -30,6 +29,7 @@ use super::super::callsite_dispatch::{CallRoute, call_destinations};
 use super::super::drive::{FactKey, emit_job_diagnostic};
 use super::super::executable_facts::ExecutableFacts;
 use super::super::identity::{ExecutableKey, ExecutableNeed, RootId};
+use super::super::param_set::ParamSet;
 use super::super::pruned_body::PrunedLoweredBody;
 use super::super::pull::{
     ProductKey, ProductReadContext, ProductValue, PullOutcome, PullWait, RecursiveProductRead, TransportLayout,
@@ -271,7 +271,7 @@ fn borrowed_outside_group(
     body: &MaterializedExecutable,
     group: &[&ExecutableKey],
     settled: &HashMap<ExecutableKey, ExecutableSummary>,
-) -> BorrowedParams {
+) -> ParamSet {
     super::borrows::borrowed_params(body, |callee, at| {
         !group.contains(&callee) && settled.get(callee).is_some_and(|summary| summary.borrowed.contains(at))
     })

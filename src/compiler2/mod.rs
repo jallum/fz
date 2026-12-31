@@ -31,6 +31,8 @@ mod jobs;
 mod kernel_imports;
 mod key_read;
 mod keying;
+mod param_set;
+pub use param_set::ParamSet;
 mod macro_run;
 mod map_base;
 mod module_interface;
@@ -106,7 +108,7 @@ pub use frontdoor::{FrontDoorError, parse_quoted_program};
 pub use identity::{
     ActivationKey, CycleSeat, ExecutableKey, ExecutableNeed, FunctionBody, FunctionId, FunctionMap, FunctionRef,
     FunctionSource, FunctionState, KeySlot, ModuleId, ModuleMap, ModuleSource, ModuleSourceKind, ModuleState,
-    NotedTypeDecl, RootEntry, RootId, RootKind, RootMap, SuppliedSlots, TypeName,
+    NotedTypeDecl, RootEntry, RootId, RootKind, RootMap, TypeName,
 };
 pub use jobs::WalkOutcome;
 pub(crate) use keying::InputDemand;
