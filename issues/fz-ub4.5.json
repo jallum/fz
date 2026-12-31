@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T07:25:27Z",
+  "description": "Fixture 01927 on ffd84d945, Elixir 1.19.5 / OTP 28.5.0.1: Enum.slice(1..9//2, 0..4//2) prints [1, 4, 7] in Elixir and [1, 5, 9] on Fz run, interp and build. The fixture records that Fz follows the corrected step * stride calculation. Check on a future pin that contains that correction, then make the fixture its own oracle.",
+  "id": "fz-ub4.5",
+  "labels": [],
+  "parent": "fz-ub4",
+  "priority": 2,
+  "status": "open",
+  "title": "Restore the Elixir oracle when pinned Enum.slice agrees on stepped ranges",
+  "type": "task",
+  "updated_at": "2026-12-31T07:25:27Z"
+}
