@@ -4,6 +4,7 @@
   "blocks": [
     "fz-xfu.7"
   ],
+  "closed_at": "2026-12-31T18:42:55Z",
   "created": "2026-12-30T06:00:26Z",
   "description": "Owner: remediation (complete mail 1798610387, 2026-12-30). Board searched (activation_return, whole_return, published answer, published return): nothing equal. FACT: World::activation_return (world.rs:1199) is documented 'None means nothing is published', but for a slot with guarded rows it returns whole_return, a lazily filled cache, so a published answer whose whole has not been projected yet reads as None. Measured on #1713 3ec8c203d: 300 concluded reads in 84 programs where it said None while fact_revision was Some and has_return_value was true. Readers in production: two, both text for a person (return_proof.rs:167, the Unanswered diagnostic's 'what stands there'; :217 return_text): the harm is a wrong or empty diagnostic, not a type. Same pattern as the epic: a present answer read as missing. DESIGN (Remediation's): make the whole return part of the slot when its rows are published (no lazy cache), so return_answer is total and project_activation_return's \u0026mut goes away. RED FIRST: a guarded activation's activation_return is Some once published. REMOVES: the whole_return cache, project_whole, World::project_activation_return. Blocks fz-xfu.7 (an Option whose None lies).",
   "id": "fz-xfu.11",
@@ -24,8 +25,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A published return is read whole, whatever rows it has",
   "type": "bug",
-  "updated_at": "2026-12-30T06:55:41Z"
+  "updated_at": "2026-12-31T18:42:55Z"
 }
