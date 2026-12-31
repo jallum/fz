@@ -10,7 +10,7 @@ use super::bits::basic_names;
 use super::conj::Conj;
 use super::descr::Descr;
 use super::sharing::{SharedWalk, Sharing, can_share, render_shared};
-use super::sigs::{ArrowSig, ListSig, MapSig, ResourceSig, TupleSig};
+use super::sigs::{ArrowSig, ConsSig, ListSig, MapSig, ResourceSig, TupleSig};
 use crate::finite_set::FiniteSet;
 
 /// Display of a type by handle, so a recursive type can be written with its
@@ -170,30 +170,39 @@ impl Render<'_> {
         })
     }
 
+    /// A list clause, saying whether it holds `[]`. A proper list named by its
+    /// element reads as Elixir's typespecs do: `[int]` may be empty and
+    /// `[int, ...]` may not. Every other form is non-empty by its spelling --
+    /// one cell `[h | t]`, a first cell kept apart `[head: h, cells: e]`, an
+    /// improper list `[e, ... | last]` -- and is written beside `[]` when the
+    /// clause admits it.
     fn list_clause(&self, c: &Conj<ListSig>) -> String {
         format_conj(c, "[any | any]", |sig| match (sig.empty, sig.cons) {
             (true, None) => "[]".to_string(),
-            (empty, Some(cons)) if let Some(tail) = cons.tail => {
-                let cell = format!("[{} | {}]", self.ty(&cons.head), self.ty(&tail));
-                if empty { format!("([] | {cell})") } else { cell }
-            }
-            (_, Some(cons)) if cons.head != cons.elem => {
-                let last = if self.is_empty_list(cons.last) {
-                    String::new()
-                } else {
-                    format!(" | {}", self.ty(&cons.last))
-                };
-                format!(
-                    "[head: {}, cells: {}{}]",
-                    self.ty(&cons.head),
-                    self.ty(&cons.elem),
-                    last
-                )
-            }
-            (_, Some(cons)) if self.is_empty_list(cons.last) => format!("[{}]", self.ty(&cons.elem)),
-            (_, Some(cons)) => format!("[{} | {}]", self.ty(&cons.elem), self.ty(&cons.last)),
             (false, None) => "nonempty([])".to_string(),
+            (empty, Some(cons)) if cons.tail.is_none() && cons.head == cons.elem && self.is_empty_list(cons.last) => {
+                let more = if empty { "" } else { ", ..." };
+                format!("[{}{more}]", self.ty(&cons.elem))
+            }
+            (empty, Some(cons)) => or_empty(empty, self.non_empty_list_form(&cons)),
         })
+    }
+
+    /// The spelling of a list clause's cells, every one of which is non-empty.
+    fn non_empty_list_form(&self, cons: &ConsSig) -> String {
+        if let Some(tail) = cons.tail {
+            return format!("[{} | {}]", self.ty(&cons.head), self.ty(&tail));
+        }
+        let end = if self.is_empty_list(cons.last) {
+            String::new()
+        } else {
+            format!(" | {}", self.ty(&cons.last))
+        };
+        if cons.head != cons.elem {
+            format!("[head: {}, cells: {}{end}]", self.ty(&cons.head), self.ty(&cons.elem))
+        } else {
+            format!("[{}, ...{end}]", self.ty(&cons.elem))
+        }
     }
 
     fn resource_clause(&self, c: &Conj<ResourceSig>) -> String {
@@ -297,6 +306,11 @@ where
     let mut parts: Vec<String> = c.pos.iter().map(&render).collect();
     parts.extend(c.neg.iter().map(|sig| format!("not({})", render(sig))));
     parts.join(" & ")
+}
+
+/// A non-empty list form, written beside `[]` when the clause admits it.
+fn or_empty(empty: bool, cell: String) -> String {
+    if empty { format!("([] | {cell})") } else { cell }
 }
 
 fn format_map_key(k: &MapKey) -> String {

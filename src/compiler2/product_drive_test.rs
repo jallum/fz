@@ -1825,10 +1825,8 @@ fn compiling_the_same_root_twice_publishes_byte_identical_backend_programs() {
 }
 
 #[test]
-fn live_executable_order_distinguishes_noninjective_display_pairs() {
+fn live_executable_order_distinguishes_every_pair_of_distinct_live_types() {
     use fz_engine::SemanticOrd;
-    use std::collections::BTreeMap;
-
     let tel = ConfiguredTelemetry::new();
     let mut compiler = Compiler2::new(tel);
     compiler.submit_code(CodeSubmission {
@@ -1845,66 +1843,58 @@ fn live_executable_order_distinguishes_noninjective_display_pairs() {
         .product_executable_inventory(root)
         .expect("fixture must compile");
     let types = compiler.types_for_test();
-    let mut by_display = BTreeMap::<String, Vec<super::super::Ty>>::new();
-    for ty in types.interned_tys() {
-        by_display.entry(types.display(&ty)).or_default().push(ty);
-    }
+    let live = types.interned_tys();
     let reachable_by_executable = executables
         .iter()
         .map(|executable| types.activation_reachable_tys(executable.activation.arrow))
         .collect::<Vec<_>>();
     let mut measured_pairs = Vec::new();
-    for tys in by_display.into_values().filter(|tys| tys.len() > 1) {
-        for (index, left) in tys.iter().enumerate() {
-            for right in &tys[index + 1..] {
-                let distinct_executable_owners = reachable_by_executable.iter().enumerate().any(|(left_index, tys)| {
-                    tys.contains(left)
-                        && reachable_by_executable
-                            .iter()
-                            .enumerate()
-                            .any(|(right_index, tys)| right_index != left_index && tys.contains(right))
-                });
-                if !distinct_executable_owners {
-                    continue;
-                }
-                let activation_forward = types.cmp_activation_ty(*left, *right);
-                let activation_reverse = types.cmp_activation_ty(*right, *left);
-                let storage_forward = types.cmp_ty(*left, *right);
-                let storage_reverse = types.cmp_ty(*right, *left);
-                assert_ne!(
-                    activation_forward,
-                    std::cmp::Ordering::Equal,
-                    "distinct live types must not collapse in activation order: {}",
-                    types.activation_order_evidence_for_test(*left, *right),
-                );
-                assert_eq!(
-                    activation_forward,
-                    activation_reverse.reverse(),
-                    "activation order must be antisymmetric: {}",
-                    types.activation_order_evidence_for_test(*left, *right),
-                );
-                assert_ne!(
-                    storage_forward,
-                    std::cmp::Ordering::Equal,
-                    "distinct live types must not collapse in storage order: {}",
-                    types.activation_order_evidence_for_test(*left, *right),
-                );
-                assert_eq!(
-                    storage_forward,
-                    storage_reverse.reverse(),
-                    "storage order must be antisymmetric: {}",
-                    types.activation_order_evidence_for_test(*left, *right),
-                );
-                measured_pairs.push((*left, *right));
+    for (index, left) in live.iter().enumerate() {
+        for right in &live[index + 1..] {
+            let distinct_executable_owners = reachable_by_executable.iter().enumerate().any(|(left_index, tys)| {
+                tys.contains(left)
+                    && reachable_by_executable
+                        .iter()
+                        .enumerate()
+                        .any(|(right_index, tys)| right_index != left_index && tys.contains(right))
+            });
+            if !distinct_executable_owners {
+                continue;
             }
+            let activation_forward = types.cmp_activation_ty(*left, *right);
+            let activation_reverse = types.cmp_activation_ty(*right, *left);
+            let storage_forward = types.cmp_ty(*left, *right);
+            let storage_reverse = types.cmp_ty(*right, *left);
+            assert_ne!(
+                activation_forward,
+                std::cmp::Ordering::Equal,
+                "distinct live types must not collapse in activation order: {}",
+                types.activation_order_evidence_for_test(*left, *right),
+            );
+            assert_eq!(
+                activation_forward,
+                activation_reverse.reverse(),
+                "activation order must be antisymmetric: {}",
+                types.activation_order_evidence_for_test(*left, *right),
+            );
+            assert_ne!(
+                storage_forward,
+                std::cmp::Ordering::Equal,
+                "distinct live types must not collapse in storage order: {}",
+                types.activation_order_evidence_for_test(*left, *right),
+            );
+            assert_eq!(
+                storage_forward,
+                storage_reverse.reverse(),
+                "storage order must be antisymmetric: {}",
+                types.activation_order_evidence_for_test(*left, *right),
+            );
+            measured_pairs.push((*left, *right));
         }
     }
-    assert_eq!(
-        measured_pairs.len(),
-        // A non-recursive key collapses a list nothing asks about to its class; the one pair left
-        // keeps the order tested.
-        1,
-        "fixture must retain the live empty/non-empty list pair that display conflates"
+    assert!(
+        !measured_pairs.is_empty(),
+        "fixture must hold live types owned by different executables, or nothing was measured"
     );
     for (index, left) in executables.iter().enumerate() {
         for right in &executables[index + 1..] {

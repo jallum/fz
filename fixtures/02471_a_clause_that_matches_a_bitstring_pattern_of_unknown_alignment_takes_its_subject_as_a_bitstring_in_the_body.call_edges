@@ -1,21 +1,21 @@
 Main.f/1[int | bitstring] | @133-137 | direct | Main.g/1(bitstring) => bitstring => bitstring
 Main.main/0[] | @283-304 | direct | Kernel.length/1([binary]) => int => int
 Main.main/0[] | @290-303 | direct | System.argv/0() => [binary] => [binary]
-Main.main/0[] | @310-440 | direct | Enum.reduce/3([int], [], (a2_p0, a2_p1 -> a2_r)) => [bitstring and not binary | :no] => [bitstring and not binary | :no]
-Main.main/0[] | @310-440 | direct | Enum.reverse/1([bitstring and not binary | :no]) => [bitstring and not binary | :no] => [bitstring and not binary | :no]
+Main.main/0[] | @310-440 | direct | Enum.reduce/3([int, ...], [], (a2_p0, a2_p1 -> a2_r)) => [bitstring and not binary | :no, ...] => [bitstring and not binary | :no, ...]
+Main.main/0[] | @310-440 | direct | Enum.reverse/1([bitstring and not binary | :no, ...]) => [bitstring and not binary | :no, ...] => [bitstring and not binary | :no, ...]
 Main.main/0[] | @323-328 | direct | Kernel.+/2(int, int) => int => int
 Main.main/0[] | @330-335 | direct | Kernel.+/2(int, int) => int => int
-Main.main/0#lambda@0/2[int, [bitstring and not binary | :no]] | @346-383 | direct | IO.inspect/2(bitstring | :no, [{:label, binary}]) => bitstring | :no => bitstring | :no
-Main.main/0#lambda@0/2[int, [bitstring and not binary | :no]] | @357-367 | direct | Main.f/1(int | bitstring) => bitstring | :no => bitstring | :no
-Main.main/0#lambda@0/2[int, [bitstring and not binary | :no]] | @359-366 | direct | Main.pick/1(int) => int | bitstring => int | bitstring
-Main.main/0#lambda@0/2[int, [bitstring and not binary | :no]] | @390-432 | direct | IO.inspect/2(bitstring and not binary | :no, [{:label, binary}]) => bitstring and not binary | :no => bitstring and not binary | :no
-Main.main/0#lambda@0/2[int, [bitstring and not binary | :no]] | @401-415 | direct | Main.short/1(int | bitstring) => bitstring and not binary | :no => bitstring and not binary | :no
-Main.main/0#lambda@0/2[int, [bitstring and not binary | :no]] | @407-414 | direct | Main.pick/1(int) => int | bitstring => int | bitstring
-Main.main/0#lambda@0/2[int, []] | @346-383 | direct | IO.inspect/2(bitstring | :no, [{:label, binary}]) => bitstring | :no => bitstring | :no
+Main.main/0#lambda@0/2[int, [bitstring and not binary | :no, ...]] | @346-383 | direct | IO.inspect/2(bitstring | :no, [{:label, binary}, ...]) => bitstring | :no => bitstring | :no
+Main.main/0#lambda@0/2[int, [bitstring and not binary | :no, ...]] | @357-367 | direct | Main.f/1(int | bitstring) => bitstring | :no => bitstring | :no
+Main.main/0#lambda@0/2[int, [bitstring and not binary | :no, ...]] | @359-366 | direct | Main.pick/1(int) => int | bitstring => int | bitstring
+Main.main/0#lambda@0/2[int, [bitstring and not binary | :no, ...]] | @390-432 | direct | IO.inspect/2(bitstring and not binary | :no, [{:label, binary}, ...]) => bitstring and not binary | :no => bitstring and not binary | :no
+Main.main/0#lambda@0/2[int, [bitstring and not binary | :no, ...]] | @401-415 | direct | Main.short/1(int | bitstring) => bitstring and not binary | :no => bitstring and not binary | :no
+Main.main/0#lambda@0/2[int, [bitstring and not binary | :no, ...]] | @407-414 | direct | Main.pick/1(int) => int | bitstring => int | bitstring
+Main.main/0#lambda@0/2[int, []] | @346-383 | direct | IO.inspect/2(bitstring | :no, [{:label, binary}, ...]) => bitstring | :no => bitstring | :no
 Main.main/0#lambda@0/2[int, []] | @357-367 | direct | Main.f/1(int | bitstring) => bitstring | :no => bitstring | :no
 Main.main/0#lambda@0/2[int, []] | @359-366 | direct | Main.pick/1(int) => int | bitstring => int | bitstring
-Main.main/0#lambda@0/2[int, []] | @390-432 | direct | IO.inspect/2(bitstring and not binary | :no, [{:label, binary}]) => bitstring and not binary | :no => bitstring and not binary | :no
+Main.main/0#lambda@0/2[int, []] | @390-432 | direct | IO.inspect/2(bitstring and not binary | :no, [{:label, binary}, ...]) => bitstring and not binary | :no => bitstring and not binary | :no
 Main.main/0#lambda@0/2[int, []] | @401-415 | direct | Main.short/1(int | bitstring) => bitstring and not binary | :no => bitstring and not binary | :no
 Main.main/0#lambda@0/2[int, []] | @407-414 | direct | Main.pick/1(int) => int | bitstring => int | bitstring
 Main.short/1[int | bitstring] | @190-195 | direct | Main.gs/1(bitstring and not binary) => bitstring and not binary => bitstring and not binary
-main/0[] | @452-463 | direct | Main.main/0() => [bitstring and not binary | :no] => [bitstring and not binary | :no]
+main/0[] | @452-463 | direct | Main.main/0() => [bitstring and not binary | :no, ...] => [bitstring and not binary | :no, ...]

@@ -6275,7 +6275,7 @@ mod terminators {
         assert!(t.is_subtype(&improper, &any_list), "but it is a list");
         assert_eq!(t.list_element_type(&improper), int);
         assert_eq!(t.list_terminator_type(&improper), end);
-        assert_eq!(t.display(&improper), "[int | :end]");
+        assert_eq!(t.display(&improper), "[int, ... | :end]", "a cons cell is never empty");
     }
 
     #[test]

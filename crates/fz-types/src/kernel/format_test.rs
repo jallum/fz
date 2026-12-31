@@ -35,3 +35,35 @@ fn a_repeated_part_is_bound_only_where_that_is_shorter() {
         "let $0 = {{int, int}, {int, int}} in {{$0, $0}, {$0, $0}}"
     );
 }
+
+/// A list type says whether it holds `[]`: two types that differ only there
+/// never print alike. A form that names only the element reads as Elixir's
+/// typespecs do (`[int]` may be empty, `[int, ...]` may not); a form that names
+/// the first cell is non-empty by its spelling, and admits `[]` beside it.
+#[test]
+fn a_list_type_says_whether_it_holds_the_empty_list() {
+    let mut types = Types::new();
+    let (int, empty, a) = (types.int(), types.empty_list(), types.atom_lit("a"));
+
+    let any_ints = types.list(int);
+    let some_ints = types.non_empty_list(int);
+    assert_ne!(any_ints, some_ints);
+    assert_eq!(types.display(&any_ints), "[int]");
+    assert_eq!(types.display(&some_ints), "[int, ...]");
+
+    let ending_in_a = types.cons(int, a);
+    let or_empty = types.union(ending_in_a, empty);
+    let one_cell = types.cons_cell(int, a);
+    assert_eq!(types.display(&ending_in_a), "[int, ... | :a]");
+    assert_eq!(types.display(&or_empty), "([] | [int, ... | :a])");
+    assert_eq!(
+        types.display(&one_cell),
+        "[int | :a]",
+        "one cell is not a list of any length ending in :a, and does not print as one"
+    );
+
+    let headed = types.cons(a, any_ints);
+    let headed_or_empty = types.union(headed, empty);
+    assert_eq!(types.display(&headed), "[head: :a, cells: int | :a]");
+    assert_eq!(types.display(&headed_or_empty), "([] | [head: :a, cells: int | :a])");
+}
