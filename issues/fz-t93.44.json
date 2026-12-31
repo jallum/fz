@@ -19,11 +19,15 @@
     {
       "text": "CURE NAMED (B\u0026C 1798707725): bisect in 9 builds (1 endpoint + 8 steps): first fixed commit 59d0ae199 'fz-sc8.383: Rebuild recursive evidence when an edit removes its last caller support (#1254)'; its parent 6f26b6eaa (fz-sc8.368.1, #1249) still panics. Steps: 5ad81413a agree, 78c2e0db1 agree, 314c3e45a agree, c785d882e agree, f5eb6b94b agree, 59d0ae199 agree, 295f0ff15 panic, 6f26b6eaa panic, 46beda48a panic. REGRESSION TEST: head ee2cfbc75 (one commit, compiler2_test.rs +80): a_retained_compiler_answers_each_edit_of_a_callbacks_target_as_a_fresh_one; the old panic is shown red at 6f26b6eaa by the bisect probe; the test is green on develop. Closes after the user merges the PR and a develop push run containing it is green.",
       "timestamp": "2026-12-31T09:02:15Z"
+    },
+    {
+      "text": "DONE ACCEPTED (coordinator): PR #1721 (draft, label agent:bugs-and-cleanup) CI green AT head ee2cfbc75 (lint, test 28m; verified with gh). Cure named 59d0ae199 (fz-sc8.383, #1254). Closes only after the user merges #1721 and a develop push run containing it is green.",
+      "timestamp": "2026-12-31T09:30:56Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A retained callback edit can reach symbolic backend lowering with an incomplete ABI product",
   "type": "bug",
-  "updated_at": "2026-12-31T09:02:15Z"
+  "updated_at": "2026-12-31T09:30:56Z"
 }
