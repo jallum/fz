@@ -1,8 +1,7 @@
 #---
 # purpose: "a guard whose builtin would raise on its arguments (a negative arity, a non-tuple, a non-list, a non-map, an empty list, an out-of-range index) fails the guard and falls to the next clause"
-# kind: run
 # oracle: self
-# oracle.stamp: b222fbdfebfe2c2b
+# oracle.stamp: 6f2f99b0a883b231
 #---
 #
 # Each `probe` clause is guarded by a call that raises when run as an

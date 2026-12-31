@@ -1,6 +1,5 @@
 #---
 # purpose: a binary literal in pattern position is tested at the cursor, as the bitstring of its bytes is, so a walk ending on `""` or `"abc"` builds no rest binary per step
-# kind: run
 # count: memory
 #---
 #

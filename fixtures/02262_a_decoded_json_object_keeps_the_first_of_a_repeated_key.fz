@@ -1,8 +1,7 @@
 #---
 # purpose: "a decoded JSON object is built as OTP builds it: the first of a repeated key wins, in an empty, a nested and a 40-key object, on all three paths"
-# kind: run
 # oracle: self
-# oracle.stamp: 476f0a6ab05bb79c
+# oracle.stamp: b0b954ad182a3a0e
 #---
 defmodule Main do
   def show(json), do: IO.inspect(JSON.decode!(json))

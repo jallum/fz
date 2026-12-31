@@ -1,8 +1,7 @@
 #---
 # purpose: a call that is still running while collections move the heap leaves every value its caller's continuation holds, of whatever kind, as it was: a value of unknown type, a float, an int read from a struct field, a binary, an int computed on the spot, and the list a builder is still filling
-# kind: run
 # oracle: self
-# oracle.stamp: 8287c35e14f63f61
+# oracle.stamp: 440ea8f09aea8ee7
 #---
 #
 # `hold` keeps five values alive across `churn`, which builds and drops a list

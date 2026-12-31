@@ -1,8 +1,7 @@
 #---
 # purpose: a try that captures five or more values of different kinds hands them to its handler unchanged when the raise, throw or exit arrives after collections have moved the heap, and the handler receives the kind and the value the raise carried
-# kind: run
 # oracle: self
-# oracle.stamp: 1928d3c3aa662e1a
+# oracle.stamp: 15e7d88fc1764ab4
 #---
 #
 # `guarded` captures a value of unknown type, a float, an int read from a

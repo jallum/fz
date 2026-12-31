@@ -1,6 +1,5 @@
 #---
 # purpose: a function clause is handed the values its head binds by the entry dispatch that selected it, and runs on the interpreter, the JIT and a built program
-# kind: run
 #---
 #
 # Each function here is a different shape of clause head: a tuple that binds one

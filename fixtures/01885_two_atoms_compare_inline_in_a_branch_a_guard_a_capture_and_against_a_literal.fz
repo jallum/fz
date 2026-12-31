@@ -1,8 +1,7 @@
 #---
 # purpose: two atoms compare by name and by id the same on every path wherever the comparison sits: a branch, a stored boolean, a guard in a function head, a case and a receive, an operator capture, `Enum.sort/1` (which orders through `Kernel.compare/2`), and against an atom written in the source
-# kind: run
 # oracle: self
-# oracle.stamp: 59c2bc9bf4488ea0
+# oracle.stamp: 6572f97edfbaefc6
 #---
 #
 # The atoms are built at run time, so no comparison folds. Names that share

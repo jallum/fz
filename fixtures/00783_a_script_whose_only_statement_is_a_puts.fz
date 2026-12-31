@@ -1,7 +1,6 @@
 #---
 # purpose: "a script whose only top-level statement is IO.puts resolves IO without a main, and prints through the same sink"
-# kind: run
 # oracle: self
-# oracle.stamp: 8bbe5ee7bf9d5ec2
+# oracle.stamp: 27853ddfd0935354
 #---
 IO.puts("a")

@@ -1,6 +1,5 @@
 #---
 # purpose: a pid is carried in its ref word, so `self()`, `send` and `==` place no tuple, and a pid sent in a tuple places the tuple built and the copy the send hands to the mailbox
-# kind: run
 # count: memory
 #---
 #

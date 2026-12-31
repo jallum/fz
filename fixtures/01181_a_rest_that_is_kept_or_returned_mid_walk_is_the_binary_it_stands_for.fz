@@ -1,8 +1,7 @@
 #---
 # purpose: "a rest that a walk keeps in a tuple or a list, returns, or hands back unchanged is the binary it stands for, whole and equal to what a copy would hold"
-# kind: run
 # oracle: self
-# oracle.stamp: 493c4aed2f7ff054
+# oracle.stamp: 5da097310caf4ed6
 #---
 #
 # A binary that is only taken apart travels as the binary it is read from and

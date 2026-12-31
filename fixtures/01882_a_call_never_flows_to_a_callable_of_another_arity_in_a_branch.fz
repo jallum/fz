@@ -1,6 +1,5 @@
 #---
 # purpose: "a branch that calls a closure with one argument beside a branch that calls it with three, chosen by is_function/2, compiles and runs the branch whose arity the closure has, for a closure of either arity"
-# kind: run
 #---
 #
 # The same closure value reaches a one-argument call and a three-argument

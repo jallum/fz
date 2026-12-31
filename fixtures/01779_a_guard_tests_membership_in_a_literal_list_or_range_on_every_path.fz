@@ -1,8 +1,7 @@
 #---
 # purpose: a guard's `in` over a literal list or an integer range, and its `not in`, decides function clauses, case arms and receive clauses, while `in` outside a guard stays Enumerable membership, on the interpreter, the JIT and a built program
-# kind: run
 # oracle: self
-# oracle.stamp: 7c9f42d39c2fc93d
+# oracle.stamp: 62912f47746f8f07
 #---
 #
 # In a guard `x in [a, b]` means `x === a or x === b`, so `1 in [1.0]` is

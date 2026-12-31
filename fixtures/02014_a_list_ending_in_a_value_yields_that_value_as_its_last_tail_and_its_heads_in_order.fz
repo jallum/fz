@@ -1,9 +1,8 @@
 #---
 # purpose: "Walking a list that ends in a value that is not a list yields every head in order and then that value, as in Elixir"
-# kind: run
 # root: main/0
 # oracle: self
-# oracle.stamp: ed8cf5edf07c7c81
+# oracle.stamp: d258af077bcd2a8f
 #---
 defmodule Main do
   def heads([h | t], acc), do: heads(t, [h | acc])

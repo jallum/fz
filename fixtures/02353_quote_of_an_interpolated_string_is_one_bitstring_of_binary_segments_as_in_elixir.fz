@@ -1,8 +1,7 @@
 #---
 # purpose: "quote of an interpolated string, heredoc, quoted atom or quoted key gives Elixir's node: one <<>> whose interpolations are Kernel.to_string(expr)::binary segments marked from_interpolation, so a macro can match it; the same literals still build their values at run time"
-# kind: run
 # oracle: self
-# oracle.stamp: e7779684dd9ebf21
+# oracle.stamp: 614f918c55fd5863
 #---
 defmodule Pieces do
   defmacro count({:<<>>, _, parts}), do: length(parts)

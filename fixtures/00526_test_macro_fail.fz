@@ -1,6 +1,7 @@
 #---
 # purpose: a test block whose check raises surfaces as a runtime abort
 # expect: abort
+# kind: test
 #---
 # Source-surface coverage:
 # This fixture declares the macro head as `[do: body]` specifically to prove

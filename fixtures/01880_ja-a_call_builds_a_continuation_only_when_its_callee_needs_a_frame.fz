@@ -1,6 +1,5 @@
 #---
 # purpose: "a call to a function that needs no frame of its own builds no continuation, however many clauses, branches and calls that function has; a call to a function in a call cycle, one that enters a try or a receive, or a closure call builds at least one per call"
-# kind: run
 # count: memory
 #---
 #

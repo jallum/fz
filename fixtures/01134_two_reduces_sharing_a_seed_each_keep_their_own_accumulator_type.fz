@@ -1,8 +1,7 @@
 #---
 # purpose: "Two Enum.reduce calls over one list, both seeded with an empty list, compile each reducer for the accumulator its own call builds, and print what Elixir prints"
-# kind: run
 # oracle: self
-# oracle.stamp: 5221627eeb32f3c8
+# oracle.stamp: 20b20ef46021fd5e
 #---
 defmodule P do
   def main() do

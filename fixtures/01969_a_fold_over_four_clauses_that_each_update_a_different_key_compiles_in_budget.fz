@@ -1,8 +1,7 @@
 #---
 # purpose: A fold whose four clauses each replace a different key of a four-key map compiles, and the map it returns is the one Elixir returns, on every path
-# kind: run
 # oracle: self
-# oracle.stamp: 116f46ee42b3ea0a
+# oracle.stamp: a91570784778095c
 #---
 defmodule P do
   defp rec(), do: %{f0: :u, f1: :u, f2: :u, f3: :u}

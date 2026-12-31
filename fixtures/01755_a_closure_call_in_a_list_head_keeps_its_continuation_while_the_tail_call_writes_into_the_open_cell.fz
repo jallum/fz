@@ -1,6 +1,5 @@
 #---
 # purpose: in [f.(h) | map(t, f)] the closure call in the head is not a constructor field with a layout, so it keeps one continuation per element, and the call in the tail builds none
-# kind: run
 # oracle: 01755_a_closure_call_in_a_list_head_keeps_its_continuation_while_the_tail_call_writes_into_the_open_cell.oracle.exs
 # oracle.stamp: 9afd405246ff0c5f
 # count: memory

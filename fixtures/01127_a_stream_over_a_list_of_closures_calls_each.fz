@@ -1,8 +1,7 @@
 #---
 # purpose: "A stream mapped over a list of closures calls each closure element, so a closure crossing the stream's recursion keeps one carrier"
-# kind: run
 # oracle: self
-# oracle.stamp: a74908ca9fa2afc8
+# oracle.stamp: 42b5b65672daa352
 #---
 defmodule Main do
   def main() do

@@ -1,13 +1,12 @@
 #---
 # purpose: "A guard `tuple_size(t) == n`, or `n == tuple_size(t)`, asks the value whether it is a tuple of n fields, as the pattern `{_, _}` does, and a value that is no tuple falls to the next clause"
-# kind: run
 # root: main/0
 # assert.metric.semantic.executables: 4
 # assert.metric.semantic.activations: 4
 # assert.metric.semantic.callsites: 5
 # assert.metric.call_edges.count: 5
 # oracle: self
-# oracle.stamp: cbec9b09374b0840
+# oracle.stamp: 4a7a374ed52b106e
 #---
 defmodule Main do
   def shape(t) when tuple_size(t) == 2, do: :pair

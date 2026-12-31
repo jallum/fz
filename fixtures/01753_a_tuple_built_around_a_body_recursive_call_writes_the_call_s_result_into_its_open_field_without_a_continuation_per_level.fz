@@ -1,6 +1,5 @@
 #---
 # purpose: a function that returns {n, f(...)} writes the callee's tuple into the open second field of the tuple it just built, so a chain of tuples builds no continuation per level, at a thousand and at a hundred thousand levels
-# kind: run
 # oracle: 01753_a_tuple_built_around_a_body_recursive_call_writes_the_call_s_result_into_its_open_field_without_a_continuation_per_level.oracle.exs
 # oracle.stamp: ede3009fa1a5893e
 # count: memory

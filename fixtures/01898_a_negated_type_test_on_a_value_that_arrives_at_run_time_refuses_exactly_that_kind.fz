@@ -1,9 +1,8 @@
 #---
 # purpose: "A guard `not is_integer(a)` decides at run time from the value it is handed: a value whose type is unknown until a message delivers it is refused when it is an integer, as in Elixir, and taken when it is anything else"
-# kind: run
 # root: main/0
 # oracle: self
-# oracle.stamp: ac9d85ff14e13e36
+# oracle.stamp: 8866219bdd1c6164
 #---
 defmodule Main do
   def kind(a) when not is_integer(a), do: :not_an_integer

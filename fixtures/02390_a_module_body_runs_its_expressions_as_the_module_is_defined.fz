@@ -1,8 +1,7 @@
 #---
 # purpose: "A module body runs its expressions, top to bottom, while the module is defined, as in Elixir: a print, a match, a literal, a pipeline, an if, a case and an Enum.each, and their values are dropped"
-# kind: run
 # oracle: self
-# oracle.stamp: 193b244bde4e4875
+# oracle.stamp: 2348de3fba871b53
 #---
 defmodule Greeter do
   IO.puts("defining Greeter")

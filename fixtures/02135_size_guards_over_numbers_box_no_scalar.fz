@@ -1,6 +1,5 @@
 #---
 # purpose: the size guards map_size and byte_size ask a number its kind and answer :neither for it, as Elixir does
-# kind: run
 # count: memory
 #---
 #

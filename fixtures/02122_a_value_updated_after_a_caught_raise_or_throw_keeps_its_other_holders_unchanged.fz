@@ -1,8 +1,7 @@
 #---
 # purpose: a list or tuple that a raise, a throw or an exit hands to a handler, held in an exception, in a thrown tuple or as the tail of a thrown list, is not updated in place by either holder, so each holder keeps its own value, in either order and from a handler two frames up
-# kind: run
 # oracle: self
-# oracle.stamp: 08061583252b4231
+# oracle.stamp: c3cc775f13941f27
 # count: memory
 #---
 #

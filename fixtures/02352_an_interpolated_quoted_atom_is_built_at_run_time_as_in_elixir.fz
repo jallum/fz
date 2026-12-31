@@ -1,8 +1,7 @@
 #---
 # purpose: "a quoted atom with an interpolation is built when the code runs, as in Elixir: alone, as a keyword key and as a map key, and a name that is not valid UTF-8 raises ArgumentError; an escaped interpolation stays literal"
-# kind: run
 # oracle: self
-# oracle.stamp: 663ef2f277fff23b
+# oracle.stamp: 17e8d22b1c2be1a9
 #---
 x = "ab"
 i = 3

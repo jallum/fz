@@ -1,8 +1,7 @@
 #---
 # purpose: "A @spec with a type variable over a list of closures answers for every element, not only the first"
-# kind: run
 # oracle: self
-# oracle.stamp: b89d7acec9052345
+# oracle.stamp: 2f4b90d09056a9fb
 #---
 defmodule M do
   @spec count([a]) :: integer when a: term()

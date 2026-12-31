@@ -1,6 +1,5 @@
 #---
 # purpose: "A guard that calls a helper answers as the helper's clauses do, whether the helper tests a type, tests an arity, compares a value, ignores its argument, or has two clauses that can both answer true"
-# kind: run
 # oracle: 01887_a_guard_helper_call_unfolds_into_the_questions_its_clauses_ask.oracle.exs
 # oracle.stamp: 8bd96e5943cd15c9
 #---

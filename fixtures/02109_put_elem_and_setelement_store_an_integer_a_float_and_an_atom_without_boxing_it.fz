@@ -1,6 +1,5 @@
 #---
 # purpose: put_elem and :erlang.setelement store an integer, a float and an atom into a tuple as they are
-# kind: run
 #---
 #
 # Each loop takes 1,000 steps and the program prints the tuple it ends on. The

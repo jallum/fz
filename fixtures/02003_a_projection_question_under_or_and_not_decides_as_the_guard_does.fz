@@ -1,13 +1,12 @@
 #---
 # purpose: "A projection comparison under `or` and `not` decides as Elixir's guard does: `or` takes either size, `not` over a tuple size is the complement, and a value of another kind makes the whole guard fail rather than raise"
-# kind: run
 # root: main/0
 # assert.metric.semantic.executables: 8
 # assert.metric.semantic.activations: 8
 # assert.metric.semantic.callsites: 10
 # assert.metric.call_edges.count: 10
 # oracle: self
-# oracle.stamp: b8d0cd971f10d946
+# oracle.stamp: 57172307bd5a4e6c
 #---
 defmodule Main do
   def short(t) when tuple_size(t) == 1 or tuple_size(t) == 2, do: :short

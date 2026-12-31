@@ -1,8 +1,7 @@
 #---
 # purpose: "a recursive decoder's return still admits the populated list and map after its initial empty-accumulator row retires"
-# kind: run
 # oracle: self
-# oracle.stamp: b8e6ab914871cbc8
+# oracle.stamp: 33f3c0baea3dfc1e
 #---
 defmodule DecoderCase do
   def decode(b), do: val(b)

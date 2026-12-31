@@ -1,6 +1,7 @@
 #---
 # purpose: multiple test blocks run independently; one whose check raises aborts the fixture
 # expect: abort
+# kind: test
 #---
 # Source-surface coverage:
 # This fixture declares the macro head as `[do: body]` specifically to prove

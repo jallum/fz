@@ -1,8 +1,7 @@
 #---
 # purpose: "a two-field match splits the rest of the script into one path per shape the matched value can have; a read of field 3 fails on the pair and the triple but answers on the four-tuple, so the program compiles and prints what Elixir prints"
-# kind: run
 # oracle: self
-# oracle.stamp: a056237c65f556e7
+# oracle.stamp: 38e32714c8319839
 #---
 defmodule Machine do
   def run(<<_, rest::bits>>, {state, built}), do: run(rest, step(state, built))

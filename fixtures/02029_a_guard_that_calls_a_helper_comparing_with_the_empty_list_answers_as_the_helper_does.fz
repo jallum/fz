@@ -1,13 +1,12 @@
 #---
 # purpose: A guard that calls a helper whose body compares its argument with `[]`, with the argument a variable or the literal `[]`, answers as Elixir's guard macro does on all three paths
-# kind: run
 # root: main/0
 # assert.metric.semantic.activations: 6
 # assert.metric.semantic.executables: 6
 # assert.metric.semantic.callsites: 6
 # assert.metric.call_edges.count: 6
 # oracle: self
-# oracle.stamp: 6b61a3f919469da6
+# oracle.stamp: 1ce1418a33325b88
 #---
 #
 # The helper is read as the facts its clause states, and `[]` is one of them

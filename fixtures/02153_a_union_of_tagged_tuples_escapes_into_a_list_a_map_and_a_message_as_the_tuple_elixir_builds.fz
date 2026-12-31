@@ -1,8 +1,7 @@
 #---
 # purpose: a value of {:ok, n, r} | {:error, 2} | nil taken apart by a loop is also put whole into a list, a map and a message, and each holds the value Elixir holds
-# kind: run
 # oracle: self
-# oracle.stamp: 1a3b9c83ee41395b
+# oracle.stamp: 4585e53256c62b45
 #---
 defmodule E do
   def step(0), do: nil

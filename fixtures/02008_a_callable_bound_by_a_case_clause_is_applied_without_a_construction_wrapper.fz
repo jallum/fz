@@ -1,10 +1,9 @@
 #---
 # purpose: "A callable that a case clause binds to a name is applied as the scrutinee itself, as a function head's parameter is, and no first-class construction is built for it"
-# kind: run
 # root: main/0
 # assert.metric.backend.construction_wrappers: 0
 # oracle: self
-# oracle.stamp: 35a2fbe23019cd6d
+# oracle.stamp: 80b803453e6b04bf
 #---
 defmodule Main do
   def apply_bound(g, x) do

@@ -1,8 +1,7 @@
 #---
 # purpose: "a binary that one clause takes apart and another keeps whole, or that shares a function with a tuple clause, answers every clause as it does whole"
-# kind: run
 # oracle: self
-# oracle.stamp: ac4d1b44c23ca848
+# oracle.stamp: f05f25e3788dee66
 #---
 #
 # A match reads a binary from a position without making it whole. The clauses

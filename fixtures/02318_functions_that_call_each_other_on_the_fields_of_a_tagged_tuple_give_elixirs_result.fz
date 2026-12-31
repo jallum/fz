@@ -1,8 +1,7 @@
 #---
 # purpose: an evaluator and two helpers that call each other on the operands of a node evaluate a tree built three levels deep to what Elixir gives
-# kind: run
 # oracle: self
-# oracle.stamp: 0d41e52a20cb34ef
+# oracle.stamp: 85eb89ffef221651
 #---
 defmodule Main do
   def eval({:num, n}), do: n

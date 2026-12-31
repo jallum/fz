@@ -1,8 +1,7 @@
 #---
 # purpose: "the byte size of a rest is the bytes that remain after the fields read before it, and asking it never builds the rest"
-# kind: run
 # oracle: self
-# oracle.stamp: 1264dbdcdd785c15
+# oracle.stamp: 7c5dc5856a4fb75f
 #---
 #
 # A rest that is only taken apart travels as the binary it is read from and the

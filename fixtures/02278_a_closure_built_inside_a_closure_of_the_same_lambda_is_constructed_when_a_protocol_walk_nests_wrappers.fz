@@ -1,8 +1,7 @@
 #---
 # purpose: A protocol impl that wraps its step in a closure of the same lambda constructs each nested step at wrapper depths 1, 2 and 3 over a halting step, and gives the result Elixir gives on every path
-# kind: run
 # oracle: self
-# oracle.stamp: 227c30a628b2fabb
+# oracle.stamp: dd961d165327a0cd
 #---
 defprotocol Walk1 do
   def walk(source, acc, step)

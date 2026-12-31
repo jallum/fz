@@ -1,8 +1,7 @@
 #---
 # purpose: two atoms order by name under every comparison operator, two equal atoms are equal under every equality operator, and an atom against another kind keeps its place in the term order
-# kind: run
 # oracle: self
-# oracle.stamp: 70cd5532a30ba89b
+# oracle.stamp: 55a86f08d39f96a9
 #---
 #
 # Each row is the eight answers `< <= > >= == != === !==` for one pair. The

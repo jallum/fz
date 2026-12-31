@@ -1,9 +1,8 @@
 #---
 # purpose: "Taking the tail of a cell whose list ends in a value that is not a list answers that value, and the tail of a proper list's cell answers the rest of the list, as in Elixir"
-# kind: run
 # root: main/0
 # oracle: self
-# oracle.stamp: 0a6c56bb48553497
+# oracle.stamp: 12a50f136ba5bb79
 #---
 defmodule Main do
   def rest([_ | t]), do: t

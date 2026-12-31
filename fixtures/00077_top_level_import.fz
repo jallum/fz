@@ -1,8 +1,7 @@
 #---
 # purpose: "A top-level import brings a library module's export into scope for top-level code"
-# kind: run
 # oracle: self
-# oracle.stamp: 8bb2439038d2a033
+# oracle.stamp: 8ca6e670456f0fa5
 #---
 import Enum, only: [sum: 1]
 

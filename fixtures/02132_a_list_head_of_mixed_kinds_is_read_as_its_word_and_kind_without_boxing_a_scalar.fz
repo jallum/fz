@@ -1,6 +1,5 @@
 #---
 # purpose: a list head whose type admits a number beside other kinds is read as the cell's word and kind, so matching a mixed list answers as Elixir does
-# kind: run
 # oracle: 02132_a_list_head_of_mixed_kinds_is_read_as_its_word_and_kind_without_boxing_a_scalar.oracle.exs
 # oracle.stamp: 60e5bf129b9828fb
 #---

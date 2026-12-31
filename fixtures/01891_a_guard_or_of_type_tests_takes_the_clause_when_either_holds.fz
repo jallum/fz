@@ -1,12 +1,11 @@
 #---
 # purpose: "A guard `A or B` takes its clause when either side holds, as in Elixir: the disjunction is one row whose guard is the `or`, so the clause is specialized for every kind its argument can have"
-# kind: run
 # root: main/0
 # assert.metric.semantic.activations: 34
 # assert.metric.semantic.executables: 34
 # assert.metric.semantic.callsites: 41
 # oracle: self
-# oracle.stamp: f3ab7854f61517e2
+# oracle.stamp: fe793d9258679478
 #---
 defmodule Main do
   def number(x), do: {:number, x}

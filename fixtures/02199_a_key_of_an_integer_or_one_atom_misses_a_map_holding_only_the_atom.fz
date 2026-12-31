@@ -1,8 +1,7 @@
 #---
 # purpose: "A key that is an integer or one atom, here the integer, is absent from a map holding only the atom: a pinned read, Map.get, Map.fetch and Map.has_key? say so, Map.put adds it, Map.delete changes nothing, and a map update raises KeyError for it"
-# kind: run
 # oracle: self
-# oracle.stamp: 1a45fed510c72a6a
+# oracle.stamp: 32bfa4f60c5d04f4
 #---
 defmodule M do
   def key(n) when n > 0, do: :a

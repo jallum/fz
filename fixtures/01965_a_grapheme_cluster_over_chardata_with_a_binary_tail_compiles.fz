@@ -1,8 +1,7 @@
 #---
 # purpose: "A grapheme-cluster reader over chardata that ends in a binary compiles and returns Elixir's cluster and tail"
-# kind: run
 # oracle: self
-# oracle.stamp: a3b37f11bb965c2a
+# oracle.stamp: 4f2dae4a4eb879c4
 #---
 defmodule UU do
   @moduledoc """

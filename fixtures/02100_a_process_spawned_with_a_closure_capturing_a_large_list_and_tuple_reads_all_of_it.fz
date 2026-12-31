@@ -1,8 +1,7 @@
 #---
 # purpose: "A process spawned with a closure that captures a ten-thousand-element list and a three-hundred-element tuple reads every element of both, as in Elixir"
-# kind: run
 # oracle: self
-# oracle.stamp: 96c7e8f1a065444f
+# oracle.stamp: 0de3c9e3f76b4d11
 #---
 #
 # The closure is far larger than a new process's first block, so the runtime

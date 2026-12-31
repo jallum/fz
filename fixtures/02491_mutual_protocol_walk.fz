@@ -1,8 +1,7 @@
 #---
 # purpose: Two methods of the same protocol can each build a list around the other.
-# kind: run
 # oracle: self
-# oracle.stamp: 21a308fe5299727e
+# oracle.stamp: d82b8480ff595ad4
 #---
 defprotocol Walk do
   def odd(x)

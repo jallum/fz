@@ -1,8 +1,7 @@
 #---
 # purpose: "Popping an array frame preserves its saved value"
-# kind: run
 # oracle: self
-# oracle.stamp: 642b8d1612617c69
+# oracle.stamp: e1aa2d9cdc9de533
 #---
 defmodule D do
   def continue(acc, [], value), do: {value, acc}

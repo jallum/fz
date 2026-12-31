@@ -1,8 +1,7 @@
 #---
 # purpose: "each state wraps the value it holds in a tuple one field wider than the last, every field the same value; the type is one stored tuple per state, and checking it costs those twenty, not the product of the widths, so the program compiles and prints what Elixir prints"
-# kind: run
 # oracle: self
-# oracle.stamp: 538bd8231e7f5da9
+# oracle.stamp: 6954dd32204a1edb
 #---
 defmodule Machine do
   def run(<<_, rest::bits>>, {s, v}), do: run(rest, nxt(s, v))

@@ -1,8 +1,7 @@
 #---
 # purpose: a one-element tuple of a value read from a tuple field, whose type is not known, holds that value on every path, whether it is built in the function that prints it or passed on to another
-# kind: run
 # oracle: self
-# oracle.stamp: 780677d6c259ce4e
+# oracle.stamp: 41bd6f7ae96c92bc
 #---
 #
 # Each value is read from a field of a tuple built at run time, so its type is

@@ -1,10 +1,9 @@
 #---
 # purpose: "A callable that a `with` else clause binds to a name is applied as the value the `with` was asked about, and no first-class construction is built for it"
-# kind: run
 # root: main/0
 # assert.metric.backend.construction_wrappers: 0
 # oracle: self
-# oracle.stamp: 1d6c089896cc16f3
+# oracle.stamp: 68c979528783391d
 #---
 defmodule Main do
   def apply_else(g, x) do

@@ -1,8 +1,7 @@
 #---
 # purpose: a fold whose @spec names its accumulator with one type variable returns the accumulator the reducer built, not the seed's type
-# kind: run
 # oracle: self
-# oracle.stamp: 005b9c74106e59de
+# oracle.stamp: 7dd633209cd06f78
 #---
 #
 # Each fold below is spec'd with a single variable `a` for its accumulator and

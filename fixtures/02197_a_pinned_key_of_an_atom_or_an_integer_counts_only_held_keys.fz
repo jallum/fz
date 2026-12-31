@@ -1,8 +1,7 @@
 #---
 # purpose: "A case on a pinned key whose type is an integer or one atom keeps its miss arm: of the keys 1 and :a, a map holding :a and 3 holds one"
-# kind: run
 # oracle: self
-# oracle.stamp: db85313377fb0c59
+# oracle.stamp: 35474ae2c4e74bab
 #---
 defmodule R do
   def count(_map, [], n), do: n
