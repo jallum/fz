@@ -808,7 +808,10 @@ readings of "did this input arrive" cannot disagree quietly.
 - `case` builds one subject for the scrutinee and routes each outcome to an arm
   entry. An arm has one way in, so native code lowers it as a block of the
   function that decides (see [pipeline](pipeline.md)). Exhaustion raises
-  `CaseClauseError` showing the scrutinee.
+  `CaseClauseError` showing the scrutinee. A scrutinee that is a tuple
+  literal, `case {a, b}`, records the values it was built from, so each arm
+  sees `a` and `b` narrowed to what its row leaves them (see
+  [semantic fixpoint](semantic-fixpoint.md)).
 - `pattern = value` is a one-row decision over the value
   (`Lowerer::lower_match`); exhaustion raises `MatchError` showing the value.
   In statement position the match reads as `case value do pattern -> rest

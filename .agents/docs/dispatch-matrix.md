@@ -1559,7 +1559,9 @@ inputs narrowed to it, as it walks an outcome's arm. So in
 `with {:ok, v} <- x do ... else other -> ... end` over
 `{:ok, int} | {:error, :e} | :none`, `other` is `:none | {:error, :e}`;
 `{:ok, 1}`, which proves an integer only on its hit edge, leaves `other` the
-whole of `x`'s type (fixture 02523).
+whole of `x`'s type (fixture 02523). A `case` on a tuple literal narrows
+the literal's items as well, each to its field of the row (see
+[semantic fixpoint](semantic-fixpoint.md)).
 
 ## Vocabulary Boundary
 

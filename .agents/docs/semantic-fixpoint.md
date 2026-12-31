@@ -236,6 +236,16 @@ reachable outcomes with the rows each is reached with, and the rows that reach
 graph failure, on which the walk enters the dispatch's miss entry; it does not
 publish a fact or consult `World`.
 
+The walk enters an arm with the dispatch's inputs narrowed to the arm's row,
+and with the values the body built an input from narrowed too. A `case` on a
+tuple literal records the values the literal was built from
+(`ControlDispatch::input_items`, recursively for an item that is itself a
+tuple literal), and each is narrowed to its field of the row
+(`narrow_built`). So in `case {x, y} do {:ok, _} -> ...; {_, :e} -> ...;
+_ -> ... end` with `x` `:ok | int` and `y` `binary | :e`, the second arm
+sees `x` as `int` and `y` as `:e`, and the third `x` as `int` and `y` as
+`binary`, as Elixir's checker types them (fixture 02531).
+
 ## Executable demand is local semantic output
 
 `AnalyzeActivation(a)` follows `a`'s reachable clauses, infers value and return
@@ -841,7 +851,8 @@ stays with that value.
 A branch, a join or multiple starting paths require exact scopes.
 One incoming edge can still carry different rows. A `ProjectedScope`
 holds only the input, parameters and captures in a sorted map. A dispatch
-arm narrows the inputs it inherited in this scope. An arm therefore
+arm narrows the inputs it inherited, and the values a `case` built its
+subject from (`narrow_built`), in this scope. An arm therefore
 needs space for its own names even when the body has thousands of values.
 The walk checks the whole local scope after applying the steps. Only a
 projected scope can key an answer and its claims in the walk table.

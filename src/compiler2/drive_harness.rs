@@ -399,7 +399,12 @@ impl Settled {
     /// The input types `Main.<name>/1` is keyed at, one displayed row per
     /// analysed activation: where what a caller's pattern proved shows.
     pub(crate) fn rows_keyed_at(&self, name: &str) -> std::collections::BTreeSet<String> {
-        let function = function_id_in_module(self.functions(), self.modules(), "Main", name, 1);
+        self.rows_of_arity_keyed_at(name, 1)
+    }
+
+    /// The input types `Main.<name>/<arity>` is keyed at, as `rows_keyed_at`.
+    pub(crate) fn rows_of_arity_keyed_at(&self, name: &str, arity: u64) -> std::collections::BTreeSet<String> {
+        let function = function_id_in_module(self.functions(), self.modules(), "Main", name, arity);
         let world = self.world();
         self.return_types()
             .records_for_function(self.root(), function)

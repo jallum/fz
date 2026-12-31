@@ -977,6 +977,18 @@ pub struct ControlDispatch {
     /// field read is a map: the site it belongs to, judged by what the base
     /// entered as.
     pub(crate) map_base: Option<MapBaseSite>,
+    /// For each input the body built as a tuple literal for this dispatch (a
+    /// `case` on `{a, b}`), the values it was built from, in input order. An
+    /// arm narrows them as it narrows the input.
+    input_items: Vec<Box<[BuiltItem]>>,
+}
+
+/// A value a tuple literal was built from, with the values it was built from
+/// in turn when it is itself a tuple literal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BuiltItem {
+    pub(crate) value: ValueId,
+    pub(crate) items: Box<[BuiltItem]>,
 }
 
 /// The map update or field read whose base a dispatch tests for a map.
@@ -1051,7 +1063,19 @@ impl ControlDispatch {
             outcomes: outcomes.into_iter().map(Some).collect(),
             miss_entry,
             map_base: None,
+            input_items: Vec::new(),
         }
+    }
+
+    pub(crate) fn narrowing_the_items_of_its_inputs(mut self, input_items: Vec<Box<[BuiltItem]>>) -> Self {
+        self.input_items = input_items;
+        self
+    }
+
+    /// The values the body built input `input` from, empty when it did not
+    /// build it as a tuple literal for this dispatch.
+    pub(crate) fn input_items(&self, input: usize) -> &[BuiltItem] {
+        self.input_items.get(input).map_or(&[], |items| items)
     }
 
     /// The edge of every outcome the plan can win, in the plan's order.

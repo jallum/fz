@@ -3,7 +3,9 @@
 //! stack.
 
 use super::*;
-use crate::compiler2::body::{BodyTables, ControlDispatch, ControlEntryId, LoweredReceive, OutcomeEdge, WaysIn};
+use crate::compiler2::body::{
+    BodyTables, BuiltItem, ControlDispatch, ControlEntryId, LoweredReceive, OutcomeEdge, WaysIn,
+};
 use crate::compiler2::dispatch_reachability::project_subject;
 use crate::compiler2::entry_walk::{EnterResult, Entered, EntryWalk, ResumeResult, Resumed};
 use crate::dispatch_matrix::pattern::PatternDispatchPlan;
@@ -701,7 +703,8 @@ impl<'a> Arms<'a> {
 
     /// The scope `arm`'s entry is entered with on the path `refined_inputs`:
     /// an outcome's parameters are the subjects projected on that path, and a
-    /// dispatch's inputs are narrowed to it.
+    /// dispatch's inputs, with the values the body built them from, are
+    /// narrowed to it.
     fn arm_scope(
         &self,
         world: &mut World,
@@ -729,13 +732,24 @@ impl<'a> Arms<'a> {
             })
             .collect::<Vec<_>>();
         let mut scope = entry_scope(entries, arm.target(), &self.values, None, &params);
-        if let ArmSource::Dispatch { inputs, .. } = self.source {
-            for (input, ty) in inputs.iter().copied().zip(refined_inputs) {
-                scope.narrow(world.types(), input, ty);
+        if let ArmSource::Dispatch { inputs, dispatch } = self.source {
+            for (index, (input, ty)) in inputs.iter().copied().zip(refined_inputs).enumerate() {
+                narrow_built(world.types_mut(), &mut scope, input, ty, dispatch.input_items(index));
             }
         }
         scope
     }
+}
+
+/// Narrows `value` to `ty`, and each value the body built it from as a tuple
+/// literal to its field of `ty`: a value held in a tuple is whatever that
+/// field of the tuple is.
+fn narrow_built(types: &mut Types, values: &mut ProjectedScope, value: ValueId, ty: Ty, items: &[BuiltItem]) {
+    for (field, item) in items.iter().enumerate() {
+        let field_ty = types.tuple_field_type(&ty, field);
+        narrow_built(types, values, item.value, field_ty, &item.items);
+    }
+    values.narrow(types, value, ty);
 }
 
 /// A `try`: its body, then a handler for each kind of raise its program can
