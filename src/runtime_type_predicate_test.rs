@@ -576,22 +576,51 @@ mod value_membership_tests {
         );
     }
 
-    /// Termination is a fact of the walk, not of the heap it reads: a spine
-    /// that never ends is abandoned at [`ELEMENT_WALK_LIMIT`] and reported as
-    /// inside, because a report that can hang the program it instruments is
-    /// worse than a report that stops.
+    /// A list is judged to its last cell however long it is: a refused
+    /// element past any length the walk might have stopped at still puts the
+    /// list outside the surface.
     #[test]
-    fn a_spine_that_never_ends_is_abandoned_at_the_walk_limit() {
+    fn a_list_is_judged_to_its_last_element_however_long_it_is() {
+        let mut heap = FakeHeap::new(&["ok"]);
+        let ok = heap.atom("ok");
+        let mut elements = vec![RuntimeAnyValue::Int(1); 1 << 17];
+        elements.push(ok);
+        let value = heap.list(&elements);
+        assert_eq!(escapes(&heap, &list_test(any_shape(), vec![ints()]), value), 1);
+    }
+
+    /// A spine whose tail comes back to one of its own cells cannot be built:
+    /// a cell's tail exists before the cell does. Meeting one is a corrupt
+    /// heap, and the walk says so rather than looping or calling it inside.
+    #[test]
+    #[should_panic(expected = "a list spine that returns to its own cell")]
+    fn a_spine_that_returns_to_itself_is_a_corrupt_heap() {
         let mut heap = FakeHeap::new(&["ok"]);
         let value = heap.cycle(RuntimeAnyValue::Int(1));
-        assert_eq!(escapes(&heap, &list_test(any_shape(), vec![ints()]), value), 0);
+        escapes(&heap, &list_test(any_shape(), vec![ints()]), value);
+    }
+
+    /// The same holds when the spine runs a while before it turns back: five
+    /// cells, the last of whose tails is the second.
+    #[test]
+    #[should_panic(expected = "a list spine that returns to its own cell")]
+    fn a_spine_that_turns_back_partway_along_is_a_corrupt_heap() {
+        let mut heap = FakeHeap::new(&["ok"]);
+        let value = heap.list(&[RuntimeAnyValue::Int(1); 5]);
+        // `list` builds right to left: the first cell is pushed last.
+        let (last_cell, second_cell) = (heap.cells.len() - 5, heap.cells.len() - 2);
+        heap.cells[last_cell].1 = FakeHeap::cell_ref(second_cell);
+        escapes(&heap, &list_test(any_shape(), vec![ints()]), value);
+    }
+
+    /// A spine the test refuses at its first element is refused there and
+    /// never walked, so the cycle behind that element is never met.
+    #[test]
+    fn a_spine_refused_at_its_first_element_is_never_walked() {
+        let mut heap = FakeHeap::new(&["ok"]);
         let ok = heap.atom("ok");
         let atoms_forever = heap.cycle(ok);
-        assert_eq!(
-            escapes(&heap, &list_test(any_shape(), vec![ints()]), atoms_forever),
-            0,
-            "and a cycle the question refuses at its first element is refused, not walked",
-        );
+        assert_eq!(escapes(&heap, &list_test(any_shape(), vec![ints()]), atoms_forever), 0);
     }
 
     /// A `[]`-only clause beside a cons clause puts no head question of its
@@ -721,29 +750,5 @@ mod value_membership_tests {
         let value = heap.list(&[inner, RuntimeAnyValue::EmptyList]);
         let non_empty_ints = list_test(FiniteSet::lit(ListShape::NonEmpty), vec![ints()]);
         assert_eq!(escapes(&heap, &list_test(any_shape(), vec![non_empty_ints]), value), 1);
-    }
-
-    /// THE WALK LIMIT IS A FALSE NEGATIVE, and this pins where it starts: a
-    /// refusal at the last index the walk reaches is reported, and the same
-    /// refusal one element further out is not.
-    #[test]
-    fn the_walk_limit_is_where_a_refusal_stops_being_reported() {
-        let mut heap = FakeHeap::new(&["ok"]);
-        let ok = heap.atom("ok");
-        let test = list_test(any_shape(), vec![ints()]);
-
-        let mut elements = vec![RuntimeAnyValue::Int(1); ELEMENT_WALK_LIMIT - 1];
-        elements.push(ok);
-        let at_the_last_judged_index = heap.list(&elements);
-        assert_eq!(escapes(&heap, &test, at_the_last_judged_index), 1);
-
-        let mut elements = vec![RuntimeAnyValue::Int(1); ELEMENT_WALK_LIMIT];
-        elements.push(ok);
-        let one_past_it = heap.list(&elements);
-        assert_eq!(
-            escapes(&heap, &test, one_past_it),
-            0,
-            "past the limit the walk reports nothing, which is a MISSED escape, not a clean list",
-        );
     }
 }

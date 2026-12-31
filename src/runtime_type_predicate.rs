@@ -406,17 +406,16 @@ fn admits_element(
 
 /// The first element of this list `question` refuses, and where it sits.
 ///
-/// `None` is NO refusal this walk can name, which is always read as admitted:
-/// the question answered every element, or the spine ended, or the reader
-/// declined to open a cell, or the walk hit its limit. What the representation
-/// will not show, this layer does not judge.
+/// `None` is NO refusal this walk can name, which is read as admitted: the
+/// question answered every element, or the spine ended, or the reader declined
+/// to open a cell. What the representation will not show, this layer does not
+/// judge.
 ///
 /// The walk stops at anything that is not a cons cell -- the empty list and an
-/// improper tail alike -- because neither is an element. It terminates on two
-/// counts: a cons cell's tail is built before the cell is, so a spine the
-/// runtime builds cannot be cyclic, and [`ELEMENT_WALK_LIMIT`] bounds it
-/// anyway, because termination inside a dispatch test should be a fact of the
-/// code rather than a property of the heap it reads.
+/// improper tail alike -- because neither is an element. Every list is walked
+/// to its end: a cons cell's tail is built before the cell is, so a spine the
+/// runtime builds ends. A spine that returns to one of its own cells is a
+/// corrupt heap, found by [`SpineCycleCheck`] and reported as one.
 fn first_refused_element(
     question: &RuntimeTypePredicate,
     reader: &RuntimeValueReader<'_>,
@@ -424,27 +423,46 @@ fn first_refused_element(
 ) -> Option<(usize, RuntimeAnyValue)> {
     let mut cursor = list;
     let mut index = 0;
+    let mut cycle_check = SpineCycleCheck::from(list);
     while list_shape_of(cursor) == Some(ListShape::NonEmpty) {
-        if index == ELEMENT_WALK_LIMIT {
-            eprintln!(
-                "surface-membership walk limit: a spine longer than {ELEMENT_WALK_LIMIT} elements is not \
-                 judged, so this list counts as inside the question it was asked"
-            );
-            return None;
-        }
         let head = (reader.list_head)(cursor)?;
         if !admits_element(question, reader, head, PositionScope::Full) {
             return Some((index, head));
         }
         cursor = (reader.list_tail)(cursor)?;
         index += 1;
+        cycle_check.step(cursor, index);
     }
     None
 }
 
-/// The longest spine the `Full` reading walks. A list past it is not judged and
-/// says so on stderr, which only the tripwire's env gate can reach.
-const ELEMENT_WALK_LIMIT: usize = 1 << 16;
+/// Brent's cycle check over a list spine: one remembered cell, moved forward
+/// each time the walk's length reaches a power of two. A spine that returns to
+/// a cell it has already passed comes back to the remembered one within one
+/// such stretch; a spine that ends is never stopped.
+struct SpineCycleCheck {
+    remembered: Option<*mut u8>,
+}
+
+impl SpineCycleCheck {
+    fn from(list: RuntimeAnyValue) -> Self {
+        Self {
+            remembered: list.heap_addr(),
+        }
+    }
+
+    /// The walk stands on `cell`, `steps` cells from where it began.
+    fn step(&mut self, cell: RuntimeAnyValue, steps: usize) {
+        let here = cell.heap_addr();
+        assert!(
+            here.is_none() || here != self.remembered,
+            "a list spine that returns to its own cell: the heap is corrupt"
+        );
+        if steps.is_power_of_two() {
+            self.remembered = here;
+        }
+    }
+}
 
 fn matches_named_struct_axis(
     predicate: &RuntimeTypePredicate,
