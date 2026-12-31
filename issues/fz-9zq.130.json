@@ -9,9 +9,15 @@
   "id": "fz-9zq.130",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "Remediation's audit of fz-9zq.129 (b77357a87, PASS) asks that apply_plan be fixed in the same PR: projections is only inserted/looked up, an IndexMap gives creation order; by reading a parent is always a rebuilt node so today's hash order can only move ids, not fail the expect. Plan (coordinator): second commit in the fz-9zq.129 PR, own message; closes separately after merge + green develop push run.",
+      "timestamp": "2026-12-31T23:56:44Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "The clash plan visits its projections in an order the program gives",
   "type": "task",
-  "updated_at": "2026-12-31T23:52:22Z"
+  "updated_at": "2026-12-31T23:56:44Z"
 }
