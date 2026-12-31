@@ -1,6 +1,5 @@
 #---
 # purpose: "a list that reaches an extern's c_pointer parameter, through a second input row or as a received value, raises FunctionClauseError naming the extern on every path, and is never passed to C as a machine word"
-# kind: run
 #---
 extern "C" defp libc::malloc(integer) :: c_pointer
 extern "C" defp libc::labs(c_pointer) :: integer

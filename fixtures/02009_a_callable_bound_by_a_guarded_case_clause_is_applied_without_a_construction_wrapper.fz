@@ -1,10 +1,9 @@
 #---
 # purpose: "A callable that a case clause binds and asks `is_function(h, 2)` is applied as the scrutinee itself, and no first-class construction is built for it"
-# kind: run
 # root: main/0
 # assert.metric.backend.construction_wrappers: 0
 # oracle: self
-# oracle.stamp: ca79a560180f79c1
+# oracle.stamp: 1468b888a4027e23
 #---
 defmodule Main do
   def apply_bound(g, x) do

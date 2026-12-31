@@ -23,7 +23,7 @@
 //!
 //!     #---
 //!     purpose: one-line statement of what this fixture proves
-//!     kind: run            # or `test`; defaults to run if `def main` is present
+//!     kind: test           # a file of tests; a fixture without it is a program
 //!     expect: success      # or `abort` (run-time) / `diagnostic` (compile-time)
 //!     diagnostic.code: spec/violation  # for telemetry-backed diagnostic fixtures
 //!     oracle: self         # the fixture is valid Elixir: its stdout owns expected.txt
@@ -215,10 +215,6 @@ fn static_tests() -> Vec<(&'static str, fn())> {
         (
             "fixture_self_description_check_fails_on_violations",
             fixture_self_description_check_fails_on_violations,
-        ),
-        (
-            "fixture_main_detection_follows_def_surface",
-            fixture_main_detection_follows_def_surface,
         ),
         (
             "fixture_output_canonicalizes_closure_denotations",
@@ -1017,16 +1013,6 @@ fn take_ascii_digits(bytes: &[u8], mut index: usize) -> usize {
     index
 }
 
-fn has_main(src: &str) -> bool {
-    src.lines()
-        .any(|line| line.contains("def main(") || line.contains("def main "))
-}
-
-fn fixture_main_detection_follows_def_surface() {
-    assert!(has_main("def main(), do: :ok\n"));
-    assert!(has_main("def main do\n  :ok\nend\n"));
-}
-
 fn parse_header(fixture: &FixtureCase) -> Result<Header, String> {
     parse_header_from_single_file(&fixture.path)
 }
@@ -1036,10 +1022,10 @@ fn parse_header_from_single_file(path: &Path) -> Result<Header, String> {
     let metadata = parse_fixture_metadata(&source)
         .map_err(|e| format!("{}: {}", path.display(), e))?
         .ok_or_else(|| format!("{}: missing fixtures2 `#---` frontmatter block", path.display()))?;
-    header_from_fixture_metadata(path, &source, &metadata)
+    header_from_fixture_metadata(path, &metadata)
 }
 
-fn header_from_fixture_metadata(path: &Path, source: &str, metadata: &FixtureMetadata) -> Result<Header, String> {
+fn header_from_fixture_metadata(path: &Path, metadata: &FixtureMetadata) -> Result<Header, String> {
     let _purpose = metadata
         .purpose
         .clone()
@@ -1048,15 +1034,8 @@ fn header_from_fixture_metadata(path: &Path, source: &str, metadata: &FixtureMet
         .map_err(|e| format!("{}: {}", path.display(), e))?
         .unwrap_or_else(|| FixtureMatrixPath::ALL.to_vec());
     let kind = match metadata.matrix.kind {
-        Some(Fixture2Kind::Run) => Kind::Run,
         Some(Fixture2Kind::Test) => Kind::Test,
-        None => {
-            if has_main(source) {
-                Kind::Run
-            } else {
-                Kind::Test
-            }
-        }
+        Some(Fixture2Kind::Run) | None => Kind::Run,
     };
     let expect = match metadata.matrix.expect {
         Some(Fixture2Expect::Success) | None => Expect::Success,

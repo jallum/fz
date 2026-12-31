@@ -1,6 +1,5 @@
 #---
 # purpose: a float carried from one step of a loop to the next stays a float, so float and mixed arithmetic loops end on the values Elixir computes
-# kind: run
 #---
 #
 # Each loop takes 1,000 steps, and the program prints the loop's final value.

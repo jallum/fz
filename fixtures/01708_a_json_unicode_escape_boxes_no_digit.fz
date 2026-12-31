@@ -1,6 +1,5 @@
 #---
 # purpose: decoding a JSON `\uXXXX` escape, and a surrogate pair, yields the code points they spell, and a bad escape reports the exact error
-# kind: run
 #---
 #
 # The document is a list of 1,000 strings, each holding one `\u00e9` and one

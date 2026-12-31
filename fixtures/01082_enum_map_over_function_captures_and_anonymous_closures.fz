@@ -1,8 +1,7 @@
 #---
 # purpose: "Enum.map over a list of captures, a list of one capture repeated and a list of anonymous closures returns one result per element"
-# kind: run
 # oracle: self
-# oracle.stamp: 457bb060a05606aa
+# oracle.stamp: c2a946aab8d7ef84
 #---
 defmodule M do
   def id(x), do: x

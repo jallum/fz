@@ -1,8 +1,7 @@
 #---
 # purpose: "a receiver whose type is unknown (taken from a message) reaches the impl of whichever struct it is, and an impl that adds its field sees the integer the sender put there"
-# kind: run
 # oracle: self
-# oracle.stamp: 7b51909197954bc2
+# oracle.stamp: 654b587b421da784
 #---
 defprotocol Each do
   def get(x)

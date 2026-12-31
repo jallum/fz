@@ -1,8 +1,7 @@
 #---
 # purpose: "An `or` guard in a case clause and in an anonymous function clause takes the clause when either side holds, binds the clause's variables once whichever side held, and falls to the next clause when neither does"
-# kind: run
 # oracle: self
-# oracle.stamp: 8a084676925a5880
+# oracle.stamp: 37fffcc3bdb5ea1e
 #---
 defmodule Main do
   def classify(value) do

@@ -1,8 +1,7 @@
 #---
 # purpose: ":erlang.binary_to_atom/2 reads a name as UTF-8 under :utf8 and :unicode and one character per byte under :latin1, and raises ArgumentError naming each faulty argument as Erlang does: invalid UTF-8, a term that is not a binary, an encoding that is not one of the three, and both at once"
-# kind: run
 # oracle: self
-# oracle.stamp: c8a208adb8255a47
+# oracle.stamp: 6feb7ed1499698dd
 #---
 defmodule Main do
   # A value that has been through the mailbox has no type the compiler can

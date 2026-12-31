@@ -1,8 +1,7 @@
 #---
 # purpose: "A literal [] meets a @spec whose list elements are tuples, lists or maps, and the variables under them are bound by nothing"
-# kind: run
 # oracle: self
-# oracle.stamp: 5b4a43e0c5fca99b
+# oracle.stamp: a5dfd60868810169
 #---
 defmodule W do
   @spec one([{a, b}]) :: {[a], [b]} when a: var, b: var

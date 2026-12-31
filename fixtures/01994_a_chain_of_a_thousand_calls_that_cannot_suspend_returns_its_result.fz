@@ -1,8 +1,7 @@
 #---
 # purpose: "A chain of a thousand calls, none of which can suspend, returns the result the innermost call started, on every path"
-# kind: run
 # oracle: self
-# oracle.stamp: 84fba943e5332f27
+# oracle.stamp: 2e1a6b4f9f772e19
 #---
 defmodule Main do
   def f0(x), do: x

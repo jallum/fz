@@ -1,6 +1,5 @@
 #---
 # purpose: "source-order item macro returns compiler-shaped quoted function source"
-# kind: run
 #---
 #
 # # item_macro_source

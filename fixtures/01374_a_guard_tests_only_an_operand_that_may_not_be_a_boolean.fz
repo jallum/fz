@@ -1,6 +1,5 @@
 #---
 # purpose: "the operands of and, or and not in a guard are tested for being booleans only when their type leaves it open: a comparison, a type test and another and/or/not are booleans already, and a non-boolean operand still fails the guard"
-# kind: run
 #---
 #
 # Every operand in `Main.class/1` is a comparison, a type test, or built from

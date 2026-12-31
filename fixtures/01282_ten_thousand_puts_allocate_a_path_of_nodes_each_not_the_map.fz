@@ -1,6 +1,5 @@
 #---
 # purpose: growing a map to 10,000 keys by single puts allocates a few hundred bytes a put, and one put into the finished map allocates one path of nodes, not the map
-# kind: run
 # count: memory
 #---
 #

@@ -1,6 +1,5 @@
 #---
 # purpose: "a resource whose destructor arrived in a message is made when the destructor is a function of one argument that captures nothing, raises ArgumentError when it captures, and raises FunctionClauseError when it is a function of two arguments or no function, the same on every path"
-# kind: run
 #---
 def dtor(_payload), do: nil
 def dtor2(_a, _b), do: nil

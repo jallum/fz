@@ -1,8 +1,7 @@
 #---
 # purpose: "A call to a function that cannot suspend returns its result in more than one lane: a float, a tuple of mixed lanes and a list, one call deep and two"
-# kind: run
 # oracle: self
-# oracle.stamp: 8e364d689d358a16
+# oracle.stamp: ae2dadb2118f6c08
 #---
 defmodule Main do
   def scaled(x), do: x * 1.5 + 0.25

@@ -1,8 +1,7 @@
 #---
 # purpose: a reader returns {:ok, byte, rest}, {:error, :eof} or nil, and the loop that takes its results sums the bytes as Elixir does
-# kind: run
 # oracle: self
-# oracle.stamp: 2a7e0d0e93a639b1
+# oracle.stamp: 2be12b0aa972146f
 #---
 defmodule P do
   def step(<<0, _r::binary>>), do: nil

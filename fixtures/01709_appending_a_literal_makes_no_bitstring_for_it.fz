@@ -1,6 +1,5 @@
 #---
 # purpose: appending a literal binary allocates exactly what appending a computed binary of the same length allocates, on the interpreter, the JIT and a built program
-# kind: run
 # count: memory
 #---
 #

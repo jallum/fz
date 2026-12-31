@@ -1,6 +1,5 @@
 #---
 # purpose: make_ref and a monitor taken and dropped each answer a reference, and the two references differ
-# kind: run
 #---
 #
 # A reference crosses an extern as its word and its kind, so making one,

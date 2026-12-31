@@ -1,8 +1,7 @@
 #---
 # purpose: a process parked in a receive while its heap is collected resumes with every value its frame held, of whatever kind, and the value the message delivered, whether a clause or the after body runs
-# kind: run
 # oracle: self
-# oracle.stamp: bdcf1299282b3620
+# oracle.stamp: 6d319a9e066c2992
 #---
 #
 # `wait` holds a value of unknown type, a float, an int read from a struct

@@ -1,8 +1,7 @@
 #---
 # purpose: "A pipe into a bare function name calls it with the piped value, as in Elixir: a local, an import, a remote, a chain, a multi-line pipe, a name that is also a variable, and a pipe in a guard"
-# kind: run
 # oracle: self
-# oracle.stamp: 3e4c9062fbd55b57
+# oracle.stamp: 573914756a4a7ab9
 #---
 defmodule Main do
   def inc(x), do: x + 1

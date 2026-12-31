@@ -1,8 +1,7 @@
 #---
 # purpose: a loop over {:wide, a, b, c, d, e, f, g} | {:error, n} | nil reads all seven fields of the wide member after a call that is not in tail position, and sums them as Elixir does
-# kind: run
 # oracle: self
-# oracle.stamp: 9d92871b31421cd5
+# oracle.stamp: ad31d40763828f43
 #---
 defmodule W do
   def step(0), do: nil

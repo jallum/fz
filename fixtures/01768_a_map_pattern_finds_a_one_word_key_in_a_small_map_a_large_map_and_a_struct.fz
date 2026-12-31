@@ -1,6 +1,5 @@
 #---
 # purpose: a map pattern keyed by an atom or an integer gives one answer whether the map is small, large or a struct, and whatever kind of value it finds
-# kind: run
 #---
 #
 # A small map is searched where the pattern stands; a map past 32 keys and a

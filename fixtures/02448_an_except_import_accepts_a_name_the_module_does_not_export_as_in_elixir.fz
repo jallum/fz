@@ -1,8 +1,7 @@
 #---
 # purpose: "an import with except: accepts a name the module does not export, as in Elixir: the name leaves nothing out, whether the import is the module's first or follows a standing import of it"
-# kind: run
 # oracle: self
-# oracle.stamp: 94502801f789a45f
+# oracle.stamp: e877190c37d4bded
 #---
 defmodule L do
   def a(x), do: {:a, x}

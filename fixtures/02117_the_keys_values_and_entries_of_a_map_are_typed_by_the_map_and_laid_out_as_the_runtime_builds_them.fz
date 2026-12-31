@@ -1,8 +1,7 @@
 #---
 # purpose: "Map.keys, Map.values, Map.to_list, Enum and for over a map typed by its @spec hand typed keys and values to binary operations, arithmetic and specced functions, and print what Elixir prints"
-# kind: run
 # oracle: self
-# oracle.stamp: 150116f63d164310
+# oracle.stamp: 257f2d91a945a24e
 #---
 #
 # `stock/0` is typed `%{binary => integer}`, `mixed/0` is typed

@@ -1,6 +1,5 @@
 #---
 # purpose: appending to a list whose heads are numbers or atoms of a kind known only at run time keeps each head as it was, and a round of appending places ten list cells
-# kind: run
 # count: memory
 #---
 #

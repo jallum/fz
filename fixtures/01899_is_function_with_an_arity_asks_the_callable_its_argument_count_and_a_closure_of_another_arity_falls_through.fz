@@ -1,13 +1,12 @@
 #---
 # purpose: "A guard `is_function(f, n)` asks the callable how many arguments it takes: a closure of another arity falls to the next clause, as in Elixir, and a callable the type already answers is never constructed first-class"
-# kind: run
 # root: main/0
 # assert.metric.semantic.executables: 14
 # assert.metric.semantic.activations: 14
 # assert.metric.semantic.callsites: 24
 # assert.metric.call_edges.count: 24
 # oracle: self
-# oracle.stamp: a4f8dfbe8b23081a
+# oracle.stamp: 70a0f48c740dc354
 #---
 defmodule Main do
   def apply2(f, a, b) when is_function(f, 2), do: f.(a, b)

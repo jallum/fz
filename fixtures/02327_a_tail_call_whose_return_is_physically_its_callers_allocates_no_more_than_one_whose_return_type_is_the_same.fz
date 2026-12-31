@@ -1,6 +1,5 @@
 #---
 # purpose: a tail call whose callee returns a narrower type than its caller, in the same lanes, allocates exactly what the same call allocates when the two types are equal, because no continuation frame waits to re-lay the value
-# kind: run
 # count: memory
 #---
 #

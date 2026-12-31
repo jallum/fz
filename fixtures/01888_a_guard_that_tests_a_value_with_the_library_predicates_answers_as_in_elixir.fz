@@ -1,8 +1,7 @@
 #---
 # purpose: "A guard built from the library's own predicates (type tests, arity tests, struct tests, `and`, `or`, `not`) selects the clause Elixir selects, on a callable, a struct, a map, a tuple and a literal"
-# kind: run
 # oracle: self
-# oracle.stamp: 2b622f6904c798ae
+# oracle.stamp: d0b15955e95d59cc
 #---
 defmodule Point do
   defstruct x: 0, y: 0

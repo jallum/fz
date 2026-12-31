@@ -1,5 +1,6 @@
 #---
 # purpose: a test block declared with a passing assert compiles and runs cleanly
+# kind: test
 #---
 # Source-surface coverage:
 # This fixture declares the macro head as `[do: body]` specifically to prove

@@ -1,8 +1,7 @@
 #---
 # purpose: "A mini JSON decoder whose array frame takes three cells of the stack compiles, and matches Elixir"
-# kind: run
 # oracle: self
-# oracle.stamp: 5bd7b3160b69d488
+# oracle.stamp: 8d07d40f96b65016
 #---
 defmodule D do
   def decode(bin), do: value(bin, [], [])

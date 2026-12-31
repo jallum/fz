@@ -1,6 +1,5 @@
 #---
 # purpose: a destructor receives its integer payload
-# kind: run
 #---
 #
 # A resource's payload reaches its destructor as a word and its kind. The

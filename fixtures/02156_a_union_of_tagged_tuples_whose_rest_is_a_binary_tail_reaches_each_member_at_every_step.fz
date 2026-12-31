@@ -1,8 +1,7 @@
 #---
 # purpose: a reader returns {:ok, byte, rest} with rest the tail of its input, {:error, :bad} or nil, and a loop reaches each of them at the first step, mid-input and at the end, as Elixir does
-# kind: run
 # oracle: self
-# oracle.stamp: 52ae7476617d8e19
+# oracle.stamp: 33944095f0258007
 #---
 defmodule C do
   def next(<<>>), do: nil

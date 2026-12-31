@@ -1,8 +1,7 @@
 #---
 # purpose: "A top-level call to a module defined above it runs: the module is defined once, and the call is a statement of main/0"
-# kind: run
 # oracle: self
-# oracle.stamp: e00c5abd3c535574
+# oracle.stamp: 1718ce4d684bedce
 #---
 defmodule M do
   def go(a), do: IO.inspect(a)

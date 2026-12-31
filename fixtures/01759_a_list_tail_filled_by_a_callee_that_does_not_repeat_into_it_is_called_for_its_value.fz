@@ -1,6 +1,5 @@
 #---
 # purpose: a caller that fills a list tail with a call to a function that does not build its list by recursion calls that function for its value, and no open-cell variant of it exists
-# kind: run
 # root: main/0
 # assert.metric.semantic.executables: 5
 # oracle: 01759_a_list_tail_filled_by_a_callee_that_does_not_repeat_into_it_is_called_for_its_value.oracle.exs

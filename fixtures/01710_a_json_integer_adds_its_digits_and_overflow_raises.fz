@@ -1,6 +1,5 @@
 #---
 # purpose: decoding a JSON integer adds its digits as a plain integer, and an integer out of range is reported whole
-# kind: run
 #---
 #
 # Each document is a list of 1,000 integers of one width, 1, 5, 10 and 19

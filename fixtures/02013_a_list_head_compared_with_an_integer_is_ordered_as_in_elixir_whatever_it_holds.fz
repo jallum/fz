@@ -1,9 +1,8 @@
 #---
 # purpose: "Comparing a list head with an integer orders it as Elixir does when the head is an integer, a float or an atom, and partitioning a list of integers sorts it"
-# kind: run
 # root: main/0
 # oracle: self
-# oracle.stamp: bb31ef8508f91602
+# oracle.stamp: 2ce3e658918feb20
 #---
 defmodule Main do
   def append([], ys), do: ys

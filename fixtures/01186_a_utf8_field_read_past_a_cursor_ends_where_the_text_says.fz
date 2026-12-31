@@ -1,8 +1,7 @@
 #---
 # purpose: "a utf8 field read from a rest ends where its bytes say, and the walk goes on from there"
-# kind: run
 # oracle: self
-# oracle.stamp: 2303d94e21b1b3d8
+# oracle.stamp: a322343da4274b56
 #---
 #
 # A rest that is only taken apart travels as the binary it is read from and the

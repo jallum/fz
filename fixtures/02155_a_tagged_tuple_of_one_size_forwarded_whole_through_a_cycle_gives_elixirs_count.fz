@@ -1,8 +1,7 @@
 #---
 # purpose: {:more, r} | {:done, 0} is one tuple size; a clause that hands the value on whole to a function that calls back keeps the count Elixir keeps
-# kind: run
 # oracle: self
-# oracle.stamp: 0da00e086ff0881d
+# oracle.stamp: b43a99c2166b0cfb
 #---
 defmodule O do
   def step(0), do: {:done, 0}

@@ -1,8 +1,7 @@
 #---
 # purpose: "a struct's protocol impl is chosen by the struct's name, so a Box whose field is a string reaches it though Box declares @type t :: %Box{v: integer}"
-# kind: run
 # oracle: self
-# oracle.stamp: 62db6000ca5a871c
+# oracle.stamp: 5a7635e93d4ab962
 #---
 defprotocol Each do
   def each(x, f)

@@ -1,8 +1,7 @@
 #---
 # purpose: a reader of nested arrays returns {:ok, value, rest}, {:error, :eof} or nil, and the loop inside the cycle that hands any other result back unchanged gives the results Elixir gives
-# kind: run
 # oracle: self
-# oracle.stamp: 6eeb35309a06e40d
+# oracle.stamp: ef9e3a7b9c61b513
 #---
 defmodule C do
   def val(<<0, _r::binary>>), do: nil

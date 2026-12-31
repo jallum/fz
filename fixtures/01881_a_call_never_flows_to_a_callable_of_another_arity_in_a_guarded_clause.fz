@@ -1,6 +1,5 @@
 #---
 # purpose: "a clause that calls a closure with one argument beside a clause that calls it with three, each guarded by is_function/2, compiles and runs the clause whose arity the closure has"
-# kind: run
 #---
 #
 # `slicer` is an arity-3 closure carrying `k`. The first clause's call

@@ -1,6 +1,5 @@
 #---
 # purpose: decoding 1,000 lines of `[1,2,3,4]` rebuilds the array's reversed cells in place, so each path allocates only the cells the decoder's own structure needs
-# kind: run
 # count: memory
 #---
 #

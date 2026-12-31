@@ -1,6 +1,5 @@
 #---
 # purpose: decoding a JSON string takes each run of plain bytes with one slice, so a long string without escapes allocates a handful of objects, not one per byte
-# kind: run
 # count: memory
 #---
 #

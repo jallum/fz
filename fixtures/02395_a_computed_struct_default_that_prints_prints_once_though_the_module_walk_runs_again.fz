@@ -1,8 +1,7 @@
 #---
 # purpose: "A defstruct field computed by a call that prints runs once, when the module is defined, though the module body after it makes the walk run again; the print appears once and the default is its value"
-# kind: run
 # oracle: self
-# oracle.stamp: 7344d4ffaf48333e
+# oracle.stamp: 0c088a59665cadcc
 #---
 defmodule Helper do
   def noisy_default(n) do

@@ -1,6 +1,5 @@
 #---
 # purpose: a map pattern whose key is a pinned variable looks the map up by that variable's value on the interpreter, the JIT and a built program
-# kind: run
 #---
 #
 # `%{^key => value}` asks whether the map holds whatever `key` holds, and binds

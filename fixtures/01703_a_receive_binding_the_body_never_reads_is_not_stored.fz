@@ -1,6 +1,5 @@
 #---
 # purpose: a receive field binding that the body ignores, that only a guard reads and that the body reads each give the result Elixir gives
-# kind: run
 #---
 #
 # Each probe pre-sends 1000 four-byte messages, then receives them all. A

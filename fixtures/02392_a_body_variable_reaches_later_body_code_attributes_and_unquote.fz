@@ -1,8 +1,7 @@
 #---
 # purpose: "A variable a module body binds is a variable of the body code after it, of an attribute value and of an unquote in a definition, and a rebinding replaces it, as in Elixir"
-# kind: run
 # oracle: self
-# oracle.stamp: 8468b6fec3ea811e
+# oracle.stamp: 74982fc8a64a0804
 #---
 defmodule Config do
   base = 10

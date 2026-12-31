@@ -1,6 +1,5 @@
 #---
 # purpose: a binary match tells a binary from every other kind of value, and tells a bitstring that is not a whole number of bytes from a binary
-# kind: run
 #---
 #
 # Native code asks the matched value's own kind whether it is an inline

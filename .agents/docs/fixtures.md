@@ -75,10 +75,11 @@ Behavioural keys, read by the matrix:
 
 - `purpose:` — the one-line description (required). The single source of the
   fixture's headline.
-- `kind:` — `run` or `test`; it picks the compiler2 front-door subcommand (see
-  [The compiler2 matrix](#the-compiler2-matrix)). Defaults to `run` when the
-  source contains a line with `def main(` or `def main `, otherwise `test`. A
-  script fixture (top-level expressions, no `def main`) declares `kind: run`.
+- `kind:` — `test` for a file of tests; it picks the compiler2 front-door
+  subcommand (see [The compiler2 matrix](#the-compiler2-matrix)). A fixture
+  without it is a program, however its `main/0` is written or made from
+  top-level expressions. A file of tests that omits it fails as a program
+  with no `main/0`, never as an empty run of tests.
 - `expect:` — `success` (default), `abort`, or `diagnostic`; the pass/fail
   contract (see [Pass/fail rules](#passfail-rules)).
 - `diagnostic.code:` — for `expect: diagnostic`, the telemetry code to assert
