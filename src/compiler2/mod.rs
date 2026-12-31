@@ -185,6 +185,8 @@ mod gated_job_starts_test;
 #[cfg(test)]
 mod group_conclusion_test;
 #[cfg(test)]
+mod guard_equality_narrowing_test;
+#[cfg(test)]
 mod guard_membership_test;
 #[cfg(test)]
 mod guard_type_fold_test;

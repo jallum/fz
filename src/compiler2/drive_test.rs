@@ -25566,10 +25566,10 @@ def main(), do: classify([true, false])
     let guarded = reachable_clauses_for_source(
         "guarded_dispatch.fz",
         r#"
-def classify(value) when value == :a, do: :guarded
+def classify(value) when value > 0, do: :guarded
 def classify(_), do: :fallback
 
-def main(), do: classify(:a)
+def main(), do: classify(1)
 "#,
         "classify",
         1,

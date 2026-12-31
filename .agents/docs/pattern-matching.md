@@ -537,7 +537,18 @@ For example, a fallback that admits scalars and the empty list cannot select an
 empty-only executable for a cons cell. Explicit unknown opaque surfaces,
 including protocol domains, still use the conservative projection.
 
-### Projection questions
+### Comparison questions
+
+A guard conjunct that compares a bound variable with a literal, either way
+round, is the equality question a pattern of that literal asks
+(`admit_comparison` in `unfold.rs`, read before any call unfolds): `x === c`
+for every literal, and `x == c` when `c` is no number, as only numbers compare
+equal across types (`1 == 1.0`). So `x === :a` holds `x` at `:a` on the edge
+that passed and at its type less `:a` after it, `x === 3` holds it at an
+integer and keeps every type after it, and `not (x === :a)` is the complement
+type test. `x == 3` stays the guard expression it is written as. `===` is read
+this way only unqualified, as the operator; `Kernel.===(x, c)` is the call it
+spells.
 
 A guard conjunct `P == n`, either way round, where `n` is a non-negative
 integer constant and `P` reads one property of a subject, is the question the
