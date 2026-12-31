@@ -774,7 +774,9 @@ defmodule Kernel do
   If the compiler can prove that the function takes arguments, it reports
   an error at the argument to `spawn/1`. If the arity becomes known only at
   runtime and the function takes arguments, the spawned process exits with
-  a `:badarity` exception.
+  a `:badarity` exception. If an argument is provably a non-function, the
+  compiler rejects it. A non-function that reaches the call at runtime raises
+  `ArgumentError` in the caller.
 
   ## Examples
 
@@ -792,7 +794,7 @@ defmodule Kernel do
   def spawn(fun) when is_function(fun), do: fz_spawn(fn -> fun.() end)
 
   def spawn(_),
-    do: __raise__(%FunctionClauseError{module: Kernel, function: :fz_spawn, arity: 1}, :function_clause)
+    do: __raise__(%ArgumentError{message: "errors were found at the given arguments:\n\n  * 1st argument: not a fun\n"}, :badarg)
 
   extern "fz" defp fz_spawn((-> any)) :: pid
 
