@@ -7,9 +7,9 @@
   "id": "fz-ub4.30",
   "labels": [],
   "parent": "fz-ub4",
-  "priority": 2,
+  "priority": 3,
   "status": "open",
   "title": "Fz dbg output omits the expression and location Elixir includes",
   "type": "task",
-  "updated_at": "2026-12-31T07:52:33Z"
+  "updated_at": "2026-12-31T09:21:12Z"
 }
