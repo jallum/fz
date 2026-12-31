@@ -89,11 +89,15 @@
     {
       "text": "FORWARD RECORD: STOPPED AND REPORTING (remediation 1798732844): the gate as worded is NOT met; nothing committed or pushed; P0 stays open. Throwaway pass over FINISHED facts (base 40472c263; paper addendum fz-probes/none-unknown/xfu10-13/PAPER.md, evidence forward/): MISSED 9 of 700 backward names (8 files); all 9 reappear when the pass also reads entries proved unreachable, which develop's backward walk reads (fz-xfu.6.2 is NOT on develop: it is in #1713). With forward names only: 177 programs same verdicts as backward (161 run / 163 interp); the nine target fixtures right on both; 231 other fixtures unchanged. DISTILLER 19,932 derivations (ceiling 20,025) but requests 12,283 vs 12,245 on develop with ONE extra function marked (Collectable.Map.into/1#lambda@0/2). NOT MEASURED: derivations as work-graph facts. PROPOSED GATE (for the user; the gate's wording is theirs to change): every backward name reached by LIVE code, same answers, derivations at or under 20,025, requests no higher than develop. COORDINATOR NOTE: the 9 misses disappear with fz-xfu.6.2 (#1713) merged: the forward build may be best based after #1713 lands; the user to choose.",
       "timestamp": "2026-12-31T16:01:30Z"
+    },
+    {
+      "text": "REMEDIATION RECOMMENDS (1798732901): the 'reached by live code' gate on develop: the forward record does not need fz-xfu.6.2, and this keeps the P0 from waiting on #1703 and #1713. CORRECTION to my framing: that the 9 misses disappear with fz-xfu.6.2 underneath is an INFERENCE, NOT tested; what was tested: they reappear when the forward pass also reads unreachable entries (missed 0 of 700). Under #1713-first the backward names would have to be recorded again on that base before the original gate could be judged. No further work until the user answers (gate wording is theirs).",
+      "timestamp": "2026-12-31T16:02:10Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-31T16:01:30Z"
+  "updated_at": "2026-12-31T16:02:10Z"
 }
