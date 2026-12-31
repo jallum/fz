@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-sc8.309"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-ugf.5"
+  ],
   "created": "2026-12-31T18:41:03Z",
   "description": "FROM elixir-parity note 1798742440 (finding 1 of the closed-struct-types page, USER decision relayed: 'agreed on all three points of the proposal. proceed.'). Order decided: fz-sc8.309 -\u003e THIS -\u003e fz-ugf.5 rebuilt and measured -\u003e fz-ugf.22 -\u003e fz-ugf.28 (re-traced) -\u003e fz-ugf.6. Subject: an exception raised at run time is typed after its defexception definition is read (raises_of / declared_exception in jobs/semantic.rs ~1098), not before. Board searched by the coordinator (defexception, raises_of, exception): nearest are CLOSED fz-3ul.4 (defexception, raise Mod, attrs and Exception.message/1) and fz-3sy.8 (built-in exceptions declared in lib): neither covers the ordering. EP to write the exact red (fixture in the 02510 block, Elixir golden) and the done-when before building; any pin move goes to the user as necessary-and-minimal with its steps.",
   "id": "fz-ugf.29",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "A runtime-raised exception's shape waits for its defexception",
   "type": "task",
-  "updated_at": "2026-12-31T18:41:06Z"
+  "updated_at": "2026-12-31T18:41:08Z"
 }
