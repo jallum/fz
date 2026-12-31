@@ -19,11 +19,15 @@
     {
       "text": "ROW LITERAL_FIELD_BITS = 63 (literal_cuts.rs:23): verdict (d) REPRESENTATION (B\u0026C 1798706467): a literal integer field is cut at its siblings' ends only when at most 63 bits (keeps cut_field's arithmetic inside a non-negative i64); wider is kept whole; costs SHARING only, never an answer; probe: 64-bit literal beside a 16-bit sibling answers :nine64 / {:a, 1} exactly as Elixir; 63-bit beside 32-bit (cut) as Elixir. Past 64 bits the cap is moot: fz-q5m (silent wrong answer fact added there, priority P2).",
       "timestamp": "2026-12-31T08:41:23Z"
+    },
+    {
+      "text": "ROW JIT_ARENA_BYTES = 2 GiB (clif.rs:72): verdict (d) REPRESENTATION (a platform reach), LOUD at its edge, no answer changes (B\u0026C 1798706584): one address-space reservation (committed lazily) for a JIT module's code and data sized by the reach of pc-relative data addressing (signed 32-bit page distance; pipeline.md:1628); only fz2 run (JIT) uses it. PROBE: at 1 MiB, 00382, 00571 and the three largest fixtures (02274, 02326, 01994) compile and run; at 64 KiB the four larger ones stop with exit 1, no stdout, stderr 'fz2 run: compiler2 root 0 JIT compile failed: codegen: ... pre-allocated jit memory region exhausted' (cranelift-jit 0.137.2): no fallback, no wrong answer; the corpus's largest program fits in 1 MiB: the limit is three orders of magnitude above anything compiled. No ticket. Both UNDECIDED rows now decided (LITERAL_FIELD_BITS (d); JIT_ARENA_BYTES (d)).",
+      "timestamp": "2026-12-31T08:43:11Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Every analysis cap is found, sorted, and each that changes an answer is removed with the bug it hides",
   "type": "task",
-  "updated_at": "2026-12-31T08:41:23Z"
+  "updated_at": "2026-12-31T08:43:11Z"
 }
