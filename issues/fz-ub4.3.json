@@ -6,14 +6,16 @@
   "blocks": [
     "fz-ub4.4"
   ],
+  "closed_at": "2026-12-31T07:54:09Z",
+  "close_reason": "Completed rejection and diagnostic-phase comparisons on the original committed files. All confirmed differences have discrepancy tickets under fz-ub4.",
   "created": "2026-12-31T07:21:25Z",
   "description": "Distinguish a genuine Elixir compiler rejection of the tested construct from an unrelated failure to parse or invoke Fz-only syntax. File a child of fz-ub4 for each confirmed difference in acceptance, phase or reason. Keep both compilers and all fixtures unchanged.",
   "id": "fz-ub4.3",
   "labels": [],
   "parent": "fz-ub4",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Compare the unchanged compile-diagnostic fixtures on Fz and Elixir",
   "type": "task",
-  "updated_at": "2026-12-31T07:50:38Z"
+  "updated_at": "2026-12-31T07:54:09Z"
 }
