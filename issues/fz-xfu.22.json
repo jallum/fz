@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T23:20:23Z",
+  "description": "Source: remediation propose 1798759177 (user ruling on fz-xfu.21: no checker; marks the compiler cannot verify should not exist unless they pay). Board searched (bw list --grep borrows --all): nothing equal. FACT (xfu21/drop.py, each of the 19 marks from #1728 removed one at a time over the fixtures, dump bytes): fz_inspect grows 22 fixtures, fz_list_length 5, fz_map_put 4, fz_value_cmp_ref 4, fz_op_identical 1 (by 40 bytes), the other 14 none. A missing mark is safe, only larger. DONE WHEN: those 15 marks deleted; the Rust behind the 4 kept marks and the 9 reads:/projects: declarations read once, one line each in the PR; externs.md says a mark is a promise the compiler cannot check; no fixture's result changes; ceilings unmoved. Owner: remediation.",
+  "id": "fz-xfu.22",
+  "labels": [],
+  "parent": "fz-xfu",
+  "priority": 2,
+  "status": "open",
+  "title": "Only the externs whose promise pays carry a borrows: mark",
+  "type": "task",
+  "updated_at": "2026-12-31T23:20:23Z"
+}
