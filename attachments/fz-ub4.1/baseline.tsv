@@ -1,0 +1,885 @@
+fixture	expect	kind	paths	args	exact result	stdout	abort	adapted result	stdout	abort
+00009_no_runtime	success	run	run,interp,build	[]	1	match		0	match	
+00053_module_qualifies_fn	success	run	run,interp,build	[]	1	diff		0	match	
+00054_top_level_bare_fn	success	run	run,interp,build	[]	1	diff		0	match	
+00055_sibling_call_qualifies	success	run	run,interp,build	[]	1	diff		0	match	
+00056_cross_module_call	success	run	run,interp,build	[]	1	diff		0	match	
+00057_param_shadows_fn_name	success	run	run,interp,build	[]	1	diff		0	match	
+00058_nested_module_dotted	success	run	run,interp,build	[]	1	diff		0	match	
+00059_nested_call_from_outside	success	run	run,interp,build	[]	1	match		0	match	
+00060_alias_expands_module_path	success	run	run,interp,build	[]	1	diff		0	match	
+00061_alias_with_as_rename	success	run	run,interp,build	[]	1	diff		0	match	
+00062_import_unfiltered_all	success	run	run,interp,build	[]	1	diff		0	match	
+00063_import_only_filter	success	run	run,interp,build	[]	1	diff		1	diff	
+00064_local_fn_shadows_import	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00065_import_undefined_module	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00066_alias_undefined_module	success	run	run,interp,build	[]	1	diff		0	match	
+00067_import_wrong_arity	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00068_an_except_import_of_a_name_at_an_arity_the_module_does_not_export_is_accepted	success	run	run,interp,build	[]	1	diff		0	match	
+00070_import_runtime_stdlib	success	run	run,interp,build	[]	1	diff		1	diff	
+00071_alias_runtime_stdlib	success	run	run,interp,build	[]	1	diff		1	diff	
+00072_qualified_runtime_call	success	run	run,interp,build	[]	1	diff		1	diff	
+00073_runtime_protocol_impl	success	run	run,interp,build	[]	1	diff		0	match	
+00074_import_non_exported_name	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00075_conflicting_imports	success	run	run,interp,build	[]	1	diff		1	diff	
+00076_duplicate_import_idempotent	success	run	run,interp,build	[]	1	diff		0	match	
+00078_top_level_alias	success	run	run,interp,build	[]	1	match		0	match	
+00079_type_aliases_in_module	success	run	run,interp,build	[]	1	diff		1	diff	
+00080_type_alias_uses_stdlib	success	run	run,interp,build	[]	1	diff		0	match	
+00081_struct_type_alias_fields	success	run	run,interp,build	[]	1	match		0	match	
+00082_struct_type_alias_mismatch	success	run	run,interp,build	[]	1	match		0	match	
+00083_spec_uses_stdlib_alias	success	run	run,interp,build	[]	1	diff		0	match	
+00084_spec_attaches_to_fn	success	run	run,interp,build	[]	1	diff		0	match	
+00085_spec_zero_arity	success	run	run,interp,build	[]	1	diff		0	match	
+00086_spec_arity_mismatch	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00087_spec_name_mismatch	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00088_spec_without_fn	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00089_spec_multiple_overloads	success	run	run,interp,build	[]	1	diff		0	match	
+00090_spec_unknown_type	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00091_spec_resolves_local_types	success	run	run,interp,build	[]	1	diff		0	match	
+00092_type_alias_top_level	success	run	run,interp,build	[]	1	match		0	match	
+00093_outer_sibling_not_shadowed	success	run	run,interp,build	[]	1	diff		0	match	
+00094_protocol_impl_registry	success	run	run,interp,build	[]	1	diff		1	diff	
+00095_protocol_domain_refines	success	run	run,interp,build	[]	1	diff		0	match	
+00096_protocol_impl_missing_callback	success	run	run,interp,build	[]	1	diff		0	diff	
+00097_protocol_duplicate_impl	success	run	run,interp,build	[]	1	diff		0	diff	
+00098_protocol_impl_wrong_arity	success	run	run,interp,build	[]	1	diff		0	diff	
+00099_protocol_overload_specs	success	run	run,interp,build	[]	1	diff		0	diff	
+00100_protocol_overload_uncovered	success	run	run,interp,build	[]	1	diff		0	diff	
+00111_macro_quote_unquote	success	run	run,interp,build	[]	1	match		0	match	
+00112_macro_multiple_calls	success	run	run,interp,build	[]	1	match		0	match	
+00113_macro_splices_fn_call	success	run	run,interp,build	[]	1	match		0	match	
+00114_nested_macro_expansion	success	run	run,interp,build	[]	1	match		0	match	
+00115_macro_args_quoted_ast	success	run	run,interp,build	[]	1	match		0	match	
+00116_runaway_macro_loop	diagnostic	run	run,interp,build	[]	1	match		elixir adapted/00116_runaway_macro_loop.fz exceeded 20s of CPU (wall 41.8s)		
+00117_macro_hygiene_local	success	run	run,interp,build	[]	1	match		0	match	
+00118_macro_hygiene_unquote	success	run	run,interp,build	[]	1	match		0	match	
+00119_macro_hygiene_gensym	success	run	run,interp,build	[]	1	match		0	match	
+00120_cross_module_macro	success	run	run,interp,build	[]	1	match		0	match	
+00121_imported_macro_unqualified	success	run	run,interp,build	[]	1	match		0	match	
+00122_item_macro_compiler_ast	success	run	run,interp,build	[]	1	match		no mechanical candidate		
+00123_item_macro_list_of_compiler_ast_functions	success	run	run,interp,build	[]	1	match		no mechanical candidate		
+00124_item_macro_compiler_ast_in_module	success	run	run,interp,build	[]	1	match		no mechanical candidate		
+00125_plain_arithmetic	success	run	run,interp,build	[]	1	match		0	match	
+00126_pipe_operator	success	run	run,interp,build	[]	1	match		0	match	
+00127_operator_sugar_rewrites	success	run	run,interp,build	[]	1	match		0	match	
+00128_membership_sugar_rewrites	success	run	run,interp,build	[]	1	match		0	match	
+00129_capture_shorthand_lambda	success	run	run,interp,build	[]	1	match		0	match	
+00130_bare_capture_identity	success	run	run,interp,build	[]	1	match		1	match	
+00131_multi_clause_lambda	success	run	run,interp,build	[]	1	match		0	match	
+00141_spec_param_type_match	success	run	run,interp,build	[]	1	diff		0	match	
+00142_spec_float_disjoint	diagnostic	run	run,interp,build	[]	1	match		0	diff	
+00143_spec_multi_overload_echo	success	run	run,interp,build	[]	1	diff		0	match	
+00144_spec_swapped_overload_echo	success	run	run,interp,build	[]	1	diff		0	match	
+00145_spec_type_alias	success	run	run,interp,build	[]	1	diff		0	match	
+00146_protocol_spec_known_impl	success	run	run,interp,build	[]	1	diff		0	match	
+00147_protocol_spec_no_impl	success	run	run,interp,build	[]	1	diff		0	match	
+00148_spec_unknown_type_alias	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00149_fn_without_spec	success	run	run,interp,build	[]	1	diff		0	match	
+00150_spec_top_level_fn	success	run	run,interp,build	[]	1	diff		0	match	
+00151_wildcard_makes_unreachable	success	run	run,interp,build	[]	1	match		0	match	
+00152_case_wildcard_unreachable	success	run	run,interp,build	[]	1	match		0	match	
+00153_specific_then_wildcard	success	run	run,interp,build	[]	1	match		0	match	
+00154_inexhaustive_literal_clauses	abort	run	run,interp,build	[]	1	match		1	match	
+00155_inexhaustive_case	abort	run	run,interp,build	[]	1	match		1	match	match
+00156_unbound_name_error	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00157_cross_module_import	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00171_add_operator_flow	success	run	run,interp,build	[]	1	diff		0	match	
+00172_fold_tail_recursive	success	run	run,interp,build	[]	1	diff		0	match	
+00173_fold_nontail_finish	success	run	run,interp,build	[]	1	diff		0	match	
+00174_fold_capture_int	success	run	run,interp,build	[]	1	diff		0	match	
+00175_fold_capture_closure	success	run	run,interp,build	[]	1	diff		0	match	
+00176_fold_state_machine	success	run	run,interp,build	[]	1	diff		0	match	
+00177_enum_reduce_list_lambda	success	run	run,interp,build	[]	1	diff		0	match	
+00178_enum_reduce_named_ref_ok	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+00179_enum_count_list	success	run	run,interp,build	[]	1	diff		0	match	
+00180_enum_reduce_range	success	run	run,interp,build	[]	1	diff		0	match	
+00181_enum_reduce_operator_ref	success	run	run,interp,build	[]	1	match		0	match	
+00182_enum_reduce_erased_list	success	run	run,interp,build	[]	1	match		0	match	
+00183_enum_take_list_range	success	run	run,interp,build	[]	1	diff		0	match	
+00184_receive_cont_capture	success	run	run,interp,build	[]	1	match		elixir adapted/00184_receive_cont_capture.fz exceeded the 200s wall ceiling (CPU 0.3s)		
+00185_spawn_receive_capture	success	run	run,interp,build	[]	1	match		0	match	
+00186_spawn_plain_child	success	run	run,interp,build	[]	1	match		1	match	
+00187_string_literal_id	success	run	run,interp,build	[]	1	match		0	match	
+00188_enum_reduce_ill_typed	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+00189_arithmetic_all_binops	success	run	run,interp,build	[]	1	match		no mechanical candidate		
+00190_arithmetic_any_operands	success	run	run,interp,build	[]	1	match		0	match	
+00191_poly_id_direct	success	run	run,interp,build	[]	1	match		0	match	
+00192_poly_named_ref	success	run	run,interp,build	[]	1	match		0	match	
+00193_named_ref_thin	success	run	run,interp,build	[]	1	match		0	match	
+00194_zero_capture_lambda	success	run	run,interp,build	[]	1	match		0	match	
+00195_lambda_capture_closure	success	run	run,interp,build	[]	1	match		0	match	
+00196_poly_named_ref_pattern	success	run	run,interp,build	[]	1	match		0	match	
+00197_poly_capture_ref	success	run	run,interp,build	[]	1	match		0	match	
+00198_match_atom_partition	success	run	run,interp,build	[]	1	match		0	match	
+00199_match_list_partition	success	run	run,interp,build	[]	1	match		0	match	
+00200_match_list_binding	success	run	run,interp,build	[]	1	match		0	match	
+00201_match_tuple_binding	success	run	run,interp,build	[]	1	match		0	match	
+00202_match_nested_binding	success	run	run,interp,build	[]	1	match		0	match	
+00203_match_nested_partition	success	run	run,interp,build	[]	1	match		0	match	
+00204_match_tuple_tag	success	run	run,interp,build	[]	1	match		0	match	
+00205_match_tuple_arity	success	run	run,interp,build	[]	1	match		0	match	
+00206_match_guard_clause	success	run	run,interp,build	[]	1	match		1	match	
+00207_match_map_binding	success	run	run,interp,build	[]	1	match		0	match	
+00221_large_int_arithmetic	success	run	run,interp,build	[]	1	match		0	match	
+00222_protocol_dispatch_integer	success	run	run,interp,build	[]	1	match		0	match	
+00223_float_addition	success	run	run,interp,build	[]	1	match		0	match	
+00224_float_in_list_dbg	success	run	run,interp,build	[]	1	diff		0	match	
+00225_named_fn_ref_no_alloc	success	run	run,interp,build	[]	1	match		1	match	
+00226_zero_capture_lambda	success	run	run,interp,build	[]	1	match		1	match	
+00227_lambda_capture_outer	success	run	run,interp,build	[]	1	match		1	match	
+00228_case_joined_fn_ref	success	run	run,interp,build	[]	1	match		1	match	
+00229_enum_reduce_lambda	success	run	run,interp,build	[]	1	match		0	match	
+00230_enum_take_chained	success	run	run,interp,build	[]	1	diff		0	match	
+00231_joined_fn_refs_enum_reduce	success	run	run,interp,build	[]	1	match		1	match	
+00232_float_equality_in_list	success	run	run,interp,build	[]	1	match		0	match	
+00233_receive_float_in_list	success	run	run,interp,build	[]	1	match		0	match	
+00234_large_int_send_receive	success	run	run,interp,build	[]	1	match		0	match	
+00235_large_int_list_head	success	run	run,interp,build	[]	1	match		0	match	
+00236_large_int_map_get	success	run	run,interp,build	[]	1	match		0	match	
+00237_scalars_from_containers	success	run	run,interp,build	[]	1	diff		0	match	
+00238_heap_values_from_containers	success	run	run,interp,build	[]	1	diff		0	match	
+00239_typed_int_dispatch	success	run	run,interp,build	[]	1	match		0	match	
+00240_large_int_from_spawn	success	run	run,interp,build	[]	1	match		0	match	
+00241_pinned_ref_receive	success	run	run,interp,build	[]	1	diff		0	match	
+00242_spawn_tagged_receive	success	run	run,interp,build	[]	1	diff		0	match	
+00243_receive_after_zero	success	run	run,interp,build	[]	1	diff		0	match	
+00244_out_of_order_receive	success	run	run,interp,build	[]	1	diff		0	match	
+00245_receive_map_pattern	success	run	run,interp,build	[]	1	diff		0	match	
+00246_receive_map_nil_value	success	run	run,interp,build	[]	1	diff		0	match	
+00247_selective_refs_stress	success	run	run,interp,build	[]	1	diff		1	diff	
+00248_make_resource_dtor	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+00249_aliased_resource_dtor	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+00250_two_distinct_resources	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+00251_opaque_resource_value	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+00252_variadic_open_dynamic	success	run	run,interp,build	[]	1	match		no mechanical candidate		
+00253_variadic_float_error	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+00271_two_module_cross_call	success	run	run,interp,build	[]	1	match		0	match	
+00272_protocol_impl_dispatch	success	run	run,interp,build	[]	1	match		0	match	
+00273_integer_protocol_dispatch	success	run	run,interp,build	[]	1	match		0	match	
+00274_closed_union_protocol	success	run	run,interp,build	[]	1	match		0	match	
+00276_enum_to_list_and_map	success	run	run,interp,build	[]	1	diff		0	match	
+00277_enum_tier0_fixture	success	run	run,interp,build	[]	1	diff		0	match	
+00278_enum_count_predicate	success	run	run,interp,build	[]	1	match		0	match	
+00279_enum_find_find_value	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+00280_enum_find_index	success	run	run,interp,build	[]	1	match		no mechanical candidate		
+00281_opaque_reducer_closure	success	run	run,interp,build	[]	1	diff		1	diff	
+00282_enumerable_reduce_done_halt	success	run	run,interp,build	[]	1	match		0	match	
+00283_enum_reduce_while_shape	success	run	run,interp,build	[]	1	match		0	match	
+00284_enum_find_early_halt	success	run	run,interp,build	[]	1	diff		0	match	
+00285_enum_sort_stable	success	run	run,interp,build	[]	1	match		1	match	
+00286_atom_ok	success	run	run,interp,build	[]	1	match		0	match	
+00287_nil_true_false_atoms	success	run	run,interp,build	[]	1	match		0	match	
+00288_spawn_with_captures	success	run	run,interp,build	[]	1	match		0	match	
+00289_plain_spawn	success	run	run,interp,build	[]	1	match		1	match	
+00290_spawn_send_receive	success	run	run,interp,build	[]	1	match		1	match	
+00291_spawn_child_receive	success	run	run,interp,build	[]	1	match		1	match	
+00292_map_build_process	success	run	run,interp,build	[]	1	match		0	match	
+00293_int_addition	success	run	run,interp,build	[]	1	match		0	match	
+00294_arith_chain	success	run	run,interp,build	[]	1	match		0	match	
+00295_if_then_else	success	run	run,interp,build	[]	1	match		0	match	
+00296_dbg_print	success	run	run,interp,build	[]	1	diff		0	match	
+00297_heap_alloc_stats	success	run	run,interp,build	[]	1	diff		1	diff	
+00299_unary_neg	success	run	run,interp,build	[]	1	match		0	match	
+00300_add1_call	success	run	run,interp,build	[]	1	match		0	match	
+00301_nontail_call_binop	success	run	run,interp,build	[]	1	match		0	match	
+00302_factorial_pattern_match	success	run	run,interp,build	[]	1	match		0	match	
+00303_factorial_deep_recursion	success	run	run,interp,build	[]	1	match		0	match	
+00304_tail_recursive_count	success	run	run,interp,build	[]	1	match		0	match	
+00305_atom_bool_dbg	success	run	run,interp,build	[]	1	diff		0	match	
+00306_atom_keyed_map	success	run	run,interp,build	[]	1	diff		0	diff	
+00307_map_key_access	success	run	run,interp,build	[]	1	match		0	match	
+00308_map_update_immutable	success	run	run,interp,build	[]	1	match		0	match	
+00309_bitstring_literal	success	run	run,interp,build	[]	1	diff		0	match	
+00310_binary_pattern_header	success	run	run,interp,build	[]	1	match		0	match	
+00311_binary_variable_size	success	run	run,interp,build	[]	1	match		0	match	
+00312_tuple_pair_dbg	success	run	run,interp,build	[]	1	diff		0	match	
+00313_tuple_destructure	success	run	run,interp,build	[]	1	match		0	match	
+00314_mixed_type_tuple	success	run	run,interp,build	[]	1	diff		0	match	
+00315_list_literal_dbg	success	run	run,interp,build	[]	1	diff		0	match	
+00316_sum_list_head_tail	success	run	run,interp,build	[]	1	match		0	match	
+00317_double_negation	success	run	run,interp,build	[]	1	match		0	match	
+00318_mutual_recursion_even_odd	success	run	run,interp,build	[]	1	match		0	match	
+00319_apply_fn_ref	success	run	run,interp,build	[]	1	match		1	match	
+00320_closure_captures_local	success	run	run,interp,build	[]	1	match		0	match	
+00321_higher_order_map	success	run	run,interp,build	[]	1	match		1	match	
+00322_list_structural_eq	success	run	run,interp,build	[]	1	match		0	match	
+00323_list_eq_length_mismatch	success	run	run,interp,build	[]	1	match		0	match	
+00324_tuple_structural_eq	success	run	run,interp,build	[]	1	match		0	match	
+00325_tuple_eq_arity_mismatch	success	run	run,interp,build	[]	1	match		0	match	
+00326_bitstring_structural_eq	success	run	run,interp,build	[]	1	match		0	match	
+00327_map_eq_order_independent	success	run	run,interp,build	[]	1	match		0	match	
+00328_map_eq_value_mismatch	success	run	run,interp,build	[]	1	match		0	match	
+00329_heterogeneous_kinds_neq	success	run	run,interp,build	[]	1	match		0	match	
+00330_nested_map_list_eq	success	run	run,interp,build	[]	1	match		0	match	
+00331_neq_operator	success	run	run,interp,build	[]	1	match		0	match	
+00332_float_literal	success	run	run,interp,build	[]	1	match		0	match	
+00333_float_dbg_render	success	run	run,interp,build	[]	1	diff		0	match	
+00334_float_arithmetic	success	run	run,interp,build	[]	1	match		0	match	
+00335_mixed_int_float_arith	success	run	run,interp,build	[]	1	match		0	match	
+00336_int_float_strict_eq	success	run	run,interp,build	[]	1	match		0	match	
+00337_float_literal_eq	success	run	run,interp,build	[]	1	match		0	match	
+00338_float_comparison	success	run	run,interp,build	[]	1	match		0	match	
+00339_float_bitstring_field	success	run	run,interp,build	[]	1	match		0	match	
+00340_float_list_head	success	run	run,interp,build	[]	1	diff		1	diff	
+00341_float_in_list_render	success	run	run,interp,build	[]	1	diff		0	match	
+00342_float_list_head_project	success	run	run,interp,build	[]	1	match		0	match	
+00343_float_in_list_eq	success	run	run,interp,build	[]	1	match		0	match	
+00344_map_float_value	success	run	run,interp,build	[]	1	diff		1	diff	
+00345_map_float_key	success	run	run,interp,build	[]	1	diff		1	diff	
+00346_self_apply_tail_call	success	run	run,interp,build	[]	1	match		1	match	
+00347_compose_nontail_chain	success	run	run,interp,build	[]	1	match		1	match	
+00348_dbg_returns_value	success	run	run,interp,build	[]	1	diff		0	match	
+00349_nil_not_empty_list	abort	run	run,interp,build	[]	1	match		1	match	
+00350_empty_list_not_nil	abort	run	run,interp,build	[]	1	match		1	match	
+00351_cons_clause_fallthrough	success	run	run,interp,build	[]	1	match		0	match	
+00352_recursive_cons_clause	success	run	run,interp,build	[]	1	match		0	match	
+00353_nil_vs_empty_list_dbg	success	run	run,interp,build	[]	1	diff		0	diff	
+00354_make_resource_dtor	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+00355_aliased_resource_dtor	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+00356_two_distinct_resources	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+00381_choose_closure_branch	success	run	run,interp,build	[]	1	match		0	match	
+00382_add1_call_fuse	success	run	run,interp,build	[]	1	diff		0	match	
+00383_typetest_dead_branch_fold	success	run	run,interp,build	[]	1	diff		0	match	
+00384_closure_predicate_wrapper	success	run	run,interp,build	[]	1	diff		0	match	
+00385_tuple_destructure_demand	success	run	run,interp,build	[]	1	diff		0	match	
+00386_quicksort_return_shapes	success	run	run,interp,build	[]	1	diff		0	match	
+00387_empty_list_dispatch	success	run	run,interp,build	[]	1	diff		0	match	
+00388_wildcard_param_hole	success	run	run,interp,build	[]	1	diff		0	match	
+00389_poly_id_direct_call	success	run	run,interp,build	[]	1	match		0	match	
+00390_poly_named_ref	success	run	run,interp,build	[]	1	match		0	match	
+00391_poly_capture_ref	success	run	run,interp,build	[]	1	match		0	match	
+00392_named_ref_pattern_dispatch	success	run	run,interp,build	[]	1	match		0	match	
+00393_atom_pattern_dispatch	success	run	run,interp,build	[]	1	match		0	match	
+00394_list_pattern_dispatch	success	run	run,interp,build	[]	1	match		0	match	
+00395_list_head_binding	success	run	run,interp,build	[]	1	match		0	match	
+00396_tuple_pattern_binding	success	run	run,interp,build	[]	1	match		0	match	
+00397_nested_pattern_binding	success	run	run,interp,build	[]	1	match		0	match	
+00398_nested_pattern_partition	success	run	run,interp,build	[]	1	match		0	match	
+00399_tuple_tag_partition	success	run	run,interp,build	[]	1	match		0	match	
+00400_tuple_arity_partition	success	run	run,interp,build	[]	1	match		0	match	
+00401_guard_partition	success	run	run,interp,build	[]	1	match		1	match	
+00402_map_pattern_binding	success	run	run,interp,build	[]	1	match		0	match	
+00403_tail_fold_closure	success	run	run,interp,build	[]	1	diff		0	match	
+00404_enum_reduce_list	success	run	run,interp,build	[]	1	diff		0	match	
+00405_enum_reduce_operator_ref	success	run	run,interp,build	[]	1	match		0	match	
+00406_enum_reduce_range	success	run	run,interp,build	[]	1	diff		0	match	
+00407_spawn_plain	success	run	run,interp,build	[]	1	match		1	match	
+00408_recursive_sum_fixpoint	success	run	run,interp,build	[]	1	diff		0	match	
+00409_higher_order_named_ref	success	run	run,interp,build	[]	1	diff		1	diff	
+00410_spawn_closure_capture	success	run	run,interp,build	[]	1	match		0	match	
+00411_closure_distinct_captures	success	run	run,interp,build	[]	1	diff		0	match	
+00412_closure_with_captures	success	run	run,interp,build	[]	1	diff		0	match	
+00413_protocol_static_dispatch	success	run	run,interp,build	[]	1	match		0	match	
+00414_cross_module_provider	success	run	run,interp,build	[]	1	match		0	match	
+00416_protocol_provider	success	run	run,interp,build	[]	1	match		0	match	
+00418_enum_count_range	success	run	run,interp,build	[]	1	diff		0	match	
+00419_enum_take_mixed	success	run	run,interp,build	[]	1	diff		0	match	
+00421_reduce_cont_clause	success	run	run,interp,build	[]	1	diff		0	match	
+00422_protocol_impl_disjoint_spec	success	run	run,interp,build	[]	1	match		1	match	
+00423_protocol_impl_compatible_spec	success	run	run,interp,build	[]	1	match		1	match	
+00424_protocol_no_impl	abort	run	run,interp,build	[]	1	match		1	match	match
+00425_protocol_impl_match	success	run	run,interp,build	[]	1	match		0	match	
+00426_closed_union_protocol_dispatch	success	run	run,interp,build	[]	1	match		0	match	
+00427_single_impl_protocol	success	run	run,interp,build	[]	1	match		0	match	
+00428_open_union_protocol	success	run	run,interp,build	[]	1	match		0	match	
+00430_opaque_value_accessor	success	run	run,interp,build	[]	1	diff		1	diff	
+00432_string_utf8_brand	success	run	run,interp,build	[]	1	match		0	match	
+00433_opaque_pid_arithmetic	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00434_opaque_ref_arithmetic	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00435_opaque_equality_ok	success	run	run,interp,build	[]	1	match		0	match	
+00436_plain_int_arithmetic	success	run	run,interp,build	[]	1	match		0	match	
+00461_if_constant_cond_branch	success	run	run,interp,build	[]	1	diff		0	match	
+00462_if_tail_call_arm	success	run	run,interp,build	[]	1	diff		0	match	
+00463_case_call_in_clause	success	run	run,interp,build	[]	1	diff		0	match	
+00464_with_else_non_matching	success	run	run,interp,build	[]	1	match		0	match	
+00465_if_comparison_cond	success	run	run,interp,build	[]	1	diff		0	match	
+00466_nontail_if_join_flow	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+00467_nontail_case_join_flow	success	run	run,interp,build	[]	1	diff		0	match	
+00468_nontail_cond_join_flow	success	run	run,interp,build	[]	1	diff		0	match	
+00469_synthesized_branch_no_warn	success	run	run,interp,build	[]	1	match		0	match	
+00470_closure_captures_outer	success	run	run,interp,build	[]	1	match		0	match	
+00471_closure_no_captures	success	run	run,interp,build	[]	1	match		0	match	
+00472_spawn_lambda_receive	success	run	run,interp,build	[]	1	match		0	match	
+00473_unbound_var_error	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00474_unbound_callee_error	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00475_empty_case_error	abort	run	run,interp,build	[]	1	match		1	match	
+00476_guard_tuple_field_reuse	success	run	run,interp,build	[]	1	match		1	match	
+00477_guard_list_head_reuse	success	run	run,interp,build	[]	1	match		1	match	
+00478_guard_map_get_reuse	success	run	run,interp,build	[]	1	match		1	match	
+00479_quote_literal_body_evaluates	success	run	run,interp,build	[]	1	match		0	match	
+00480_extern_arity_mismatch	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+00481_variadic_extern_too_few	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+00482_case_guard_pure_fn	success	run	run,interp,build	[]	1	match		1	match	
+00483_case_guard_multi_clause	success	run	run,interp,build	[]	1	diff		1	diff	
+00484_guarded_cons_clause	success	run	run,interp,build	[]	1	diff		0	match	
+00485_receive_pinned_outer	success	run	run,interp,build	[]	1	match		0	match	
+00486_receive_pinned_unbound	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00487_receive_multi_pattern	success	run	run,interp,build	[]	1	match		0	match	
+00501_integer_arithmetic	success	run	run,interp,build	[]	1	match		0	match	
+00502_int_float_atom_list	success	run	run,interp,build	[]	1	diff		0	match	
+00503_utf8_valid_from_bytes	success	run	run,interp,build	[]	1	match		1	match	
+00504_import_utf8_valid	success	run	run,interp,build	[]	1	match		1	match	
+00505_alias_utf8_valid	success	run	run,interp,build	[]	1	match		1	match	
+00506_variable_binding	success	run	run,interp,build	[]	1	match		0	match	
+00507_var_immutable_in_expr	success	run	run,interp,build	[]	1	match		0	match	
+00508_tuple_destructure	success	run	run,interp,build	[]	1	match		0	match	
+00509_whitespace_assignment	success	run	run,interp,build	[]	1	match		0	match	
+00510_match_failure_preserves	success	run	run,interp,build	[]	1	match		0	match	
+00511_fn_defined_callable	success	run	run,interp,build	[]	1	match		0	match	
+00512_spawn_send_receive	success	run	run,interp,build	[]	1	match		0	match	
+00513_spawn_new_fn_resume	success	run	run,interp,build	[]	1	match		0	match	
+00514_send_receive_self_list	success	run	run,interp,build	[]	1	diff		0	match	
+00515_spawn_receive_after	success	run	run,interp,build	[]	1	match		0	match	
+00517_recursive_fn_factorial	success	run	run,interp,build	[]	1	match		0	match	
+00518_multiline_do_end_body	success	run	run,interp,build	[]	1	match		0	match	
+00519_defmacro_inc	success	run	run,interp,build	[]	1	match		0	match	
+00520_helper_calls_main	success	run	run,interp,build	[]	1	diff		0	match	
+00521_relay_process	success	run	run,interp,build	[]	1	match		0	match	
+00522_multiline_double_fn	success	run	run,interp,build	[]	1	diff		0	match	
+00523_top_level_spec	success	run	run,interp,build	[]	1	diff		0	match	
+00524_fn_arity_replace	success	run	run,interp,build	[]	1	match		0	match	
+00525_test_macro_assert	success	test	run,interp,build	[]	1	diff		1	diff	
+00526_test_macro_fail	abort	test	run,interp,build	[]	1	match		1	match	
+00527_multiple_tests_mixed	abort	test	run,interp,build	[]	1	match		1	match	
+00529_protocol_reduce_fixpoint	success	run	run,interp,build	[]	1	match		0	match	
+00530_utf8_module_import_main	success	run	run,interp,build	[]	1	match		1	match	
+00531_elixir_binop_operators	success	run	run,interp,build	[]	1	match		0	match	
+00553_match_map_nonatom_keys	success	run	run,interp,build	[]	1	match		0	match	
+00554_spec_syntax_missing_return_type	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+00555_bitstring_bad_modifier	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00557_bitstring_bad_size	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00559_closure_via_indirect_callsite	success	run	run,interp,build	[]	1	match		0	match	
+00560_function_returns_closure	success	run	run,interp,build	[]	1	match		0	match	
+00561_direct_call_keeps_span	success	run	run,interp,build	[]	1	match		0	match	
+00564_generated_lambda_label_ignores_allocation_order	success	run	run,interp,build	[]	1	match		0	match	
+00565_same_range_generated_peers	success	run	run,interp,build	[]	1	match		0	match	
+00567_fz_f98_range_map_converges	success	run	run,interp,build	[]	1	diff		0	match	
+00570_actor_ring	success	run	run,interp,build	[]	1	match		0	match	
+00572_drive_harness_raw_drive_probe	success	run	run,interp,build	[]	1	match		0	match	
+00573_drive_harness_capture_probe	success	run	run,interp,build	[]	1	diff		0	match	
+00574_drive_harness_open_root_probe	success	run	run,interp,build	[]	1	match		no mechanical candidate		
+00577_bitstring_float_modifier	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00578_macro_expansion_distinct_lambda_denotations	success	run	run,interp,build	[]	1	match		0	match	
+00580_typed_clauses_partition_dispatch	success	run	run,interp,build	[]	1	match		0	match	
+00581_guardless_wildcard_hides_guarded_clause	success	run	run,interp,build	[]	1	match		0	match	
+00582_specd_function_redundant_clause	success	run	run,interp,build	[]	1	match		0	match	
+00583_macro_hygiene_read_t	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00584_macro_hygiene_step	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00585_macro_hygiene_var_bang	success	run	run,interp,build	[]	1	match		0	match	
+00586_macro_hygiene_capture_collision	success	run	run,interp,build	[]	1	match		0	match	
+00587_macro_hygiene_case_pattern	success	run	run,interp,build	[]	1	match		0	match	
+00588_macro_hygiene_bitstring_size	success	run	run,interp,build	[]	1	match		0	match	
+00589_macro_false_is_falsy	success	run	run,interp,build	[]	1	match		0	match	
+00590_quote_body_macro_call_left_of_match	success	run	run,interp,build	[]	1	match		0	match	
+00591_quote_body_case_fn_bitstring	success	run	run,interp,build	[]	1	match		0	match	
+00592_quote_unquote_captures_enclosing_lambda_var	success	run	run,interp,build	[]	1	match		0	match	
+00593_quote_unquote_lambda_occurrences_distinct	success	run	run,interp,build	[]	1	match		0	match	
+00594_macro_returns_bare_literal	success	run	run,interp,build	[]	1	match		0	match	
+00595_macro_quotes_bare_def_head	success	run	run,interp,build	[]	1	match		no mechanical candidate		
+00596_special_forms_three_spellings_agree	success	run	run,interp,build	[]	1	match		0	match	
+00597_special_forms_quote_three_spellings_agree	success	run	run,interp,build	[]	1	match		0	match	
+00598_special_forms_macro_receives_do_and_else	success	run	run,interp,build	[]	1	match		0	match	
+00599_special_form_shape_mismatch_is_unbound	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00600_special_form_do_value_not_clause_list_is_unbound	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00601_protocol_impl_lib_protocol_missing_callback	success	run	run,interp,build	[]	1	diff		1	match	
+00602_protocol_impl_unknown_protocol	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00603_defimpl_of_non_protocol_module	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00604_send_receiver_not_a_pid_error	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00605_libc_abs_arg_outside_declared_domain	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+00606_extern_return_binds_to_caller	success	run	run,interp,build	[]	1	diff		0	match	
+00607_static_reach_shared_chain_callees_first	success	run	run,interp,build	[]	1	diff		0	match	
+00608_static_reach_shared_chain_callers_first	success	run	run,interp,build	[]	1	diff		0	match	
+00609_static_reach_chain_into_recursion_callees_first	success	run	run,interp,build	[]	1	diff		0	match	
+00610_static_reach_chain_into_recursion_callers_first	success	run	run,interp,build	[]	1	diff		0	match	
+00611_static_reach_edge_added_later_before	success	run	run,interp,build	[]	1	diff		0	match	
+00612_static_reach_edge_added_later_after	success	run	run,interp,build	[]	1	diff		0	match	
+00622_guard_extern_of_another_class_is_refused	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+00625_c_extern_refuses_a_tuple_parameter	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+00634_top_level_expressions_and_main_name_both	diagnostic	run	run,interp,build	[]	1	match		0	diff	
+00635_top_level_macro_call_is_a_statement	success	run	run,interp,build	[]	1	diff		1	diff	
+00636_value_boolean_operators_are_refused_in_guards	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00640_value_boolean_operators_are_refused_in_case_guards	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00641_value_boolean_operators_are_refused_in_receive_guards	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00643_a_clause_list_line_must_be_a_head_or_a_body_line	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+00647_require_of_a_module_defined_in_the_same_context_is_refused	diagnostic	run	run,interp,build	[]	1	match	match	1	match	match
+00648_require_of_a_macro_module_defined_in_the_same_context_is_refused	diagnostic	run	run,interp,build	[]	1	match	match	1	match	match
+00649_import_of_a_module_defined_in_the_same_context_is_refused	diagnostic	run	run,interp,build	[]	1	match	match	1	match	match
+00650_a_module_cannot_require_a_module_nested_inside_it	diagnostic	run	run,interp,build	[]	1	match	match	1	match	match
+00651_a_spec_form_predicate_in_a_guard_is_the_row_its_is_guard_is	success	run	run,interp,build	[]	1	diff		1	diff	
+00666_a_variable_before_the_binary_concat_has_no_size	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00667_an_underscore_before_the_binary_concat_has_no_size	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00668_a_number_operand_of_the_binary_concat_is_refused	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00669_an_atom_operand_of_the_binary_concat_is_refused	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00670_a_list_operand_of_the_binary_concat_is_refused	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00671_a_tuple_operand_of_the_binary_concat_is_refused	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00672_a_variable_before_the_list_concat_is_not_a_literal_list	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00673_a_binary_before_the_list_concat_is_not_a_literal_list	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00674_a_written_out_binary_concat_call_in_a_pattern_is_refused	diagnostic	run	run,interp,build	[]	1	match		0	diff	
+00708_a_raise_during_macro_expansion_is_a_compile_error	diagnostic	run	run,interp,build	[]	1	match		1	match	match
+00755_integer_parse_past_64_bits_raises_instead_of_wrapping	abort	run	run,interp,build	[]	1	diff		0	diff	
+00756_integer_parse_below_the_64_bit_range_raises_instead_of_wrapping	abort	run	run,interp,build	[]	1	diff		0	diff	
+00768_non_strict_parsing_is_not_defined_and_says_so	abort	run	run,interp,build	[]	1	match		0	match	
+00769_the_regex_switch_type_is_not_defined_and_says_so	abort	run	run,interp,build	[]	1	match		0	match	
+00776_a_missing_file_raises_when_the_stream_is_enumerated	abort	run	run,interp,build	[]	1	diff		1	match	
+00784_puts_of_a_map_raises_protocol_undefined	abort	run	run,interp,build	[]	1	match		1	match	match
+00785_puts_of_a_list_aborts_because_chardata_is_not_built	abort	run	run,interp,build	[]	1	diff		0	diff	
+00813_a_catch_with_three_heads_is_refused	diagnostic	run	run,interp,build	[]	1	match		1	match	match
+00814_a_catch_section_that_is_not_clauses_is_refused	diagnostic	run	run,interp,build	[]	1	match		1	match	match
+00829_a_rescue_head_that_is_not_a_rescue_shape_is_refused	diagnostic	run	run,interp,build	[]	1	match		1	match	match
+00830_a_try_with_only_a_do_block_is_refused	diagnostic	run	run,interp,build	[]	1	match		1	match	match
+00839_a_variable_bound_in_a_try_body_is_unbound_after_the_try	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00866_a_call_on_a_value_that_is_never_a_module_is_refused	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00869_a_field_read_in_a_function_a_module_value_call_passes_an_integer_is_a_compile_error	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+00871_apply_with_arguments_not_written_out_is_refused	diagnostic	run	run,interp,build	[]	1	match		0	diff	
+00873_a_second_definition_of_a_function_is_refused	diagnostic	run	run,interp,build	[]	1	match		0	diff	
+00874_defoverridable_of_a_function_not_yet_defined_is_refused	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00875_a_function_is_not_overridden_by_a_macro	diagnostic	run	run,interp,build	[]	1	match		1	match	
+00881_a_struct_module_that_defines_its_own_struct_function_is_refused	diagnostic	run	run,interp,build	[]	1	match		0	diff	
+00886_stacktrace_is_the_empty_list	success	run	run,interp,build	[]	1	diff		0	diff	
+00887_stacktrace_outside_a_rescue_or_catch_clause_is_refused	diagnostic	run	run,interp,build	[]	1	match		1	match	match
+00888_stacktrace_in_a_pattern_is_refused	diagnostic	run	run,interp,build	[]	1	match		1	match	match
+00890_a_program_that_only_throws_compiles_no_error_handling	success	run	run,interp,build	[]	1	match		0	match	
+00891_an_uncaught_library_exception_is_worded_by_its_own_module	abort	run	run,interp,build	[]	1	match		1	match	match
+00894_a_reraised_plain_value_is_worded_as_an_erlang_error	abort	run	run,interp,build	[]	1	match		1	match	match
+00896_a_definition_whose_catch_section_is_not_clauses_is_refused_naming_the_definition	diagnostic	run	run,interp,build	[]	1	match		1	match	match
+00900_a_self_send_copies_its_message_as_a_send_to_another_process_does_and_the_senders_list_stays_intact	success	run	run,interp,build	[]	1	diff		1	diff	
+00901_a_matched_reply_is_gifted_by_the_sender_and_grafted_by_the_parent	success	run	run,interp,build	[]	1	diff		0	match	
+00902_an_unmatched_message_is_gifted_whole_and_waits_in_the_mailbox	success	run	run,interp,build	[]	1	diff		0	match	
+00903_a_receiver_left_parked_with_queued_gifts_drops_them_at_teardown	success	run	run,interp,build	[]	1	diff		0	match	
+00904_a_receive_guard_reads_the_receivers_pid_even_when_a_sender_runs_the_probe	success	run	run,interp,build	[]	1	diff		0	match	
+00905_a_receiver_parked_on_a_pinned_list_is_collected_and_still_matches	success	run	run,interp,build	[]	1	diff		0	match	
+00906_a_resource_dropped_mid_run_runs_its_destructor_once_when_a_collection_frees_it	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+00907_resources_alive_at_exit_run_their_destructors_when_the_exit_sweep_releases_them	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+00908_a_live_bitstring_whose_first_word_reads_like_a_forwarding_marker_survives_collections	success	run	run,interp,build	[]	1	diff		0	match	
+00909_live_structs_whose_schema_ids_and_first_field_read_like_a_forwarding_marker_survive_collections	success	run	run,interp,build	[]	1	diff		0	diff	
+00910_many_senders_into_one_guarded_receive_gift_one_message_each_and_leave_the_misses_queued	success	run	run,interp,build	[]	1	diff		0	match	
+00911_two_processes_pass_a_large_list_back_and_forth_and_each_message_crosses_in_one_gift	success	run	run,interp,build	[]	1	diff		0	match	
+00912_a_map_holding_a_static_closure_and_a_static_struct_keeps_both_in_place_across_collections	success	run	run,interp,build	[]	1	diff		0	match	
+01012_a_for_uniq_option_is_refused_at_compile_time	diagnostic	run	run,interp,build	[]	1	match		0	diff	
+01013_a_for_bitstring_generator_is_refused_at_compile_time	diagnostic	run	run,interp,build	[]	1	match		0	diff	
+01014_a_for_with_into_and_reduce_is_refused_at_compile_time	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01029_inspect_refuses_an_option_other_than_limit	abort	run	run,interp,build	[]	1	match		0	diff	
+01030_inspect_refuses_a_limit_that_is_not_a_count_or_infinity	abort	run	run,interp,build	[]	1	match		0	diff	
+01084_a_bodys_integer_sum_past_the_word_raises_arithmetic_error	abort	run	run,interp,build	[]	1	match		0	diff	
+01086_an_extern_that_declares_raises_raises_the_exception_it_names	abort	run	run,interp,build	[]	1	diff		no mechanical candidate		
+01087_a_float_extern_that_declares_raises_raises_the_exception_it_names	abort	run	run,interp,build	[]	1	diff		no mechanical candidate		
+01089_raises_on_a_result_that_is_not_a_number_is_refused	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01090_raises_names_an_exception_alias_not_an_atom	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01091_an_extern_failure_message_is_a_literal_string	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01095_a_guard_sum_past_the_word_does_not_match	success	run	run,interp,build	[]	1	diff		0	diff	
+01097_a_guard_calls_the_operator_the_program_imports	success	run	run,interp,build	[]	1	diff		1	diff	
+01099_a_c_extern_that_returns_a_tuple_is_refused	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01105_a_conversion_outside_the_64_bit_range_raises_in_a_body_and_leaves_a_guard_clause_unmatched	success	run	run,interp,build	[]	1	diff		0	diff	
+01110_an_any_passed_to_a_typed_extern_is_a_function_clause_error	abort	run	run,interp,build	[]	1	match		no mechanical candidate		
+01112_integer_to_string_of_a_received_float_raises_an_argument_error_rescue_catches	success	run	run,interp,build	[]	1	diff		0	match	
+01136_macro_escape_refuses_a_pid	abort	run	run,interp,build	[]	0	match		no mechanical candidate		
+01142_a_call_on_an_atom_that_names_no_module_is_refused	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01157_a_literal_with_an_atom_key_violates_a_spec_whose_map_type_writes_only_binary_keys	diagnostic	run	run,interp,build	[]	0	diff		no mechanical candidate		
+01161_walking_a_binary_allocates_nothing_per_step	success	run	run,interp,build	[]	1	diff		1	diff	
+01162_a_binary_field_nothing_reads_is_only_checked	success	run	run,interp,build	[]	0	diff		0	match	
+01163_a_string_literal_segment_is_tested_as_integers	success	run	run,interp,build	[]	1	diff		1	diff	
+01164_a_json_string_is_sliced_once_per_run_of_plain_bytes	success	run	run,interp,build	[]	1	diff		1	diff	
+01165_a_clause_body_reads_only_the_bitstring_fields_it_uses	success	run	run,interp,build	[]	1	diff		1	diff	
+01168_a_whole_byte_integer_field_is_read_the_same_from_every_binary	success	run	run,interp,build	[]	0	diff		0	diff	
+01169_a_value_that_is_not_a_binary_misses_every_binary_match	success	run	run,interp,build	[]	0	diff		0	match	
+01176_duplicating_a_string_allocates_exactly_the_result	success	run	run,interp,build	[]	1	diff		1	diff	
+01177_an_operation_that_is_only_an_extern_is_not_a_call_that_splits_its_caller	success	run	run,interp,build	[]	1	diff		1	diff	
+01179_a_sum_or_product_that_overflows_raises_from_the_caller_that_computes_it_inline	success	run	run,interp,build	[]	1	diff		0	diff	
+01180_walking_a_binary_allocates_no_binary_on_any_path	success	run	run,interp,build	[]	1	diff		1	diff	
+01187_a_binary_that_is_measured_and_used_whole_is_never_built_again	success	run	run,interp,build	[]	1	diff		1	diff	
+01188_a_macro_that_calls_the_module_it_is_expanding_in_is_refused	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01189_a_macro_whose_helper_calls_the_module_being_defined_is_refused	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01190_a_macro_that_calls_an_undefined_module_names_that_module	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01191_a_macro_that_captures_a_function_of_the_module_being_defined_is_refused	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01192_a_macro_that_names_the_module_being_defined_at_run_time_is_refused	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01193_a_rest_that_a_later_question_matches_again_is_built_by_no_path	success	run	run,interp,build	[]	1	diff		1	diff	
+01200_a_non_ascii_character_in_a_name_is_named_whole_and_underlined	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01201_an_error_after_a_non_ascii_string_is_underlined_under_its_own_text	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01206_an_alias_with_a_non_ascii_character_is_rejected	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01209_a_name_mixing_scripts_is_rejected	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01212_a_malformed_unicode_escape_is_rejected	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01213_a_unicode_escape_above_the_last_code_point_is_rejected	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01214_a_unicode_escape_of_a_surrogate_is_rejected	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01216_a_question_mark_before_a_newline_is_rejected	diagnostic	run	run,interp,build	[]	1	match		0	match	
+01217_an_unknown_escape_in_a_character_literal_is_rejected	diagnostic	run	run,interp,build	[]	1	match		0	match	
+01219_an_alias_with_a_question_mark_is_rejected	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01220_a_second_question_mark_after_a_name_is_rejected	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01222_a_ligature_cannot_be_a_name	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01223_an_ordinal_indicator_cannot_continue_a_name	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01224_a_bopomofo_letter_cannot_be_a_name	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01226_a_malformed_hex_escape_is_rejected	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01227_a_braced_hex_escape_of_a_surrogate_is_rejected	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01228_a_quoted_atom_with_a_byte_that_breaks_utf8_is_rejected	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01229_a_hex_escape_in_a_character_literal_is_rejected	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01254_a_long_body_copies_its_frame_forward_when_a_collection_kept_it	success	run	run,interp,build	[]	1	diff		0	match	
+01255_a_body_frame_is_not_given_back_while_later_steps_still_read_it	success	run	run,interp,build	[]	1	diff		0	match	
+01256_a_list_the_body_no_longer_uses_is_not_kept_by_its_frame	success	run	run,interp,build	[]	1	diff		0	match	
+01257_ja-a_receive_builds_one_frame_however_many_clauses_it_has	success	run	run,build	[]	1	diff		1	diff	
+01258_an_unraised_try_builds_no_continuation	success	run	run,interp,build	[]	1	diff		1	diff	
+01264_raises_on_a_pid_result_is_refused	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01265_a_list_that_reaches_a_c_pointer_parameter_raises_function_clause_error_and_is_never_passed_to_c	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+01266_a_c_pointer_sent_as_a_message_is_an_integer_word_and_equal_to_itself	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+01280_a_guard_on_a_list_head_nested_in_tuples_splits_clauses	success	run	run,interp,build	[]	1	diff		0	match	
+01282_ten_thousand_puts_allocate_a_path_of_nodes_each_not_the_map	success	run	run,interp,build	[]	1	diff		1	diff	
+01290_a_caller_reads_a_recursive_decoders_return_type_once	success	run	run,interp,build	[]	0	diff		0	match	
+01291_nested_recursive_decoders_conclude_together	success	run	run,interp,build	[]	1	diff		0	match	
+01292_a_three_function_cycle_concludes_together	success	run	run,interp,build	[]	0	match		no mechanical candidate		
+01293_enum_map_over_two_hundred_thousand_elements_does_not_overflow_the_stack	success	run	run,interp,build	[]	1	diff		0	match	
+01294_enum_filter_over_four_hundred_thousand_elements_does_not_overflow_the_stack	success	run	run,interp,build	[]	1	diff		0	match	
+01295_a_string_duplicated_a_hundred_thousand_times_reports_its_size	success	run	run,interp,build	[]	0	match		no mechanical candidate		
+01296_a_list_a_continuation_captures_is_rewritten_in_place_unless_a_call_aliases_it	success	run	run,interp,build	[]	1	diff		0	match	
+01297_a_map_literal_with_one_key_reports_its_keys	success	run	run,interp,build	[]	1	match		0	match	
+01298_ten_calls_past_the_input_row_budget_collapse_the_same_rows	success	run	run,interp,build	[]	0	match		no mechanical candidate		
+01299_closures_that_capture_each_other_across_a_recursion_settle_on_every_path	success	run	run,interp,build	[]	1	diff		0	match	
+01300_a_defp_is_not_callable_from_outside_its_module	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01301_a_defp_is_not_callable_from_another_module	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01304_a_variable_bound_and_never_read_warns	success	run	run,interp,build	[]	1	diff		0	match	
+01305_a_binding_that_shadows_a_variable_and_is_never_read_says_so	success	run	run,interp,build	[]	1	diff		0	match	
+01306_a_variable_named_with_an_underscore_does_not_warn	success	run	run,interp,build	[]	1	diff		0	match	
+01307_a_variable_read_by_a_guard_a_pin_or_a_fn_is_used	success	run	run,interp,build	[]	1	diff		0	match	
+01308_each_clause_is_judged_on_its_own	success	run	run,interp,build	[]	1	diff		0	match	
+01310_a_declared_failure_raises_the_struct_its_exception_declares	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+01311_a_failure_the_compiler_raises_is_the_struct_its_module_declares	success	run	run,interp,build	[]	1	diff		1	diff	
+01312_a_macro_helper_that_builds_a_struct_is_compiled_while_the_program_session_is_busy	success	run	run,interp,build	[]	1	diff		0	match	
+01313_an_error_in_code_a_macro_quoted_is_reported_at_the_call	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01314_raising_a_module_nothing_defines_is_reported_at_the_raise	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01315_a_rescue_clause_that_names_a_module_nothing_defines_is_refused_at_the_name	diagnostic	run	run,interp,build	[]	1	match		0	diff	
+01316_a_rescue_clause_that_names_a_module_with_no_struct_is_refused_at_the_name	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01317_a_spec_naming_a_type_in_a_module_nothing_defines_is_refused_once_at_the_name	diagnostic	run	run,interp,build	[]	1	match		0	diff	
+01318_a_spec_on_a_function_nothing_calls_is_still_checked	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01319_a_type_nothing_uses_is_still_checked	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01321_a_json_integer_beyond_64_bits_is_an_unexpected_sequence	success	run	run,interp,build	[]	0	diff		no mechanical candidate		
+01331_a_middle_slice_of_a_binary_is_a_view_of_its_bytes	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+01332_appending_to_a_binary_writes_into_its_spare_room_unless_it_was_sent_away	success	run	run,interp,build	[]	1	diff		1	diff	
+01334_json_encode_allocates_one_buffer_whatever_the_value	success	run	run,interp,build	[]	1	diff		1	diff	
+01335_building_a_binary_from_integer_segments_boxes_no_integer	success	run	run,interp,build	[]	1	diff		1	diff	
+01337_a_json_string_decodes_in_one_pass_and_one_without_escapes_is_a_view	success	run	run,interp,build	[]	1	diff		1	diff	
+01339_binary_copy_allocates_one_buffer_of_the_whole_result	success	run	run,interp,build	[]	1	diff		1	diff	
+01359_a_call_outside_a_recursive_type_violates_its_spec	diagnostic	run	run,interp,build	[]	0	diff		no mechanical candidate		
+01361_byte_size_of_an_atom_is_refused_at_compile_time	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01362_binary_copy_of_an_integer_is_refused_at_compile_time	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01363_a_resource_destructor_that_captures_a_value_is_refused_with_an_argument_error	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+01365_enum_to_list_builds_a_ranges_list_once	success	run	run,interp,build	[]	1	diff		1	diff	
+01369_a_struct_field_default_that_is_a_reference_is_refused	diagnostic	run	run,interp,build	[]	1	match	match	no mechanical candidate		
+01370_a_struct_field_default_that_is_a_function_is_refused	diagnostic	run	run,interp,build	[]	1	match	match	no mechanical candidate		
+01371_a_struct_field_default_that_calls_its_own_module_is_refused	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01372_a_struct_field_default_that_raises_stops_the_compile	diagnostic	run	run,interp,build	[]	1	match	match	no mechanical candidate		
+01374_a_guard_tests_only_an_operand_that_may_not_be_a_boolean	success	run	run,interp,build	[]	0	diff		0	match	
+01375_a_rest_handed_to_a_case_arm_is_built_only_if_the_arm_asks_for_it	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+01376_a_loop_through_a_self_tail_call_yields_and_resumes	success	run	run,interp,build	[]	1	diff		0	match	
+01377_a_join_after_branches_builds_no_continuation_of_its_own	success	run	run,interp,build	[]	1	diff		1	diff	
+01383_a_spec_naming_a_type_its_module_does_not_define_is_refused	diagnostic	run	run,interp,build	[]	0	diff		no mechanical candidate		
+01384_a_spec_type_variable_when_does_not_declare_is_refused	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01385_a_var_type_variable_used_once_is_refused	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01386_a_function_type_with_its_arrow_after_the_parentheses_is_refused	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01392_a_defguardp_body_that_is_not_guard_safe_is_refused_where_a_guard_uses_it	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01400_a-aot_main_float_halt_kind	success	run	build	[]	1	match		0	match	
+01401_a-resource_aot_dtor	success	run	build	[]	1	diff		no mechanical candidate		
+01403_alias	success	run	run,interp,build	[]	1	match		0	match	
+01405_append	success	run	run,interp,build	[]	1	diff		1	diff	
+01407_ast_eval	success	run	run,interp,build	[]	1	match		0	match	
+01408_attributes	success	run	run,interp,build	[]	1	match		1	match	
+01412_binary_tail_sharing	success	run	run,interp,build	[]	1	diff		1	diff	
+01414_bitstring_call_after_binary	success	run	run,interp,build	[]	1	match		0	match	
+01417_boolean_operators	success	run	run,interp,build	[]	1	match		0	match	
+01418_boxed_predicate_cps_sharing	success	run	run,interp,build	[]	1	match		no mechanical candidate		
+01420_brand_rejects_a_bare_inner	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01421_bsx_guard_eq	success	run	run,interp,build	[]	1	diff		1	diff	
+01422_bsx_nested_eq	success	run	run,interp,build	[]	1	diff		1	diff	
+01423_bsx_nested_match	success	run	run,interp,build	[]	1	diff		1	diff	
+01424_c_int_negative_return	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+01426_case_tuple_pattern_sequential	success	run	run,interp,build	[]	1	match		0	match	
+01427_case_with_total	success	run	run,interp,build	[]	1	match		0	match	
+01428_classify_two_clause	success	run	run,interp,build	[]	1	match		0	match	
+01429_closure_capture_requirement_projection	success	run	run,interp,build	[]	1	diff		0	match	
+01430_closure_environment_identity	success	run	run,interp,build	[]	1	diff		0	match	
+01433_closure_render_arity	success	run	run,interp,build	[]	1	diff		0	diff	
+01434_closure_threaded_recursion	success	run	run,interp,build	[]	1	diff		0	match	
+01435_closure_threaded_recursion_callable	success	run	run,interp,build	[]	1	diff		0	match	
+01436_closure_threaded_recursion_capture	success	run	run,interp,build	[]	1	diff		0	match	
+01437_closure_typed_captures	success	run	run,interp,build	[]	1	match		0	match	
+01438_cold_fn	success	run	run,interp,build	[]	1	diff		0	match	
+01439_concurrency_ping_pong	success	run	run,interp,build	[]	1	match		0	match	
+01441_cross_module_macro	success	run	run,interp,build	[]	1	match		0	match	
+01442_curried_add	success	run	run,interp,build	[]	1	match		1	match	
+01443_dead_closure_capture_empty_list	success	run	run,interp,build	[]	1	diff		0	match	
+01444_defstruct_macro_runtime	success	run	run,interp,build	[]	1	diff		1	diff	
+01445_defstruct_runtime	success	run	run,interp,build	[]	1	diff		0	match	
+01446_destructure_cons	success	run	run,interp,build	[]	1	match		0	match	
+01447_destructure_mixed	success	run	run,interp,build	[]	1	match		0	match	
+01448_destructure_tuple	success	run	run,interp,build	[]	1	match		0	match	
+01453_empty_list_distinct_from_nil	success	run	run,interp,build	[]	1	diff		0	diff	
+01454_enum_builder_allocations	success	run	run,interp,build	[]	1	diff		1	diff	
+01456_enum_list_allocations	success	run	run,interp,build	[]	1	diff		1	diff	
+01458_enum_reduce_halt_arm_order	success	run	run,interp,build	[]	1	diff		0	match	
+01459_enum_reduce_suspend	success	run	run,interp,build	[]	1	diff		1	diff	
+01460_enum_sort	success	run	run,interp,build	[]	1	diff		1	diff	
+01461_enum_sort_range	success	run	run,interp,build	[]	1	match		0	match	
+01466_extern_float_lanes	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+01467_fib_tailrec	success	run	run,interp,build	[]	1	diff		0	match	
+01468_file_handle	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+01469_file_resource_lifecycle	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+01470_file_runtime	success	run	run,interp,build	[]	1	diff		1	diff	
+01471_filter	success	run	run,interp,build	[]	1	diff		1	diff	
+01473_float_negation	success	run	run,interp,build	[]	1	diff		0	match	
+01474_float_remainder	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+01476_fn_ref_ampersand	success	run	run,interp,build	[]	1	match		0	match	
+01477_forged_quoted_callable_is_rejected	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01478_fz_f98_map_reduce	success	run	run,interp,build	[]	1	diff		0	match	
+01479_fz_f98_range_reduce2	success	run	run,interp,build	[]	1	diff		0	match	
+01480_fz_f98_range_reduce_scalar	success	run	run,interp,build	[]	1	diff		0	match	
+01482_guard_calls_pure_user_fn	success	run	run,interp,build	[]	1	match		1	match	
+01484_guard_helper_pins_nothing	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01485_guard_helper_wider_than_caller	success	run	run,interp,build	[]	1	match		1	match	
+01486_guard_macro_expands_to_guard_code	success	run	run,interp,build	[]	1	diff		0	match	
+01487_guard_plan_inputs	success	run	run,interp,build	[]	1	diff		1	diff	
+01489_head_guard_pins_nothing	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01490_head_guard_pins_nothing_dead_clause	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01491_head_pins_nothing	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01492_head_size_pins_nothing	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01493_hello	success	run	run,interp,build	[]	1	diff		0	diff	
+01495_hot_fn	success	run	run,interp,build	[]	1	diff		0	match	
+01496_if_constant_cond_with_call	success	run	run,interp,build	[]	1	match		0	match	
+01497_if_tail_call_in_arm_narrowed	success	run	run,interp,build	[]	1	diff		0	match	
+01498_if_tail_call_in_arm_unnarrowed	success	run	run,interp,build	[]	1	diff		0	match	
+01499_ignored_call_result_lane_less_return	success	run	run,interp,build	[]	1	diff		0	match	
+01500_import	success	run	run,interp,build	[]	1	match		0	match	
+01501_impossible_map_clause	success	run	run,interp,build	[]	1	diff		0	match	
+01502_inline_list_reuse	success	run	run,interp,build	[]	1	diff		1	diff	
+01503_inline_outcome_bindings	success	run	run,interp,build	[]	1	match		0	match	
+01504_interp_only_main	success	run	run,interp,build	[]	1	diff		0	match	
+01505_item_macro_source	success	run	run,interp,build	[]	1	diff		1	diff	
+01507_json_decode_cost	success	run	run,interp,build	[]	1	diff		1	diff	
+01522_juxtaposed_expressions	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01523_keyword_lists	success	run	run,interp,build	[]	1	match		0	match	
+01527_list_literal_trailing_call	success	run	run,interp,build	[]	1	match		0	match	
+01528_list_ownership_edges	success	run	run,interp,build	[]	1	match		0	match	
+01529_list_primitives	success	run	run,interp,build	[]	1	match		1	match	
+01530_list_retention_ownership	success	run	run,interp,build	[]	1	match		0	match	
+01531_list_retention_receive_capture	success	run	run,interp,build	[]	1	diff		0	match	
+01533_macro_inc	success	run	run,interp,build	[]	1	match		0	match	
+01537_make_ref_distinct	success	run	run,interp,build	[]	1	match		0	match	
+01538_map_atom_order	success	run	run,interp,build	[]	1	diff		1	diff	
+01542_map_key_unreached	success	run	run,interp,build	[]	1	diff		1	diff	
+01543_map_structural_keys	success	run	run,interp,build	[]	1	diff		0	match	
+01545_map_three_path_parity	success	run	run,interp,build	[]	1	match		0	match	
+01548_mixed_numeric_precision	success	run	run,interp,build	[]	1	match		0	match	
+01550_module_info	success	run	run,interp,build	[]	1	match		1	match	
+01551_module_local_item_macro	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01552_modules	success	run	run,interp,build	[]	1	match		0	match	
+01553_multi_caller_spec_divergent	success	run	run,interp,build	[]	1	match		1	match	
+01554_multi_clause	success	run	run,interp,build	[]	1	diff		0	match	
+01555_multi_clause_body_with_call	success	run	run,interp,build	[]	1	match		0	match	
+01556_multi_relay	success	run	run,interp,build	[]	1	match		0	match	
+01557_mutual_recursion	success	run	run,interp,build	[]	1	match		0	match	
+01558_native_tuple_accumulator_tail	success	run	run,interp,build	[]	1	diff		0	match	
+01559_negate_case_guard	success	run	run,interp,build	[]	1	diff		0	match	
+01562_nested_modules	success	run	run,interp,build	[]	1	match		0	match	
+01563_nested_tuple_producer	success	run	run,interp,build	[]	1	match		0	match	
+01567_opaque_fn_all_divergent	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01568_opaque_fn_each_discarded_return	success	run	run,interp,build	[]	1	diff		1	diff	
+01569_opaque_fn_mixed_return	success	run	run,interp,build	[]	1	diff		1	diff	
+01571_pipe_headless_case	success	run	run,interp,build	[]	1	diff		0	match	
+01572_polymorphic	success	run	run,interp,build	[]	1	match		0	match	
+01573_process_heap_stats	success	run	run,interp,build	[]	1	diff		1	diff	
+01574_protocol_impl_identity_boundary	success	run	run,interp,build	[]	1	diff		1	diff	
+01576_provider_macros_item_macro	success	run	run,interp,build	[]	1	match		0	match	
+01577_quicksort	success	run	run,interp,build	[]	1	diff		1	diff	
+01578_quoted_guard_helper_keeps_its_provider	success	run	run,interp,build	[]	1	match		1	match	
+01579_quoted_helper_keeps_its_provider	success	run	run,interp,build	[]	1	match		0	match	
+01580_quoted_macro_keeps_its_provider	success	run	run,interp,build	[]	1	match		0	match	
+01583_receive_binary_pattern	success	run	run,interp,build	[]	1	diff		0	match	
+01584_receive_bitstring_matcher	success	run	run,interp,build	[]	1	diff		0	match	
+01585_receive_float_pattern	success	run	run,interp,build	[]	1	diff		0	match	
+01587_receive_interleaved_tuple_arity	success	run	run,interp,build	[]	1	diff		0	match	
+01588_receive_list_cons_pattern	success	run	run,interp,build	[]	1	diff		0	match	
+01589_receive_map_heap_keys	success	run	run,interp,build	[]	1	diff		0	match	
+01590_receive_map_pattern	success	run	run,interp,build	[]	1	diff		0	match	
+01591_receive_mixed_constructors	success	run	run,interp,build	[]	1	diff		0	match	
+01592_receive_outcome_identity	success	run	run,interp,build	[]	1	diff		1	diff	
+01593_receive_shared_tuple_arity	success	run	run,interp,build	[]	1	match		0	match	
+01599_repr_seam_enum_count_after_reduce2	success	run	run,interp,build	[]	1	diff		0	match	
+01600_resource_claim	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+01601_resource_index_payload_private	success	run	run,interp,build	[]	1	diff		1	diff	
+01602_resource_lifecycle	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+01605_returned_tuple_field_keys_its_users_apart	success	run	run,interp,build	[]	1	diff		0	match	
+01606_reverse	success	run	run,interp,build	[]	1	diff		1	diff	
+01609_sample_tests	success	test	run,interp,build	[]	1	diff		1	diff	
+01610_sample_tests_module	success	test	run,interp,build	[]	1	diff		no mechanical candidate		
+01611_send_dead_unknown_pid	success	run	run,interp,build	[]	1	diff		0	match	
+01612_shared_heap_send_large_bitstring	success	run	run,interp,build	[]	1	diff		0	diff	
+01613_source_struct_pattern	success	run	run,interp,build	[]	1	diff		0	match	
+01614_source_struct_pattern_fields	success	run	run,interp,build	[]	1	diff		1	diff	
+01615_spawn2_rejected	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01616_spec_boundary	success	run	run,interp,build	[]	1	diff		0	match	
+01617_spec_mixed_protocol_concrete_violation	diagnostic	run	run,interp,build	[]	1	match		0	diff	
+01618_spec_polymorphic_clause_set_coverage	success	run	run,interp,build	[]	1	diff		0	match	
+01620_spec_violation_between_side_effects	diagnostic	run	run,interp,build	[]	1	match		1	diff	
+01621_spec_violation_cross_kind_union	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01626_struct_type_dispatch	success	run	run,interp,build	[]	1	diff		0	match	
+01627_tail_recursion	success	run	run,interp,build	[]	1	match		0	match	
+01628_tailcall_closure_captures	success	run	run,interp,build	[]	1	diff		0	match	
+01630_three_process_chain	success	run	run,interp,build	[]	1	match		0	match	
+01633_tree	success	run	run,interp,build	[]	1	diff		1	diff	
+01635_tuple_field_closure_call_unused_field	success	run	run,interp,build	[]	1	match		0	match	
+01636_tuple_param_dispatch_allocations	success	run	run,interp,build	[]	1	diff		1	diff	
+01637_type_dispatch	success	run	run,interp,build	[]	1	match		0	match	
+01638_unused_range_binding	success	run	run,interp,build	[]	1	diff		0	match	
+01639_utf8_equality	success	run	run,interp,build	[]	1	match		0	match	
+01640_utf8_literal_print	success	run	run,interp,build	[]	1	diff		0	match	
+01641_utf8_next	success	run	run,interp,build	[]	1	match		1	match	
+01642_utf8_pattern_match	success	run	run,interp,build	[]	1	match		0	match	
+01643_utf8_smart_constructor	success	run	run,interp,build	[]	1	diff		1	diff	
+01644_variadic_three_integers	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+01645_vr1_int_arith	success	run	run,interp,build	[]	1	diff		0	match	
+01646_vr2_float_arith	success	run	run,interp,build	[]	1	diff		0	match	
+01647_vr3_4_typed_capture	success	run	run,interp,build	[]	1	diff		0	match	
+01648_vr3_float_args	success	run	run,interp,build	[]	1	diff		0	match	
+01649_vr3_int_args	success	run	run,interp,build	[]	1	diff		0	match	
+01650_vr4_2_native_call	success	run	run,interp,build	[]	1	diff		0	match	
+01651_vr5a_cross_kind_eq	success	run	run,interp,build	[]	1	diff		0	match	
+01652_vr5a_typed_eq	success	run	run,interp,build	[]	1	diff		0	match	
+01653_vr5b_typed_print	success	run	run,interp,build	[]	1	diff		0	match	
+01654_wildcard_then_specific	success	run	run,interp,build	[]	1	match		0	match	
+01655_with_index_users_keep_nested_list_elements	success	run	run,interp,build	[]	1	diff		0	match	
+01656_with_index_users_key_apart_by_element	success	run	run,interp,build	[]	1	diff		0	match	
+01700_walking_a_binary_by_utf8_codepoints_allocates_nothing_per_step	success	run	run,interp,build	[]	1	diff		1	diff	
+01701_writing_a_float_segment_boxes_no_float	success	run	run,interp,build	[]	1	diff		1	diff	
+01702_a_guard_comparing_a_tuple_size_boxes_no_integer	success	run	run,interp,build	[]	1	diff		1	diff	
+01703_a_receive_binding_the_body_never_reads_is_not_stored	success	run	run,interp,build	[]	0	diff		0	match	
+01704_a_case_binding_the_arm_never_reads_is_not_handed_to_it	success	run	run,interp,build	[]	0	diff		0	match	
+01705_self_sends_without_boxing_its_pid	success	run	run,interp,build	[]	1	diff		1	diff	
+01706_a_float_carried_across_a_join_stays_raw	success	run	run,interp,build	[]	0	diff		0	match	
+01707_a_string_pattern_builds_no_rest	success	run	run,interp,build	[]	1	diff		1	diff	
+01708_a_json_unicode_escape_boxes_no_digit	success	run	run,interp,build	[]	0	diff		0	match	
+01709_appending_a_literal_makes_no_bitstring_for_it	success	run	run,interp,build	[]	1	diff		1	diff	
+01710_a_json_integer_adds_its_digits_and_overflow_raises	success	run	run,interp,build	[]	0	diff		0	diff	
+01720_a_type_in_a_module_nothing_uses_is_still_checked	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01721_an_extern_nothing_calls_is_still_checked	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01740_a_receive_clause_reads_its_variables_out_of_the_roots_it_was_gifted	success	run	run,interp,build	[]	1	diff		0	match	
+01742_a_map_lookup_by_a_number_of_unknown_kind_boxes_nothing	success	run	run,interp,build	[]	1	diff		1	diff	
+01743_a_comparison_or_inspect_of_numbers_of_unknown_kind_boxes_nothing	success	run	run,interp,build	[]	1	diff		1	diff	
+01745_a_struct_update_stores_a_number_held_in_a_register_without_boxing_it	success	run	run,interp,build	[]	0	diff		0	match	
+01746_a_thrown_exited_or_raised_number_is_not_boxed	success	run	run,interp,build	[]	1	diff		0	match	
+01747_a_sent_number_is_not_boxed_from_send_to_receive	success	run	run,interp,build	[]	0	diff		0	match	
+01749_appending_to_a_list_of_numbers_of_unknown_kind_boxes_no_scalar	success	run	run,interp,build	[]	1	diff		1	diff	
+01761_file_read_takes_the_whole_file_in_one_binary	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+01762_a_case_arm_that_never_reads_the_value_it_is_handed_runs_on_every_path	success	run	run,interp,build	[]	0	match		no mechanical candidate		
+01763_a_function_clause_runs_on_the_values_its_dispatch_read_on_every_path	success	run	run,interp,build	[]	0	match		no mechanical candidate		
+01765_a_value_read_out_of_a_list_or_map_and_handed_on_whole_is_not_built_again	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+01767_a_map_pattern_looks_a_key_up_by_the_value_of_a_pinned_variable	success	run	run,interp,build	[]	0	match		no mechanical candidate		
+01768_a_map_pattern_finds_a_one_word_key_in_a_small_map_a_large_map_and_a_struct	success	run	run,interp,build	[]	0	match		no mechanical candidate		
+01775_a_call_with_an_inline_closure_is_checked_against_its_spec	diagnostic	run	run,interp,build	[]	1	match		0	diff	
+01776_a_call_with_a_bound_closure_is_checked_against_its_spec	diagnostic	run	run,interp,build	[]	1	match		0	diff	
+01777_a_call_with_a_capture_is_checked_against_its_spec	diagnostic	run	run,interp,build	[]	1	match		0	diff	
+01778_a_call_with_a_list_and_a_closure_satisfies_its_spec	success	run	run,interp,build	[]	1	diff		0	match	
+01782_a_variable_whose_name_is_only_called_as_a_function_is_unused	success	run	run,interp,build	[]	1	diff		0	match	
+01784_a_private_macro_is_not_exported	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01801_an_atom_nested_in_lists_given_as_iodata_violates_the_spec	diagnostic	run	run,interp,build	[]	0	diff		no mechanical candidate		
+01803_a_literal_key_that_contradicts_a_map_type_domain_violates_the_spec	diagnostic	run	run,interp,build	[]	0	diff		no mechanical candidate		
+01809_an_empty_list_given_where_a_spec_says_nonempty_list_violates_the_spec	diagnostic	run	run,interp,build	[]	0	diff		no mechanical candidate		
+01817_enum_reduce_over_a_range_takes_an_operator_function_reference_as_its_reducer	success	run	run,interp,build	[]	1	match		0	match	
+01842_a_tuple_handed_through_a_cycle_travels_as_its_fields	success	run	run,interp,build	[]	1	diff		1	diff	
+01845_a_field_read_on_a_value_that_is_never_a_map_is_a_compile_error	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01850_a_field_read_in_a_function_called_only_with_an_integer_is_a_compile_error	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01880_ja-a_call_builds_a_continuation_only_when_its_callee_needs_a_frame	success	run	run,build	[]	1	diff		no mechanical candidate		
+01881_a_call_never_flows_to_a_callable_of_another_arity_in_a_guarded_clause	success	run	run,interp,build	[]	0	match		no mechanical candidate		
+01882_a_call_never_flows_to_a_callable_of_another_arity_in_a_branch	success	run	run,interp,build	[]	0	match		no mechanical candidate		
+01918_documentation_that_is_not_a_binary_false_nil_or_a_keyword_list_is_refused	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01919_a_macro_returning_a_map_without_escaping_it_is_refused	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01920_a_macro_returning_a_three_tuple_that_is_not_ast_is_refused	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01924_defining_a_module_name_twice_warns_and_keeps_the_later_definition	success	run	run,interp,build	[]	1	diff		0	match	
+01927_enum_slice_strides_over_stepped_ranges	success	run	run,interp,build	[]	0	diff		no mechanical candidate		
+01935_a_clause_line_beginning_with_an_arrow_is_a_syntax_error	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01937_a_map_update_on_a_value_that_is_never_a_map_is_a_compile_error	diagnostic	run	run,interp,build	[]	1	match		1	match	
+01946_macro_to_string_raises_until_the_formatter_is_ported	success	run	run,interp,build	[]	0	diff		no mechanical candidate		
+01960_a_closure_call_edge_names_every_activation_its_walk_read	success	run	run,interp,build	[]	1	diff		1	diff	
+01961_one_activation_has_one_executable_key_whatever_surface_its_closure_arrived_through	success	run	run,interp,build	[]	1	diff		1	diff	
+01980_a_broken_reducer_over_a_computed_list_is_a_compile_error	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+01983_dbg_prints_an_improper_list_and_answers_it	success	run	run,interp,build	[]	1	diff		0	match	
+01984_consing_onto_an_int_places_two_list_cells_and_no_scalar_box	success	run	run,interp,build	[]	1	diff		1	diff	
+02032_comparing_two_atoms_with_less_than_boxes_no_integer_from_literals_arguments_or_list_elements	success	run	run,interp,build	[]	1	diff		1	diff	
+02048_a_record_default_that_is_not_a_constant_is_refused_when_the_record_is_defined	diagnostic	run	run,interp,build	[]	0	diff		0	diff	
+02056_a_struct_expression_names_a_module_not_a_variable_as_in_elixir	diagnostic	run	run,interp,build	[]	1	match		1	match	match
+02062_a_reducer_function_value_chosen_at_runtime_drives_enum_reduce_over_a_range	success	run	run,interp,build	[]	1	diff		1	diff	
+02063_enum_count_remains_correct_after_enum_reduce_retains_the_same_range	success	run	run,interp,build	[]	1	diff		0	match	
+02075_a_map_update_in_a_function_called_only_with_an_integer_is_a_compile_error	diagnostic	run	run,interp,build	[]	1	match		1	match	
+02080_the_readme_selective_receive_sample_copies_only_what_the_waiting_receive_binds	success	run	run,interp,build	[]	1	diff		0	match	
+02081_the_readme_quicksort_allocates_only_its_input_cells	success	run	run,interp,build	[]	1	diff		1	diff	
+02102_a_top_level_macro_that_calls_the_module_it_is_expanding_in_is_refused	diagnostic	run	run,interp,build	[]	1	match		1	match	
+02103_a_clause_an_earlier_type_guarded_clause_always_covers_is_redundant	success	run	run,interp,build	[]	1	match		0	match	
+02104_opening_a_file_that_cannot_be_opened_takes_the_io_error_arm	success	run	run,interp,build	[]	1	match		1	match	
+02105_a_defstruct_outside_any_module_is_refused	diagnostic	run	run,interp,build	[]	1	match		1	match	
+02109_put_elem_and_setelement_store_an_integer_a_float_and_an_atom_without_boxing_it	success	run	run,interp,build	[]	0	diff		0	match	
+02114_a_chain_of_puts_onto_a_map_literal_allocates_one_map	success	run	run,interp,build	[]	1	diff		1	diff	
+02120_a_list_of_numbers_and_atoms_is_reversed_in_place_by_reusing_each_cell	success	run	run,interp,build	[]	1	diff		1	diff	
+02121_a_json_array_is_decoded_into_reused_cells_on_every_path	success	run	run,interp,build	[]	1	diff		1	diff	
+02126_a_memory_counter_that_is_switched_off_reads_disabled_and_a_scheduling_counter_still_reads_an_integer	success	run	run,interp,build	[]	1	diff		1	diff	
+02127_a_memory_counter_that_is_switched_on_reads_what_the_program_allocated	success	run	run,interp,build	[]	1	diff		1	diff	
+02128_a_count_of_all_switches_on_every_counter_there_is	success	run	run,interp,build	[]	1	diff		1	diff	
+02133_make_ref_and_a_monitor_taken_and_dropped_box_no_scalar	success	run	run,interp,build	[]	1	diff		0	match	
+02134_a_destructor_receives_its_payload_without_a_scalar_box	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+02135_size_guards_over_numbers_box_no_scalar	success	run	run,interp,build	[]	1	diff		1	diff	
+02136_tuple_element_reads_box_no_scalar	success	run	run,interp,build	[]	1	diff		1	diff	
+02137_unquoting_a_number_boxes_no_scalar	success	run	run,interp,build	[]	1	diff		1	diff	
+02138_a_macro_handles_a_bare_number_as_it_is	success	run	run,interp,build	[]	0	match		no mechanical candidate		
+02139_an_extern_declared_with_an_any_parameter_is_refused	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02151_elem_past_the_end_of_every_tuple_the_argument_can_be_is_a_compile_time_error	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02157_a_resource_made_with_a_destructor_that_arrived_in_a_message_is_made_or_refused_at_run_time_alike_on_every_path	success	run	run,interp,build	[]	1	diff		1	diff	
+02160_a_clause_no_path_of_which_satisfies_its_callee_spec_is_still_refused	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02167_two_semicolons_in_a_row_are_refused_as_elixir_refuses_them	diagnostic	run	run,interp,build	[]	1	match	match	no mechanical candidate		
+02168_a_semicolon_inside_a_list_is_refused	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02169_tuple_to_list_of_a_literal_atom_is_a_compile_time_spec_violation	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02171_erlang_element_past_the_end_of_every_tuple_the_argument_can_be_is_a_compile_time_error	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02172_erlang_element_of_index_zero_on_a_known_tuple_is_a_compile_time_error	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02175_elem_of_a_literal_atom_is_a_compile_time_spec_violation	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02176_elem_of_a_literal_float_index_is_a_compile_time_spec_violation	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02177_put_elem_of_a_literal_atom_is_a_compile_time_spec_violation	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02178_tuple_size_of_a_literal_atom_is_a_compile_time_spec_violation	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02179_erlang_element_of_a_literal_atom_is_a_compile_time_spec_violation	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02180_map_size_of_a_literal_non_map_is_a_compile_time_error	diagnostic	run	run,interp,build	[]	1	match		1	match	
+02181_length_of_a_literal_non_list_is_a_compile_time_error	diagnostic	run	run,interp,build	[]	1	match		1	match	
+02182_is_function_with_a_literal_non_integer_arity_is_a_compile_time_error	diagnostic	run	run,interp,build	[]	1	match		1	match	
+02192_every_alternative_faults_by_contract_or_in_its_body	diagnostic	run	run,interp,build	[]	0	diff		no mechanical candidate		
+02242_a_clause_that_admits_other_than_its_spec_names_is_refused	diagnostic	run	run,interp,build	[]	1	match		1	match	
+02243_a_type_written_after_a_function_parameter_is_refused_as_in_elixir	diagnostic	run	run,interp,build	[]	1	match		1	match	
+02244_a_type_inside_a_tuple_pattern_is_refused_as_in_elixir	diagnostic	run	run,interp,build	[]	1	match		1	match	
+02245_a_type_inside_a_map_pattern_is_refused_as_in_elixir	diagnostic	run	run,interp,build	[]	1	match		1	match	
+02246_a_type_inside_a_struct_pattern_is_refused_as_in_elixir	diagnostic	run	run,interp,build	[]	1	match		1	match	
+02247_a_type_in_a_case_pattern_is_refused_as_in_elixir	diagnostic	run	run,interp,build	[]	1	match		1	match	
+02248_a_type_in_an_fn_clause_pattern_is_refused_as_in_elixir	diagnostic	run	run,interp,build	[]	1	match		1	match	
+02249_a_type_in_a_receive_pattern_is_refused_as_in_elixir	diagnostic	run	run,interp,build	[]	1	match		1	match	
+02250_a_type_on_the_left_of_a_match_is_refused_as_in_elixir	diagnostic	run	run,interp,build	[]	1	match		1	match	
+02251_a_type_in_a_defimpl_function_head_is_refused_as_in_elixir	diagnostic	run	run,interp,build	[]	1	match		1	match	
+02252_a_call_in_a_pattern_is_refused_as_in_elixir	diagnostic	run	run,interp,build	[]	1	match		1	match	
+02254_a_resource_is_a_reference_in_a_guard_a_body_and_a_capture	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+02269_a_warning_for_an_empty_clause_is_kept_when_a_later_syntax_error_stops_the_file	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02305_a_percent_after_a_dot_is_not_a_function_name	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02307_a_macro_returning_a_struct_without_escaping_it_is_refused	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02308_a_struct_nested_in_a_macro_result_is_refused	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02309_a_struct_shaped_like_a_call_node_is_refused_not_called	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02320_an_extern_declared_with_an_any_result_is_refused	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02322_a_list_written_without_a_tail_reuses_the_cell_it_was_matched_from	success	run	run,interp,build	[]	1	diff		1	diff	
+02327_a_tail_call_whose_return_is_physically_its_callers_allocates_no_more_than_one_whose_return_type_is_the_same	success	run	run,interp,build	[]	1	diff		no mechanical candidate		
+02342_a_literal_zero_step_is_a_compile_error_as_in_elixir	diagnostic	run	run,interp,build	[]	1	match		1	match	
+02350_utf8_valid_answers_for_every_bitstring_and_has_no_clause_for_another_value	success	run	run,interp,build	[]	0	diff		no mechanical candidate		
+02365_a_call_every_value_that_can_reach_which_faults_is_a_compile_time_error	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02366_a_known_argument_no_clause_accepts_is_refused_whatever_the_unknown_argument_is	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02367_a_call_whose_known_arguments_fit_no_form_of_a_function_with_two_specs_is_refused	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02369_an_extern_called_with_an_argument_outside_its_domain_is_refused_whatever_the_other_argument_is	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02372_an_unknown_type_in_a_defimpl_body_s_type_declaration_is_a_compile_time_error	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02374_a_callback_naming_an_unknown_type_in_a_parameter_is_a_compile_time_error	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02375_a_callback_naming_an_unknown_type_in_its_result_is_a_compile_time_error	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02376_a_callback_naming_a_field_its_struct_does_not_have_is_a_compile_time_error	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02377_an_attribute_that_builds_a_struct_of_its_own_module_is_a_compile_time_error	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02378_a_defstruct_default_that_builds_a_struct_of_a_nested_module_is_a_compile_time_error	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02396_a_local_function_called_by_bare_name_that_an_import_also_names_is_refused_as_in_elixir	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02403_an_extern_call_whose_argument_only_partly_fits_is_refused_inside_a_closure_that_may_not_run	diagnostic	run	run,interp,build	[]	0	diff		no mechanical candidate		
+02404_a_value_that_is_a_closure_of_either_arity_keeps_both_when_it_is_handed_to_spawn	success	run	run,interp,build	[]	0	diff		no mechanical candidate		
+02426_a_call_after_an_extern_call_whose_argument_only_partly_fits_is_checked_too	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02446_an_except_import_after_an_only_import_takes_names_from_what_was_imported	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02447_a_second_except_import_keeps_what_the_first_left_out	diagnostic	run	run,interp,build	[]	1	match		no mechanical candidate		
+02493_a_function_of_256_arguments_is_refused	diagnostic	run	run,interp,build	[]	1	match		1	match	
+02494_a_closure_of_256_arguments_is_refused	diagnostic	run	run,interp,build	[]	1	match		1	diff	
+02495_a_capture_of_256_arguments_is_refused	diagnostic	run	run,interp,build	[]	1	match		1	match	
