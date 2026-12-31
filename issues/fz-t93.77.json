@@ -15,11 +15,15 @@
     {
       "text": "Reach evidence (bugs-and-cleanup, develop c5cdbae35): the u32 subset walk at emptiness.rs:765 is unreachable because sigs.rs:583 merges any two plain positive arrows of one arity into (args unioned) -\u003e (ret met). That merge is unsound when neither arrow contains the other: is_subtype((a0-\u003ea0)\u0026(a1-\u003ea1), (a0|a1)-\u003ea0) answers true for n=2..33. It is pinned by arrow_match_test R0/R1 (R1: map([int], (int-\u003eint)\u0026(binary-\u003ebinary)) gives []). With the meet made Distinct, only R0/R1 go red (746 pass): R1 becomes a false Invalid (arrow_match cannot read an overload), and the walk goes exponential (n=16 answers, n=31 did not finish). Census: an env marker firing only on LOSSY merges, over 1,959 programs (147 with @spec): 0 fires, and every exit and stdout equal to stock. The marker fires on R1. Patch (marker plus the 32-arrow red test): /Users/j5n/Workspace/fz-probes/t93-77/arrow-meet-marker-and-red.patch. The builder takes the merge, the walk and arrow matching together.",
       "timestamp": "2026-12-30T06:45:23Z"
+    },
+    {
+      "text": "B\u0026C 1798706357: STATUS: mine; stands where the 2026-12-30 re-scope left it (P3, waits until something meets arrows e.g. fz-sc8.257). REACH IS ZERO: the u32 subset walk at emptiness.rs:765 is unreachable because sigs.rs:583 merges two plain positive arrows of one arity into (args unioned) -\u003e (ret met) first; an env marker on LOSSY merges fired 0 times over 1,959 programs (147 with @spec), every exit/stdout equal to stock. That merge is the unsound part (kernel-only: is_subtype((a0-\u003ea0)\u0026(a1-\u003ea1), (a0|a1)-\u003ea0) true; pinned by arrow_match_test R0/R1). The builder takes the merge, the subset walk and arrow matching together. Patch with the marker and the 32-arrow red: fz-probes/t93-77/arrow-meet-marker-and-red.patch. The board's 'in progress' is stale: nobody is building it.",
+      "timestamp": "2026-12-31T08:39:24Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "A meet of arrows is an overload: emptiness and arrow matching read every arrow",
   "type": "bug",
-  "updated_at": "2026-12-30T06:45:23Z"
+  "updated_at": "2026-12-31T08:39:24Z"
 }
