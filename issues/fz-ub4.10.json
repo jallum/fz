@@ -2,14 +2,16 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-31T07:53:49Z",
+  "close_reason": "Superseded by the unchanged-source audit. This provisional ticket described a rewritten probe or work outside the observation and filing scope. See the original-source ledger attached to fz-ub4.",
   "created": "2026-12-31T07:34:59Z",
   "description": "In 00475, Fz run, interp and build accept the source and produce CaseClauseError. The same case in a module under Elixir 1.19.5 / OTP 28.5.0.1 is a CompileError with expected -\u003e clauses for :do in \"case\". Confirm the intended syntax and add a compiler-diagnostic oracle.",
   "id": "fz-ub4.10",
   "labels": [],
   "parent": "fz-ub4",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "An empty case is rejected at compile time as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-31T07:34:59Z"
+  "updated_at": "2026-12-31T07:53:49Z"
 }
