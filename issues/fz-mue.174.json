@@ -13,11 +13,15 @@
     {
       "text": "Draft PR #1729, head 55c946a6a, stacked on #1704 (base fz-ugf 818fa468f); retarget to develop after #1704 merges. Fixture 02555 red-\u003egreen on all three paths. Leftover (loud): a name both pinned and bare in one size; ticket proposed.",
       "timestamp": "2026-12-31T20:50:03Z"
+    },
+    {
+      "text": "CI RED at 7000ebcad (run 53051355248): the_distiller_compiles_inside_its_ceilings: derivations 20,001 vs ceiling 19,992 (+9); requests 12,240 (12,434) and reads 127,346 (127,385) inside. Develop 84f61e275 passes. Same +9 as #1704 at c7a24b1d1 (different code): cause unknown. Matrix and later binaries did not run. B\u0026C to measure which hunk adds the 9; any ceiling move is the user's.",
+      "timestamp": "2026-12-31T23:06:32Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "A bitstring segment's size may be a pinned variable, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-31T20:50:19Z"
+  "updated_at": "2026-12-31T23:06:32Z"
 }
