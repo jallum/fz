@@ -3,13 +3,13 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T07:25:27Z",
-  "description": "Fixture 01927 on ffd84d945, Elixir 1.19.5 / OTP 28.5.0.1: Enum.slice(1..9//2, 0..4//2) prints [1, 4, 7] in Elixir and [1, 5, 9] on Fz run, interp and build. The fixture records that Fz follows the corrected step * stride calculation. Check on a future pin that contains that correction, then make the fixture its own oracle.",
+  "description": "Unchanged-source audit on ffd84d945ffc56f5b46a883f49e8d3ed69d0ff2b, Elixir 1.19.5 and OTP 28.5.0.1.\n\nFz returns [1, 5, 9] for Enum.slice(1..9//2, 0..4//2). Pinned Elixir returns [1, 4, 7]. The fixture states that Fz follows the corrected step-times-stride calculation; this is a version difference rather than grounds to copy the older behavior.\n\n- fixtures/01927_enum_slice_strides_over_stepped_ranges.fz — Elixir exit 0; Fz exits run 0, interp 0, build 0.\n\nReproduce by passing the original fixture path and its declared arguments to Elixir and running its named trials in cargo test --test fixture_matrix. The parent epic carries raw captures.",
   "id": "fz-ub4.5",
   "labels": [],
   "parent": "fz-ub4",
   "priority": 2,
   "status": "open",
-  "title": "Restore the Elixir oracle when pinned Enum.slice agrees on stepped ranges",
+  "title": "Stepped Enum.slice results differ from pinned Elixir",
   "type": "task",
-  "updated_at": "2026-12-31T07:25:27Z"
+  "updated_at": "2026-12-31T07:52:21Z"
 }
