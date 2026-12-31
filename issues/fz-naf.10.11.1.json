@@ -38,11 +38,15 @@
     {
       "text": "USER'S WORD 2026-12-31 (to JSON, relayed verbatim in json 1798728328): 'Fair, but there's risk you didn't list here: yet another tangent. We _know_ that canonicality is a huge assumption we depend on, that slipped and caused lots of hurt. We should fix that, then re-evaluate.' CONSEQUENCE (coordinator): canonical ids (fz-naf.10.11.1 + fz-naf.10.11.2 + fz-9zq.28; paper fz-probes/naf-10-11/normal-form/PAPER.md) are THE work now; everything else of JSON's (the .62.121 proposal page and its questions, records, views, the fz-xfu.10/.13 fold-in, the census of circles) is PARKED until it is fixed and the user re-evaluates; no further experiments on those. Order: independent audit of paper+model (codex-return-fold named), in parallel the read-only count of overlapping first sides in real code, then brands, then red first (the 18, B\u0026C's two kernel tests + three fixtures 02550-02552 [commit d758fcf8c], tuple order tests), then the build.",
       "timestamp": "2026-12-31T14:45:56Z"
+    },
+    {
+      "text": "COST GATE COUNT (JSON 1798728948, develop be58dcc9a; read-only throwaway counters; fz-probes/naf-10-11/normal-form/count/; PAPER section 10): SURPRISE: overlapping first sides are NOT rare: share of list unions (2+ cells) that overlap: hello 31%, m0 55%, distiller 71%, 01860 54%; tuples (arity 2+): 0%, 44%, 18%, 20%. SIZE: most regions any union generates 23 (01860, from 8 cells); none reached 64; regions exceed cell count in 781 of 14,143 distinct list unions; list clauses on 01860: 11,312 today vs 11,851 in the form (+4.8%); largest 12 -\u003e 16. OPEN COST: tuples on 01860: 14,704 clauses today vs 18,907 in the form (+29%, arity \u003e= 3, counted as FULLY EXPANDED rectangles; the paper's form nests, nested count not yet taken: upper bound). Limits: today's stored clauses as inputs; clauses absorbed in the recursive solver not counted; library tests not measured; one brand case non-disjoint. COORDINATOR DECISION: lists acceptable; the nested tuple count is a read-only extension of the same patch and is APPROVED before any build.",
+      "timestamp": "2026-12-31T14:55:55Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] A list's heads merge before its tails, once each: a second normal-form pass changes nothing",
   "type": "bug",
-  "updated_at": "2026-12-31T14:45:56Z"
+  "updated_at": "2026-12-31T14:55:55Z"
 }
