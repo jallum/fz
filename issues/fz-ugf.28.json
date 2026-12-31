@@ -11,11 +11,15 @@
     {
       "text": "EP 1798678697: built, UNCOMMITTED: fixes the miscompile (fixture 02532 green on three paths) BUT 01068 activations go 118 -\u003e 188 (Stream.compose/2#lambda 3 -\u003e 22): Stream-named maps lacking :enum/:funs now (correctly) reach 'source' in lib/stream.fz:46-48. EP measuring the cause before it goes to the user: ablation; whether the growth is distinct shapes or lap-by-lap nesting; whether any new work runs on a value the program can build. A rise is the user's; and 'correctly reachable' is not 'harmless': a count that moves means behaviour changed (oracle first).",
       "timestamp": "2026-12-31T00:58:28Z"
+    },
+    {
+      "text": "RISE CAUSED (EP 1798678813; measured; worktree restored to ugf28-wip.patch): 68 of the +70 (01068 118 -\u003e 188) come from lib/stream.fz's %Stream{enum:, funs:} MISS edge: ablation (remove every %Stream on the miss) gives 120. No new activation runs on a value 01068 builds: the second lap exists only because a key question's miss edge can't record 'lacks :enum', so %Stream{} returns whole into the Stream impl; growth is distinct shapes closed at depth 2 by widening: NOT a .62.121 fold fault. PRECISE FIX = fz-ugf.5 (an exact map-key miss edge). ORDER: fz-sc8.311 -\u003e fz-ugf.5 -\u003e fz-ugf.28 -\u003e fz-ugf.6: the user's fz-sc8.311 answer is the gate. The other +2 (Enumerable.Range.reduce/3 1-\u003e2, Range.reduce/5 1-\u003e2: a plain reducer now reaches the Range impl) are UNEXPLAINED: traced on top of .5. USER'S CHOICE: (a) that order (EP recommends) or (b) land .28 now with the rise re-pinned and its cause stated, tightened by .5 later. NOTE: .28 is a develop-visible SILENT MISCOMPILE: option (a) leaves it open until .5 lands.",
+      "timestamp": "2026-12-31T01:00:21Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] A struct pattern tests that each field it writes is present, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-31T00:58:28Z"
+  "updated_at": "2026-12-31T01:00:21Z"
 }
