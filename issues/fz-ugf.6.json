@@ -9,9 +9,15 @@
   "id": "fz-ugf.6",
   "labels": [],
   "parent": "fz-ugf",
+  "comments": [
+    {
+      "text": "EP 1798677412: its first step found fz-ugf.6's neighbour defect, filed as fz-ugf.28 (struct pattern tests each written field is present): it lands FIRST as its own commit in #1704, then .6 (the Tested\u003cTy\u003e handle) on top. Stale: .6 still lists fz-ugf.13 as blocker (.13 is in #1704; the edge clears on close).",
+      "timestamp": "2026-12-31T00:37:23Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "An exact type question carries the run-time test's envelope by construction",
   "type": "task",
-  "updated_at": "2026-12-29T16:52:36Z"
+  "updated_at": "2026-12-31T00:37:23Z"
 }
