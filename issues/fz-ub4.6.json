@@ -4,6 +4,7 @@
     "fz-mue.162"
   ],
   "blocks": [],
+  "closed_at": "2026-12-31T16:09:38Z",
   "created": "2026-12-31T07:25:28Z",
   "description": "Unchanged-source audit on ffd84d945ffc56f5b46a883f49e8d3ed69d0ff2b, Elixir 1.19.5 and OTP 28.5.0.1.\n\nFz prints true followed by FunctionClauseError. Elixir prints true twice because the parent gets a pid and the child fails. Runtime parity is tracked by fz-mue.162.\n\n- fixtures/02404_a_value_that_is_a_closure_of_either_arity_keeps_both_when_it_is_handed_to_spawn.fz — Elixir exit 0; Fz exits run 0, interp 0, build 0.\n\nReproduce by passing the original fixture path and its declared arguments to Elixir and running its named trials in cargo test --test fixture_matrix. The parent epic carries raw captures.",
   "id": "fz-ub4.6",
@@ -16,8 +17,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A function of the wrong arity passed to spawn differs from Elixir",
   "type": "task",
-  "updated_at": "2026-12-31T16:00:10Z"
+  "updated_at": "2026-12-31T16:09:38Z"
 }
