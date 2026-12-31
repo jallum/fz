@@ -2,6 +2,7 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-31T09:09:38Z",
   "created": "2026-12-30T06:18:57Z",
   "description": "Source: fz-t93.75 census (bugs-and-cleanup 1798611438, develop c5cdbae35; a lesser-model census audited by B\u0026C reading the lines). Board searched by B\u0026C and re-checked by the coordinator: nothing equal. FACT: ELEMENT_WALK_LIMIT = 65536, src/runtime_type_predicate.rs:447: in the runtime membership test (surface tripwire) a list spine longer than 65536 is 'not judged' and counts as ADMITTED; prints to stderr only under the tripwire env gate, so the answer changes at run time. FIX: delete the limit and measure; if a walk can loop forever (cyclic spine), that is a backstop stated loudly, not an admit.",
   "id": "fz-t93.78",
@@ -14,8 +15,8 @@
     }
   ],
   "priority": 3,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A list longer than 65,536 cells passes the surface-membership test unjudged",
   "type": "bug",
-  "updated_at": "2026-12-31T07:42:24Z"
+  "updated_at": "2026-12-31T09:09:38Z"
 }
