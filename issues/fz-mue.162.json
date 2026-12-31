@@ -17,7 +17,7 @@
   ],
   "priority": 2,
   "status": "open",
-  "title": "spawn/1, spawn_monitor/1 and spawn_link/1 given a value that is not a function raise ArgumentError, and given a function of the wrong arity start a process that ends with BadArityError, as in Elixir",
+  "title": "spawn/1, spawn_monitor/1 and spawn_link/1 given a value that is not a function raise ArgumentError, as in Elixir (a function of the wrong arity keeps fz's caller-side refusal: a deliberate deviation)",
   "type": "bug",
-  "updated_at": "2026-12-31T07:25:31Z"
+  "updated_at": "2026-12-31T16:09:35Z"
 }
