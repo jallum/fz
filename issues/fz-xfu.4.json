@@ -29,11 +29,16 @@
     {
       "text": "REMEDIATION CHECK at #1713 3ec8c203d (1798610387; probe fz-probes/none-unknown/xfu4c/apply.py, patches a tree, not committed; matrix with the probe 5,694 passed, 6 fails = 01806 and 01909 x3 profiles at the 15 s drive limit from the probe's per-read file I/O; unprobed 5,700/0 twice). (1) CONCLUDED READS: 1,252,609 reads, 0 found nothing in the store (unanswered 0); by state: value 803,253; none 35,433; never NoPath 28,540 / CalleeNeverReturns 3,436 / NoImpl 78 / ContractRejects 27; open ValueSoFar(PartnerRead) 378,475; Unknown(PartnerRead) 3,407 (the amended design: the caller closes the open PartnerRead answer at its own settle via conclude_return). AT SETTLE conclude_return: value 380,199; none 21,259; NeverReturns NoPath 6,406 / CalleeNeverReturns 1,326 / NoImpl 42 / ContractRejects 18; NoBaseCase 228; Err(Unanswered) 0: no unknown reaches settled code. MET. (2) REMNANT folded into fz-xfu.9 (accepted at 3ec8c203d). MET. (3) REASON NAMES: variant sets of NoReturnWhy, UnknownWhy, ConcludedReturn identical between develop c5cdbae35 and 3ec8c203d; the misnaming of fz-hoy persists: NoBaseCase 228 in 34 programs (Map.update_failure/2 is 99; :erlang.raise/3, error/1, error/3 and Main lambdas are most of the rest; true cycles the minority; list xfu4c/no-base-case-functions.txt). NOT MET on this tree; fz-hoy (open, owner json) is the fix. WHETHER fz-hoy gates .4 is the USER's ruling (one of the three fz-9zq.93.12 rulings): if it gates, .4 waits on fz-hoy; if not, .4 is done on (1) and (2).",
       "timestamp": "2026-12-30T06:00:32Z"
+    },
+    {
+      "text": "USER RULING, verbatim (2026-12-31, remediation session): \"1. yes.\" The question was: drop the reason-wording condition so fz-xfu.4 can close while fz-hoy stays open as its own bug. (Remediation reading: done-when (3), reason names, no longer gates .4; (1) and (2) were shown at 3ec8c203d.)",
+      "author": "remediation",
+      "timestamp": "2026-12-31T22:46:09Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A stored return is an outcome, closed in one place: verified after fz-9zq.93.12",
   "type": "task",
-  "updated_at": "2026-12-30T06:00:32Z"
+  "updated_at": "2026-12-31T22:46:09Z"
 }
