@@ -7,9 +7,9 @@
   "id": "fz-t93.76",
   "labels": [],
   "parent": "fz-t93",
-  "priority": 2,
+  "priority": 1,
   "status": "in_progress",
   "title": "A function with 64 or more parameters keys its cycle-supplied slots past 63 as if nothing supplied them",
   "type": "bug",
-  "updated_at": "2026-12-31T06:41:40Z"
+  "updated_at": "2026-12-31T06:41:59Z"
 }
