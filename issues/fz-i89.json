@@ -29,11 +29,15 @@
     {
       "text": "SECOND WITNESS (from Bugs and Cleanup on fz-9zq.101, reproduced on develop b17d4c40e, 2026-12-23): a spec narrower than (disjoint from) what the body returns makes fz trust the declared result: the clause is judged unreachable and the value is laid out as the wrong member: a MEMORY-SAFETY fault, not only a wrong answer. Reduced (fz-probes/9zq101/min.fz, 9 lines): @spec f(integer) :: {any, any, any} | {:continue, {any}}; def f(0), do: {:continue, [1, 2]}; def f(n), do: {n, n, n}; def probe({:continue, [_ | rest]}), do: rest; def probe(_), do: :done; v = M.f(length(System.argv())); IO.inspect(M.probe(v)); IO.inspect(v). Elixir: [2] then {:continue, [1, 2]}. fz interp: panic 'struct of 2 fields has no field 2' (runtime/src/heap/imp.rs:1434); fz run: :done then {8, 35184373652208, -6510615555426942705} (a 2-tuple read as a 3-tuple, out-of-bounds read in native code). Original: j86.fz (generated decoder; value/3's @spec says :continue carries {any, [any], atom} but the clauses return {:continue, [:p, acc | stack]}); with only the spec corrected to {:continue, [any]} it matches Elixir on interp and run. Must be covered by the compile-error rule for a body provably outside its spec (the user's 2026-11-13 decision on this ticket); both the min.fz and j86.fz are acceptance witnesses.",
       "timestamp": "2026-12-23T20:51:25Z"
+    },
+    {
+      "text": "EVIDENCE from elixir-parity (1798742545; spec probe fz-probes/sc309/spec/table.txt; Elixir 1.19.5, base d80f6eed8, three doors, values direct and by message): refine_observed_return (jobs/semantic.rs ~3269; applied ~813, ~2347, ~2575) intersects an any body return with the spec's return UNCHECKED. ON BASE: (a) @spec n :: integer returning :atom by message: is_integer folds true (Elixir false); (b) @spec mk_shrunk :: %S{} returning a struct without :b: case keeps %{b: _} (Elixir :no_b); (c) @spec mk_fake :: %S{} returning %{}: run/build true, interp false (doors disagree). Parameters are fine: a written %S{} never decides anything on a parameter.",
+      "timestamp": "2026-12-31T18:43:11Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A caller trusts only a @spec result that something proved",
   "type": "bug",
-  "updated_at": "2026-12-23T20:51:25Z"
+  "updated_at": "2026-12-31T18:43:11Z"
 }
