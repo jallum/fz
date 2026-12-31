@@ -11,11 +11,15 @@
     {
       "text": "PAPER (codex-static-reach 1798747285): /Users/j5n/Workspace/fz-probes/codex-static-reach/evidence/layout-cost/index.html: all 6 bench inputs, per-reader shares, calibration blanks and observer cost, 9 allocator censuses. CONCLUSION: GENERAL SHARING UNWARRANTED; exact-size result first (this ticket); for long chains only, the smallest sharing experiment would use existing owner coordinates, subject to proving availability; no new store proposed; no further ticket opened.",
       "timestamp": "2026-12-31T20:01:33Z"
+    },
+    {
+      "text": "codex-static-reach once-study (1798750938; fz-probes/codex-static-reach/evidence/once-study/: raw/{env.txt,results.tsv}, score.json, heap.json, memory.json): FINAL OWNER CONSTRUCTION (candidate = base bd13e0fb0 with the old paths completely replaced, none left) vs base: all 342 build hashes match; cycles vs copy within spread (predicted unresolved +-1%: distill +0.161%, tiny +0.253%, running -0.364%, 01817 -0.087% HIT; predicted stress +0..2%: 01252 -0.487%, 01253 -0.132% MISSED); no resolved speed change; RETAINED ALLOCATIONS 14,776 -\u003e 7,388; entry header 256 -\u003e 232; all 1,504,088 triples + physical lists match; construction peak delta rose (distill 6,176 -\u003e 7,216; 01253 22,756,640 -\u003e 22,887,712); no pins moved. Overlap: #1728 (body.rs, jobs/runtime_demand.rs), #1704 (body.rs, body_test.rs). Recommendation: implement AFTER the overlapping work. This study subsumes the exact-sizing idea of this ticket (it removes the same spare rows by construction). NOT APPROVED to build: the user's call.",
+      "timestamp": "2026-12-31T21:02:32Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "A backend entry's capture list is allocated at its exact length",
   "type": "task",
-  "updated_at": "2026-12-31T20:01:33Z"
+  "updated_at": "2026-12-31T21:02:32Z"
 }
