@@ -11,7 +11,7 @@ use crate::dispatch_matrix::{
 };
 use crate::ground_value::GroundValue;
 
-use super::region_proof::EqualityOperands;
+use super::region_proof::{EqualityOperands, named_map_key};
 use super::semantic::ActivationInputRow;
 use super::types::{KeyAt, MapKey, Ty, Types};
 
@@ -533,9 +533,6 @@ impl ReachabilityCalculator<'_> {
         if sense == ProofSense::Holds && self.key_present_holds_nothing(&row, predicate) {
             return None;
         }
-        if let Region::MapKeyPresent { key } = &predicate.region {
-            return self.select_by_map_key(row, subject, key, sense);
-        }
         let row = self.narrow_by(row, subject, &predicate.region, sense)?;
         let Region::Equal(ComparisonValue::Subject(earlier)) = predicate.region else {
             return Some(row);
@@ -622,67 +619,6 @@ impl ReachabilityCalculator<'_> {
         Some(row)
     }
 
-    /// What a map-key question selects, until fz-ugf.5 decides what finding a
-    /// key proves of a struct: a whole alternative every value of which holds
-    /// the key takes only the edge that finds it, one no value of which can
-    /// hold it takes only the other, and every other alternative takes both
-    /// unnarrowed. The key is a literal the source wrote that names a map key, or one a pinned
-    /// variable holds as exactly one atom; a pinned key selects among plain
-    /// maps only, since a struct type's required field is a fact about the
-    /// struct as built and not about every value of the type.
-    fn select_by_map_key<'s>(
-        &mut self,
-        mut row: Cow<'s, FlowRow>,
-        subject: SubjectId,
-        key: &ComparisonValue,
-        sense: ProofSense,
-    ) -> Option<Cow<'s, FlowRow>> {
-        let key_atom = match key {
-            ComparisonValue::Const(value) => match value.as_map_key() {
-                Some(key) => key,
-                None => return Some(row),
-            },
-            ComparisonValue::Pinned(_) => {
-                match map_value_key(self.types, self.plan, &row.inputs, self.scope_pins, key) {
-                    Some(KeyAt::Exact(key @ MapKey::Atom(_))) => key,
-                    _ => return Some(row),
-                }
-            }
-            ComparisonValue::Subject(_) => return Some(row),
-        };
-        let of_plain_maps_only = matches!(key, ComparisonValue::Pinned(_));
-        let any = self.types.any();
-        let holders = self.types.map(&[(key_atom, any)]);
-        let ordinal = subject_input(self.plan, subject)?;
-        let input = *row.inputs.get(ordinal)?;
-        let alternatives = self.types.projection_alternatives(input);
-        let mut matched = None;
-        let mut missed = None;
-        let mut probe = row.inputs.clone();
-        for alternative in alternatives {
-            probe[ordinal] = alternative;
-            let projected = project_subject(self.types, self.plan, &probe, self.scope_pins, subject);
-            let plain = self.types.plain_map();
-            let selects = !of_plain_maps_only || self.types.is_subtype(&projected, &plain);
-            if selects && self.types.is_disjoint(&projected, &holders) {
-                missed = join_optional(self.types, missed, alternative);
-            } else if selects && self.types.is_subtype(&projected, &holders) {
-                matched = join_optional(self.types, matched, alternative);
-            } else {
-                matched = join_optional(self.types, matched, alternative);
-                missed = join_optional(self.types, missed, alternative);
-            }
-        }
-        let selected = match sense {
-            ProofSense::Holds => matched,
-            ProofSense::DoesNotHold => missed,
-        }?;
-        if selected != input {
-            row.to_mut().inputs[ordinal] = selected;
-        }
-        Some(row)
-    }
-
     /// Two fields of one tuple that are equal are linked in the tuple's type,
     /// the one shape the lattice can state two equal positions in: on the
     /// edge that matches the tuple keeps the pairs whose fields agree, and on
@@ -750,10 +686,10 @@ impl ReachabilityCalculator<'_> {
 
     /// A key found present binds the value the map holds there, and a map that
     /// can hold nothing at the key has no such value: the edge that finds the
-    /// key is dead. A key written as an atom already says so through its
-    /// target type (`%{a => any}` meets no map whose `a` is `none`); a key
-    /// known only by type, a binary or a pinned variable's, has no target
-    /// type, so the question is asked of the value the map holds at it.
+    /// key is dead. A key the question names already says so through its
+    /// proof (`%{a => any}` meets no map whose `a` is `none`); a key known
+    /// only by type, a binary or a pinned variable of no one atom, has no such
+    /// proof, so the question is asked of the value the map holds at it.
     fn key_present_holds_nothing(&mut self, row: &FlowRow, predicate: &RegionPredicate<Ty>) -> bool {
         let Region::MapKeyPresent { key } = &predicate.region else {
             return false;
@@ -912,11 +848,9 @@ pub(crate) fn bit_field_ty(types: &mut Types, kind: BitType, remainder: Option<u
     }
 }
 
-/// The key a map pattern reads: a literal the source wrote that names a map
-/// key (`GroundValue::as_map_key`), a pinned
-/// variable whose type is exactly one atom, else the type of key it is (a
-/// binary, a float, a pinned variable's). A key the plan cannot type is not
-/// read.
+/// The key a map pattern reads: the one key the question names
+/// (`named_map_key`), else the type of key it is (a binary, a float, a pinned
+/// variable's). A key the plan cannot type is not read.
 fn map_value_key(
     types: &mut Types,
     plan: &PatternDispatchPlan<Ty>,
@@ -924,20 +858,21 @@ fn map_value_key(
     scope_pins: &[Option<Ty>],
     key: &ComparisonValue,
 ) -> Option<KeyAt> {
+    let mut operands = HeldOperands {
+        plan,
+        inputs,
+        scope_pins,
+    };
+    if let Some(named) = named_map_key(types, key, &mut operands) {
+        return Some(KeyAt::Exact(named));
+    }
     match key {
-        ComparisonValue::Const(value) => match value {
-            GroundValue::Binary(_) | GroundValue::Utf8Binary(_) => Some(KeyAt::OfType(types.str_t())),
-            GroundValue::Float(_) => Some(KeyAt::OfType(types.float())),
-            other => other.as_map_key().map(KeyAt::Exact),
-        },
-        ComparisonValue::Pinned(pin) => {
-            let key = pinned_ty(plan, inputs, scope_pins, *pin)?;
-            Some(match types.as_atom_singleton(&key) {
-                Some(name) => KeyAt::Exact(MapKey::Atom(name)),
-                None => KeyAt::OfType(key),
-            })
+        ComparisonValue::Const(GroundValue::Binary(_) | GroundValue::Utf8Binary(_)) => {
+            Some(KeyAt::OfType(types.str_t()))
         }
-        ComparisonValue::Subject(_) => None,
+        ComparisonValue::Const(GroundValue::Float(_)) => Some(KeyAt::OfType(types.float())),
+        ComparisonValue::Pinned(pin) => pinned_ty(plan, inputs, scope_pins, *pin).map(KeyAt::OfType),
+        ComparisonValue::Const(_) | ComparisonValue::Subject(_) => None,
     }
 }
 

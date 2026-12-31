@@ -1318,14 +1318,26 @@ fn a_pinned_atom_key_a_plain_map_does_not_require_can_miss() {
     assert!(pinned_key_can_miss(&mut types, input, key));
 }
 
-/// A struct type's required field says what the struct was built with, not what
-/// every value of the type holds: one that lost the field is still of the type.
+/// A struct type requires a field only where something proved it, a
+/// construction or a test, so a struct type that requires `b` holds it as a
+/// plain map's would.
 #[test]
-fn a_pinned_atom_key_a_struct_type_requires_can_still_miss() {
+fn a_pinned_atom_key_a_struct_type_requires_is_found() {
     let mut types = Types::new();
     let (int, key) = (types.int(), types.atom_lit("b"));
     let name = fz_runtime::module_name::ModuleName::from_atom_name("Elixir.Pt").expect("a module atom");
     let input = types.struct_map(&name, &[(MapKey::Atom("b".to_string()), int)]);
+
+    assert!(!pinned_key_can_miss(&mut types, input, key));
+}
+
+/// The struct a `%Pt{}` pattern proves, `__struct__` alone, may have lost `b`.
+#[test]
+fn a_pinned_atom_key_a_struct_type_does_not_require_can_miss() {
+    let mut types = Types::new();
+    let key = types.atom_lit("b");
+    let name = fz_runtime::module_name::ModuleName::from_atom_name("Elixir.Pt").expect("a module atom");
+    let input = types.struct_map(&name, &[]);
 
     assert!(pinned_key_can_miss(&mut types, input, key));
 }
@@ -1592,16 +1604,13 @@ fn two_values_bound_from_one_struct_input_arrive_as_the_pairs_the_union_holds() 
     );
 }
 
-/// The single-input plan `%{first: _} -> 0; _ -> 1`: the first arm asks its
-/// one subject twice, whether it is a map and whether it holds `first`.
-fn first_key_then_anything() -> PatternDispatchPlan<Ty> {
-    let first_key = Pattern::Map(vec![(
-        Spanned::dummy(Pattern::Atom("first".into())),
-        Spanned::dummy(Pattern::Wildcard),
-    )]);
+/// The single-input plan `%{key => _} -> 0; _ -> 1`: the first arm asks its
+/// one subject twice, whether it is a map and whether it holds `key`.
+fn key_then_anything(key: Pattern) -> PatternDispatchPlan<Ty> {
+    let has_key = Pattern::Map(vec![(Spanned::dummy(key), Spanned::dummy(Pattern::Wildcard))]);
     pattern_dispatch_from_source(SourcePatternRows::lexical(
         1,
-        vec![row(first_key, 0), row(Pattern::Wildcard, 1)],
+        vec![row(has_key, 0), row(Pattern::Wildcard, 1)],
     ))
     .expect("a map pattern and a catch-all compile")
 }
@@ -1616,34 +1625,37 @@ fn rows_reaching(reachability: &DispatchReachability, outcome: u32) -> Vec<Vec<T
 }
 
 /// The misses of an arm's questions about one input meet at the next clause
-/// as one row, their union. `is_map` misses `int`; `has :first` misses
-/// `%{b: int}`, which may hold `first` too and so takes both edges.
+/// as one row, their union. `is_map` misses `int`; `has :first` misses the
+/// maps of `%{b: int}` that lack `first`, as only those miss it at run time.
 #[test]
 fn an_arms_misses_of_one_input_reach_the_next_clause_as_one_row() {
-    let plan = first_key_then_anything();
+    let plan = key_then_anything(Pattern::Atom("first".into()));
     let mut types = Types::new();
-    let int = types.int();
+    let (int, any) = (types.int(), types.any());
     let with_first = types.map(&[(MapKey::Atom("first".into()), int)]);
     let with_b = types.map(&[(MapKey::Atom("b".into()), int)]);
     let maps = types.union(with_first, with_b);
     let input = types.union(maps, int);
     let reachability = calculate_dispatch_reachability(&mut types, &plan, &[input], &[]);
 
-    let missed = types.union(int, with_b);
+    let holds_first = types.map(&[(MapKey::Atom("first".into()), any)]);
+    let with_b_lacking_first = types.difference(with_b, holds_first);
+    let missed = types.union(int, with_b_lacking_first);
     let rows = rows_reaching(&reachability, 1);
     assert!(
         rows.len() == 1 && types.is_equivalent(&rows[0][0], &missed),
-        "the catch-all is reached by one row, `int | %{{b: int}}`; got {:?}",
+        "the catch-all is reached by one row, `int | %{{b: int}} & not %{{first: any}}`; got {:?}",
         rows.iter().map(|row| types.display(&row[0])).collect::<Vec<_>>()
     );
 }
 
-/// When the arm's last question decides nothing, such as whether a map of
-/// unknown keys holds `first`, nothing is subtracted: the catch-all is
-/// reached by the input exactly as it entered the arm.
+/// When the arm's last question decides nothing, such as whether a map holds
+/// a binary key, which the types know only as a binary, nothing is
+/// subtracted: the catch-all is reached by the input exactly as it entered
+/// the arm.
 #[test]
 fn an_arm_that_decides_nothing_misses_as_the_input_it_was_handed() {
-    let plan = first_key_then_anything();
+    let plan = key_then_anything(Pattern::Binary(b"first".to_vec()));
     let mut types = Types::new();
     let int = types.int();
     let any_map = types.map_top();

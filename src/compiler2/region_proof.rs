@@ -9,7 +9,7 @@ use crate::dispatch_matrix::pattern::PatternDispatchPlan;
 use crate::dispatch_matrix::{ComparisonValue, ListRegion, PinnedValueId, Region, SubjectId};
 use crate::ground_value::GroundValue;
 
-use super::types::{Ty, Types};
+use super::types::{MapKey, Ty, Types};
 
 /// What a question proves of its subject.
 ///
@@ -143,6 +143,25 @@ fn operand_type(types: &mut Types, operand: &ComparisonValue, operands: &mut dyn
     Some(types.runtime_reading(&ty))
 }
 
+/// The one key a map-key question names: a literal that is a map key
+/// (`GroundValue::as_map_key`), or a pinned variable the reader holds at
+/// exactly one atom. A float, a binary or a pin of any other type is a key
+/// known only by its type.
+pub(crate) fn named_map_key(
+    types: &mut Types,
+    key: &ComparisonValue,
+    operands: &mut dyn EqualityOperands,
+) -> Option<MapKey> {
+    match key {
+        ComparisonValue::Const(value) => value.as_map_key(),
+        ComparisonValue::Pinned(pin) => {
+            let held = operands.pinned(types, *pin)?;
+            types.as_atom_singleton(&held).map(MapKey::Atom)
+        }
+        ComparisonValue::Subject(_) => None,
+    }
+}
+
 impl Region<Ty> {
     /// What passing and failing this question proves of its subject.
     ///
@@ -178,9 +197,15 @@ impl Region<Ty> {
             // proper or not.
             Region::List(ListRegion::Cons) => RegionProof::exactly(types.cons(any, any)),
             Region::MapKind => RegionProof::exactly(types.map_top()),
-            // Only a map holds a key. What finding the key proves beyond that
-            // is the reachability calculator's map-key selection.
-            Region::MapKeyPresent { .. } | Region::MapSize(_) => RegionProof::holders(types.map_top()),
+            // A map holds a key it names exactly when it lies in the open map
+            // that requires the key, a struct included: a struct type requires
+            // a field only where something proved it. A key known only by its
+            // type names no field, so finding it proves only a map.
+            Region::MapKeyPresent { key } => match named_map_key(types, key, operands) {
+                Some(key) => RegionProof::exactly(types.map(&[(key, any)])),
+                None => RegionProof::holders(types.map_top()),
+            },
+            Region::MapSize(_) => RegionProof::holders(types.map_top()),
             Region::Arity(arity) => RegionProof::exactly(types.fun_of_arity(*arity as usize)),
             Region::ByteSize(_) => RegionProof::holders(types.bitstring()),
             // Elixir's alignment rule: every field reads bits, and a question

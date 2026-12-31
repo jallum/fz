@@ -99,7 +99,8 @@ fn a_struct_pattern_takes_every_map_that_names_the_struct() {
 }
 
 /// A written `%S{}` parameter type admits what a `%S{}` pattern admits: a map
-/// that names `S` and holds another key is a value of it, as in Elixir.
+/// that names `S` and holds another key is a value of it, as in Elixir, and
+/// passes through it holding that key, so the key question is answered.
 #[test]
 fn a_written_struct_parameter_type_admits_a_map_that_grew_a_key() {
     let program = "defmodule Main do\n  @spec f(%S{}) :: boolean\n  def f(s), do: Map.has_key?(s, :z)\n  def grown(), do: f(Map.put(%S{a: 1}, :z, 1))\n  def by_hand(), do: f(%{__struct__: S, a: 1, b: 2, z: 3})\nend\ndef main(), do: {Main.grown(), Main.by_hand()}\n";
@@ -107,8 +108,8 @@ fn a_written_struct_parameter_type_admits_a_map_that_grew_a_key() {
         program,
         "by_hand",
         0,
-        boolean,
-        "a hand-built map naming S that holds :z is a %S{}",
+        atom("true"),
+        "a hand-built map naming S that holds :z is a %S{} that holds :z",
     );
 }
 
@@ -124,5 +125,32 @@ fn a_written_struct_return_type_leaves_other_keys_unknown() {
         1,
         boolean,
         "a %S{} written as a return type may hold :z",
+    );
+}
+
+/// A value whose only type is a written `%S{}` return may lack a field `S`
+/// declares: a pattern, the only proof such a type can rest on, tests none of
+/// them. So whether it holds `:b` is asked at run time, by a literal key and
+/// by a pinned one alike.
+#[test]
+fn a_written_struct_return_type_proves_no_field_it_does_not_write() {
+    let program = "defmodule Main do\n  def via_msg(v) do\n    send(self(), v)\n    receive do\n      m -> m\n    end\n  end\n\n  @spec shrunk(integer) :: %S{}\n  def shrunk(n), do: via_msg(Map.delete(%S{a: n}, :b))\n  def has_b(n), do: Map.has_key?(shrunk(n), :b)\n  def arm(n) do\n    case shrunk(n) do\n      %{b: _} -> :has_b\n      _ -> :no_b\n    end\n  end\nend\ndef main(), do: {Main.has_b(1), Main.arm(1)}\n";
+    settles_to(
+        program,
+        "has_b",
+        1,
+        boolean,
+        "a %S{} written as a return type may lack :b",
+    );
+    settles_to(
+        program,
+        "arm",
+        1,
+        |types| {
+            let has_b = types.atom_lit("has_b");
+            let no_b = types.atom_lit("no_b");
+            types.union(has_b, no_b)
+        },
+        "a %{b: _} arm may or may not take a written %S{} return",
     );
 }

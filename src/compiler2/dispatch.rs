@@ -18,7 +18,6 @@ use crate::dispatch_matrix::pattern::{
 };
 use crate::function_surface::FunctionSurface;
 use crate::ground_value::GroundValue;
-use crate::source::Span;
 
 use super::identity::FunctionId;
 use super::namespace::Namespace;
@@ -122,14 +121,9 @@ impl<F> PatternResolver<Ty> for SourcePatternResolver<'_, F>
 where
     F: FnMut(&mut World, &CallableName, usize) -> Result<Option<GuardCallee<Ty>>, SourcePatternError>,
 {
-    fn struct_type(
-        &mut self,
-        module: &ModuleTarget,
-        written: &[String],
-        _span: Span,
-    ) -> Result<Ty, SourcePatternError> {
+    fn struct_type(&mut self, module: &ModuleTarget) -> Result<Ty, SourcePatternError> {
         let module_id = self.world.resolve_module_target(self.namespace, module);
-        Ok(self.world.struct_pattern_ty(module_id, written))
+        Ok(self.world.struct_pattern_ty(module_id))
     }
 
     fn atom_type(&mut self) -> Result<Ty, SourcePatternError> {

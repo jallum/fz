@@ -375,14 +375,9 @@ impl WholeRest {
 }
 
 pub(crate) trait PatternResolver<TypeHandle> {
-    /// The type a struct pattern tests: the module's `__struct__` and the
-    /// `written` fields the pattern names. A pattern proves only what it tests.
-    fn struct_type(
-        &mut self,
-        module: &crate::ast::ModuleTarget,
-        written: &[String],
-        span: Span,
-    ) -> Result<TypeHandle, SourcePatternError>;
+    /// The type a struct pattern tests before its fields: the maps whose
+    /// `__struct__` is the module.
+    fn struct_type(&mut self, module: &crate::ast::ModuleTarget) -> Result<TypeHandle, SourcePatternError>;
 
     /// The type of every atom, which `Pattern::AnyAtom` tests for.
     fn atom_type(&mut self) -> Result<TypeHandle, SourcePatternError>;
@@ -561,12 +556,7 @@ impl<TypeHandle, F> PatternResolver<TypeHandle> for F
 where
     F: FnMut(&crate::ast::CallableName, usize) -> Result<Option<GuardCallee<TypeHandle>>, SourcePatternError>,
 {
-    fn struct_type(
-        &mut self,
-        module: &crate::ast::ModuleTarget,
-        _written: &[String],
-        _span: Span,
-    ) -> Result<TypeHandle, SourcePatternError> {
+    fn struct_type(&mut self, module: &crate::ast::ModuleTarget) -> Result<TypeHandle, SourcePatternError> {
         Err(SourcePatternError::UnresolvedStruct(module.clone()))
     }
 
@@ -1402,23 +1392,20 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
                     )?;
                 }
             }
+            // `%S{f: p}` is `%{__struct__: S, f: p}`: the struct's module, then
+            // each written field's presence, a map-key question like any other.
             Pattern::Struct { module, fields } => {
-                let written: Vec<String> = fields.iter().map(|(field, _)| field.clone()).collect();
-                let ty = resolver.struct_type(module, &written, span)?;
+                let ty = resolver.struct_type(module)?;
                 let source = self.subject_id(subject)?;
-                let mut question = RegionQuestion::type_region(source, ty);
-                let mut projected_fields = Vec::with_capacity(fields.len());
+                questions.push(RegionQuestion::type_region(source, ty));
                 for (field, value) in fields {
                     let projected = PatternSubjectRef::StructField {
                         record: Box::new(subject.clone()),
                         field: field.clone(),
                     };
                     let result = self.subject_id(&projected)?;
-                    question.match_evidence.projections.push(result);
-                    projected_fields.push((projected, value));
-                }
-                questions.push(question);
-                for (projected, value) in projected_fields {
+                    let key = ComparisonValue::Const(GroundValue::Atom(field.clone()));
+                    questions.push(RegionQuestion::map_key_present(source, key, result));
                     self.append_pattern(&value.node, value.span, &projected, questions, bindings, resolver)?;
                 }
             }

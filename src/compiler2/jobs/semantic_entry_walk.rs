@@ -504,7 +504,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         let Some(input_tys) = inputs
             .iter()
             .map(|input| value_ty(&values, *input))
-            .collect::<Option<Vec<_>>>()
+            .collect::<Option<Rc<[Ty]>>>()
         else {
             return Err(PathResult::Unknown(UnknownWhy::DispatchOperand));
         };
@@ -524,6 +524,8 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                 },
             );
         }
+        self.tel
+            .raw_event3(DISPATCH_REACHED, &*dispatch.plan, &input_tys, &reachability);
         self.walks
             .cases
             .entry(entry_id)
