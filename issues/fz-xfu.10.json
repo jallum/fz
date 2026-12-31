@@ -101,11 +101,15 @@
     {
       "text": "FORWARD RECORD ON #1713's HEAD 349c4de8e (remediation 1798733621): BOTH passes re-recorded on that base: the ORIGINAL completeness gate is MET: backward names 713 (333 programs + 380 fixtures), forward MISSED 0, EXTRA 71; the earlier inference about fz-xfu.6.2 is now TESTED (the 9 misses were the .6.2 entries). STILL OPEN before a PR: cost as work-graph facts (derivations at or under 20,025; requests no higher than develop) and the 71 extra names. NEXT: wire it as facts on develop once #1713 is merged. Nothing committed or pushed.",
       "timestamp": "2026-12-31T16:13:49Z"
+    },
+    {
+      "text": "USER on the distiller step limit (relayed verbatim by remediation 1798736635): 'the number is a tripwire to keep truly stupid things out. if the work being added is _necessary_ and _minimal to the task_, then it's a cost we could elect to pay. the number by itself isn't the thing. it's a rough proxy.' CONSEQUENCE (remediation's reading): 20,025 is no longer a stop for the FIRST step: added work is judged necessary and minimal; if it goes over, the numbers and the reason go to the user, who decides whether the limit moves. Completeness gate unchanged. BASELINE develop 5e9f824e7: 19,967 derivations, 12,230 requests. Design under test: one fact per function used as a value.",
+      "timestamp": "2026-12-31T17:04:03Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-31T16:13:49Z"
+  "updated_at": "2026-12-31T17:04:03Z"
 }
