@@ -1,5 +1,5 @@
 {
-  "assignee": "Jason Allum",
+  "assignee": "codex-fixture-audit",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T07:21:21Z",
@@ -20,5 +20,5 @@
   "status": "in_progress",
   "title": "Record discrepancies between unchanged Fz fixtures and Elixir",
   "type": "epic",
-  "updated_at": "2026-12-31T09:21:27Z"
+  "updated_at": "2026-12-31T15:42:19Z"
 }
