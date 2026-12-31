@@ -15,11 +15,15 @@
     {
       "text": "(b) list addition from fz-t93.79 (bugs-and-cleanup): closure surface vars now take 256 slots per function (MAX_ARITY = 255 arguments, then the return), so the functions that can own surface vars are BINDER_TAG / 256 = 2^22 = 4,194,304 (was 2^30 / 64 = 2^24). Past that, closure_var_id's assert names the limit: 'function N is past the 4194304 functions whose surface vars fit below the binder tag'. Census (1,959 programs, develop + the change): the largest owner any program reaches is 931 (01806), so the limit is about 4,500x away. Arity itself is now a language rule (a), parse/too-many-arguments at 256, not a backstop.",
       "timestamp": "2026-12-30T06:59:57Z"
+    },
+    {
+      "text": "ROW LITERAL_FIELD_BITS = 63 (literal_cuts.rs:23): verdict (d) REPRESENTATION (B\u0026C 1798706467): a literal integer field is cut at its siblings' ends only when at most 63 bits (keeps cut_field's arithmetic inside a non-negative i64); wider is kept whole; costs SHARING only, never an answer; probe: 64-bit literal beside a 16-bit sibling answers :nine64 / {:a, 1} exactly as Elixir; 63-bit beside 32-bit (cut) as Elixir. Past 64 bits the cap is moot: fz-q5m (silent wrong answer fact added there, priority P2).",
+      "timestamp": "2026-12-31T08:41:23Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Every analysis cap is found, sorted, and each that changes an answer is removed with the bug it hides",
   "type": "task",
-  "updated_at": "2026-12-30T06:59:57Z"
+  "updated_at": "2026-12-31T08:41:23Z"
 }
