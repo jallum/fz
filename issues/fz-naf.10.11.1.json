@@ -100,11 +100,15 @@
     {
       "text": "JSON (1798751728): the one-form PAPER (fz-probes/naf-10-11/one-form/PAPER.md + CENSUS.md) FAILED its independent audit (one-form/audit/AUDIT.md): 'do not build: design gap'; section 11 of the paper; no Rust written. GAPS: (1) TYPE VARIABLES: 'a variable is a leaf equal only to itself' is UNSOUND: non_empty_list(a) less non_empty_list(int) stored as non_empty_list(a); a := int then gives non_empty_list(int) where the answer is nothing; today's kernel keeps the negative for this reason (mod.rs:1513-1526): an undecided difference must be KEPT, not evaluated. (2) CYCLES THROUGH TUPLES: S1 = [] | [{:a, S1} | S1], S2 likewise: S1 less S2 asks whether {:a, S1 less S2} is empty: the question being asked; the model encoded pairs as lists and never tested it. So a list form cannot be designed apart from the tuples in its heads: the split of tuples into fz-naf.10.11.2 does not hold for the DESIGN (order of commits may still differ). (3) fz-9zq.91 round 7 dismissed unfairly: it had removed the stored summary and exact cells still did not finish 01977 (a stack 11 -\u003e 79,551 chars); the clash fold over (head, tail) is still undesigned. (4) ids by content for cyclic nodes is a requirement, not a design. (5) Disjoint heads NOT needed for identity: overlapping heads also give one form per set and are smaller on 01860 (25,222 vs 30,260 cells; old-store inputs: a direction, not a size); stored form and identity key must be separated; ALL the growth was the disjoint-heads requirement (growth study: no bug, 17,824 ids keep meaning). (6) census corrections: needs_element_arithmetic protects meaning; Head::List holds the widening. (7) fz-9zq.91's acceptance tests and a precision-loss signal are missing from the reds. STANDS: the census (94 reads, 63 steps, 15 compensations) as a map; the 33 reds; meaning results on exact leaves. JSON takes it to the user as is: the design must cover products (cells AND tuples) with variables and kept negatives, or it is not a design. NOTHING STARTS until the user has seen it.",
       "timestamp": "2026-12-31T21:16:13Z"
+    },
+    {
+      "text": "USER (31 Dec), verbatim, on three open items: '1. yes. close the old stack if the work has been replaced. a subagent can do the work. 2. let's be sure we all agree on the intent and trajectory of branded types, first. unless it's critical to answer this now, and it's covered by a ticket in the dep chain for this epic, we can handle it when the dep says it's next. 3. list design: 1: do we propely canonicalize lists that do not contain tuples? if so, then we can land that and deal with lists + tuples when we deal with tuples 2: explain. 3. explain. we were evaluating a design. what happened to it?' JSON's reading: #1663-#1668 closed by JSON with a comment each (done); brands wait for their turn in the dependency chain (fz-naf.10.11.6); the list design question is answered to the user in conversation, not decided.",
+      "timestamp": "2026-12-31T21:25:52Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] A list's heads merge before its tails, once each: a second normal-form pass changes nothing",
   "type": "bug",
-  "updated_at": "2026-12-31T21:16:13Z"
+  "updated_at": "2026-12-31T21:25:52Z"
 }
