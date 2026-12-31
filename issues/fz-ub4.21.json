@@ -3,13 +3,13 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T07:42:29Z",
-  "description": "00886 sees no Fz stacktrace frames while Elixir includes them (fz-mue.65 and fz-wgn.6). 01433 intentionally pins Fz closure rendering, where Elixir prints #Function. Assertions that care about closure behavior can compare called results, while rendering tests preserve the separate forms. 01136 intentionally rejects quoted PIDs where Elixir accepts them.",
+  "description": "Unchanged-source audit on ffd84d945ffc56f5b46a883f49e8d3ed69d0ff2b, Elixir 1.19.5 and OTP 28.5.0.1.\n\nElixir completes successfully for the original Macro.escape({:owner, self()}) call. Fz rejects the PID with ArgumentError on every runtime lane. The fixture documents the intentional difference in what may cross the compilation boundary.\n\n- fixtures/01136_macro_escape_refuses_a_pid.fz — Elixir exit 0; Fz exits run 1, interp 1, build 1.\n\nReproduce by passing the original fixture path and its declared arguments to Elixir and running its named trials in cargo test --test fixture_matrix. The parent epic carries raw captures.",
   "id": "fz-ub4.21",
   "labels": [],
   "parent": "fz-ub4",
   "priority": 2,
   "status": "open",
-  "title": "Track oracle eligibility for Fz-specific rendering and runtime reflection witnesses",
+  "title": "Macro.escape accepts a PID in Elixir and refuses it in Fz",
   "type": "task",
-  "updated_at": "2026-12-31T07:42:29Z"
+  "updated_at": "2026-12-31T07:52:31Z"
 }
