@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T23:45:09Z",
+  "description": "Source: callables bench request 1798760691 (fz-xxd.18). Board searched by Callables (guard, and, short-circuit, boolean, tag recheck) and by the coordinator (short-circuit, integer tag): only fz-yh5.20 / fz-nhb.37 / fz-yh5.37 (guard 'or' chains), unrelated. FACT (otool around the _abs call, cint-var.bin 0x100003f34..0x100004024): a guard 'x \u003e= -2^31 and x \u003c= 2^31-1' on an integer materialises the true/false of each compare (csel/cset/orr/eor over values 1 and 2) and tests them again before the branch, and re-tests the operand's integer tag (cmp x4,#0xd) three times; +23 instructions per call (var), +9 (literal). DONE WHEN: such a guard lowers to two compares and branches with one tag test; the call-cost diagnostic on fz-xxd.18's bench drops; pins and ceilings unmoved or lowered; related family: fz-yh5.37. Evidence: /Users/j5n/Workspace/fz-probes/xxd18/bench/stage/cint-var.bin.",
+  "id": "fz-yh5.38",
+  "labels": [],
+  "parent": "fz-yh5",
+  "priority": 3,
+  "status": "open",
+  "title": "A guard 'and' of integer comparisons is lowered as two compares and branches, with the operand's integer tag tested once",
+  "type": "task",
+  "updated_at": "2026-12-31T23:45:09Z"
+}
