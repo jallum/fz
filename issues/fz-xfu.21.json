@@ -2,6 +2,7 @@
   "assignee": "remediation",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-31T23:20:06Z",
   "created": "2026-12-31T21:05:37Z",
   "description": "NAMED GAP (remediation 1798750957; #1728 head 480ae360f; coordinator filed it: a problem found deserves a ticket). Under the new extern rule an extern MAY PASS ON a function it is given unless it says borrows:/reads:/projects:. A forgotten mark is silent and SAFE (larger output, right answer); a FALSE mark is silent and UNSAFE (the function is dropped or freed while still reachable), and the compiler refuses neither: nothing checks the mark against what the extern's body/contract does. Board searched (borrows, extern mark/contract/check): nearest fz-xxd (An extern's body is its contract; closed children). DONE-WHEN: (1) a census of the 19+5+3 marked externs: for each, what the implementation does with the argument (read from the code, one line each); (2) a red where an extern marked borrows: passes the value on and the compiler or a debug audit refuses it, or the finding that it cannot be checked statically and why; (3) if checkable: the check, with its diagnostic; if not: the rule that marks are reviewed (docs say so). NOT STARTED; blocked by #1728 landing.",
   "id": "fz-xfu.21",
@@ -15,8 +16,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "An extern's borrows: mark is checked against what its body does with the argument",
   "type": "task",
-  "updated_at": "2026-12-31T23:19:28Z"
+  "updated_at": "2026-12-31T23:20:06Z"
 }
