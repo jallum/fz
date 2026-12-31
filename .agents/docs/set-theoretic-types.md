@@ -1010,15 +1010,18 @@ present: on a `%{binary => integer}`, `m[:zzz]` is `nil`, a binary key reads
 `integer | nil`, and a map literal that carries an atom key violates a spec of
 that type. A map that writes only named fields (`%{a: integer}`, `%{a: 1}`) or
 nothing (`%{}`) writes no kind, so every domain stays `any` and it holds other
-keys too; so does a struct record, `map_top` and a pattern, so `%{a: x}` still
-matches a map that holds more. Entries are read in order, as a literal writes them:
+keys too; so does `map_top` and a pattern (a `%S{}` pattern included), so
+`%{a: x}` still matches a map that holds more. A struct the program builds
+holds exactly its declared fields and `__struct__`: every domain is `none`
+(`Types::closed_struct_map`; which structs close is in the struct paragraph
+below). Entries are read in order, as a literal writes them:
 a required entry writes its key and replaces what the key held, and an optional
 entry may or may not write it, so the key then holds either value and is still
 required if it was. So `%{a: n, a: 1}` holds `a` as `1`, and a map built from
 pairs that may be `{:k, 1}` or `{:k, "x"}` holds `:k` as an integer or a binary. The printer names the kinds a type that writes
 a kind holds and leaves out the rest. Elixir's checker closes literals, leaves
 patterns open and does not read specs; fz closes what writes a key kind and
-leaves the rest open.
+a struct the program builds, and leaves the rest open.
 
 `@type` writes these as Elixir's type language does: a literal key is a
 field, `optional(k) => v` and `required(k) => v` choose whether it may be
@@ -1039,7 +1042,40 @@ key; a required field against a domain of its kind with a disjoint value type is
 empty. A struct type is the record whose `__struct__` field is the
 literal atom `Elixir.<Name>` beside the declared fields, so
 `%Range{first: integer}` is `%{__struct__: Range, first: integer}`
-(`Types::struct_map`). Nothing else marks a struct:
+(`Types::struct_map`). Where the program builds the struct it is closed
+over its declared fields (`Types::closed_struct_map`, the same record with
+every domain `none`; both share `struct_map_over`):
+
+- a literal `%Range{..}` (`World::struct_literal_ty`);
+- an update of a built struct: `refine_map_field` keeps the domains, so
+  `%{r | first: 2}` is still closed, and a put of a key `Range` does not
+  declare gives a closed map holding that key, which is no `%Range{}`;
+- an exception the runtime builds from its `defexception`
+  (`World::declared_exception`), and a raised value's exception shape when
+  the value holds no other key (`World::proven_exception_ty`).
+
+Every other `%Range{}` stays open, holding other keys too:
+
+- a pattern (`World::struct_pattern_ty`): at run time it tests `__struct__`
+  and the fields it writes, so a map built by hand that names `Range`, and a
+  `%Range{}` that lost a field or grew a key, still match it (fixture
+  `02514`); a closed pattern would compile such a clause away;
+- a written type (`@spec`, `@type`, `@callback`, a typed parameter;
+  `World::struct_record_ty`): a value is proven to be of it by a `%Range{}`
+  pattern, which proves only the open struct, and a written type promises no
+  more than is proven (a spec is never tighter than what is computed,
+  fz-i89). A closed written type makes a call that passes a map naming
+  `Range` that grew a key a `spec/violation`, and a `%Range{}` return that
+  grew a key answer `Map.has_key?/2` wrongly; Elixir runs both (fixture
+  `02515`);
+- a protocol impl's target (`World::module_impl_target_ty`): dispatch reads
+  only `__struct__`;
+- a map literal that writes `__struct__: Range`: it is a map naming `Range`.
+
+A built struct meeting an open `%Range{}` pattern keeps its closed domains,
+so a question about a key `Range` does not declare is decided on a value known
+to be built and stays open on a value known only by a pattern or a written
+type. Nothing else marks a struct:
 
 - `%Pt{} <: map_top`, and `map_top` is every map.
 - Two structs are disjoint because their `__struct__` atoms are.

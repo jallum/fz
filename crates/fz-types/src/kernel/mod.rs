@@ -2637,12 +2637,25 @@ impl Types {
     /// The struct `name` with `fields`: the maps whose `__struct__` is the
     /// module's atom and that have each field.
     pub fn struct_map(&mut self, name: &ModuleName, fields: &[(MapKey, Ty)]) -> Ty {
+        self.struct_map_over(name, fields, self.core.any)
+    }
+
+    /// The struct `name` holding exactly `fields` and `__struct__`: a map
+    /// with any other key is not this struct.
+    pub fn closed_struct_map(&mut self, name: &ModuleName, fields: &[(MapKey, Ty)]) -> Ty {
+        self.struct_map_over(name, fields, self.core.none)
+    }
+
+    fn struct_map_over(&mut self, name: &ModuleName, fields: &[(MapKey, Ty)], other_keys: Ty) -> Ty {
         let Some(mut final_fields) = self.final_required_fields(fields) else {
             return self.core.none;
         };
         let module = self.atom_lit(&name.atom_name());
         final_fields.insert(struct_module_key(), MapField::required(module));
-        let sig = MapSig::open(final_fields, self.core.any);
+        let sig = MapSig {
+            fields: final_fields,
+            domains: MapDomains::all(other_keys),
+        };
         self.intern(Descr::map_sig(sig))
     }
 

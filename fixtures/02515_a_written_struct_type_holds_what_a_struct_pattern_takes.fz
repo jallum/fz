@@ -1,0 +1,48 @@
+#---
+# purpose: A written %S{} type, as a @spec parameter or return, holds every map a %S{} pattern takes, as in Elixir: a map built by hand that names S and holds :z, and a %S{} that grew :z, are passed to a %S{} parameter and answer Map.has_key?(s, :z) true; a %S{} that grew :z and is returned through a %S{} return answers it true and takes a %{z: _} arm; one that lost :b answers Map.get(s, :b, :missing) :missing
+# oracle: self
+# oracle.stamp: f82abf99d194827f
+#---
+defmodule S do
+  defstruct a: 1, b: 2
+end
+
+defmodule Main do
+  def via_msg(v) do
+    send(self(), v)
+
+    receive do
+      m -> m
+    end
+  end
+
+  @spec has_z(%S{}) :: boolean
+  def has_z(s), do: Map.has_key?(s, :z)
+
+  @spec grown(integer) :: %S{}
+  def grown(n), do: via_msg(Map.put(%S{a: n}, :z, 1))
+
+  @spec shrunk(integer) :: %S{}
+  def shrunk(n), do: via_msg(Map.delete(%S{a: n}, :b))
+
+  def main() do
+    s = %S{a: 1}
+    IO.inspect(has_z(Map.put(s, :z, 1)))
+    IO.inspect(has_z(Map.merge(s, %{z: 1})))
+    IO.inspect(has_z(Map.delete(s, :b)))
+    IO.inspect(has_z(%{__struct__: S, a: 1, b: 2, z: 3}))
+    IO.inspect(has_z(s))
+    IO.inspect(Map.has_key?(grown(1), :z))
+    IO.inspect(map_size(grown(1)))
+
+    case grown(1) do
+      %{z: _} -> IO.inspect(:has_z)
+      _ -> IO.inspect(:no_z)
+    end
+
+    IO.inspect(Map.get(shrunk(1), :b, :missing))
+    IO.inspect(map_size(shrunk(1)))
+  end
+end
+
+Main.main()

@@ -227,6 +227,8 @@ mod semantic_analysis_test;
 #[cfg(test)]
 mod source_test;
 #[cfg(test)]
+mod struct_type_test;
+#[cfg(test)]
 mod telemetry_dump_test;
 #[cfg(test)]
 mod transport_contract_test;

@@ -1,0 +1,12 @@
+:s
+:s
+:case_s
+2
+{:key_error, :b}
+:s
+4
+true
+false
+:s
+false
+%S{a: 5, b: 2}

@@ -1,0 +1,10 @@
+true
+true
+false
+true
+false
+true
+4
+:has_z
+:missing
+2

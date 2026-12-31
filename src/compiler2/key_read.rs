@@ -9,8 +9,8 @@
 //! at run time. A base that is a map naming no module is scanned for the key
 //! where the read stands. Every other base finds the key at run time.
 //!
-//! A key the schema lacks is *not* answered as absent: struct types are open,
-//! so a value of the type may have grown the key.
+//! A key the schema lacks is *not* answered as absent: a struct is known here
+//! by the module it names, and a map naming the module may have grown the key.
 
 use fz_runtime::module_name::{ModuleName, STRUCT_MODULE_FIELD};
 

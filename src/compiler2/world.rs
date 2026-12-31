@@ -2276,16 +2276,19 @@ impl World {
     }
 
     /// An exception the runtime builds of `module` from its declaration: every
-    /// declared field is present, and none is typed.
+    /// declared field is present, none is typed, and the runtime adds no other
+    /// key.
     pub(crate) fn declared_exception(&mut self, module: ModuleId) -> Raised {
         let is_exception = self.types.bool_lit(true);
-        let shape = self.struct_record_ty(module, vec![(EXCEPTION_FIELD.to_string(), is_exception)]);
+        let written = vec![(EXCEPTION_FIELD.to_string(), is_exception)];
+        let shape = self.struct_over_schema(module, written, closed_struct_value_ty);
         Raised::Exception { module, shape }
     }
 
     /// A struct of `module` that says it is an exception, with each key
-    /// `value` proves present held as `any`. A field can hold another
-    /// exception, so no field's type is kept.
+    /// `value` proves present held as `any`, and no other key when `value`
+    /// holds none. A field can hold another exception, so no field's type is
+    /// kept.
     fn proven_exception_ty(&mut self, module: ModuleId, value: &Ty) -> Ty {
         let any = self.types.any();
         let is_exception = self.types.bool_lit(true);
@@ -2299,6 +2302,10 @@ impl World {
             }
             tys.push(if name == EXCEPTION_FIELD { is_exception } else { any });
             names.push(name);
+        }
+        let closed = closed_struct_value_ty(&self.modules, &mut self.types, module, &names, &tys);
+        if self.types.is_subtype(value, &closed) {
+            return closed;
         }
         self.struct_value_ty(module, &names, &tys)
     }
@@ -3938,10 +3945,26 @@ impl World {
         struct_value_ty(&self.modules, &mut self.types, module, field_names, field_tys)
     }
 
-    /// The type of `%Module{..}` written with `written` field types. Fields
-    /// take the schema's order, and a field the record leaves out is `any`.
-    /// A module with no published schema keeps the written order.
+    /// The type of the struct a literal `%Module{..}` builds: every declared
+    /// field, in the schema's order, and no other key.
+    pub(crate) fn struct_literal_ty(&mut self, module: ModuleId, field_names: &[String], field_tys: &[Ty]) -> Ty {
+        closed_struct_value_ty(&self.modules, &mut self.types, module, field_names, field_tys)
+    }
+
+    /// The type of `%Module{..}` written with `written` field types: the
+    /// declared fields in the schema's order, a field the record leaves out
+    /// `any`. A written type holds other keys too: a value is proven to be of
+    /// it by a `%Module{}` pattern, and the pattern tests only `__struct__`
+    /// and the fields it names.
     pub(crate) fn struct_record_ty(&mut self, module: ModuleId, written: Vec<(String, Ty)>) -> Ty {
+        self.struct_over_schema(module, written, struct_value_ty)
+    }
+
+    /// The struct `of` builds over `module`'s published schema, each declared
+    /// field typed as `written` types it and `any` otherwise. A module with no
+    /// published schema keeps the written fields in their order and leaves
+    /// other keys open.
+    fn struct_over_schema(&mut self, module: ModuleId, written: Vec<(String, Ty)>, of: StructOf) -> Ty {
         let any = self.types.any();
         let Some(schema) = self.struct_defs.get(module) else {
             let (names, tys): (Vec<String>, Vec<Ty>) = written.into_iter().unzip();
@@ -3953,7 +3976,7 @@ impl World {
             .iter()
             .map(|name| by_name.get(name).copied().unwrap_or(any))
             .collect();
-        struct_value_ty(&self.modules, &mut self.types, module, &schema.fields, &tys)
+        of(&self.modules, &mut self.types, module, &schema.fields, &tys)
     }
 
     /// The type a pattern `%Module{..}` tests: `__struct__` is the module, and
@@ -4024,7 +4047,7 @@ impl World {
                     .clone();
                 let any = self.types.any();
                 let field_tys = vec![any; field_names.len()];
-                self.struct_module_value_ty(module, &field_names, &field_tys)
+                self.struct_value_ty(module, &field_names, &field_tys)
             }
             ImplTargetKind::Builtin(family) => builtin_value_family_ty(&mut self.types, family),
             ImplTargetKind::Nominal => self.types.nominal_protocol_target(name),
@@ -4067,15 +4090,6 @@ impl World {
             Some(family) => ImplTargetKind::Builtin(family),
             None => ImplTargetKind::Nominal,
         }
-    }
-
-    /// The struct type projected from an already-resolved field schema
-    /// (`field_names`/`field_tys` in schema order): the shared tail of both
-    /// `struct_assertion_ty` (schema read from `struct_def`) and struct-literal
-    /// type inference (schema read from the lowered field list, already
-    /// ordered against `struct_def_fields` by body lowering).
-    pub(crate) fn struct_module_value_ty(&mut self, module: ModuleId, field_names: &[String], field_tys: &[Ty]) -> Ty {
-        self.struct_value_ty(module, field_names, field_tys)
     }
 
     fn unresolved_issues(
@@ -6011,6 +6025,32 @@ fn struct_value_ty(
     field_names: &[String],
     field_tys: &[Ty],
 ) -> Ty {
+    let (name, fields) = struct_fields(modules, module, field_names, field_tys);
+    types.struct_map(&name, &fields)
+}
+
+/// A struct of `module` over `field_names` typed by `field_tys`: open
+/// (`struct_value_ty`) or closed (`closed_struct_value_ty`).
+type StructOf = fn(&ModuleMap, &mut Types, ModuleId, &[String], &[Ty]) -> Ty;
+
+/// The struct of `module` holding exactly `field_names` and `__struct__`.
+fn closed_struct_value_ty(
+    modules: &ModuleMap,
+    types: &mut Types,
+    module: ModuleId,
+    field_names: &[String],
+    field_tys: &[Ty],
+) -> Ty {
+    let (name, fields) = struct_fields(modules, module, field_names, field_tys);
+    types.closed_struct_map(&name, &fields)
+}
+
+fn struct_fields(
+    modules: &ModuleMap,
+    module: ModuleId,
+    field_names: &[String],
+    field_tys: &[Ty],
+) -> (ModuleName, Vec<(MapKey, Ty)>) {
     debug_assert_eq!(
         field_names.len(),
         field_tys.len(),
@@ -6025,7 +6065,7 @@ fn struct_value_ty(
         .zip(field_tys.iter().copied())
         .map(|(name, ty)| (MapKey::Atom(name.clone()), ty))
         .collect::<Vec<_>>();
-    types.struct_map(&module_name, &map_fields)
+    (module_name, map_fields)
 }
 
 /// A withdrawal the guard refused: `publisher`'s row for `callee` was withdrawn

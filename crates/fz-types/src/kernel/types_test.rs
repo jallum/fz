@@ -1118,6 +1118,30 @@ fn runtime_type_predicate_preserves_typed_struct_exclusions_without_narrowing_ge
     );
 }
 
+/// A closed struct holds its declared fields and `__struct__` and nothing
+/// else: it is one of the maps the open struct of the same fields describes,
+/// and no map that holds another key is one of it.
+#[test]
+fn a_closed_struct_holds_exactly_its_declared_fields() {
+    let mut t = Types::new();
+    let int = t.int();
+    let any = t.any();
+    let pt = module_name("Pkg.Pt");
+    let fields = [(MapKey::Atom("x".to_string()), int)];
+    let closed = t.closed_struct_map(&pt, &fields);
+    let open = t.struct_map(&pt, &fields);
+    assert!(t.is_subtype(&closed, &open), "a closed %Pt{{}} is a %Pt{{}}");
+    assert!(!t.is_subtype(&open, &closed), "an open %Pt{{}} may hold another key");
+    let holds_z = t.map(&[(MapKey::Atom("z".to_string()), any)]);
+    assert!(t.is_disjoint(&closed, &holds_z), "a closed %Pt{{}} never holds :z");
+    assert!(!t.is_disjoint(&open, &holds_z), "an open %Pt{{}} may hold :z");
+    assert_eq!(
+        t.struct_modules([closed]),
+        [pt].into_iter().collect(),
+        "a closed struct still names its module"
+    );
+}
+
 /// A struct is a map whose `__struct__` field is its module's atom, so two
 /// structs differ exactly when those atoms do.
 #[test]

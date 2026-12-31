@@ -1,0 +1,51 @@
+#---
+# purpose: A %S{} pattern tests __struct__ alone, as in Elixir, though a built %S{} holds exactly the keys its defstruct declares: a map built by hand that names S, a %S{} that lost a field and a %S{} that grew a key all enter a %S{} clause; a read of the lost field raises KeyError; an update of a built %S{} is still a %S{}
+# oracle: self
+# oracle.stamp: f97abe46cfd37f41
+#---
+defmodule S do
+  defstruct a: 1, b: 2
+end
+
+defmodule Main do
+  def kind(%S{}), do: :s
+  def kind(_), do: :other
+
+  def read_b(%S{} = s), do: s.b
+
+  def has_z(s), do: Map.has_key?(s, :z)
+
+  def main() do
+    hand = Map.put(%{}, :__struct__, S)
+    IO.inspect(kind(hand))
+    lost = Map.delete(%S{}, :a)
+    IO.inspect(kind(lost))
+
+    case lost do
+      %S{} -> IO.inspect(:case_s)
+      _ -> IO.inspect(:case_other)
+    end
+
+    IO.inspect(read_b(lost))
+
+    IO.inspect(
+      try do
+        read_b(Map.delete(%S{}, :b))
+      rescue
+        e in KeyError -> {:key_error, e.key}
+      end
+    )
+
+    grown = Map.put(%S{}, :z, 9)
+    IO.inspect(kind(grown))
+    IO.inspect(map_size(grown))
+    IO.inspect(has_z(grown))
+    IO.inspect(has_z(%S{}))
+    up = %{%S{} | a: 5}
+    IO.inspect(kind(up))
+    IO.inspect(has_z(up))
+    IO.inspect(up)
+  end
+end
+
+Main.main()
