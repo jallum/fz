@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T07:42:29Z",
+  "description": "00886 sees no Fz stacktrace frames while Elixir includes them (fz-mue.65 and fz-wgn.6). 01433 intentionally pins Fz closure rendering, where Elixir prints #Function. Assertions that care about closure behavior can compare called results, while rendering tests preserve the separate forms. 01136 intentionally rejects quoted PIDs where Elixir accepts them.",
+  "id": "fz-ub4.21",
+  "labels": [],
+  "parent": "fz-ub4",
+  "priority": 2,
+  "status": "open",
+  "title": "Track oracle eligibility for Fz-specific rendering and runtime reflection witnesses",
+  "type": "task",
+  "updated_at": "2026-12-31T07:42:29Z"
+}
