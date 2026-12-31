@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T07:52:37Z",
+  "description": "Unchanged-source audit on ffd84d945ffc56f5b46a883f49e8d3ed69d0ff2b, Elixir 1.19.5 and OTP 28.5.0.1.\n\nElixir warns about the unknown escape and rejects the following token \"41\". Fz rejects ?\\x itself and recommends writing the character.\n\n- fixtures/01229_a_hex_escape_in_a_character_literal_is_rejected.fz — Elixir exit 1; Fz exits run 1, interp 1, build 1. Elixir diagnostic: error: syntax error before: \"41\" Fz diagnostic: error[parse/expected-token]: `?\\x` is not an escape in a character literal; write the character itself\n\nReproduce by passing the original fixture path and its declared arguments to Elixir and running its named trials in cargo test --test fixture_matrix. The parent epic carries raw captures.",
+  "id": "fz-ub4.33",
+  "labels": [],
+  "parent": "fz-ub4",
+  "priority": 2,
+  "status": "open",
+  "title": "Hex escapes in character literals produce different rejection reasons",
+  "type": "task",
+  "updated_at": "2026-12-31T07:52:37Z"
+}
