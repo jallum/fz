@@ -15,11 +15,15 @@
     {
       "text": "USER DECISION 2026-12-31 (relayed by elixir-parity 1798705085; the user's reply verbatim: 'then fine, accepted. 3,4: i accept the recommendation.'): fz-sc8.309 (closed struct types) lands IN THE fz-ugf EPIC after fz-ugf.5, as this research ticket says: a PROTOTYPE WITH MEASUREMENTS ON A PAGE TO THE USER BEFORE IT LANDS. Parent moved to fz-ugf; owner elixir-parity; edges fz-ugf.5 -\u003e fz-sc8.309 -\u003e fz-ugf.22. Context EP gave the user: the presence check must stay (Elixir semantics: structs are maps; not a BEAM limit); the cost is fz's open struct types; doing better than Elixir = eliding presence checks a closed type proves (unverified whether codegen already elides proven tests: to be checked before claiming).",
       "timestamp": "2026-12-31T08:18:32Z"
+    },
+    {
+      "text": "ORDER CHANGED by the user 2026-12-31 (relayed verbatim by elixir-parity 1798729273: 'Agreed.'): closed struct types go FIRST: fz-sc8.309 -\u003e fz-ugf.5 -\u003e fz-ugf.28 -\u003e fz-ugf.6, and fz-sc8.309 -\u003e fz-ugf.22. Edge fz-ugf.5 -\u003e fz-sc8.309 removed. Owner elixir-parity. Per this ticket: prototype measured on the corpus, the suites, kernel precision and the 01291 seed check, then a PAGE TO THE USER before it lands. fz-ugf.5's work is saved (fz-probes/ugf5-staged-a92caa967.patch; scratchpad ugf5/ugf5-staged-d80f.patch; staged in fz-parity-u).",
+      "timestamp": "2026-12-31T15:01:28Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A struct type has exactly the keys its defstruct declares",
   "type": "task",
-  "updated_at": "2026-12-31T15:01:27Z"
+  "updated_at": "2026-12-31T15:01:28Z"
 }
