@@ -266,18 +266,22 @@ A handler's three params cross the raise route, so their types are not read
 off the `try` body. The compiler keeps one fact about each program instead:
 `FactKey::Raisable(root)`, held as a `Raisable` (`src/compiler2/identity.rs`)
 per root, which records for each `RaiseKind` the exception shapes a raise of
-that kind can hand over and whether it can also hand over any other value. A
+that kind can hand over, the exception modules whose declared exception it can
+hand over, and whether it can also hand over any other value. A
 program is a root: the one the CLI runs, or a macro's compiled program, which
 runs while other modules are being defined. A raise reaches only the handlers
 of the program that makes it, so a macro's handlers never wait on the program
 that expands the macro. The fact only grows. `World::raisable_ty(root, kind)`
 reads it as a type: `None` while the program raises nothing of that kind, the union of the shapes
-noted, or `any` once some raise of that kind hands over a value that is not
+noted and of each declared exception, or `any` once some raise of that kind hands over a value that is not
 surely an exception. A shape is a struct of one exception module holding
 `__exception__: true` and each key the raise proves present, every other key's
-value as `any`. A raise notes its shape only when the kind's type does not
-already cover it, because only then does it change what a handler reads, and
-only then is it news that re-runs the handlers' analyses. The type's union
+value as `any`. A raise is noted only when what a handler is already handed
+does not cover it, because only then does it change what a handler reads, and
+only then is it news that re-runs the handlers' analyses. A declared
+exception compares as its declaration's shape once that has published; until
+then it covers nothing, and only a shape that covers every exception of its
+module covers it. The type's union
 absorbs a shape that another of the same module contains, so two raises of one
 module that prove different keys give the shape with the keys both prove (a
 key is known only where every raise proves it).
@@ -288,10 +292,42 @@ Each activation's analysis publishes what it can raise (`raises_of`,
 
 | the activation | raises |
 |---|---|
-| has a decision the types leave able to fail, or a protocol call that can miss | `error`, the plan's `LastResort` exception, every field its module declares present (`World::declared_exception`) |
-| has a call on a module value that can reach no function | `error`, `UndefinedFunctionError` and `ArgumentError`, every declared field present |
-| is an extern declared `raises: Mod` | `error`, `Mod`, every declared field present |
+| has a decision the types leave able to fail, or a protocol call that can miss | `error`, the plan's `LastResort` exception as its module declares it |
+| has a call on a module value that can reach no function | `error`, `UndefinedFunctionError` and `ArgumentError`, each as declared |
+| is an extern declared `raises: Mod` | `error`, `Mod` as declared |
 | is an extern declared `delivers: kind` (`fz_panic`, `fz_throw`, `fz_exit`) | `kind`, what the type of its first argument says (`World::raised_by`) |
+
+A raise of the first three rows hands over the exception its module's
+`defexception` declares, so it is recorded as the module alone
+(`Raised::Declared`), and its shape is read off the published definition only
+where a handler's clause binds it (`World::declared_exception`: the declared
+fields and `__exception__`, closed). Lowering records on the `try` tail which
+exceptions some clause binds (`LoweredTail::Try::binds`, a `HandlerBinds`,
+`jobs/body.rs::handler_binds`): a bare `rescue e` binds every exception,
+`rescue e in [A, B]` binds `A` and `B`, `rescue A` binds none (it tests the
+name and binds nothing), and a `catch kind, reason` clause binds none either: its
+row matches the reason subject, which an error hands over as `any` (`catch
+:error, r` after a no-clause call gets `:function_clause`, as in Elixir), never
+the exception. The handler's analysis asks
+`World::raisable_declarations(root, kind, binds)` and waits on
+`FactKey::StructDefined(module)` for each of those whose definition has not
+published, the same read-or-wait a `%Mod{..}` literal's lowering makes
+(`record_struct_reference`); a kind still waiting is answered as awaited, so
+the `try` publishes no return until the shape is known.
+`World::raisable_ty(root, kind, binds)` then types a declared exception a
+clause binds by its declaration, and one no clause binds by its module's
+identity alone (`__exception__: true`, open): it passes the handler unread, on
+to the next handler out, which reads the program's fact for itself. The shape a
+clause binds is the same whichever order the module and the raise were reached
+in, and a program defines a runtime-raised exception's module only where a
+clause binds it. An exception module that never publishes a `defexception`
+leaves the wait at the terminal frontier, where it is reported as for a literal
+(`World::unresolved_struct_issue`).
+`a_rescued_function_clause_error_holds_its_declared_fields_whatever_the_order`,
+its `MatchError` and `UndefinedFunctionError` siblings,
+`only_a_clause_that_binds_a_runtime_exception_defines_its_module` and
+`a_rescued_runtime_exception_whose_module_declares_none_is_refused`
+(`src/compiler2/drive_test.rs`) pin it.
 
 `World::raised_by` reads an argument type through `Types::listed_structs`: a
 type that is surely one of some structs, each flagged `__exception__: true`,

@@ -1149,29 +1149,39 @@ pub(crate) enum Raised {
     /// A struct of this exception module, `shape` of it: the keys the raise
     /// proves, each held as `any`.
     Exception { module: ModuleId, shape: Ty },
+    /// The exception of this module the runtime builds from its
+    /// `defexception`. Its shape is the declaration's, so it is read off the
+    /// published definition when a handler is handed it.
+    Declared(ModuleId),
     /// A value no exception module accounts for.
     Anything,
 }
 
 /// What a raise of one kind can hand a handler: the shapes of exception it
-/// can hand over, in the order each was first noted, and whether it can also
-/// be any other value. Both only grow. A shape joins only when what a handler
-/// is already handed does not cover it (`World::note_raisable`), since only
-/// then does it change what a handler reads.
+/// can hand over and the exception modules whose declared exception it can
+/// hand over, each in the order first noted, and whether it can also be any
+/// other value. All only grow. A raise joins only when what a handler is
+/// already handed does not cover it (`World::note_raisable`), since only then
+/// does it change what a handler reads.
 #[derive(Debug, Default)]
 pub(crate) struct RaisableOfKind {
     shapes: indexmap::IndexSet<Ty>,
+    declared: indexmap::IndexSet<ModuleId>,
     anything_else: bool,
 }
 
 impl RaisableOfKind {
     /// Whether no raise of this kind is known.
     pub(crate) fn is_empty(&self) -> bool {
-        self.shapes.is_empty() && !self.anything_else
+        self.shapes.is_empty() && self.declared.is_empty() && !self.anything_else
     }
 
     pub(crate) fn shapes(&self) -> impl Iterator<Item = Ty> + '_ {
         self.shapes.iter().copied()
+    }
+
+    pub(crate) fn declared(&self) -> impl Iterator<Item = ModuleId> + '_ {
+        self.declared.iter().copied()
     }
 
     pub(crate) fn anything_else(&self) -> bool {
@@ -1189,6 +1199,7 @@ impl Raisable {
         let of_kind = &mut self.0[kind as usize];
         match raised {
             Raised::Exception { shape, .. } => of_kind.shapes.insert(shape),
+            Raised::Declared(module) => of_kind.declared.insert(module),
             Raised::Anything => !std::mem::replace(&mut of_kind.anything_else, true),
         }
     }

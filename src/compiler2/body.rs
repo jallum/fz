@@ -1431,7 +1431,29 @@ pub enum LoweredTail {
         /// the program's entry, which a process with none of its own is
         /// delivered.
         bottom: bool,
+        /// The raised exceptions whose value a clause of the handler binds.
+        binds: HandlerBinds,
     },
+}
+
+/// The raised exceptions whose value some clause of a handler binds. A bare
+/// `rescue e` binds every exception; `rescue e in [A, B]` binds `A` and `B`;
+/// `rescue A` binds none, and a `catch` clause binds the reason, never the
+/// exception. An exception no clause binds passes through the handler without
+/// its value being read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HandlerBinds {
+    Every,
+    Modules(Vec<ModuleId>),
+}
+
+impl HandlerBinds {
+    pub fn binds(&self, module: ModuleId) -> bool {
+        match self {
+            Self::Every => true,
+            Self::Modules(modules) => modules.contains(&module),
+        }
+    }
 }
 
 /// How a callsite's positional args map onto its callee's semantic input

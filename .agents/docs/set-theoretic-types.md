@@ -1051,7 +1051,9 @@ every domain `none`; both share `struct_map_over`):
   `%{r | first: 2}` is still closed, and a put of a key `Range` does not
   declare gives a closed map holding that key, which is no `%Range{}`;
 - an exception the runtime builds from its `defexception`
-  (`World::declared_exception`), and a raised value's exception shape when
+  (`World::declared_exception`; a handler clause that binds it waits for
+  the definition, see [exceptions](exceptions.md)), and a raised value's
+  exception shape when
   the value holds no other key (`World::proven_exception_ty`).
 
 Every other `%Range{}` stays open, holding other keys too:

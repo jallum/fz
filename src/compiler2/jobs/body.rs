@@ -32,9 +32,10 @@ use crate::source::{SourceMap, Span};
 
 use super::super::body::{
     BodyTables, BuiltItem, CallArg, CallSiteId, ControlDestination, ControlDispatch, ControlEntryId,
-    ControlEntryOrigin, DirectCallee, DispatchBindings, LoweredBitField, LoweredBitFieldSpec, LoweredBitSize,
-    LoweredBody, LoweredClause, LoweredEntry, LoweredMapKey, LoweredStep, LoweredTail, MapAccess, MapBaseSite,
-    OutcomeArgument, ReceiveAfter, SubjectOriginRoot, SubjectOwner, SubjectPath, ValueId, step_used_values,
+    ControlEntryOrigin, DirectCallee, DispatchBindings, HandlerBinds, LoweredBitField, LoweredBitFieldSpec,
+    LoweredBitSize, LoweredBody, LoweredClause, LoweredEntry, LoweredMapKey, LoweredStep, LoweredTail, MapAccess,
+    MapBaseSite, OutcomeArgument, ReceiveAfter, SubjectOriginRoot, SubjectOwner, SubjectPath, ValueId,
+    step_used_values,
 };
 use super::super::code::SourceOwner;
 use super::super::drive::{FactKey, JobEffects, current_uses, emit_job_diagnostic};
@@ -304,6 +305,7 @@ struct ExprTry {
     /// Whether the handler is the program's bottom handler: the `try` of the
     /// program's entry.
     bottom: bool,
+    binds: HandlerBinds,
 }
 
 /// The clause of a `try` whose body a handler row runs.
@@ -3274,6 +3276,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             params,
             captures,
             bottom: self.world.is_program_entry(self.owner),
+            binds: HandlerBinds::Modules(Vec::new()),
         })));
         self.lower_expr(after, &mut env.clone(), steps)?;
         Ok(value)
@@ -3412,6 +3415,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             params,
             captures,
             bottom: self.world.is_program_entry(self.owner),
+            binds: self.handler_binds(rescue),
         })));
         Ok(value)
     }
@@ -3463,6 +3467,21 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             arm.row.target = RowTarget::Body(index as PatternBodyId);
         }
         arms
+    }
+
+    /// The exceptions whose value a rescue clause binds. A catch clause binds
+    /// the reason, so it adds none.
+    fn handler_binds(&mut self, rescue: &[RescueClause]) -> HandlerBinds {
+        let mut modules = Vec::new();
+        for rescue in rescue.iter().filter(|rescue| rescue.binding.is_some()) {
+            if rescue.exceptions.is_empty() {
+                return HandlerBinds::Every;
+            }
+            for exception in &rescue.exceptions {
+                modules.push(self.world.resolve_module_name(self.namespace, &exception.node));
+            }
+        }
+        HandlerBinds::Modules(modules)
     }
 
     /// One dispatch row per exception a rescue clause names. Rescue rows match
@@ -4237,6 +4256,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                     params,
                     captures,
                     bottom,
+                    binds,
                     ..
                 } = *try_step;
                 let body = self.plan_block(
@@ -4255,7 +4275,12 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                     captures,
                     entries,
                 );
-                LoweredTail::Try { body, handler, bottom }
+                LoweredTail::Try {
+                    body,
+                    handler,
+                    bottom,
+                    binds,
+                }
             }
             step => unreachable!("only a control step ends a block, not {step:?}"),
         }

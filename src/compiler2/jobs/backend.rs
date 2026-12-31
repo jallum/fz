@@ -986,7 +986,9 @@ fn lower_backend_tail(
             dest: receive.dest.clone(),
         })),
         LoweredTail::Unreachable => BackendTail::Unreachable,
-        LoweredTail::Try { body, handler, bottom } => BackendTail::Try {
+        LoweredTail::Try {
+            body, handler, bottom, ..
+        } => BackendTail::Try {
             body: *body,
             handler: *handler,
             bottom: *bottom,
