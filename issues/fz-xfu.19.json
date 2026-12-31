@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T17:08:57Z",
+  "description": "FOUND by elixir-parity (1798736918) root-causing #1704's red bad_call_test. A SILENT WRONG ANSWER ON DEVELOP (measured with a develop binary at 81176feb1; re-check at 5e9f824e7): DispatchState's roots take field types projected from RAW ACTIVATION INPUTS, so a tuple field of a type variable a0 is none: arrive(\u0026W.take/1).({1, 2}) takes the WRONG clause on run and build; interp right. Cause: native dispatch reads values whose type holds a type VARIABLE with the TYPING relation (is_disjoint(a0, int) is true in typing, but at run time a0 is any value; .agents/docs/set-theoretic-types.md already says prunes must use is_value_disjoint). FIX (proposed): DispatchState::proven stores each root's runtime_envelope, as reachability's calculate_supported_dispatch does. RED: a fixture with the {1, 2} call (Elixir golden; run/build red on develop; fixture number in EP's block 02510+, the fixer's 02555 belongs to bugs-and-cleanup). RELATED: fz-xfu.6.5 'A native DispatchState is constructed with its roots' (merged in #1713, 5e9f824e7): same constructor. Two sibling uses of the typing relation inside #1704's fz-ugf.1 (ruled_out_by_proof, hold_as_proven) are fixed in that commit, not here. DONE-WHEN: the fixture's run/build answers equal Elixir's; red first; counts/pins at the exact base unmoved or each move named; one commit.",
+  "id": "fz-xfu.19",
+  "labels": [],
+  "parent": "fz-xfu",
+  "priority": 1,
+  "status": "open",
+  "title": "Native dispatch reads its roots as the values they can be at run time",
+  "type": "bug",
+  "updated_at": "2026-12-31T17:08:57Z"
+}
