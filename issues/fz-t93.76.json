@@ -15,11 +15,15 @@
     {
       "text": "Draft PR #1717, head 144cd9051, base ffd84d945. Red: fixture 02553 overflows the stack on run/interp/build at base; green after. One ParamSet (MAX_ARITY positions) replaces SuppliedSlots, BorrowedParams and the u64 cycle_supplied mask; all five width tests removed. Distiller counts and output identical to base; wide-arity compile time unchanged.",
       "timestamp": "2026-12-31T07:04:40Z"
+    },
+    {
+      "text": "DONE ACCEPTED (coordinator): PR #1717 (draft, label agent:bugs-and-cleanup) CI green AT the pushed head 144cd9051 (lint, test; verified with gh and git ls-remote). Closes only after the user merges #1717 and a develop push run containing it is green.",
+      "timestamp": "2026-12-31T07:32:32Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "A function with 64 or more parameters keys its cycle-supplied slots past 63 as if nothing supplied them",
   "type": "bug",
-  "updated_at": "2026-12-31T07:04:40Z"
+  "updated_at": "2026-12-31T07:32:32Z"
 }
