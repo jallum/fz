@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T00:24:25Z",
+  "description": "Source: elixir-parity note 1798676647 (2026-12-30; from fz-ugf.23's build). Board searched by EP (pattern match narrows, built from, {a, b} = {x, y}, match narrows the values) and by the coordinator (narrows the values, built from, a bound tuple): nothing equal; sibling fz-ugf.23 (a case narrows the values its subject tuple was built from). FACT: {a, b} = {x, y}, p \u003c- {x, y}, and t = {x, y}; case t do not narrow x and y today; each can reuse .23's built_items (BuiltItem, recursive; arm_scope narrows them). FIRST STEP: CHECK THAT ELIXIR NARROWS EACH FORM (the premise is unverified: probe Elixir 1.20.4 per form) before anything is built. RED: a fixture per form with Elixir's golden. DONE WHEN: each form that Elixir narrows narrows here; none that Elixir does not. Blocked by fz-ugf.23. Owner: elixir-parity.",
+  "id": "fz-ugf.27",
+  "labels": [],
+  "parent": "fz-ugf",
+  "priority": 3,
+  "status": "open",
+  "title": "A match, a with clause or a case on a bound tuple narrows the values the tuple was built from",
+  "type": "task",
+  "updated_at": "2026-12-31T00:24:25Z"
+}
