@@ -93,11 +93,15 @@
     {
       "text": "REMEDIATION RECOMMENDS (1798732901): the 'reached by live code' gate on develop: the forward record does not need fz-xfu.6.2, and this keeps the P0 from waiting on #1703 and #1713. CORRECTION to my framing: that the 9 misses disappear with fz-xfu.6.2 underneath is an INFERENCE, NOT tested; what was tested: they reappear when the forward pass also reads unreachable entries (missed 0 of 700). Under #1713-first the backward names would have to be recorded again on that base before the original gate could be judged. No further work until the user answers (gate wording is theirs).",
       "timestamp": "2026-12-31T16:02:10Z"
+    },
+    {
+      "text": "USER (relayed verbatim by remediation 1798733396): 'i expect to merge 1713 as soon as it clears CI.' REMEDIATION'S READING (not the user's words): order B: the ORIGINAL gate stands (every backward name), judged on top of #1713; re-recording the backward names and re-running the forward pass on 349c4de8e (probe trees only); nothing committed or pushed before #1713 is on develop. #1713 was marked ready from the user's GitHub account.",
+      "timestamp": "2026-12-31T16:10:05Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-31T16:02:10Z"
+  "updated_at": "2026-12-31T16:10:05Z"
 }
