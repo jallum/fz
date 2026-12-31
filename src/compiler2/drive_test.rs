@@ -1006,6 +1006,12 @@ const WALK_CHAIN_SOURCE: &str = "def check(x), do: if x, do: nil, else: panic(\"
 /// `runtime_demand` or `executable_facts`) visited. Type analysis re-runs an
 /// activation as callee facts settle; the last walk is the settled one.
 fn last_walk(capture: &Capture, function: FunctionId, walker: &'static str) -> Option<u64> {
+    walks_of(capture, function, walker).pop()
+}
+
+/// How many entries each walk of `function` by `walker` visited, in the order
+/// the walks ran.
+fn walks_of(capture: &Capture, function: FunctionId, walker: &'static str) -> Vec<u64> {
     capture
         .events()
         .iter()
@@ -1017,7 +1023,7 @@ fn last_walk(capture: &Capture, function: FunctionId, walker: &'static str) -> O
             Some(Value::U64(entries_walked)) => Some(*entries_walked),
             _ => None,
         })
-        .next_back()
+        .collect()
 }
 
 /// A `case` arm its subject's type rules out is an entry no walk enters. In
@@ -1066,12 +1072,53 @@ fn every_walk_enters_only_the_arms_a_trimmed_case_can_reach() {
         Some(2),
         "executable facts walks the entries type analysis walks"
     );
-    // Runtime demand walks a clause's own entry for what it reads and counts
-    // only the entries it enters from there.
     assert_eq!(
         last_walk(&capture, pick, "runtime_demand"),
-        Some(1),
-        "runtime demand enters the `n` arm alone"
+        Some(2),
+        "runtime demand walks the entries type analysis walks"
+    );
+}
+
+/// The three walks of one activation count its entries on one definition, so
+/// their counts can be read against each other: every entry the walk answers
+/// by walking it, the clause's own entry among them. `pick(1)` walks the
+/// clause's entry and the first `cond` arm; `pick(nil)` misses the first
+/// condition, so it walks the clause's entry, the second condition's entry and
+/// its arm.
+#[test]
+fn every_walk_counts_a_functions_entries_on_one_definition() {
+    let tel = ConfiguredTelemetry::new();
+    let capture = Capture::new();
+    capture.install(&tel, &["fz", "compiler2"]);
+    capture_semantic_walks(&tel, &capture);
+    let functions = FunctionCapture::new();
+    functions.install(&tel);
+    let mut compiler = Compiler2::new(tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some("cond_pick.fz".into()),
+        text: "def pick(x) do\n  cond do\n    x -> :truthy\n    true -> :falsy\n  end\nend\n\
+               def main() do\n  pick(1)\n  pick(nil)\nend\n"
+            .to_string(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".to_string(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    demand_backend_product(&mut compiler, root);
+    assert_resolved(compiler.drive(), "pick/1 reaches the backend product");
+
+    let pick = function_id(&functions, "pick", 1);
+    let counts = ["semantic", "executable_facts", "runtime_demand"].map(|walker| {
+        let mut walks = walks_of(&capture, pick, walker);
+        walks.sort_unstable();
+        walks
+    });
+    assert_eq!(
+        counts,
+        [vec![2, 3], vec![2, 3], vec![2, 3]],
+        "type analysis, executable facts and runtime demand each count the same entries of each activation"
     );
 }
 
@@ -1191,12 +1238,11 @@ fn compiler2_join_walk_visits_each_entry_and_scope_once() {
     );
     // Runtime demand and executable facts walk backwards from a constant
     // outgoing demand/need, so every entry answers from one scope: one walk
-    // apiece, over the entries the trimmed plans reach. Executable facts walks
-    // 31 of the 33 entries and runtime demand 30.
+    // apiece, over the 31 of the 33 entries the trimmed plans reach.
     assert_eq!(
         last_walk(&capture, main, "runtime_demand"),
-        Some(30),
-        "runtime demand walks 30 reachable entries exactly once each"
+        Some(31),
+        "runtime demand walks the 31 entries the trimmed plans reach, once each"
     );
     assert_eq!(
         last_walk(&capture, main, "executable_facts"),

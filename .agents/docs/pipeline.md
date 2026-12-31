@@ -445,7 +445,9 @@ A walk that answers an entry from the answers of the entries it enters runs on
 (`EntryWalk::enter`, which answers at once from the walk's memo or starts a
 visit) and how to go on once an entry it entered has answered
 (`EntryWalk::resume`), and `walk_entries` keeps the visits part-way through on
-a stack of its own. The semantic entry walk (`jobs/semantic_entry_walk.rs`),
+a stack of its own. It also counts, in `EntriesWalked`, every entry a visit
+answers, the clause's own entry among them: the one definition behind each
+walk's `entries_walked` telemetry. The semantic entry walk (`jobs/semantic_entry_walk.rs`),
 the callsite needs walk (`callsite_needs.rs`) and the runtime demand walk
 (`DemandWalk` in `jobs/runtime_demand.rs`) run on it; the last two visit a
 branching tail's entries in `LoweredTail::branch` order, and the semantic walk

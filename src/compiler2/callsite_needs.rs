@@ -18,7 +18,7 @@ use super::body::{
     BodyTables, CallSiteId, ControlDestination, ControlEntryId, ControlEntryOrigin, LoweredBody, LoweredClause,
     LoweredEntry, LoweredStep, LoweredTail, OpenConstructor, ValueId,
 };
-use super::entry_walk::{EnterResult, Entered, EntryWalk, ResumeResult, Resumed, walk_entries};
+use super::entry_walk::{EnterResult, Entered, EntriesWalked, EntryWalk, ResumeResult, Resumed, walk_entries};
 use super::identity::{ActivationKey, ExecutableNeed, FieldRecipe, FunctionId};
 use super::semantic::{CallSiteKey, SettledCallSite, TUPLE_LANE_BUDGET};
 use super::types::Ty;
@@ -276,9 +276,6 @@ pub(super) struct IntoSite {
 #[derive(Default)]
 struct CallsiteNeedWalkTable {
     answers: HashMap<(ControlEntryId, ExecutableNeed), Option<ExecutableNeed>>,
-    /// How many entries this walk actually visited, as opposed to answered
-    /// from the memo. [`emit_executable_facts_walk`] reports it.
-    entries_walked: u64,
 }
 
 impl CallsiteNeedWalkTable {
@@ -288,7 +285,6 @@ impl CallsiteNeedWalkTable {
 
     fn record(&mut self, key: (ControlEntryId, ExecutableNeed), answer: Option<ExecutableNeed>) {
         self.answers.insert(key, answer);
-        self.entries_walked += 1;
     }
 }
 
@@ -296,10 +292,14 @@ impl CallsiteNeedWalkTable {
 /// visited. A join reached again with a need the walk table already answered
 /// costs nothing further, so this count grows with the entries the body
 /// contains rather than with the number of paths that reach them.
-fn emit_executable_facts_walk(tel: &impl crate::telemetry::Telemetry, function: FunctionId, entries_walked: u64) {
+fn emit_executable_facts_walk(
+    tel: &impl crate::telemetry::Telemetry,
+    function: FunctionId,
+    entries_walked: EntriesWalked,
+) {
     tel.dispatch(
         &["fz", "compiler2", "executable_facts", "walk"],
-        &crate::measurements! { entries_walked: entries_walked },
+        &crate::measurements! { entries_walked: entries_walked.count() },
         &crate::metadata! { function_id: u64::from(function.as_u32()) },
     );
 }
@@ -325,11 +325,12 @@ pub(super) fn callsite_needs(
         table: CallsiteNeedWalkTable::default(),
     };
     let LoweredBody::Clauses { clauses, .. } = body;
+    let mut entries_walked = EntriesWalked::default();
     for clause_id in reachable_clauses {
         let clause: &LoweredClause = &clauses[*clause_id as usize];
-        walk_entries(&mut walk, clause.entry).unwrap_or_else(|never| match never {});
+        walk_entries(&mut walk, clause.entry, &mut entries_walked).unwrap_or_else(|never| match never {});
     }
-    emit_executable_facts_walk(tel, function, walk.table.entries_walked);
+    emit_executable_facts_walk(tel, function, entries_walked);
     walk.out
 }
 
