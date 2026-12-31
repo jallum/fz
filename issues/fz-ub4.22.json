@@ -2,14 +2,16 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-31T07:53:57Z",
+  "close_reason": "Superseded by the unchanged-source audit. This provisional ticket described a rewritten probe or work outside the observation and filing scope. See the original-source ledger attached to fz-ub4.",
   "created": "2026-12-31T07:42:31Z",
   "description": "The baseline reasons include allocation counters, extern/resources, Utf8, top-level macros, implicit function references, Fz guard helpers, and Fz test-discovery output. The audit attachment lists these fixtures with exact and adapted Elixir results. Keep Fz-specific behavior explicit and isolate any portable witnesses from the Fz assertions.",
   "id": "fz-ub4.22",
   "labels": [],
   "parent": "fz-ub4",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "Inspect the Fz-only or unsupported surfaces identified by the fixture audit",
   "type": "task",
-  "updated_at": "2026-12-31T07:42:31Z"
+  "updated_at": "2026-12-31T07:53:57Z"
 }
