@@ -10,11 +10,15 @@
     {
       "text": "Evidence from Binary Handling (develop 9089f7616): construction \u003c\u003cx::128\u003e\u003e with x = 1099511627776 is \u003c\u003c0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0\u003e\u003e in Elixir; fz panics 'integer field too wide: 128' at runtime/src/ir_runtime.rs:682 on interp and run. Construction needs no bignums (an i64 sign-extends); only a match of a wide segment whose value does not fit 64 bits needs this ticket's open decision.",
       "timestamp": "2026-11-19T01:56:20Z"
+    },
+    {
+      "text": "FACT ADDED (bugs-and-cleanup 1798706467, develop ffd84d945, run + interp vs Elixir; probe fz-probes/t93-75-literal/): the MATCH refusal of a \u003e64-bit integer segment is a SILENT WRONG ANSWER, not only a panic: def lit65(\u003c\u003c5::65\u003e\u003e) -\u003e :five65; lit65(_) -\u003e :no, called with a 65-bit 5 built from narrow fields, answers :no on run and interp (Elixir :five65); likewise \u003c\u003c5::128\u003e\u003e falls to the next clause. Construction of a \u003e64-bit field still panics ('integer field too wide: 120/128', runtime/src/construction.rs:83). PRIORITY raised P3 -\u003e P2 (silent wrong answer). The open question remains the language decision that fz integers are 64-bit (9223372036854775807 + 1 raises ArithmeticError where Elixir gives a bignum); it is the SAME question as fz-ub4.11 (JSON integers beyond 64 bits) and fz-ub4.15 (an unsigned 64-bit field returned signed): one user decision covers all three.",
+      "timestamp": "2026-12-31T08:41:17Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "An integer segment wider than 64 bits raises or works as in Elixir instead of panicking the runtime",
   "type": "bug",
-  "updated_at": "2026-11-19T01:56:20Z"
+  "updated_at": "2026-12-31T08:41:17Z"
 }
