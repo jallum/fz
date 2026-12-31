@@ -15,11 +15,15 @@
     {
       "text": "RED TUPLE-ORDER TESTS (B\u0026C 1798728635): local commit 0587653c6 on branch fz-naf.10.11.2-red-tuple-order (base develop be58dcc9a; worktree /Users/j5n/Workspace/fz-naf-tuple-red); patch /Users/j5n/Workspace/fz-probes/naf-10-11/red-tuple-order.patch; NOT pushed. One new file crates/fz-types/src/kernel/tuple_order_test.rs (+2 mod.rs): 8 tests ALL RED at the order assertion (5 named cases: fused-then-widened overlapping rectangles; pair fields unions; triple fields unions; first field a list; list cells headed by pairs; 3 sweeps over every set of three in all six orders: 1,440 of 18,424 order-dependent (pairs over 3 atoms), 390 of 18,424 (first field overlapping lists), 112 of 816 (pair-headed cells)); other 751 fz-types tests pass. KERNEL vs MODEL: found by running the KERNEL. Pair-headed cells TODAY: 112/816 (the paper's 272/816 was the model's fibre form written as the kernel subtracts, NOT today's kernel: the paper's figure needs correcting). Triples over 2 atoms: kernel 24/2,925 = model. In every order-dependent set every spelling is a subtype of every other: the id differs, the meaning never does. The fault is in how rectangles combine, independent of the field type.",
       "timestamp": "2026-12-31T14:50:51Z"
+    },
+    {
+      "text": "RE-SCOPED (coordinator) on the user's word. USER DECISION 2026-12-31 (relayed verbatim by JSON 1798730329): 'Split the tuples into their own follow-on ticket.' and 'We'll work that next.'. NEW TITLE: 'A union of tuples has one id whatever order it is joined in' (was the narrower 'Tuple fusion compares an interned field with an interned field...': that is one cause inside this). DONE-WHEN: the eight red kernel tests green (0587653c6; fz-probes/naf-10-11/red-tuple-order.patch: 1,440/18,424 pairs; 390/18,424; 112/816 pair-headed cells); a canonical form that leaves an unsplit tuple as ONE clause; clause counts on 01860 and the distiller stated against today before any push; PAPER FIRST (design before build). EVIDENCE: the nested product form was counted and REJECTED for tuples (fz-probes/naf-10-11/normal-form/count/: +128% edges on 01860 partial, bound +103..+189%; worst the JSON decoder's 5-tuples 10 -\u003e 76 edges with no overlap; field order changes size; brands: utf8(binary) beside any overlaps). DEPENDS on fz-naf.10.11.1 (lists) landing first; worked NEXT after it. Cells whose heads are tuples are as canonical as tuples are until this lands (112/816 pair-headed cell order-dependence remains and is stated on fz-naf.10.11.1). Owner: json.",
+      "timestamp": "2026-12-31T15:19:28Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A union of tuples has one id whatever order it is joined in",
   "type": "bug",
-  "updated_at": "2026-12-31T15:19:25Z"
+  "updated_at": "2026-12-31T15:19:28Z"
 }
