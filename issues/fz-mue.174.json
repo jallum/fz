@@ -7,9 +7,15 @@
   "id": "fz-mue.174",
   "labels": [],
   "parent": "fz-mue",
+  "comments": [
+    {
+      "text": "Draft PR #1729, head 55c946a6a, stacked on #1704 (base fz-ugf 818fa468f); retarget to develop after #1704 merges. Fixture 02555 red-\u003egreen on all three paths. Leftover (loud): a name both pinned and bare in one size; ticket proposed.",
+      "timestamp": "2026-12-31T20:50:03Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "A bitstring segment's size may be a pinned variable, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-31T20:49:36Z"
+  "updated_at": "2026-12-31T20:50:03Z"
 }
