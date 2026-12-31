@@ -2326,16 +2326,16 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             // analysed, so the bottom handler and the banner it calls settle here, with the
             // facts they read: the modules a value can name, and what each program raises.
             ("Activation", 27),
-            ("ActivationAnalyzed", 31),
+            ("ActivationAnalyzed", 32),
             ("ActivationInputs", 28),
-            ("CallSiteTargets", 35),
+            ("CallSiteTargets", 36),
             ("IncomingInputSlot", 47),
             ("NameableModules", 1),
             // Each program settles what it can raise: the fixture's program, and the program of a
             // macro that raises.
             ("Raisable", 2),
             ("ReturnReceivers", 20),
-            ("ReturnType", 31),
+            ("ReturnType", 32),
             ("RuntimeDemand", 19),
             ("RuntimeDemandInput", 15),
             ("RuntimeDemandInputs", 19),
@@ -2447,16 +2447,16 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     assert_eq!(
         formula_totals,
         FormulaWork {
-            evaluations: 627,
+            evaluations: 625,
             runtime_demand_evaluations: 60,
-            initial: 495,
-            content_caused: 130,
+            initial: 494,
+            content_caused: 129,
             readiness_caused: 0,
             concluded_caused: 2,
             uncaused: 0,
-            changed_outputs: 577,
+            changed_outputs: 575,
             unchanged_outputs: 50,
-            already_pending: 4,
+            already_pending: 3,
             blocked_completions: 121,
         },
         "{fixture}: the reactive RuntimeDemand formula work or its causal classification moved"
@@ -2478,8 +2478,8 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     assert_eq!(
         by_reason(ledger.ran),
         BTreeMap::from([
-            ("blocked_waiter_expansion", 77),
-            ("changed_revision_wake", 374),
+            ("blocked_waiter_expansion", 76),
+            ("changed_revision_wake", 373),
             ("gate_expansion", 175),
             ("ignition", 1),
         ]),
@@ -2488,9 +2488,9 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     assert_eq!(
         by_reason(ledger.already_pending),
         BTreeMap::from([
-            ("activation_published", 24),
+            ("activation_published", 23),
             ("blocked_waiter_expansion", 21),
-            ("changed_revision_wake", 4),
+            ("changed_revision_wake", 3),
             ("gate_expansion", 4),
         ]),
         "{fixture}: requests that found their job already queued"
@@ -2534,12 +2534,12 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             wake_records("applied", &["completion"]),
             wake_records("dependencies_moved", &["step"])
         ),
-        (411, 4),
+        (409, 4),
         "{fixture}: wake records of the completions, and of the external changes between them"
     );
     assert_eq!(
         ledger.requested(fz_engine::WorkStart::ChangedRevisionWake),
-        417,
+        415,
         "{fixture}: every wake record is one request at the door"
     );
     let products = report.product_totals();

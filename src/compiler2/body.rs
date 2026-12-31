@@ -783,6 +783,21 @@ impl LoweredBody {
             _ => panic!("a permission belongs to a recorded retention or an update"),
         }
     }
+
+    /// Record that the module the call ending `entry` is made on is the
+    /// `__struct__` of its argument at `argument`. Values are unchanged, so
+    /// the tables stand.
+    pub(crate) fn set_struct_argument(&mut self, entry: ControlEntryId, argument: usize) {
+        let Self::Clauses { entries, .. } = self;
+        let LoweredTail::DirectCall {
+            callee: DirectCallee::ModuleValue { struct_argument, .. },
+            ..
+        } = &mut entries[entry.as_u32() as usize].tail
+        else {
+            panic!("a struct argument belongs to a call on a module value")
+        };
+        *struct_argument = Some(argument);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1346,7 +1361,14 @@ pub enum DirectCallee {
     Function(FunctionId),
     /// The function `function` of the module the value `module` holds:
     /// `m.f(a)`. The module only chooses the target; it is not an argument.
-    ModuleValue { module: ValueId, function: String },
+    ModuleValue {
+        module: ValueId,
+        function: String,
+        /// The argument whose `__struct__` `module` is, when the body binds it
+        /// so (`%m{} = s` or `s.__struct__`): each module is handed only the
+        /// values of that argument that name it.
+        struct_argument: Option<usize>,
+    },
 }
 
 impl DirectCallee {

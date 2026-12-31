@@ -724,12 +724,17 @@ compiled only when the replacement calls it as `super`. `raise Mod, "text"` with
 raises a map of that struct's module, so `rescue e in Mod` takes it and
 `e.message` reads it.
 
-`Exception.message/1` (`lib/exception.fz`) is `e.__struct__.message(e)`, a
-call on a module value. The modules it can reach are the ones `e`'s type
-names, so on an `e` bound by `rescue e in Mod` it is `Mod.message(e)`. A
+`Exception.message/1` (`lib/exception.fz`) binds
+`%module{__exception__: _} = exception` and calls `module.message(exception)`,
+a call on a module value. The modules it can reach are the ones `exception`'s
+type names, so on an `e` bound by `rescue e in Mod` it is `Mod.message(e)`. A
 bare `rescue e` gives `e` what the program can raise as an error (above): the
 call reaches those exceptions' modules, or every module a value can name when
-some raise hands over a value that is not surely an exception.
+some raise hands over a value that is not surely an exception. `module` is
+`exception`'s own `__struct__`, so each `X.message/1` is analysed on the `%X{}`
+of that union alone ([modules](modules.md#a-call-on-a-module-value)), and a
+failure one module's `message/1` could have on another's struct is never
+caught and fed back into the union.
 
 `is_exception/1` (`Kernel`) is true for a map whose `__struct__` is an atom
 and whose `__exception__` is `true`. Its clauses are a map pattern and a

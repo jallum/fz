@@ -2690,9 +2690,16 @@ impl Types {
         self.core.plain_map
     }
 
+    /// Every map whose `__struct__` is one of the atoms `modules` holds,
+    /// whatever else it holds: the values a module's own functions can be
+    /// handed as that module's structs.
+    pub fn maps_naming(&mut self, modules: Ty) -> Ty {
+        self.map(&[(struct_module_key(), modules)])
+    }
+
     fn plain_map_difference(&mut self) -> Ty {
         let atom = self.atom();
-        let named = self.map(&[(struct_module_key(), atom)]);
+        let named = self.maps_naming(atom);
         let every = self.map_top();
         self.difference(every, named)
     }

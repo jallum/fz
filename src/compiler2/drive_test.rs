@@ -27746,6 +27746,75 @@ fn a_program_defines_only_the_exception_modules_it_can_raise() {
     assert!(defined_exceptions(&nonmap).contains(&"BadMapError".to_string()));
 }
 
+/// Each exception module whose `message/1` the drive analysed, with the
+/// structs each analysis took as its input, or that input written out when it
+/// is no union of structs. `Exception.message/1` is the call, not a target.
+fn structs_each_message_was_analysed_on(settled: &Settled) -> Vec<(String, Vec<String>)> {
+    let world = settled.world();
+    let types = world.types();
+    let mut analysed = settled
+        .outputs()
+        .stops_matching(|job| matches!(job, Job::AnalyzeActivation(_)))
+        .into_iter()
+        .filter_map(|stop| {
+            let Job::AnalyzeActivation(activation) = stop.job else {
+                unreachable!("only analyses were kept")
+            };
+            let function = world.function_ref(activation.function);
+            let module = settled.modules().qualified_name(function.module);
+            let [input] = activation.type_inputs(types)? else {
+                return None;
+            };
+            if function.display_name() != "message" || module == "Exception" {
+                return None;
+            }
+            let mut structs = types.listed_structs(input).map_or_else(
+                || vec![types.display(input)],
+                |structs| structs.iter().map(ToString::to_string).collect(),
+            );
+            structs.sort();
+            Some((module, structs))
+        })
+        .collect::<Vec<_>>();
+    analysed.sort();
+    analysed.dedup();
+    analysed
+}
+
+/// `Exception.message/1` binds `%module{} = exception` and calls
+/// `module.message(exception)`; `e.__struct__.message(e)` spells the same
+/// call as a field read. Elixir guarantees the module is the struct's own, so
+/// over a rescued union of exceptions each `X.message/1` is analysed on `%X{}`
+/// alone, never on the exceptions of the other modules.
+#[test]
+fn each_exceptions_message_is_analysed_only_on_its_own_struct() {
+    let program = |call: &str| {
+        format!(
+            "def raises(0), do: Map.fetch!(%{{a: 1}}, :b)\n\
+             def raises(1), do: div(1, length(System.argv()))\n\
+             def raises(_), do: Enum.fetch!([1, 2], 5)\n\
+             def described(n) do\n  raises(n)\nrescue\n  e -> {call}\nend\n\
+             def main(), do: IO.puts(described(length(System.argv())))\n"
+        )
+    };
+    for call in ["Exception.message(e)", "e.__struct__.message(e)"] {
+        let settled = Drive::source("own_struct_message.fz", &program(call)).settle();
+        let analysed = structs_each_message_was_analysed_on(&settled);
+        assert!(
+            analysed.iter().any(|(module, _)| module == "KeyError"),
+            "{call}: the rescued KeyError's message is analysed: {analysed:?}"
+        );
+        let each_on_its_own = analysed
+            .iter()
+            .map(|(module, _)| (module.clone(), vec![module.clone()]))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            analysed, each_on_its_own,
+            "{call}: each X.message/1 is analysed on %X{{}} alone"
+        );
+    }
+}
+
 /// A map update's failure arm calls `Map.update_failure/2`. When the types
 /// prove the base a map the arm is dead, and the module it calls is never
 /// requested, so a program that updates a map it knows is one defines no `Map`.
