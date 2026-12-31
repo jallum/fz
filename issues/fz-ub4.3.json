@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-ub4.1"
+  ],
   "blocks": [],
   "created": "2026-12-31T07:21:25Z",
   "description": "Identify Fz-only compiler contracts and shared rejection cases. For the shared cases check the diagnostic reason and phase on both compilers. Add a persistent rejection oracle for verified equivalent cases. File distinct unintended divergences as sibling bugs.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Verify compile-diagnostic fixtures against Elixir",
   "type": "task",
-  "updated_at": "2026-12-31T07:21:25Z"
+  "updated_at": "2026-12-31T07:21:29Z"
 }
