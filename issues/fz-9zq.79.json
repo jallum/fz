@@ -17,11 +17,15 @@
     {
       "text": "SECOND FAILED AUDIT (json 1798597290; AUDIT-79-ON-1684.md): with #1684 underneath the earlier lost value is cured, but the rule (30b1be9cc) is STILL NOT SOUND: X = :b | [[] | Y]; Y = [] | int | [v | Z]; Z = {Z} at v := int answers elements v | [] (an unsubstituted variable left in a summary); cause (proved by either of two throwaway changes): equation_graph folds the summary before settle drops the empty clause and the rebuild then keeps the 'unchanged' cell; 18 of 17,616 members affected on the rule, 0 without it (third rule spreads it to 7 more). Per the playbook (two failed audits of one fix: stop building) the rule is NOT built further: the cached elem/last cannot be kept right by re-folding at writers because the right moment to fold depends on solver state the writer lacks. THE FIX IS fz-9zq.82's design (no cache on a cell): this ticket points at it. The three local rule commits stay unpushed; fz-naf.10.11.3's and fz-9zq.77's own changes add no fault but sit on .79 and are re-derived on the base that results. #1684 alone: on the 6,000-system sweep lost-element rows fall 158 -\u003e 10 on develop + #1684. Whether the done-when changes (the red 'element type contains int' stays) is for the user with the .82 decision.",
       "timestamp": "2026-12-30T02:22:16Z"
+    },
+    {
+      "text": "JSON column (b) (1798750790; fz-probes/naf-10-11/stack-tests/WITNESS.md, raw/ported-tests.patch = 33 red tests applying to bd13e0fb0; ported TEST code only; control 759/0 on clean develop; with ported tests A=develop bd13e0fb0: 772 pass/33 fail, B=develop+#1684: 773/32; every failure is the test's own assertion, no panic/hang): all FOUR witnesses FAIL on both arms: the SILENT WRONG ANSWER is LIVE on develop. PR #1667 CLOSE (two failed audits); this ticket stays open; its fix is the stored-fields removal, now part of the one-form build (fz-9zq.91 + fz-naf.10.11.1); its four tests are reds there (in the patch).",
+      "timestamp": "2026-12-31T21:00:28Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] Instantiating a cell's tail variable with a non-empty list forgets that the tail is non-empty",
   "type": "bug",
-  "updated_at": "2026-12-30T02:22:16Z"
+  "updated_at": "2026-12-31T21:00:28Z"
 }
