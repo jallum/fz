@@ -133,11 +133,15 @@
     {
       "text": "FIXTURE NUMBERS: #1728's fixtures 02510-02512 and 02514-02520 collide with Elixir Parity's block (02510-02539; #1704 uses 02510, 02511, 02512, 02514, 02515, 02520, 02521+). Coordinator assigned 02540-02549 to #1728 (ten fixtures, in order); references to 'fixture 02510' in comments above mean the first of these (a received closure uses what the function it was handed answers) and become 02540.",
       "timestamp": "2026-12-31T21:15:49Z"
+    },
+    {
+      "text": "USER APPROVED THE CEILING RAISE directly to remediation (verbatim, relayed 1798752043): 'approved raise, then.' =\u003e #1728 head 7a6b4b36c adds tests/distill_telemetry/ceiling_moves/fz-xfu.10.moves: derivations +31 (20,030 -\u003e 20,061), reads handed +1,909 (125,826 -\u003e 127,735). FIXTURE RENUMBER DONE: this ticket's earlier comments name the old numbers; MAP: 02510-\u003e02540, 02511-\u003e02541, 02512-\u003e02542, 02514-\u003e02543, 02515-\u003e02544, 02516-\u003e02545, 02517-\u003e02546, 02518-\u003e02547, 02519-\u003e02548, 02520-\u003e02549 (in order; block 02540-02549 reserved in fixtures.md). CI at 7a6b4b36c is the first run that can cover the fixture matrix; acceptance only on green AT that head.",
+      "timestamp": "2026-12-31T21:20:59Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-31T21:15:49Z"
+  "updated_at": "2026-12-31T21:20:59Z"
 }
