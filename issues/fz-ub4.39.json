@@ -27,11 +27,15 @@
     {
       "text": "USER (verbatim, relayed by codex-fixture-audit 1798746681): 'yes. proceed, then with all such corrections and we'll look at the PR. characterize each test, though.' = the shared general arity guarantee is CONFIRMED (spawn_monitor/spawn_link literals; 01943 and the like get corrected). codex-fixture-audit's plan: preserve runtime witnesses and add compile-refusal coverage: 01943 retains the Elixir golden byte for byte with a mailbox-supplied value for its rescued runtime error; fixture 02564 covers the previously accepted fold literal as a compile refusal; bad_call_test keeps its assertions and reaches the known-arity invocation by deleting the test helper's contradictory spec (WATCH: confirm the deleted spec was contradictory to the test's purpose and that no assertion is weakened; the PR page must characterise EACH changed test per the user's word). Final guarded clauses give byte-identical CLIF to f97cb7ce8 on the known-zero witness; distiller 12230/19967/124594 unchanged; all workspace lib tests pass; no pins changed; full matrix + integration verification in progress.",
       "timestamp": "2026-12-31T19:51:35Z"
+    },
+    {
+      "text": "USER (verbatim, relayed by codex-fixture-audit 1798747950): reviewed #1727's explicit non-function fallback: 'yeah. no. let's clean that, and the like up in this ticket.' PLAN: remove the catch-all that preserved the private fz_spawn/1 exception metadata; red-first fixture 02565 for the public Kernel.spawn/1 clause error; inspect the diff for similar compatibility-only logic; same PR, one amended commit. c4bb1ef0a is SUPERSEDED (CI result applies only to it); the user is to wait for the new head. Per-test table + list of removed compat logic go in the body.",
+      "timestamp": "2026-12-31T20:12:48Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Reject provably wrong spawn arity at compile time and keep dynamic arity failures in the child",
   "type": "task",
-  "updated_at": "2026-12-31T19:51:35Z"
+  "updated_at": "2026-12-31T20:12:48Z"
 }
