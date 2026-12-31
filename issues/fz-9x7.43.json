@@ -27,11 +27,15 @@
     {
       "text": "The fz-9x7.42 spike diff (9 files: runtime/src/cont_spike.rs plus hooks in closure.rs, entry.rs, park.rs, failure.rs, heap/imp.rs, process.rs, sched_core.rs, lib.rs) is at /Users/j5n/Workspace/fz-9x7.42-spike.diff, off develop 1d2b4f6fa. It is reference material only and never lands.",
       "timestamp": "2026-11-19T04:54:40Z"
+    },
+    {
+      "text": "User, 2026-12-31, answered directly to Callables' question (push the held trim commit 47560f42a to #1319 and force-push the rebased #1373; #1319 conflicts with develop): chose the option 'Add trim, rebase, push (Recommended)'. Then, verbatim: \"develop has advanced\". Callables' reading: rebase #1319 (with the trim commit) and #1373 onto the current develop, run the whole workspace, force-push both with leases.",
+      "timestamp": "2026-12-31T22:51:18Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A continuation lives in its process's continuation region and is given back by one store",
   "type": "feature",
-  "updated_at": "2026-12-04T03:16:36Z"
+  "updated_at": "2026-12-31T22:51:18Z"
 }
