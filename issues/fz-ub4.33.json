@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "codex-fixture-audit",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T07:52:37Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Hex escapes in character literals produce different rejection reasons",
   "type": "task",
-  "updated_at": "2026-12-31T09:21:16Z"
+  "updated_at": "2026-12-31T15:42:12Z"
 }
