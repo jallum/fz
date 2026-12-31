@@ -117,11 +117,15 @@
     {
       "text": "remediation (1798748684): CI on #1728 at 89ac9d725: lint pass; test FAIL on the declared one only (the_distiller_compiles_inside_its_ceilings). CAVEAT: cargo stops at the first failing test binary, so that run did NOT execute the binaries after it (fixture matrix, fz2_cli) nor the poison_dead_frames and loom steps: it is NOT evidence for those. Local --no-fail-fast workspace run: fixture matrix passed; fz2_cli passes after its one expected-list update. Full CI evidence needs a run AFTER the user decides the ceiling. Coordinator acceptance rule: green CI at the head after the ceiling decision; this run does not count.",
       "timestamp": "2026-12-31T20:24:54Z"
+    },
+    {
+      "text": "#1728 NEW HEAD 480ae360f (rebased on bd13e0fb0; draft; one commit; remediation 1798750907). DESIGN CHANGE by the user (relayed verbatim): 'since `extern` is our creature, it seems that it would make sense to reverse this... to assume that it escapes unless it's marked as safe somehow. thoughts?' and, on marking each parameter, 'seems like we could have a extern-scoped keyword or modifier here?' REPLACES the extern rule again: an extern MAY PASS ON a function it is given UNLESS it says borrows: true (or reads:/projects:); delivers: :message is gone. The name borrows: is remediation's choice; the user has seen it and not objected, NOT explicitly approved. EVIDENCE at this head: full workspace --no-fail-fast: all pass except the declared ceiling test, numbers unchanged (20,061 steps; 127,735 reads); Elixir comparison unchanged (114/125, run on the same change before the rebase). CI running; will stop at the ceiling test again so it will not cover the fixture matrix. Ceiling decision still pending the user.",
+      "timestamp": "2026-12-31T21:02:11Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-31T20:24:54Z"
+  "updated_at": "2026-12-31T21:02:11Z"
 }
