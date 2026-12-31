@@ -7,9 +7,15 @@
   "id": "fz-ugf.15",
   "labels": [],
   "parent": "fz-ugf",
+  "comments": [
+    {
+      "text": "USER DECISION 2026-12-31 (relayed by EP 1798705085): the +1-per-clause entries_walked pin rises are APPROVED (counter definition, no work change). EP builds it next on the rebased stack.",
+      "timestamp": "2026-12-31T08:18:42Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Runtime demand's entries_walked counts a clause's own entry like the other walks",
   "type": "task",
-  "updated_at": "2026-12-29T18:55:57Z"
+  "updated_at": "2026-12-31T08:18:42Z"
 }
