@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "codex-fixture-audit",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T07:52:41Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Top-level defstruct is refused through different error paths",
   "type": "task",
-  "updated_at": "2026-12-31T09:21:20Z"
+  "updated_at": "2026-12-31T15:42:16Z"
 }
