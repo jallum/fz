@@ -7,9 +7,15 @@
   "id": "fz-mue.135",
   "labels": [],
   "parent": "fz-mue",
+  "comments": [
+    {
+      "text": "SCOPE NOTE (coordinator, from B\u0026C 1798760697): Process.get/2 (default value) is not exported in fz (resolve/unknown-import); Elixir 1.19.5: Process.get(:k, 5) -\u003e 5. Include Process.get/2 in this ticket's done-when (same module, same store).",
+      "timestamp": "2026-12-31T23:45:32Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "Process.put/2 and Process.get/1 work as in Elixir",
   "type": "bug",
-  "updated_at": "2026-11-29T19:04:14Z"
+  "updated_at": "2026-12-31T23:45:32Z"
 }
