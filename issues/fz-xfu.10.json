@@ -4,6 +4,7 @@
   "blocks": [
     "fz-xfu.16"
   ],
+  "closed_at": "2026-12-31T23:28:21Z",
   "created": "2026-12-30T05:27:54Z",
   "description": "Owner: json (note 1798608442) with remediation (fz-xfu epic). USER RULING relayed (see the sibling ticket): an unknown is never bottom. Board searched by the coordinator (callee_has_no_inhabitants): nothing equal; nearest fz-xfu.2 (a walk value is known or unknown, never a placeholder type), fz-xfu.9. FACT (named by json from the code, to be re-verified by the owner): callee_has_no_inhabitants (src/compiler2/jobs/semantic.rs) reads a bare-variable callee as none: a coercion of unknown into bottom: a violation of the ruling. DONE WHEN: red first: a call whose callee type is a bare unsolved variable does NOT conclude none / never-returns; it is unknown (waits or leaves a term mentioning the symbol); census of reached sites (count) before the fix; pins only fall; gate --workspace + matrix.",
   "id": "fz-xfu.10",
@@ -149,8 +150,8 @@
     }
   ],
   "priority": 0,
-  "status": "open",
+  "status": "closed",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-31T21:49:56Z"
+  "updated_at": "2026-12-31T23:28:21Z"
 }
