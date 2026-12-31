@@ -235,6 +235,19 @@ into patterns the matrix already knows; no new row kind exists.
 in `quoted_function.rs`). A bare name stays a `Var`, and a pinned
 `binary` operand stays `PatternBitSize::ByteSizeOf`.
 
+A pin in a size is a pattern's own form, taken out of the expression where a
+pattern's size is made (`PatternBitSize::of_expr` in `ast/mod.rs`), so no
+reader of a size meets a call to `^`. `size(^n)` is `PatternBitSize::Pinned`:
+the binding `n` had before the pattern began, even when an earlier field binds
+an `n` (`<<n::8, h::binary-size(^n)>>` reads the outer `n`, as Elixir does). A
+pin inside an expression, `size(^m * 2)`, is read as the variable `m`, and
+`PatternBitSize::Expr`'s `pinned` lists it, so `size_guard` leaves an earlier
+field's `m` out of scope for it and `scope.rs` counts it as a read of the
+outer binding. One name written both pinned and bare in one size keeps its
+`^` call, which compiles to the unresolved-call error: one variable cannot
+stand for both bindings. `fixtures/02555_*` checks the pinned forms against
+Elixir on all three paths.
+
 - In a pattern, `bitstring_field` (`dispatch_matrix/pattern.rs`) compiles the
   expression with the same `guard_expr_from_ast` a `when` clause uses and
   stores it in the plan's `guards`; the field's size is
@@ -286,7 +299,8 @@ site against Elixir on all three paths.
 ## Pins Resolve Against The Prematch
 
 A pin names a binding that existed BEFORE the pattern began. Three spellings
-reach for one: `^name`, a guard variable the row's patterns do not bind, and a
+reach for one: `^name` (in a bitstring size too: `size(^name)`), a guard
+variable the row's patterns do not bind, and a
 bitstring `size(name)` no earlier field of the same bitstring binds. All three
 become a `PatternPinnedInput` carrying a `PinnedKind`, which says what the
 diagnostic has to say back: `Pin` names the pin and why it is undefined, and

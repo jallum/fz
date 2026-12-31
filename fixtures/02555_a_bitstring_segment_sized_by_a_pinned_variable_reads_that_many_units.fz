@@ -1,0 +1,68 @@
+#---
+# purpose: A bitstring segment's size may be a pinned variable, alone or inside a size expression, as in Elixir. `size(^n)` always reads the binding from before the pattern, even when an earlier segment of the same pattern binds a variable of that name; `size(n)` reads the earlier segment's. The pin sizes a segment the same way at the top of a case, nested inside a tuple pattern, and in a receive pattern.
+# oracle: self
+# oracle.stamp: 225db1265117d1f7
+#---
+defmodule Main do
+  def take(n, bin) do
+    case bin do
+      <<head::binary-size(^n), rest::binary>> -> {:took, head, rest}
+      _ -> :too_short
+    end
+  end
+
+  def outer_not_earlier(n, bin) do
+    case bin do
+      <<n::8, head::binary-size(^n), _::binary>> -> {:pinned_reads_outer, n, head}
+      _ -> :no_match
+    end
+  end
+
+  def earlier_not_outer(n, bin) do
+    case bin do
+      <<n::8, head::binary-size(n), _::binary>> -> {:bare_reads_earlier, n, head}
+      _ -> {:no_match, n}
+    end
+  end
+
+  def in_an_expression(m, bin) do
+    case bin do
+      <<head::binary-size(^m * 2), _::binary>> -> {:doubled, head}
+      _ -> :too_short
+    end
+  end
+
+  def nested(n, pair) do
+    case pair do
+      {:tag, <<head::binary-size(^n), _::binary>>} -> {:nested, head}
+      _ -> :nested_no_match
+    end
+  end
+
+  def received(n) do
+    receive do
+      {:bits, <<head::bits-size(^n), rest::bits>>} -> {:received, head, bit_size(rest)}
+    end
+  end
+
+  def main() do
+    n = 2
+    case "abcd" do
+      <<h::binary-size(^n), _::binary>> -> IO.inspect(h)
+    end
+
+    IO.inspect(take(2, "abcd"))
+    IO.inspect(take(9, "ab"))
+    IO.inspect(outer_not_earlier(1, "abcd"))
+    IO.inspect(earlier_not_outer(1, "abcd"))
+    IO.inspect(earlier_not_outer(1, <<2, "abcd">>))
+    IO.inspect(in_an_expression(2, "abcdef"))
+    IO.inspect(in_an_expression(4, "abc"))
+    IO.inspect(nested(3, {:tag, "abcd"}))
+    IO.inspect(nested(3, {:other, "abcd"}))
+    send(self(), {:bits, <<0b1010_1100, 7>>})
+    IO.inspect(received(3))
+  end
+end
+
+Main.main()

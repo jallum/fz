@@ -1425,10 +1425,15 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
                 // began.
                 None => BitstringFieldSize::Pinned(self.pin_for_name(name, field.value.span)),
             }),
+            Some(PatternBitSize::Pinned(name)) => {
+                Some(BitstringFieldSize::Pinned(self.pin_for_name(name, field.value.span)))
+            }
             Some(PatternBitSize::ByteSizeOf(name)) => Some(BitstringFieldSize::PinnedByteSize(
                 self.pin_for_name(name, field.value.span),
             )),
-            Some(PatternBitSize::Expr(expr)) => Some(self.size_guard(expr, binding_subjects, resolver)?),
+            Some(PatternBitSize::Expr { expr, pinned }) => {
+                Some(self.size_guard(expr, pinned, binding_subjects, resolver)?)
+            }
         };
         let extraction = super::BitstringExtraction {
             previous,
@@ -1479,13 +1484,22 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
 
     /// A size written as an expression is a guard expression whose value is the
     /// size: its names are earlier fields of the bitstring, or pins.
+    /// A size computed from `expr`. A name in `pinned` reads the binding from
+    /// before the pattern began, so an earlier field's binding of that name
+    /// is not in scope for it.
     fn size_guard(
         &mut self,
         expr: &Spanned<Expr>,
+        pinned: &[Var],
         earlier_fields: &HashMap<Var, SubjectId>,
         resolver: &mut impl PatternResolver<TypeHandle>,
     ) -> Result<BitstringFieldSize, SourcePatternError> {
-        let earlier_names = earlier_fields.keys().cloned().collect();
+        let in_scope: HashMap<Var, SubjectId> = earlier_fields
+            .iter()
+            .filter(|(name, _)| !pinned.contains(name))
+            .map(|(name, subject)| (name.clone(), *subject))
+            .collect();
+        let earlier_names = in_scope.keys().cloned().collect();
         let mut captured = Vec::new();
         source::collect_guard_capture_names(expr, &earlier_names, &mut captured);
         for pin in captured {
@@ -1493,7 +1507,7 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
         }
         let guard = guard_expr_from_ast(
             &expr.node,
-            earlier_fields,
+            &in_scope,
             &self.pinned_by_name,
             &mut self.prepared_keys,
             resolver,

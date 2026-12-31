@@ -154,7 +154,7 @@ fn compiler2_bitstring_size_written_as_an_expression_decodes_to_that_expression(
     };
     assert!(matches!(
         fields[1].spec.size,
-        Some(PatternBitSize::Expr(ref size)) if matches!(size.node, Expr::BinOp(BinOp::Sub, _, _))
+        Some(PatternBitSize::Expr { expr: ref size, .. }) if matches!(size.node, Expr::BinOp(BinOp::Sub, _, _))
     ));
 }
 

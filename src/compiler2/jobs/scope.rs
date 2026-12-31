@@ -228,15 +228,15 @@ impl ScopeWalk {
                             Some(&binding) => self.bindings[binding].used = true,
                             None => self.reference(var),
                         },
-                        Some(PatternBitSize::Expr(expr)) => {
+                        Some(PatternBitSize::Expr { expr, pinned }) => {
                             for var in free_names(&expr.node) {
-                                match head.get(&var) {
+                                match head.get(&var).filter(|_| !pinned.contains(&var)) {
                                     Some(&binding) => self.bindings[binding].used = true,
                                     None => self.reference(&var),
                                 }
                             }
                         }
-                        Some(PatternBitSize::ByteSizeOf(var)) => self.reference(var),
+                        Some(PatternBitSize::Pinned(var) | PatternBitSize::ByteSizeOf(var)) => self.reference(var),
                         Some(PatternBitSize::Literal(_)) | None => {}
                     }
                     self.pattern(&field.value, head);
