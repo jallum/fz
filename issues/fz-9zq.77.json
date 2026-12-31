@@ -23,7 +23,7 @@
   ],
   "priority": 2,
   "status": "open",
-  "title": "[BUG] A recursive type's member has the descriptor of another type: X = list+(Y), Y = list(X) | cons(X, list+ Y) panics",
+  "title": "A union, meet or difference over a solved recursive system returns, and the three failing witnesses of #1666 pass",
   "type": "bug",
-  "updated_at": "2026-12-31T21:00:24Z"
+  "updated_at": "2026-12-31T21:26:08Z"
 }
