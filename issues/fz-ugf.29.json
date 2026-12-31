@@ -19,11 +19,15 @@
     {
       "text": "From elixir-parity (design, 2026-12-31): the builder found that waiting in raises_of (the writer) makes every program define each exception module it can raise even when no handler reads it, moving the pins that guard 'a plan's raise defines its module only when a handler words it' (fixture 1152). Decision: the shape is read-side. A runtime raise records the exception module; the closed shape is derived when a handler reads it, and that read waits on StructDefined(module). Order-independence by construction, and no added work. Reds (drive_test, one per exception, a bare rescue e -\u003e e so the handler names no exception, built-first vs left-to-drive): FunctionClauseError and MatchError fail at 818fa468f (open %X{__exception__: true}); UndefinedFunctionError's left-to-drive program hits a Fatal on DefineModule, under diagnosis.",
       "timestamp": "2026-12-31T20:45:04Z"
+    },
+    {
+      "text": "From elixir-parity: read-side build at 34a26c64b (not pushed). Reds pass; 01151 jobs 5057-\u003e5044, activations 316-\u003e314, output identical. It moved pin a_program_defines_only_the_exception_modules_it_can_raise (fixture 1152: +FunctionClauseError) because a handler 'rescue e in KeyError' was handed the whole union and waited on every member's definition. Not blessed: that work isn't necessary (the clause never takes FunctionClauseError). Decision: the wait is clause-aware: a declared member is shaped (and its StructDefined waited on) only if a clause of the handler can take its module; others pass on as identities. Also: a program defining a runtime exception module with no defexception (e.g. defmodule FunctionClauseError) is now refused with resolve/not-a-struct, as a %Mod{} literal of a non-struct is.",
+      "timestamp": "2026-12-31T21:15:53Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A runtime-raised exception's shape waits for its defexception",
   "type": "task",
-  "updated_at": "2026-12-31T20:45:04Z"
+  "updated_at": "2026-12-31T21:15:53Z"
 }
