@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "codex-fixture-audit",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T07:52:43Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Only Fz reports the empty-clause warning before a later parse failure",
   "type": "task",
-  "updated_at": "2026-12-31T09:21:21Z"
+  "updated_at": "2026-12-31T15:42:17Z"
 }
