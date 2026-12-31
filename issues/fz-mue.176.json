@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "bugs-and-cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T21:01:31Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "An anonymous function whose clauses have different arities is a compile error, as in Elixir, not a compiler panic",
   "type": "bug",
-  "updated_at": "2026-12-31T21:01:31Z"
+  "updated_at": "2026-12-31T21:01:32Z"
 }
