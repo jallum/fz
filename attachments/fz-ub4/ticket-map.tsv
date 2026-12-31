@@ -1,0 +1,17 @@
+fz-ub4.5	01927	Stepped Enum.slice results differ from pinned Elixir
+fz-ub4.6	02404	A function of the wrong arity passed to spawn differs from Elixir
+fz-ub4.7	01946	Macro.to_string reports unsupported output for terms Elixir formats
+fz-ub4.11	01321 01710	JSON decimal integers outside the signed word range differ
+fz-ub4.15	01168	An unsigned 64-bit binary field is returned as a signed integer in Fz
+fz-ub4.18	01220	A second question mark changes the rejection phase and reason
+fz-ub4.20	00869 02151 02160 02169 02171 02172 02175 02176 02177 02178 02179 02365 02366 02367 02369	A statically provable fault is rejected earlier in Fz than in Elixir
+fz-ub4.21	01136	Macro.escape accepts a PID in Elixir and refuses it in Fz
+fz-ub4.19	01157 01359 01801 01803 01809 02192 02403	Fz checks declared argument domains for calls Elixir accepts
+fz-ub4.30	01162 01168 01169 01290 01374 01703 01704 01706 01708 01710 01745 01747 02109	Fz dbg output omits the expression and location Elixir includes
+fz-ub4.31	01383	The unknown remote type String.nope is refused only in Fz
+fz-ub4.32	02048	Record defaults can evaluate a nonconstant expression in Elixir
+fz-ub4.33	01229	Hex escapes in character literals produce different rejection reasons
+fz-ub4.34	01227	A braced hex surrogate is diagnosed and highlighted differently
+fz-ub4.35	00554	The missing @spec return type is diagnosed as a dangling attribute in Fz
+fz-ub4.36	02105	Top-level defstruct is refused through different error paths
+fz-ub4.37	02269	Only Fz reports the empty-clause warning before a later parse failure
