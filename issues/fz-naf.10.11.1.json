@@ -22,11 +22,15 @@
     {
       "text": "JSON 1798698907 (paper only): (1) mine by history; NO redesign on paper: what exists: cause paper fz-probes/naf-10-11/paper.md (cause C), 75ce7c04d (#1663; merge to a fixed point), c521870e4 (per first cell), the 29 Dec audit that refuted both as canonical (integration/DKIND-FIX-AUDIT.md: triples of cells whose id depends on order: 1,592 cured, 206 NEW, 253 in both; 18 tests: 5 pass at parent, 3 at tip = B\u0026C's 5/13 and 3/15): 'being redesigned' was intent; no design followed: that is the gap. (2) The port is FAITHFUL; the regressions are the design's own: the per-first-cell split writes [(:a or {:a}) | t] as two cells while a cell reached by another route stays one, and read_cell_over_its_own_list turns [:a | list(:a)] into the summary list which never meets the split form again: 'a recursive type is its own unrolling' and 'a choice of heads over one head's own list' fail by construction: the split is a SECOND SPELLING beside the first, not one spelling; tuple_heads is canonical because EVERY tuple is written that way, here only some routes split. (3) proposal-62-121 steps 5 and 6 (stack's finite form in the kernel's list type; finished circles compared by id) are wrong while the same set of cells can have two ids: the canonical list form is the FIRST build. JSON'S PAPER PLAN: (a) normal form as a property: the set of cells is a function of the SET denoted (no clause order, no merge order); (b) derive it from the tuple rule the kernel already holds canonical (one cell per head partition, tails joined per partition, to a fixed point) or show why a list cannot; (c) what the summary list list(T) is in that form so a recursive type equals its unrolling; (d) check all 18 tests + B\u0026C's two by hand by name, and a Python model over the audit's 2,051 order-dependent triples before any Rust; then an independent audit of the paper.",
       "timestamp": "2026-12-31T06:35:30Z"
+    },
+    {
+      "text": "From bugs-and-cleanup (2026-12-31): the 17 canonicality tests (dkind-fix-audit/canonicality-tests.patch) at develop ffd84d945: 5 pass / 13 fail; with the c521870e4 per-atom spelling ported onto develop: 3 / 15 (fixes 3, regresses 5: a_choice_of_heads_over_one_heads_own_list_joins_its_tails, a_heads_own_list_beside_a_choice_of_heads_is_one_type_in_every_order, a_recursive_type_is_its_own_unrolling, and the atom-or-tuple / integer-or-tuple beside every atom pair). Outputs: /Users/j5n/Workspace/fz-probes/n4cause/canon.{base,port}.txt. Root of fz-9zq.125 (blocked by this): union of the same three list cells gives two ids by order (heads merge once, then tails once). Red tests for this ticket, ready to cherry-pick: commit d758fcf8c (worktree /Users/j5n/Workspace/fz-125) = patch /Users/j5n/Workspace/fz-probes/n4cause/red-for-naf-10-11-1.patch (fixtures 02550-02552 + two kernel tests). Full evidence recorded on fz-9zq.125.",
+      "timestamp": "2026-12-31T06:38:32Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] A list's heads merge before its tails, once each: a second normal-form pass changes nothing",
   "type": "bug",
-  "updated_at": "2026-12-31T06:35:30Z"
+  "updated_at": "2026-12-31T06:38:32Z"
 }
