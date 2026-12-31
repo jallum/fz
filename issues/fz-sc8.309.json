@@ -1,6 +1,8 @@
 {
   "assignee": "elixir-parity",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-ugf.5"
+  ],
   "blocks": [
     "fz-sc8.192.24"
   ],
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "A struct type has exactly the keys its defstruct declares",
   "type": "task",
-  "updated_at": "2026-12-31T08:18:22Z"
+  "updated_at": "2026-12-31T08:18:26Z"
 }
