@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T23:45:34Z",
+  "description": "Source: bugs-and-cleanup finding 1798760697 (found while writing raise/r1.exs). Board searched (bw list --grep binary_to_atom, String.to_atom --all): nothing equal; String.to_atom/1 exists (fz_binary_to_atom, any-value.md:1367), so run-time atom creation is not deliberately absent. Elixir 1.19.5 (run in isolation): :erlang.binary_to_atom(\"ab\") -\u003e :ab. fz: not exported (resolve/unknown-import). Done when: :erlang.binary_to_atom/1 behaves as Elixir on interp, run and build (self fixture), including a non-binary raising ArgumentError as Elixir does (check in isolation first).",
+  "id": "fz-mue.178",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": ":erlang.binary_to_atom/1 is exported",
+  "type": "bug",
+  "updated_at": "2026-12-31T23:45:34Z"
+}
