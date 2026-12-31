@@ -1,0 +1,160 @@
+diff --git a/tests/fixture_matrix.rs b/tests/fixture_matrix.rs
+index 58e57f13c..079011d1c 100644
+--- a/tests/fixture_matrix.rs
++++ b/tests/fixture_matrix.rs
+@@ -142,6 +142,66 @@ fn main() {
+     }
+     let mut trials: Vec<Trial> = Vec::new();
+ 
++
++    if let Some(manifest) = std::env::var_os("FZ_ORACLE_AUDIT_FZ_LIST") {
++        let records = PathBuf::from(std::env::var_os("FZ_ORACLE_AUDIT_FZ_DIR").unwrap());
++        fs::create_dir_all(&records).unwrap();
++        let inputs = fs::read_to_string(manifest).unwrap();
++        for input in inputs.lines() {
++            let (id, input) = input.split_once('\t').unwrap();
++            let input = PathBuf::from(input);
++            let fixture_path = Path::new("fixtures").join(input.file_name().unwrap());
++            let mut fixture = FixtureCase::new(fixture_path);
++            let mut header = parse_header_from_single_file(&input).expect("fixture audit header");
++            if header.expect == Expect::Abort {
++                header.oracle = Some(SELF_ORACLE.to_string());
++            }
++            fixture.audit_input = Some(input);
++            fixture.audit_records = Some(records.clone());
++            for path in header.paths.iter().copied() {
++                let fixture = fixture.clone();
++                let header = header.clone();
++                let record = records.join(format!("{id}.{}.json", path.id()));
++                trials.push(Trial::test(format!("audit_fz::{id}::{}", path.id()), move || {
++                    let error = match check(&fixture, &header, path, false) {
++                        CheckOutcome::Pass => None,
++                        CheckOutcome::Fail(error) => Some(error),
++                    };
++                    fs::write(&record, serde_json::to_vec(&error).unwrap())
++                        .map_err(|error| Failed::from(error.to_string()))
++                }));
++            }
++        }
++        libtest_mimic::run(&args, trials).exit();
++    }
++    if let Some(audit_dir) = std::env::var_os("FZ_ORACLE_AUDIT_DIR") {
++        let audit_dir = PathBuf::from(audit_dir);
++        let inputs = std::env::var_os("FZ_ORACLE_AUDIT_INPUTS").map(PathBuf::from);
++        fs::create_dir_all(&audit_dir).unwrap();
++        for fixture in discover() {
++            let header = parse_header(&fixture).expect("fixture metadata");
++            if header.oracle.is_some() {
++                continue;
++            }
++            let program = match &inputs {
++                Some(dir) => {
++                    let candidate = dir.join(fixture.path.file_name().unwrap());
++                    if !candidate.is_file() {
++                        continue;
++                    }
++                    absolute(&candidate)
++                }
++                None => fixture.source_path(),
++            };
++            let path = audit_dir.join(format!("{}.json", fixture.name()));
++            let name = format!("audit::{}", fixture.name());
++            trials.push(Trial::test(name, move || {
++                audit_oracle_candidate(&fixture, &header, &program, &path).map_err(Failed::from)
++            }));
++        }
++        libtest_mimic::run(&args, trials).exit();
++    }
++
+     // Static invariant trials. Bodies are unchanged from their previous
+     // `#[test]` form; libtest-mimic catches panics from `assert!` and
+     // reports them as failures.
+@@ -862,11 +922,13 @@ fn absolute(path: &Path) -> PathBuf {
+ #[derive(Debug, Clone)]
+ struct FixtureCase {
+     path: PathBuf,
++    audit_input: Option<PathBuf>,
++    audit_records: Option<PathBuf>,
+ }
+ 
+ impl FixtureCase {
+     fn new(path: impl Into<PathBuf>) -> Self {
+-        Self { path: path.into() }
++        Self { path: path.into(), audit_input: None, audit_records: None }
+     }
+ 
+     fn name(&self) -> String {
+@@ -880,7 +942,7 @@ impl FixtureCase {
+     /// Absolute, because every program invocation starts in its own working
+     /// directory rather than the repository root.
+     fn source_path(&self) -> PathBuf {
+-        absolute(&self.path)
++        absolute(self.audit_input.as_deref().unwrap_or(&self.path))
+     }
+ 
+     fn source_dir(&self) -> PathBuf {
+@@ -893,6 +955,9 @@ impl FixtureCase {
+     }
+ 
+     fn actual_path(&self, artifact: &str) -> PathBuf {
++        if let Some(audit_records) = &self.audit_records {
++            return audit_records.join(format!("{}.actual.{artifact}", self.name()));
++        }
+         self.sidecar_path(&format!("actual.{artifact}"))
+     }
+ 
+@@ -5057,3 +5122,54 @@ fn normalize_logger_clock(line: &str) -> String {
+         line.to_string()
+     }
+ }
++
++fn audit_oracle_candidate(
++    fixture: &FixtureCase,
++    header: &Header,
++    program: &Path,
++    record: &Path,
++) -> Result<(), String> {
++    let mut result = serde_json::json!({
++        "name": fixture.name(),
++        "source": program,
++        "kind": match header.kind { Kind::Run => "run", Kind::Test => "test" },
++        "expect": match header.expect {
++            Expect::Success => "success",
++            Expect::Abort => "abort",
++            Expect::Diagnostic => "diagnostic",
++        },
++        "paths": header.paths.iter().map(|path| path.id()).collect::<Vec<_>>(),
++        "args": header.args,
++    });
++    let capture = fixture_command_output(
++        Command::new("elixir")
++            .args(ELIXIR_LOGGER_SILENCED)
++            .arg(program)
++            .args(&header.args),
++        &format!("elixir {}", program.display()),
++        ExecutionBoundary::Spawn,
++        DEFAULT_FIXTURE_CPU_LIMIT,
++    );
++    match capture {
++        Ok(out) => {
++            let stdout = String::from_utf8_lossy(&out.stdout);
++            let stderr = String::from_utf8_lossy(&out.stderr);
++            let expected = fs::read_to_string(fixture.sidecar_path("expected.txt")).unwrap_or_default();
++            let expected_stderr =
++                fs::read_to_string(fixture.sidecar_path("expected.stderr")).unwrap_or_default();
++            let stderr = fixture.normalize_actual_diagnostics(&stderr);
++            result["elixir"] = serde_json::json!({
++                "status": out.status.code(),
++                "signal": out.status.signal(),
++                "stdout": stdout,
++                "stderr": stderr,
++                "matches_stdout": normalize(&stdout) == normalize(&expected),
++                "matches_abort": elixir_abort_failure(fixture, &out.status, &stderr).is_none(),
++                "expected_stdout": expected,
++                "expected_stderr": expected_stderr,
++            });
++        }
++        Err(error) => result["error"] = error.into(),
++    }
++    fs::write(record, serde_json::to_vec(&result).unwrap()).map_err(|error| error.to_string())
++}
