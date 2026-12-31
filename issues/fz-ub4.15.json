@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T07:38:24Z",
+  "description": "Fixture 01168 on ffd84d945 prints -4034941579171658233 for an unsigned 64-bit field while Elixir 1.19.5 / OTP 28.5.0.1 prints 14411802494537893383. The two values have the same bit pattern. Flattening inspect in the Elixir probe eliminated wrapping as a cause and exposed the two lines with different numeric results. Review whether this is an intentional consequence of Fz signed 64-bit integers and record the contract, or fix unsigned decoding before adopting the oracle.",
+  "id": "fz-ub4.15",
+  "labels": [],
+  "parent": "fz-ub4",
+  "priority": 2,
+  "status": "open",
+  "title": "Unsigned 64-bit binary fields retain an unsigned result as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-12-31T07:38:24Z"
+}
