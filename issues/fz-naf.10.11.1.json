@@ -108,11 +108,15 @@
     {
       "text": "USER (31 Dec), verbatim: 'canonical ids are a promise that the types engine depends on, but we're not keeping yet. we need to get there and stay there. if the fold doesn't require them, then that's a small blessing, but does not dismiss the need.' JSON's reading: canonical ids are the work, not a blocker to route around; 'stay there' needs a standing signal that fails when two ids share a meaning; fz-9zq.129 (ids differ between runs) is part of the same promise and goes now.",
       "timestamp": "2026-12-31T22:39:24Z"
+    },
+    {
+      "text": "THIRD DESIGN AUDITED, NOT TO BUILD (JSON 1798760580; fz-probes/naf-10-11/products/: NOTES.md, products.py, audit/AUDIT.md, PREDICTIONS.md scored; Python only): one automaton over cells and tuples, identity = minimal-automaton key. HELD in scope (5,921 types / 10,950 respellings / 12,000 operations / 400 programs x 8 build orders: 0 failures; ids never change; the cycle-through-tuples case one key each). FAILS: (1) unsound once leaves overlap (%1 = %{k: int}, %2 = %{k: int | :a}: {%1} less {%2} is nothing but gets {%1}'s id; {%1} meet {%2} is {%1} but gets none's id: one id for two sets; maps, resources, arrows); (2) the kernel interns types while their recursive group is open (recursive.rs:736): 12,525 of 19,657 live ids on 01860 get no key; (3) keys share nothing (1,025,326 entries vs 49,036 stored items on 01860); (4) a second representation beside the clauses, first-arrival storage makes clause READERS order-dependent; (5) outside scope: brands, variables, linked tuple fields. LITERATURE (auditor-verified): unique minimal tree automaton standard; Elixir and a recent paper decide equality by two-way subtyping, no canonical ids (one reports hash-consing did not pay); equivalence EXPTIME-complete; CDuce shares only up to renaming. AUDITOR'S ALTERNATIVE (untested): keep today's ids, merge by two-way subtyping when a group closes (the kernel's subtype check already called all 195 real duplicate pairs equal). JSON is putting that direction question to the user; not started without their word.",
+      "timestamp": "2026-12-31T23:43:09Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] A list's heads merge before its tails, once each: a second normal-form pass changes nothing",
   "type": "bug",
-  "updated_at": "2026-12-31T22:39:24Z"
+  "updated_at": "2026-12-31T23:43:09Z"
 }
