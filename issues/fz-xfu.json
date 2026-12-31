@@ -14,11 +14,15 @@
     {
       "text": "Develop since the epic's base (17922aabc..eba142b32), read as candidate piecemeal fixes. fz-75p.1 (afd7baa03): callable_clauses dropped an arrow with an empty domain as if it held nothing, where none -\u003e any is every function of its arity: the epic's none conflation at a site the census missed; its fix (remove the filter) is the better idea, kept as merged; its rule goes into fz-xfu.8's doc pass and the census pattern list (an empty domain read as empty) for fz-xfu.7. fz-sm4 (2e9386c5c): a literal's binder variables read as open, a different conflation; kept; it deleted Types::is_top, which .1 already stopped using. fz-9zq.110.1-5, fz-9zq.76, fz-t93.73: caching and telemetry, no overlap in meaning; textual merges in split.rs and kernel/mod.rs keep both sides. At each rebase, a fix the epic's construction makes redundant is removed in its own commit, after deleting it and measuring.",
       "timestamp": "2026-12-29T17:32:23Z"
+    },
+    {
+      "text": "PR #1713 (agent:remediation; rebased by codex-static-reach at the user's request) ACCEPTED (coordinator): CI run 52998067312 success AT head e3eaed540 (gh verified: lint, test; mergeable, non-draft; marked ready from the user's account). Ten tickets: fz-xfu.6.4, .6.8, .6.5, .6.9 (fixture 02498), .6.10 (fixture 02499), .6.2, .6.11, .9, .12, .11. The user's: merge only head e3eaed540. Each ticket closes after the merge + a develop push CI run containing it is green. The epic's remaining steps (fz-xfu.4, .6.12, .7, .8) are not in this PR.",
+      "timestamp": "2026-12-31T16:48:54Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A missing answer cannot be read as a type",
   "type": "epic",
-  "updated_at": "2026-12-29T17:32:23Z"
+  "updated_at": "2026-12-31T16:48:54Z"
 }
