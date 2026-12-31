@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-naf.10.11.2"
+  ],
   "created": "2026-12-31T15:23:38Z",
   "description": "FILED by the coordinator from JSON's brand read (1798730593; fz-probes/naf-10-11/normal-form/BRANDS.md, brands.py; PAPER section 13). The code and docs cite 'fz-kdt.203' (crates/fz-types/src/kernel/types_test.rs:4795,4808,4824,4842; .agents/docs/set-theoretic-types.md:830) but NO such ticket exists on the board: this ticket is that reference's home; repoint the citations to it when it lands. FACTS: a brand is one finite-or-cofinite name set per Descr (descr.rs:56); the difference is inexact ON PURPOSE (descr.rs:778 returns the left side whole on partial brand overlap; comment 761-765: callers only test emptiness) but callers keep the result at mod.rs:1428, 1430, 1776 and split.rs:129. diff(any, utf8) = any is WRONG; union on brands is a hull (utf8 | nil becomes binary | nil: the KNOWN-WRONG pins at types_test.rs:4803ff), so the ORDER OF JOINING CAN CHANGE THE SET inside cells. DONE-WHEN: difference returns up to two pieces on partial overlap; joins stop using the hull; the KNOWN-WRONG pins flip to right answers (named, each); clause growth counted on 01860 and the distiller; red first; one commit per removal. WHY NOW: the list form (fz-naf.10.11.1) must split heads exactly; three real unions (2 in 01860, 1 in the distiller: utf8(binary) beside any) overlap. WHETHER IT BLOCKS fz-naf.10.11.1 IS THE USER'S DECISION (JSON put options A: exact brands first, B: lists now with two inseparable heads treated as ONE region until this lands); no edge added until they decide.",
   "id": "fz-naf.10.11.6",
@@ -17,5 +19,5 @@
   "status": "open",
   "title": "A brand's difference and union are exact: a partial overlap returns its pieces and a join never takes the hull",
   "type": "bug",
-  "updated_at": "2026-12-31T15:39:01Z"
+  "updated_at": "2026-12-31T15:39:04Z"
 }
