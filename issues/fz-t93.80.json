@@ -2,6 +2,7 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-31T16:51:39Z",
   "created": "2026-12-30T07:29:48Z",
   "description": "Source: bugs-and-cleanup note 1798615761 (2026-12-30). Board searched by the coordinator (renders the same, list type render, format_conj, list_clause, prints the same): nothing equal. FACT: kernel/format.rs list_clause reads ListSig.empty only for the '[] | [h | t]' spelling; the '[T]' and '[head: H, cells: C]' forms print the same whether or not the list may be [] (the (_, Some(cons)) arms ignore empty). So '[int]' names two different types: every dump, label and telemetry string that prints a list hides emptiness (the blend check on fz-9zq.62.121 needed kernel flags because rendered text could not answer it). RED: display of non_empty_list(int) differs from list(int). Owner: bugs-and-cleanup (found it; after fz-t93.79's PR). Fix is in the display only: no answer change expected; report any census/pin that prints types.",
   "id": "fz-t93.80",
@@ -22,8 +23,8 @@
     }
   ],
   "priority": 3,
-  "status": "in_progress",
+  "status": "closed",
   "title": "[BUG] A list type prints the same whether or not it holds []",
   "type": "bug",
-  "updated_at": "2026-12-31T08:31:56Z"
+  "updated_at": "2026-12-31T16:51:39Z"
 }
