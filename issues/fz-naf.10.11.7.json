@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T16:01:54Z",
+  "description": "FOUND by JSON's brand study (1798732874; fz-probes/naf-10-11/brands/NOTES.md, brand_probe_test.rs): on UNMODIFIED develop (be58dcc9a) `[any, ...] less [utf8, any, ...]` did NOT RETURN in 60 s; it finishes under JSON's probe B (two-piece difference); cause UNTRACED. A hang in the type kernel is a compile that never ends: cause first (a probe that traces where it loops), then a red test with a bounded runner (no cap added to the difference: find the loop), then the fix; may be subsumed by fz-naf.10.11.6 (exact brand difference): decide at cause time and say so on both tickets. Related kernel hangs on the board: fz-9zq.84 (list_tail_type does not return on the third tail of a fold join), fz-9zq.94 (a single job that never returns hangs the compile).",
+  "id": "fz-naf.10.11.7",
+  "labels": [],
+  "parent": "fz-naf.10.11",
+  "priority": 2,
+  "status": "open",
+  "title": "A list difference whose subtrahend has a branded head does not return",
+  "type": "bug",
+  "updated_at": "2026-12-31T16:01:54Z"
+}
