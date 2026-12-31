@@ -26,11 +26,15 @@
     {
       "text": "CI RED at the rebased head c7a24b1d1 (EP finding 1798757729): distill_telemetry_test derivations 20,001 vs ceiling 19,992 (+9). The ceiling sums the stack's own -69 (fz-ugf.19, measured on an older develop) and fz-xfu.10's +31 (measured without the stack); the two INTERACT. EP investigating the 9 derivations (counts only); first suspect: the semantic-clash resolution in fz-ugf.16 (value_flow.rs now reads dispatch.edges()). CI stopped at that binary: fixture_matrix, fz2_cli merged drain pin, and later binaries UNVERIFIED at c7a24b1d1. NOT MERGEABLE until resolved. Any ceiling move is the user's, with a necessary-and-minimal case.",
       "timestamp": "2026-12-31T22:55:43Z"
+    },
+    {
+      "text": "B\u0026C RE-PROBE at c7a24b1d1 (1798757953; fz-probes/pr1704/c7a/): CLEAN against Elixir 1.19.5 on interp/run/build: pin2/pin/tv/break; 02538/02539; fz-xfu.10's escaped callback (xfu10/x1.exs: 12; {:other,{:tagged,1}}/{:big,21}; :same/:changed; 6 then ArithmeticError exit 1) on BOTH builds. Versus develop 84f61e275: identical except tv (develop refuses guarded with clauses; #1704 matches Elixir, fz-sc8.48) and a4 (fn with mixed arities: same pre-existing panic = fz-mue.176). a1-a3,a5-a7 identical. Side: Kernel.then/2 undefined: already fz-sc8.188. NOTE: CI is RED at this head (distiller derivations +9): the probe is void at any fix head.",
+      "timestamp": "2026-12-31T22:59:56Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[EPIC] One relation says what a pattern or guard question proves, on its hit and its miss edge",
   "type": "epic",
-  "updated_at": "2026-12-31T22:55:43Z"
+  "updated_at": "2026-12-31T22:59:56Z"
 }
