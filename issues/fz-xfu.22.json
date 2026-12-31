@@ -7,9 +7,15 @@
   "id": "fz-xfu.22",
   "labels": [],
   "parent": "fz-xfu",
+  "comments": [
+    {
+      "text": "#1732 GREEN at 366719efae7a16cd4d379444f54b0ebca692276d (lint + test success; head verified gh + ls-remote; merge ref parents 84f61e275 + head, tree equal). ACCEPTED: ready for the user to mark ready and merge. Closes only after merge + a green develop push run.",
+      "timestamp": "2026-12-31T23:47:08Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Only the externs whose promise pays carry a borrows: mark",
   "type": "task",
-  "updated_at": "2026-12-31T23:20:30Z"
+  "updated_at": "2026-12-31T23:47:08Z"
 }
