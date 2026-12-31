@@ -45,11 +45,15 @@
     {
       "text": "STRICT-COST (elixir-parity 1798745360; /Users/j5n/Workspace/fz-probes/i89/STRICT-COST.md; develop 1c4f5fbfe; instrumentation reverted): 1176 spec'd functions; 73 have a final return outside their spec (59 lib, 14 fixture). Judging every caller row: 155 fixtures fail, 137 of which Elixir runs; judging only rows without any columns: 119/107; most are lib. Lib classes: (a) spec wrong 5; (b) honest body the compiler cannot see, needs a check 20; (c) fz typing weakness, spec right 34 (12 root causes C1-C12, reached by 93 fixtures); fixture functions 3/4/7. fz-qb4 FOLDS into strict (empty-intersection case; same site, one diagnostic code). fz-sc8.354/.360 NOT needed if strict judges each spec at its own parameter types (every Stream-chain narrowing is on an any/unsolved row); only needed under a judge-every-caller-row rule. Narrowing off (reading N) in the 111 fixtures where the seed applies: output, stderr, exit identical in all; 78 change compiled structure (JSON.val/1's :nil branch alone: 41). EP is taking to the USER: (1) the check judges each spec at its OWN parameter types (the 2026-11-13 contract ruling); (2) sequencing: remove the seed now (reading N: no wrong answers, outputs identical), then C1-C12 + lib (a)/(b) via the spec steward, then strict; (3) where fz-i89 lives (own epic vs fz-ugf). Tickets to be proposed after the user answers. New parity bug filed as fz-ub4.40.",
       "timestamp": "2026-12-31T19:30:11Z"
+    },
+    {
+      "text": "USER (2026-12-31, verbatim): 'this feels right.' — in reply to elixir-parity's proposal: treat admission and return as ONE rule with two halves. A @spec is believed only where something proves it: (parameters) a clause that a value outside its spec can reach, and that hands it on, is a compile error (spec/unguarded-parameter) whose diagnostic names the caller that can send it and writes the fix (a guard on the clause, or a test where the value enters, e.g. JSON.decode/1's is_binary); a private function is flagged only when one of its callers can really send such a value; (returns) a body whose computed return is wider than its spec is a compile error (spec/unproven-return), fix a case/guard or a wider spec. Context the user saw: Elixir 1.19.5/1.20.4 never check specs (fz-probes/i89/elixir-skipws/a.exs: skip_ws(1) returns 1 silently; with 'when is_binary' it raises FunctionClauseError, the same in fz); fz already refuses a provably-outside argument (skip_ws(1) is spec/violation). Reading (elixir-parity's): with both halves, the spec's parameter types hold in every analysis, so checking each spec once at its own parameter types is sound for every caller. Next: measure the admission half (public/private, wrong spec / missing guard / fz typing weakness), then the open questions (remove the return seed now; own epic).",
+      "timestamp": "2026-12-31T22:16:07Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A caller trusts only a @spec result that something proved",
   "type": "bug",
-  "updated_at": "2026-12-31T19:30:11Z"
+  "updated_at": "2026-12-31T22:16:07Z"
 }
