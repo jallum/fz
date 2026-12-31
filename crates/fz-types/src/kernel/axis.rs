@@ -23,6 +23,10 @@
 //! case where it does — and a rule that outruns it drops clauses the union
 //! they are folded into does not contain.
 //!
+//! One rewrite reads a clause alone: a negative the rest of its clause is
+//! already disjoint from subtracts nothing and is dropped
+//! ([`drop_idle_negatives`]), `A ∧ ¬N = A` when `A ∧ N = ∅`.
+//!
 //! The tuple axis has a fourth, because a union of products can be CARVED
 //! into products more than one way and neither carving's clauses contain the
 //! other's: [`fuse_tuple_rects`] rewrites both carvings to one. It is the only
@@ -645,6 +649,55 @@ pub(super) fn drop_empty_clauses(cx: TyCtx<'_>, d: &mut Descr, is_empty_ty: &dyn
     retain_inhabited(cx, &mut d.resources, emptiness::resource_clause_empty);
     retain_inhabited(cx, &mut d.funcs, emptiness::func_clause_empty);
     retain_inhabited(cx, &mut d.maps, map_line::map_clause_empty);
+}
+
+/// `A ∧ ¬N = A` when no value of `A` is in `N`.
+///
+/// A negative the rest of its clause is already disjoint from takes nothing
+/// away, so it is dropped: the clause with that negative made positive denotes
+/// nothing. That covers a negative disjoint from the positives (`{int, int} ∧
+/// ¬{atom, atom}`) and one another negative already takes away (`%{1 => :a} ∧
+/// ¬%{__struct__: atom} ∧ ¬%Range{}`: every `Range` names a module).
+///
+/// Negatives are visited in their stored order, and each is asked about
+/// against the ones still kept, so of two negatives that each make the other
+/// idle the first stays. The caller puts them in canonical order first, so
+/// which one stays is a function of the clause.
+///
+/// A clause that names a variable keeps its negatives: the kernel reads a
+/// variable as disjoint from every other value, which a substitution can
+/// undo.
+pub(super) fn drop_idle_negatives<T: Clone>(
+    cx: TyCtx<'_>,
+    clauses: &mut [Conj<T>],
+    clause_empty: fn(TyCtx<'_>, &Conj<T>) -> bool,
+    names_a_var: &dyn Fn(&T) -> bool,
+) {
+    for clause in clauses {
+        if clause.neg.is_empty() || clause.sigs().any(names_a_var) {
+            continue;
+        }
+        let mut at = 0;
+        while at < clause.neg.len() {
+            if negative_is_idle(cx, clause, at, clause_empty) {
+                clause.neg.remove(at);
+            } else {
+                at += 1;
+            }
+        }
+    }
+}
+
+fn negative_is_idle<T: Clone>(
+    cx: TyCtx<'_>,
+    clause: &Conj<T>,
+    at: usize,
+    clause_empty: fn(TyCtx<'_>, &Conj<T>) -> bool,
+) -> bool {
+    let mut meet = clause.clone();
+    let negative = meet.neg.remove(at);
+    meet.pos.push(negative);
+    clause_empty(cx, &meet)
 }
 
 fn tuple_clause_empty(cx: TyCtx<'_>, c: &Conj<TupleSig>, is_empty_ty: &dyn Fn(&Ty) -> bool) -> bool {

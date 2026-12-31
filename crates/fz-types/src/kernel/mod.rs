@@ -1052,7 +1052,14 @@ impl Types {
     /// common case by a wide margin — the overwhelming majority of intern calls
     /// re-present a descriptor the arena already has.
     ///
-    /// TUPLE NORMALIZATION first, the one rule that reaches a different
+    /// IDLE NEGATIVES go first. A negative the rest of its clause is already
+    /// disjoint from takes nothing away (`A ∧ ¬N = A` when `A ∧ N = ∅`), so it
+    /// is dropped on the tuple, resource and map axes: a map literal less a
+    /// struct is that literal, since the literal's own negative already
+    /// excludes every struct. It leads so the clauses it leaves plain reach
+    /// the tuple carving below.
+    ///
+    /// TUPLE NORMALIZATION next, the one rule that reaches a different
     /// CARVING of one type. A ground tuple difference whose cover differs in
     /// exactly one coordinate is still one rectangle, and the axis's plain
     /// rectangles are then fused and widened to the one union of products both
@@ -1167,6 +1174,7 @@ impl Types {
     /// The one normal form every stored descriptor is in. See `intern`.
     fn normal_form(&mut self, mut d: Descr) -> Descr {
         self.interner.normalized();
+        self.drop_idle_negatives(&mut d);
         self.normalize_tuple_axis(&mut d);
         self.normalize_list_clauses(&mut d);
         self.normalize_func_clauses(&mut d);
@@ -1227,6 +1235,29 @@ impl Types {
                 true
             });
         }
+    }
+
+    /// Every negative that takes nothing from its clause dropped, by the rule
+    /// in [`axis::drop_idle_negatives`]. It runs first, so a clause it leaves
+    /// a plain rectangle is carved with its siblings by the tuple axis's
+    /// normal form. The list axis reaches the same form through its own normal
+    /// form, which rewrites a clause to the lists it denotes. The callable axis
+    /// keeps what was written, as it does under absorption.
+    fn drop_idle_negatives(&self, d: &mut Descr) {
+        let cx = self.ctx();
+        let order = self.clause_order();
+        order.sort_negatives(&mut d.tuples);
+        order.sort_negatives(&mut d.resources);
+        order.sort_negatives(&mut d.maps);
+        axis::drop_idle_negatives(cx, &mut d.tuples, emptiness::tuple_clause_empty, &|sig| {
+            sig.elems.iter().any(|ty| self.has_vars(ty))
+        });
+        axis::drop_idle_negatives(cx, &mut d.resources, emptiness::resource_clause_empty, &|sig| {
+            self.has_vars(&sig.payload)
+        });
+        axis::drop_idle_negatives(cx, &mut d.maps, map_line::map_clause_empty, &|sig| {
+            sig.child_tys().any(|ty| self.has_vars(&ty))
+        });
     }
 
     /// The list axis rewritten to the one normal form in [`axis`], clause by
