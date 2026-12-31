@@ -7,9 +7,15 @@
   "id": "fz-xfu.20",
   "labels": [],
   "parent": "fz-xfu",
+  "comments": [
+    {
+      "text": "PAPER (codex-static-reach 1798747285): /Users/j5n/Workspace/fz-probes/codex-static-reach/evidence/layout-cost/index.html: all 6 bench inputs, per-reader shares, calibration blanks and observer cost, 9 allocator censuses. CONCLUSION: GENERAL SHARING UNWARRANTED; exact-size result first (this ticket); for long chains only, the smallest sharing experiment would use existing owner coordinates, subject to proving availability; no new store proposed; no further ticket opened.",
+      "timestamp": "2026-12-31T20:01:33Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "A backend entry's capture list is allocated at its exact length",
   "type": "task",
-  "updated_at": "2026-12-31T20:00:56Z"
+  "updated_at": "2026-12-31T20:01:33Z"
 }
