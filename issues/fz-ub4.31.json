@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "codex-fixture-audit",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T07:52:35Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "The unknown remote type String.nope is refused only in Fz",
   "type": "task",
-  "updated_at": "2026-12-31T09:21:13Z"
+  "updated_at": "2026-12-31T15:42:09Z"
 }
