@@ -15,11 +15,15 @@
     {
       "text": "EVIDENCE (codex-static-reach 1798589242, 2026-12-29, d3cc11017; logs fz-probes/codex-static-reach/evidence/post-1708/{flow,parks,normalized,noise.jsonl}): the work a program costs varies run to run IN IDENTICAL BINARIES: 26 quiescence-check counts and the repark/retraction split of 5 sessions: 01806 26/10 vs 27/9 revision reparks/retractions (same 24,029 job runs; total reparks 416..418), 02047 (same 23,425 runs; 429..431). Same job starts and conclusion chronology (one job-identity sequence hash per input across 96 repeats of both binaries). MECHANISM: (a) 5 sessions differ only when a queued waiter is discarded: AnalyzeActivation Enumerable.List.reduce_while/3, conclusion of List.reduce_while/3's ReturnType; 01806 root 13 job 6410: List #693 wakes both #663 and #658; job 6413 #663 triggers new inputs for #693; the invalidated #658 is either removed while still queued (dirty_claims -\u003e retract_queued_readers_of) or popped and parked on its standing wait without running; both resume #693 at 6416 and wake #658 again; repark + retraction totals conserved (36 and 18 for 01806; 73, 28, 11 for 02047, one case reversed). (b) 26 quiescence checks: quiescent_cone returns early on the first unsettled dependency or open group, and facts.publishers is a per-table randomized set (fz-engine/src/fast_hash.rs, facts.rs:418, scheduler.rs:1746): same settled set, different number inspected. This is this ticket's family (job-order dependence of reported work), now with a named source: the randomized publisher set order and the queued-vs-popped choice. No new ticket: the user approved this ticket (page fz-t93.28.html, decision 3).",
       "timestamp": "2026-12-30T00:07:54Z"
+    },
+    {
+      "text": "NOTE from JSON (1798754642), found while proving fz-9zq.129: with type ids pinned, the following STILL VARY between runs of one binary (a separate cause, this family; NOT fz-9zq.129): reparks (fixture 01806: 416-418; fixture 02047: 430-433), validation comparisons, work_graph.applied / quiesced contents. Cause undetermined.",
+      "timestamp": "2026-12-31T22:04:17Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "The work a program costs does not depend on job order",
   "type": "bug",
-  "updated_at": "2026-12-30T00:07:54Z"
+  "updated_at": "2026-12-31T22:04:17Z"
 }
