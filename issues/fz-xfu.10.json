@@ -67,11 +67,15 @@
     {
       "text": "USER DIRECTION 2026-12-31, given to remediation directly, relayed verbatim (1798729037): 'We should have a holistic way to perform this augmentation for functions that leave the compiler's view. apply is one such, this would be another, ya?' Remediation's reading (NOT the user's words): one mechanism for .10 and .13, no interim; the user did not rule on fz-xfu.4, fz-xfu.6.12 or merge order. Remediation's context: apply/3 today is a macro over literal names (lib/kernel.fz:321), apply/2 does not exist; a run-time apply(m,f,args) or m.f() on a received module would leave view and has NO construction site, so a fact recorded only from construction sites would not cover it: the fact should be about the FUNCTION ('an unseen caller may enter it'), construction hand-over one source, dynamic naming another. .13 also hits NAMED functions: f=\u0026wrap/1; f.(1); send(self(), f); received and called with :a prints [26] native vs [:a] interp/Elixir (ffd84d945 binary); called by name the answer is right. COORDINATOR: owner = remediation (paper first, no build; the user spoke to them); JSON's records/views work is parked behind canonicality and stays as evidence.",
       "timestamp": "2026-12-31T14:57:31Z"
+    },
+    {
+      "text": "PAPER (remediation 1798729678, base be58dcc9a; no build): fz-probes/none-unknown/xfu10-13/PAPER.md; user page /Users/j5n/Workspace/fz-xfu.10-13.html. RULE: function-level fact 'an unseen caller may enter it' gives its boxed form an entry with still-unknown parameters as any; visible entries stay. Sources: construction hand-over (closures and \u0026wrap/1), a raise carrying the function, dynamic naming (not in language today). MEASURED (compiler given only function names): 177 programs right on run 35 -\u003e 161; of 1,889 fixtures only 02510-02512 and 02514-02519 change, all to Elixir's answer; distiller 19,873 derivations (develop 19,963, ceiling 20,025). NOT MEASURED: cost of computing the fact forwards; built binaries, lib suite, stderr not run; a fall of 90 is unexplained. Backward mark (JSON's) with 'every extern hands over unless declared': same verdicts on 177 at 20,258 derivations (22,255 without the default). RED AT DEVELOP: .10 = ten reproducers + 02510 02511 02512 02514 02515 02517 02518 02519 (run+interp); .13 = 02516, named_value, ground_only, ground_capture (run only). REMOVALS: JSON's mark and gate never land under the forward route; callee_has_no_inhabitants' template half STAYS (01130/01135). PROPOSED (not filed): run-time apply as a second source. .4 independent; .6.12 independent if keyed by value+function. USER DECIDES: (1) extern default = hands over unless declared; (2) forward fact, or backward mark at 233 over the ceiling; (3) apply as its own ticket. P0 stays open.",
+      "timestamp": "2026-12-31T15:08:08Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-31T14:57:31Z"
+  "updated_at": "2026-12-31T15:08:08Z"
 }
