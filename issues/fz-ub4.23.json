@@ -2,14 +2,16 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-31T07:53:59Z",
+  "close_reason": "Superseded by the unchanged-source audit. This provisional ticket described a rewritten probe or work outside the observation and filing scope. See the original-source ledger attached to fz-ub4.",
   "created": "2026-12-31T07:42:37Z",
   "description": "01527 returns the same list in the paired shared-source return probe on Elixir 1.19.5 and all Fz lanes. Inserting a result check in its bare main changes the exact dispatch-plan population asserted by compiler2_dispatch_blind_escape_census_is_the_known_population, where this fixture is an explicit census input. Preserve the original compiler witness and find a way to assert the same returned value on both runtimes.",
   "id": "fz-ub4.23",
   "labels": [],
   "parent": "fz-ub4",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "Give the trailing list call a runtime oracle without changing the dispatch census",
   "type": "task",
-  "updated_at": "2026-12-31T07:42:37Z"
+  "updated_at": "2026-12-31T07:53:59Z"
 }
