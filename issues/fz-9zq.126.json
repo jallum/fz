@@ -9,9 +9,15 @@
   "id": "fz-9zq.126",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "ASSIGNED to elixir-parity by the coordinator 2026-12-31 (their start notice 1798756134 asked; precondition fz-9zq.123/#1724 merged; unassigned; board searched: only fz-9zq.117 nearby). JSON owns the one-form list/type work in the same area (projection_alternatives is type-system code): EP and JSON, say so on this ticket if either touches clash.rs/projection code, so we do not collide.",
+      "timestamp": "2026-12-31T22:29:20Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A type's pieces along a projection are disjoint: projection_alternatives never returns one piece inside another",
   "type": "bug",
-  "updated_at": "2026-12-31T22:29:18Z"
+  "updated_at": "2026-12-31T22:29:20Z"
 }
