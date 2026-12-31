@@ -92,11 +92,15 @@
     {
       "text": "USER RULING (relayed verbatim by JSON 1798750676, on the real-code count): 'how could this experiment ever be valid, then? if we're testing a new system, the old parts must be _removed_ -- how else can we cleanly compare?' and 'if the new machinery is \"valid\" and performing the job of the old, then the old can be ruthlessly ripped out before we make judgements. the baseline is the commit we're based on, and not old shit + new shit.' CONSEQUENCE: every SIZE figure of the count (written cells +50% on 01860, 18x worst id, dense-in-7%, the 'fail line met') is WITHDRAWN: NOT VALID FOR SIZE (it compared a new form against today's store: two cell kinds, 19,167 of 19,930 cells on 01860 are summaries, stored elem/last, 9,107 solver scaffolding ids, 190 duplicate ids). WHAT STANDS: the meaning results (witness pair, 17 real pairs, the 195 duplicates confirmed by is_subtype, one key across tables). This ticket and fz-9zq.91 (one stored list form, removal-led) are ONE piece of work per JSON: the general construction is how cells are built; the summary cell, stored elem/last, the translations, both merge passes, factor_exact_cell_difference, list_equation, read_cell_over_its_own_list and refold_cells (fz-9zq.128) are DELETED, proven by census; then the system is measured ALONE against the BASE COMMIT's observables (outputs, fixture matrix, the distiller's three counts, type counts at that exact commit), never cell-by-cell against the mixed store. Coordinator ruling on tickets: linked as ONE piece of work (.91, .82, .128, .10.11.8 and .1); the build commit closes them together; if they cannot be one atomic commit that is the finding and goes to the user.",
       "timestamp": "2026-12-31T20:58:19Z"
+    },
+    {
+      "text": "JSON column (b) (1798750790; fz-probes/naf-10-11/stack-tests/WITNESS.md, raw/ported-tests.patch = 33 red tests applying to bd13e0fb0; ported TEST code only; control 759/0 on clean develop; with ported tests A=develop bd13e0fb0: 772 pass/33 fail, B=develop+#1684: 773/32; every failure is the test's own assertion, no panic/hang): #1663: cells_that_agree_once_two_tails... FAIL/FAIL; a_subtracted_cell_over_a_member... (also #1684's own) FAIL on A, PASS on B; the 18 canonicality tests 5 pass/13 fail on both. #1664 (.2): a_joined_field_is_the_type... FAIL/FAIL; the 8 tuple tests 0/8 on both: fault LIVE, re-derive under fz-naf.10.11.2. #1665 (.3): the_empty_list_less_any_cells... FAIL/FAIL; the new count (0 same-meaning pairs among small closed types) gets 45: LIVE; its two tests become reds of the one-form build. #1684 turns exactly one of these green and breaks none of the 759.",
+      "timestamp": "2026-12-31T21:00:32Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] A list's heads merge before its tails, once each: a second normal-form pass changes nothing",
   "type": "bug",
-  "updated_at": "2026-12-31T20:58:19Z"
+  "updated_at": "2026-12-31T21:00:32Z"
 }
