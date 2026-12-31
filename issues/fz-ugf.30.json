@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "elixir-parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T19:42:17Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "BitSizeKnowledge is translated from four size enums: one translation",
   "type": "task",
-  "updated_at": "2026-12-31T19:42:17Z"
+  "updated_at": "2026-12-31T19:42:20Z"
 }
