@@ -411,7 +411,9 @@ Compiler2 lowers one function body as:
   value both hold, and owns the values it holds first; an entry reached from
   several entries owns every capture. `construct_entry_captures` records the
   owners once, through `record_capture_owners`, right after it settles the
-  captures themselves
+  captures themselves. When lowering an entry, `backend_entry_captures` pairs
+  each value with its owner. It uses the owner's original entry ID and capture
+  index to look up both the transport layout and the runtime demand
 - Ground constants: a constant has no effect, so lowering defines it where it
   is used: ahead of the first step that reads it, or, when a call splits the
   block and does not read it, in the entry that resumes after the call
