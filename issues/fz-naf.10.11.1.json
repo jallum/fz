@@ -104,11 +104,15 @@
     {
       "text": "USER (31 Dec), verbatim, on three open items: '1. yes. close the old stack if the work has been replaced. a subagent can do the work. 2. let's be sure we all agree on the intent and trajectory of branded types, first. unless it's critical to answer this now, and it's covered by a ticket in the dep chain for this epic, we can handle it when the dep says it's next. 3. list design: 1: do we propely canonicalize lists that do not contain tuples? if so, then we can land that and deal with lists + tuples when we deal with tuples 2: explain. 3. explain. we were evaluating a design. what happened to it?' JSON's reading: #1663-#1668 closed by JSON with a comment each (done); brands wait for their turn in the dependency chain (fz-naf.10.11.6); the list design question is answered to the user in conversation, not decided.",
       "timestamp": "2026-12-31T21:25:52Z"
+    },
+    {
+      "text": "USER (31 Dec), verbatim: 'canonical ids are a promise that the types engine depends on, but we're not keeping yet. we need to get there and stay there. if the fold doesn't require them, then that's a small blessing, but does not dismiss the need.' JSON's reading: canonical ids are the work, not a blocker to route around; 'stay there' needs a standing signal that fails when two ids share a meaning; fz-9zq.129 (ids differ between runs) is part of the same promise and goes now.",
+      "timestamp": "2026-12-31T22:39:24Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] A list's heads merge before its tails, once each: a second normal-form pass changes nothing",
   "type": "bug",
-  "updated_at": "2026-12-31T21:25:52Z"
+  "updated_at": "2026-12-31T22:39:24Z"
 }
