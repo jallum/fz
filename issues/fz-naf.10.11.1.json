@@ -76,11 +76,15 @@
     {
       "text": "TAIL PAIRS NAMED (JSON 1798733740; fz-probes/naf-10-11/tail-pairs/NOTES.md; PAPER 0d; be58dcc9a; throwaway probe, outputs unchanged): THE 9 TAIL PAIRS ON m0 ARE NOT A KERNEL FAULT: no field differs on any path, only child ids; one side of each is a DEAD id (a group placed, then normalised to a key already solved and answered with the older one, recursive.rs:1313; dead ids stay in Recursion::members, inserted at 1186, never removed): 6 live/dead, 3 dead/dead: reds for nothing. The elem/last GUESS IS REFUTED (51 exact cells: stored == recomputed; leaving them out of the key leaves all 17 and 25 pairs): NOTHING moves to fz-9zq.82. LIVE PAIRS by cause (m0 of 17 / 01860 of 25): an equal EARLIER cluster never compared (later cluster names the earlier as an outside child): 8 / 7; list normal form (two clauses differing only in head vs one joined clause): 0 / 17 (three also name an earlier cluster); tuples split differently (the follow-on's): 0 / 1; dead ids: 9 / 0. PROBE SWITCH answering with an equal older member the new cluster reaches: live pairs m0 8 -\u003e 0; 01860 12 remain, all with field differences. NOT TRACED: whether the guard at mod.rs:1302 blocks the 17 joins. CONSEQUENCE: strike the 9 tail pairs; REDS = the 18, d758fcf8c's two, the 8 + 7 earlier-cluster pairs, the 17 head-join pairs, the insertion-order checks. First build has two observed parts: compare a new group against the earlier groups it reaches; the form of section 3 for head joins. Dead-id garbage filed as fz-naf.10.11.9 (P3).",
       "timestamp": "2026-12-31T16:15:58Z"
+    },
+    {
+      "text": "USER RULING (relayed verbatim by json 1798741590; the user's answer to fragment-first vs general-first): 'simple, fold, clean, _correct_ and elegant.' JSON's READING (not the user's words): ONE normaliser, no fallback to today's code (the fragment's 'outside it, written as today' would keep two normalisers behind a guard), the removals happen, and the build WAITS until the general form is shown. CONSEQUENCES: (1) the first-build FRAGMENT CONTRACT of this morning is WITHDRAWN (by json); (2) fz-naf.10.11.8 (recursive list whose heads overlap under different tails has one id) is now PART OF this ticket's design: dependency REVERSED (fz-naf.10.11.8 now blocks .1) so it cannot be dropped; (3) fz-naf.10.11.6 (brands) unchanged. NOW: paper + model only (fz-probes/naf-10-11/general-form/, PREDICTIONS.md kept from the builder): a model of the general construction (determinise the group as a tree automaton, minimise to a fixed point, name-free key) must pass codex-return-fold's X/Y witness, the 17 real head pairs, the 15 earlier-group pairs, random groups in every order with an independent meaning check, report sizes; then an independent audit before the user sees it. Reds are written only after the form is settled.",
+      "timestamp": "2026-12-31T18:26:50Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] A list's heads merge before its tails, once each: a second normal-form pass changes nothing",
   "type": "bug",
-  "updated_at": "2026-12-31T18:26:48Z"
+  "updated_at": "2026-12-31T18:26:50Z"
 }
