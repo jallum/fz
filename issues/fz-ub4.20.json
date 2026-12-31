@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T07:42:27Z",
+  "description": "For this group Fz deliberately rejects a provably faulting expression or spec violation before a program starts. Under Elixir some programs finish with a warning and others fail once the expression runs. See the audit disposition rows. A runtime exception is not a valid oracle for Fz compiler analysis, but the shared fault behavior can be tested with independent inputs.",
+  "id": "fz-ub4.20",
+  "labels": [],
+  "parent": "fz-ub4",
+  "priority": 2,
+  "status": "open",
+  "title": "Record fixture contracts for compiler and runtime failures that occur in different phases",
+  "type": "task",
+  "updated_at": "2026-12-31T07:42:27Z"
+}
