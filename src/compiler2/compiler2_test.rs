@@ -1838,3 +1838,83 @@ fn unreached_function_bodies_are_never_expanded() {
         );
     }
 }
+
+/// A compiler kept across edits answers each edit as a compiler given only
+/// the edited program does. Here a callback's target is edited twice under
+/// one caller: first to a value that changes which branch the caller takes,
+/// then to a body that violates a @spec. The retained run must reach the same
+/// answer, the same outcome and the same diagnostics as a fresh one, and must
+/// not panic while relowering the callback's caller.
+#[test]
+fn a_retained_compiler_answers_each_edit_of_a_callbacks_target_as_a_fresh_one() {
+    let original =
+        "def value(x), do: x\ndef visit(f), do: f.(1)\ndef main(), do: if is_atom(visit(&value/1)), do: 11, else: 22\n";
+    let edits = ["def value(_x), do: :changed\n", "def value(_x), do: map_size(1)\n"];
+
+    let mut retained = DiagnosedCompiler::new(original);
+    assert_eq!(retained.run(), Ok(22));
+    for edit in edits {
+        retained.edit(edit);
+        let mut fresh = DiagnosedCompiler::new(&original.replacen("def value(x), do: x\n", edit, 1));
+        let (answer, fresh_answer) = (retained.run(), fresh.run());
+        assert_eq!(
+            answer.is_ok(),
+            fresh_answer.is_ok(),
+            "after `{edit}` the retained run is {answer:?} and the fresh one {fresh_answer:?}"
+        );
+        assert_eq!(answer.ok(), fresh_answer.ok(), "after `{edit}`");
+        assert_eq!(retained.codes(), fresh.codes(), "after `{edit}` the two report alike");
+    }
+}
+
+/// A compiler rooted at `main/0` of one source, with its diagnostics captured.
+struct DiagnosedCompiler {
+    compiler: Compiler2<ConfiguredTelemetry>,
+    diagnostics: Capture,
+    root: super::RootId,
+}
+
+impl DiagnosedCompiler {
+    fn new(source: &str) -> Self {
+        let telemetry = ConfiguredTelemetry::new();
+        let diagnostics = Capture::new();
+        diagnostics.install(&telemetry, &["fz", "diag"]);
+        let mut compiler = Compiler2::new(telemetry);
+        compiler.submit_code(CodeSubmission {
+            name: Some("callback.fz".into()),
+            text: source.into(),
+        });
+        let root = compiler.submit_root(super::RootSubmission {
+            module_name: None,
+            name: "main".into(),
+            arity: 0,
+            need: super::ExecutableNeed::Value,
+        });
+        Self {
+            compiler,
+            diagnostics,
+            root,
+        }
+    }
+
+    fn edit(&mut self, source: &str) {
+        self.compiler.submit_code(CodeSubmission {
+            name: Some("edit.fz".into()),
+            text: source.into(),
+        });
+    }
+
+    fn run(&mut self) -> Result<i64, super::RunFailure> {
+        self.diagnostics.clear();
+        self.compiler.run_root_interp(self.root)
+    }
+
+    /// The codes of the diagnostics the last run reported.
+    fn codes(&self) -> Vec<String> {
+        self.diagnostics
+            .events()
+            .iter()
+            .filter_map(|event| event.diagnostic.as_ref().map(|diagnostic| diagnostic.code.to_string()))
+            .collect()
+    }
+}
