@@ -14,11 +14,15 @@
     {
       "text": "Finding against the done-when (2026-12-29, independent audit, fz-probes/fold-proposal/integration/DKIND-FIX-AUDIT.md and dkind-fix-audit/canonicality-tests.patch): the one-id-per-set guarantee of this ticket's commit (PR #1663, head 75ce7c04d) holds only for the shapes its own tests cover. Of 17 new list-cell canonicality tests (every join order gives one id; union(p, t) is p by id when t is inside p), 13 fail at 75ce7c04d: a cell over its own list, atom() beside :a, a negated atom, any beside int, tuple heads, list heads, two corner cases, a cell or a list beside its own subtraction, and three atom/basic-kind shapes. The d_kind fix attempted on top (local c521870e4, not pushed) fixes 3 and regresses 4; it is being redesigned with the 17 as the red.",
       "timestamp": "2026-12-29T19:36:07Z"
+    },
+    {
+      "text": "COORDINATOR 2026-12-31: now BLOCKS fz-9zq.125 (B\u0026C stopped the port build: on the exact base ffd84d945 the 17 list-cell canonicality tests are 5 pass / 13 fail; on the c521870e4 port 3 / 15: fixed 3, regressed 5: names on fz-9zq.125). DONE-WHEN GAINS: B\u0026C's three fixtures (02550 two frame kinds with [] accumulators, Elixir []; 02551 one atom accumulator, :e; 02552 maps, %{a: 1}; drive limit at base 142/135/153 jobs) and two kernel tests (a_stack_of_two_kinds_of_frame_is_one_type_however_its_cells_are_joined; cells_whose_heads_are_tuples_are_one_type_however_they_are_joined) beside the 17; the 5 regressions by name must be green. Owner JSON (by history), PAPER ONLY while paused: what the fixed point is, why it ends, why it is order-free, checked against the 17 and the 5 regressions by name. The proposal-62-121 step 6 (one canonical list form) is the first build. Raised P?-\u003eP1.",
+      "timestamp": "2026-12-31T06:35:09Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] A list's heads merge before its tails, once each: a second normal-form pass changes nothing",
   "type": "bug",
-  "updated_at": "2026-12-31T06:35:07Z"
+  "updated_at": "2026-12-31T06:35:09Z"
 }
