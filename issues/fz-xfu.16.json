@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-xfu.10"
+  ],
   "blocks": [],
   "created": "2026-12-31T15:47:38Z",
   "description": "FILED by the coordinator on the user's word (2026-12-31, relayed verbatim by remediation 1798732041: '3. yes' to 'apply as its own ticket'). From remediation's paper fz-probes/none-unknown/xfu10-13/PAPER.md (1798729678): today apply/3 is a macro over LITERAL names (lib/kernel.fz:321) and apply/2 does not exist, so neither leaves the compiler's view. A run-time apply(m, f, args) / apply(fun, args) on computed names, or m.f() on a received module, reaches functions by NAME AND ARITY with NO construction site: a SECOND SOURCE of the function-level fact 'an unseen caller may enter it' (fz-xfu.10/.13's rule), alongside construction hand-over. Done-when (to be set by the paper of fz-xfu.10/.13): the fact is raised for any function a dynamic name can reach; Elixir's answers on apply/2, apply/3 and m.f() programs on all three paths; red fixtures first; blocked by the fz-xfu.10/.13 mechanism landing.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Run-time apply: apply/2 and apply/3 on computed names and m.f() on a received module call functions the compiler has not seen named",
   "type": "feature",
-  "updated_at": "2026-12-31T15:47:38Z"
+  "updated_at": "2026-12-31T15:47:40Z"
 }
