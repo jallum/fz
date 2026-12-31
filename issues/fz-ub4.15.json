@@ -11,11 +11,15 @@
     {
       "text": "TRIAGE (B\u0026C 1798708850): class D (the user's 64-bit decision with fz-q5m, fz-ub4.11) BUT SILENT: an unsigned 64-bit binary field 14411802494537893383 is read as -4034941579171658233: exit 0, wrong number. Priority raised to P1 on the silent half: if the user keeps the 64-bit word, this read should still refuse loudly (or follow the language rule) rather than wrap.",
       "timestamp": "2026-12-31T09:21:26Z"
+    },
+    {
+      "text": "RE-VERIFIED (bugs-and-cleanup 1798732602, isolated one-liner; probe fz-probes/ub4-recheck/): '\u003c\u003cx::unsigned-integer-size(64)\u003e\u003e = \u003c\u003c200,0,0,0,0,0,0,7\u003e\u003e; IO.inspect(x)': fz prints -4035225266123964409 with NO error; Elixir 1.19.5 prints 14411518807585587207. SILENT WRONG ANSWER STANDS (P1). Awaiting the user's 64-bit decision with fz-q5m; codex-fixture-audit independently re-verifying at 8249cf3db.",
+      "timestamp": "2026-12-31T15:56:50Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "An unsigned 64-bit binary field is returned as a signed integer in Fz",
   "type": "bug",
-  "updated_at": "2026-12-31T09:21:26Z"
+  "updated_at": "2026-12-31T15:56:50Z"
 }
