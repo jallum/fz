@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T20:00:55Z",
+  "description": "PROPOSAL from codex-static-reach (1798747215), from the layout-cost bench (fz-probes/codex-static-reach/evidence/layout-cost/, model.json). Board searched by the coordinator (with_capacity, spare, backend_entry_captures): nothing matching. FINDING: backend_entry_captures knows the exact final count but its Result\u003cVec\u003c_\u003e\u003e grows with spare rows. malloc_size census at f97cb7ce8: short vectors caused 82% of the distill excess (1415 lengths 1..3 with capacity 4); 211,288 spare bytes vs 70,560 for inherited arrays. Exact-size allocation (modeled with malloc_good_size) removes 188,256 bytes on distill, 481,392 on running, 17,919,216 on 01253. PROPOSED CHANGE: exact sizing, one allocation, no new index, error checks preserved. NOT APPROVED, NOT STARTED: the user's rule is that added work is judged necessary and minimal; this removes work (memory) with a tiny change, but it is a user call whether to pay for it. Sharing completed layouts (the bigger idea) is a SEPARATE question for stress cases only, after this, and the bench shows lowering is 0.31% of distill cycles (7-10% on 01252/01253). DONE-WHEN: the three byte counts above fall by the modeled amounts; output hashes identical; no pin moved.",
+  "id": "fz-xfu.20",
+  "labels": [],
+  "parent": "fz-xfu",
+  "priority": 3,
+  "status": "open",
+  "title": "A backend entry's capture list is allocated at its exact length",
+  "type": "task",
+  "updated_at": "2026-12-31T20:00:55Z"
+}
