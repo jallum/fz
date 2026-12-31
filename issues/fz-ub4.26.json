@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T07:46:30Z",
+  "description": "00009 deliberately does not call the runtime, 00574 must have a bare main and a separately opened root, and 00890 deliberately compiles no error handler. 00078 specifically pins a top-level alias and 01376 pins scheduler ordering that differs among Fz lanes. A plain oracle on normalized stdout would not verify those claims. Preserve the existing compiler and scheduler assertions and add a portable behavior witness where appropriate.",
+  "id": "fz-ub4.26",
+  "labels": [],
+  "parent": "fz-ub4",
+  "priority": 2,
+  "status": "open",
+  "title": "Separate runtime oracles from the source-shape and scheduler witnesses",
+  "type": "task",
+  "updated_at": "2026-12-31T07:46:30Z"
+}
