@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "codex-fixture-audit",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T07:42:21Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Fz checks declared argument domains for calls Elixir accepts",
   "type": "task",
-  "updated_at": "2026-12-31T09:21:08Z"
+  "updated_at": "2026-12-31T15:42:04Z"
 }
