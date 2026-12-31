@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T00:37:22Z",
+  "description": "Source: elixir-parity finding 1798677412 (2026-12-30); probe fz-probes/ugf6/struct_missing_field.fz. VERIFIED BY THE COORDINATOR (fz2-69fdb0dcd, built from #1704's edf81a8af plus the .21 branch; Elixir 1.20.4 oracle): g(%S{a: a}) with fallback g(other): input %{__struct__: S, b: 0} Elixir {:other, %{b: 0, __struct__: S}}, fz run {:struct_a, nil}; input Map.delete(%S{a: n}, :a) Elixir {:other, %{__struct__: S}}, fz {:struct_a, nil}. EP: also on develop and the Dec 19 release binary (not re-run by the coordinator on develop). SILENT WRONG ANSWER, reachable with a hand-built or Map.delete'd struct. CAUSE (audit C10, on the HIT edge): struct_pattern_ty (world.rs:3917) types %S{a: _} as %S{:a: any} and asks that exactly (pattern.rs:1400-1402) but the run-time test of a struct type checks only the struct's name (runtime_type_predicate.rs named_schema_of): a map lacking :a passes, the field reads nil, the clause is taken. FIX: the struct question asks the envelope %S{}; each written field gets its own key-present question (Region::MapKeyPresent already handles named structs: StructKeyHeld native.rs:4801 and the interpreter); the written parameter of struct_type/struct_pattern_ty goes. RED: dispatch_test::every_type_a_source_pattern_asks_is_what_its_run_time_test_passes (fails only on %S{a: a}) plus a fixture from the probe with Elixir's golden. Counts may move on struct-heavy fixtures: reported before pushing. Own commit, FIRST in #1704, then fz-ugf.6 on top. Owner: elixir-parity.",
+  "id": "fz-ugf.28",
+  "labels": [],
+  "parent": "fz-ugf",
+  "priority": 1,
+  "status": "open",
+  "title": "[BUG] A struct pattern tests that each field it writes is present, as in Elixir",
+  "type": "bug",
+  "updated_at": "2026-12-31T00:37:22Z"
+}
