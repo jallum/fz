@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-ub4.1"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-ub4.4"
+  ],
   "created": "2026-12-31T07:21:24Z",
   "description": "Preserve fixture intent while adapting incidental syntax. Compare Elixir and all applicable Fz lanes, stamp agreed fixtures, and give every runnable candidate a disposition. File distinct confirmed divergences as sibling bugs.",
   "id": "fz-ub4.2",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "Verify runnable fixtures against Elixir and adopt agreed oracles",
   "type": "task",
-  "updated_at": "2026-12-31T07:21:28Z"
+  "updated_at": "2026-12-31T07:21:30Z"
 }

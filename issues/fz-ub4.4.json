@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-ub4.2"
+  ],
   "blocks": [],
   "created": "2026-12-31T07:21:26Z",
   "description": "Refresh the census against the landing base, reconcile all dispositions and bug references, and run the full fixture matrix and forced Elixir oracle check.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Reconcile the fixture audit and run the full matrix and oracle check",
   "type": "task",
-  "updated_at": "2026-12-31T07:21:26Z"
+  "updated_at": "2026-12-31T07:21:30Z"
 }
