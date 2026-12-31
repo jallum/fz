@@ -9,9 +9,9 @@
   "id": "fz-ub4.7",
   "labels": [],
   "parent": "fz-ub4",
-  "priority": 2,
+  "priority": 1,
   "status": "open",
   "title": "Macro.to_string reports unsupported output for terms Elixir formats",
   "type": "task",
-  "updated_at": "2026-12-31T07:52:24Z"
+  "updated_at": "2026-12-31T09:21:22Z"
 }
