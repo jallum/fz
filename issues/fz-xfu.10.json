@@ -113,11 +113,15 @@
     {
       "text": "PR #1728 opened (remediation 1798748021; DRAFT, head 89ac9d725, label agent:remediation, one commit, CI pending). USER RULING relayed verbatim, REPLACES the earlier decision (1): 'externs can _never_ keep their arguments; they're only on loan. if they need to be held, it's on them to copy.' and 'externs that don't follow this rule are the problem, and there's no real defense against dumb here.' =\u003e an extern does NOT hand its arguments over by default; only delivers: says it passes a copy on. EVIDENCE: 125 programs vs Elixir: develop right on 15, PR right on 114, none went right-\u003ewrong; left: 9 loud (fz-xfu.14 family), 1 run-time apply (fz-xfu.16), 1 inspect line wrapping. ONE EXPECTED RED: the_distiller_compiles_inside_its_ceilings 20,061 steps vs 20,030 and 127,735 reads vs 125,826; limit NOT moved (the user's decision). Both tickets stay open until green CI at head + merge + develop push run.",
       "timestamp": "2026-12-31T20:14:04Z"
+    },
+    {
+      "text": "remediation (1798748684): CI on #1728 at 89ac9d725: lint pass; test FAIL on the declared one only (the_distiller_compiles_inside_its_ceilings). CAVEAT: cargo stops at the first failing test binary, so that run did NOT execute the binaries after it (fixture matrix, fz2_cli) nor the poison_dead_frames and loom steps: it is NOT evidence for those. Local --no-fail-fast workspace run: fixture matrix passed; fz2_cli passes after its one expected-list update. Full CI evidence needs a run AFTER the user decides the ceiling. Coordinator acceptance rule: green CI at the head after the ceiling decision; this run does not count.",
+      "timestamp": "2026-12-31T20:24:54Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-31T20:14:04Z"
+  "updated_at": "2026-12-31T20:24:54Z"
 }
