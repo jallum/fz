@@ -24,11 +24,15 @@
     {
       "text": "WORDING AMENDED (user's rule 2026-12-31, relayed by elixir-parity 1798729902): 'Research first: a prototype behind a switch...' now reads: 'a prototype built exactly as it would land (one path, NO switch), measured against a binary built at the base commit (d80f6eed8): the corpus, the suites, kernel precision, plus the 01291 seed check with a struct.' A switch keeps both modes alive, shapes the code around the old one and is scaffolding to remove; the base build gives the same comparison free. Playbook amended (fz-ticket-playbook.md section 3). No other open ticket asks for a switch (board searched: 'behind a switch', 'behind a flag', 'env var').",
       "timestamp": "2026-12-31T15:12:10Z"
+    },
+    {
+      "text": "USER decisions (relayed verbatim by elixir-parity 1798742440): 'agreed on all three points of the proposal. proceed.' EP's reading: (1) land fz-sc8.309 closed for built/written structs, patterns open; written types close ONLY if the running spec probe shows fz does not trust a @spec unchecked (else they stay open; result stated before the commit); (2) 01032 surface-membership observations 11 -\u003e 13 approved as necessary and minimal (re-pin with that reason; no follow-up ticket); (3) order: sc8.309 -\u003e exceptions ticket fz-ugf.29 -\u003e fz-ugf.5 rebuilt and measured (01151 residual + corpus-wide precision) -\u003e fz-ugf.22 -\u003e fz-ugf.28 (re-traced) -\u003e fz-ugf.6. 'proceed' also covers starting .5's corpus-wide precision measurement now in parallel (base d80f6eed8 vs .5's WIP). Max two live targets.",
+      "timestamp": "2026-12-31T18:41:10Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A struct type has exactly the keys its defstruct declares",
   "type": "task",
-  "updated_at": "2026-12-31T18:41:06Z"
+  "updated_at": "2026-12-31T18:41:10Z"
 }
