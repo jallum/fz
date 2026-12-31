@@ -31,11 +31,15 @@
     {
       "text": "OCCURRENCE 2 (2026-12-31): develop PUSH run 53034610215 (bd13e0fb0, fz-ub4.39) tripped the same wall limit: 'compiler2 root 0 exceeded 15000 ms drive limit after 15821 jobs with 1 pending' (tests/distill_telemetry_test.rs:81) in the coverage build; everything else in the run passed up to that binary; cargo stops there so the later binaries were NOT run. This is the SECOND of the last THREE develop push runs (f97cb7ce8: 15,649 jobs; bd13e0fb0: 15,821 jobs; 1c4f5fbfe green). Stops now come at ~98.7% of 16,030 jobs: the margin is ~0. Consequence for the coordinator's close rule (a develop push run containing the work must be green): push runs are not reliably reaching green; re-ran the failed job.",
       "timestamp": "2026-12-31T21:37:38Z"
+    },
+    {
+      "text": "OCCURRENCE 3 (local, 2026-12-31, codex-fixture-audit 1798756713): the standard distiller probe hit the 15-second wall limit under concurrent cold builds (no pin adjusted). Evidence that the limit measures machine load, not the compile's work: relevant to fz-ucu (CPU-time measurement).",
+      "timestamp": "2026-12-31T22:38:41Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] The distiller's compile inside the coverage build fits the 15 s drive limit with room",
   "type": "bug",
-  "updated_at": "2026-12-31T21:37:38Z"
+  "updated_at": "2026-12-31T22:38:41Z"
 }
