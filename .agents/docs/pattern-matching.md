@@ -43,14 +43,26 @@ should consume `PatternDispatchPlan` or the underlying `DispatchGraph` directly.
   takes the roots and reads each argument through the same subject reads
   (`dispatch_subject_var`). A root every way to the clause tested for a tuple
   of one arity (`DispatchGraph::proven_tuple_arity`) is a parameter of that
-  tuple type, so its fields are read at fixed offsets.
+  tuple type, so its fields are read at fixed offsets. The projector is built
+  per lowered receive, not per activation, so it reads the graph's tests rather
+  than a reachability result.
 - `hold_as_proven` in `jobs/native.rs` runs on the edge a passed test selects:
-  after a tuple-arity test the subject is rebound to a `Prim::Proven` variable
-  of the tuple type, and every read below that edge takes its type from it.
-  The tuple type is met with what the subject can be at run time
-  (`runtime_ty_of`, its type's runtime envelope), so a subject typed by a type
-  variable is held as a tuple of that arity, never as `none`. A
-  join keeps the rebinding only when every arrival made the same one.
+  when the question's hit (see "What a question proves" below) narrows the
+  type the subject is held at, the subject is rebound to a `Prim::Proven`
+  variable of `runtime_ty_of(held) ∩ hit`, and every read below that edge
+  takes its type from it: after a tuple-arity test the fields are at fixed
+  offsets. The meet is with what the subject can be at run time
+  (`runtime_ty_of`, its type's runtime envelope), not with its type: a
+  parameter typed by a type variable `a` meets no kind of value as a type
+  (`a ∩ map` is `none`), yet the map it stands for passed the test, and its
+  keys are read below it (fixtures 02534, 02535). A join keeps the rebinding
+  only when every arrival made the same one.
+- `ruled_out_by_proof` lowers only the miss edge of a question when no value
+  the subject can be lies in its hit: `is_value_disjoint(held, hit)`, the
+  run-time relation (see "Which predicate, where" in
+  [set-theoretic types](set-theoretic-types.md)), never the typing relation
+  `is_disjoint`, which calls a type variable disjoint from `int`. Removing a
+  test is sound only when the run-time test itself could never pass.
 
 Once a typed plan leaves its producer, `Rc<PatternDispatchPlan<Ty>>` is its
 only retained representation. Inline control, receive control, call-edge
@@ -128,18 +140,66 @@ holds the three layouts and the value kinds to one answer, and
 holds tries up to three levels deep, new atoms, both key kinds in one map, and
 a receive.
 
-A bitstring pattern is one question per field, and `ReachabilityWalk::bitstring_target`
-(`src/compiler2/dispatch_reachability.rs`) says what passing one proves about the subject, by Elixir's
-alignment rule (`Module.Types.Of.bitstring/4`). Every field reads bits, so a passed question proves a
-bitstring. A question that ends the pattern, the last field or an unsized `binary` rest (which takes whatever
-remains), fixes the subject's length; when each field up to it says how many bits it spans past a whole byte
-(`BitstringFieldShape::remainder`), the subject is a `binary` if they sum to whole bytes and
-`bitstring and not binary` if not. An unsized `bits` field, or a size known only at run time with a unit that
-is not a byte, says nothing, so the subject is a `bitstring`. A binary literal compiles to an equality
-question and proves `binary`. The meet with the subject's type does the rest: `int | binary` through
-`<<"-", _::binary>>` is `binary`, and through `<<_::4, _::bitstring>>` is still `binary`, since the subject
-holds no other bitstring. A miss proves nothing about a bitstring. Fixtures `02470` and `02471` pin the keys,
-and `src/compiler2/bitstring_pattern_narrowing_test.rs` reads them.
+### What a question proves
+
+`Region::proves` (`src/compiler2/region_proof.rs`) is the one answer to what a
+question proves of its subject, as a `RegionProof`. Its `hit` is the type every
+value that passes lies in. Its `miss` is present only when passing is exactly
+being in `hit`, and is then what the miss edge takes away from the subject. A
+question with a hit and no miss narrows only the edge that passed: `x == 3`
+proves an integer, but an integer may fail it.
+
+| Question | hit | miss |
+| --- | --- | --- |
+| `Type(T)` | `T` | `T` |
+| `Equal` an atom, `true`, `false` or `nil` | its singleton | the same |
+| `Equal` an integer, float or binary literal | `integer`, `float`, `binary` | none |
+| `Equal` a pinned variable or an earlier subject; `Guard` | none | none |
+| `TupleArity(n)` | the tuples of `n` fields | the same |
+| `List(Empty)`, `List(Cons)` | `[]`, every non-empty list | the same |
+| `MapKind` | every map | the same |
+| `MapKeyPresent`, `MapSize` | every map | none |
+| `Arity(n)` | the functions of `n` arguments | the same |
+| `ByteSize` | every bitstring | none |
+| `Bitstring` | by the alignment rule below | none |
+
+Four readers use it:
+
+- Reachability (`ReachabilityCalculator::apply_proof`,
+  `src/compiler2/dispatch_reachability.rs`) sends an alternative of the
+  subject's type disjoint from `hit` to the miss edge only, and one inside
+  `miss` to the hit edge only. Otherwise, on an exact projection path, the hit
+  edge takes the alternative met with `hit` lifted to the root, and the miss
+  edge takes it less the lifted `miss`, or whole when there is no miss. A
+  map-key question is the one exception: `select_by_map_key` selects whole
+  alternatives by whether they hold the key, without narrowing them.
+- `not` asks the complement of a question with a miss
+  (`RegionProof::complement`), described below.
+- A question about a literal fails when the literal's type is disjoint from
+  `hit`, and holds when there is a miss and the literal lies in `hit`
+  (`RegionProof::at_literal`).
+- Native code holds a subject that passed a test at
+  `runtime_envelope(held) ∩ hit` (`hold_as_proven`), and a map-size test that
+  reads a property takes its domain from `MapSize`'s hit
+  (`property_read_by_test`).
+
+A bitstring pattern is one question per field, and a bitstring question's hit
+follows Elixir's alignment rule (`Module.Types.Of.bitstring/4`), read from the
+plan that asks it (`PatternDispatchPlan::bits_past_whole_bytes`). Every field
+reads bits, so a passed question proves a bitstring. A question that ends the
+pattern, the last field or an unsized `binary` rest (which takes whatever
+remains), fixes the subject's length; when each field up to it says how many
+bits it spans past a whole byte (`BitstringFieldShape::remainder`), the subject
+is a `binary` if they sum to whole bytes and `bitstring and not binary` if not.
+An unsized `bits` field, or a size known only at run time with a unit that is
+not a byte, says nothing, so the subject is a `bitstring`. A question read
+while a guard is unfolded has no plan yet, so it proves a `bitstring`. A binary
+literal in a pattern compiles to sized bitstring fields like any other binary
+pattern. The meet with the subject's type does the rest: `int | binary` through
+`<<"-", _::binary>>` is `binary`, and through `<<_::4, _::bitstring>>` is still
+`binary`, since the subject holds no other bitstring. A miss proves nothing
+about a bitstring. Fixtures `02470` and `02471` pin the keys, and
+`src/compiler2/bitstring_pattern_narrowing_test.rs` reads them.
 `record_rest_proof` keeps `rest_unproven`: a rest whose subject may still be a bitstring that is not a
 binary is tested at run time (`a_binary_rest_is_tested_unless_subject_and_prefix_are_both_whole_bytes`).
 
@@ -351,7 +411,11 @@ questions and before the guard, and a question already asked of that subject is
 not asked twice. Its residual expressions stay the guard, with the helper's
 parameters replaced by the arguments. A literal argument is substituted, a
 conjunct made only of constants is evaluated on the spot (`evaluate`), and a
-question about a literal is decided at once (`decide_at_constant`). A helper
+question about a literal is decided at once (`decide_at_constant`): an
+equality or a byte size by comparing the value, a tuple, list, map or function
+question as false since a literal is a scalar, and a type or bitstring question
+by the literal's type (`PatternResolver::holds_at_literal`, which reads the
+question's proof). A helper
 that ignores an argument asks nothing of it. A clause whose body raises answers
 false, as it does in the guard evaluator, where any failure fails the guard.
 
@@ -387,19 +451,27 @@ clause is refused for a reason other than false) can. Otherwise the whole `or`
 stays the one guard expression the evaluators run, which stops at the first side
 that raises.
 
-`not A` is read when every question of `A` has a complement that is itself a
-question, because a row asks whether a question holds and the matrix has no arm
-that matches by a question's miss (`PatternResolver::complement`). A type test
-over `T` complements to a test over `Types::runtime_value_top() \ T`. The
-runtime top omits type variables, generic opaques and C pointers.
-`runtime_complement` refuses questions whose complement would widen. A tuple
-arity, a map kind and an empty list complement to the type that leaves them
+`not A` is read when the questions `A` asks of each subject have, together, a
+complement that is itself a question, because a row asks whether a question
+holds and the matrix has no arm that matches by a question's miss
+(`PatternResolver::complement`). Questions asked of one subject pass together
+where their hits meet, and exactly there when each has a miss
+(`RegionProof::and`): `is_function(f, 2)` asks that `f` is a function and that
+it takes two arguments, and passes exactly the functions of two arguments. A
+miss `T` complements to a type test over `Types::runtime_value_top() \ T`
+(`runtime_complement`); the runtime top omits type variables, generic opaques
+and C pointers. The complement is taken only when the run-time type test asks
+exactly that type (`runtime_type_test_envelope` leaves it unchanged): a wider
+test would pass values that pass the question too. So a type test, an equality
+with an atom, `true`, `false` or `nil`, a tuple arity, a map kind, an empty list,
+a cons test and a function arity each complement to the type that leaves them
 out. `not (a or b)` is
 `not a and not b`, which is read when each of `a` and `b` is one way; `not (a and b)` is
-the alternatives `not a`, `not b`, more than `MAX_ALTERNATIVES` ways, so it stays
-the one guard expression. A residual expression, an equality, a cons test, a
-key test, a bitstring test, a `Guard` question, or anything that may raise (the
-`or` rule above) has no complement, and the whole `not` stays the one guard
+the alternatives `not a`, `not b`, one way per subject asked; more than
+`MAX_ALTERNATIVES` ways stays the one guard expression. A residual expression, a question with no miss (an
+equality with a number, a binary or a variable, a key test, a size test, a
+bitstring test, a `Guard` question), or anything that may
+raise (the `or` rule above) has no complement, and the whole `not` stays the one guard
 expression the evaluators run.
 
 Callsite and callable-wrapper selection project each argument surface before
@@ -463,9 +535,11 @@ closure of known arity answers it and an arrow of another arity, or a type that
 is no function, misses. `MapSize` and `ByteSize` only refine: a type with no map
 (no bitstring) misses, and the match edge narrows to maps (bitstrings), but a map
 type never implies a size, so the test stays. A tuple size narrows the tuple
-exactly, as a pattern does. `Arity`, `MapSize` and `ByteSize` have no complement
-(a type test over the functions that are not of `n` arguments would admit every
-function), so `not` over them stays a guard.
+exactly, as a pattern does. `MapSize` and `ByteSize` have no miss, so no
+complement, and `not` over them stays a guard. `not is_function(f, n)` is the
+type question over every value but the functions of `n` arguments: the run-time
+test of that type passes every function whose arity is not `n`
+(`callable_arities`).
 
 A call that stays a guard inside a larger expression still makes its call, so
 what it needs to answer at all is asked first (`ask_what_its_calls_need`): the

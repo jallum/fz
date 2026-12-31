@@ -839,7 +839,9 @@ read (`properties`; `meet` keeps only a value both arrivals agree on).
 goes to an outcome that reads the property of this input, and `tested ∩ held`
 lies within the property's domain and the domain within `tested`, where `held`
 is what the subject can be at run time (`runtime_ty_of`): a type variable there
-is any value, never an empty meet that makes both containments hold.
+is any value, never an empty meet that makes both containments hold. The domain
+is the map size property's: what `Region::MapSize` proves on its hit
+(`Region::proves`, see [pattern matching](pattern-matching.md)).
 `lower_property_test` then emits `Term::IfProperty { subject, property, then_b,
 else_b }`: `then_b` takes the property as its one integer parameter. A clause
 entry is made once, so every arrival serves the same inputs (`clause_entry_block`
@@ -1457,7 +1459,10 @@ Rebuilding the graph charges leaves only for retained guard tests.
 
 A plan also records the tuple arity every outcome proves each input to have
 (`PatternDispatchPlan::proven_tuple_arity`), read from the graph as built so a
-later narrowing that drops the arity question keeps the proof. An inline
+later narrowing that drops the arity question keeps the proof. It is recorded
+by the generic producer, whose resolver may read no types, and its readers
+work per lowered body rather than per activation, so no reachability result
+answers it for them. An inline
 decision that cannot fail and proves its input an N-tuple asks the call that
 produced the input for N fields, so `{a, b} = f()` receives `f`'s result as
 lanes.

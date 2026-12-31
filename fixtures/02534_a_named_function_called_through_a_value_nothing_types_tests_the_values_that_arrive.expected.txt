@@ -1,0 +1,4 @@
+:map_of_a_one
+:map
+{:integer, 4}
+{:other, :x}

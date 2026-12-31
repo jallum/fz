@@ -1354,13 +1354,14 @@ fn a_guard_helper_reads_its_input_as_the_type_its_caller_handed_it() {
 /// a test. In 01813 and 02041, a guard helper reads the
 /// head of an options list that holds only atoms, and its plan, shared with
 /// every caller, asks whether that head is a tuple. The atom's type answers
-/// no, so the tuple's fields are never read. In 02535 a function that arrived
-/// in a message is called with a tuple: its parameter's type is a type
-/// variable, which at run time is any value, so the tuple it passes is held as
-/// a tuple, not as `none`.
+/// no, so the tuple's fields are never read. In 02534 and 02535, a function is
+/// lowered with its parameters typed by type variables, which as types meet no
+/// kind of value; at run time such a parameter is any value, so what its tests
+/// prove is met with what it can be at run time, and no value it reads below a
+/// passed test (02534's map, 02535's tuple) is typed `none`.
 #[test]
 fn native_binds_no_value_a_settled_test_rules_out() {
-    for fixture in [1813, 2041, 2535] {
+    for fixture in [1813, 2041, 2534, 2535] {
         let settled = crate::compiler2::drive_harness::Drive::fixture(fixture)
             .dump_stage(crate::compiler2::dump::DumpStage::Native);
         let program = settled.native_program();

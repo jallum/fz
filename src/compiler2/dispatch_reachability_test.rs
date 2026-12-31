@@ -803,23 +803,19 @@ fn a_slot_no_test_looks_at_keeps_its_type_variable() {
     }
 }
 
+/// `%{nil => v}` reads the key `nil` as the atom `:nil`, as `%{nil: v}` writes
+/// it: a map whose type requires `nil` holds it, so nothing can miss it.
 #[test]
-fn nil_predicates_use_the_atom_type_and_map_key() {
+fn a_nil_map_key_is_the_atom_nil() {
     let mut types = Types::new();
-    let nil = predicate_target(&mut types, &Region::Equal(ComparisonValue::Const(GroundValue::Nil)))
-        .expect("nil equality is type-representable");
-    assert!(types.is_nil(&nil.ty));
+    let (int, plain) = (types.int(), types.plain_map());
+    let literal = types.map(&[(MapKey::Atom("nil".to_string()), int)]);
+    let input = types.intersect(literal, plain);
+    let plan = map_pattern(Pattern::Nil);
 
-    let required = predicate_target(
-        &mut types,
-        &Region::MapKeyPresent {
-            key: ComparisonValue::Const(GroundValue::Nil),
-        },
-    )
-    .expect("nil is the atom key :nil");
-    let any = types.any();
-    let expected = types.map(&[(crate::ground_value::MapKey::Atom("nil".to_string()), any)]);
-    assert!(types.is_equivalent(&required.ty, &expected));
+    let reachability = calculate_dispatch_reachability(&mut types, &plan, &[input], &[]);
+
+    assert!(reachability.outcomes.len() == 1 && !reachability.fail_reachable);
 }
 
 /// The activation's plan after reachability, for a clause `<<fields...>>` over

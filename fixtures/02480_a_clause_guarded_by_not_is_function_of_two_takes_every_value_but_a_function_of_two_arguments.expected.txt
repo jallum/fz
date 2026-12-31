@@ -1,0 +1,9 @@
+:not_a_pair_function
+:not_a_pair_function
+{:pair_function, 42}
+:not_a_pair_function
+{:pair_function, 22}
+:not_a_pair_function
+:not_a_pair_function
+:not_a_pair_function
+:not_a_pair_function

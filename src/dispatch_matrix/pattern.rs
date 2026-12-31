@@ -136,6 +136,28 @@ impl<TypeHandle> PatternDispatchPlan<TypeHandle> {
         extraction
     }
 
+    /// The bits a bitstring spans past a whole byte, when the question `shape`
+    /// ends the pattern (its last field, or an unsized `binary` rest, which
+    /// takes whatever remains) and every field up to it says how many it spans.
+    pub(crate) fn bits_past_whole_bytes(&self, shape: &super::BitstringShape) -> Option<u64> {
+        let Some(last) = shape.fields.last() else {
+            return shape.require_done.then_some(0);
+        };
+        let rest = &self.bitstring_extraction(*last).spec;
+        let takes_the_rest = rest.kind == crate::ast::BitType::Binary && rest.size.is_none();
+        if !(shape.require_done || takes_the_rest) {
+            return None;
+        }
+        let mut past = 0;
+        let mut field = Some(*last);
+        while let Some(current) = field {
+            let extraction = self.bitstring_extraction(current);
+            past += extraction.spec.remainder()?;
+            field = extraction.previous;
+        }
+        Some(past % 8)
+    }
+
     /// Whether some decision of this plan ends with no outcome.
     pub(crate) fn can_fail(&self) -> bool {
         self.graph.can_fail()
@@ -328,13 +350,14 @@ pub(crate) trait PatternResolver<TypeHandle> {
     /// It cannot when the type names no specific atom anywhere inside it.
     fn is_literal_blind(&self, ty: &TypeHandle) -> bool;
 
-    /// Whether a literal has the type, or `None` when the literal's type is
-    /// not one the resolver can name.
-    fn ground_has_type(&mut self, value: &GroundValue, ty: &TypeHandle) -> Option<bool>;
+    /// Whether `region` holds of a literal by the literal's type alone, or
+    /// `None` when its type does not decide it.
+    fn holds_at_literal(&mut self, region: &Region<TypeHandle>, literal: &GroundValue) -> Option<bool>;
 
-    /// The region that holds exactly where `region` does not, when one can be
-    /// written: a type test over everything the tested type leaves out.
-    fn complement(&mut self, region: &Region<TypeHandle>) -> Option<Region<TypeHandle>>;
+    /// The region that holds exactly where `regions`, asked of one subject, do
+    /// not all hold, when one can be written: a type test over everything the
+    /// types they pass leave out.
+    fn complement(&mut self, regions: &[Region<TypeHandle>]) -> Option<Region<TypeHandle>>;
 
     /// The body ids some value of any type can reach in `plan`.
     fn reachable_bodies(&mut self, plan: &PatternDispatchPlan<TypeHandle>) -> BTreeSet<PatternBodyId>;
@@ -513,11 +536,13 @@ where
 
     /// A bare closure resolver has no types to subtract, so no region has a
     /// complement.
-    fn complement(&mut self, _region: &Region<TypeHandle>) -> Option<Region<TypeHandle>> {
+    fn complement(&mut self, _regions: &[Region<TypeHandle>]) -> Option<Region<TypeHandle>> {
         None
     }
 
-    fn ground_has_type(&mut self, _value: &GroundValue, _ty: &TypeHandle) -> Option<bool> {
+    /// A bare closure resolver has no types to read a literal by, so no
+    /// literal decides a question.
+    fn holds_at_literal(&mut self, _region: &Region<TypeHandle>, _literal: &GroundValue) -> Option<bool> {
         None
     }
 
