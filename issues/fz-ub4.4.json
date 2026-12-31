@@ -6,13 +6,13 @@
   ],
   "blocks": [],
   "created": "2026-12-31T07:21:26Z",
-  "description": "Refresh the census against the landing base, reconcile all dispositions and bug references, and run the full fixture matrix and forced Elixir oracle check.",
+  "description": "Account for every candidate at the recorded revision. Attach the exact-source dispositions and evidence, then confirm each discrepancy points to a child ticket. Verify the audit checkout has no source, fixture, golden or harness changes.",
   "id": "fz-ub4.4",
   "labels": [],
   "parent": "fz-ub4",
   "priority": 2,
   "status": "open",
-  "title": "Reconcile the fixture audit and run the full matrix and oracle check",
+  "title": "Reconcile the unchanged-source audit and its discrepancy tickets",
   "type": "task",
-  "updated_at": "2026-12-31T07:21:32Z"
+  "updated_at": "2026-12-31T07:50:39Z"
 }
