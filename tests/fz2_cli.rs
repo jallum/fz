@@ -35,19 +35,21 @@ struct TargetFixture {
 // consumer reads stays distinct from a field another ignores instead of
 // coarsening the pair to `whole`, and `inspect` answers `utf8`, so the
 // fixtures that render a value are specialised on that known result. A run missing a callee's answer waits for
-// it rather than concluding on a guess that a later run has to revise.
+// it rather than concluding on a guess that a later run has to revise. A
+// dispatch join merges rows that differ in one input, so a clause reached as
+// `map` and as every other term is one activation, not two.
 const TARGET_FIXTURES: [TargetFixture; 3] = [
     TargetFixture {
         source: "fixtures/00420_enum_take_drop_split.fz",
         golden: "fixtures/00420_enum_take_drop_split.fz",
-        runtime_demand_walks: 645,
+        runtime_demand_walks: 631,
         mainline_runtime_demand_walks: 6252,
         mainline_runtime_demand_door: ObservationDoor::Interp,
     },
     TargetFixture {
         source: "fixtures/00571_enum_predicate_search.fz",
         golden: "fixtures/00571_enum_predicate_search.fz",
-        runtime_demand_walks: 624,
+        runtime_demand_walks: 610,
         mainline_runtime_demand_walks: 6378,
         mainline_runtime_demand_door: ObservationDoor::Interp,
     },

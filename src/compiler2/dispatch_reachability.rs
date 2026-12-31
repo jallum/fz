@@ -1,9 +1,9 @@
-use crate::fast_hash::HashSet;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use crate::ast::BitType;
+use crate::dispatch_matrix::joins::{ArrivalState, DispatchJoins};
 use crate::dispatch_matrix::pattern::PatternDispatchPlan;
 use crate::dispatch_matrix::{
     ComparisonValue, DispatchNode, GraphNodeId, ListRegion, LiveEdges, OutcomeId, PinnedValueId, ProjectionKind,
@@ -15,16 +15,15 @@ use super::region_proof::EqualityOperands;
 use super::semantic::ActivationInputRow;
 use super::types::{KeyAt, MapKey, Ty, Types};
 
+/// What one calculation over a dispatch plan found: the outcomes some input
+/// reaches, the input rows each is reached with, whether the plan can fail,
+/// and which edges of each question some input takes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DispatchReachability {
     pub(crate) outcomes: Vec<OutcomeId>,
     pub(crate) outcome_inputs: Vec<(OutcomeId, Vec<Ty>)>,
     pub(crate) fail_reachable: bool,
     pub(crate) tests: BTreeMap<GraphNodeId, TestEdges>,
-    #[cfg(test)]
-    pub(crate) visited_states: usize,
-    #[cfg(test)]
-    pub(crate) max_root_slots: usize,
 }
 
 /// Tested coordinates where offers differ. A path through a joined row needs
@@ -65,13 +64,13 @@ impl RowSupport {
         Self { slots, offers }
     }
 
-    fn admits(&self, types: &mut Types, roots: &[Ty]) -> bool {
+    fn admits(&self, types: &mut Types, inputs: &[Ty]) -> bool {
         self.offers.is_empty()
             || self.offers.iter().any(|row| {
                 self.slots
                     .iter()
                     .zip(row)
-                    .all(|(&slot, ty)| !types.is_disjoint(&roots[slot], ty))
+                    .all(|(&slot, ty)| !types.is_disjoint(&inputs[slot], ty))
             })
     }
 }
@@ -93,18 +92,18 @@ pub(crate) fn calculate_supported_dispatch(
     support: &RowSupport,
 ) -> DispatchReachability {
     let any = types.any();
-    // Every value a test reads -- a subject's root, a pin -- enters at its
+    // Every value a test reads -- a subject's input, a pin -- enters at its
     // runtime envelope, which answers "what could this be at runtime": `any`
     // for a type variable, since no runtime test can test a variable. A pin
     // held at a variable may equal any subject, so it proves nothing.
     //
-    // But the roots are also refined into `outcome_inputs`, which TYPES each
+    // But the inputs are also refined into `outcome_inputs`, which TYPES each
     // clause's parameters, and there a variable means not-yet-known rather
-    // than "anything". Envelope only the root slots some test actually looks
+    // than "anything". Envelope only the input slots some test actually looks
     // at: a slot no test names cannot change any outcome, so passing it
     // through unchanged keeps the fixpoint's pending bindings intact
     // (fz-f98.14.11). A pin types no parameter, so every pin is enveloped.
-    let roots = (0..plan.input_count)
+    let inputs = (0..plan.input_count)
         .map(|ordinal| {
             let input = inputs.get(ordinal).copied().unwrap_or(any);
             if plan.required_input(ordinal) {
@@ -123,47 +122,41 @@ pub(crate) fn calculate_supported_dispatch(
         types,
         plan,
         scope_pins: &scope_pins,
-        visited: HashSet::default(),
+        joins: DispatchJoins::default(),
         outcomes: BTreeSet::new(),
         outcome_inputs: BTreeSet::new(),
         fail_reachable: false,
         tests: BTreeMap::new(),
-        #[cfg(test)]
-        max_root_slots: 0,
     };
     let list_shapes = vec![None; plan.graph.subjects.len()];
-    calculator.visit(plan.graph.root, Cow::Owned(ReachabilityState { roots, list_shapes }));
+    calculator.flow(FlowRow { inputs, list_shapes });
     DispatchReachability {
         outcomes: calculator.outcomes.into_iter().collect(),
         outcome_inputs: calculator.outcome_inputs.into_iter().collect(),
         fail_reachable: calculator.fail_reachable,
         tests: calculator.tests,
-        #[cfg(test)]
-        visited_states: calculator.visited.len(),
-        #[cfg(test)]
-        max_root_slots: calculator.max_root_slots,
     }
 }
 
-/// Which edges of one test some visit could take.
+/// Which edges of one test some row that reached it could take.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct TestEdges {
     pub(crate) on_match: bool,
     pub(crate) on_miss: bool,
-    /// Some visit of a bitstring test with a `binary` rest proved the rest ends
-    /// on a byte boundary.
+    /// Some row asked a bitstring test with a `binary` rest proved the rest
+    /// ends on a byte boundary.
     rest_whole: bool,
-    /// Some visit of that test could not prove it.
+    /// Some row asked that test could not prove it.
     rest_unproven: bool,
 }
 
 impl TestEdges {
-    /// The test's `binary` rest is whole bytes in every visit that reached it.
+    /// The test's `binary` rest is whole bytes in every row that reached it.
     fn rest_is_whole(self) -> bool {
         self.rest_whole && !self.rest_unproven
     }
 
-    /// A test no visit decided, or whose subject no visit could carry, says
+    /// A test no row decided, or whose subject no row could carry, says
     /// nothing about its edges, so both stay.
     fn live(self) -> LiveEdges {
         match (self.on_match, self.on_miss) {
@@ -174,11 +167,12 @@ impl TestEdges {
     }
 }
 
-/// The edges every visit of one dispatch plan could take in one activation.
+/// The edges every calculation over one dispatch plan could take in one
+/// activation.
 ///
 /// An activation reaches a plan once per scope and per input row, each with
 /// its own types, so what the activation can do is the union of what its
-/// visits can. The plan this leaves is [`ReachedEdges::trimmed`].
+/// calculations can. The plan this leaves is [`ReachedEdges::trimmed`].
 #[derive(Debug, Clone)]
 pub(crate) struct ReachedEdges {
     plan: Rc<PatternDispatchPlan<Ty>>,
@@ -220,10 +214,75 @@ impl ReachedEdges {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Hash)]
-struct ReachabilityState {
-    roots: Vec<Ty>,
+/// One rectangle of a plan's inputs: a type per input, every combination of
+/// whose values may reach a node, with the list shapes the questions on its
+/// way proved of each subject, which a type cannot state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FlowRow {
+    inputs: Vec<Ty>,
     list_shapes: Vec<Option<ListRegion>>,
+}
+
+impl FlowRow {
+    /// Keeps only the list shapes `other` proved too: a join reached by both
+    /// knows only what both know.
+    fn keep_shapes_shared_with(&mut self, other: &FlowRow) {
+        for (shape, theirs) in self.list_shapes.iter_mut().zip(&other.list_shapes) {
+            if shape != theirs {
+                *shape = None;
+            }
+        }
+    }
+}
+
+/// The rows that reach one node: a join holds every row of every arrival,
+/// with rows that differ in one input merged. Merging rows that differ in two
+/// inputs would hold pairs no arrival holds: `(:b, :x)` and `(:a, :y)` are not
+/// `(:a | :b, :x | :y)`.
+impl ArrivalState for Vec<FlowRow> {
+    type Ctx = Types;
+
+    fn meet(arrivals: Vec<Self>, types: &mut Types) -> Self {
+        merge_rows(types, arrivals.into_iter().flatten().collect())
+    }
+}
+
+/// Merges rows that differ in at most one input, into their union there,
+/// until no two do. Rows are taken in order of their inputs, so the merge
+/// does not depend on the order they arrived in. A merged row keeps the list
+/// shapes both rows proved.
+fn merge_rows(types: &mut Types, mut rows: Vec<FlowRow>) -> Vec<FlowRow> {
+    rows.sort_by(|a, b| b.inputs.cmp(&a.inputs));
+    let mut merged: Vec<FlowRow> = Vec::with_capacity(rows.len());
+    while let Some(mut row) = rows.pop() {
+        let Some((at, differing)) = (merged.iter().enumerate())
+            .find_map(|(at, kept)| merge_point(types, kept, &row).map(|differing| (at, differing)))
+        else {
+            merged.push(row);
+            continue;
+        };
+        let kept = merged.remove(at);
+        if let Some(input) = differing {
+            row.inputs[input] = types.union(kept.inputs[input], row.inputs[input]);
+        }
+        row.keep_shapes_shared_with(&kept);
+        rows.push(row);
+    }
+    merged
+}
+
+/// Whether two rows merge, and the one input they differ in, if any. The
+/// union there is exact when both carry the same brand; across two brands it
+/// would widen to any brand, so those rows stay apart.
+fn merge_point(types: &Types, a: &FlowRow, b: &FlowRow) -> Option<Option<usize>> {
+    let mut differing = (0..a.inputs.len()).filter(|&input| a.inputs[input] != b.inputs[input]);
+    match (differing.next(), differing.next()) {
+        (None, _) => Some(None),
+        (Some(input), None) => types
+            .brands_agree(&a.inputs[input], &b.inputs[input])
+            .then_some(Some(input)),
+        _ => None,
+    }
 }
 
 struct ReachabilityCalculator<'a> {
@@ -231,67 +290,96 @@ struct ReachabilityCalculator<'a> {
     types: &'a mut Types,
     plan: &'a PatternDispatchPlan<Ty>,
     scope_pins: &'a [Option<Ty>],
-    visited: HashSet<(GraphNodeId, ReachabilityState)>,
+    joins: DispatchJoins<(), Vec<FlowRow>>,
     outcomes: BTreeSet<OutcomeId>,
     outcome_inputs: BTreeSet<(OutcomeId, Vec<Ty>)>,
     fail_reachable: bool,
     tests: BTreeMap<GraphNodeId, TestEdges>,
-    #[cfg(test)]
-    max_root_slots: usize,
 }
 
 impl ReachabilityCalculator<'_> {
-    fn visit(&mut self, node_id: GraphNodeId, state: Cow<'_, ReachabilityState>) {
-        #[cfg(test)]
-        {
-            self.max_root_slots = self.max_root_slots.max(state.roots.len());
-        }
-        if !self.visited.insert((node_id, state.as_ref().clone())) {
+    /// One pass over the graph from its root. A node one edge leads to is
+    /// reached where that edge stands; a join waits until every edge into it
+    /// has arrived. Every edge leads to a smaller id, so the pending join with
+    /// the largest id has seen all of its arrivals. A `none` input is no
+    /// value, so its row reaches nothing.
+    fn flow(&mut self, seed: FlowRow) {
+        if seed.inputs.iter().any(|ty| self.types.is_empty(ty)) {
             return;
         }
-        let Some(node) = self.plan.graph.node(node_id) else {
-            return;
-        };
-        match node {
-            DispatchNode::Fail => self.fail_reachable = true,
-            DispatchNode::Outcome { outcome, .. } => {
+        self.reach(self.plan.graph.root, vec![seed]);
+        while let Some(join) = self.joins.next(self.types) {
+            self.reach(join.node, join.state);
+        }
+    }
+
+    fn reach(&mut self, node: GraphNodeId, rows: Vec<FlowRow>) {
+        let plan = self.plan;
+        match plan.graph.node(node) {
+            None => {}
+            Some(DispatchNode::Fail) => self.fail_reachable = true,
+            Some(DispatchNode::Outcome { outcome, .. }) => {
                 self.outcomes.insert(*outcome);
-                self.record_bindings(*outcome, state.into_owned().roots);
-            }
-            DispatchNode::Test {
-                predicate,
-                on_match,
-                on_miss,
-            } => {
-                self.record_rest_proof(node_id, predicate, &state);
-                let matched = self.apply_proofs(&state, &on_match.evidence.proofs);
-                let missed = self.apply_proofs(&state, &on_miss.evidence.proofs);
-                let edges = self.tests.entry(node_id).or_default();
-                edges.on_match |= matched.is_some();
-                edges.on_miss |= missed.is_some();
-                if let Some(next) = matched {
-                    self.visit(on_match.target, next);
-                }
-                if let Some(next) = missed {
-                    self.visit(on_miss.target, next);
+                for row in rows {
+                    self.record_bindings(*outcome, row.inputs);
                 }
             }
+            Some(DispatchNode::Test { .. }) => self.ask(node, rows),
         }
+    }
+
+    /// Hands `rows` along an edge to `target`.
+    fn send(&mut self, target: GraphNodeId, rows: Vec<FlowRow>) {
+        if rows.is_empty() {
+            return;
+        }
+        let graph = &self.plan.graph;
+        if graph.is_join(target) {
+            self.joins.arrive(graph, target, || rows, || ());
+        } else {
+            self.reach(target, rows);
+        }
+    }
+
+    /// Asks `rows` the question at `node` and hands each edge what took it.
+    fn ask(&mut self, node: GraphNodeId, rows: Vec<FlowRow>) {
+        let Some(DispatchNode::Test {
+            predicate,
+            on_match,
+            on_miss,
+        }) = self.plan.graph.node(node)
+        else {
+            unreachable!("only a question is asked")
+        };
+        let mut matched_rows = Vec::with_capacity(rows.len());
+        let mut missed_rows = Vec::new();
+        for row in rows {
+            self.record_rest_proof(node, predicate, &row);
+            let matched = self.apply_proofs(&row, &on_match.evidence.proofs).map(Cow::into_owned);
+            let missed = self.apply_proofs(&row, &on_miss.evidence.proofs).map(Cow::into_owned);
+            let edges = self.tests.entry(node).or_default();
+            edges.on_match |= matched.is_some();
+            edges.on_miss |= missed.is_some();
+            matched_rows.extend(matched);
+            missed_rows.extend(missed);
+        }
+        self.send(on_match.target, matched_rows);
+        self.send(on_miss.target, missed_rows);
     }
 
     /// Give sibling bindings the same constructor alternative to project.
     /// Splitting after the decision leaves its reachable edges unchanged.
-    fn record_bindings(&mut self, outcome: OutcomeId, roots: Vec<Ty>) {
+    fn record_bindings(&mut self, outcome: OutcomeId, inputs: Vec<Ty>) {
         let bindings = &self
             .plan
             .outcome(outcome)
             .expect("a reachable outcome has bindings")
             .bindings;
         if bindings.len() < 2 {
-            self.outcome_inputs.insert((outcome, roots));
+            self.outcome_inputs.insert((outcome, inputs));
             return;
         }
-        let mut rows = vec![roots];
+        let mut rows = vec![inputs];
         for (parent, bindings) in binding_groups(self.plan, bindings.iter().map(|binding| binding.source)) {
             if bindings.first().map(|pair| pair.0) == bindings.last().map(|pair| pair.0) {
                 continue;
@@ -307,20 +395,20 @@ impl ReachabilityCalculator<'_> {
 
     fn split_bindings(
         &mut self,
-        roots: Vec<Ty>,
+        inputs: Vec<Ty>,
         ordinal: usize,
         parent: SubjectId,
         bindings: &BTreeSet<(SubjectId, SubjectId)>,
     ) -> Vec<Vec<Ty>> {
-        let subject = project_subject(self.types, self.plan, &roots, self.scope_pins, parent);
+        let subject = project_subject(self.types, self.plan, &inputs, self.scope_pins, parent);
         if self.types.has_list_shape(&subject)
             && (!self.types.has_finite_spine(subject) || self.types.has_single_spine(subject))
         {
-            return vec![roots];
+            return vec![inputs];
         }
         let alternatives = self.types.projection_alternatives(subject);
         if alternatives.len() < 2 {
-            return vec![roots];
+            return vec![inputs];
         }
         let alternatives = if matches!(self.plan.subject(parent), SubjectSource::Input { .. }) {
             alternatives
@@ -331,25 +419,26 @@ impl ReachabilityCalculator<'_> {
                     let (_, constraint) = lift_projection_constraint(
                         self.types,
                         self.plan,
-                        &roots,
+                        &inputs,
                         self.scope_pins,
                         parent,
                         alternative,
                         ProjectionLift::Binding,
                     )?;
-                    Some(self.types.intersect(roots[ordinal], constraint))
+                    Some(self.types.intersect(inputs[ordinal], constraint))
                 })
                 .collect::<Option<Vec<_>>>();
-            let Some(lifted) = lifted else { return vec![roots] };
+            let Some(lifted) = lifted else { return vec![inputs] };
             lifted.into_iter().filter(|ty| !self.types.is_empty(ty)).collect()
         };
-        if alternatives.len() < 2 || !self.two_bindings_vary(&roots, ordinal, &alternatives, bindings.iter().copied()) {
-            return vec![roots];
+        if alternatives.len() < 2 || !self.two_bindings_vary(&inputs, ordinal, &alternatives, bindings.iter().copied())
+        {
+            return vec![inputs];
         }
         alternatives
             .into_iter()
             .map(|alternative| {
-                let mut row = roots.clone();
+                let mut row = inputs.clone();
                 row[ordinal] = alternative;
                 row
             })
@@ -359,12 +448,12 @@ impl ReachabilityCalculator<'_> {
     /// To warrant extra rows, choices must change two distinct binding paths.
     fn two_bindings_vary(
         &mut self,
-        roots: &[Ty],
+        inputs: &[Ty],
         ordinal: usize,
         alternatives: &[Ty],
         bindings: impl IntoIterator<Item = (SubjectId, SubjectId)>,
     ) -> bool {
-        let mut probe = roots.to_vec();
+        let mut probe = inputs.to_vec();
         let mut varying_field = None;
         for (field, binding) in bindings {
             if varying_field == Some(field) {
@@ -387,9 +476,9 @@ impl ReachabilityCalculator<'_> {
     }
 
     /// A bitstring test whose last field is an unsized `binary` rest records
-    /// whether this visit proves the rest whole bytes: the subject is a binary
+    /// whether this row proves the rest whole bytes: the subject is a binary
     /// and every field before the rest spans whole bytes.
-    fn record_rest_proof(&mut self, node: GraphNodeId, predicate: &RegionPredicate<Ty>, state: &ReachabilityState) {
+    fn record_rest_proof(&mut self, node: GraphNodeId, predicate: &RegionPredicate<Ty>, row: &FlowRow) {
         let Region::Bitstring(shape) = &predicate.region else {
             return;
         };
@@ -402,23 +491,25 @@ impl ReachabilityCalculator<'_> {
         }
         let prefix_whole = self.plan.bits_before(*last) == Some(0);
         let binary = self.types.str_t();
-        let subject = project_subject(self.types, self.plan, &state.roots, self.scope_pins, predicate.subject);
+        let subject = project_subject(self.types, self.plan, &row.inputs, self.scope_pins, predicate.subject);
         let proven = prefix_whole && self.types.is_subtype(&subject, &binary);
         let edges = self.tests.entry(node).or_default();
         edges.rest_whole |= proven;
         edges.rest_unproven |= !proven;
     }
 
+    /// The row an edge's proofs leave, or `None` when no value takes the
+    /// edge, with the part of the asked input the edge alone takes.
     fn apply_proofs<'s>(
         &mut self,
-        state: &'s ReachabilityState,
+        row: &'s FlowRow,
         proofs: &[crate::dispatch_matrix::Proof<Ty>],
-    ) -> Option<Cow<'s, ReachabilityState>> {
-        let mut refined = Cow::Borrowed(state);
+    ) -> Option<Cow<'s, FlowRow>> {
+        let mut refined = Cow::Borrowed(row);
         for proof in proofs {
             refined = self.apply_proof(refined, &proof.predicate, proof.sense)?;
         }
-        if matches!(refined, Cow::Owned(_)) && !self.support.admits(self.types, &refined.roots) {
+        if matches!(refined, Cow::Owned(_)) && !self.support.admits(self.types, &refined.inputs) {
             return None;
         }
         Some(refined)
@@ -426,53 +517,53 @@ impl ReachabilityCalculator<'_> {
 
     fn apply_proof<'s>(
         &mut self,
-        mut state: Cow<'s, ReachabilityState>,
+        mut row: Cow<'s, FlowRow>,
         predicate: &RegionPredicate<Ty>,
         sense: ProofSense,
-    ) -> Option<Cow<'s, ReachabilityState>> {
+    ) -> Option<Cow<'s, FlowRow>> {
         let subject = predicate.subject;
-        self.record_list_shape(&mut state, predicate, subject, sense)?;
-        if sense == ProofSense::Holds && self.key_present_holds_nothing(&state, predicate) {
+        self.record_list_shape(&mut row, predicate, subject, sense)?;
+        if sense == ProofSense::Holds && self.key_present_holds_nothing(&row, predicate) {
             return None;
         }
         if let Region::MapKeyPresent { key } = &predicate.region {
-            return self.select_by_map_key(state, subject, key, sense);
+            return self.select_by_map_key(row, subject, key, sense);
         }
-        let state = self.narrow_by(state, subject, &predicate.region, sense)?;
+        let row = self.narrow_by(row, subject, &predicate.region, sense)?;
         let Region::Equal(ComparisonValue::Subject(earlier)) = predicate.region else {
-            return Some(state);
+            return Some(row);
         };
         // Equality is symmetric: the earlier subject equals this one too.
-        let state = self.narrow_by(state, earlier, &Region::Equal(ComparisonValue::Subject(subject)), sense)?;
-        self.link_equal_siblings(state, subject, earlier, sense)
+        let row = self.narrow_by(row, earlier, &Region::Equal(ComparisonValue::Subject(subject)), sense)?;
+        self.link_equal_siblings(row, subject, earlier, sense)
     }
 
     /// Narrows `subject` by what `region` proves of it on the `sense` edge.
     fn narrow_by<'s>(
         &mut self,
-        mut state: Cow<'s, ReachabilityState>,
+        mut row: Cow<'s, FlowRow>,
         subject: SubjectId,
         region: &Region<Ty>,
         sense: ProofSense,
-    ) -> Option<Cow<'s, ReachabilityState>> {
+    ) -> Option<Cow<'s, FlowRow>> {
         let mut operands = HeldOperands {
             plan: self.plan,
-            roots: &state.roots,
+            inputs: &row.inputs,
             scope_pins: self.scope_pins,
         };
         let proof = region.proves(self.types, Some(self.plan), &mut operands);
         let Some(hit) = proof.hit() else {
-            return Some(state);
+            return Some(row);
         };
         let ordinal = subject_input(self.plan, subject)?;
-        let root = *state.roots.get(ordinal)?;
-        let alternatives = self.types.projection_alternatives(root);
+        let input = *row.inputs.get(ordinal)?;
+        let alternatives = self.types.projection_alternatives(input);
         let mut matched = None;
         let mut missed = None;
-        let mut row = state.roots.clone();
+        let mut probe = row.inputs.clone();
         for alternative in alternatives {
-            row[ordinal] = alternative;
-            let projected = project_subject(self.types, self.plan, &row, self.scope_pins, subject);
+            probe[ordinal] = alternative;
+            let projected = project_subject(self.types, self.plan, &probe, self.scope_pins, subject);
             if self.types.is_disjoint(&projected, &hit) {
                 missed = join_optional(self.types, missed, alternative);
                 continue;
@@ -485,7 +576,7 @@ impl ReachabilityCalculator<'_> {
                 lift_projection_constraint(
                     self.types,
                     self.plan,
-                    &row,
+                    &probe,
                     self.scope_pins,
                     subject,
                     hit,
@@ -518,10 +609,10 @@ impl ReachabilityCalculator<'_> {
             ProofSense::Holds => matched,
             ProofSense::DoesNotHold => missed,
         }?;
-        if selected != root {
-            state.to_mut().roots[ordinal] = selected;
+        if selected != input {
+            row.to_mut().inputs[ordinal] = selected;
         }
-        Some(state)
+        Some(row)
     }
 
     /// What a map-key question selects, until fz-ugf.5 decides what finding a
@@ -534,36 +625,36 @@ impl ReachabilityCalculator<'_> {
     /// struct as built and not about every value of the type.
     fn select_by_map_key<'s>(
         &mut self,
-        mut state: Cow<'s, ReachabilityState>,
+        mut row: Cow<'s, FlowRow>,
         subject: SubjectId,
         key: &ComparisonValue,
         sense: ProofSense,
-    ) -> Option<Cow<'s, ReachabilityState>> {
+    ) -> Option<Cow<'s, FlowRow>> {
         let key_atom = match key {
             ComparisonValue::Const(value) => match value.as_map_key() {
                 Some(key) => key,
-                None => return Some(state),
+                None => return Some(row),
             },
             ComparisonValue::Pinned(_) => {
-                match map_value_key(self.types, self.plan, &state.roots, self.scope_pins, key) {
+                match map_value_key(self.types, self.plan, &row.inputs, self.scope_pins, key) {
                     Some(KeyAt::Exact(key @ MapKey::Atom(_))) => key,
-                    _ => return Some(state),
+                    _ => return Some(row),
                 }
             }
-            ComparisonValue::Subject(_) => return Some(state),
+            ComparisonValue::Subject(_) => return Some(row),
         };
         let of_plain_maps_only = matches!(key, ComparisonValue::Pinned(_));
         let any = self.types.any();
         let holders = self.types.map(&[(key_atom, any)]);
         let ordinal = subject_input(self.plan, subject)?;
-        let root = *state.roots.get(ordinal)?;
-        let alternatives = self.types.projection_alternatives(root);
+        let input = *row.inputs.get(ordinal)?;
+        let alternatives = self.types.projection_alternatives(input);
         let mut matched = None;
         let mut missed = None;
-        let mut row = state.roots.clone();
+        let mut probe = row.inputs.clone();
         for alternative in alternatives {
-            row[ordinal] = alternative;
-            let projected = project_subject(self.types, self.plan, &row, self.scope_pins, subject);
+            probe[ordinal] = alternative;
+            let projected = project_subject(self.types, self.plan, &probe, self.scope_pins, subject);
             let plain = self.types.plain_map();
             let selects = !of_plain_maps_only || self.types.is_subtype(&projected, &plain);
             if selects && self.types.is_disjoint(&projected, &holders) {
@@ -579,10 +670,10 @@ impl ReachabilityCalculator<'_> {
             ProofSense::Holds => matched,
             ProofSense::DoesNotHold => missed,
         }?;
-        if selected != root {
-            state.to_mut().roots[ordinal] = selected;
+        if selected != input {
+            row.to_mut().inputs[ordinal] = selected;
         }
-        Some(state)
+        Some(row)
     }
 
     /// Two fields of one tuple that are equal are linked in the tuple's type,
@@ -591,34 +682,29 @@ impl ReachabilityCalculator<'_> {
     /// the other the pairs whose fields differ.
     fn link_equal_siblings<'s>(
         &mut self,
-        mut state: Cow<'s, ReachabilityState>,
+        mut row: Cow<'s, FlowRow>,
         left: SubjectId,
         right: SubjectId,
         sense: ProofSense,
-    ) -> Option<Cow<'s, ReachabilityState>> {
-        let Some((ordinal, equal)) = self.sibling_equality(&state, left, right) else {
-            return Some(state);
+    ) -> Option<Cow<'s, FlowRow>> {
+        let Some((ordinal, equal)) = self.sibling_equality(&row, left, right) else {
+            return Some(row);
         };
-        let root = state.roots[ordinal];
+        let input = row.inputs[ordinal];
         let selected = match sense {
-            ProofSense::Holds => self.types.intersect(root, equal),
-            ProofSense::DoesNotHold => self.types.difference(root, equal),
+            ProofSense::Holds => self.types.intersect(input, equal),
+            ProofSense::DoesNotHold => self.types.difference(input, equal),
         };
         if self.types.is_empty(&selected) {
             return None;
         }
-        if selected != root {
-            state.to_mut().roots[ordinal] = selected;
+        if selected != input {
+            row.to_mut().inputs[ordinal] = selected;
         }
-        Some(state)
+        Some(row)
     }
 
-    fn sibling_equality(
-        &mut self,
-        state: &ReachabilityState,
-        left: SubjectId,
-        right: SubjectId,
-    ) -> Option<(usize, Ty)> {
+    fn sibling_equality(&mut self, row: &FlowRow, left: SubjectId, right: SubjectId) -> Option<(usize, Ty)> {
         let (SubjectSource::Projection(left), SubjectSource::Projection(right)) =
             (self.plan.subject(left), self.plan.subject(right))
         else {
@@ -633,7 +719,7 @@ impl ReachabilityCalculator<'_> {
         if right.source != parent || !exact_projection_path(self.plan, parent) {
             return None;
         }
-        let parent_ty = project_subject(self.types, self.plan, &state.roots, self.scope_pins, parent);
+        let parent_ty = project_subject(self.types, self.plan, &row.inputs, self.scope_pins, parent);
         let arity = self.types.exact_tuple_arity(&parent_ty)?;
         let (left_field, right_field) = (*left_field as usize, *right_field as usize);
         if left_field >= arity || right_field >= arity {
@@ -647,7 +733,7 @@ impl ReachabilityCalculator<'_> {
         lift_projection_constraint(
             self.types,
             self.plan,
-            &state.roots,
+            &row.inputs,
             self.scope_pins,
             parent,
             equal,
@@ -661,21 +747,21 @@ impl ReachabilityCalculator<'_> {
     /// target type (`%{a => any}` meets no map whose `a` is `none`); a key
     /// known only by type, a binary or a pinned variable's, has no target
     /// type, so the question is asked of the value the map holds at it.
-    fn key_present_holds_nothing(&mut self, state: &ReachabilityState, predicate: &RegionPredicate<Ty>) -> bool {
+    fn key_present_holds_nothing(&mut self, row: &FlowRow, predicate: &RegionPredicate<Ty>) -> bool {
         let Region::MapKeyPresent { key } = &predicate.region else {
             return false;
         };
-        let Some(key_at) = map_value_key(self.types, self.plan, &state.roots, self.scope_pins, key) else {
+        let Some(key_at) = map_value_key(self.types, self.plan, &row.inputs, self.scope_pins, key) else {
             return false;
         };
-        let map = project_subject(self.types, self.plan, &state.roots, self.scope_pins, predicate.subject);
+        let map = project_subject(self.types, self.plan, &row.inputs, self.scope_pins, predicate.subject);
         let held = self.types.value_at(&map, &key_at);
         self.types.is_empty(&held)
     }
 
     fn record_list_shape(
         &mut self,
-        state: &mut Cow<'_, ReachabilityState>,
+        row: &mut Cow<'_, FlowRow>,
         predicate: &RegionPredicate<Ty>,
         subject: SubjectId,
         sense: ProofSense,
@@ -686,7 +772,7 @@ impl ReachabilityCalculator<'_> {
         let known = match sense {
             ProofSense::Holds => region,
             ProofSense::DoesNotHold => {
-                let projected = project_subject(self.types, self.plan, &state.roots, self.scope_pins, subject);
+                let projected = project_subject(self.types, self.plan, &row.inputs, self.scope_pins, subject);
                 let any_list = self.types.any_list();
                 if !self.types.is_subtype(&projected, &any_list) {
                     return Some(());
@@ -697,11 +783,11 @@ impl ReachabilityCalculator<'_> {
                 }
             }
         };
-        match state.list_shapes.get(predicate.subject.0 as usize)? {
+        match row.list_shapes.get(predicate.subject.0 as usize)? {
             Some(previous) if *previous != known => None,
             Some(_) => Some(()),
             None => {
-                state.to_mut().list_shapes[predicate.subject.0 as usize] = Some(known);
+                row.to_mut().list_shapes[predicate.subject.0 as usize] = Some(known);
                 Some(())
             }
         }
@@ -767,11 +853,11 @@ fn exact_projection_path(plan: &PatternDispatchPlan<Ty>, subject: SubjectId) -> 
 pub(crate) fn project_subject(
     types: &mut Types,
     plan: &PatternDispatchPlan<Ty>,
-    roots: &[Ty],
+    inputs: &[Ty],
     scope_pins: &[Option<Ty>],
     subject: SubjectId,
 ) -> Ty {
-    project_subject_from(types, plan, roots, scope_pins, &|_| None, subject)
+    project_subject_from(types, plan, inputs, scope_pins, &|_| None, subject)
 }
 
 /// The type of `subject`, projected from the nearest subject on its path whose
@@ -779,7 +865,7 @@ pub(crate) fn project_subject(
 pub(crate) fn project_subject_from(
     types: &mut Types,
     plan: &PatternDispatchPlan<Ty>,
-    roots: &[Ty],
+    inputs: &[Ty],
     scope_pins: &[Option<Ty>],
     known: &dyn Fn(SubjectId) -> Option<Ty>,
     subject: SubjectId,
@@ -791,15 +877,15 @@ pub(crate) fn project_subject_from(
         let SubjectSource::Input { ordinal } = plan.subject(subject) else {
             unreachable!()
         };
-        return roots[*ordinal as usize];
+        return inputs[*ordinal as usize];
     };
-    let source = project_subject_from(types, plan, roots, scope_pins, known, projection.source);
+    let source = project_subject_from(types, plan, inputs, scope_pins, known, projection.source);
     match &projection.kind {
         ProjectionKind::TupleField(index) => types.tuple_field_type(&source, *index as usize),
         ProjectionKind::StructField(field) => types.value_at(&source, &KeyAt::Exact(MapKey::Atom(field.clone()))),
         ProjectionKind::ListHead => types.list_head_type(&source),
         ProjectionKind::ListTail => types.list_tail_type(&source),
-        ProjectionKind::MapValue { key } => match map_value_key(types, plan, roots, scope_pins, key) {
+        ProjectionKind::MapValue { key } => match map_value_key(types, plan, inputs, scope_pins, key) {
             Some(key) => types.value_at(&source, &key),
             None => types.any(),
         },
@@ -827,7 +913,7 @@ pub(crate) fn bit_field_ty(types: &mut Types, kind: BitType, remainder: Option<u
 fn map_value_key(
     types: &mut Types,
     plan: &PatternDispatchPlan<Ty>,
-    roots: &[Ty],
+    inputs: &[Ty],
     scope_pins: &[Option<Ty>],
     key: &ComparisonValue,
 ) -> Option<KeyAt> {
@@ -838,7 +924,7 @@ fn map_value_key(
             other => other.as_map_key().map(KeyAt::Exact),
         },
         ComparisonValue::Pinned(pin) => {
-            let key = pinned_ty(plan, roots, scope_pins, *pin)?;
+            let key = pinned_ty(plan, inputs, scope_pins, *pin)?;
             Some(match types.as_atom_singleton(&key) {
                 Some(name) => KeyAt::Exact(MapKey::Atom(name)),
                 None => KeyAt::OfType(key),
@@ -848,21 +934,21 @@ fn map_value_key(
     }
 }
 
-/// The values an equality question compares with, at the types a path's
-/// roots give them.
+/// The values an equality question compares with, at the types a row's
+/// inputs give them.
 struct HeldOperands<'a> {
     plan: &'a PatternDispatchPlan<Ty>,
-    roots: &'a [Ty],
+    inputs: &'a [Ty],
     scope_pins: &'a [Option<Ty>],
 }
 
 impl EqualityOperands for HeldOperands<'_> {
     fn pinned(&mut self, _: &mut Types, pin: PinnedValueId) -> Option<Ty> {
-        pinned_ty(self.plan, self.roots, self.scope_pins, pin)
+        pinned_ty(self.plan, self.inputs, self.scope_pins, pin)
     }
 
     fn subject(&mut self, types: &mut Types, subject: SubjectId) -> Option<Ty> {
-        Some(project_subject(types, self.plan, self.roots, self.scope_pins, subject))
+        Some(project_subject(types, self.plan, self.inputs, self.scope_pins, subject))
     }
 }
 
@@ -870,12 +956,12 @@ impl EqualityOperands for HeldOperands<'_> {
 /// carry a prematch, else the type the enclosing scope holds it at.
 pub(crate) fn pinned_ty(
     plan: &PatternDispatchPlan<Ty>,
-    roots: &[Ty],
+    inputs: &[Ty],
     scope_pins: &[Option<Ty>],
     pin: PinnedValueId,
 ) -> Option<Ty> {
     match plan.pinned.get(pin.0 as usize)?.input {
-        Some(input) => roots.get(input as usize).copied(),
+        Some(input) => inputs.get(input as usize).copied(),
         None => scope_pins.get(pin.0 as usize).copied().flatten(),
     }
 }
@@ -890,7 +976,7 @@ enum ProjectionLift {
 fn lift_projection_constraint(
     types: &mut Types,
     plan: &PatternDispatchPlan<Ty>,
-    roots: &[Ty],
+    inputs: &[Ty],
     scope_pins: &[Option<Ty>],
     subject: SubjectId,
     constraint: Ty,
@@ -900,7 +986,7 @@ fn lift_projection_constraint(
         SubjectSource::Input { ordinal } => Some((*ordinal as usize, constraint)),
         SubjectSource::Projection(projection) => {
             let source = projection.source;
-            let source_ty = project_subject(types, plan, roots, scope_pins, source);
+            let source_ty = project_subject(types, plan, inputs, scope_pins, source);
             let constrained = match &projection.kind {
                 ProjectionKind::StructField(field) => {
                     types.refine_map_field(&source_ty, &crate::types::MapKey::Atom(field.clone()), &constraint)
@@ -935,7 +1021,7 @@ fn lift_projection_constraint(
                 }
                 _ => return None,
             };
-            lift_projection_constraint(types, plan, roots, scope_pins, source, constrained, lift)
+            lift_projection_constraint(types, plan, inputs, scope_pins, source, constrained, lift)
         }
     }
 }

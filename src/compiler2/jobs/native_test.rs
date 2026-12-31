@@ -1130,7 +1130,7 @@ fn a_dispatch_join_keeps_a_binarys_facts_only_when_every_arrival_holds_the_same(
         (base_differs, facts(30, Some(31))),
     ]);
 
-    let met = DispatchState::meet(vec![left, right]);
+    let met = DispatchState::meet(vec![left, right], &mut ());
 
     assert_eq!(met.binary_facts.keys().copied().collect::<Vec<_>>(), vec![kept]);
 }
@@ -1166,7 +1166,7 @@ fn a_dispatch_join_keeps_fit_answers_and_field_reads_only_when_every_arrival_hol
     right.fit_answers.extend([(agreed, true), (disputed, false)]);
     right.field_reads = vec![read(agreed, 10), read(disputed, 12)];
 
-    let met = DispatchState::meet(vec![left, right]);
+    let met = DispatchState::meet(vec![left, right], &mut ());
 
     assert_eq!(met.fit_answers.into_iter().collect::<Vec<_>>(), vec![(agreed, true)]);
     assert_eq!(met.field_reads, vec![read(agreed, 10)]);

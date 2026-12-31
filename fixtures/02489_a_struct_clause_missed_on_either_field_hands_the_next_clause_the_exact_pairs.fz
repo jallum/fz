@@ -1,0 +1,27 @@
+#---
+# purpose: "a struct clause missed on either of two fields hands the next clause the pairs it can miss: f(%S{k: :a, v: :x}) then f(%S{k: k, v: v}) -> g(k, v) never calls g with (:a, :x), so g(:a, :x) is not reached and f never returns :impossible"
+# oracle: self
+# oracle.stamp: 4c4dd82de1fd9b38
+# root: main/0
+# snapshot.call_edges: call_edges
+#---
+defmodule S do
+  defstruct k: nil, v: nil
+end
+
+defmodule Main do
+  def f(%S{k: :a, v: :x}), do: :first
+  def f(%S{k: k, v: v}), do: g(k, v)
+
+  def g(:a, :x), do: :impossible
+  def g(k, v), do: {k, v}
+
+  def main() do
+    i = length(System.argv())
+    IO.inspect(f(%S{k: Enum.at([:a, :b], i), v: Enum.at([:x, :y], i)}))
+    IO.inspect(f(%S{k: Enum.at([:b, :a], i), v: Enum.at([:y, :x], i)}))
+    IO.inspect(f(%S{k: Enum.at([:a, :b], i), v: Enum.at([:y, :x], i)}))
+  end
+end
+
+Main.main()

@@ -1,0 +1,23 @@
+#---
+# purpose: "a miss on either of two parameters reaches the next clause as two rows that never hold the pair the first clause took: f(:a, :x) then f(x, y) -> g(x, y) analyses g at (:b | nil, :x | :y | nil) and (:a, :y | nil), never at (:a, :x)"
+# oracle: self
+# oracle.stamp: 7755e1d6a6d119c8
+# root: main/0
+# snapshot.call_edges: call_edges
+#---
+defmodule Main do
+  def f(:a, :x), do: :first
+  def f(x, y), do: g(x, y)
+
+  def g(:a, :x), do: :impossible
+  def g(x, y), do: {x, y}
+
+  def main() do
+    i = length(System.argv())
+    IO.inspect(f(Enum.at([:a, :b], i), Enum.at([:x, :y], i)))
+    IO.inspect(f(Enum.at([:b, :a], i), Enum.at([:y, :x], i)))
+    IO.inspect(f(Enum.at([:a, :b], i), Enum.at([:y, :x], i)))
+  end
+end
+
+Main.main()

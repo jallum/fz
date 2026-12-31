@@ -130,10 +130,13 @@ Clause reachability is a pure compiler2 calculation over the entry
 `PatternDispatchPlan`, the shared `Types`, and one input row at a time —
 `AnalyzeActivation` dispatches and analyzes each row independently and merges
 only post-analysis results (reachable clauses by set union, failure by OR,
-return evidence by join, call emissions by coalescing). A clause one row
-reaches by several paths -- `other` after `%{b: b}` is reached by non-maps and by
-maps without `:b`, one reachability input per path -- is analyzed once per path
-and judged over all of them: a call whose callee's `@spec` refuses it is a
+return evidence by join, call emissions by coalescing). A clause one input row
+reaches is reached by the rows of its outcome node: one when what reaches it
+differs in one input -- `other` after `%{b: b}` is reached by non-maps and
+by maps that may lack `:b` as one row, their union -- and several when it differs
+in two, as
+`(:b, :x)` and `(:a, :y)` do. It is analyzed once per row (a path) and judged
+over all of them: a call whose callee's `@spec` refuses it is a
 `spec/violation` only when every path refuses it, since the clause body serves
 every path at once. A surviving path drops the refused alternatives' claims. A
 read of a field no tuple of the argument has is a claim of the path that makes
@@ -220,11 +223,13 @@ every control-flow entry is visited once per distinct delivered scope: an
 `if`/`case`/`cond`/`with` construct's shared resume entry answers once for
 each scope an arm reaches it with, not once per arriving arm, because every
 recorder the walk fills is itself a lattice join and a repeat visit with the
-same scope records nothing new. Branch states retain
-root input `Ty` values and subject-indexed empty/cons list-shape evidence;
-the graph node and this full state form the visited key. Edge proofs refine
-the roots and list-shape evidence. Each plan-owned `SubjectId`'s type is projected
-fresh by following its `SubjectSource` recipe from the roots, not cached
+same scope records nothing new. Clause reachability reaches each dispatch node
+once, in one forward pass ordered by `DispatchJoins`. A node's state is rows,
+each a root input `Ty` per input and subject-indexed empty/cons list-shape
+evidence; a join merges rows that differ in one input and keeps rows that
+differ in two apart (`.agents/docs/dispatch-matrix.md`). Edge proofs refine
+the inputs and list-shape evidence. Each plan-owned `SubjectId`'s type is projected
+fresh by following its `SubjectSource` recipe from the inputs, not cached
 independently. List-shape evidence rejects contradictory paths without widening
 one list position's observation into another's type. The result names sorted
 reachable outcomes and whether graph failure remains reachable; it does not

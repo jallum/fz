@@ -28,11 +28,14 @@ subsystem-specific cascades:
   ascending ids order the graph from its leaves to its root. `trimmed` rebuilds
   through `build`, so a trimmed graph names its own joins.
 
-  Every walker of a graph visits a node once. The native lowerings and the
-  receive emitters share `dispatch_matrix::joins::DispatchJoins`: an edge into
+  Every walker of a graph visits a node once. The native lowerings, the
+  receive emitters and the reachability calculator share
+  `dispatch_matrix::joins::DispatchJoins`: an edge into
   a join records the arrival's state and jumps to the join's block, made on
   the first arrival; after the root, joins are emitted from the largest id
-  down, each in its block with the meet of its arrivals' states. The meet
+  down, each in its block with the meet of its arrivals' states
+  (`ArrivalState::meet`, which reads a walker's context: `()` for native,
+  `Types` for reachability). Native's meet
   keeps a cached value (`DispatchState::values` and `binary_facts`) only when
   every arrival holds the
   same one, which makes it dominate the join. Native's walkers
@@ -1526,11 +1529,25 @@ projected domain is already a list, proper or not, `not empty` therefore
 proves cons and `not cons` proves empty; contradictory tail-shape paths are rejected
 without adding spine length to the type lattice or covering non-list inputs.
 Each reachable outcome retains its refined root inputs for clause analysis, so
-reachability and clause binding consume the same proof. An outcome reached by
-several paths -- a clause `other` that follows `%{b: b}` misses it for non-maps
-and for maps without `:b` -- retains one input row per path; the semantic
-consumers (`case`, `receive`, function heads) group them with `outcome_paths`
-and judge a spec refusal over the whole group with `Paths`.
+reachability and clause binding consume the same proof.
+
+The calculation is one forward pass over the graph, ordered by
+`DispatchJoins`: each node is reached once per calculation, with the rows of
+input types (`FlowRow`) that reach it, each with the list shapes its questions
+proved. A question hands each row to the edges its proofs leave live. A join
+merges rows that differ in at most one input into their union there, when
+both carry the same brand slot there (`Types::brands_agree`), and keeps rows
+that differ in two inputs apart: `(:b, :x)` and `(:a, :y)` would merge to a
+rectangle holding `(:a, :x)`, which neither arrival holds. The misses of one
+clause's questions about one input therefore meet at the next clause as one
+row. Rows are merged in order of their inputs, so the meet does not depend on
+the order arrivals came in. A merged row keeps the list shapes both rows
+proved.
+
+An outcome retains the rows of its node -- several when they differ in two
+inputs; the semantic consumers (`case`, `receive`, function heads) group them
+with `outcome_paths` and judge a spec refusal over the whole group with
+`Paths`.
 
 ## Vocabulary Boundary
 

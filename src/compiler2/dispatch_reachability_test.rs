@@ -1,5 +1,6 @@
 use super::*;
 use crate::ast::{Expr, Pattern, Spanned, Var};
+use crate::compiler2::drive_harness::{Drive, Settled, function_id_in_module};
 use crate::compiler2::types::{MapDomain, MapKey, MapTypeEntry, MapTypeKey, Sigma, TypeVarId};
 use crate::dispatch_matrix::demand::DispatchDemand;
 use crate::dispatch_matrix::pattern::{
@@ -56,7 +57,7 @@ fn tuple_alternatives_stay_joined_without_two_varying_siblings() {
 
 /// A guard uses a carrier subject to enter the graph, but that carrier is
 /// not necessarily a runtime read. Its leaves are the authority for which
-/// roots reachability may envelope.
+/// inputs reachability may envelope.
 #[test]
 fn a_guard_envelopes_only_the_input_its_leaves_read() {
     let plan = pattern_dispatch_from_source(SourcePatternRows::lexical(
@@ -442,13 +443,6 @@ fn symbolic_wide_tuple_decision_chain_stays_graph_bounded() {
         (0..=width as u32).collect::<Vec<_>>()
     );
     assert!(!reachability.fail_reachable);
-    assert!(
-        reachability.visited_states <= width * 8,
-        "symbolic traversal visited {} states",
-        reachability.visited_states,
-    );
-    assert_eq!(reachability.max_root_slots, plan.input_count);
-    assert!(plan.graph.subjects.len() > reachability.max_root_slots);
 }
 
 #[test]
@@ -481,7 +475,6 @@ fn negative_tuple_conjunction_remains_a_conservative_root_alternative() {
 
     assert!(reachable_body_ids(&plan, &reachability).contains(&1));
     assert!(!reachability.fail_reachable);
-    assert_eq!(reachability.max_root_slots, plan.input_count);
 }
 
 #[test]
@@ -755,7 +748,6 @@ fn mixed_axis_union_remains_conservative_through_tuple_projection() {
 
     assert_eq!(reachable_body_ids(&plan, &reachability), vec![0, 1]);
     assert!(!reachability.fail_reachable);
-    assert_eq!(reachability.max_root_slots, plan.input_count);
 }
 
 /// fz-f98.14.11 — a slot no test looks at comes back exactly as it went
@@ -1561,6 +1553,369 @@ fn two_values_bound_from_one_struct_input_arrive_as_the_pairs_the_union_holds() 
             (":a".to_string(), ":x".to_string()),
             (":b".to_string(), ":y".to_string())
         ]
+    );
+}
+
+/// The single-input plan `%{first: _} -> 0; _ -> 1`: the first arm asks its
+/// one subject twice, whether it is a map and whether it holds `first`.
+fn first_key_then_anything() -> PatternDispatchPlan<Ty> {
+    let first_key = Pattern::Map(vec![(
+        Spanned::dummy(Pattern::Atom("first".into())),
+        Spanned::dummy(Pattern::Wildcard),
+    )]);
+    pattern_dispatch_from_source(SourcePatternRows::lexical(
+        1,
+        vec![row(first_key, 0), row(Pattern::Wildcard, 1)],
+    ))
+    .expect("a map pattern and a catch-all compile")
+}
+
+fn rows_reaching(reachability: &DispatchReachability, outcome: u32) -> Vec<Vec<Ty>> {
+    reachability
+        .outcome_inputs
+        .iter()
+        .filter(|(reached, _)| *reached == OutcomeId(outcome))
+        .map(|(_, inputs)| inputs.clone())
+        .collect()
+}
+
+/// The misses of an arm's questions about one input meet at the next clause
+/// as one row, their union. `is_map` misses `int`; `has :first` misses
+/// `%{b: int}`, which may hold `first` too and so takes both edges.
+#[test]
+fn an_arms_misses_of_one_input_reach_the_next_clause_as_one_row() {
+    let plan = first_key_then_anything();
+    let mut types = Types::new();
+    let int = types.int();
+    let with_first = types.map(&[(MapKey::Atom("first".into()), int)]);
+    let with_b = types.map(&[(MapKey::Atom("b".into()), int)]);
+    let maps = types.union(with_first, with_b);
+    let input = types.union(maps, int);
+    let reachability = calculate_dispatch_reachability(&mut types, &plan, &[input], &[]);
+
+    let missed = types.union(int, with_b);
+    let rows = rows_reaching(&reachability, 1);
+    assert!(
+        rows.len() == 1 && types.is_equivalent(&rows[0][0], &missed),
+        "the catch-all is reached by one row, `int | %{{b: int}}`; got {:?}",
+        rows.iter().map(|row| types.display(&row[0])).collect::<Vec<_>>()
+    );
+}
+
+/// When the arm's last question decides nothing, such as whether a map of
+/// unknown keys holds `first`, nothing is subtracted: the catch-all is
+/// reached by the input exactly as it entered the arm.
+#[test]
+fn an_arm_that_decides_nothing_misses_as_the_input_it_was_handed() {
+    let plan = first_key_then_anything();
+    let mut types = Types::new();
+    let int = types.int();
+    let any_map = types.map_top();
+    let input = types.union(any_map, int);
+    let reachability = calculate_dispatch_reachability(&mut types, &plan, &[input], &[]);
+
+    let rows = rows_reaching(&reachability, 1);
+    assert_eq!(
+        rows,
+        [vec![input]],
+        "the catch-all is reached by the very input the arm was handed; got {:?}",
+        rows.iter().map(|row| types.display(&row[0])).collect::<Vec<_>>()
+    );
+}
+
+/// The misses of `f(:a, :x)` restrict different inputs, so they stay apart:
+/// `(:b, :x | :y)` and `(:a, :y)`. Joined into one row per input they would
+/// be `(:a | :b, :x | :y)`, which holds the `(:a, :x)` the first arm took.
+#[test]
+fn misses_that_restrict_different_inputs_stay_separate_rows() {
+    let plan = pattern_dispatch_from_source(SourcePatternRows::lexical(
+        2,
+        vec![
+            row2(Pattern::Atom("a".into()), Pattern::Atom("x".into()), 0),
+            row2(Pattern::Var(Var::user("x")), Pattern::Var(Var::user("y")), 1),
+        ],
+    ))
+    .expect("two literal columns and a catch-all compile");
+    let mut types = Types::new();
+    let [a, b, x, y] = ["a", "b", "x", "y"].map(|name| types.atom_lit(name));
+    let a_or_b = types.union(a, b);
+    let x_or_y = types.union(x, y);
+    let reachability = calculate_dispatch_reachability(&mut types, &plan, &[a_or_b, x_or_y], &[]);
+
+    let rows = rows_reaching(&reachability, 1);
+    let expected = [[b, x_or_y], [a, y]];
+    let matches = |row: &Vec<Ty>, want: &[Ty; 2], types: &Types| {
+        row.iter().zip(want).all(|(got, want)| types.is_equivalent(got, want))
+    };
+    assert!(
+        rows.len() == expected.len()
+            && expected
+                .iter()
+                .all(|want| rows.iter().any(|row| matches(row, want, &types))),
+        "the second arm is reached by exactly (:b, :x | :y) and (:a, :y); got {:?}",
+        rows.iter()
+            .map(|row| row.iter().map(|ty| types.display(ty)).collect::<Vec<_>>())
+            .collect::<Vec<_>>()
+    );
+}
+
+/// A join merges rows that differ in one input into their union there, and
+/// keeps rows that differ in two apart.
+#[test]
+fn a_join_merges_rows_that_differ_in_one_input_only() {
+    let mut types = Types::new();
+    let [a, b, x, y] = ["a", "b", "x", "y"].map(|name| types.atom_lit(name));
+    let row = |inputs: Vec<Ty>| FlowRow {
+        inputs,
+        list_shapes: Vec::new(),
+    };
+    let met = Vec::meet(vec![vec![row(vec![a, x])], vec![row(vec![b, x])]], &mut types);
+    let a_or_b = types.union(a, b);
+    assert_eq!(met, [row(vec![a_or_b, x])], "(:a, :x) and (:b, :x) are (:a | :b, :x)");
+
+    let met = Vec::meet(vec![vec![row(vec![a, x])], vec![row(vec![b, y])]], &mut types);
+    assert_eq!(met.len(), 2, "(:a, :x) and (:b, :y) stay apart");
+}
+
+/// Two rows that differ in one input merge only where they carry the same
+/// brand there: `Meters(int) | {:b}` would widen to `int | {:b}` of any
+/// brand, so the two stay apart, each as branded as it arrived.
+#[test]
+fn a_join_keeps_rows_whose_brands_differ_apart() {
+    let mut types = Types::new();
+    let int = types.int();
+    let meters = types.mint_brand(int, "Meters");
+    let b = types.atom_lit("b");
+    let tuple_b = types.tuple(&[b]);
+    let row = |input| FlowRow {
+        inputs: vec![input],
+        list_shapes: Vec::new(),
+    };
+    let met = Vec::meet(vec![vec![row(meters)], vec![row(tuple_b)]], &mut types);
+    assert!(
+        met.len() == 2 && met.contains(&row(meters)) && met.contains(&row(tuple_b)),
+        "Meters(int) and {{:b}} stay two rows; got {:?}",
+        met.iter().map(|row| types.display(&row.inputs[0])).collect::<Vec<_>>()
+    );
+}
+
+/// The analysed input rows of `Main.<name>/<arity>`, each as the tuple of its
+/// columns.
+fn analysed_rows(settled: &mut Settled, name: &str, arity: u64) -> Vec<Ty> {
+    let function = function_id_in_module(settled.functions(), settled.modules(), "Main", name, arity);
+    let world = settled.world();
+    let rows: BTreeSet<Vec<Ty>> = settled
+        .return_types()
+        .records_for_function(settled.root(), function)
+        .into_iter()
+        .filter(|record| world.activation_analysis(&record.activation).is_some())
+        .filter_map(|record| world.activation_input_types(&record.activation).map(<[Ty]>::to_vec))
+        .collect();
+    let types = settled.compiler_mut().world_mut().types_mut();
+    rows.iter().map(|columns| types.tuple(columns)).collect()
+}
+
+fn displayed(settled: &Settled, tys: &[Ty]) -> Vec<String> {
+    tys.iter()
+        .map(|ty| settled.compiler().display_ty_for_test(*ty))
+        .collect()
+}
+
+/// `(:a | :b | nil, :x | :y | nil)` and the like: each column one of `atoms`
+/// or `nil`, the type `Enum.at` returns for a list of those atoms.
+fn atoms_or_nil(types: &mut Types, atoms: &[&str]) -> Ty {
+    atoms.iter().fold(types.nil(), |held, name| {
+        let atom = types.atom_lit(name);
+        types.union(held, atom)
+    })
+}
+
+/// 02488: `g/2` is analysed only at pairs the first two clauses miss. Its
+/// keys together are every pair of the arguments but `(:b, :x)`, compared by
+/// subtyping both ways, and no key holds `(:b, :x)`. `f(:a, 1)` subtracts
+/// nothing: `1` is one integer of many.
+#[test]
+fn the_catch_all_of_two_parameter_clauses_is_analysed_only_at_pairs_they_miss() {
+    let mut settled = Drive::fixture(2488).settle();
+    let keys = analysed_rows(&mut settled, "g", 2);
+    let types = settled.compiler_mut().world_mut().types_mut();
+    let [b, x] = ["b", "x"].map(|name| types.atom_lit(name));
+    let taken = types.tuple(&[b, x]);
+    let first = atoms_or_nil(types, &["a", "b"]);
+    let x_or_nil = atoms_or_nil(types, &["x"]);
+    let int = types.int();
+    let second = types.union(x_or_nil, int);
+    let arguments = types.tuple(&[first, second]);
+    let missed = types.difference(arguments, taken);
+    let together = keys.iter().fold(types.none(), |held, key| types.union(held, *key));
+    let holds_taken = keys.iter().any(|key| types.is_subtype(&taken, key));
+    let exact = types.is_equivalent(&together, &missed);
+    assert!(
+        !holds_taken && exact,
+        "g/2's keys are every argument pair but (:b, :x), and none holds it; got {:?}",
+        displayed(&settled, &keys)
+    );
+}
+
+/// 02510: the three misses of `f({:a, 1}, _)` and `f({:b, :x}, _)` each
+/// restrict only the first input, so they reach `f(t, u)` as one row and
+/// `g/2` is analysed once.
+#[test]
+fn misses_that_restrict_one_input_reach_the_next_clause_as_one_activation() {
+    let mut settled = Drive::fixture(2510).settle();
+    let keys = analysed_rows(&mut settled, "g", 2);
+    assert_eq!(
+        keys.len(),
+        1,
+        "g/2 is analysed at one row; got {:?}",
+        displayed(&settled, &keys)
+    );
+}
+
+/// 02489: a struct clause missed on either field hands the next clause the
+/// pairs it can miss, so `g/2` is never analysed at `(:a, :x)`, and its keys
+/// together are every pair but that one.
+#[test]
+fn a_struct_clause_missed_on_either_field_hands_the_next_clause_the_exact_pairs() {
+    let mut settled = Drive::fixture(2489).settle();
+    let keys = analysed_rows(&mut settled, "g", 2);
+    let types = settled.compiler_mut().world_mut().types_mut();
+    let [a, x] = ["a", "x"].map(|name| types.atom_lit(name));
+    let taken = types.tuple(&[a, x]);
+    let k = atoms_or_nil(types, &["a", "b"]);
+    let v = atoms_or_nil(types, &["x", "y"]);
+    let arguments = types.tuple(&[k, v]);
+    let missed = types.difference(arguments, taken);
+    let together = keys.iter().fold(types.none(), |held, key| types.union(held, *key));
+    let holds_taken = keys.iter().any(|key| types.is_subtype(&taken, key));
+    let exact = types.is_equivalent(&together, &missed);
+    assert!(
+        !holds_taken && exact,
+        "g/2's keys are every field pair but (:a, :x), and none holds it; got {:?}",
+        displayed(&settled, &keys)
+    );
+}
+
+/// 02511: `f(:a, :x)` missed on either parameter hands `f(x, y)` two rows,
+/// `(:b | nil, :x | :y | nil)` and `(:a, :y | nil)`. Neither holds `(:a, :x)`.
+#[test]
+fn a_two_parameter_miss_reaches_the_next_clause_as_two_exact_rows() {
+    let mut settled = Drive::fixture(2511).settle();
+    let keys = analysed_rows(&mut settled, "g", 2);
+    let types = settled.compiler_mut().world_mut().types_mut();
+    let a = types.atom_lit("a");
+    let b_or_nil = atoms_or_nil(types, &["b"]);
+    let x_or_y_or_nil = atoms_or_nil(types, &["x", "y"]);
+    let y_or_nil = atoms_or_nil(types, &["y"]);
+    let expected = [types.tuple(&[b_or_nil, x_or_y_or_nil]), types.tuple(&[a, y_or_nil])];
+    let exact = keys.len() == expected.len()
+        && expected
+            .iter()
+            .all(|want| keys.iter().any(|key| types.is_equivalent(key, want)));
+    assert!(
+        exact,
+        "g/2 is analysed at (:b | nil, :x | :y | nil) and (:a, :y | nil); got {:?}",
+        displayed(&settled, &keys)
+    );
+}
+
+/// 02512: `f([h | t]) when h > 0` is missed by the empty list (a list shape
+/// fact) and by a non-empty list whose head fails the guard. The two misses
+/// disagree on the shape, so their meet keeps none, and `f([] = x)` is still
+/// reached with `[]`.
+#[test]
+fn misses_that_disagree_on_a_list_shape_still_reach_the_empty_list_clause() {
+    let settled = Drive::fixture(2512).settle();
+    assert_eq!(
+        settled.rows_keyed_at("e"),
+        BTreeSet::from(["[]".to_string()]),
+        "e/1 is analysed at the empty list"
+    );
+}
+
+/// A guard proves nothing of its subject, so the clauses after
+/// `f(x) when is_integer(x) or is_float(x)` are keyed at everything the
+/// first clause's type test does not take. Reaching each node once leaves
+/// that as it was.
+#[test]
+fn clauses_after_a_guard_that_proves_nothing_are_keyed_at_what_the_type_test_left() {
+    let source = r#"
+defmodule Main do
+  def f(x) when is_integer(x), do: {:one, g1(x)}
+  def f(x) when is_integer(x) or is_float(x), do: {:two, g2(x)}
+  def f(x), do: {:three, g3(x)}
+
+  def g1(x), do: x
+  def g2(x), do: x
+  def g3(x), do: x
+
+  def main() do
+    xs = [1, 2.5, :a]
+    Enum.each(xs, fn x -> IO.inspect(f(x)) end)
+  end
+end
+
+Main.main()
+"#;
+    let mut settled = Drive::source("guard_proves_nothing", source).settle();
+    let [g1, g2, g3] = ["g1", "g2", "g3"].map(|name| analysed_rows(&mut settled, name, 1));
+    let types = settled.compiler_mut().world_mut().types_mut();
+    let int = types.int();
+    let float = types.float();
+    let a = types.atom_lit("a");
+    let float_or_a = types.union(float, a);
+    let [int, float_or_a] = [int, float_or_a].map(|column| types.tuple(&[column]));
+    let keyed_at = |keys: &[Ty], want: Ty, types: &Types| keys.len() == 1 && types.is_equivalent(&keys[0], &want);
+    assert!(
+        keyed_at(&g1, int, types) && keyed_at(&g2, float_or_a, types) && keyed_at(&g3, float_or_a, types),
+        "g1 is keyed at int, g2 and g3 at float | :a; got {:?}, {:?}, {:?}",
+        displayed(&settled, &g1),
+        displayed(&settled, &g2),
+        displayed(&settled, &g3)
+    );
+}
+
+/// The two fields of one tuple input stay paired through the calls they
+/// reach: `step({tag, acc})` of `{:array, []} | {:object, [{:key, 1}]}`
+/// calls `push/2` with each pair, never with `(:array, [{:key, 1}])`.
+#[test]
+fn a_tuple_input_bound_whole_keeps_its_fields_paired() {
+    let source = r#"
+defmodule Main do
+  def seed(<<97, _::binary>>), do: {:array, []}
+  def seed(_), do: {:object, [{:key, 1}]}
+  def step({tag, acc}), do: push(tag, acc)
+  def push(:array, []), do: :array_empty
+  def push(:object, [_ | _]), do: :object_entries
+  def push(:object, []), do: :object_empty
+  def push(:array, [_ | _]), do: :array_entries
+
+  def main() do
+    IO.inspect(step(seed("abc")))
+    IO.inspect(step(seed("xyz")))
+  end
+end
+
+Main.main()
+"#;
+    let mut settled = Drive::source("paired_fields", source).settle();
+    let keys = analysed_rows(&mut settled, "push", 2);
+    let types = settled.compiler_mut().world_mut().types_mut();
+    let [array, object, key] = ["array", "object", "key"].map(|name| types.atom_lit(name));
+    let empty = types.empty_list();
+    let int = types.int();
+    let entry = types.tuple(&[key, int]);
+    let all_entries = types.list(entry);
+    let entries = types.cons(entry, all_entries);
+    let expected = [types.tuple(&[array, empty]), types.tuple(&[object, entries])];
+    let exact = keys.len() == expected.len()
+        && expected
+            .iter()
+            .all(|want| keys.iter().any(|key| types.is_equivalent(key, want)));
+    assert!(
+        exact,
+        "push/2 is keyed at (:array, []) and (:object, [{{:key, int}}]); got {:?}",
+        displayed(&settled, &keys)
     );
 }
 
