@@ -11,11 +11,15 @@
     {
       "text": "EP 1798673914 (found while building fz-ugf.7): the same defect, now reported as 'cannot find or invoke local when/2 inside a match' for `with {:ok, v} when is_integer(v) \u003c- x` (Elixir accepts it and narrows by it). Board searched by the coordinator: this ticket is the original; NOT filed again. DONE-WHEN ADDITION: besides the oracle fixture (guard passes / falls through to else on interp, run, build), the guard NARROWS the else as Elixir does (Elixir: `:none | ({:ok, :a or int} and not {:ok, int})` for EP's example). Priority P3 -\u003e P2 (a parse gap that blocks a narrowing fixture). Owner: elixir-parity after fz-ugf.7.",
       "timestamp": "2026-12-30T23:38:54Z"
+    },
+    {
+      "text": "DONE ACCEPTED (coordinator): commit 38bd72d1c on #1704, CI run 52869364103 success at exactly that head (gh run view verified; #1704's head has since moved to 3f9e4aad6, CI running). Closes only after the user merges #1704 and a develop push CI run containing it is green.",
+      "timestamp": "2026-12-31T00:38:21Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A guarded with clause `with n when n \u003e 0 \u003c- x` works, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-30T23:38:55Z"
+  "updated_at": "2026-12-31T00:38:21Z"
 }
