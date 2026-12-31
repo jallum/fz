@@ -9,9 +9,15 @@
   "id": "fz-xfu.16",
   "labels": [],
   "parent": "fz-xfu",
+  "comments": [
+    {
+      "text": "RELATED, found after filing: fz-sc8.169 [FEATURE] 'apply/2 calls a function value with a list of arguments' (open, blocked by fz-mue.64) already asks for apply/2 on function values. This ticket is about the compiler-view consequence (the second source of fz-xfu.10's fact): when fz-sc8.169 and any apply/3-on-computed-names land they must raise the fact; decide at paper time whether to collapse the two tickets (the owner proposes).",
+      "timestamp": "2026-12-31T15:47:47Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Run-time apply: apply/2 and apply/3 on computed names and m.f() on a received module call functions the compiler has not seen named",
   "type": "feature",
-  "updated_at": "2026-12-31T15:47:40Z"
+  "updated_at": "2026-12-31T15:47:47Z"
 }
