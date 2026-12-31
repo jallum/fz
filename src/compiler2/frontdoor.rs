@@ -2732,6 +2732,14 @@ impl<'t> FrontDoorParser<'t> {
         let tokens = self.toks[range]
             .iter()
             .filter(|token| !matches!(token.tok, Tok::Newline));
+        if let Some(Token {
+            tok: Tok::ColonColon,
+            span,
+            ..
+        }) = tokens.clone().next_back()
+        {
+            return Err(FrontDoorError::syntax("expected type expression after `::`", *span));
+        }
         Ok(token_payload::encode_tokens(&self.builder, tokens)?)
     }
 
