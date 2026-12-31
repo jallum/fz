@@ -11,7 +11,7 @@
 //! * a call that is the tail of an executable that was itself asked to write
 //!   into a field, which hands the callee the destination it was given.
 
-use crate::fast_hash::HashMap;
+use crate::fast_hash::{HashMap, IndexMap};
 use std::collections::BTreeMap;
 
 use super::body::{
@@ -29,7 +29,7 @@ use crate::fz_ir::OwnershipMode;
 /// callee can be given a destination.
 pub(super) struct NeedContext<'w> {
     world: &'w World,
-    callsites: &'w HashMap<CallSiteId, SettledCallSite>,
+    callsites: &'w IndexMap<CallSiteId, SettledCallSite>,
     /// The function whose calls are being asked.
     caller: FunctionId,
     /// The type every list is a subtype of.
@@ -39,7 +39,7 @@ pub(super) struct NeedContext<'w> {
 impl<'w> NeedContext<'w> {
     pub(super) fn new(
         world: &'w World,
-        callsites: &'w HashMap<CallSiteId, SettledCallSite>,
+        callsites: &'w IndexMap<CallSiteId, SettledCallSite>,
         caller: FunctionId,
         any_list: Ty,
     ) -> Self {

@@ -5,7 +5,7 @@
 //! fact gathers its settled inputs; product producers only read this value.
 
 use crate::compiler2::ValueMap;
-use crate::fast_hash::{HashMap, HashSet, IndexSet};
+use crate::fast_hash::{HashMap, HashSet, IndexMap, IndexSet};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
@@ -54,8 +54,8 @@ pub(crate) struct ExecutableFacts {
     pub(super) entry_dispatch: Option<ExecutableDispatch>,
     /// What each multi-destination callsite's own choice between its
     /// destinations reads of its arguments.
-    pub(super) callsite_dispatch_demand: HashMap<CallSiteId, CallsiteDispatchDemand>,
-    pub(super) callsites: HashMap<CallSiteId, SettledCallSite>,
+    pub(super) callsite_dispatch_demand: IndexMap<CallSiteId, CallsiteDispatchDemand>,
+    pub(super) callsites: IndexMap<CallSiteId, SettledCallSite>,
     pub(super) callsite_needs: HashMap<CallSiteId, ExecutableNeed>,
     pub(super) delivered_value_joins: ValueMap<DeliveredValueJoin>,
     pub(super) value_sources: ValueSources,
@@ -101,8 +101,8 @@ pub(crate) struct RuntimeDemandFacts<'a> {
     pub(crate) entry_dispatch_demand: &'a [DispatchDemand],
     /// What each multi-destination callsite's own choice between its
     /// destinations reads of its arguments.
-    pub(crate) callsite_dispatch_demand: &'a HashMap<CallSiteId, CallsiteDispatchDemand>,
-    pub(crate) callsites: &'a HashMap<CallSiteId, SettledCallSite>,
+    pub(crate) callsite_dispatch_demand: &'a IndexMap<CallSiteId, CallsiteDispatchDemand>,
+    pub(crate) callsites: &'a IndexMap<CallSiteId, SettledCallSite>,
     pub(crate) callsite_needs: &'a HashMap<CallSiteId, ExecutableNeed>,
     pub(crate) delivered_value_joins: &'a ValueMap<DeliveredValueJoin>,
     pub(crate) value_sources: &'a ValueSources,
@@ -166,7 +166,7 @@ impl ExecutableFacts {
         self.extern_wire.as_ref()
     }
 
-    pub(crate) fn callsites(&self) -> &HashMap<CallSiteId, SettledCallSite> {
+    pub(crate) fn callsites(&self) -> &IndexMap<CallSiteId, SettledCallSite> {
         &self.callsites
     }
 
@@ -377,15 +377,15 @@ pub(crate) fn settled_return(
 }
 
 /// The summaries of every call site of a settled activation analysis, each
-/// with its return known. A call whose return is still open once everything
-/// has settled is a program the compiler does not understand, so it is an
-/// error rather than a type.
+/// with its return known, in the order the analysis reached them. A call whose
+/// return is still open once everything has settled is a program the compiler
+/// does not understand, so it is an error rather than a type.
 pub(crate) fn settled_callsites(
     world: &mut World,
     tel: &impl crate::telemetry::Telemetry,
     activation: &ActivationKey,
     analysis: &ActivationAnalysis,
-) -> Result<HashMap<CallSiteId, SettledCallSite>, FatalError> {
+) -> Result<IndexMap<CallSiteId, SettledCallSite>, FatalError> {
     let key = |callsite: CallSiteId| CallSiteKey {
         activation: activation.clone(),
         callsite,
@@ -421,7 +421,7 @@ pub(crate) fn field_filling_inputs(
     world: &mut World,
     activation: &ActivationKey,
     sites: &[CallSiteId],
-    callsites: &HashMap<CallSiteId, SettledCallSite>,
+    callsites: &IndexMap<CallSiteId, SettledCallSite>,
 ) -> IndexSet<FactKey> {
     if world.function_body_shape(activation.function).is_extern() {
         return IndexSet::default();
@@ -450,7 +450,7 @@ pub(crate) fn project_executable_facts(
     executable: &ExecutableKey,
     mut analysis: ActivationAnalysis,
     concluded_return: ConcludedReturn,
-    callsites: HashMap<CallSiteId, SettledCallSite>,
+    callsites: IndexMap<CallSiteId, SettledCallSite>,
 ) -> Rc<ExecutableFacts> {
     let activation = &executable.activation;
     // An extern has no lowered body -- its wire ABI lives on its contract
@@ -603,7 +603,7 @@ fn folded_capture_types(
 fn complete_settled_call_result_types(
     world: &mut World,
     body: &LoweredBody,
-    callsites: &HashMap<CallSiteId, SettledCallSite>,
+    callsites: &IndexMap<CallSiteId, SettledCallSite>,
     analysis: &mut ActivationAnalysis,
 ) {
     let LoweredBody::Clauses { entries, .. } = body;
@@ -635,8 +635,8 @@ fn complete_settled_call_result_types(
 /// the same plan and reports that failure as the program's diagnostic.
 pub(crate) fn callsite_dispatch_demands(
     types: &mut Types,
-    callsites: &HashMap<CallSiteId, SettledCallSite>,
-) -> HashMap<CallSiteId, CallsiteDispatchDemand> {
+    callsites: &IndexMap<CallSiteId, SettledCallSite>,
+) -> IndexMap<CallSiteId, CallsiteDispatchDemand> {
     callsites
         .iter()
         .filter(|(_, summary)| summary.is_decision())
@@ -688,14 +688,14 @@ fn prepare_runtime_demand_type_inputs(
     analysis: &ActivationAnalysis,
     body: &LoweredBody,
     reached_entries: &[ControlEntryId],
-    callsite_dispatch_demand: &HashMap<CallSiteId, CallsiteDispatchDemand>,
-    callsites: &HashMap<CallSiteId, SettledCallSite>,
+    callsite_dispatch_demand: &IndexMap<CallSiteId, CallsiteDispatchDemand>,
+    callsites: &IndexMap<CallSiteId, SettledCallSite>,
     callsite_needs: &HashMap<CallSiteId, ExecutableNeed>,
 ) -> RuntimeDemandTypeBuilder {
     let any = world.types_mut().any();
     let destination = world.types_mut().destination();
     let mut builder = RuntimeDemandTypeBuilder::new(any, destination);
-    let mut tys = analysis.value_types.values().copied().collect::<HashSet<_>>();
+    let mut tys = analysis.value_types.values().copied().collect::<IndexSet<_>>();
     tys.insert(any);
     for slot in 0..executable.activation.input_len(world.types()) {
         match executable.activation.slot(world.types(), slot) {

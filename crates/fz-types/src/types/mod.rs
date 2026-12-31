@@ -4,7 +4,7 @@
 //! generic traits and small shared data shapes that let compiler phases talk
 //! about types without depending on a particular representation.
 
-use crate::fast_hash::HashMap;
+use std::collections::BTreeMap;
 use std::hash::Hash;
 
 mod closure;
@@ -50,8 +50,9 @@ impl std::fmt::Display for BuiltinOpaque {
 }
 
 /// Substitution map for `instantiate`: every `Var(id)` occurrence in the
-/// input `Ty` is replaced by `sigma[id]`.
-pub type Sigma<T> = HashMap<TypeVarId, T>;
+/// input `Ty` is replaced by `sigma[id]`. Ordered by variable id, because
+/// merging one substitution into another interns a type per shared variable.
+pub type Sigma<T> = BTreeMap<TypeVarId, T>;
 
 /// The physical form a value of a type travels in: the one answer to "given a
 /// type, what lane carries its values". An ABI lane and a struct field's read

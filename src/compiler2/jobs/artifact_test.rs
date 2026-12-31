@@ -273,7 +273,7 @@ fn try_materialize_closure_edge(
                 .settle_callsite(&tel, summary)
                 .expect("every return of the call is known")
         })
-        .map(|summary| HashMap::from_iter([(callsite, summary)]))
+        .map(|summary| IndexMap::from_iter([(callsite, summary)]))
         .unwrap_or_default();
     let edge = materialize_closure_call_edge(
         &mut world,
@@ -542,7 +542,7 @@ fn an_explicitly_proven_dead_tail_does_not_need_a_backend_target() {
             &executable,
             analysis,
             ConcludedReturn::NoBaseCase,
-            HashMap::default(),
+            IndexMap::default(),
         );
         if let Err(refused) =
             super::super::executable_facts::refuse_calls_reaching_nothing(world, &telemetry, &executable, &facts)
@@ -557,7 +557,7 @@ fn an_explicitly_proven_dead_tail_does_not_need_a_backend_target() {
             &TransportLayouts::default(),
             &executable,
             facts.analysis(),
-            &HashMap::default(),
+            &IndexMap::default(),
             &HashMap::default(),
             &pruned.body,
             &pruned.original_entry_ids,

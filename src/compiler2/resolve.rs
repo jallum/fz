@@ -18,6 +18,7 @@
 //! shapes — for the contract and dispatch seams to consume.
 
 use crate::fast_hash::HashMap;
+use std::collections::BTreeMap;
 
 use crate::ast::SpecDecl;
 use crate::diag::Diagnostic;
@@ -30,7 +31,7 @@ use super::identity::{NotedTypeDecl, TypeName};
 use super::namespace::Namespace;
 use super::type_expr::{MapTypePair, NominalKind, TypeExpr, TypeExprError, parse_type_expr};
 use super::typedef::TypeDef;
-use super::types::{MapKey, MapTypeEntry, MapTypeKey, Ty, TypeVarId, Types};
+use super::types::{MapKey, MapTypeEntry, MapTypeKey, Sigma, Ty, TypeVarId, Types};
 use super::world::World;
 
 /// An `@spec` resolved against its captured namespace: hard compiler2 types in
@@ -39,7 +40,7 @@ use super::world::World;
 pub(crate) struct ResolvedSpec {
     pub(crate) params: Vec<Ty>,
     pub(crate) result: Ty,
-    pub(crate) constraints: HashMap<TypeVarId, Ty>,
+    pub(crate) constraints: BTreeMap<TypeVarId, Ty>,
 }
 
 /// How a name in type position classifies once measured against the namespace.
@@ -406,7 +407,7 @@ impl World {
         let result_expr = parse_type_expr(&spec.result_body_tokens.0)?;
         let result = self.resolve_ty(namespace, &result_expr, &mut scope)?;
         written.push(result_expr);
-        let mut constraints = HashMap::default();
+        let mut constraints = BTreeMap::new();
         for (var_name, body) in &spec.constraints {
             let Some(&id) = scope.vars.get(var_name) else {
                 return Err(TypeExprError {
@@ -435,12 +436,12 @@ impl World {
             .types_mut()
             .arrow_result(&arrow)
             .expect("an addressed spec arrow has a result slot");
-        let mut sigma: HashMap<TypeVarId, Ty> = HashMap::with_capacity_and_hasher(env.len(), Default::default());
+        let mut sigma = Sigma::default();
         for (&original, &address) in &env {
             let addressed_var = self.types_mut().type_var(address);
             sigma.insert(original, addressed_var);
         }
-        let mut addressed_constraints = HashMap::with_capacity_and_hasher(constraints.len(), Default::default());
+        let mut addressed_constraints = BTreeMap::new();
         for (var, bound) in constraints {
             let address = env.get(&var).copied().unwrap_or(var);
             let bound = self.types_mut().instantiate(&bound, &sigma);

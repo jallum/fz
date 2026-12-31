@@ -789,10 +789,28 @@ handle for every memo keyed by it, and it leaves the work order
 nondeterministic while making only the ids look stable — hiding the defect
 instead of removing it.
 
-Two tests hold this. `compiling_the_same_root_twice_runs_the_same_jobs_in_the_same_order`
+The same rule holds inside one job, where job order says nothing: a loop that
+interns as it goes numbers types in the order it visits. Such a loop runs over a
+collection that keeps the program's own order:
+
+- an executable's callsites are an `IndexMap` in the order the body walk reached
+  them (`settled_callsites`, from `ActivationAnalysis::callsites`), and so is
+  what each choosing callsite reads (`callsite_dispatch_demands`);
+- the types a body's runtime demand is projected from are an `IndexSet` filled
+  from its values in id order, then from its key slots, callsites and reached
+  entries (`prepare_runtime_demand_type_inputs`);
+- a spec's variables are a `BTreeMap` by the id each gets at its first
+  occurrence, and its bounds, from `resolve_spec` to `ContractArrow::bounds`,
+  a `BTreeMap` by variable id;
+- a substitution, `Sigma`, is a `BTreeMap` by variable id: `merge_subst_union`
+  interns a type for each variable two arguments share.
+
+Three kinds of test hold this. `compiling_the_same_root_twice_runs_the_same_jobs_in_the_same_order`
 is the causal one and names the first swapped pair;
 `compiling_the_same_root_twice_publishes_byte_identical_backend_programs` is the
-end state. Both compile twice in ONE process, which is what exposes the hazard:
+end state. The `*_the_same_ids_on_every_compile` tests beside them compare the
+whole table of type ids over many compiles, one small program for each kind of
+loop above. All compile repeatedly in ONE process, which is what exposes the hazard:
 `RandomState` is seeded per `HashMap` instance, so the second compile's maps
 iterate differently from the first's.
 

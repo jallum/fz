@@ -16,16 +16,14 @@
 //! `Types::instantiate`, closing dependent bounds to a fixed point while leaving
 //! unbounded or cyclic variables polymorphic.
 
-use crate::fast_hash::HashMap;
-
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::type_expr::ResolvedSpecDecl;
 
 use super::identity::FunctionId;
 use super::protocol::ProtocolDomainObligation;
-use super::types::{ArrowMatch, Ty, TypeVarId, Types};
+use super::types::{ArrowMatch, Sigma, Ty, TypeVarId, Types};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ResolvedContractArrow {
@@ -90,7 +88,7 @@ impl StructuralSurface {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContractArrow {
     pub arrow: Ty,
-    pub bounds: HashMap<TypeVarId, Ty>,
+    pub bounds: BTreeMap<TypeVarId, Ty>,
     pub protocol_domain_obligations: BTreeSet<ProtocolDomainObligation>,
     /// The arrow read for the values it admits, present only when it differs
     /// from `arrow` (when it declares protocol-domain markers).
@@ -107,7 +105,7 @@ pub struct ContractArrow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructuralSurface {
     pub arrow: Ty,
-    pub bounds: HashMap<TypeVarId, Ty>,
+    pub bounds: BTreeMap<TypeVarId, Ty>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -293,7 +291,7 @@ impl FunctionContract {
         if params.len() != inputs.len() {
             return None;
         }
-        let closed = types.close_bounds(&clause.bounds, &HashMap::default());
+        let closed = types.close_bounds(&clause.bounds, &Sigma::default());
         inputs
             .iter()
             .zip(params)
@@ -419,7 +417,7 @@ impl ContractArrow {
         if params.len() != arg_tys.len() {
             return false;
         }
-        let closed = types.close_bounds(&self.bounds, &HashMap::default());
+        let closed = types.close_bounds(&self.bounds, &Sigma::default());
         for (witness, pattern) in arg_tys.iter().zip(params) {
             let domain = types.clause_domain_envelope(*pattern, &closed);
             let narrowed = if *witness == types.any() {
@@ -448,7 +446,7 @@ impl ContractArrow {
     /// `t: integer | c_pointer` is `(integer | c_pointer) -> nil`, and an
     /// unbounded variable stays free, leaving the column evidence in flight.
     /// Any other pattern keeps its domain.
-    fn domain_as_a_witness(types: &mut Types, pattern: Ty, domain: Ty, closed: &HashMap<TypeVarId, Ty>) -> Ty {
+    fn domain_as_a_witness(types: &mut Types, pattern: Ty, domain: Ty, closed: &Sigma<Ty>) -> Ty {
         let any = types.any();
         let mut covariant = closed.clone();
         for var in types.free_var_ids(&pattern) {

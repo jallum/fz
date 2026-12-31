@@ -917,9 +917,10 @@ impl ProgramCanon<'_> {
         out.exit();
     }
 
-    /// `bounds` is a `HashMap<TypeVarId, Ty>`, so it is rendered as sorted
-    /// rows. A var renders through the arrow language's own naming — a
-    /// structural address where it has one — never as its raw id.
+    /// `bounds` is ordered by variable id, which this form never carries, so
+    /// its rows are sorted by their text. A var renders through the arrow
+    /// language's own naming — a structural address where it has one — never
+    /// as its raw id.
     fn contract_arrow(&mut self, clause: &ContractArrow) -> String {
         let params = self.world.types().arrow_params(&clause.arrow);
         let result = self
