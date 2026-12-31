@@ -2320,7 +2320,7 @@ fn plan_direct_call(
     let input_types = input_types.into_owned();
     let caller_owner = world.function_definition(caller.function).0.owner;
     let (input_types, contract_return_ty, rejection) =
-        refine_function_call_surface(world, function, input_types, caller_owner, call_span);
+        refine_function_call_surface(world, function, input_types, caller_owner, caller.function, call.site);
     if !world.require_call_key_facts(caller.root, function, &input_types, call.uses) {
         return Ok(DirectCallPlan::Done(unresolved_callee(awaited(call.uses))));
     }
@@ -2543,8 +2543,14 @@ fn resolve_protocol_call(
             continue;
         };
         let refined = refine_protocol_target_inputs(world, &sent, overlap);
-        let (refined, contract_return_ty, rejection) =
-            refine_function_call_surface(world, selected.function, refined, caller_owner, call_span);
+        let (refined, contract_return_ty, rejection) = refine_function_call_surface(
+            world,
+            selected.function,
+            refined,
+            caller_owner,
+            caller.function,
+            call.site,
+        );
         keyed &= world.require_call_key_facts(caller.root, selected.function, &refined, call.uses);
         let narrowed = narrows_an_argument(world.types(), &sent, &refined);
         planned.push(PlannedTarget {
@@ -2950,7 +2956,8 @@ fn refine_function_call_surface(
     function: FunctionId,
     input_types: Vec<Ty>,
     caller_owner: SourceOwner,
-    call_span: Span,
+    caller: FunctionId,
+    site: CallSiteId,
 ) -> RefinedCallSurface {
     if !world.function_declares_contract(function) {
         return (input_types, None, None);
@@ -2958,7 +2965,7 @@ fn refine_function_call_surface(
     let enforced = function_contract_is_enforced(world, function, caller_owner);
     let declared = declared_row(world, function, &input_types, enforced);
     let rejection = declared.refused.then(|| Refused {
-        diagnostic: spec_violation(world, function, &input_types, call_span),
+        diagnostic: spec_violation(world, function, &input_types, caller, site),
         partial: declared.is_extern && declared.takes_some,
     });
     let refined_inputs = instantiate_open_inputs(
@@ -3179,10 +3186,48 @@ fn judge_map_bases(
     }
 }
 
-fn spec_violation(world: &mut World, function: FunctionId, input_types: &[Ty], span: Span) -> Diagnostic {
+fn spec_violation(
+    world: &mut World,
+    function: FunctionId,
+    input_types: &[Ty],
+    caller: FunctionId,
+    site: CallSiteId,
+) -> Diagnostic {
     let (contract, types) = world
         .function_contract_and_types_mut(function)
         .expect("a violated contract is present");
+    if let Some((index, actual, expected)) = contract.callback_arity_mismatch(types, input_types) {
+        let body = world.lowered_body(caller);
+        let operand_span = body.call_args(site).and_then(|args| {
+            let mode = body.call_input_mode(site)?;
+            args.iter().enumerate().find_map(|(i, arg)| {
+                (mode.semantic_index(input_types.len(), args.len(), i) == Some(index) && arg.span != Span::DUMMY)
+                    .then_some(arg.span)
+            })
+        });
+        let function_ref = world.function_ref(function);
+        let name = format!("{}/{}", function_ref.display_name(), function_ref.arity);
+        let actual = arity_counts(&actual);
+        let expected_count = arity_counts(&expected);
+        let requirement = match expected.as_slice() {
+            [0] => "a zero-argument function".to_owned(),
+            _ => format!("a function taking {expected_count}"),
+        };
+        let diagnostic = Diagnostic::error(
+            codes::SPEC_VIOLATION,
+            format!(
+                "{name} expects {requirement}, but argument {} takes {actual}",
+                index + 1
+            ),
+            operand_span.unwrap_or(site.span()),
+        );
+        return if expected == [0] {
+            diagnostic
+                .with_help("Pass a zero-argument function, or wrap the call, for example `fn -> callback.(value) end`.")
+        } else {
+            diagnostic.with_help(format!("Pass a callback that takes {expected_count}."))
+        };
+    }
     let domain_rows = contract.matched_domain_rows(types, input_types.len());
     let function_ref = world.function_ref(function);
     let observed = input_types
@@ -3198,9 +3243,18 @@ fn spec_violation(world: &mut World, function: FunctionId, input_types: &[Ty], s
             function_ref.display_name(),
             function_ref.arity,
         ),
-        span,
+        site.span(),
     )
     .with_label("no declared @spec accepts these arguments")
+}
+
+fn arity_counts(arities: &[usize]) -> String {
+    let [arity] = arities else {
+        let counts = arities.iter().map(usize::to_string).collect::<Vec<_>>().join(" or ");
+        return format!("{counts} arguments");
+    };
+    let noun = if *arity == 1 { "argument" } else { "arguments" };
+    format!("{arity} {noun}")
 }
 
 /// A column is open when its observed type still carries a type variable that

@@ -126,6 +126,7 @@ impl ControlEntryId {
 #[derive(Debug, Clone, PartialEq)]
 pub struct CallArg {
     pub value: ValueId,
+    pub span: Span,
     pub ascription: Option<TypeExprBody>,
     pub ownership: crate::fz_ir::OwnershipMode,
 }

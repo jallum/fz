@@ -279,6 +279,36 @@ impl FunctionContract {
         }
     }
 
+    /// A rejected single-clause contract can point at the exact callback
+    /// operand when its possible arities are disjoint from the domain.
+    pub(crate) fn callback_arity_mismatch(
+        &self,
+        types: &mut Types,
+        inputs: &[Ty],
+    ) -> Option<(usize, Vec<usize>, Vec<usize>)> {
+        let [clause] = self.arrows.as_slice() else {
+            return None;
+        };
+        let params = clause.matched_params(types, inputs.len()).into_owned();
+        if params.len() != inputs.len() {
+            return None;
+        }
+        let closed = types.close_bounds(&clause.bounds, &HashMap::default());
+        inputs
+            .iter()
+            .zip(params)
+            .enumerate()
+            .find_map(|(index, (input, param))| {
+                let domain = types.clause_domain_envelope(param, &closed);
+                let (actual, expected) = types.disjoint_callable_arities(input, &domain)?;
+                Some((
+                    index,
+                    actual.finite_elems()?.collect(),
+                    expected.finite_elems()?.collect(),
+                ))
+            })
+    }
+
     /// Every clause's domain, rendered for naming what a rejected call of
     /// `row_len` arguments was measured against: one string per clause, in
     /// declaration order. Built from `ContractArrow::matched_params`, the

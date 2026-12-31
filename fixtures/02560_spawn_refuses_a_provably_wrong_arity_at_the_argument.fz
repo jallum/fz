@@ -1,0 +1,7 @@
+#---
+# purpose: spawn refuses a known one-argument closure during compilation and identifies the argument to fix.
+# expect: diagnostic
+#---
+def main() do
+  spawn(fn x -> x end)
+end

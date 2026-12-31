@@ -1,0 +1,17 @@
+#---
+# purpose: "a mixed callback type cannot satisfy spawn/1 when every possible function takes arguments"
+# expect: diagnostic
+#---
+defmodule Main do
+  def pick(0), do: [fn x -> x end]
+  def pick(_), do: [fn x, y -> {x, y} end]
+
+  def started(n), do: spawn(hd(pick(n)))
+
+  def main() do
+    IO.inspect(is_pid(started(0)))
+    IO.inspect(is_pid(started(1)))
+  end
+end
+
+Main.main()

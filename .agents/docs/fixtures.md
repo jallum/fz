@@ -187,6 +187,7 @@ gh pr list --state open --limit 200 --json files --jq '.[].files[].path' | grep 
 | `02490-02509` | fz-jxo (fz-xfu.6.9 holds `02498` and fz-xfu.6.10 holds `02499`) |
 | `02510-02539` | Elixir Parity (fz-ugf; fz-xfu.19 holds `02535` and `02536`) |
 | `02550-02559` | Bugs and Cleanup (fz-9zq.125 holds `02550`-`02552`, fz-t93.76 holds `02553`) |
+| `02560-02569` | fz-ub4.39 (spawn callback arity) |
 
 
 ### Routing and ordering

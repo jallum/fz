@@ -25,6 +25,7 @@ fn a_pruned_body_answers_only_for_the_call_sites_it_kept() {
         callee: DirectCallee::Function(FunctionId::from_coordinate(0)),
         args: vec![CallArg {
             value: ValueId::from_u32(arg),
+            span: crate::source::Span::DUMMY,
             ascription: None,
             ownership: OwnershipMode::Share,
         }],

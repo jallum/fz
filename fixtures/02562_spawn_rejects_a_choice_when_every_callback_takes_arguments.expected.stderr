@@ -1,0 +1,7 @@
+error[spec/violation]: spawn/1 expects a zero-argument function, but argument 1 takes 1 or 2 arguments
+  --> fixtures/02562_spawn_rejects_a_choice_when_every_callback_takes_arguments.fz:5:29
+   |
+5 |   def started(n), do: spawn(hd(pick(n)))
+   |                             ^^^^^^^^^^^
+   |
+   = help: Pass a zero-argument function, or wrap the call, for example `fn -> callback.(value) end`.

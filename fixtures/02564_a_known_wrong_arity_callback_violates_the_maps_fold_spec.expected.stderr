@@ -1,0 +1,7 @@
+error[spec/violation]: fold/3 expects a function taking 3 arguments, but argument 1 takes 2 arguments
+  --> fixtures/02564_a_known_wrong_arity_callback_violates_the_maps_fold_spec.fz:2:14
+   |
+2 |   :maps.fold(fn _k, acc -> acc end, 0, %{a: 1})
+   |              ^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: Pass a callback that takes 3 arguments.

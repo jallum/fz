@@ -1915,6 +1915,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             }
             Expr::UnOp(UnOp::Not, input) => self.lower_strict_not(expr.span, input, env, steps),
             Expr::BinOp(op, left, right) => {
+                let (left_span, right_span) = (left.span, right.span);
                 let left = self.lower_expr(left, env, steps)?;
                 let right = self.lower_expr(right, env, steps)?;
                 if let Some(name) = direct_operator_name(*op) {
@@ -1926,11 +1927,13 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                         args: vec![
                             CallArg {
                                 value: left,
+                                span: left_span,
                                 ascription: None,
                                 ownership: crate::fz_ir::OwnershipMode::Share,
                             },
                             CallArg {
                                 value: right,
+                                span: right_span,
                                 ascription: None,
                                 ownership: crate::fz_ir::OwnershipMode::Share,
                             },
@@ -2219,6 +2222,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             };
             lowered.push(CallArg {
                 value: self.lower_expr(expr, env, steps)?,
+                span: arg.span,
                 ascription,
                 ownership: crate::fz_ir::OwnershipMode::Share,
             });
@@ -5617,6 +5621,7 @@ fn single_arm(block: ExprBlock) -> ExprOutcome {
 fn shared_arg(value: ValueId) -> CallArg {
     CallArg {
         value,
+        span: crate::source::Span::DUMMY,
         ascription: None,
         ownership: crate::fz_ir::OwnershipMode::Share,
     }

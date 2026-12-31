@@ -4645,6 +4645,22 @@ impl Types {
         self.descr(a).is_pure_callable()
     }
 
+    /// The actual and expected arities when both types consist entirely of
+    /// functions and share no possible arity. Arrow variables can describe
+    /// the types of arguments or results, but cannot change the arity.
+    pub fn disjoint_callable_arities(
+        &self,
+        actual: &Ty,
+        expected: &Ty,
+    ) -> Option<(FiniteSet<usize>, FiniteSet<usize>)> {
+        if !self.is_pure_callable(actual) || !self.is_pure_callable(expected) {
+            return None;
+        }
+        let actual = callable_arities(&self.descr(actual).funcs);
+        let expected = callable_arities(&self.descr(expected).funcs);
+        (!actual.overlaps(&expected)).then_some((actual, expected))
+    }
+
     /// True when some value of `a` is known not to be a callable. A type
     /// variable is not known to be anything, so it does not count.
     pub fn admits_non_callable(&self, a: &Ty) -> bool {
