@@ -15,11 +15,15 @@
     {
       "text": "RE-VERIFIED (bugs-and-cleanup 1798732602, isolated one-liner; probe fz-probes/ub4-recheck/): '\u003c\u003cx::unsigned-integer-size(64)\u003e\u003e = \u003c\u003c200,0,0,0,0,0,0,7\u003e\u003e; IO.inspect(x)': fz prints -4035225266123964409 with NO error; Elixir 1.19.5 prints 14411518807585587207. SILENT WRONG ANSWER STANDS (P1). Awaiting the user's 64-bit decision with fz-q5m; codex-fixture-audit independently re-verifying at 8249cf3db.",
       "timestamp": "2026-12-31T15:56:50Z"
+    },
+    {
+      "text": "CONFIRMED AGAIN (codex-fixture-audit 1798732798): \u003c\u003c200,1,2,3,4,5,6,7\u003e\u003e unsigned 64-bit decode prints -4034941579171658233 in fz (exit 0) and 14411802494537893383 under Elixir 1.19.5/OTP 28.5.0.1 at ffd84d945 and at develop 8249cf3db, on run, interp and built; probe /tmp/fz-ub4-audit/triage/unsigned64.fz. Silent wrong numeric result stands; the 64-bit design decision is the user's.",
+      "timestamp": "2026-12-31T16:00:12Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "An unsigned 64-bit binary field is returned as a signed integer in Fz",
   "type": "bug",
-  "updated_at": "2026-12-31T15:56:50Z"
+  "updated_at": "2026-12-31T16:00:12Z"
 }
