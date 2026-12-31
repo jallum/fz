@@ -22,11 +22,15 @@
     {
       "text": "bugs-and-cleanup re-probe (1798749172): #1704 at 818fa468f CLEAN: pin2 FIXED; pin.fz/tv.fz still pass; fixtures 02538/02539 pass; break.fz (pin in a closure arriving by message, binary segment sized by a scope variable, pin in a nested receive, pin as map value / list second cell / string, pinned struct vs struct literal, fz-sc8.309 struct built through a function value matched by %S{a: 2, b: nil} and %S{a: a} and Map.put of a declared key): all 16 lines match Elixir byte for byte on interp, run, build. Remaining condition for acceptance: green CI AT 818fa468f. Pre-existing gap found, filed separately: fz-mue.174 (pinned segment size).",
       "timestamp": "2026-12-31T20:33:19Z"
+    },
+    {
+      "text": "CI RED at the rebased head c7a24b1d1 (EP finding 1798757729): distill_telemetry_test derivations 20,001 vs ceiling 19,992 (+9). The ceiling sums the stack's own -69 (fz-ugf.19, measured on an older develop) and fz-xfu.10's +31 (measured without the stack); the two INTERACT. EP investigating the 9 derivations (counts only); first suspect: the semantic-clash resolution in fz-ugf.16 (value_flow.rs now reads dispatch.edges()). CI stopped at that binary: fixture_matrix, fz2_cli merged drain pin, and later binaries UNVERIFIED at c7a24b1d1. NOT MERGEABLE until resolved. Any ceiling move is the user's, with a necessary-and-minimal case.",
+      "timestamp": "2026-12-31T22:55:43Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[EPIC] One relation says what a pattern or guard question proves, on its hit and its miss edge",
   "type": "epic",
-  "updated_at": "2026-12-31T20:33:19Z"
+  "updated_at": "2026-12-31T22:55:43Z"
 }
