@@ -47,7 +47,7 @@ use super::identity::{
     ModuleState, NameableModules, NotedTypeDecl, Raisable, Raised, RootEntry, RootId, RootKind, RootMap,
     SourceDeclarationMap, SourceDeclarations, TypeDeclMap, TypeName, TypeRefMap,
 };
-use super::incoming_inputs::{IncomingInputSource, IncomingInputSources, InputSlot};
+use super::incoming_inputs::{IncomingInputSource, IncomingInputSources, InputSlot, ReturnReceiver, ReturnReceivers};
 use super::keying::{BodyKeying, BodyKeyingMap, InputDemand, InputDemandMap, StaticCalleeMap, StaticReachMap};
 use super::macro_run::{ExpansionAnswer, MacroExpansion, MacroRun, MacroRunOutput};
 use super::module_interface::{
@@ -70,9 +70,9 @@ use super::scope::ScopeSnapshot;
 use super::semantic::{
     ActivationAnalysis, ActivationInput, ActivationInputAlternatives, ActivationInputMap, ActivationInputRow,
     ActivationMap, ActivationSlot, CallSiteAnswer, CallSiteKey, CallSiteMap, CallSiteMembership, CallSiteResolution,
-    CallSiteSummary, CallSiteTargets, CallSiteTargetsMap, CallableConstructionTargetKey, ContributionMap,
-    ContributionReplace, ExecutableRuntimeDemand, JoinContribution, PathResult, RuntimeDemand, RuntimeDemandInputMap,
-    RuntimeDemandTypeProjection, TargetDemandContribution,
+    CallSiteSummary, CallSiteTargets, CallSiteTargetsMap, CallableConstructionKey, CallableConstructionTargetKey,
+    ContributionMap, ContributionReplace, ExecutableRuntimeDemand, JoinContribution, PathResult, RuntimeDemand,
+    RuntimeDemandInputMap, RuntimeDemandTypeProjection, TargetDemandContribution, UnseenCaller,
 };
 use super::source::{QuotedSourceBuilder, QuotedSourceError, QuotedSourceRoot};
 use super::source_publish::first_clause_span;
@@ -239,6 +239,7 @@ pub struct World {
     callsite_targets: CallSiteTargetsMap,
     executable_facts: HashMap<ExecutableKey, std::rc::Rc<super::executable_facts::ExecutableFacts>>,
     callable_construction_targets: HashMap<CallableConstructionTargetKey, ExecutableKey>,
+    unseen_callers: HashMap<CallableConstructionKey, UnseenCaller>,
     /// A projection is a function of its type alone: it reads the type
     /// calculator and no fact, so an entry never goes stale and any job may
     /// add one.
@@ -247,6 +248,7 @@ pub struct World {
     runtime_demand_inputs: HashMap<ExecutableKey, StampedRuntimeDemandInputs>,
     runtime_demand_input_contributions: RuntimeDemandInputMap<Job>,
     incoming_input_contributions: ContributionMap<InputSlot, Job, IncomingInputSources>,
+    return_receiver_contributions: ContributionMap<ExecutableKey, Job, ReturnReceivers>,
     roots: RootMap,
     macro_roots: HashMap<FunctionId, RootId>,
     macro_memos: HashMap<FunctionId, MacroMemo>,
@@ -499,11 +501,13 @@ impl World {
             callsite_targets: CallSiteTargetsMap::new(),
             executable_facts: HashMap::default(),
             callable_construction_targets: HashMap::default(),
+            unseen_callers: HashMap::default(),
             runtime_demand_type_projections: HashMap::default(),
             runtime_demands: HashMap::default(),
             runtime_demand_inputs: HashMap::default(),
             runtime_demand_input_contributions: runtime_demand_asks(),
             incoming_input_contributions: ContributionMap::new(),
+            return_receiver_contributions: ContributionMap::new(),
             roots: RootMap::new(),
             macro_roots: HashMap::default(),
             macro_memos: HashMap::default(),
@@ -880,20 +884,34 @@ impl World {
                 _ => None,
             })
             .collect();
-        let incoming = if waits.is_empty() {
-            self.incoming_input_contributions.conclude_exact(
-                &mut self.types,
-                job.clone(),
-                previous_incoming,
-                effects.incoming_input_contributions,
-            )
-        } else {
-            self.incoming_input_contributions
-                .extend(&mut self.types, job.clone(), effects.incoming_input_contributions)
-        };
+        let incoming = publish_links(
+            &mut self.incoming_input_contributions,
+            &mut self.types,
+            &job,
+            waits.is_empty().then_some(previous_incoming),
+            effects.incoming_input_contributions,
+        );
+        let previous_receivers = previous_output_keys
+            .iter()
+            .filter_map(|fact| match fact {
+                FactKey::ReturnReceivers(executable) => Some(executable.clone()),
+                _ => None,
+            })
+            .collect();
+        let receivers = publish_links(
+            &mut self.return_receiver_contributions,
+            &mut self.types,
+            &job,
+            waits.is_empty().then_some(previous_receivers),
+            effects.return_receiver_contributions,
+        );
         let mut outputs = effects.outputs;
         let mut changed = effects.changed;
         changed.extend(retired_demand_answered);
+        outputs.extend(incoming.output_keys.into_iter().map(FactKey::IncomingInputSlot));
+        changed.extend(incoming.changed_keys.into_iter().map(FactKey::IncomingInputSlot));
+        outputs.extend(receivers.output_keys.into_iter().map(FactKey::ReturnReceivers));
+        changed.extend(receivers.changed_keys.into_iter().map(FactKey::ReturnReceivers));
         let contribution_derivations = if waits.is_empty() {
             let sends = split_runtime_demand_sends(
                 &job,
@@ -903,17 +921,13 @@ impl World {
             );
             outputs.extend(sends.on_the_run);
             changed.extend(sends.on_the_run_changed);
-            outputs.extend(incoming.output_keys.into_iter().map(FactKey::IncomingInputSlot));
-            changed.extend(incoming.changed_keys.into_iter().map(FactKey::IncomingInputSlot));
             sends.apart
         } else {
-            outputs.extend(incoming.output_keys.into_iter().map(FactKey::IncomingInputSlot));
             outputs.extend(
                 runtime_demand_input_outputs
                     .into_iter()
                     .map(FactKey::RuntimeDemandInput),
             );
-            changed.extend(incoming.changed_keys.into_iter().map(FactKey::IncomingInputSlot));
             changed.extend(
                 runtime_demand_input_changed
                     .into_iter()
@@ -1544,6 +1558,13 @@ impl World {
     ) -> Option<&std::rc::Rc<super::executable_facts::ExecutableFacts>> {
         self.fact_revision(&FactKey::ExecutableFacts(key.clone()))?;
         self.executable_facts.get(key)
+    }
+
+    /// Whether an unseen caller may enter the callable, or `None` while nothing
+    /// has looked.
+    pub(crate) fn unseen_caller(&self, key: &CallableConstructionKey) -> Option<UnseenCaller> {
+        self.fact_revision(&FactKey::UnseenCaller(key.clone()))?;
+        self.unseen_callers.get(key).copied()
     }
 
     pub(crate) fn callable_construction_target(&self, key: &CallableConstructionTargetKey) -> Option<&ExecutableKey> {
@@ -3128,6 +3149,14 @@ impl World {
         self.incoming_input_contributions.get(slot).map(|sources| &sources.0)
     }
 
+    /// Everyone who gets what `executable` returns, or `None` while nothing
+    /// has said who does.
+    pub(crate) fn return_receivers(&self, executable: &ExecutableKey) -> Option<&std::rc::Rc<[ReturnReceiver]>> {
+        self.return_receiver_contributions
+            .get(executable)
+            .map(|receivers| &receivers.0)
+    }
+
     pub fn fact_is_settled(&self, key: &FactKey) -> bool {
         self.work_graph.facts().is_settled(&DependencyKey::Fact(key.clone()))
     }
@@ -4184,13 +4213,15 @@ impl World {
             | FactKey::Executable(_)
             | FactKey::ExecutableFacts(_)
             | FactKey::CallableConstructionTarget(_)
+            | FactKey::UnseenCaller(_)
             | FactKey::RuntimeDemandInput(_)
             | FactKey::RuntimeDemand(_)
             | FactKey::RuntimeDemandInputs(_)
             | FactKey::TransportInputs(_)
             | FactKey::TransportReturn(_)
             | FactKey::TransportBody(_)
-            | FactKey::IncomingInputSlot(_) => Some(Self::unresolved_internal_issue(fact)),
+            | FactKey::IncomingInputSlot(_)
+            | FactKey::ReturnReceivers(_) => Some(Self::unresolved_internal_issue(fact)),
         }
     }
 
@@ -4469,6 +4500,25 @@ struct RuntimeDemandSends {
     /// acyclic program's demand settles as it is published instead of waiting
     /// for the drain to break a read cycle.
     apart: Vec<fz_engine::DerivationEffects<super::drive::Derivation, DependencyKey>>,
+}
+
+/// Publishes one job's links. A concluded run replaces the links it published
+/// before, named by `previous`; a waiting run has no `previous` and only adds.
+fn publish_links<K, V>(
+    store: &mut ContributionMap<K, Job, V>,
+    types: &mut Types,
+    job: &Job,
+    previous: Option<HashSet<K>>,
+    links: HashMap<K, V>,
+) -> ContributionReplace<K>
+where
+    K: Clone + Eq + std::hash::Hash + SemanticOrd<Types>,
+    V: super::semantic::JoinContribution<Ctx = Types>,
+{
+    match previous {
+        Some(previous) => store.conclude_exact(types, job.clone(), previous, links),
+        None => store.extend(types, job.clone(), links),
+    }
 }
 
 /// The asks made of each executable's runtime demand, grouped by call cycle:
@@ -4957,6 +5007,12 @@ impl World {
         facts: std::rc::Rc<super::executable_facts::ExecutableFacts>,
     ) -> bool {
         define_changed(&mut self.executable_facts, key, facts)
+    }
+
+    /// Records whether an unseen caller may enter a callable; whether the
+    /// answer changed.
+    pub(crate) fn define_unseen_caller(&mut self, key: CallableConstructionKey, answer: UnseenCaller) -> bool {
+        define_changed(&mut self.unseen_callers, key, answer)
     }
 
     pub(crate) fn define_callable_construction_target(

@@ -127,3 +127,107 @@ fn a_new_transport_publisher_adds_its_sources_without_rebuilding_the_other_publi
         assert_eq!(contributions.get(&slot).unwrap().0.len(), (id - 1) as usize);
     }
 }
+
+/// The demand on a return moves only when a caller asks for something new, so
+/// it cannot tell a reader that another caller arrived. This record can.
+#[test]
+fn every_caller_that_arrives_or_leaves_moves_who_receives_a_return() {
+    let mut world = World::new();
+    let callee = executable(&mut world, 1);
+    let fact = FactKey::ReturnReceivers(callee.clone());
+    let receives = |world: &World, caller: &ExecutableKey| JobEffects {
+        return_receiver_contributions: HashMap::from_iter([(
+            callee.clone(),
+            ReturnReceivers::new(
+                HashSet::from_iter([ReturnReceiver {
+                    executable: caller.clone(),
+                    value: ValueId::from_u32(1),
+                }]),
+                world.types(),
+            ),
+        )]),
+        ..Default::default()
+    };
+    let mut revisions = vec![world.fact_revision(&fact)];
+    let callers = [2, 3, 4].map(|id| executable(&mut world, id));
+    for caller in &callers {
+        let effects = receives(&world, caller);
+        world.complete_job(Job::DeriveRuntimeDemand(caller.clone()), effects);
+        revisions.push(world.fact_revision(&fact));
+    }
+    world.complete_job(Job::DeriveRuntimeDemand(callers[0].clone()), JobEffects::default());
+    revisions.push(world.fact_revision(&fact));
+    assert_eq!(
+        revisions.iter().collect::<HashSet<_>>().len(),
+        revisions.len(),
+        "{revisions:?}"
+    );
+    assert_eq!(
+        world
+            .return_receivers(&callee)
+            .unwrap()
+            .iter()
+            .map(|receiver| receiver.executable.clone())
+            .collect::<HashSet<_>>(),
+        HashSet::from_iter(callers[1..].iter().cloned()),
+    );
+}
+
+/// `pick` returns a function to two callers, and `held` is handed to a process
+/// that calls it later. A walk that follows a returned value must find each of
+/// them, and must be told that nobody receives a return nobody asks for.
+#[test]
+fn a_compiled_program_records_each_call_result_and_each_callable_that_receives_a_return() {
+    use crate::compiler2::drive_harness::Drive;
+    use crate::compiler2::dump::DumpStage;
+    let settled = Drive::source(
+        "return_receivers.fz",
+        "def pick(n), do: fn (x) -> x + n end\n\
+         def left(), do: pick(1).(2)\n\
+         def right(), do: pick(3).(4)\n\
+         def main() do\n  held = fn () -> left() end\n  spawn(held)\n  right()\nend\n",
+    )
+    .dump_stage(DumpStage::Backend);
+    let world = settled.world();
+    let receivers_of = |name: &str| {
+        let function = settled.function(name, u64::from(name == "pick"));
+        let mut found = Vec::new();
+        for (executable, _) in world.runtime_demand_facts() {
+            if executable.activation.function == function {
+                found.extend(
+                    world
+                        .return_receivers(executable)
+                        .expect("a settled record")
+                        .iter()
+                        .cloned(),
+                );
+            }
+        }
+        found
+    };
+    let named = |receivers: &[ReturnReceiver]| {
+        receivers
+            .iter()
+            .map(|receiver| receiver.executable.activation.function)
+            .collect::<HashSet<_>>()
+    };
+    let pick = receivers_of("pick");
+    let is_a_callable = |receiver: &ReturnReceiver| {
+        world
+            .executable_facts(&receiver.executable)
+            .is_some_and(|facts| facts.callable_origin(receiver.value).is_some())
+    };
+    assert!(!pick.iter().any(is_a_callable), "{pick:?}");
+    assert_eq!(
+        named(&pick).len(),
+        2,
+        "both callers receive the function: {:?}",
+        named(&pick)
+    );
+    assert_eq!(receivers_of("main"), [], "the program's own return has no receiver");
+    let through_a_callable = world
+        .runtime_demand_facts()
+        .flat_map(|(executable, _)| world.return_receivers(executable).unwrap().iter())
+        .any(is_a_callable);
+    assert!(through_a_callable, "`held` is entered through the callable main builds");
+}

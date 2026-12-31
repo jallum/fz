@@ -2464,6 +2464,11 @@ fn write_transport_layout_fields(out: &mut String, layout: crate::compiler2::tra
     }
 }
 
+fn write_callable_construction_key(out: &mut String, key: &crate::compiler2::CallableConstructionKey) {
+    write_executable_key(out, &key.owner);
+    write_id_field(out, "value", key.value.as_u32());
+}
+
 fn write_callable_construction_target_key(out: &mut String, key: &crate::compiler2::CallableConstructionTargetKey) {
     write_executable_key(out, &key.owner);
     write_id_field(out, "value", key.value.as_u32());
@@ -2614,6 +2619,7 @@ fn write_job_identity(out: &mut String, job: &crate::compiler2::Job) {
         }
         Job::DeriveExecutableReach(seed) => write_executable_reach_identity(out, seed),
         Job::DeriveCallableConstructionTarget(key) => write_callable_construction_target_key(out, key),
+        Job::DeriveUnseenCaller(key) => write_callable_construction_key(out, key),
     }
 }
 
@@ -2663,6 +2669,7 @@ fn write_fact_identity(out: &mut String, fact: &crate::compiler2::FactKey) {
         }
         FactKey::CallSiteTargets(key) => write_callsite_key_identity(out, key),
         FactKey::CallableConstructionTarget(key) => write_callable_construction_target_key(out, key),
+        FactKey::UnseenCaller(key) => write_callable_construction_key(out, key),
         FactKey::Executable(key)
         | FactKey::ExecutableFacts(key)
         | FactKey::RuntimeDemandInput(key)
@@ -2670,7 +2677,8 @@ fn write_fact_identity(out: &mut String, fact: &crate::compiler2::FactKey) {
         | FactKey::TransportInputs(key)
         | FactKey::TransportReturn(key)
         | FactKey::TransportBody(key)
-        | FactKey::RuntimeDemandInputs(key) => write_executable_key(out, key),
+        | FactKey::RuntimeDemandInputs(key)
+        | FactKey::ReturnReceivers(key) => write_executable_key(out, key),
         FactKey::ExecutableReach(seed) => write_executable_reach_identity(out, seed),
         FactKey::IncomingInputSlot(slot) => {
             write_executable_key(out, &slot.executable);
@@ -2930,10 +2938,12 @@ fn fact_kind(fact: &crate::compiler2::FactKey) -> &'static str {
         FactKey::Executable(_) => "Executable",
         FactKey::ExecutableFacts(_) => "ExecutableFacts",
         FactKey::CallableConstructionTarget(_) => "CallableConstructionTarget",
+        FactKey::UnseenCaller(_) => "UnseenCaller",
         FactKey::RuntimeDemandInput(_) => "RuntimeDemandInput",
         FactKey::RuntimeDemand(_) => "RuntimeDemand",
         FactKey::RuntimeDemandInputs(_) => "RuntimeDemandInputs",
         FactKey::IncomingInputSlot(_) => "IncomingInputSlot",
+        FactKey::ReturnReceivers(_) => "ReturnReceivers",
     }
 }
 
@@ -2969,6 +2979,7 @@ pub(crate) fn job_kind(job: &crate::compiler2::Job) -> &'static str {
         Job::AnalyzeActivation(_) => "AnalyzeActivation",
         Job::DeriveExecutableFacts(_) => "DeriveExecutableFacts",
         Job::DeriveCallableConstructionTarget(_) => "DeriveCallableConstructionTarget",
+        Job::DeriveUnseenCaller(_) => "DeriveUnseenCaller",
         Job::DeriveRuntimeDemand(_) => "DeriveRuntimeDemand",
     }
 }

@@ -18,6 +18,7 @@ fn generic_extern_effects_do_not_depend_on_privileged_symbol_spellings() {
         ret: crate::fz_ir::ExternReturn::Scalar(ExternTy::Unit),
         raises: None,
         projects: None,
+        borrows: false,
     };
     let empty_body = LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new(), 0);
     let expected_local = EffectSummary {

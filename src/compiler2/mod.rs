@@ -14,6 +14,7 @@ mod definition_cycle;
 mod definition_time;
 #[cfg(test)]
 mod definition_time_test;
+mod derived_view;
 pub(crate) mod dispatch;
 mod dispatch_reachability;
 mod drive;
@@ -69,6 +70,7 @@ mod type_equations;
 mod type_expr;
 mod typedef;
 use fz_types as types;
+mod value_flow;
 mod value_map;
 mod value_set;
 mod value_sources;
@@ -121,13 +123,13 @@ pub(crate) use product_drive::FailedUnsettled;
 pub(crate) use pull::{ProductKey, ProductScope, PullSession};
 pub use reach::{CallChain, ReachSeed};
 pub use scope::ScopeSnapshot;
-pub(crate) use semantic::CallableConstructionTargetKey;
 pub use semantic::{
     ActivationAnalysis, ActivationMap, ActivationSlot, CallSiteAnswer, CallSiteKey, CallSiteMap, CallSiteResolution,
     CallSiteSummary, CallTargetSummary, CallableDemand, CallableFlowFact, CallableSurface, ContributionMap,
     ContributionReplace, EntryReachability, ExecutableRuntimeDemand, NoReturnWhy, PathResult, RuntimeDemand,
     SelectedCallee, ShapeDemand, UndefinedFunction, UnknownWhy,
 };
+pub(crate) use semantic::{CallableConstructionKey, CallableConstructionTargetKey};
 pub use source::{
     Horizon, QuotedAstNode, QuotedSourceBuilder, QuotedSourceCursor, QuotedSourceError, QuotedSourceHeap,
     QuotedSourceKey, QuotedSourceMetadata, QuotedSourceRoot,

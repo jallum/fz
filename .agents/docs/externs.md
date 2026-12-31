@@ -807,8 +807,9 @@ the pair is physical only: no fz tuple is built, and no declaration spells it.
   literal string: an interpolated one is refused. The exception is a module
   alias. `reason:` is optional, between the two: the atom of the Erlang reason
   a `catch` binds for the failure (`:badarith`); without one a `catch` binds
-  the struct. The tail takes one option, `raises:`, `delivers:`, `projects:` or `reads:` (below)
-  (`parse_extern_option`). The parts ride the
+  the struct. The tail takes one of `raises:`, `delivers:`, `projects:` and
+  `reads:` (below) (`parse_extern_option`), and `borrows: true` alone or ahead
+  of `raises:` (`parse_extern_options`). The parts ride the
   quoted extern map as `raises`, `reason` and `message`, and `decode_extern_fn`
   carries them on `FunctionSurface::extern_raises` as `ExternRaises`, with the
   span of the alias.
@@ -964,6 +965,34 @@ value resolved to is one function (`callee_function`).
 
 `reads:` is separate from `projects:`, which names an integer property a guard
 compares with a constant and changes no return.
+
+### A call that only borrows its arguments
+
+The compiler cannot see what native code does with a value. `fz_inspect` looks
+at it and forgets it. `fz_send` copies it to another process, where a function
+in it can be called with anything. The compiler assumes the second unless the
+declaration promises the first:
+
+```fz
+extern "fz" defp fz_map_put(map, stored_value, stored_value) :: map, borrows: true
+extern "fz" defp fz_send(pid, stored_value) :: unit
+```
+
+`borrows: true` says that what the extern is given comes back at most in its
+result. `projects:` and `reads:` say as much already, so an extern with one of
+them needs no `borrows:`. `FunctionSurface::extern_only_borrows` is the one
+place the three are joined, and `LoweredExtern::borrows` carries the answer.
+
+Only a function can be called later, so the promise matters only for a
+parameter that can be or hold one: one that takes a whole value
+(`ExternTy::takes_a_whole_value`). An extern of numbers, binaries or pointers
+needs no mark. Where the promise does matter, leaving it out is safe: a function
+passed to it gets an entry that takes any argument (see
+[A function handed to a caller nobody sees](semantic-fixpoint.md#a-function-handed-to-a-caller-nobody-sees)),
+which costs code and loses nothing. Writing it on an extern that passes a value
+on is a false promise, and the function can then run on a value it was not
+compiled for. An extern that borrows one argument and passes on another is
+left unmarked.
 
 ### A call that delivers its argument
 
@@ -1203,7 +1232,8 @@ Passing a value to an extern **borrows** it: extern argument lowering never sets
 a list alias bit and never marks a value published (see the alias-bit model in
 [`any-value`](any-value.md)). So an extern argument stays unaliased and
 owned-cons-reusable. An extern that needs a value after it returns must copy it
-into storage it owns.
+into storage it owns. Whether it does copy one, and hands the copy to other
+code, is what [`borrows:`](#a-call-that-only-borrows-its-arguments) declares.
 
 ## Wire return vs fz-visible return
 

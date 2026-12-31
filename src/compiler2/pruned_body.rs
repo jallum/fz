@@ -1,9 +1,6 @@
 //! An executable's body with every clause and entry its analysis proved
 //! unreachable removed.
 
-use std::cell::OnceCell;
-use std::fmt;
-
 use crate::fast_hash::{HashMap, HashSet};
 
 use super::body::{
@@ -26,7 +23,7 @@ pub(crate) fn original_entry_id(original_entry_ids: &[ControlEntryId], entry: Co
 /// The executable's body with every clause and entry its analysis proved
 /// unreachable removed. Every transport position an artifact asks for is a
 /// position of this body.
-fn prune_executable_body(facts: &ExecutableFacts) -> PrunedLoweredBody {
+pub(super) fn prune_executable_body(facts: &ExecutableFacts) -> PrunedLoweredBody {
     // An extern has no clauses or entries to prune: `analysis` may still
     // carry reachability evidence keyed to a body this executable does not
     // have, and clause ids from that evidence do not index into an empty body.
@@ -233,37 +230,6 @@ fn reindex_entries(
             }
             LoweredTail::Unreachable => {}
         }
-    }
-}
-
-/// An executable's pruned body, derived the first time anyone asks and
-/// remembered with the facts it is a view of. Facts are immutable once
-/// published, so the view cannot go stale; it takes no part in what makes two
-/// facts equal.
-#[derive(Default)]
-pub(crate) struct PrunedBodyMemo(OnceCell<PrunedLoweredBody>);
-
-impl PrunedBodyMemo {
-    pub(super) fn of(&self, facts: &ExecutableFacts) -> &PrunedLoweredBody {
-        self.0.get_or_init(|| prune_executable_body(facts))
-    }
-}
-
-impl PartialEq for PrunedBodyMemo {
-    fn eq(&self, _: &Self) -> bool {
-        true
-    }
-}
-
-impl Clone for PrunedBodyMemo {
-    fn clone(&self) -> Self {
-        Self::default()
-    }
-}
-
-impl fmt::Debug for PrunedBodyMemo {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("PrunedBodyMemo")
     }
 }
 

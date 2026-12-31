@@ -238,7 +238,7 @@ defmodule :maps do
   def put(key, value, map) when is_map(map), do: fz_map_put(map, key, value)
   def put(_key, _value, map), do: __raise__(%BadMapError{term: map}, {:badmap, map})
 
-  extern "fz" defp fz_map_put(map, stored_value, stored_value) :: map
+  extern "fz" defp fz_map_put(map, stored_value, stored_value) :: map, borrows: true
 
   @doc """
   Merges `a` and `b` into one map. Where both have a key, `b`'s value wins.
@@ -281,5 +281,5 @@ defmodule :maps do
   defp from_list_failed(:not_a_proper_list), do: Kernel.__badarg__("not a proper list")
   defp from_list_failed(:not_a_list), do: Kernel.__badarg__("not a list")
 
-  extern "fz" defp fz_map_from_list(stored_value) :: map | :not_a_pair | :not_a_proper_list | :not_a_list
+  extern "fz" defp fz_map_from_list(stored_value) :: map | :not_a_pair | :not_a_proper_list | :not_a_list, borrows: true
 end

@@ -1,0 +1,32 @@
+#---
+# purpose: "A process ends with a closure as its reason, by exit, by an uncaught throw and by another process, and the monitor calls it"
+# kind: run
+# oracle: self
+# oracle.stamp: 457a229277331585
+#---
+defmodule Main do
+  def wait() do
+    receive do
+      :never -> :ok
+    end
+  end
+
+  def call_reason(ref) do
+    receive do
+      {:DOWN, ^ref, :process, _pid, {{:nocatch, g}, _stack}} -> IO.inspect({:threw, g.(fn x -> x + 1 end)})
+      {:DOWN, ^ref, :process, _pid, g} -> IO.inspect({:ended, g.(fn x -> x + 1 end)})
+    end
+  end
+
+  def main() do
+    {_pid, ref} = spawn_monitor(fn -> exit(fn f -> f.(1) + 10 end) end)
+    call_reason(ref)
+    {_pid, ref} = spawn_monitor(fn -> throw(fn f -> f.(2) + 20 end) end)
+    call_reason(ref)
+    {pid, ref} = spawn_monitor(fn -> wait() end)
+    Process.exit(pid, fn f -> f.(3) + 30 end)
+    call_reason(ref)
+  end
+end
+
+Main.main()

@@ -17,12 +17,14 @@ use super::super::executable_facts::{
 #[cfg(test)]
 use super::super::executable_facts::{TransportOrigin, collect_value_origins};
 use super::super::identity::{ExecutableKey, ExecutableNeed, FunctionId};
-use super::super::incoming_inputs::{IncomingInputRole, IncomingInputSource, IncomingInputSources, InputSlot};
+use super::super::incoming_inputs::{
+    IncomingInputRole, IncomingInputSource, IncomingInputSources, InputSlot, ReturnReceiver, ReturnReceivers,
+};
 use super::super::pruned_body::as_run;
 use super::super::semantic::{
-    CallableConstructionTargetKey, CallableDemand, CallableFlowEdge, CallableFlowFact, CallableSurface, CallableTarget,
-    ExecutableRuntimeDemand, RuntimeDemand, SettledCallSite, ShapeDemand, TargetDemandContribution, callee_check,
-    ground_dispatch_surfaces,
+    CallableConstructionKey, CallableConstructionTargetKey, CallableDemand, CallableFlowEdge, CallableFlowFact,
+    CallableSurface, CallableTarget, ExecutableRuntimeDemand, RuntimeDemand, SettledCallSite, ShapeDemand,
+    TargetDemandContribution, UnseenCaller, callee_check, ground_dispatch_surfaces,
 };
 use super::super::types::{Ty, Types};
 use super::super::world::World;
@@ -175,6 +177,9 @@ struct CallableFlowPlan {
     direct_edges: Vec<CallableFlowEdge>,
     first_class_surfaces: BTreeSet<CallableSurface>,
     first_class_edges: Vec<CallableFlowEdge>,
+    /// Whether a parameter no visible call types depends on who else may call
+    /// the callable.
+    asks_unseen_caller: bool,
     opaque: bool,
     escape: bool,
 }
@@ -329,6 +334,17 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
             uses.wait(fact);
         }
     }
+    for plan in plans.iter().filter(|plan| plan.asks_unseen_caller) {
+        let asked = CallableConstructionKey {
+            owner: executable.clone(),
+            value: plan.value,
+        };
+        let fact = FactKey::UnseenCaller(asked.clone());
+        uses.read(fact.clone());
+        if world.unseen_caller(&asked).is_none() {
+            uses.wait(fact);
+        }
+    }
     let (reads, waits) = uses.into_reads_waits();
     let waits = waits.into_iter().collect::<Vec<_>>();
     finish_callable_flows(plans, &mut derived.demand);
@@ -384,13 +400,17 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
         answers.unanswered
     );
     let mut incoming = HashMap::default();
+    let mut receivers = HashMap::default();
     if has_owner {
         collect_callsite_input_sources(world, executable, &facts, &mut incoming);
+        collect_call_result_receivers(executable, &facts, &mut receivers);
         if !blocked {
             collect_callable_capture_input_sources(executable, &demand, &mut incoming);
+            collect_callable_return_receivers(executable, &demand, &mut receivers);
         }
     }
     if !blocked {
+        receivers.entry(executable.clone()).or_default();
         for semantic_index in 0..executable.input_len(world.types()) {
             incoming
                 .entry(InputSlot {
@@ -403,6 +423,10 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
     let incoming_input_contributions = incoming
         .into_iter()
         .map(|(slot, sources)| (slot, IncomingInputSources::new(sources, world.types())))
+        .collect();
+    let return_receiver_contributions = receivers
+        .into_iter()
+        .map(|(callee, receivers)| (callee, ReturnReceivers::new(receivers, world.types())))
         .collect();
     let runtime_demand_input_contributions = if has_owner {
         contributions.into_iter().collect::<Vec<_>>()
@@ -465,6 +489,7 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
         waits,
         runtime_demand_input_contributions,
         incoming_input_contributions,
+        return_receiver_contributions,
         ..JobEffects::default()
     })
 }
@@ -988,6 +1013,51 @@ fn collect_callable_capture_input_sources(
     }
 }
 
+/// Each call this executable makes gets what its targets return.
+fn collect_call_result_receivers(
+    executable: &ExecutableKey,
+    facts: &ExecutableFacts,
+    receivers: &mut HashMap<ExecutableKey, HashSet<ReturnReceiver>>,
+) {
+    for (callsite, summary) in &facts.callsites {
+        let Some(result) = facts.body.call_result(*callsite) else {
+            continue;
+        };
+        let need = facts
+            .callsite_needs
+            .get(callsite)
+            .copied()
+            .unwrap_or(ExecutableNeed::Value);
+        for callee in local_call_targets(summary, need) {
+            receivers.entry(callee).or_default().insert(ReturnReceiver {
+                executable: executable.clone(),
+                value: result,
+            });
+        }
+    }
+}
+
+/// Whoever calls a callable this executable builds gets what its entries
+/// return. A call that names its target records itself; these are the entries
+/// a call reaches only through the callable.
+fn collect_callable_return_receivers(
+    executable: &ExecutableKey,
+    demand: &ExecutableRuntimeDemand,
+    receivers: &mut HashMap<ExecutableKey, HashSet<ReturnReceiver>>,
+) {
+    for (value, flow) in &demand.callable_flows {
+        for edge in &flow.first_class_edges {
+            receivers
+                .entry(edge.resolution.clone())
+                .or_default()
+                .insert(ReturnReceiver {
+                    executable: executable.clone(),
+                    value,
+                });
+        }
+    }
+}
+
 fn direct_local_targets(facts: &ExecutableFacts) -> HashSet<ExecutableKey> {
     let mut targets = HashSet::default();
     for (callsite, summary) in &facts.callsites {
@@ -1109,6 +1179,27 @@ fn plan_callable_flows(
         // in grounding the surfaces that do.
         let takes_producer_arity = |surface: &&CallableSurface| surface.inputs.len() == producer_arity;
         named_surfaces.retain(|surface| takes_producer_arity(&surface));
+        let asks_unseen_caller = named_surfaces
+            .iter()
+            .any(|surface| types.key_has_open_vars(&surface.inputs));
+        if asks_unseen_caller {
+            let asked = CallableConstructionKey {
+                owner: executable.clone(),
+                value,
+            };
+            named_surfaces = match world.unseen_caller(&asked) {
+                Some(UnseenCaller::NoneFound) => named_surfaces,
+                Some(UnseenCaller::MayEnter) => named_surfaces
+                    .iter()
+                    .map(|surface| as_an_unseen_caller_enters(types, facts.demand_types.any, surface))
+                    .collect(),
+                // The surfaces left out come back with the answer.
+                None => named_surfaces
+                    .into_iter()
+                    .filter(|surface| !types.key_has_open_vars(&surface.inputs))
+                    .collect(),
+            };
+        }
         let first_class_surfaces = ground_dispatch_surfaces(
             types,
             &named_surfaces,
@@ -1142,11 +1233,24 @@ fn plan_callable_flows(
             direct_edges,
             first_class_surfaces,
             first_class_edges,
+            asks_unseen_caller,
             opaque: value_demand.callable.opaque,
             escape: value_demand.callable.escape,
         });
     }
     (plans, requested, unresolved)
+}
+
+/// `surface` as a caller the compiler cannot see enters it. That caller may
+/// pass anything, so a parameter no visible call has typed is `any` here.
+fn as_an_unseen_caller_enters(types: &Types, any: Ty, surface: &CallableSurface) -> CallableSurface {
+    CallableSurface {
+        inputs: surface
+            .inputs
+            .iter()
+            .map(|&input| if types.has_open_vars(&input) { any } else { input })
+            .collect(),
+    }
 }
 
 /// The edges from the callable `value` builds to the targets it can reach.

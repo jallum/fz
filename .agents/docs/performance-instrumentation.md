@@ -256,6 +256,11 @@ chain with one starting path, each visit checks only its delivered input
 and its own definitions. Keeping every earlier call result alive until a
 final sum therefore adds no repeated scans of those results.
 
+`fz.compiler2.unseen_caller.walk` is emitted once per answered
+`DeriveUnseenCaller` run. `places` counts the values, inputs and returns the
+walk visited, each once, and `may_enter` is `1` when a caller outside the
+program can enter the callable. An answer of `1` stops the walk early.
+
 `fz.compiler2.runtime_demand.walk` is emitted once per `DeriveRuntimeDemand` run,
 after the run has also resolved which call results flow into which values, and
 carries a second measurement, `sources_inspected`: how many values runtime

@@ -105,6 +105,7 @@ fn function_surface_with_int(name: &str, value: i64) -> FunctionSurface {
         extern_constraints: vec![],
         extern_raises: None,
         extern_delivers: None,
+        extern_borrows: false,
         extern_projects: None,
         extern_reads: None,
         variadic: false,

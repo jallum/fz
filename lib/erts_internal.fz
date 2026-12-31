@@ -53,7 +53,7 @@ defmodule :erts_internal do
 
   defp ordered_batch(_path, _map, _left), do: :erlang.error(:badarg)
 
-  extern "fz" defp fz_map_next_batch(map, integer) :: {any, any, any}
+  extern "fz" defp fz_map_next_batch(map, integer) :: {any, any, any}, borrows: true
 
   @doc """
   Compares two terms in the exact term order, the order a map keeps its keys
@@ -73,5 +73,5 @@ defmodule :erts_internal do
   @spec cmp_term(any, any) :: integer
   def cmp_term(a, b), do: fz_cmp_term(a, b)
 
-  extern "fz" defp fz_cmp_term(stored_value, stored_value) :: integer
+  extern "fz" defp fz_cmp_term(stored_value, stored_value) :: integer, borrows: true
 end

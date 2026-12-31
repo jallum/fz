@@ -163,7 +163,7 @@ pub(super) fn scope_code(
                 ..JobEffects::default()
             })
         }
-        ScopePublication::Blocked(effects) => Ok(effects),
+        ScopePublication::Blocked(effects) => Ok(*effects),
     }
 }
 
@@ -263,7 +263,7 @@ pub(super) fn define_module(
                     ..JobEffects::default()
                 })
             }
-            ScopePublication::Blocked(effects) => Ok(effects),
+            ScopePublication::Blocked(effects) => Ok(*effects),
         };
     }
 

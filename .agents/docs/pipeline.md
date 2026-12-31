@@ -772,6 +772,13 @@ source allocation. Equal publication preserves allocation and revision;
 unrelated edges cannot invalidate the slot. There is no relation product or
 root-wide relation inventory.
 
+`ReturnReceivers(E)` is the same record for returns: who gets what `E` returns,
+as the result value of a call or through a callable that can enter `E`. The
+same run publishes both, and every executable claims its own empty entry.
+`UnseenCaller(owner, value)` follows both records to say whether code outside
+the program can call the callable `owner` builds at `value` (see
+[semantic fixpoint](semantic-fixpoint.md#a-function-handed-to-a-caller-nobody-sees)).
+
 Each executable owns three transport facts, all scoped to its root. Its
 interface is the positions another executable reads, and it is two facts:
 `TransportInputs(E)` holds the layouts at `ExecutableInput` and

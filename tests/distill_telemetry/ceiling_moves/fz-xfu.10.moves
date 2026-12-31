@@ -1,0 +1,4 @@
+# Each function with a parameter no visible call typed is asked once whether a
+# caller outside the program can enter it; rise accepted by the user
+derivations +31
+reads handed +1909

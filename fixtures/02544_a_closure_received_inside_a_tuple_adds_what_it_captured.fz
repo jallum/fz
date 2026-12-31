@@ -1,0 +1,14 @@
+#---
+# purpose: "A closure sent inside a tuple calls the function it is handed with the number it captured, and adds that number"
+# kind: run
+# oracle: self
+# oracle.stamp: e09f00b791b5246e
+#---
+defmodule Main do
+  def main() do
+    k = 5
+    send(self(), {:job, fn f -> f.(k) + k end})
+    receive do {:job, g} -> IO.inspect(g.(fn x -> x * 2 end)) end
+  end
+end
+Main.main()

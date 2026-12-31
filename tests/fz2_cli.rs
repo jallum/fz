@@ -2332,6 +2332,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             // Each program settles what it can raise: the fixture's program, and the program of a
             // macro that raises.
             ("Raisable", 2),
+            ("ReturnReceivers", 20),
             ("ReturnType", 31),
             ("RuntimeDemand", 19),
             ("RuntimeDemandInput", 15),

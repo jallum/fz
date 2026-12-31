@@ -722,6 +722,30 @@ impl CallableSurface {
     }
 }
 
+/// One place that builds a callable: the value `value` of `owner`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct CallableConstructionKey {
+    pub(crate) owner: ExecutableKey,
+    pub(crate) value: ValueId,
+}
+
+impl SemanticOrd<Types> for CallableConstructionKey {
+    fn semantic_cmp(&self, other: &Self, types: &Types) -> Ordering {
+        self.owner
+            .semantic_cmp(&other.owner, types)
+            .then_with(|| self.value.cmp(&other.value))
+    }
+}
+
+/// Whether a caller the compiler cannot see may enter a callable. There is no
+/// "no": code still to be analyzed can always hand the callable on, so until
+/// the drive settles the other answer is only that no such caller was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnseenCaller {
+    NoneFound,
+    MayEnter,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CallableConstructionTargetKey {
     pub(crate) owner: ExecutableKey,

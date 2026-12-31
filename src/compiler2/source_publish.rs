@@ -64,7 +64,7 @@ pub(crate) enum ScopePublication {
         changed: Changed,
         interface: ModuleInterface,
     },
-    Blocked(JobEffects),
+    Blocked(Box<JobEffects>),
 }
 
 struct PendingType {
@@ -651,12 +651,12 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     fn publish(mut self, surface: &ScopeSurface) -> Result<ScopePublication, FatalError> {
         let context = FragmentPublicationContext::module_surface(self.current_module);
         if let Some(blocked) = self.apply_surface_fragment(surface, &context)? {
-            return Ok(ScopePublication::Blocked(blocked));
+            return Ok(ScopePublication::Blocked(Box::new(blocked)));
         }
         self.publish_script_main()?;
         self.publish_program_entry()?;
         if let Some(blocked) = self.publish_module_info()? {
-            return Ok(ScopePublication::Blocked(self.blocked_effects(blocked)));
+            return Ok(ScopePublication::Blocked(Box::new(self.blocked_effects(blocked))));
         }
         Ok(self.complete())
     }

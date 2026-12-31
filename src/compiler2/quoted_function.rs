@@ -275,6 +275,7 @@ pub(crate) fn derive_function_surface(
         variadic: false,
         extern_raises: None,
         extern_delivers: None,
+        extern_borrows: false,
         extern_projects: None,
         extern_reads: None,
         attrs,
@@ -339,6 +340,7 @@ fn decode_extern_fn(
         ),
         None => None,
     };
+    let extern_borrows = details.map_value("borrows")?.is_some();
     let extern_projects = match details.map_value("projects")? {
         Some(property) => Some(
             ProjectedProperty::from_name(property.atom_name()?.as_str()).ok_or_else(|| {
@@ -379,6 +381,7 @@ fn decode_extern_fn(
         variadic,
         extern_raises,
         extern_delivers,
+        extern_borrows,
         extern_projects,
         extern_reads,
         attrs,

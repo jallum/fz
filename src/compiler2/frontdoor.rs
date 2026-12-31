@@ -639,10 +639,10 @@ impl<'t> FrontDoorParser<'t> {
             return self.err("expected extern return type after `::`");
         }
         let ret = token_payload::encode_tokens(&self.builder, ret)?;
-        let option = if self.eat(&Tok::Comma) {
-            Some(self.parse_extern_option(&abi)?)
+        let (borrows, option) = if self.eat(&Tok::Comma) {
+            self.parse_extern_options(&abi)?
         } else {
-            None
+            (false, None)
         };
         let mut constraints = Vec::new();
         if self.eat(&Tok::When) {
@@ -682,6 +682,9 @@ impl<'t> FrontDoorParser<'t> {
         if !constraints.is_empty() {
             entries.push((self.builder.atom("when"), self.builder.list(&constraints)));
         }
+        if borrows {
+            entries.push((self.builder.atom("borrows"), self.builder.bool(true)));
+        }
         match option {
             Some(ExternOption::Raises {
                 exception,
@@ -708,20 +711,48 @@ impl<'t> FrontDoorParser<'t> {
         ))
     }
 
-    /// The one option an extern may carry after its return type: `raises:`
+    /// What an extern says after its return type: `borrows: true`, when what it
+    /// is given comes back at most in its result, or one other option. One that
+    /// borrows can still fail, so `raises:` may follow it. `projects:` and
+    /// `reads:` already say as much, and `delivers:` says the opposite.
+    fn parse_extern_options(&mut self, abi: &str) -> Result<(bool, Option<ExternOption>), FrontDoorError> {
+        self.skip_newlines();
+        if !matches!(self.peek(), Tok::KwKey(key) if key == "borrows") {
+            return Ok((false, Some(self.parse_extern_option(abi)?)));
+        }
+        self.advance();
+        if !self.eat(&Tok::True) {
+            let got = describe_token(self.bump());
+            return self.err(format!(
+                "`borrows:` takes `true`: an extern that does not say so may keep or pass on what it is given, got {got}"
+            ));
+        }
+        if !self.eat(&Tok::Comma) {
+            return Ok((true, None));
+        }
+        self.skip_newlines();
+        match self.bump() {
+            Tok::KwKey(key) if key == "raises" => Ok((true, Some(self.parse_extern_raises(abi)?))),
+            other => Err(self.error(format!(
+                "only `raises:` goes with `borrows: true`, got {}",
+                describe_token(other)
+            ))),
+        }
+    }
+
+    /// The one option an extern may carry besides `borrows:`: `raises:`
     /// for a result that can fail, `delivers:` for a call that hands its
     /// argument to the nearest handler, `projects:` for a call that reads
     /// one property of its argument and nothing else, or `reads:` for a call
     /// that lists the keys, values or entries of its map.
     fn parse_extern_option(&mut self, abi: &str) -> Result<ExternOption, FrontDoorError> {
-        self.skip_newlines();
         match self.bump() {
             Tok::KwKey(key) if key == "raises" => self.parse_extern_raises(abi),
             Tok::KwKey(key) if key == "delivers" => self.parse_extern_delivers(),
             Tok::KwKey(key) if key == "projects" => self.parse_extern_projects(),
             Tok::KwKey(key) if key == "reads" => self.parse_extern_reads(),
             other => Err(self.error(format!(
-                "expected `raises:`, `delivers:`, `projects:` or `reads:` after the extern return type, got {}; an extern takes one of them",
+                "expected `borrows:`, `raises:`, `delivers:`, `projects:` or `reads:` after the extern return type, got {}",
                 describe_token(other)
             ))),
         }

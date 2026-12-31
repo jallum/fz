@@ -607,7 +607,7 @@ defmodule Macro do
     raise(ArgumentError, "cannot escape #{inspect(value)}. The supported values are: lists, tuples, maps, atoms, numbers, bitstrings and remote functions in the format &Mod.fun/arity")
   end
 
-  extern "fz" defp fz_function_name(fun) :: {atom, atom, non_neg_integer} | nil
+  extern "fz" defp fz_function_name(fun) :: {atom, atom, non_neg_integer} | nil, borrows: true
 
   @spec escape_list(maybe_improper_list(any, any)) :: [any]
   defp escape_list([]), do: []
