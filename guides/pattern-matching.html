@@ -160,6 +160,16 @@ runs <em>after</em> the structural tests for that clause have passed:</p>
 <span class="kw">def</span> <span class="fn">classify</span>(<span class="num">0</span>),      <span class="kw">do</span>: <span class="atm">:zero</span>
 <span class="kw">def</span> <span class="fn">classify</span>(n) <span class="kw">when</span> n &gt; <span class="num">0</span>, <span class="kw">do</span>: <span class="atm">:positive</span></pre>
 
+<p>A <code>with</code> clause takes a guard too, after its pattern. A value
+the guard refuses goes to <code>else</code> like one the pattern refuses:</p>
+
+<pre><span class="kw">with</span> {<span class="atm">:ok</span>, v} <span class="kw">when</span> <span class="fn">is_integer</span>(v) &lt;- x <span class="kw">do</span>
+  v
+<span class="kw">else</span>
+  {<span class="atm">:ok</span>, other} -&gt; {<span class="atm">:not_an_integer</span>, other}
+  <span class="atm">:none</span>        -&gt; <span class="atm">:nothing</span>
+<span class="kw">end</span></pre>
+
 <p>Guards are restricted to things the matcher can safely evaluate
 itself: arithmetic, comparisons, boolean
 connectives, simple field access, calls to user-defined guard

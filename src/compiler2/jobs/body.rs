@@ -611,8 +611,11 @@ fn collect_local_dispatch_requirements(
         Expr::With(bindings, body, else_clauses) => {
             for binding in bindings {
                 match binding {
-                    WithBinding::Match(pattern, expr) => {
+                    WithBinding::Match { pattern, guard, expr } => {
                         collect_local_pattern_requirements(world, tel, namespace, user, owner, pattern, reads, waits)?;
+                        if let Some(guard) = guard {
+                            collect_local_guard_requirements(world, tel, namespace, user, guard, reads, waits)?;
+                        }
                         collect_local_dispatch_requirements(world, tel, namespace, user, owner, expr, reads, waits)?;
                     }
                     WithBinding::Bare(expr) => {
@@ -2946,7 +2949,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         label: &str,
         span: Span,
     ) -> Result<crate::dispatch_matrix::pattern::PatternDispatchPlan<super::super::types::Ty>, FatalError> {
-        self.compile_single_pattern_dispatch(label, &Spanned::new(Pattern::Map(Vec::new()), span), span, None)
+        self.compile_single_pattern_dispatch(label, &Spanned::new(Pattern::Map(Vec::new()), span), None, span, None)
     }
 
     /// The update of a map answers the updated map when `base` has every key,
@@ -3037,10 +3040,10 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                     result: rest_block.result,
                 })
             }
-            WithBinding::Match(pattern, expr) => {
+            WithBinding::Match { pattern, guard, expr } => {
                 let mut steps = Vec::new();
                 let matched = self.lower_expr(expr, &mut env, &mut steps)?;
-                let plan = self.compile_single_pattern_dispatch("with", pattern, span, None)?;
+                let plan = self.compile_single_pattern_dispatch("with", pattern, guard.as_deref(), span, None)?;
                 let mut success_env = env.clone();
                 let arguments = self.bind_outcome_arguments(&plan.outcomes[0], |_| None, &mut success_env);
                 let success_block = self.lower_with_block(span, rest, body, else_clauses, success_env)?;
@@ -3638,6 +3641,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         &mut self,
         label: &str,
         pattern: &Spanned<Pattern>,
+        guard: Option<&Spanned<Expr>>,
         span: Span,
         last_resort: Option<LastResort>,
     ) -> Result<crate::dispatch_matrix::pattern::PatternDispatchPlan<super::super::types::Ty>, FatalError> {
@@ -3648,7 +3652,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             vec![PatternRow {
                 patterns: vec![pattern.clone()],
                 preconditions: Vec::new(),
-                guard: None,
+                guard: guard.cloned(),
                 target: RowTarget::Body(0),
             }],
             last_resort,
@@ -4251,8 +4255,13 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         steps: &mut Vec<ExprStep>,
         arm: MatchArm<'_>,
     ) -> Result<Option<ValueId>, FatalError> {
-        let plan =
-            self.compile_single_pattern_dispatch("match", pattern, pattern.span, Some(LastResort::match_error()))?;
+        let plan = self.compile_single_pattern_dispatch(
+            "match",
+            pattern,
+            None,
+            pattern.span,
+            Some(LastResort::match_error()),
+        )?;
         if plan.is_direct_outcome() {
             bind_unasked_pattern(&pattern.node, value, env);
             return Ok(None);

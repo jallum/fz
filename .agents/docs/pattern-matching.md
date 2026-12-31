@@ -829,13 +829,18 @@ readings of "did this input arrive" cannot disagree quietly.
   after the last clause, `CondClauseError` raised in place. A condition whose
   type excludes `nil` and `false` is entered with no test, so a literal `true`
   costs nothing; a boolean is asked only whether it is `false`.
+- A `with` binding `pattern when guard <- expr` is one row, its pattern and
+  its guard, as a `case` clause is (`WithBinding::Match`); the guard expands
+  in `Guard` and is checked as any guard is.
 - `with else` dispatches the unmatched value through the same machinery and
   raises `WithClauseError` when no `else` clause matches. The unmatched value
   reaches it narrowed by the binding's miss edge, as a later clause of a
   `case` is: after `{:ok, v} <- x`, the `else` sees `x` without `{:ok, _}`
-  (see [dispatch matrix](dispatch-matrix.md)). Each `<-` of a chained `with`
-  has its own copy of the `else`, so each copy sees what its own pattern
-  refuses.
+  (see [dispatch matrix](dispatch-matrix.md)). A guard is part of the row:
+  after `{:ok, v} when is_integer(v) <- x` over `{:ok, int | :a} | :none`,
+  the `else` sees `:none | {:ok, :a}` (fixture 02524). Each `<-` of a
+  chained `with` has its own copy of the `else`, so each copy sees what its
+  own pattern and guard refuse.
 
 Each of these plans carries the exception it raises
 (`PatternDispatchPlan::last_resort`); see
