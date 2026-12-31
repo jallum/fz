@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T07:21:21Z",
+  "description": "Audit every active behavioral fixture without an oracle on a recorded develop revision. Evaluate each in pinned Elixir, use the smallest shared-source form that preserves the fixture intent, and verify every applicable Fz lane. Record one disposition per fixture and file each confirmed unintended divergence under this epic. Coordinate overlap with fz-nhb, which covers replacing existing oracle twins.",
+  "id": "fz-ub4",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Audit fixtures without an Elixir oracle",
+  "type": "epic",
+  "updated_at": "2026-12-31T07:21:21Z"
+}
