@@ -11,9 +11,15 @@
   "id": "fz-naf.10.11.2",
   "labels": [],
   "parent": "fz-naf.10.11",
+  "comments": [
+    {
+      "text": "RED TUPLE-ORDER TESTS (B\u0026C 1798728635): local commit 0587653c6 on branch fz-naf.10.11.2-red-tuple-order (base develop be58dcc9a; worktree /Users/j5n/Workspace/fz-naf-tuple-red); patch /Users/j5n/Workspace/fz-probes/naf-10-11/red-tuple-order.patch; NOT pushed. One new file crates/fz-types/src/kernel/tuple_order_test.rs (+2 mod.rs): 8 tests ALL RED at the order assertion (5 named cases: fused-then-widened overlapping rectangles; pair fields unions; triple fields unions; first field a list; list cells headed by pairs; 3 sweeps over every set of three in all six orders: 1,440 of 18,424 order-dependent (pairs over 3 atoms), 390 of 18,424 (first field overlapping lists), 112 of 816 (pair-headed cells)); other 751 fz-types tests pass. KERNEL vs MODEL: found by running the KERNEL. Pair-headed cells TODAY: 112/816 (the paper's 272/816 was the model's fibre form written as the kernel subtracts, NOT today's kernel: the paper's figure needs correcting). Triples over 2 atoms: kernel 24/2,925 = model. In every order-dependent set every spelling is a subtype of every other: the id differs, the meaning never does. The fault is in how rectangles combine, independent of the field type.",
+      "timestamp": "2026-12-31T14:50:51Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] Tuple fusion compares an interned field with an interned field, never a raw joined field",
   "type": "bug",
-  "updated_at": "2026-12-23T05:02:03Z"
+  "updated_at": "2026-12-31T14:50:51Z"
 }
