@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "bugs-and-cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T20:33:17Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A bitstring segment's size may be a pinned variable, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-31T20:33:17Z"
+  "updated_at": "2026-12-31T20:33:18Z"
 }
