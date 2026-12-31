@@ -2,14 +2,16 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-31T07:54:05Z",
+  "close_reason": "Superseded by the unchanged-source audit. This provisional ticket described a rewritten probe or work outside the observation and filing scope. See the original-source ledger attached to fz-ub4.",
   "created": "2026-12-31T07:46:33Z",
   "description": "00601 redefines String.Chars for List without its callback. On the pinned Elixir toolchain compilation fails underneath diagnostic formatting with undef in String.Chars.List.to_string/1. Fz pins the missing callback warning and produces its stdout golden. Use a warning witness that does not disable Elixir’s own warning renderer before adopting an oracle.",
   "id": "fz-ub4.28",
   "labels": [],
   "parent": "fz-ub4",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "Investigate diagnostic rendering failure for the missing String.Chars implementation",
   "type": "task",
-  "updated_at": "2026-12-31T07:46:33Z"
+  "updated_at": "2026-12-31T07:54:05Z"
 }
