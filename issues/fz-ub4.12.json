@@ -2,14 +2,16 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-31T07:53:51Z",
+  "close_reason": "Superseded by the unchanged-source audit. This provisional ticket described a rewritten probe or work outside the observation and filing scope. See the original-source ledger attached to fz-ub4.",
   "created": "2026-12-31T07:35:02Z",
   "description": "00768 and 00769 abort in Fz for switches: and the :regex switch type. Their Elixir 1.19.5 / OTP 28.5.0.1 ports complete successfully. The current fixtures intentionally state that these features are missing. Adopt oracles when parity exists.",
   "id": "fz-ub4.12",
   "labels": [],
   "parent": "fz-ub4",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "OptionParser handles switches and regex examples that pass in Elixir",
   "type": "task",
-  "updated_at": "2026-12-31T07:35:02Z"
+  "updated_at": "2026-12-31T07:53:51Z"
 }
