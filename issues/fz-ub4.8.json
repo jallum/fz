@@ -2,14 +2,16 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-31T07:53:47Z",
+  "close_reason": "Superseded by the unchanged-source audit. This provisional ticket described a rewritten probe or work outside the observation and filing scope. See the original-source ledger attached to fz-ub4.",
   "created": "2026-12-31T07:34:54Z",
   "description": "At ffd84d945 all three Fz lanes exit 0 with empty stdout. The shared-source Elixir probe defined and invoked the same main and spent 0.3 s CPU before the matrix 200 s wall limit because it receives without a sender. Preserve the compiler assertion about the return shape from Drive::fixture(184), and make the runtime case send a message and assert the returned tuple. fz-sc8.69 tracks the broader scheduler difference.",
   "id": "fz-ub4.8",
   "labels": [],
   "parent": "fz-ub4",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "Make fixture 00184 deliver the message its receive asserts",
   "type": "task",
-  "updated_at": "2026-12-31T07:34:54Z"
+  "updated_at": "2026-12-31T07:53:47Z"
 }
