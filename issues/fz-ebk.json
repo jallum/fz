@@ -2,6 +2,7 @@
   "assignee": "user",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-31T21:17:29Z",
   "created": "2026-12-31T21:12:53Z",
   "description": "Maintained by the coordinator (2026-12-31). Source: fz-probes/stale-audit/AUDIT.md (27 rows; 7 ANSWERED, 6 SUPERSEDED, 11 LIVE, 3 CANNOT-TELL; spot-checked against the board) + this session's asks. One line per question, the ticket that carries it, who waits, the coordinator's recommendation where it has grounds. Answered items are deleted from this list in a comment naming the answer. NEAR: (1) #1728 distiller ceiling (fz-xfu.10; remediation waits; the user's test: necessary + minimal; the case is being written); (2) fz-ucu: measure the drive limit in the compile's own CPU time? (make-distiller-fast; ends the repeated red develop push runs; rec YES); (3) merge #1704 after green CI at 3ce16e681. DECISIONS: (4) 64-bit integers fz-q5m/fz-ub4.11/.15 (silent P1); (5) fz-ub4.40 OptionParser (rec: keep fz's rule); (6) fz-ub4 'deliberate' batch .5 .18-.21 .30-.34 .36 .37 + .7; (7) fz-i89 three strict-spec questions (EP; later in its order); (8) fz-9zq.95 R1 vs R2 (JSON .88 and remediation fz-xfu.7 wait; JSON rec R1); (9) fz-4f0: accept replacing done-when clause (1) with the red test a_cell_whose_tail_is_replaced_holds_what_its_new_tail_holds so it can close (rec YES); (10) fz-9zq.110.4 C2 drop: confirm dropping (B\u0026C measured it only moves cost; rec YES); (11) fz-hoy / fz-xfu.4 / fz-9zq.93.12: close without the reason-name fix; accept the provider-boundary clause and 'shrinks by name' met by 4 of 57 (remediation, JSON wait); (12) fz-xfu.6.12: close or retitle 'design B, one entry id space' and park behind #1704 (remediation waits); (13) fz-5zg clause (b): amend or drop 'interp chain\u003cn\u003e instructions grow linearly'; (14) fz-943 worktree delete (GC waits; patch saved; rec YES); (15) Instruments .tracetemplate (GC waits): build it or drop the probe; (16) Callables: GO to push trim 47560f42a to #1319 and force-push the rebased #1373 (head 61a7affd7); (17) dmin738/652 (fz-9zq.110): pursue or leave long-but-finite (nobody blocked); (18) implement the final-owner construction (fz-xfu.20 subsumed; memory only; after #1728/#1704); (19) close old PRs #1663-#1668 and #791; (20) fz-jxo.11 scope; (21) brand questions (JSON's page; fz-naf.10.11.6/.7); (22) fz-t93.73 paper ('why are we polling?', fz-engine-2 waits); (23) fz-xfu.21 follow-up only if elected.",
   "id": "fz-ebk",
@@ -13,8 +14,8 @@
     }
   ],
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "title": "DECISIONS ONLY THE USER CAN MAKE: the live list, kept here so reports need not repeat it",
   "type": "task",
-  "updated_at": "2026-12-31T21:17:28Z"
+  "updated_at": "2026-12-31T21:17:29Z"
 }
