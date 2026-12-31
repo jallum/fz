@@ -7,9 +7,15 @@
   "id": "fz-ub4.15",
   "labels": [],
   "parent": "fz-ub4",
+  "comments": [
+    {
+      "text": "TRIAGE (B\u0026C 1798708850): class D (the user's 64-bit decision with fz-q5m, fz-ub4.11) BUT SILENT: an unsigned 64-bit binary field 14411802494537893383 is read as -4034941579171658233: exit 0, wrong number. Priority raised to P1 on the silent half: if the user keeps the 64-bit word, this read should still refuse loudly (or follow the language rule) rather than wrap.",
+      "timestamp": "2026-12-31T09:21:26Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "An unsigned 64-bit binary field is returned as a signed integer in Fz",
   "type": "bug",
-  "updated_at": "2026-12-31T09:21:23Z"
+  "updated_at": "2026-12-31T09:21:26Z"
 }
