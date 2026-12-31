@@ -9,9 +9,15 @@
   "id": "fz-ub4.6",
   "labels": [],
   "parent": "fz-ub4",
+  "comments": [
+    {
+      "text": "RE-VERIFIED (codex-fixture-audit 1798732798, isolated probe /tmp/fz-ub4-audit/triage/spawn_arity.fz, develop 8249cf3db; run/interp/built): a zero- or one-argument closure: fz prints true then FunctionClauseError; Elixir 1.19.5 prints true twice. fz-mue.162's done-when names fixture 02404 and includes starting a child that fails with BadArityError for a wrong-arity fun: carry the repair ENTIRELY in fz-mue.162, with 02404 as its witness. codex-fixture-audit asked the user directly whether to close .6 and .7 as covered or keep them as trackers (the user's word needed).",
+      "timestamp": "2026-12-31T16:00:10Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A function of the wrong arity passed to spawn differs from Elixir",
   "type": "task",
-  "updated_at": "2026-12-31T15:41:59Z"
+  "updated_at": "2026-12-31T16:00:10Z"
 }
