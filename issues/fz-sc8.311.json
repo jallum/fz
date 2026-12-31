@@ -7,9 +7,15 @@
   "id": "fz-sc8.311",
   "labels": [],
   "parent": "fz-sc8",
+  "comments": [
+    {
+      "text": "REOPENED 2026-12-31 on the USER'S WORD (relayed by elixir-parity 1798704772; the user's reply, verbatim: '1. yes.'): reopen fz-sc8.311 (key narrowing at module.message(exception): each X.message/1 gets only its own struct, not the whole exception union) and land it in #1704 BEFORE fz-ugf.5. Owner: elixir-parity. (The 2026-11-28 shelving was on 'the prototype gained nothing measured'; the new evidence is fz-ugf.22's rescued-exception union blocker and fz-ugf.5's 01068/01151 rises.) Order: fz-sc8.311 -\u003e fz-ugf.5 -\u003e fz-ugf.28 -\u003e fz-ugf.6.",
+      "timestamp": "2026-12-31T08:13:08Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A call through a struct's own module dispatches each struct to its own module, never across every pair",
   "type": "bug",
-  "updated_at": "2026-12-31T08:13:07Z"
+  "updated_at": "2026-12-31T08:13:08Z"
 }
