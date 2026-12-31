@@ -15,11 +15,15 @@
     {
       "text": "OCCURRENCE 2026-12-31: develop PUSH run 53025139603 (head f97cb7ce8, fz-xfu.18, PR #1726's own CI was green): the_distiller_compiles_inside_its_ceilings FAILED in the coverage build: 'fz2 interp: compiler2 root 0 exceeded 15000 ms drive limit after 15649 jobs with 1 pending' (tests/distill_telemetry_test.rs:81). All other tests green in that run (lib 3057 passed). Not a regression from f97cb7ce8 (it changes backend capture reads only; the stop came at 15649 of ~20k jobs, wall clock). Re-running the failed job for the verdict on f97cb7ce8. Related: fz-ucu (drive limit counts the compile's own CPU time so load cannot turn a compile into a refusal).",
       "timestamp": "2026-12-31T20:22:06Z"
+    },
+    {
+      "text": "codex-static-reach (1798748663): boundary comparison, local cargo llvm-cov: both 1c4f5fbfe and f97cb7ce8 PASS the_distiller_compiles_inside_its_ceilings; completed drive in isolated local coverage interp: 2.4611 s vs 2.7069 s (one sample each, no timing inference); IDENTICAL job count 16030, 12230 requests, ordered jobs+causes, request metadata, 19967 derivations, 124594 reads handed. CI stopped at 15 s after 15649 jobs, 1 pending, before the ceiling comparisons. So f97cb7ce8 does not change the work; consistent with this ticket (wall clock on the runner; locally the whole compile takes ~2.5 s). Evidence: fz-probes/codex-static-reach/evidence/paired-study/coverage-results.",
+      "timestamp": "2026-12-31T20:24:33Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] The distiller's compile inside the coverage build fits the 15 s drive limit with room",
   "type": "bug",
-  "updated_at": "2026-12-31T20:22:06Z"
+  "updated_at": "2026-12-31T20:24:33Z"
 }
