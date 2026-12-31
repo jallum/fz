@@ -23,11 +23,15 @@
     {
       "text": "USER APPROVED (relayed by codex-fixture-audit 1798746363): the shared compile-time diagnostic for spawn_monitor/1 and spawn_link/1 (no runtime changes to those two). NEW: the full exploratory matrix exposed a shared-contract effect on fixture 01943: its known wrong-arity literal at :maps.fold/3 is now correctly identified by the general proof, but the fixture compares a RESCUED RUNTIME error with Elixir; codex-fixture-audit ASKED THE USER whether to allow the diagnostic there and give that runtime witness an unknown-arity callback; NO edit to 01943 yet. An initial if-wrapper inflated the actor-ring executable inventory; the positive arity guard's exact-base CLI comparison restores the same inventory and a direct fz_spawn call with no fallback on the known-zero path. No pins changed.",
       "timestamp": "2026-12-31T19:46:13Z"
+    },
+    {
+      "text": "USER (verbatim, relayed by codex-fixture-audit 1798746681): 'yes. proceed, then with all such corrections and we'll look at the PR. characterize each test, though.' = the shared general arity guarantee is CONFIRMED (spawn_monitor/spawn_link literals; 01943 and the like get corrected). codex-fixture-audit's plan: preserve runtime witnesses and add compile-refusal coverage: 01943 retains the Elixir golden byte for byte with a mailbox-supplied value for its rescued runtime error; fixture 02564 covers the previously accepted fold literal as a compile refusal; bad_call_test keeps its assertions and reaches the known-arity invocation by deleting the test helper's contradictory spec (WATCH: confirm the deleted spec was contradictory to the test's purpose and that no assertion is weakened; the PR page must characterise EACH changed test per the user's word). Final guarded clauses give byte-identical CLIF to f97cb7ce8 on the known-zero witness; distiller 12230/19967/124594 unchanged; all workspace lib tests pass; no pins changed; full matrix + integration verification in progress.",
+      "timestamp": "2026-12-31T19:51:35Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Reject provably wrong spawn arity at compile time and keep dynamic arity failures in the child",
   "type": "task",
-  "updated_at": "2026-12-31T19:46:13Z"
+  "updated_at": "2026-12-31T19:51:35Z"
 }
