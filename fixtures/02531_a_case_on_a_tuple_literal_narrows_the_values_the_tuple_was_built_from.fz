@@ -1,0 +1,63 @@
+#---
+# purpose: "A case on {x, y} narrows x and y to what each clause's pattern leaves them: with x :ok | int and y binary | :e, {:ok, _} hands g x as :ok, {_, :e} after it hands h (int, :e), and the clause after both hands k (int, binary); a guard is_integer(p) on the first item hands x as int, and the clause after it x as :ok; after {k, v} = t over {:a, int} | {:b, binary}, a clause on k hands v int and the clause after it binary"
+# oracle: self
+# oracle.stamp: 722de422890271ec
+# root: main/0
+# snapshot.call_edges: call_edges
+#---
+defmodule Main do
+  def x_of(0), do: :ok
+  def x_of(n), do: n
+
+  def y_of(0), do: "s"
+  def y_of(_), do: :e
+
+  def t_of(0), do: {:a, 1}
+  def t_of(_), do: {:b, "s"}
+
+  def items(x, y) do
+    case {x, y} do
+      {:ok, _} -> g(x)
+      {_, :e} -> h(x, y)
+      _ -> k(x, y)
+    end
+  end
+
+  def guarded(x, y) do
+    case {x, y} do
+      {p, q} when is_integer(p) -> integer_first(x, q)
+      _ -> other_first(x)
+    end
+  end
+
+  def unpaired(t) do
+    {k, v} = t
+
+    case {k, v} do
+      {:a, _} -> a_second(v)
+      _ -> other_second(v)
+    end
+  end
+
+  def g(x), do: {:g, x}
+  def h(x, y), do: {:h, x + 1, y}
+  def k(x, y), do: {:k, x + 1, byte_size(y)}
+  def integer_first(x, q), do: {:integer_first, x + 1, q}
+  def other_first(x), do: {:other_first, x}
+  def a_second(v), do: {:a_second, v}
+  def other_second(v), do: {:other_second, v}
+
+  def main() do
+    n = length(System.argv())
+
+    for i <- [n, n + 1], j <- [n, n + 1] do
+      IO.inspect(items(x_of(i), y_of(j)))
+      IO.inspect(guarded(x_of(i), y_of(j)))
+    end
+
+    IO.inspect(unpaired(t_of(n)))
+    IO.inspect(unpaired(t_of(n + 1)))
+  end
+end
+
+Main.main()

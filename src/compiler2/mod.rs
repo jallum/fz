@@ -155,6 +155,8 @@ mod binary_key_literal_test;
 #[cfg(test)]
 mod bitstring_pattern_narrowing_test;
 #[cfg(test)]
+mod case_tuple_narrowing_test;
+#[cfg(test)]
 mod closure_denotation_test;
 #[cfg(test)]
 mod code_test;

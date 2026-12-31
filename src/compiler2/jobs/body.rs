@@ -31,10 +31,10 @@ use crate::modules::identity::ModuleName;
 use crate::source::{SourceMap, Span};
 
 use super::super::body::{
-    BodyTables, CallArg, CallSiteId, ControlDestination, ControlDispatch, ControlEntryId, ControlEntryOrigin,
-    DirectCallee, DispatchBindings, LoweredBitField, LoweredBitFieldSpec, LoweredBitSize, LoweredBody, LoweredClause,
-    LoweredEntry, LoweredMapKey, LoweredStep, LoweredTail, MapAccess, MapBaseSite, OutcomeArgument, ReceiveAfter,
-    SubjectOriginRoot, SubjectOwner, SubjectPath, ValueId, step_used_values,
+    BodyTables, BuiltItem, CallArg, CallSiteId, ControlDestination, ControlDispatch, ControlEntryId,
+    ControlEntryOrigin, DirectCallee, DispatchBindings, LoweredBitField, LoweredBitFieldSpec, LoweredBitSize,
+    LoweredBody, LoweredClause, LoweredEntry, LoweredMapKey, LoweredStep, LoweredTail, MapAccess, MapBaseSite,
+    OutcomeArgument, ReceiveAfter, SubjectOriginRoot, SubjectOwner, SubjectPath, ValueId, step_used_values,
 };
 use super::super::code::SourceOwner;
 use super::super::drive::{FactKey, JobEffects, current_uses, emit_job_diagnostic};
@@ -263,6 +263,8 @@ struct ExprDispatch {
     miss_block: Option<ExprBlock>,
     /// Set when this dispatch is a map update's test that its base is a map.
     map_base: Option<MapBaseSite>,
+    /// What the body built each input from, as `ControlDispatch` records it.
+    input_items: Vec<Box<[BuiltItem]>>,
 }
 
 #[derive(Debug)]
@@ -2405,6 +2407,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 arm_blocks: vec![build],
                 miss_block: Some(miss_block),
                 map_base: None,
+                input_items: Vec::new(),
             }),
         });
         Ok(value)
@@ -2593,7 +2596,9 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         env: &mut HashMap<Var, ValueId>,
         steps: &mut Vec<ExprStep>,
     ) -> Result<ValueId, FatalError> {
+        let subject_steps = steps.len();
         let subject_value = self.lower_expr(subject, env, steps)?;
+        let subject_items = built_items(&steps[subject_steps..], subject_value);
         let plan = self.compile_match_dispatch("case", span, 1, match_rows(clauses), Some(last_resort))?;
         let bindings = self.lower_dispatch_bindings(&plan, env, steps)?;
         let arm_blocks = clauses
@@ -2613,6 +2618,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 arm_blocks,
                 miss_block: None,
                 map_base: None,
+                input_items: vec![subject_items],
             }),
         });
         Ok(value)
@@ -2685,6 +2691,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 }],
                 miss_block,
                 map_base: None,
+                input_items: Vec::new(),
             }),
         });
         Ok(ExprBlock {
@@ -2801,6 +2808,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 arm_blocks: arms,
                 miss_block: None,
                 map_base: judged,
+                input_items: Vec::new(),
             }),
         });
         Ok(value)
@@ -2827,6 +2835,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 arm_blocks: Vec::new(),
                 miss_block: None,
                 map_base: None,
+                input_items: Vec::new(),
             }),
         });
         Ok(ExprBlock {
@@ -2937,6 +2946,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 arm_blocks: arms,
                 miss_block: Some(miss_block),
                 map_base: site,
+                input_items: Vec::new(),
             }),
         });
         Ok(value)
@@ -2989,6 +2999,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 }],
                 miss_block: Some(miss_block),
                 map_base: None,
+                input_items: Vec::new(),
             }),
         });
         Ok(())
@@ -3062,6 +3073,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                         }],
                         miss_block,
                         map_base: None,
+                        input_items: Vec::new(),
                     }),
                 });
                 Ok(ExprBlock {
@@ -3121,6 +3133,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 arm_blocks,
                 miss_block: None,
                 map_base: None,
+                input_items: Vec::new(),
             }),
         });
         Ok(ExprBlock {
@@ -3241,6 +3254,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 arm_blocks: Vec::new(),
                 miss_block: None,
                 map_base: None,
+                input_items: Vec::new(),
             }),
         });
         let handler = ExprBlock {
@@ -3319,6 +3333,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 arm_blocks: Vec::new(),
                 miss_block: None,
                 map_base: None,
+                input_items: Vec::new(),
             }),
         });
         Ok(value)
@@ -3379,6 +3394,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 arm_blocks,
                 miss_block: None,
                 map_base: None,
+                input_items: Vec::new(),
             }),
         });
         let handler = ExprBlock {
@@ -4122,6 +4138,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                     arm_blocks,
                     miss_block,
                     map_base,
+                    input_items,
                 } = *dispatch;
                 let outcomes = arm_blocks
                     .into_iter()
@@ -4154,7 +4171,11 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 LoweredTail::Dispatch {
                     inputs,
                     bindings,
-                    dispatch: Box::new(ControlDispatch::new(plan, outcomes, miss_entry).testing_a_map_base(map_base)),
+                    dispatch: Box::new(
+                        ControlDispatch::new(plan, outcomes, miss_entry)
+                            .testing_a_map_base(map_base)
+                            .narrowing_the_items_of_its_inputs(input_items),
+                    ),
                 }
             }
             ExprStep::Receive(receive) => {
@@ -4298,6 +4319,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 arm_blocks: vec![ExprOutcome { arguments, block }],
                 miss_block: None,
                 map_base: None,
+                input_items: Vec::new(),
             }),
         });
         Ok(decided)
@@ -5486,6 +5508,24 @@ fn segment_size(index: usize) -> Var {
         name: "size".to_string(),
         context: crate::ast::VarContext::minted(CONSTRUCTION_CHECK_CONTEXT, index as i64),
     }
+}
+
+/// The values `steps` built `value` from as a tuple literal, each with the
+/// values it was built from in turn; empty when `steps` did not build `value`
+/// as a tuple.
+fn built_items(steps: &[ExprStep], value: ValueId) -> Box<[BuiltItem]> {
+    let items = steps.iter().rev().find_map(|step| match step {
+        ExprStep::Tuple { value: built, items } if *built == value => Some(items),
+        _ => None,
+    });
+    items
+        .into_iter()
+        .flatten()
+        .map(|&item| BuiltItem {
+            value: item,
+            items: built_items(steps, item),
+        })
+        .collect()
 }
 
 fn match_rows(clauses: &[MatchClause]) -> Vec<PatternRow<super::super::types::Ty>> {
