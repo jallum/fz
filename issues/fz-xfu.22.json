@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "remediation",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T23:20:23Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Only the externs whose promise pays carry a borrows: mark",
   "type": "task",
-  "updated_at": "2026-12-31T23:20:23Z"
+  "updated_at": "2026-12-31T23:20:30Z"
 }
