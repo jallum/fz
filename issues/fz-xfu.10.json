@@ -125,11 +125,15 @@
     {
       "text": "CURRENT EXTERN RULE AND DONE-WHEN (supersedes every earlier extern clause on this ticket; remediation 1798750957, #1728 head 480ae360f): an extern MAY PASS ON a function it is given UNLESS it says borrows: true (or reads:/projects:); delivers: stays only for :error/:throw/:exit (as on develop); delivers: :message is gone. DONE WHEN (extern half): (1) docs state only this rule (checked at 480ae360f: none states the old default; externs.md 'Extern arguments are borrow-only' is about memory/alias bits and points to borrows:); (2) CENSUS in the PR body, generated from the declarations: 157 externs = 115 cannot be handed a function + 19 borrows + 5 reads + 3 projects + 9 pass it on + 5 atom/bitstring only + 1 resource claim; DIRECTION: a forgotten mark is SILENT and SAFE (larger output, right answer); a false mark is SILENT and UNSAFE; the compiler refuses neither (named gap: a ticket for a check is the user's call); (3) RED for the default: unit test every_way_out_of_the_program_is_found case 'an extern that does not say it borrows' (seen failing with the rule switched off) and run-time fixture 02510 (send/2 is an unmarked extern; fails on develop); (4) the ceiling test (20,061 steps vs 20,030; 127,735 reads vs 125,826) is the user's decision.",
       "timestamp": "2026-12-31T21:02:58Z"
+    },
+    {
+      "text": "USER (verbatim, to the coordinator 2026-12-31, on the distiller ceiling for #1728): 'so, here's the thing. the pinned number is a tripwire to keep truly stupid things out. if the work being added is _necessary_ and _minimal to the task_, then it's a cost we could elect to pay. the number by itself isn't the thing. it's a rough proxy.' COORDINATOR READING (labelled; not a decision to raise): the test is necessity and minimality of the added work, not the number. NOT yet an instruction to raise the pin; the raise itself still needs the user's explicit word. Asked remediation to make the necessary-and-minimal case on the PR (what the 116 first answers answer; whether any smaller design exists; the exact new pin values and the headroom proposed).",
+      "timestamp": "2026-12-31T21:07:11Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-31T21:02:58Z"
+  "updated_at": "2026-12-31T21:07:11Z"
 }
