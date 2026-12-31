@@ -9,9 +9,15 @@
   "id": "fz-ub4.7",
   "labels": [],
   "parent": "fz-ub4",
+  "comments": [
+    {
+      "text": "TRIAGE (B\u0026C 1798708850, develop be58dcc9a, Elixir 1.19.5): class A, SILENT WRONG ANSWER: Macro.to_string returns the STRING 'Macro.to_string of quoted code is not supported yet' as its value where Elixir gives '1', '1 + 2', 'foo': exit 0, a placeholder printed as data. Priority raised to P1. DONE-WHEN GAINS: until fz-xlx.5 lands, Macro.to_string of an unsupported term REFUSES LOUDLY (an error, not a string value); a red fixture. (A placeholder return value is a silent wrong answer.)",
+      "timestamp": "2026-12-31T09:21:25Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "Macro.to_string reports unsupported output for terms Elixir formats",
   "type": "task",
-  "updated_at": "2026-12-31T09:21:22Z"
+  "updated_at": "2026-12-31T09:21:25Z"
 }
