@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T07:52:41Z",
+  "description": "Unchanged-source audit on ffd84d945ffc56f5b46a883f49e8d3ed69d0ff2b, Elixir 1.19.5 and OTP 28.5.0.1.\n\nElixir triggers an ArgumentError from the compiler’s :ets lookup while expanding Kernel.defstruct/1. Fz reports resolve/struct-outside-module. Both refuse the same original.\n\n- fixtures/02105_a_defstruct_outside_any_module_is_refused.fz — Elixir exit 1; Fz exits run 1, interp 1, build 1. Elixir diagnostic: ** (ArgumentError) errors were found at the given arguments: Fz diagnostic: error[resolve/struct-outside-module]: cannot define a struct outside a module\n\nReproduce by passing the original fixture path and its declared arguments to Elixir and running its named trials in cargo test --test fixture_matrix. The parent epic carries raw captures.",
+  "id": "fz-ub4.36",
+  "labels": [],
+  "parent": "fz-ub4",
+  "priority": 2,
+  "status": "open",
+  "title": "Top-level defstruct is refused through different error paths",
+  "type": "task",
+  "updated_at": "2026-12-31T07:52:41Z"
+}
