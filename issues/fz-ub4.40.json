@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T19:30:06Z",
+  "description": "FOUND by elixir-parity measuring fz-i89 strict cost (1798745360); board searched by the coordinator (OptionParser, no-top, --no-): only closed fz-sc8.16 (OptionParser.parse/2 with strict:) is near; NOT a duplicate (that added the feature). WRONG ANSWER: OptionParser.parse([\"--no-top\", \"x\"], strict: [top: :integer]): Elixir 1.19.5 gives {[], [], [{\"--no-top\", nil}]}; fz gives {[], [\"x\"], ...} on interp and run (build not stated), INDEPENDENT of spec narrowing. Repro: /Users/j5n/Workspace/fz-probes/i89/strict/mini/op3.fz. DONE-WHEN: the repro matches Elixir's golden on all three paths, red first (fixture in bugs-and-cleanup's block 02550-02559: check free numbers); one commit. Spec steward rule: lib/ edits send 'intends to touch' to the fz-5bq.7 per-file owner (EP/Coordinator) first.",
+  "id": "fz-ub4.40",
+  "labels": [],
+  "parent": "fz-ub4",
+  "priority": 2,
+  "status": "open",
+  "title": "OptionParser.parse with strict: reads a --no- prefix of an undeclared switch as Elixir does",
+  "type": "bug",
+  "updated_at": "2026-12-31T19:30:06Z"
+}
