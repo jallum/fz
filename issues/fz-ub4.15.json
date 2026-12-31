@@ -3,13 +3,13 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T07:38:24Z",
-  "description": "Fixture 01168 on ffd84d945 prints -4034941579171658233 for an unsigned 64-bit field while Elixir 1.19.5 / OTP 28.5.0.1 prints 14411802494537893383. The two values have the same bit pattern. Flattening inspect in the Elixir probe eliminated wrapping as a cause and exposed the two lines with different numeric results. Review whether this is an intentional consequence of Fz signed 64-bit integers and record the contract, or fix unsigned decoding before adopting the oracle.",
+  "description": "Unchanged-source audit on ffd84d945ffc56f5b46a883f49e8d3ed69d0ff2b, Elixir 1.19.5 and OTP 28.5.0.1.\n\nFrom the original dbg values, Elixir returns 14411802494537893383 where all Fz lanes return -4034941579171658233. These numbers have the same bit pattern. The dbg decoration is a separate discrepancy.\n\n- fixtures/01168_a_whole_byte_integer_field_is_read_the_same_from_every_binary.fz — Elixir exit 0; Fz exits run 0, interp 0, build 0.\n\nReproduce by passing the original fixture path and its declared arguments to Elixir and running its named trials in cargo test --test fixture_matrix. The parent epic carries raw captures.",
   "id": "fz-ub4.15",
   "labels": [],
   "parent": "fz-ub4",
   "priority": 2,
   "status": "open",
-  "title": "Unsigned 64-bit binary fields retain an unsigned result as in Elixir",
+  "title": "An unsigned 64-bit binary field is returned as a signed integer in Fz",
   "type": "bug",
-  "updated_at": "2026-12-31T07:38:24Z"
+  "updated_at": "2026-12-31T07:52:27Z"
 }
