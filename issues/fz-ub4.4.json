@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-ub4.2"
+    "fz-ub4.2",
+    "fz-ub4.3"
   ],
   "blocks": [],
   "created": "2026-12-31T07:21:26Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "Reconcile the fixture audit and run the full matrix and oracle check",
   "type": "task",
-  "updated_at": "2026-12-31T07:21:30Z"
+  "updated_at": "2026-12-31T07:21:32Z"
 }
