@@ -17,9 +17,9 @@
       "timestamp": "2026-12-31T14:50:51Z"
     }
   ],
-  "priority": 2,
+  "priority": 1,
   "status": "open",
-  "title": "[BUG] Tuple fusion compares an interned field with an interned field, never a raw joined field",
+  "title": "A union of tuples has one id whatever order it is joined in",
   "type": "bug",
-  "updated_at": "2026-12-31T14:50:51Z"
+  "updated_at": "2026-12-31T15:19:25Z"
 }
