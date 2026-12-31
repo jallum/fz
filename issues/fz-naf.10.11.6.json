@@ -7,9 +7,15 @@
   "id": "fz-naf.10.11.6",
   "labels": [],
   "parent": "fz-naf.10.11",
+  "comments": [
+    {
+      "text": "SCOPE (bugs-and-cleanup audit 1798731509): real LIST heads never reach the brand gap (0 inexact differences across every real list union of 2+ heads in hello, m0, the distiller, 01860); JSON's three brand cases are TUPLE unions. So this ticket is a precondition of the TUPLE follow-on (fz-naf.10.11.2), NOT of the list build: the user's A/B brand question on fz-naf.10.11.1 is therefore moot for lists; add the edge fz-naf.10.11.6 -\u003e fz-naf.10.11.2.",
+      "timestamp": "2026-12-31T15:39:01Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A brand's difference and union are exact: a partial overlap returns its pieces and a join never takes the hull",
   "type": "bug",
-  "updated_at": "2026-12-31T15:23:38Z"
+  "updated_at": "2026-12-31T15:39:01Z"
 }
