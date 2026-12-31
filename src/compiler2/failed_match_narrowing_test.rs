@@ -1,9 +1,10 @@
 //! A value that fails a match is not what the match asks for, as Elixir's
 //! type checker reads it: a `with` clause's `else` sees the value that failed
 //! `p <- e` as `e`'s type less `p`'s when `p` says exactly which values
-//! match, and as `e`'s type when it does not. Each test passes a caller's union through a `with` into
-//! helpers and reads the rows the helpers are keyed at, which is where the
-//! proof shows.
+//! match, and as `e`'s type when it does not. A guard on `p` is part of what
+//! `p` asks: the value it refuses reaches `else`. Each test passes a caller's
+//! union through a `with` into helpers and reads the rows the helpers are
+//! keyed at, which is where the proof shows.
 
 use super::drive_harness::{Drive, Settled};
 
@@ -44,6 +45,14 @@ fn settled() -> Settled {
     end
   end
 
+  def guarded(x) do
+    with {:ok, v} when is_integer(v) <- x do
+      guarded_hit(v)
+    else
+      other -> guarded_miss(other)
+    end
+  end
+
   def unhandled(x) do
     unhandled_result(with {:ok, v} <- x, do: [v])
   end
@@ -53,10 +62,16 @@ fn settled() -> Settled {
   def literal_miss(x), do: x
   def chained_miss(x), do: x
   def unhandled_result(x), do: x
+  def guarded_hit(v), do: v
+  def guarded_miss(x), do: x
+
+  def mixed(0), do: {:ok, 1}
+  def mixed(1), do: {:ok, :a}
+  def mixed(_), do: :none
 
   def main() do
     n = length(System.argv())
-    {plain(result(n)), literal(result(n)), chained(result(n), fallback(n)), unhandled(result(n))}
+    {plain(result(n)), literal(result(n)), chained(result(n), fallback(n)), unhandled(result(n)), guarded(mixed(n))}
   end
 end
 
@@ -106,5 +121,16 @@ fn a_with_without_else_answers_the_failed_value_without_what_the_pattern_matches
         settled.rows_keyed_at("unhandled_result"),
         answers,
         "the with answers [v] on a match and the value that failed {{:ok, v}} otherwise"
+    );
+}
+
+#[test]
+fn a_with_guard_narrows_the_hit_and_sends_what_it_refuses_to_else() {
+    let settled = settled();
+    settled.assert_keyed_only_at(&["guarded_hit"], "int", "is_integer(v) holds on the hit edge");
+    settled.assert_keyed_only_at(
+        &["guarded_miss"],
+        ":none | {:ok, :a}",
+        "Elixir 1.20.4 types this else as :none | ({:ok, :a or int} and not {:ok, int}): the guard refuses {:ok, :a}, the pattern :none",
     );
 }

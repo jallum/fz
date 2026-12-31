@@ -1,7 +1,7 @@
 #---
-# purpose: A function value that arrived in a message is lowered knowing nothing of its arguments, its parameters typed by type variables; every pattern construct it runs still tests the values that arrive, as Elixir does -- nested tuples and maps, a list head with a guard, a pinned map key on a map that arrived and on a map literal, a pin, `in`, a `with` whose `else` takes the miss, a binary pattern, a string prefix, a struct, a guard comparing with a parameter, a receive with a pin, and a pin carried through two closures that each arrived in a message.
+# purpose: A function value that arrived in a message is lowered knowing nothing of its arguments, its parameters typed by type variables; every pattern construct it runs still tests the values that arrive, as Elixir does -- nested tuples and maps, a list head with a guard, a pinned map key on a map that arrived and on a map literal, a pin, `in`, a `with` whose guarded clause misses into its `else`, a binary pattern, a string prefix, a struct, a guard comparing with a parameter, a receive with a pin, and a pin carried through two closures that each arrived in a message.
 # oracle: self
-# oracle.stamp: ab317a50bf99a5d4
+# oracle.stamp: 503ba866f673d784
 #---
 defmodule S do
   defstruct [:a]
@@ -39,7 +39,7 @@ defmodule W do
   def member(_), do: :member_other
 
   def failed(v) do
-    with {:ok, n} <- v do
+    with {:ok, n} when is_integer(n) <- v do
       {:with_ok, n}
     else
       {:error, why} -> {:with_error, why}

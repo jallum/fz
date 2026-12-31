@@ -1017,15 +1017,17 @@ fn decode_with(
         if let Some(node) = binding.ast_node(sources)?
             && node_head_is_atom_named(&node, "<-")?
         {
-            let Some((pattern, expr)) = node.tail.list_pair()? else {
+            let Some((head, expr)) = node.tail.list_pair()? else {
                 return Err(QuotedSourceError::new(
                     "quoted `with` match binding expects pattern and expression",
                 ));
             };
-            bindings.push(WithBinding::Match(
-                decode_pattern(&pattern, Some(span), sources)?,
-                decode_expr(occurrences, &expr, Some(span), sources)?,
-            ));
+            let (pattern, guard) = decode_guarded_pattern(occurrences, &head, span, sources)?;
+            bindings.push(WithBinding::Match {
+                pattern,
+                guard: guard.map(Box::new),
+                expr: decode_expr(occurrences, &expr, Some(span), sources)?,
+            });
             continue;
         }
         bindings.push(WithBinding::Bare(decode_expr(
@@ -1688,28 +1690,37 @@ fn decode_match_clause(
     if patterns.len() != 1 {
         return Err(QuotedSourceError::new("quoted match clause expects one pattern"));
     }
-    let (pattern, guard) = if let Some(when) = patterns[0].ast_node(sources)?
-        && node_head_is_atom_named(&when, "when")?
-    {
-        let args = when.tail.list_items()?;
-        if args.len() != 2 {
-            return Err(QuotedSourceError::new(
-                "quoted guarded clause expects pattern and guard",
-            ));
-        }
-        (
-            decode_pattern(&args[0], Some(span), sources)?,
-            Some(decode_expr(occurrences, &args[1], Some(span), sources)?),
-        )
-    } else {
-        (decode_pattern(&patterns[0], Some(span), sources)?, None)
-    };
+    let (pattern, guard) = decode_guarded_pattern(occurrences, &patterns[0], span, sources)?;
     Ok(MatchClause {
         pattern,
         guard,
         body: decode_expr(occurrences, &parts[1], Some(span), sources)?,
         span,
     })
+}
+
+/// One pattern and the guard it may carry: `pattern when guard`, as a clause
+/// of `case` or a `<-` of `with` writes it.
+fn decode_guarded_pattern(
+    occurrences: &mut LambdaOccurrences,
+    cursor: &QuotedSourceCursor,
+    span: Span,
+    sources: &SourceMap,
+) -> Result<(Spanned<Pattern>, Option<Spanned<Expr>>), QuotedSourceError> {
+    let when = match cursor.ast_node(sources)? {
+        Some(node) if node_head_is_atom_named(&node, "when")? => node,
+        _ => return Ok((decode_pattern(cursor, Some(span), sources)?, None)),
+    };
+    let args = when.tail.list_items()?;
+    if args.len() != 2 {
+        return Err(QuotedSourceError::new(
+            "quoted guarded clause expects pattern and guard",
+        ));
+    }
+    Ok((
+        decode_pattern(&args[0], Some(span), sources)?,
+        Some(decode_expr(occurrences, &args[1], Some(span), sources)?),
+    ))
 }
 
 fn decode_after_clause(

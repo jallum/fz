@@ -1,0 +1,14 @@
+{:hit, 1}
+{:member, 1}
+{:both, 2}
+{:guard_miss, :a}
+{:member, :a}
+{:chained_miss, {:ok, :a}}
+{:hit, 42}
+{:not_member, {:ok, 42}}
+{:chained_miss, {:ok, 42}}
+:pattern_miss
+{:not_member, :none}
+{:chained_miss, :none}
+{:positive, 5}
+-5

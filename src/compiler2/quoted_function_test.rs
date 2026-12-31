@@ -230,9 +230,10 @@ end
         panic!("expected with body");
     };
     assert_eq!(bindings.len(), 1);
-    let WithBinding::Match(pattern, expr) = &bindings[0] else {
+    let WithBinding::Match { pattern, guard, expr } = &bindings[0] else {
         panic!("expected match binding");
     };
+    assert!(guard.is_none());
     assert!(matches!(&pattern.node, Pattern::Tuple(parts) if parts.len() == 2));
     assert!(matches!(&expr.node, Expr::Var(name) if name.name == "v"));
     assert!(matches!(&body.node, Expr::Var(name) if name.name == "x"));

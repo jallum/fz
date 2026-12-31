@@ -1,0 +1,35 @@
+Main.chained/2[:none | {:ok, int | :a}, :none | {:ok, int | :a}] | @693-698 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0[] | @786-807 | direct | Kernel.length/1([binary]) => int => int
+Main.main/0[] | @793-806 | direct | System.argv/0() => [binary] => [binary]
+Main.main/0[] | @813-977 | direct | Enum.reduce/3([int, ...], [], (a2_p0, a2_p1 -> a2_r)) => [{:both, int} | {:chained_miss, :none | {:ok, int | :a}}, ...] => [{:both, int} | {:chained_miss, :none | {:ok, int | :a}}, ...]
+Main.main/0[] | @813-977 | direct | Enum.reverse/1([{:both, int} | {:chained_miss, :none | {:ok, int | :a}}, ...]) => [{:both, int} | {:chained_miss, :none | {:ok, int | :a}}, ...] => [{:both, int} | {:chained_miss, :none | {:ok, int | :a}}, ...]
+Main.main/0[] | @826-831 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0[] | @833-838 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0[] | @840-845 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0[] | @983-1006 | direct | IO.inspect/1(int | {:positive, int}) => int | {:positive, int} => int | {:positive, int}
+Main.main/0[] | @994-1005 | direct | Main.bare/1(int) => int | {:positive, int} => int | {:positive, int}
+Main.main/0[] | @999-1004 | direct | Kernel.+/2(int, int) => int => int
+Main.main/0[] | @1011-1034 | direct | IO.inspect/1(int | {:positive, int}) => int | {:positive, int} => int | {:positive, int}
+Main.main/0[] | @1022-1033 | direct | Main.bare/1(int) => int | {:positive, int} => int | {:positive, int}
+Main.main/0[] | @1027-1032 | direct | Kernel.-/2(int, int) => int => int
+Main.main/0#lambda@0/2[int, [{:both, int} | {:chained_miss, :none | {:ok, int | :a}}, ...]] | @856-885 | direct | IO.inspect/1(:pattern_miss | {:guard_miss, :a} | {:hit, int}) => :pattern_miss | {:guard_miss, :a} | {:hit, int} => :pattern_miss | {:guard_miss, :a} | {:hit, int}
+Main.main/0#lambda@0/2[int, [{:both, int} | {:chained_miss, :none | {:ok, int | :a}}, ...]] | @867-884 | direct | Main.tagged/1(:none | {:ok, int | :a}) => :pattern_miss | {:guard_miss, :a} | {:hit, int} => :pattern_miss | {:guard_miss, :a} | {:hit, int}
+Main.main/0#lambda@0/2[int, [{:both, int} | {:chained_miss, :none | {:ok, int | :a}}, ...]] | @874-883 | direct | Main.result/1(int) => :none | {:ok, int | :a} => :none | {:ok, int | :a}
+Main.main/0#lambda@0/2[int, [{:both, int} | {:chained_miss, :none | {:ok, int | :a}}, ...]] | @892-921 | direct | IO.inspect/1({:member, int | :a} | {:not_member, :none | {:ok, int | :a}}) => {:member, int | :a} | {:not_member, :none | {:ok, int | :a}} => {:member, int | :a} | {:not_member, :none | {:ok, int | :a}}
+Main.main/0#lambda@0/2[int, [{:both, int} | {:chained_miss, :none | {:ok, int | :a}}, ...]] | @903-920 | direct | Main.member/1(:none | {:ok, int | :a}) => {:member, int | :a} | {:not_member, :none | {:ok, int | :a}} => {:member, int | :a} | {:not_member, :none | {:ok, int | :a}}
+Main.main/0#lambda@0/2[int, [{:both, int} | {:chained_miss, :none | {:ok, int | :a}}, ...]] | @910-919 | direct | Main.result/1(int) => :none | {:ok, int | :a} => :none | {:ok, int | :a}
+Main.main/0#lambda@0/2[int, [{:both, int} | {:chained_miss, :none | {:ok, int | :a}}, ...]] | @928-969 | direct | IO.inspect/1({:both, int} | {:chained_miss, :none | {:ok, int | :a}}) => {:both, int} | {:chained_miss, :none | {:ok, int | :a}} => {:both, int} | {:chained_miss, :none | {:ok, int | :a}}
+Main.main/0#lambda@0/2[int, [{:both, int} | {:chained_miss, :none | {:ok, int | :a}}, ...]] | @939-968 | direct | Main.chained/2(:none | {:ok, int | :a}, :none | {:ok, int | :a}) => {:both, int} | {:chained_miss, :none | {:ok, int | :a}} => {:both, int} | {:chained_miss, :none | {:ok, int | :a}}
+Main.main/0#lambda@0/2[int, [{:both, int} | {:chained_miss, :none | {:ok, int | :a}}, ...]] | @947-956 | direct | Main.result/1(int) => :none | {:ok, int | :a} => :none | {:ok, int | :a}
+Main.main/0#lambda@0/2[int, [{:both, int} | {:chained_miss, :none | {:ok, int | :a}}, ...]] | @958-967 | direct | Main.result/1(int) => :none | {:ok, int | :a} => :none | {:ok, int | :a}
+Main.main/0#lambda@0/2[int, []] | @856-885 | direct | IO.inspect/1(:pattern_miss | {:guard_miss, :a} | {:hit, int}) => :pattern_miss | {:guard_miss, :a} | {:hit, int} => :pattern_miss | {:guard_miss, :a} | {:hit, int}
+Main.main/0#lambda@0/2[int, []] | @867-884 | direct | Main.tagged/1(:none | {:ok, int | :a}) => :pattern_miss | {:guard_miss, :a} | {:hit, int} => :pattern_miss | {:guard_miss, :a} | {:hit, int}
+Main.main/0#lambda@0/2[int, []] | @874-883 | direct | Main.result/1(int) => :none | {:ok, int | :a} => :none | {:ok, int | :a}
+Main.main/0#lambda@0/2[int, []] | @892-921 | direct | IO.inspect/1({:member, int | :a} | {:not_member, :none | {:ok, int | :a}}) => {:member, int | :a} | {:not_member, :none | {:ok, int | :a}} => {:member, int | :a} | {:not_member, :none | {:ok, int | :a}}
+Main.main/0#lambda@0/2[int, []] | @903-920 | direct | Main.member/1(:none | {:ok, int | :a}) => {:member, int | :a} | {:not_member, :none | {:ok, int | :a}} => {:member, int | :a} | {:not_member, :none | {:ok, int | :a}}
+Main.main/0#lambda@0/2[int, []] | @910-919 | direct | Main.result/1(int) => :none | {:ok, int | :a} => :none | {:ok, int | :a}
+Main.main/0#lambda@0/2[int, []] | @928-969 | direct | IO.inspect/1({:both, int} | {:chained_miss, :none | {:ok, int | :a}}) => {:both, int} | {:chained_miss, :none | {:ok, int | :a}} => {:both, int} | {:chained_miss, :none | {:ok, int | :a}}
+Main.main/0#lambda@0/2[int, []] | @939-968 | direct | Main.chained/2(:none | {:ok, int | :a}, :none | {:ok, int | :a}) => {:both, int} | {:chained_miss, :none | {:ok, int | :a}} => {:both, int} | {:chained_miss, :none | {:ok, int | :a}}
+Main.main/0#lambda@0/2[int, []] | @947-956 | direct | Main.result/1(int) => :none | {:ok, int | :a} => :none | {:ok, int | :a}
+Main.main/0#lambda@0/2[int, []] | @958-967 | direct | Main.result/1(int) => :none | {:ok, int | :a} => :none | {:ok, int | :a}
+main/0[] | @1046-1057 | direct | Main.main/0() => int | {:positive, int} => int | {:positive, int}

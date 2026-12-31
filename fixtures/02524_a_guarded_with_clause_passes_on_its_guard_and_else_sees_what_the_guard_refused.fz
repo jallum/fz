@@ -1,0 +1,59 @@
+#---
+# purpose: "A with clause's pattern may carry a guard: {:ok, v} when is_integer(v) <- x takes {:ok, 1}, sends {:ok, :a} (refused by the guard) and :none (refused by the pattern) to else; a guard that is a macro (in, a defguard) expands as any guard does, and a chained with's second guard reaches else too"
+# oracle: self
+# oracle.stamp: f3f2ce689c0301b9
+# root: main/0
+# snapshot.call_edges: call_edges
+#---
+defmodule Main do
+  defguard is_small(n) when is_integer(n) and n < 10
+
+  def result(0), do: {:ok, 1}
+  def result(1), do: {:ok, :a}
+  def result(2), do: {:ok, 42}
+  def result(_), do: :none
+
+  def tagged(x) do
+    with {:ok, v} when is_integer(v) <- x do
+      {:hit, v}
+    else
+      :none -> :pattern_miss
+      {:ok, other} -> {:guard_miss, other}
+    end
+  end
+
+  def bare(n) do
+    with m when m > 0 <- n, do: {:positive, m}
+  end
+
+  def member(x) do
+    with {:ok, v} when v in [1, :a] <- x do
+      {:member, v}
+    else
+      other -> {:not_member, other}
+    end
+  end
+
+  def chained(x, y) do
+    with {:ok, a} when is_small(a) <- x, {:ok, b} when is_small(b) <- y do
+      {:both, a + b}
+    else
+      other -> {:chained_miss, other}
+    end
+  end
+
+  def main() do
+    n = length(System.argv())
+
+    for k <- [n, n + 1, n + 2, n + 3] do
+      IO.inspect(tagged(result(k)))
+      IO.inspect(member(result(k)))
+      IO.inspect(chained(result(0), result(k)))
+    end
+
+    IO.inspect(bare(n + 5))
+    IO.inspect(bare(n - 5))
+  end
+end
+
+Main.main()

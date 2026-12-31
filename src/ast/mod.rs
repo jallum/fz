@@ -514,8 +514,12 @@ pub struct CatchClause {
 
 #[derive(Debug, Clone)]
 pub enum WithBinding {
-    /// pattern <- expr
-    Match(Spanned<Pattern>, Spanned<Expr>),
+    /// `pattern <- expr` or `pattern when guard <- expr`
+    Match {
+        pattern: Spanned<Pattern>,
+        guard: Option<Box<Spanned<Expr>>>,
+        expr: Spanned<Expr>,
+    },
     /// arbitrary expression in the with-chain (rare)
     Bare(Spanned<Expr>),
 }

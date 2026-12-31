@@ -378,9 +378,12 @@ impl ScopeWalk {
                     for binding in bindings {
                         match binding {
                             WithBinding::Bare(expr) => walk.expr(&expr.node),
-                            WithBinding::Match(pattern, expr) => {
+                            WithBinding::Match { pattern, guard, expr } => {
                                 walk.expr(&expr.node);
                                 walk.bind_head([pattern]);
+                                if let Some(guard) = guard {
+                                    walk.expr(&guard.node);
+                                }
                             }
                         }
                     }
