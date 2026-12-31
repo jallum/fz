@@ -7,9 +7,9 @@
   "id": "fz-ub4.31",
   "labels": [],
   "parent": "fz-ub4",
-  "priority": 2,
+  "priority": 3,
   "status": "open",
   "title": "The unknown remote type String.nope is refused only in Fz",
   "type": "task",
-  "updated_at": "2026-12-31T07:52:35Z"
+  "updated_at": "2026-12-31T09:21:13Z"
 }
