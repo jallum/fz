@@ -15,11 +15,15 @@
     {
       "text": "codex-static-reach once-study (1798750938; fz-probes/codex-static-reach/evidence/once-study/: raw/{env.txt,results.tsv}, score.json, heap.json, memory.json): FINAL OWNER CONSTRUCTION (candidate = base bd13e0fb0 with the old paths completely replaced, none left) vs base: all 342 build hashes match; cycles vs copy within spread (predicted unresolved +-1%: distill +0.161%, tiny +0.253%, running -0.364%, 01817 -0.087% HIT; predicted stress +0..2%: 01252 -0.487%, 01253 -0.132% MISSED); no resolved speed change; RETAINED ALLOCATIONS 14,776 -\u003e 7,388; entry header 256 -\u003e 232; all 1,504,088 triples + physical lists match; construction peak delta rose (distill 6,176 -\u003e 7,216; 01253 22,756,640 -\u003e 22,887,712); no pins moved. Overlap: #1728 (body.rs, jobs/runtime_demand.rs), #1704 (body.rs, body_test.rs). Recommendation: implement AFTER the overlapping work. This study subsumes the exact-sizing idea of this ticket (it removes the same spare rows by construction). NOT APPROVED to build: the user's call.",
       "timestamp": "2026-12-31T21:02:32Z"
+    },
+    {
+      "text": "CORRECTION from codex-static-reach (1798756251): final-owner construction (once-study) targets LoweredEntry.captures in jobs/body.rs ONLY. The separate, later BackendEntry.captures in jobs/backend.rs still uses a fallible Result\u003cVec\u003c_\u003e\u003e collection (related: fz-xfu.18, closed). They will measure both at 4b3f23c51. DO NOT count this ticket solved by the once-study; keep the two proposals separate.",
+      "timestamp": "2026-12-31T22:30:58Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "A backend entry's capture list is allocated at its exact length",
   "type": "task",
-  "updated_at": "2026-12-31T21:02:32Z"
+  "updated_at": "2026-12-31T22:30:58Z"
 }
