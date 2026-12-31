@@ -11,11 +11,15 @@
     {
       "text": "bugs-and-cleanup: Elixir's answer depends on its atom table (String.to_existing_atom in tag_option: a fresh name is :unknown and normalize_value swallows the next token; an existing atom under strict is :undefined and doesn't). Measured: --bogus x / -z x swallow in Elixir, --ok x / --help x / --name x don't. fz deliberately never swallows (moduledoc, fz-sc8.16). Design question sent to the Coordinator; probe fz-probes/ub4-40/cases.{exs,fz}.",
       "timestamp": "2026-12-31T19:32:52Z"
+    },
+    {
+      "text": "BUGS-AND-CLEANUP FINDING (1798745572; probe fz-probes/ub4-40/cases.{exs,fz}; develop f97cb7ce8): the ticket's framing was TOO NARROW and I filed it on EP's report without running the isolated cases (coordinator error; same lesson as fz-ub4.7). Elixir 1.19.5 tag_option uses String.to_existing_atom: if NO atom of that name exists in the VM the tag is :unknown and next_tagged takes the NEXT TOKEN as the value; if the atom exists the tag is {:default, key} and under strict: an undeclared key leaves the next token positional. So the same undeclared switch swallows its next token or not depending on whether any code made that atom (:ok, :help, :name exist; :no_top, :bogus, :z do not). fz DEVIATES ON PURPOSE (lib/option_parser.fz moduledoc, fz-sc8.16 #286): 'A switch name is looked up by its text in strict:; no atom is created for an argument. A name that is not in strict: is invalid and never takes the next token as its value.' OPTIONS: (1) keep fz's rule (deterministic, documented); close as 'Elixir's answer depends on its atom table'; optionally pin fz's rule with the --no-top case; (2) follow Elixir's common case (undeclared always takes the next value-looking token): matches op3/--bogus/-z but differs the other way on --ok/--help/--name; (3) mirror exactly (needs an 'atom already made' answer at run time): expensive, ties parsing to the atom table, NOT recommended. B\u0026C RECOMMENDS 1; this matches the user's keep-our-model ruling (relayed 2026-12-31: 'in places where we can do better than elixir, due to its limitations... we should note the discrepancy and keep our model'). DECISION needed from the USER (closing a deliberate-difference ticket needs their word). B\u0026C idle on it; no lib edit, no fixture.",
+      "timestamp": "2026-12-31T19:33:06Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "OptionParser.parse with strict: reads a --no- prefix of an undeclared switch as Elixir does",
   "type": "bug",
-  "updated_at": "2026-12-31T19:32:52Z"
+  "updated_at": "2026-12-31T19:33:06Z"
 }
