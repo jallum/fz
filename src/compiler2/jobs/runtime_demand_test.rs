@@ -964,16 +964,15 @@ mod walk_depth {
 
     /// Each entry's demand is what the entry it delivers to demands, so the
     /// walk reaches the end of a chain of ten thousand calls before it can
-    /// answer the first; it holds that chain on the heap. The walk table
-    /// counts the entries a call delivers to, each walked once; the clause's
-    /// own entry is walked for what it reads and is not recorded.
+    /// answer the first; it holds that chain on the heap. The clause's own
+    /// entry and each entry a call delivers to are walked once.
     #[test]
     fn a_chain_of_ten_thousand_calls_derives_its_demand_on_a_small_stack() {
         let steps = (1..=10_000).map(|i| format!("    x = x + {i}\n")).collect::<String>();
         assert_eq!(
             deepest_demand_walk(steps),
-            9_999,
-            "every entry after the clause's, each walked once"
+            10_000,
+            "one entry per call, each walked once"
         );
     }
 

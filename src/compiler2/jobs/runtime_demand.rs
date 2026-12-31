@@ -10,7 +10,7 @@ use super::super::body::{
 };
 use super::super::callsite_dispatch::dispatch_stress;
 use super::super::drive::{AnswerUse, FactKey, Job, JobEffects, UseCollector, settled_uses};
-use super::super::entry_walk::{EnterResult, Entered, EntryWalk, ResumeResult, Resumed, walk_entries};
+use super::super::entry_walk::{EnterResult, Entered, EntriesWalked, EntryWalk, ResumeResult, Resumed, walk_entries};
 use super::super::executable_facts::{
     ExecutableFacts, LocalCallableProducer, RuntimeDemandFacts, project_missing_runtime_demand_types,
 };
@@ -100,8 +100,7 @@ struct DerivedExecutableDemand {
     demand: ExecutableRuntimeDemand,
     call_return_demands: HashMap<CallSiteId, RuntimeDemand>,
     callable_flows: CallableFlowBuilder,
-    /// How many (entry, outgoing demand) pairs the walk visited.
-    entries_walked: u64,
+    entries_walked: EntriesWalked,
     /// How many demands the recorded answers hold: those of the entries with more than one way in.
     demands_held: u64,
     demands_merged: u64,
@@ -123,9 +122,6 @@ struct EntryDemandWalkTable {
     /// What each walked entry reads of its parameters. A decision that hands
     /// an arm its parameters reads the subjects behind them this much.
     parameters: ValueMap<RuntimeDemand>,
-    /// How many entries this walk actually visited, as opposed to answered
-    /// from the memo. [`emit_runtime_demand_walk`] reports it.
-    entries_walked: u64,
     /// How many demands on values outside their entry the recorded answers
     /// hold, summed. Only an entry with more than one way in records one: an
     /// entry with a single way in is entered once, so no one would read it.
@@ -139,7 +135,6 @@ impl EntryDemandWalkTable {
         Self {
             answers: HashMap::default(),
             parameters: ValueMap::for_values(value_count),
-            entries_walked: 0,
             demands_held: 0,
             demands_merged: 0,
         }
@@ -147,10 +142,6 @@ impl EntryDemandWalkTable {
 
     fn get(&self, key: &(ControlEntryId, RuntimeDemand)) -> Option<&LiveDemands> {
         self.answers.get(key)
-    }
-
-    fn note_walked(&mut self) {
-        self.entries_walked += 1;
     }
 
     fn record(&mut self, key: (ControlEntryId, RuntimeDemand), answer: LiveDemands) {
@@ -1353,7 +1344,7 @@ fn read_input_demands_against(facts: &RuntimeDemandFacts<'_>, input_demands: &mu
 fn emit_runtime_demand_walk(
     tel: &impl Telemetry,
     function: FunctionId,
-    entries_walked: u64,
+    entries_walked: EntriesWalked,
     demands_held: u64,
     demands_merged: u64,
     sources_inspected: u64,
@@ -1362,7 +1353,7 @@ fn emit_runtime_demand_walk(
     standing_demands_kept: bool,
 ) {
     let mut measurements = crate::measurements! {
-        entries_walked: entries_walked,
+        entries_walked: entries_walked.count(),
         demands_held: demands_held,
         demands_merged: demands_merged,
         sources_inspected: sources_inspected,
@@ -1414,7 +1405,7 @@ fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaI
             demand: out,
             call_return_demands,
             callable_flows: CallableFlowBuilder::for_values(value_count),
-            entries_walked: 0,
+            entries_walked: EntriesWalked::default(),
             demands_held: 0,
             demands_merged: 0,
         };
@@ -1423,6 +1414,7 @@ fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaI
 
     let walked_clauses = facts.reachable_clauses.iter().copied();
     let mut walks = EntryDemandWalkTable::new(facts.body.value_count());
+    let mut entries_walked = EntriesWalked::default();
     for clause_id in walked_clauses {
         let clause = &clauses[clause_id as usize];
         let mut live = walk_entries(
@@ -1438,6 +1430,7 @@ fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaI
                 walks: &mut walks,
             },
             DemandArg::Clause(clause.entry),
+            &mut entries_walked,
         )
         .unwrap_or_else(|never| match never {});
         for param in &clause.params {
@@ -1478,7 +1471,7 @@ fn derive_executable_runtime_demand(types: &Types, input: &RuntimeDemandFormulaI
         demand: out,
         call_return_demands,
         callable_flows,
-        entries_walked: walks.entries_walked,
+        entries_walked,
         demands_held: walks.demands_held,
         demands_merged: walks.demands_merged,
     }
@@ -1848,7 +1841,6 @@ impl<'a> DemandWalk<'a, '_> {
         if let Some((value, demand)) = delivered {
             live.insert(value, demand);
         }
-        self.walks.note_walked();
         if facts.body.ways_in(entry_id).total() > 1 {
             self.walks
                 .record((entry_id, self.outgoing_demand.clone()), live.clone());

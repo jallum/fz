@@ -219,7 +219,11 @@ value about every other again.
 **Entry walks** — `fz.compiler2.semantic.walk`, `fz.compiler2.runtime_demand.walk`
 and `fz.compiler2.executable_facts.walk`, one per activation/executable per
 walker, each carrying its `function_id` and `entries_walked`: how many
-`(entry, input)` pairs that walker actually answered. Type analysis keys a
+`(entry, input)` pairs that walker answered by walking them, each clause's own
+entry among them and none answered from the walk's memo. The three walkers
+count on one definition, `EntriesWalked` in `entry_walk.rs`, which
+`walk_entries` counts as each visit answers, so the three counts of one body
+read against each other. Type analysis keys a
 shared entry by the scope delivered to it, runtime demand by the outgoing demand,
 and executable facts by the outgoing need; a walk table local to the run
 answers each key once and returns the cached answer on a repeat, so
@@ -280,8 +284,7 @@ group changes the conclusion it would otherwise publish. `return_requests`
 counts requests folded into per-callee return demands in one run. Two calls
 to the same target count twice, as do two retained references to it. A cycle
 that requires reconsidering withheld requests counts every fold on both passes.
-`entries_walked` counts every entry the walk entered from another entry; a
-clause's own entry is walked for what it reads and is not counted. `demands_held` counts the
+`demands_held` counts the
 demands held by the answers it recorded. Only an entry with more than one way
 in (deliveries plus branch edges, `BodyTables::ways_in`) records its answer,
 because an entry with one way in is entered once and the memo is read only when

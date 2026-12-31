@@ -955,6 +955,15 @@ counts group members, input answers cleared, and internal contribution resets
 that changed a callee’s aggregate demand. The walk event reports
 `standing_demands_kept` when a group member retains part of its previous answer.
 
+The three entry walks, `fz.compiler2.semantic.walk`,
+`fz.compiler2.executable_facts.walk` and `fz.compiler2.runtime_demand.walk`,
+each report `entries_walked` on one definition: the entries the walk answered
+by walking them, each clause's own entry among them, and none it answered from
+its memo. `walk_entries` (`entry_walk.rs`) counts them in `EntriesWalked`, so
+no walker counts its own way. Where the walks reach the same entries of one
+activation they report the same number (see
+[performance instrumentation](performance-instrumentation.md)).
+
 ## Telemetry In Tests
 
 The bus is the test seam for "did the compiler make the decision I expected?"

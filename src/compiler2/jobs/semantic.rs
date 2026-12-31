@@ -244,9 +244,6 @@ impl ProjectedScope {
 #[derive(Default)]
 struct EntryWalkTable {
     answers: HashMap<super::super::body::ControlEntryId, HashMap<ProjectedScope, EntryAnswer>>,
-    /// How many entries this walk actually visited, as opposed to answered
-    /// from the memo. [`WalkOutcome`] reports it.
-    entries_walked: u64,
     scope_bindings: u64,
     /// The edges of each `case` this walk reached that some scope could take.
     cases: BTreeMap<super::super::body::ControlEntryId, ReachedEdges>,
@@ -296,7 +293,6 @@ impl EntryWalkTable {
         ty: PathResult,
         selected: &[usize],
     ) {
-        self.entries_walked += 1;
         let answers = self.answers.entry(entry).or_default();
         if let Some((scope, mark)) = memo {
             let mut claims = selected[mark..].to_vec();
@@ -747,6 +743,7 @@ fn walk_activation(
     let mut clause_outcomes = BTreeMap::new();
     let mut guarded_returns = Vec::new();
     let mut walks = EntryWalkTable::new();
+    let mut entries_walked = EntriesWalked::default();
     // The activation's return evidence. A path with no value yet is
     // `Unknown` or `NeverReturns`, never the type `none`, which
     // remains a provable fact (a body all of whose paths halt).
@@ -812,6 +809,7 @@ fn walk_activation(
                             walk,
                         },
                         (clause.entry, values),
+                        &mut entries_walked,
                     )
                 })?;
                 let outcome = ClauseOutcome::of(clause_return, world.types());
@@ -950,7 +948,7 @@ fn walk_activation(
     };
     let withheld = walk.withholds_return();
     let walked = WalkOutcome {
-        entries_walked: walks.entries_walked,
+        entries_walked: entries_walked.count(),
         scope_bindings: walks.scope_bindings,
         withheld,
     };
@@ -4045,5 +4043,5 @@ mod semantic_test;
 
 #[path = "semantic_entry_walk.rs"]
 mod semantic_entry_walk;
-use super::super::entry_walk::walk_entries;
+use super::super::entry_walk::{EntriesWalked, walk_entries};
 use semantic_entry_walk::{EntryScope, EntryWalker, Paths};

@@ -42,8 +42,27 @@ pub(crate) enum Resumed<V, Arg, A> {
     Answered(A),
 }
 
-/// What `arg` answers under `walker`, walking everything it reaches.
-pub(crate) fn walk_entries<W: EntryWalk>(walker: &mut W, arg: W::Arg) -> Result<W::Answer, W::Stop> {
+/// How many entries a walk answered by walking them: the entry it starts
+/// from and every entry it walked to an answer below it, and none answered at
+/// once (from the walk's memo). Every walk over a body's entries counts on
+/// this one definition, so the counts of different walks of one body read
+/// against each other.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct EntriesWalked(u64);
+
+impl EntriesWalked {
+    pub(crate) fn count(self) -> u64 {
+        self.0
+    }
+}
+
+/// What `arg` answers under `walker`, walking everything it reaches and
+/// counting each entry it walks in `walked`.
+pub(crate) fn walk_entries<W: EntryWalk>(
+    walker: &mut W,
+    arg: W::Arg,
+    walked: &mut EntriesWalked,
+) -> Result<W::Answer, W::Stop> {
     let mut visits = Vec::new();
     let mut entered = walker.enter(arg)?;
     loop {
@@ -59,7 +78,10 @@ pub(crate) fn walk_entries<W: EntryWalk>(walker: &mut W, arg: W::Arg) -> Result<
                 visits.push(visit);
                 walker.enter(arg)?
             }
-            Resumed::Answered(answer) => Entered::Answered(answer),
+            Resumed::Answered(answer) => {
+                walked.0 += 1;
+                Entered::Answered(answer)
+            }
         };
     }
 }
