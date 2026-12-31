@@ -13,11 +13,15 @@
     {
       "text": "TRIAGE (B\u0026C 1798708850, develop be58dcc9a, Elixir 1.19.5): class A, SILENT WRONG ANSWER: Macro.to_string returns the STRING 'Macro.to_string of quoted code is not supported yet' as its value where Elixir gives '1', '1 + 2', 'foo': exit 0, a placeholder printed as data. Priority raised to P1. DONE-WHEN GAINS: until fz-xlx.5 lands, Macro.to_string of an unsupported term REFUSES LOUDLY (an error, not a string value); a red fixture. (A placeholder return value is a silent wrong answer.)",
       "timestamp": "2026-12-31T09:21:25Z"
+    },
+    {
+      "text": "CORRECTION (coordinator; codex-fixture-audit 1798732517): my 09:20 claim that this is a SILENT wrong answer (P1, 'returns the placeholder string as a value', exit 0) was WRONG, taken from bugs-and-cleanup's triage reading of the capture. Evidence: fixture 01946 prints a string only because refuse/1 catches RuntimeError and explicitly prints error.message; lib/macro.fz declares to_string(any) :: no_return() and its only clause raises RuntimeError; fixture and implementation identical at audited ffd84d945 and develop 40472c263; an isolated Macro.to_string(1) script exits 1 on run, interp and built binary with empty stdout and the uncaught RuntimeError banner. The refusal is LOUD (closed fz-mue.52 established it); formatting is open fz-xlx.5. Priority back to P3; the 'loud refusal until fz-xlx.5' done-when I added is VOID (it already holds). Proposal for the user (closing or changing a done-when is theirs): leave fz-ub4.7 open recording the formatter difference behind fz-xlx.5, or close it as covered by fz-xlx.5.",
+      "timestamp": "2026-12-31T15:56:16Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Macro.to_string reports unsupported output for terms Elixir formats",
   "type": "task",
-  "updated_at": "2026-12-31T15:56:12Z"
+  "updated_at": "2026-12-31T15:56:16Z"
 }
