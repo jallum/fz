@@ -119,7 +119,7 @@ and equality are untouched: alpha-equivalent arrows still fold to one identity,
 first-occurrence ids as raw material, then addresses the whole spec scope in one
 pass: `address_arrow_with_env(&params, result)` returns the canonical arrow plus
 an `original-id -> address-id` map. Names and bounds re-key through that map —
-the `when`-clause bounds become an address-keyed `HashMap<TypeVarId, Ty>` — so
+the `when`-clause bounds become an address-keyed `BTreeMap<TypeVarId, Ty>` — so
 nothing escapes un-addressed. Source contracts (`ContractArrow`) are therefore
 *born* canonical: two alpha-equivalent specs intern byte-identical.
 

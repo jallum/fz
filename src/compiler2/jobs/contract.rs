@@ -4,7 +4,7 @@
 //! call resolution consumes it to refine observed arguments before waking
 //! activations or callable-boundary demand.
 
-use crate::fast_hash::{HashMap, HashSet};
+use crate::fast_hash::HashSet;
 
 use crate::ast::Attribute;
 use crate::diag::Diagnostic;
@@ -18,7 +18,7 @@ use crate::extern_contract::{
 use crate::function_surface::{ExternRaises, FunctionSurface};
 use crate::fz_ir::{ExternAbi, ExternReturn, ExternTy};
 use crate::ground_value::GroundValue;
-use crate::types::{Types as _, ValueLane};
+use crate::types::{Sigma, Types as _, ValueLane};
 
 use super::super::body::LoweredExtern;
 use super::super::code::SourceOwner;
@@ -381,7 +381,7 @@ fn extern_wire_ty(
     types: &mut super::super::types::Types,
     body: &crate::ast::TypeExprBody,
     semantic_ty: &super::super::types::Ty,
-    constraints: &HashMap<super::super::types::TypeVarId, super::super::types::Ty>,
+    constraints: &Sigma<super::super::types::Ty>,
 ) -> crate::fz_ir::ExternTy {
     if let Some(hint) = explicit_extern_wire_hint(body) {
         return hint;
@@ -420,7 +420,7 @@ fn extern_param_wire(
     position: usize,
     body: &crate::ast::TypeExprBody,
     semantic_ty: &super::super::types::Ty,
-    constraints: &HashMap<super::super::types::TypeVarId, super::super::types::Ty>,
+    constraints: &Sigma<super::super::types::Ty>,
     abi: crate::fz_ir::ExternAbi,
 ) -> Result<crate::fz_ir::ExternTy, String> {
     let resolved = if constraints.is_empty() {
@@ -439,7 +439,7 @@ fn extern_return_wire(
     types: &mut super::super::types::Types,
     body: &crate::ast::TypeExprBody,
     semantic_ty: &super::super::types::Ty,
-    constraints: &HashMap<super::super::types::TypeVarId, super::super::types::Ty>,
+    constraints: &Sigma<super::super::types::Ty>,
     abi: crate::fz_ir::ExternAbi,
 ) -> Result<crate::fz_ir::ExternReturn, String> {
     let resolved = if constraints.is_empty() {

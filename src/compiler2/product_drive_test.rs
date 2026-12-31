@@ -1824,6 +1824,142 @@ fn compiling_the_same_root_twice_publishes_byte_identical_backend_programs() {
     );
 }
 
+/// Compiles `source` on its own compiler, and answers every type that compile
+/// interned, in id order.
+fn interned_types(source: &str) -> Vec<String> {
+    let mut compiler = Compiler2::new(ConfiguredTelemetry::new());
+    compiler.submit_code(CodeSubmission {
+        name: Some("ids.fz".to_string()),
+        text: source.to_string(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".to_string(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    compiler
+        .product_executable_inventory(root)
+        .unwrap_or_else(|failure| panic!("the program should compile, got {failure}"));
+    let types = compiler.types_for_test();
+    types.interned_tys().iter().map(|ty| types.display(ty)).collect()
+}
+
+/// The ids a compile gives its types are a function of the program: every
+/// compile of `source` gives the same id to the same type.
+///
+/// Every hash table draws its own seed when it is built, so many compiles in
+/// one process meet the visit orders that many processes would. A loop over a
+/// hash table that interns as it goes shows here as two ids trading types.
+fn assert_every_compile_gives_the_same_ids(source: &str) {
+    const COMPILES: usize = 20;
+    let first = interned_types(source);
+    for compile in 2..=COMPILES {
+        let again = interned_types(source);
+        let moved = first.iter().zip(&again).position(|(a, b)| a != b);
+        assert!(
+            moved.is_none() && first.len() == again.len(),
+            "one program must give one table of type ids; compile 1 interned {} types and compile {compile} \
+             interned {}{}",
+            first.len(),
+            again.len(),
+            moved.map_or(String::new(), |id| format!(
+                ", and id {id} is `{}` in one and `{}` in the other",
+                first[id], again[id]
+            )),
+        );
+    }
+}
+
+#[test]
+fn the_bounds_of_a_spec_give_their_types_the_same_ids_on_every_compile() {
+    assert_every_compile_gives_the_same_ids(
+        "@spec f(a, b, c) :: {a, b, c} when a: [c], b: {c}, c: var\n\
+         def f(x, y, z), do: {x, y, z}\n\
+         def main(), do: f([1], {1}, 1)\n",
+    );
+}
+
+/// A bound that names a protocol's domain is also read as the values it
+/// admits, and each such reading is a type of its own.
+#[test]
+fn the_protocol_bounds_of_a_spec_give_their_types_the_same_ids_on_every_compile() {
+    assert_every_compile_gives_the_same_ids(
+        "@spec f(a, b) :: {a, b} when a: {:x, Enumerable.t()}, b: {:y, Enumerable.t()}\n\
+         def f(x, y), do: {x, y}\n\
+         def main(), do: f({:x, [1]}, {:y, [1]})\n",
+    );
+}
+
+/// `Enum.concat/2`'s spec has variables that share one position, so their
+/// addressed forms are first interned as the spec is resolved.
+#[test]
+fn the_variables_of_a_spec_get_the_same_ids_on_every_compile() {
+    assert_every_compile_gives_the_same_ids("def main(), do: Enum.concat([1], [\"a\"])\n");
+}
+
+/// Both arguments bind both variables, so each variable takes the union of two
+/// readings, and each union is a type of its own.
+#[test]
+fn the_variables_two_arguments_share_get_the_same_ids_on_every_compile() {
+    assert_every_compile_gives_the_same_ids(
+        "@spec f({a, b}, {a, b}) :: {a, b} when a: var, b: var\n\
+         def f(x, _y), do: x\n\
+         def main(), do: f({1, :a}, {\"s\", 2.5})\n",
+    );
+}
+
+/// Several calls in one body each choose between destinations, and planning
+/// each choice interns types.
+#[test]
+fn the_calls_that_choose_a_destination_give_their_types_the_same_ids_on_every_compile() {
+    assert_every_compile_gives_the_same_ids(include_str!(
+        "../../fixtures/01760_a_literal_made_of_constants_reads_the_same_as_one_built_from_its_parts.fz"
+    ));
+}
+
+/// Two calls in `main` each have targets that are given a tuple or an atom,
+/// and recording what a target is given interns types.
+#[test]
+fn the_targets_of_a_bodys_calls_give_their_types_the_same_ids_on_every_compile() {
+    assert_every_compile_gives_the_same_ids(
+        "def p(n) when n > 0, do: {:a, n}\n\
+         def p(_), do: :b\n\
+         def q(n) when n > 0, do: {:c, n}\n\
+         def q(_), do: :d\n\
+         def r({:a, n}), do: n\n\
+         def r(x), do: x\n\
+         def s({:c, n}), do: n\n\
+         def s(x), do: x\n\
+         def main(), do: {r(p(1)), s(q(1))}\n",
+    );
+}
+
+/// A body holds values of several types that no job has projected yet, and
+/// projecting a type interns the types inside it.
+#[test]
+fn the_value_types_of_a_body_give_their_parts_the_same_ids_on_every_compile() {
+    assert_every_compile_gives_the_same_ids(
+        r#"
+def decode(b), do: val(b)
+def val(<<"{", r :: binary>>), do: object(r, %{})
+def val(<<"[", r :: binary>>), do: array(r, [])
+def val(b), do: {:error, b}
+def object(<<"}", r :: binary>>, acc), do: {:ok, acc, r}
+def object(b, acc), do: object_value(val(b), acc)
+def object_value({:ok, v, r}, acc), do: object(r, Map.put(acc, "k", v))
+def object_value(other, _acc), do: other
+def array(<<"]", r :: binary>>, acc), do: {:ok, acc, r}
+def array(b, acc), do: array_value(val(b), acc)
+def array_value({:ok, v, r}, acc), do: array(r, [v | acc])
+def array_value(other, _acc), do: other
+def roundtrip(v), do: same(decode("true"), v)
+def same(_other, _original), do: false
+def main(), do: {roundtrip(true), decode("{true}"), decode("[{true}]")}
+"#,
+    );
+}
+
 #[test]
 fn live_executable_order_distinguishes_every_pair_of_distinct_live_types() {
     use fz_engine::SemanticOrd;

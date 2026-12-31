@@ -1,4 +1,4 @@
-use crate::fast_hash::HashMap;
+use crate::fast_hash::{HashMap, IndexMap};
 
 use crate::compiler2::ValueMap;
 
@@ -166,8 +166,8 @@ fn step_facts() -> (ExecutableKey, ExecutableFacts) {
         reached_entries: Box::default(),
         extern_wire: None,
         entry_dispatch: None,
-        callsite_dispatch_demand: HashMap::default(),
-        callsites: HashMap::default(),
+        callsite_dispatch_demand: IndexMap::default(),
+        callsites: IndexMap::default(),
         callsite_needs: HashMap::default(),
         delivered_value_joins: ValueMap::for_values(FIXTURE_VALUES),
         value_sources: ValueSources::empty(),
@@ -233,7 +233,7 @@ fn a_call_on_a_module_value_asks_its_choice_of_the_module_and_not_of_a_shared_ar
         return_ty: returned,
     };
     let callsite = CallSiteId::from_u32(0);
-    let summaries = HashMap::from_iter([(
+    let summaries = IndexMap::from_iter([(
         callsite,
         SettledCallSite {
             targets: vec![target(1, "Elixir.Overdrawn"), target(2, "Elixir.Frozen")],
@@ -282,7 +282,7 @@ fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads()
         return_ty: any,
     };
     let callsite = CallSiteId::from_u32(0);
-    let summaries = HashMap::from_iter([(
+    let summaries = IndexMap::from_iter([(
         callsite,
         SettledCallSite {
             last_resort: None,
@@ -382,6 +382,7 @@ mod tests {
     use crate::compiler2::types::Types;
     use crate::compiler2::value_sources::ValueSources;
     use crate::compiler2::world::ConcludedReturn;
+    use crate::fast_hash::IndexMap;
     use crate::source::Span;
 
     #[test]
@@ -419,8 +420,8 @@ mod tests {
             reached_entries: Box::default(),
             extern_wire: None,
             entry_dispatch: None,
-            callsite_dispatch_demand: HashMap::default(),
-            callsites: HashMap::default(),
+            callsite_dispatch_demand: IndexMap::default(),
+            callsites: IndexMap::default(),
             callsite_needs: HashMap::default(),
             delivered_value_joins: ValueMap::for_values(FIXTURE_VALUES),
             value_sources: ValueSources::empty(),

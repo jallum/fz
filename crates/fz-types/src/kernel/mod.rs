@@ -2068,18 +2068,15 @@ impl ComparisonOutcome {
 }
 
 impl Types {
-    pub fn close_bounds(&mut self, bounds: &HashMap<TypeVarId, Ty>, seed: &Sigma<Ty>) -> Sigma<Ty> {
+    pub fn close_bounds(&mut self, bounds: &BTreeMap<TypeVarId, Ty>, seed: &Sigma<Ty>) -> Sigma<Ty> {
         let mut closed = seed.clone();
-        let mut vars = bounds.keys().copied().collect::<Vec<_>>();
-        vars.sort();
         for _ in 0..bounds.len() {
             let mut changed = false;
-            for var in &vars {
+            for (var, bound) in bounds {
                 if seed.contains_key(var) {
                     continue;
                 }
-                let bound = bounds[var];
-                let next = self.instantiate(&bound, &closed);
+                let next = self.instantiate(bound, &closed);
                 if self.has_vars(&next) {
                     continue;
                 }
@@ -4096,7 +4093,7 @@ impl Types {
     pub fn protocol_domain_obligations(
         &self,
         roots: impl IntoIterator<Item = Ty>,
-        bounds: &HashMap<TypeVarId, Ty>,
+        bounds: &BTreeMap<TypeVarId, Ty>,
     ) -> BTreeSet<ProtocolDomainObligation> {
         let mut obligations = BTreeSet::new();
         let mut seen = HashSet::default();

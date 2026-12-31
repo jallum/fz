@@ -320,7 +320,7 @@ fn a_one_target_call_that_can_miss_tests_its_receiver_and_raises_at_a_miss() {
     let callsite = crate::compiler2::body::CallSiteId::from_u32(0);
     let demands = crate::compiler2::executable_facts::callsite_dispatch_demands(
         world.types_mut(),
-        &crate::fast_hash::HashMap::from_iter([(callsite, can_miss)]),
+        &crate::fast_hash::IndexMap::from_iter([(callsite, can_miss)]),
     );
     assert_ne!(
         demands.get(&callsite).and_then(|demand| demand.args.first()),

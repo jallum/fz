@@ -683,7 +683,9 @@ The compiler's hash tables come from `src/fast_hash.rs`: `HashMap`, `HashSet`
 and `IndexMap` aliases over `foldhash::fast::RandomState`, which hashes a key
 in a fraction of the instructions std's SipHash needs. Each table draws its
 own random seed when built, so iteration order differs between two tables with
-the same contents; code that depends on it fails run to run. Tables are built
+the same contents; code that depends on it fails run to run. A loop that interns
+types depends on it, and runs over an ordered collection instead (see "Wake
+order is not correctness" in [fact-engine.md](fact-engine.md)). Tables are built
 with `default()` (or `with_capacity_and_hasher(n, Default::default())`) and
 filled from `from_iter`, since a table with a non-std hasher has no `new`,
 `with_capacity` or `from`. `clippy.toml` disallows `std::collections::HashMap`,

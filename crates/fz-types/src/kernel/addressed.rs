@@ -29,7 +29,7 @@
 
 use crate::fast_hash::HashMap;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::conj::Conj;
 use super::descr::Descr;
@@ -87,7 +87,7 @@ pub(super) enum AddressOwner {
 #[derive(Default)]
 struct AddressCorrelations {
     /// Variables owned by the addressed value surface as a whole.
-    values: HashMap<TypeVarId, TypeVarId>,
+    values: BTreeMap<TypeVarId, TypeVarId>,
     /// One correlation frame per enclosing callable binder.
     binders: Vec<BinderCorrelations>,
     /// Present while the walk only reads: it builds no type.
@@ -287,7 +287,7 @@ impl Types {
     /// original-id -> address-id map. Callers re-key sidecars (variable bounds,
     /// human names) onto addresses through this map so they stay aligned with
     /// the canonical arrow.
-    pub fn address_arrow_with_env(&mut self, params: &[Ty], result: Ty) -> (Ty, HashMap<TypeVarId, TypeVarId>) {
+    pub fn address_arrow_with_env(&mut self, params: &[Ty], result: Ty) -> (Ty, BTreeMap<TypeVarId, TypeVarId>) {
         let mut correlations = AddressCorrelations::default();
         let mut path = Vec::new();
         let params: Vec<Ty> = params
