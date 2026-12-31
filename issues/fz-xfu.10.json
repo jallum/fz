@@ -105,11 +105,15 @@
     {
       "text": "USER on the distiller step limit (relayed verbatim by remediation 1798736635): 'the number is a tripwire to keep truly stupid things out. if the work being added is _necessary_ and _minimal to the task_, then it's a cost we could elect to pay. the number by itself isn't the thing. it's a rough proxy.' CONSEQUENCE (remediation's reading): 20,025 is no longer a stop for the FIRST step: added work is judged necessary and minimal; if it goes over, the numbers and the reason go to the user, who decides whether the limit moves. Completeness gate unchanged. BASELINE develop 5e9f824e7: 19,967 derivations, 12,230 requests. Design under test: one fact per function used as a value.",
       "timestamp": "2026-12-31T17:04:03Z"
+    },
+    {
+      "text": "DESIGN CHANGE (remediation 1798739967): a test showed the return-demand store does NOT wake a reader for a second or third caller that asks for nothing new (3 callers publishing the same demand left RuntimeDemandInput at revision [1,1,1]); so the forward record needs ONE MORE RECORD: who receives each executable's return, published by the existing DeriveRuntimeDemand job the way IncomingInputSlot is. Red test first. Files: incoming_inputs.rs, drive.rs, world.rs, jobs/runtime_demand.rs, telemetry/jsonl.rs. Playbook learning added.",
+      "timestamp": "2026-12-31T17:59:36Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-31T17:04:03Z"
+  "updated_at": "2026-12-31T17:59:36Z"
 }
