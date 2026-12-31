@@ -15,11 +15,15 @@
     {
       "text": "REMOVAL OWED (coordinator 2026-12-29): fz-4f0 (Bugs and Cleanup) lands refold_cells in Types::replace_members as the narrow fix for the same fault (29 lossy unions on g22) because it is the site the census caught and Elixir Parity builds on it. The invariant belongs in the child map (this ticket's ChildMap::cell via fz-9zq.79's map_children): when this lands, refold_cells is DELETED in the same commit and fz-4f0's clash_test red + types_test guard stay as the guard. If JSON's cell form (fz-9zq.91 plan) supersedes .79/.80, refold_cells goes with whichever lands the invariant.",
       "timestamp": "2026-12-29T21:28:57Z"
+    },
+    {
+      "text": "JSON verdicts (1798749671) on the stack #1663..#1668, read from origin/develop bd13e0fb0 (the six witnesses NOT yet run on develop or develop+#1684: JSON's cargo slot is on the real-code count; second mail to follow): none of the six lands as it stands. #1668 (.80): superseded at the replace_members site by fz-4f0/#1710 (c51dabb98): CLOSE, pending the ii/K witness green on develop. The refold_cells removal owed here now lives on fz-9zq.128 (blocked by fz-9zq.91). #1667 (.79): two failed audits; its fix is fz-9zq.82's design folded into fz-9zq.91 (parked for the user); CLOSE the PR; ticket fz-9zq.79 stays open as a correctness bug on develop (silent wrong answer: cons_cell(int,a), a := list+(int) gives [int], which holds [1]). #1666 (.77): waits on its witness (green -\u003e superseded by #1709; red/hanging -\u003e re-derive on develop). #1665 (.3): CLOSE (becomes one of fz-naf.10.11.1's reds; the one PR that could land alone if the user wants). #1664/#1663: CLOSE; re-derived under fz-naf.10.11.2 / .1 (general form). Closing PRs is the user's.",
+      "timestamp": "2026-12-31T20:41:43Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] A fold join loses values: a renamed cell tail leaves its summary stale",
   "type": "bug",
-  "updated_at": "2026-12-29T21:28:57Z"
+  "updated_at": "2026-12-31T20:41:43Z"
 }
