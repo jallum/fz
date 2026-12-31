@@ -903,7 +903,7 @@ quoted extern map as `projects`, and `decode_extern_fn` carries it on
 `lib/kernel.fz` marks `fz_function_arity`, `fz_tuple_size`, `fz_map_count` and
 `fz_bitstring_byte_extent`. The declaration drives two things. A guard that
 compares the extern's result with an integer constant asks the property as a
-dispatch question (see [pattern matching](pattern-matching.md#projection-questions)).
+dispatch question (see [pattern matching](pattern-matching.md#comparison-questions)).
 And where the extern is applied to a clause parameter, `extern_param_demand`
 records `ShapeDemand::Projected(property)` for it: the parameter's `projects:`
 property is read. `Projected` joins with itself to itself and with any other
@@ -1474,10 +1474,13 @@ is `SourcePatternError::GuardExternClass`, a compile error on every path. A
 receive's matcher calls a guard's extern through `lower_guard_extern` like every
 other native dispatch. `===` and `!==` in a guard are the
 Kernel functions a body calls, so they reach `fz_op_identical*` and
-`fz_op_not_identical*` through this node. An extern returning `none` fails the
-guard without being called. So does a call whose contract answers `none` for the
-row of its arguments' types, because it raises for every value that row holds.
-A `Checked` extern that reports failure fails the guard too. The interpreter calls the extern through `call_lowered_extern`;
+`fz_op_not_identical*` through this node, except `===` between a bound variable
+and a literal, which is an equality question (see
+[pattern matching](pattern-matching.md#comparison-questions)). An extern
+returning `none` fails the guard without being called. So does a call whose
+contract answers `none` for the row of its arguments' types, because it raises
+for every value that row holds. A `Checked` extern that reports failure fails
+the guard too. The interpreter calls the extern through `call_lowered_extern`;
 native lowering emits `Prim::Extern`. Its result has the type its contract
 returns for its arguments' types (`guard_extern_ty`, which asks `extern_row`
 as a body's call does), so `GuardExtern` carries the `FunctionId` it calls:

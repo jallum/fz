@@ -513,37 +513,52 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
         if let Some(negated) = self.admit_not(conjunct, bound, resolver, literals)? {
             return Ok(negated);
         }
+        if let Some(compared) = self.admit_comparison(conjunct, bound, resolver)? {
+            return Ok(compared);
+        }
         if let Some(unfolded) = self.unfold_call(conjunct, bound, resolver)? {
             return Ok(unfolded);
-        }
-        if let Some(projected) = self.admit_projection(conjunct, bound, resolver)? {
-            return Ok(projected);
         }
         self.admit_opaque(conjunct, bound, resolver, literals)
     }
 
-    /// A conjunct that compares a projection with a constant, as the one
-    /// question it asks of the projected subject. `None` when it is not such a
-    /// comparison, and it stays a guard.
-    fn admit_projection<F: PatternResolver<TypeHandle>>(
+    /// A conjunct that compares something with a constant, as the one question
+    /// it asks: a variable strictly equal to the constant (`x === c`, or
+    /// `x == c` when `c` is no number, as only numbers compare equal across
+    /// types) is an equality question on the variable's subject, and a
+    /// projection equal to an integer asks the projected property's size.
+    /// `None` when it is no such comparison, and it stays a guard.
+    fn admit_comparison<F: PatternResolver<TypeHandle>>(
         &mut self,
         conjunct: &Spanned<Expr>,
         bound: &Bound,
         resolver: &mut F,
     ) -> Result<Option<Alternatives<TypeHandle>>, SourcePatternError> {
-        let Expr::BinOp(BinOp::Eq, lhs, rhs) = &conjunct.node else {
+        let Some(comparison) = Comparison::of(conjunct) else {
             return Ok(None);
         };
-        if !matches!((&lhs.node, &rhs.node), (Expr::Int(_), _) | (_, Expr::Int(_))) {
+        if let Some(question) = comparison.equality_question(bound) {
+            let mut facts = Conjunction::default();
+            facts.ask(question);
+            return Ok(Some(Alternatives::single(facts)));
+        }
+        if !comparison.compares_an_integer() {
             return Ok(None);
         }
-        let comparison = guard_expr_from_ast(
-            &conjunct.node,
-            bound,
-            &self.pinned_by_name,
-            &mut self.prepared_keys,
-            resolver,
-        )?;
+        let mut operand = |side: &Spanned<Expr>| {
+            guard_expr_from_ast(
+                &side.node,
+                bound,
+                &self.pinned_by_name,
+                &mut self.prepared_keys,
+                resolver,
+            )
+        };
+        let comparison = PatternGuardExpr::Binary {
+            op: PatternGuardBinOp::Eq,
+            lhs: Box::new(operand(comparison.lhs)?),
+            rhs: Box::new(operand(comparison.rhs)?),
+        };
         Ok(self
             .projection_question(&comparison, resolver)?
             .map(Alternatives::single))
@@ -1281,6 +1296,55 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
 
 /// A guard call's callee and the arguments it was given.
 type CalledGuard<'e, TypeHandle> = (GuardCallee<TypeHandle>, &'e [Spanned<Expr>]);
+
+/// An equality comparison written in a guard: `==`, or the strict `===`.
+struct Comparison<'e> {
+    strict: bool,
+    lhs: &'e Spanned<Expr>,
+    rhs: &'e Spanned<Expr>,
+}
+
+impl<'e> Comparison<'e> {
+    fn of(conjunct: &'e Spanned<Expr>) -> Option<Self> {
+        match &conjunct.node {
+            Expr::BinOp(BinOp::Eq, lhs, rhs) => Some(Self {
+                strict: false,
+                lhs,
+                rhs,
+            }),
+            Expr::Call(target, args) => match (CallableName::for_call(&target.node, args.len())?, args.as_slice()) {
+                (callee, [lhs, rhs]) if callee.module.is_none() && callee.name == "===" => {
+                    Some(Self { strict: true, lhs, rhs })
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The equality question a variable compared with a constant asks, when
+    /// the comparison is strict over every value it may meet: `===`, or `==`
+    /// with a constant that is no number.
+    fn equality_question<TypeHandle: Clone>(&self, bound: &Bound) -> Option<RegionQuestion<TypeHandle>> {
+        let (subject, constant) = match (arg_of(&self.lhs.node, bound), arg_of(&self.rhs.node, bound)) {
+            (Arg::Subject(subject), Arg::Const(constant)) | (Arg::Const(constant), Arg::Subject(subject)) => {
+                (subject, constant)
+            }
+            _ => return None,
+        };
+        let numeric = matches!(constant, GroundValue::Int(_) | GroundValue::Float(_));
+        (self.strict || !numeric).then(|| {
+            RegionQuestion::new(RegionPredicate::new(
+                subject,
+                Region::Equal(ComparisonValue::Const(constant)),
+            ))
+        })
+    }
+
+    fn compares_an_integer(&self) -> bool {
+        matches!((&self.lhs.node, &self.rhs.node), (Expr::Int(_), _) | (_, Expr::Int(_)))
+    }
+}
 
 /// The callee a call in a guard reaches, with the arguments it was given.
 fn guard_callee_of<'e, TypeHandle, F: PatternResolver<TypeHandle>>(
