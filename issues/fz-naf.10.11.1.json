@@ -46,11 +46,15 @@
     {
       "text": "NESTED TUPLE COUNT (JSON 1798730314; count/NOTES.md 'Nested count'; instrument-nested.patch): HIGH. clauses today / fully expanded / nested edges; +% nested vs today (tuples, lists, both): hello 36/36/72 (+100%,+7%,+58%); m0 679/680/838 (+23%,+6%,+12%); distiller 382/386/644 (+69%,+1%,+49%); 01860 PARTIAL (6,282 of 6,482 unions; 200 of ten+ members cut) 12,673/15,237/28,845 (+128%,+4.8%,+70%; full-file tuple bound +103%..+189%). In type slots tuples rise 33%/11%/27%/26%; pairs barely move (+1.2% on 01860); worst: the JSON decoder's own 5-tuples 10 clauses -\u003e 76 edges with NO overlapping first fields: the cost is the nesting itself. Three unions gave overlapping regions (utf8(binary) beside any: brands). JSON's CONCLUSION: the nested product form is the WRONG writing for tuples; 'same rule field by field' withdrawn for tuples (PAPER.md); 'one product rule, one constructor' was JSON's widening. USER ASKED JSON (verbatim): 'How did this list work become about tuple unions?' JSON: a real dependency (a cell's head needs one id; pair-headed cells order-dependent in the kernel, 112 of 816) plus its own widening; in the model all 20 reds pass with the LIST rule alone. OPTIONS: (A, recommended) SPLIT: first build = lists with recursion only (section 3 for cells; recursive groups minimised before ids; list(T) as the one-cell node; clash walk by shared atoms); red = the 18 + d758fcf8c; cost known +4.8% list clauses on 01860; tuples stay fz-naf.10.11.2 with its 8 red tests (0587653c6), a design of their own (a canonical form leaving an unsplit tuple one clause), paper first; cells with tuple heads stay as canonical as tuples are, stated on the ticket. (B) hold lists until a tuple form exists (not recommended). (C) nested for both (no: a known cost shipped). COORDINATOR: A directed (it answers the user's own question; fz-naf.10.11.2 is NOT dropped: ticket + reds stay, paper first); the user to confirm.",
       "timestamp": "2026-12-31T15:18:54Z"
+    },
+    {
+      "text": "SCOPE (user decision 2026-12-31, relayed verbatim by JSON 1798730329: 'Split the tuples into their own follow-on ticket.' / 'We'll work that next.'): THIS BUILD IS LISTS ONLY: the form for cells (heads pairwise disjoint, tails pairwise distinct), recursive groups solved and minimised before ids (the part of fz-9zq.28 that lists need), list(T) as the one-cell node, clash walk pairing by shared atoms. RED: JSON's 18 + d758fcf8c (fz-probes/n4cause/red-for-naf-10-11-1.patch). Tuples: fz-naf.10.11.2 (re-scoped), next. Cells with tuple heads are as canonical as tuples are until .10.11.2 lands. Gate before the build: independent audit of PAPER sections 3, 4, 6-9 (codex-return-fold; section 5 and the tuple tables out of scope).",
+      "timestamp": "2026-12-31T15:19:31Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] A list's heads merge before its tails, once each: a second normal-form pass changes nothing",
   "type": "bug",
-  "updated_at": "2026-12-31T15:18:54Z"
+  "updated_at": "2026-12-31T15:19:31Z"
 }
