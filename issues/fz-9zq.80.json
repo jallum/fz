@@ -19,11 +19,15 @@
     {
       "text": "JSON verdicts (1798749671) on the stack #1663..#1668, read from origin/develop bd13e0fb0 (the six witnesses NOT yet run on develop or develop+#1684: JSON's cargo slot is on the real-code count; second mail to follow): none of the six lands as it stands. #1668 (.80): superseded at the replace_members site by fz-4f0/#1710 (c51dabb98): CLOSE, pending the ii/K witness green on develop. The refold_cells removal owed here now lives on fz-9zq.128 (blocked by fz-9zq.91). #1667 (.79): two failed audits; its fix is fz-9zq.82's design folded into fz-9zq.91 (parked for the user); CLOSE the PR; ticket fz-9zq.79 stays open as a correctness bug on develop (silent wrong answer: cons_cell(int,a), a := list+(int) gives [int], which holds [1]). #1666 (.77): waits on its witness (green -\u003e superseded by #1709; red/hanging -\u003e re-derive on develop). #1665 (.3): CLOSE (becomes one of fz-naf.10.11.1's reds; the one PR that could land alone if the user wants). #1664/#1663: CLOSE; re-derived under fz-naf.10.11.2 / .1 (general form). Closing PRs is the user's.",
       "timestamp": "2026-12-31T20:41:43Z"
+    },
+    {
+      "text": "JSON column (b) (1798750790; fz-probes/naf-10-11/stack-tests/WITNESS.md, raw/ported-tests.patch = 33 red tests applying to bd13e0fb0; ported TEST code only; control 759/0 on clean develop; with ported tests A=develop bd13e0fb0: 772 pass/33 fail, B=develop+#1684: 773/32; every failure is the test's own assertion, no panic/hang): the only witness (ii/K) PASSES on develop on both arms: superseded by fz-4f0 / #1710 (c51dabb98, merged; its develop push run green). PR #1668 CLOSE. The refold_cells removal owed here moved to fz-9zq.128 (blocked by fz-9zq.91). Closing this ticket as superseded.",
+      "timestamp": "2026-12-31T21:00:39Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] A fold join loses values: a renamed cell tail leaves its summary stale",
   "type": "bug",
-  "updated_at": "2026-12-31T20:41:43Z"
+  "updated_at": "2026-12-31T21:00:39Z"
 }
