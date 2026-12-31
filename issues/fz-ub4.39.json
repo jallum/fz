@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "codex-fixture-audit",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T19:04:13Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "Reject provably wrong spawn arity at compile time and keep dynamic arity failures in the child",
   "type": "task",
-  "updated_at": "2026-12-31T19:04:13Z"
+  "updated_at": "2026-12-31T19:04:15Z"
 }
