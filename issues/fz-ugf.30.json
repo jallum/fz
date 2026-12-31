@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T19:42:17Z",
+  "description": "NIT from Bugs and Cleanup's review of #1704 (1798746066), proposed by elixir-parity (1798746105). Board searched (BitSizeKnowledge): none. The size -\u003e BitSizeKnowledge translation (Literal / Runtime / ByteSizeOf / Absent) is written four times, once per IR size enum: fz_ir/mod.rs:173, dispatch_matrix/mod.rs:294, jobs/body/constant_fields.rs:101, compiler2/body.rs:180 (line numbers at 6e4c2aef8). DONE-WHEN: one translation, or the enums collapse so none is needed; removal of the other three; no behaviour change (counts/pins unmoved). Placed at the end of the epic so it is not lost; do it when the IRs are touched or collapsed.",
+  "id": "fz-ugf.30",
+  "labels": [],
+  "parent": "fz-ugf",
+  "priority": 3,
+  "status": "open",
+  "title": "BitSizeKnowledge is translated from four size enums: one translation",
+  "type": "task",
+  "updated_at": "2026-12-31T19:42:17Z"
+}
