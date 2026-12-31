@@ -6,6 +6,8 @@
   "blocks": [
     "fz-ub4.4"
   ],
+  "closed_at": "2026-12-31T07:54:08Z",
+  "close_reason": "Completed runtime comparisons on the original committed files. All confirmed differences have discrepancy tickets under fz-ub4.",
   "created": "2026-12-31T07:21:24Z",
   "description": "Compare the pinned Elixir result with each applicable Fz lane on the same committed source and arguments. File a child of fz-ub4 for each verified discrepancy. Record intentional differences and fixtures that cannot exercise the same behavior in Elixir as written.",
   "id": "fz-ub4.2",
@@ -18,8 +20,8 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Compare the unchanged runnable fixtures on Fz and Elixir",
   "type": "task",
-  "updated_at": "2026-12-31T07:50:36Z"
+  "updated_at": "2026-12-31T07:54:08Z"
 }
