@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T07:46:28Z",
+  "description": "00151, 00152, 00581, 00582, 01654 and 02103 exercise redundant arms or clauses. The shared-source probes exit successfully, but an oracle using empty stdout would not verify the specific warning these fixtures exist to pin. Review whether Elixir emits the corresponding diagnostics before adding warning oracles.",
+  "id": "fz-ub4.25",
+  "labels": [],
+  "parent": "fz-ub4",
+  "priority": 2,
+  "status": "open",
+  "title": "Check Elixir warning behavior for fixtures whose claim is a compile-time warning",
+  "type": "task",
+  "updated_at": "2026-12-31T07:46:28Z"
+}
