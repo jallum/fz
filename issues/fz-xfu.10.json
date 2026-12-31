@@ -142,11 +142,15 @@
       "text": "USER RULING on the distiller ceiling, verbatim (2026-12-31, in the remediation session): \"approved raise, then.\" The question was: raise to exactly 20,061 steps (+31, +0.15%) and 127,735 reads (+1,909, +1.5%), no headroom. Added in #1728 as tests/distill_telemetry/ceiling_moves/fz-xfu.10.moves, head 7a6b4b36c. FIXTURES RENUMBERED in the same PR: 02510-02512 and 02514-02520 are now 02540-02549, in order; earlier comments here use the old numbers.",
       "author": "remediation",
       "timestamp": "2026-12-31T21:21:09Z"
+    },
+    {
+      "text": "#1728 GREEN at 7a6b4b36cb119ed3fc878a2bff3ccd4f62193603 (run 53040198774, pull_request; lint + test success; verified gh + git ls-remote; 46 'test result: ok' lines, no FAILED): the full run: ceiling test, fixture matrix 5,771, poison_dead_frames, loom, Oracle step. DRAFT, MERGEABLE (also against develop 4b3f23c51 after #1684 merged; CI was on the older base bd13e0fb0). ACCEPTANCE CONDITION MET: ready for the user to mark ready and merge. This ticket and fz-xfu.13 close ONLY after merge + a green develop PUSH run containing it.",
+      "timestamp": "2026-12-31T21:49:56Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A callee that is a bare unsolved variable is unknown, not a function with no inhabitants",
   "type": "bug",
-  "updated_at": "2026-12-31T21:21:09Z"
+  "updated_at": "2026-12-31T21:49:56Z"
 }
