@@ -2,14 +2,16 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-31T07:54:07Z",
+  "close_reason": "Superseded by the unchanged-source audit. This provisional ticket described a rewritten probe or work outside the observation and filing scope. See the original-source ledger attached to fz-ub4.",
   "created": "2026-12-31T07:46:35Z",
   "description": "The shared-source candidate for 00116 spent the matrix 20 CPU seconds in Elixir before it was terminated. Fz’s fixture expects an explicit compile-time expansion limit failure. Preserve the local bound and keep this case outside compiler diagnostic parity unless Elixir reports an equivalent refusal.",
   "id": "fz-ub4.29",
   "labels": [],
   "parent": "fz-ub4",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "Track the runaway macro expansion guard difference with pinned Elixir",
   "type": "task",
-  "updated_at": "2026-12-31T07:46:35Z"
+  "updated_at": "2026-12-31T07:54:07Z"
 }
