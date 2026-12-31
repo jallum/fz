@@ -7,9 +7,15 @@
   "id": "fz-t93.44",
   "labels": [],
   "parent": "fz-t93",
+  "comments": [
+    {
+      "text": "REACH (B\u0026C 1798706742, develop ffd84d945): NO LONGER REPRODUCES. In-process probe (patch fz-probes/t93-44-retained-vs-fresh-probe.patch): one retained Compiler2 takes the ticket's sequence (value(x)=x, visit(f)=f.(1), main = if is_atom(visit(\u0026value/1)), do: 11, else: 22; then value/1 -\u003e :changed; then value/1 -\u003e map_size(1)), each step run_root_interp under catch_unwind, compared with a FRESH compiler on the same program as one edited source: base retained 22; :changed retained 11 = fresh 11; map_size(1): retained and fresh BOTH Err('compiler2 root 0 failed while applying queued work at AnalyzeActivation(...)') with ONE diagnostic (spec/violation: call to map_size/1 violates its @spec for arguments (int); declared domain (map)); NO panic (the backend.rs:327 panic is gone). Which commit cured it: unknown (not bisected).",
+      "timestamp": "2026-12-31T08:46:02Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A retained callback edit can reach symbolic backend lowering with an incomplete ABI product",
   "type": "bug",
-  "updated_at": "2026-12-01T01:56:51Z"
+  "updated_at": "2026-12-31T08:46:02Z"
 }
