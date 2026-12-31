@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T15:51:33Z",
+  "description": "FILED on the USER'S WORD, relayed verbatim by remediation (1798732267): 'whoa. unknown is unknown and that comment is stale. we'll fix elsewhere, but that's a good catch. ignore _that_ bit of northstar.' Then: 'proceed; notify the coordinator and ask it to fix that directly on develop.' WHERE (northstar.html): (1) Facts And Revisions: 'absence is bottom: a claim at bottom is a real claim with revision zero...'; (2) Observability: 'Unknown is a return not yet published; it is bottom, the join identity'; (3) Checklist: 'Unknown, none, and any stay apart: bottom is a readable claim, never the empty type'. RELATED (remediation's suggestion): .agents/docs/fact-engine.md section 'Absence is bottom' ('absence and bottom are the same answer'): CHECK against the code's current behaviour before rewording; reword only what the code contradicts, cite the code. DONE-WHEN: the three northstar.html passages say unknown is unknown (never bottom, never top; a return not yet published is not a claim at bottom); fact-engine.md checked and reworded only if the code contradicts it; docs only, no code. One commit, direct to develop on the user's word.",
+  "id": "fz-xfu.17",
+  "labels": [],
+  "parent": "fz-xfu",
+  "priority": 2,
+  "status": "open",
+  "title": "northstar.html calls an unknown return bottom, the join identity; unknown is unknown",
+  "type": "bug",
+  "updated_at": "2026-12-31T15:51:33Z"
+}
