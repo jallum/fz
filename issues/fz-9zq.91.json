@@ -24,11 +24,15 @@
     {
       "text": "DONE-WHEN ADDITION: refold_cells (clash.rs:538/:546) is deleted in the commit that lands the cell form; tracked as fz-9zq.128 (blocked by this ticket).",
       "timestamp": "2026-12-31T20:41:46Z"
+    },
+    {
+      "text": "ONE PIECE OF WORK with fz-naf.10.11.1 (JSON 1798750676, relaying the user's ruling: the old parts are REMOVED before any judgement; the baseline is the commit we are based on, not old + new). Done-when additions: the deletions named on fz-naf.10.11.1 (summary cell, stored elem/last, translations, both merge passes, factor_exact_cell_difference, list_equation, read_cell_over_its_own_list, refold_cells = fz-9zq.128) proven by census; then measured alone against the base commit's observables. Size figures from the real-code count are NOT VALID and are withdrawn.",
+      "timestamp": "2026-12-31T20:58:23Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A list is one stored form: maybe [], maybe a cell of head and tail only",
   "type": "feature",
-  "updated_at": "2026-12-31T20:41:46Z"
+  "updated_at": "2026-12-31T20:58:23Z"
 }
