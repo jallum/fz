@@ -17,11 +17,15 @@
     {
       "text": "DONE-WHEN CHANGED on the user's word: USER'S WORD 2026-12-31 (to codex-fixture-audit, relayed verbatim 1798733348): 'in places where we can do _better_ than elixir, due to it's limitations (.6 is a good example), we should note the discrepancy and keep our model. you are right to ask'. For the WRONG-ARITY function case: keep fz's caller-side refusal (FunctionClauseError in the caller; Elixir starts a process that ends with BadArityError) and RECORD the deviation as deliberate (fixture 02404 already states it); the BadArityError-child half of this ticket is VOID. STILL OPEN here: the NON-FUNCTION argument case (ArgumentError '1st argument: not a fun', as in Elixir): the user did not address it in this reply: unchanged. The five probes' expected output for spawn_pick_closure1 / spawn_received_closure1 becomes fz's own (the deviation), not Elixir's. fz-ub4.6 closed as deliberate.",
       "timestamp": "2026-12-31T16:09:37Z"
+    },
+    {
+      "text": "COORDINATOR NOTE (bugs-and-cleanup 1798750823, ran Elixir 1.19.5/OTP 28 on arity/a2.exs a3.exs): a wrong-arity function that ARRIVES BY MESSAGE given to spawn_monitor/spawn_link: fz raises FunctionClauseError (no function clause matching in Kernel.fz_spawn/1) IN THE PARENT and the program dies. Elixir: spawn_monitor raises ArgumentError ('1st argument: not a fun') in the parent; spawn_link spawns, the child dies, a trapping parent gets {:EXIT, pid, {:badarity, _}}; plain spawn spawns and the child dies. fz-ub4.39 (merged, #1727) keeps dynamic arity failures in the CHILD per the user's ruling; this title treats wrong arity as 'a deliberate deviation' (caller-side refusal). The two disagree for the dynamic case: needs a ruling (the user's earlier ruling: compile error only where PROVEN; where not, fail as Elixir does). Routed to codex-fixture-audit's follow-up.",
+      "timestamp": "2026-12-31T21:01:34Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "spawn/1, spawn_monitor/1 and spawn_link/1 given a value that is not a function raise ArgumentError, as in Elixir (a function of the wrong arity keeps fz's caller-side refusal: a deliberate deviation)",
   "type": "bug",
-  "updated_at": "2026-12-31T16:09:37Z"
+  "updated_at": "2026-12-31T21:01:34Z"
 }
