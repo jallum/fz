@@ -582,29 +582,29 @@ fn backend_call_edge(
 fn backend_entry_captures(
     world: &mut World,
     abi: &AbiReadyExecutable,
-    values: &[ValueId],
-    positions: &[TransportPosition],
+    entry: &LoweredEntry,
 ) -> Result<Vec<BackendEntryCapture>, FatalError> {
-    if values.len() != positions.len() {
+    if entry.captures.len() != entry.capture_owners.len() {
         return Err(FatalError);
     }
-    values
+    entry
+        .captures
         .iter()
-        .zip(positions)
-        .map(|(value, position)| {
-            let layout = abi.transport.position_layouts.layout_at(position).ok_or(FatalError)?;
-            let TransportPosition::EntryCapture {
-                entry, capture_index, ..
-            } = position
-            else {
-                return Err(FatalError);
+        .zip(&entry.capture_owners)
+        .map(|(value, owner)| {
+            let original = abi.materialized.original_entry_id(owner.entry);
+            let position = TransportPosition::EntryCapture {
+                executable: abi.transport.executable.clone(),
+                entry: original,
+                capture_index: owner.index,
             };
+            let layout = abi.transport.position_layouts.layout_at(&position).ok_or(FatalError)?;
             let ignored = abi
                 .materialized
                 .runtime_demand
                 .entry_capture_demands
-                .get(entry)
-                .and_then(|demands| demands.get(*capture_index))
+                .get(&original)
+                .and_then(|demands| demands.get(owner.index))
                 .is_some_and(|demand| demand.is_ignore());
             let contract = world
                 .layout_physical_lanes(layout)
@@ -880,12 +880,11 @@ fn lower_backend_entry(
     entry_index: usize,
     entry: &LoweredEntry,
 ) -> Result<BackendEntry, FatalError> {
-    let capture_positions = lowerer.capture_positions_for_entry(abi, entry);
     Ok(BackendEntry {
         span: entry.span,
         origin: lower_entry_origin(abi, entry_index, entry, &lowerer.return_endpoints),
         params: entry.params.clone(),
-        captures: backend_entry_captures(lowerer.world, abi, &entry.captures, &capture_positions)?,
+        captures: backend_entry_captures(lowerer.world, abi, entry)?,
         physical_captures: entry.physical_captures.clone(),
         physical_params: entry.physical_params.clone(),
         steps: entry
@@ -1044,22 +1043,6 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> BackendLowerer<'a, 'tel, T> {
             self.root_id,
             format!("symbolic backend entry {entry_index} tail is incomplete: {refusal}"),
         )
-    }
-
-    fn capture_positions_for_entry(
-        &self,
-        executable: &AbiReadyExecutable,
-        entry: &LoweredEntry,
-    ) -> Vec<super::super::transport::TransportPosition> {
-        entry
-            .capture_owners
-            .iter()
-            .map(|owner| super::super::transport::TransportPosition::EntryCapture {
-                executable: executable.transport.executable.clone(),
-                entry: executable.materialized.original_entry_id(owner.entry),
-                capture_index: owner.index,
-            })
-            .collect()
     }
 
     fn lower_step(&mut self, step: &LoweredStep) -> Result<BackendStep, FatalError> {
