@@ -11,11 +11,15 @@
     {
       "text": "B\u0026C 1798704683 PROPOSES A DIFFERENT FIX; COORDINATOR APPROVED (2026-12-31): FACTS: 1,879 fixtures; only 5 are test files (00525, 00526, 00527 inferred by the text check; 01609, 01610 declare kind: test); 214 declare kind: run (124 are scripts with no def main text: the declaration is the workaround for has_main; 90 declare it though they have def main); 1,661 rely on the text check. A test file run as a program fails loudly and exactly (fz2 run 00525: error[resolve/unknown-function]: function main/0 is not defined, rc 1). NEW DONE-WHEN: a fixture is a program unless it declares kind: test; has_main and its self-test deleted; kind: test added to 00525/00526/00527; the 214 kind: run lines deleted (workarounds, now redundant); a mis-declared test file is the loud error above, never a silent 0-test run; RED: a fixture written 'def main, do:' with no kind runs as a program (today: never started a program, 0 readiness bytes). WHY NOT 'ask the compiler': the matrix would publish every fixture at setup to learn whether main/0 exists (a new public lib query or CLI subcommand used only by the harness): more machinery to recover a fact 5 fixtures can state (removals outweigh creations).",
       "timestamp": "2026-12-31T08:11:35Z"
+    },
+    {
+      "text": "Draft PR #1720, head e9597e612, base ffd84d945. Kind is data: kind: test marks a file of tests, else a program. has_main, its self-test and 214 kind: run workarounds removed; 127 self-oracle stamps regenerated (goldens unchanged). Matrix: base 5,712/5,715 (3 = red 02554), after 5,714/5,714.",
+      "timestamp": "2026-12-31T08:38:21Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "The fixture matrix decides run-or-test from the text 'def main(' instead of asking whether the file defines main/0",
   "type": "bug",
-  "updated_at": "2026-12-31T08:11:35Z"
+  "updated_at": "2026-12-31T08:38:21Z"
 }
