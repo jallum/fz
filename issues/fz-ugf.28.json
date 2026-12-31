@@ -19,11 +19,15 @@
     {
       "text": "CORRECTION (coordinator): my verification of this bug was run with the asdf-default Elixir 1.19.4 (elixir --version in the probe dir), NOT '1.20.4' as the ticket text says; CI pins 1.19.5 (.github/workflows/ci.yml:38). The observed difference ({:other, ...} in Elixir vs {:struct_a, nil} in fz) is a struct-pattern field-presence test and is not version-sensitive as far as known, but the golden for fixture 02532 must be produced with the CI-pinned 1.19.5. EP: please confirm which Elixir produced your goldens (02524, 02525, 02531, 02532) and regenerate any with 1.19.5 if they differ.",
       "timestamp": "2026-12-31T08:01:26Z"
+    },
+    {
+      "text": "USER DECISION 2026-12-31 (relayed by EP 1798705085; verbatim 'then fine, accepted. 3,4: i accept the recommendation.'): the ORDER STANDS: fz-sc8.311 -\u003e fz-ugf.5 -\u003e fz-ugf.28 -\u003e fz-ugf.6; no temporary re-pin: the develop-visible struct-pattern miscompile stays open until .5 lands (the user's choice (a)).",
+      "timestamp": "2026-12-31T08:18:35Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] A struct pattern tests that each field it writes is present, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-31T08:01:26Z"
+  "updated_at": "2026-12-31T08:18:35Z"
 }
