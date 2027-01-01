@@ -914,6 +914,31 @@ fn compiler2_frontdoor_a_clause_line_beginning_with_an_arrow_is_a_syntax_error()
     }
 }
 
+/// A `;` ends the clause before it, so the `->` after it heads a clause that
+/// takes no arguments. It reads the same as that clause written with `()`.
+#[test]
+fn compiler2_frontdoor_an_arrow_after_a_semicolon_heads_a_clause_without_arguments() {
+    for (bare, written_out) in [
+        ("fn -> 0; -> 1 end", "fn () -> 0; () -> 1 end"),
+        ("fn -> 0;\n  -> 1 end", "fn () -> 0;\n  () -> 1 end"),
+        ("fn -> 0\n  ; -> 1 end", "fn () -> 0\n  ; () -> 1 end"),
+        ("fn -> a; b; -> 1 end", "fn () -> a; b; () -> 1 end"),
+        ("fn x -> ; -> 0 end", "fn x -> ; () -> 0 end"),
+    ] {
+        let shape = |function: &str| only_shape("headless_clause.fz", &format!("probe({function})\n"));
+        assert_eq!(shape(bare), shape(written_out), "{bare}");
+    }
+}
+
+/// A `case` clause always has a pattern, so a `;` does not let one start with
+/// its `->`.
+#[test]
+fn compiler2_frontdoor_a_pattern_clause_needs_its_pattern_after_a_semicolon() {
+    let tel = ConfiguredTelemetry::new();
+    let (error, _) = parse_quoted_error("no_pattern.fz", "case x do\n  1 -> 1; -> 0\nend\n", &tel);
+    assert_eq!(error.msg, "syntax error before: `->`");
+}
+
 #[test]
 fn compiler2_frontdoor_rejects_when_as_an_expression_prefix() {
     let tel = ConfiguredTelemetry::new();

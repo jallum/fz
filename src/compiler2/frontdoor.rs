@@ -2222,9 +2222,10 @@ impl<'t> FrontDoorParser<'t> {
     /// `->` follows it. A parameter line is a head when `,`, `when` or `->`
     /// follows its first expression, since no body line can continue that
     /// way; a line opening with a parenthesis group is a head when the group
-    /// is followed by `when` or `->`. A line that opens with `->` is a syntax
-    /// error, as in Elixir, whose tokenizer drops the line end before `->`:
-    /// only a section's first clause may have no head.
+    /// is followed by `when` or `->`. A line that opens with `->` heads a
+    /// parameter clause without parameters when a `;` ended the line before. A
+    /// line end alone does not, as in Elixir, whose tokenizer drops the line
+    /// end before `->`, so there it is a syntax error.
     fn parse_clause_line(
         &mut self,
         kind: ClauseKind,
@@ -2233,6 +2234,9 @@ impl<'t> FrontDoorParser<'t> {
     ) -> Result<ClauseLine<'t>, FrontDoorError> {
         self.with_comma_unbound(|parser| {
             if parser.peek_is(&Tok::Arrow) {
+                if matches!(kind, ClauseKind::Params) && parser.follows_semicolon() {
+                    return Ok(ClauseLine::Head(parser.parse_param_head(None, module_path, scope)?));
+                }
                 return parser.err("syntax error before: `->`");
             }
             match kind {
@@ -2742,6 +2746,16 @@ impl<'t> FrontDoorParser<'t> {
         }
         self.skip_eoe()?;
         Ok(())
+    }
+
+    /// Whether a `;` separates the cursor from the line before it, with or
+    /// without line ends beside it.
+    fn follows_semicolon(&self) -> bool {
+        self.toks[..self.pos]
+            .iter()
+            .rev()
+            .find(|token| !matches!(token.tok, Tok::Newline))
+            .is_some_and(|token| matches!(token.tok, Tok::Semi))
     }
 
     fn skip_eoe(&mut self) -> Result<(), FrontDoorError> {
