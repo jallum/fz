@@ -414,7 +414,9 @@ Compiler2 lowers one function body as:
   retentions across receive outcomes, installation consumes each plan in
   reverse finish order. Parents now have final rows when children need them.
   `backend_entry_captures` uses the owner's entry ID and slot to
-  look up transport layout and runtime demand.
+  look up transport layout and runtime demand. Each input capture produces
+  one backend row in the same order, so the backend reserves the full list
+  once. A missing layout fails the entry instead of skipping a row.
 - Ground constants: a constant has no effect, so lowering defines it where it
   is used: ahead of the first step that reads it, or, when a call splits the
   block and does not read it, in the entry that resumes after the call

@@ -15499,6 +15499,28 @@ fn compiler2_a_forwarded_lambdas_capture_layout_is_the_static_key() {
     );
 }
 
+#[test]
+fn backend_entries_reserve_only_the_captures_they_hold() {
+    let source = "def f(x), do: x + 1\ndef main() do\n  a = f(1)\n  b = f(2)\n  a + b\nend\n";
+    let (_, program) = driven_backend_program_of("capture_slots.fz", source.to_string());
+    let mut saw_single_capture = false;
+    for executable in program.executables() {
+        let crate::compiler2::BackendBody::Clauses { entries, .. } = &executable.body else {
+            continue;
+        };
+        for entry in entries.values() {
+            let captures = &entry.captures;
+            saw_single_capture |= captures.len() == 1;
+            assert_eq!(
+                captures.capacity(),
+                captures.len(),
+                "each capture has exactly one backend slot"
+            );
+        }
+    }
+    assert!(saw_single_capture, "the first result survives the second call");
+}
+
 /// Drives one fixture to its backend product and names every arm pair, at
 /// every plan the artifact carries, that asks one and the same runtime
 /// question.
