@@ -15,11 +15,15 @@
     {
       "text": "Research by bugs-and-cleanup, Elixir 1.19.5, 73 expressions (fz-probes/mue182): two rules. (A) Elixir's expander warns for a bare variable and a module attribute, beside .181's literal. (B) The Erlang compiler warns for ignored built-in calls: 'has no effect' when the call cannot fail (== \u003c is_integer self max), 'is ignored' when it can (+ div not ++ hd length), and for \u0026M.f/1. Proposed to the Coordinator: keep A here, B as a new ticket. Not started: blocked by .181.",
       "timestamp": "2027-01-01T03:05:30Z"
+    },
+    {
+      "text": "Implemented locally at ddd70c0ad on 656a4d198 (bw start refused while .181 is open). Covers x and @a in every block, and x in a module body. A bare @a line in a module body is not covered: fz's parser takes the next item as the attribute's value (reported to the Coordinator).",
+      "timestamp": "2027-01-01T17:36:54Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "An expression nothing reads: a variable or module attribute on a non-last line warns 'has no effect as it is never returned', as in Elixir",
   "type": "task",
-  "updated_at": "2027-01-01T03:06:02Z"
+  "updated_at": "2027-01-01T17:36:54Z"
 }
