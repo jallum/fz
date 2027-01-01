@@ -106,7 +106,10 @@ pub(crate) fn evaluator(
             let quoted = builder.list(&[builder.keyword("do", expr.root())]);
             builder.call("quote", &meta, &[quoted])
         }
-        Evaluation::Run => builder.call("__block__", &meta, &[expr.root(), builder.atom("nil")]),
+        Evaluation::Run => {
+            let dropped = builder.call("=", &meta, &[builder.user_variable("_", &meta), expr.root()]);
+            builder.call("__block__", &meta, &[dropped, builder.atom("nil")])
+        }
         Evaluation::Bind(names) => {
             let values: Vec<_> = names.iter().map(|name| builder.user_variable(name, &meta)).collect();
             let escaped = escape("Macro", "escape", builder.list(&values));

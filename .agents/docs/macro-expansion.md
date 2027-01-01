@@ -133,8 +133,10 @@ A module-body item that is not a definition is such an expression too: a
 `ScopeForm::Statement` (an atom, a list) or an item call that is bound to no macro
 (`IO.puts("hi")`, `{a, b} = pair`, `Enum.each(...)`) goes to
 `ScopeSession::apply_statement`, which runs it with `Evaluation::Run`: the
-evaluator's value is `nil`, so what the expression evaluates to need not be
-code. A number or a string (`ScopeForm::Literal`) has nothing to run.
+evaluator gives the expression's value to `_` and answers `nil`, so what the
+expression evaluates to need not be code. A number, a string or a variable is
+a `ScopeForm::Bare`. A literal has nothing to run; a variable runs, so that one
+nothing binds is an error.
 Fixtures `02390` and `02391` hold the running.
 
 A variable a body expression binds is a variable of the body code after it,
@@ -538,12 +540,14 @@ included, expands in the scope the def was written in, so a body import never
 reaches it.
 
 `walk_body_statements`, which both a body's block and a macro result standing
-as a statement go through, also gives the warning `lower/unused-literal`, in
-Elixir's words, for a number or a string on a line that is not the last. It
-looks at each statement before expanding it, so a macro call that answers a
-literal does not warn. `read_surface` reads a module body's own number or
-string as `ScopeForm::Literal`, which `apply_literal` warns about unless it is
-the last item, and never runs. Fixtures `02572` and `02573` hold both.
+as a statement go through, also warns, in Elixir's words, about a line that is
+not the last and does nothing: `lower/unused-literal` for a number or a string,
+`lower/no-effect` for a variable or an attribute read. `warn_without_effect`
+judges the statement as it was written, so a macro call that answers one of
+these does not warn. A variable must also still be one after expansion, which
+`__MODULE__` is not. `read_surface` reads a module body's own literal or
+variable as `ScopeForm::Bare`, which `apply_bare` warns about unless it is the
+last item. Fixtures `02572` to `02575` hold these.
 
 A quoted literal carries no position, so the warning points at its block, at
 the module, or at the call when a macro built the block. Two equal literals in

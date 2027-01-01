@@ -1088,18 +1088,19 @@ pub(crate) trait QuotedExpansionCtx {
         let mut expanded = Vec::with_capacity(statements.len());
         for (index, statement) in statements.iter().enumerate() {
             let is_last = index + 1 == statements.len();
-            if !is_last {
-                self.warn_unused_literal(statement, span)?;
-            }
             let Some(directive) = self.read_directive(owner, statement)? else {
                 *self.scope_handoff() = ScopeHandoff {
                     statement: Some(statement.root()),
                     scope: None,
                 };
-                match self.expand_cursor(owner, statement, scope, depth)? {
-                    ExpandedValue::Complete(value) => expanded.push(value),
+                let value = match self.expand_cursor(owner, statement, scope, depth)? {
+                    ExpandedValue::Complete(value) => value,
                     ExpandedValue::Blocked(effects) => return Ok(BodyWalk::Blocked(effects)),
+                };
+                if !is_last {
+                    self.warn_without_effect(statement, &owner.subroot(value).cursor(), span)?;
                 }
+                expanded.push(value);
                 let handoff = std::mem::take(self.scope_handoff());
                 if handoff.statement == Some(statement.root())
                     && let Some(handed) = handoff.scope
@@ -1121,25 +1122,25 @@ pub(crate) trait QuotedExpansionCtx {
         Ok(BodyWalk::Done { expanded, scope })
     }
 
-    /// Warns when `statement`, whose value nothing reads, is a number or a
-    /// string. It is asked before the statement is expanded, so a macro call
-    /// that answers a literal does not warn. An atom does not either, as in
-    /// Elixir. A literal carries no position, so the warning stands on its
-    /// block.
-    fn warn_unused_literal(
+    /// Warns when `statement`, whose value nothing reads, is no more than that
+    /// value as it is written: a number, a string, a variable or an attribute.
+    /// A macro call that answers one of these does not warn, and neither does
+    /// a name like `__MODULE__`, which `expanded` shows to be no variable. A
+    /// literal carries no position, so its warning stands on its block.
+    fn warn_without_effect(
         &mut self,
         statement: &QuotedSourceCursor,
+        expanded: &QuotedSourceCursor,
         block: Option<Span>,
     ) -> Result<(), fz_engine::FatalError> {
-        if !statement.is_number_or_string() {
-            return Ok(());
-        }
-        let span = block.unwrap_or(Span::DUMMY);
-        let warning = super::source_diagnostics::unused_literal_diagnostic(span, statement).map_err(|error| {
-            emit_internal_surface_error(self.telemetry(), format!("unused literal read failed: {error}"))
+        let source_map = self.world().source_map();
+        let warning = without_effect_diagnostic(statement, expanded, block, &source_map.borrow()).map_err(|error| {
+            emit_internal_surface_error(self.telemetry(), format!("unread statement read failed: {error}"))
         })?;
-        let (world, telemetry) = self.split();
-        super::drive::ExecutionContext::new(world, telemetry).emit_warning_once(warning);
+        if let Some(warning) = warning {
+            let (world, telemetry) = self.split();
+            super::drive::ExecutionContext::new(world, telemetry).emit_warning_once(warning);
+        }
         Ok(())
     }
 
@@ -2422,6 +2423,45 @@ fn attribute_read_name(node: &QuotedAstNode, sources: &SourceMap) -> Result<Opti
         return Ok(None);
     }
     Ok(Some(name_node.head.atom_name()?.to_string()))
+}
+
+/// The name of the variable `node` is, when it is one.
+pub(crate) fn variable_name(node: &QuotedAstNode) -> Result<Option<crate::ast::AtomName>, QuotedSourceError> {
+    if node.head.root().value_kind() != ValueKind::ATOM || is_list_like(&node.tail) {
+        return Ok(None);
+    }
+    node.head.atom_name().map(Some)
+}
+
+/// The warning for a `statement` nothing reads that expands to `expanded`, if
+/// it is a literal, a variable or an attribute as written.
+fn without_effect_diagnostic(
+    statement: &QuotedSourceCursor,
+    expanded: &QuotedSourceCursor,
+    block: Option<Span>,
+    sources: &SourceMap,
+) -> Result<Option<Diagnostic>, QuotedSourceError> {
+    use super::source_diagnostics as diagnostics;
+
+    let block = block.unwrap_or(Span::DUMMY);
+    if statement.is_number_or_string() {
+        return diagnostics::unused_literal_diagnostic(block, statement).map(Some);
+    }
+    let Some(node) = statement.ast_node(sources)? else {
+        return Ok(None);
+    };
+    let span = node.span.unwrap_or(block);
+    if let Some(name) = attribute_read_name(&node, sources)? {
+        return Ok(Some(diagnostics::attribute_without_effect_diagnostic(span, &name)));
+    }
+    let Some(name) = variable_name(&node)? else {
+        return Ok(None);
+    };
+    let still_a_variable = match expanded.ast_node(sources)? {
+        Some(expanded) => variable_name(&expanded)?.as_ref() == Some(&name),
+        None => false,
+    };
+    Ok(still_a_variable.then(|| diagnostics::variable_without_effect_diagnostic(span, &name)))
 }
 
 /// The name of a splice-candidate variable: a compiler-reserved `__`-prefixed
