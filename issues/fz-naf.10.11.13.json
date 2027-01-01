@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T16:01:06Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "runtime_list_sig does not force last",
   "type": "bug",
-  "updated_at": "2027-01-01T16:01:06Z"
+  "updated_at": "2027-01-01T16:01:14Z"
 }
