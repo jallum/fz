@@ -15,11 +15,15 @@
     {
       "text": "Draft PR opened at bb57990c0, base develop 656a4d198. Local gate green.",
       "timestamp": "2027-01-01T18:26:48Z"
+    },
+    {
+      "text": "PR #1747: CI run 53180406149 green at bb57990c0 on the merge into 656a4d198.",
+      "timestamp": "2027-01-01T18:55:39Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "An interpolation may hold more than one expression: a#{x; 2}",
   "type": "bug",
-  "updated_at": "2027-01-01T18:26:48Z"
+  "updated_at": "2027-01-01T18:55:39Z"
 }
