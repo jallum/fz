@@ -4262,29 +4262,8 @@ impl Types {
         let (plain_maps, tagged_structs) = runtime_type_predicate_map_modules(self.ctx(), descr);
         let named_structs = runtime_type_predicate_named_structs(descr, tagged_structs);
         RuntimeTypePredicate {
-            // Numbers are presence bits: the predicate is a kind check,
-            // never a value-membership set, from this pipeline. `ints` and
-            // `floats` are therefore always `FiniteSet::any()` (INT/FLOAT
-            // present) or `FiniteSet::none()` (absent) here — never a
-            // finite set of literal values. If a future numeric-singleton
-            // axis is restored to the type lattice (the IntSet/FloatSet
-            // finite-or-cofinite axes deleted when literals widened to
-            // presence bits, recoverable from history), this is the site
-            // that would populate `ints.values`/`floats.values` from it;
-            // `emit_i64_membership`/`emit_u64_membership` in native
-            // codegen already implement the per-value membership check
-            // and are reused live today for atom membership, so they need
-            // no change to pick up real numeric value sets.
-            ints: if widen_non_structs || descr.basic.contains_all(BasicBits::INT) || holds_c_pointer(descr) {
-                FiniteSet::any()
-            } else {
-                FiniteSet::none()
-            },
-            floats: if widen_non_structs || descr.basic.contains_all(BasicBits::FLOAT) {
-                FiniteSet::any()
-            } else {
-                FiniteSet::none()
-            },
+            ints: widen_non_structs || descr.basic.contains_all(BasicBits::INT) || holds_c_pointer(descr),
+            floats: widen_non_structs || descr.basic.contains_all(BasicBits::FLOAT),
             atoms: if widen_non_structs {
                 FiniteSet::any()
             } else {

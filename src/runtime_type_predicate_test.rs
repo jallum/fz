@@ -156,7 +156,7 @@ mod value_membership_tests {
 
     fn ints() -> RuntimeTypePredicate {
         let mut predicate = RuntimeTypePredicate::none();
-        predicate.ints = FiniteSet::any();
+        predicate.ints = true;
         predicate
     }
 

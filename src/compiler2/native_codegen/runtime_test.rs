@@ -101,8 +101,6 @@ pub(super) trait RuntimeTestEmitter<'f> {
     /// established the value IS a bitstring.
     fn bitstring_bit_len(&mut self, value: Self::Value) -> Result<ir::Value, CodegenError>;
 
-    fn raw_int(&mut self, value: Self::Value) -> Result<ir::Value, CodegenError>;
-    fn raw_float_bits(&mut self, value: Self::Value) -> Result<ir::Value, CodegenError>;
     fn raw_atom(&mut self, value: Self::Value) -> Result<ir::Value, CodegenError>;
 
     fn empty_list_flag(&mut self, value: Self::Value) -> Result<ir::Value, CodegenError>;
@@ -240,12 +238,10 @@ pub(super) fn emit_runtime_type_branch<'f, E: RuntimeTestEmitter<'f>>(
 /// value further is asked only of a value they have not admitted.
 fn is_kind_only(axis: RuntimeTestAxis, predicate: &RuntimeTypePredicate) -> bool {
     match axis {
-        RuntimeTestAxis::Resources | RuntimeTestAxis::Opaques => true,
+        RuntimeTestAxis::Ints | RuntimeTestAxis::Floats | RuntimeTestAxis::Resources | RuntimeTestAxis::Opaques => true,
         RuntimeTestAxis::Binaries => !predicate.bitstrings.asks_length(),
         RuntimeTestAxis::Maps => predicate.maps && predicate.named_structs.is_any(),
-        RuntimeTestAxis::Ints
-        | RuntimeTestAxis::Floats
-        | RuntimeTestAxis::Atoms
+        RuntimeTestAxis::Atoms
         | RuntimeTestAxis::Lists
         | RuntimeTestAxis::Tuples
         | RuntimeTestAxis::NamedStructs
@@ -317,22 +313,8 @@ fn emit_axis<'f, E: RuntimeTestEmitter<'f>>(
     miss: ir::Block,
 ) -> Result<bool, CodegenError> {
     let flag = match axis {
-        RuntimeTestAxis::Ints => {
-            let ints = predicate.ints.clone();
-            kind_guarded(e, value, ValueKind::INT, admit, miss, move |e, value| {
-                let raw = e.raw_int(value)?;
-                Ok(emit_i64_membership(e.builder(), raw, &ints))
-            })?;
-            return Ok(true);
-        }
-        RuntimeTestAxis::Floats => {
-            let floats = predicate.floats.clone();
-            kind_guarded(e, value, ValueKind::FLOAT, admit, miss, move |e, value| {
-                let bits = e.raw_float_bits(value)?;
-                Ok(emit_u64_membership(e.builder(), bits, &floats))
-            })?;
-            return Ok(true);
-        }
+        RuntimeTestAxis::Ints => e.kind_flag(value, ValueKind::INT)?,
+        RuntimeTestAxis::Floats => e.kind_flag(value, ValueKind::FLOAT)?,
         RuntimeTestAxis::Atoms => {
             let atom_ids = atom_id_membership(e, &predicate.atoms);
             kind_guarded(e, value, ValueKind::ATOM, admit, miss, move |e, value| {
@@ -927,14 +909,7 @@ fn emit_named_struct_axis<'f, E: RuntimeTestEmitter<'f>>(
     Ok(b.ins().band(is_named, not_excluded))
 }
 
-/// Per-value membership check, shared by two callers: atom membership
-/// (live in production, `values` routinely non-empty — atom ids are i64
-/// here) and numeric (`ints`) membership, whose sole producer
-/// (`Types::runtime_type_predicate`) always leaves `values` empty today —
-/// numbers are a kind check, not a value-membership set, from that
-/// pipeline. The numeric call site is dormant, not dead: it is the wiring
-/// point for a deferred numeric-singleton-precision restoration to the
-/// type lattice, and is kept for that reuse rather than pruned.
+/// Whether `raw` is in `values`: one comparison per value named.
 pub(super) fn emit_i64_membership(b: &mut FunctionBuilder<'_>, raw: ir::Value, values: &FiniteSet<i64>) -> ir::Value {
     if values.is_any() {
         return b.ins().iconst(types::I8, 1);
@@ -942,26 +917,6 @@ pub(super) fn emit_i64_membership(b: &mut FunctionBuilder<'_>, raw: ir::Value, v
     let mut eq_any = b.ins().iconst(types::I8, 0);
     for want in &values.values {
         let next = b.ins().icmp_imm_s(IntCC::Equal, raw, *want);
-        eq_any = b.ins().bor(eq_any, next);
-    }
-    if values.cofinite {
-        b.ins().icmp_imm_s(IntCC::Equal, eq_any, 0)
-    } else {
-        eq_any
-    }
-}
-
-/// See [`emit_i64_membership`]: the `floats` counterpart, same dormant-wiring
-/// status (`Types::runtime_type_predicate` always leaves `values` empty for
-/// floats in production; no other caller populates it).
-pub(super) fn emit_u64_membership(b: &mut FunctionBuilder<'_>, raw: ir::Value, values: &FiniteSet<u64>) -> ir::Value {
-    if values.is_any() {
-        return b.ins().iconst(types::I8, 1);
-    }
-    let mut eq_any = b.ins().iconst(types::I8, 0);
-    for want in &values.values {
-        let want = b.ins().iconst(types::I64, *want as i64);
-        let next = b.ins().icmp(IntCC::Equal, raw, want);
         eq_any = b.ins().bor(eq_any, next);
     }
     if values.cofinite {

@@ -241,8 +241,11 @@ impl BitstringAlignment {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuntimeTypePredicate {
-    pub ints: FiniteSet<i64>,
-    pub floats: FiniteSet<u64>,
+    /// Whether an integer passes. The type lattice holds numbers as presence
+    /// bits, so a test admits every integer or none.
+    pub ints: bool,
+    /// Whether a float passes: every float or none, as `ints`.
+    pub floats: bool,
     pub atoms: FiniteSet<String>,
     /// The whole list axis: which shapes, and -- where the projection could
     /// name the element type -- what a cons cell's HEAD asks. See
@@ -288,8 +291,8 @@ impl RuntimeTypePredicate {
 
     pub fn none() -> Self {
         Self {
-            ints: FiniteSet::none(),
-            floats: FiniteSet::none(),
+            ints: false,
+            floats: false,
             atoms: FiniteSet::none(),
             lists: ListShapes::none(),
             tuples: TupleShapes::exact(Vec::new()),
@@ -307,8 +310,8 @@ impl RuntimeTypePredicate {
     /// element asks its head.
     pub fn any() -> Self {
         Self {
-            ints: FiniteSet::any(),
-            floats: FiniteSet::any(),
+            ints: true,
+            floats: true,
             atoms: FiniteSet::any(),
             lists: ListShapes::any(),
             tuples: TupleShapes::any(),
@@ -490,8 +493,8 @@ impl RuntimeTypePredicate {
     /// Whether this test says nothing at all on `axis`.
     fn is_none_on(&self, axis: RuntimeTestAxis) -> bool {
         match axis {
-            RuntimeTestAxis::Ints => self.ints.is_none(),
-            RuntimeTestAxis::Floats => self.floats.is_none(),
+            RuntimeTestAxis::Ints => !self.ints,
+            RuntimeTestAxis::Floats => !self.floats,
             RuntimeTestAxis::Atoms => self.atoms.is_none(),
             RuntimeTestAxis::Lists => self.lists.shapes().is_none(),
             RuntimeTestAxis::Tuples => self.tuples.arities().is_none(),
@@ -512,8 +515,8 @@ impl RuntimeTypePredicate {
     /// and for a kind no scalar lane holds.
     pub fn settled_for_scalar_lane(&self, kind: ValueKind) -> Option<bool> {
         let (is_any, is_none) = match kind {
-            ValueKind::INT => (self.ints.is_any(), self.ints.is_none()),
-            ValueKind::FLOAT => (self.floats.is_any(), self.floats.is_none()),
+            ValueKind::INT => (self.ints, !self.ints),
+            ValueKind::FLOAT => (self.floats, !self.floats),
             ValueKind::ATOM => (self.atoms.is_any(), self.atoms.is_none()),
             _ => return None,
         };
@@ -532,8 +535,8 @@ impl RuntimeTypePredicate {
     /// admits too.
     fn axis_contained_in(&self, other: &Self, axis: RuntimeTestAxis) -> bool {
         match axis {
-            RuntimeTestAxis::Ints => other.ints.contains_all(&self.ints),
-            RuntimeTestAxis::Floats => other.floats.contains_all(&self.floats),
+            RuntimeTestAxis::Ints => other.ints || !self.ints,
+            RuntimeTestAxis::Floats => other.floats || !self.floats,
             RuntimeTestAxis::Atoms => other.atoms.contains_all(&self.atoms),
             RuntimeTestAxis::Lists => other.lists.contains_all(&self.lists),
             RuntimeTestAxis::Tuples => other.tuples.contains_all(&self.tuples),
@@ -550,8 +553,8 @@ impl RuntimeTypePredicate {
     /// Whether one value could pass both tests on `axis`.
     fn axis_overlaps(&self, other: &Self, axis: RuntimeTestAxis) -> bool {
         match axis {
-            RuntimeTestAxis::Ints => self.ints.overlaps(&other.ints),
-            RuntimeTestAxis::Floats => self.floats.overlaps(&other.floats),
+            RuntimeTestAxis::Ints => self.ints && other.ints,
+            RuntimeTestAxis::Floats => self.floats && other.floats,
             RuntimeTestAxis::Atoms => self.atoms.overlaps(&other.atoms),
             RuntimeTestAxis::Lists => self.lists.overlaps(&other.lists),
             RuntimeTestAxis::Tuples => self.tuples.overlaps(&other.tuples),
