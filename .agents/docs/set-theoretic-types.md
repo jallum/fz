@@ -417,10 +417,10 @@ interned type when the empty alternative is removed. Two ground exact cells
 with the same head or tail share that coordinate through subtraction. For
 example, removing `[:a]` from the two singleton lists `[:a] | [:b]` leaves
 `[:b]`, whose element type is just `:b`. When the coordinates being subtracted
-are disjoint, the positive cell and its summaries are reused. An overlapping
-cut derives new element and terminator summaries from the surviving pair.
-The empty alternative survives precisely when the positive clause admits it
-and the cut excludes it.
+are disjoint, the positive pair survives. An existing element or terminator
+summary can be reused after comparing it with the projection of the current
+pair. The empty alternative survives precisely when the positive clause admits
+it and the cut excludes it.
 
 Element ARITHMETIC — meeting two positives' elements, or meeting a subtraction
 with the fragment — is skipped when a clause's elements carry type variables.
