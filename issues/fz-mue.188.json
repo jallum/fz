@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T17:37:48Z",
+  "description": "Source: bugs-and-cleanup finding 1798825014 (probes fz-probes/mue182/edge/\u003cname\u003e.{exs,fz}, mue182/more/; Elixir 1.19.5 vs fz; pre-existing; found while building fz-mue.182). Board searched (module body, @a(), __DIR__, interpolation, underscored, parse_attribute_item, quote binds): nothing equal. CASE v37: \"a#{x; 2}\" is accepted by Elixir; fz: 'expected the end of the interpolation, got Semi'. DONE WHEN: a fixture runs as Elixir.",
+  "id": "fz-mue.188",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "An interpolation may hold more than one expression: a#{x; 2}",
+  "type": "bug",
+  "updated_at": "2027-01-01T17:37:48Z"
+}
