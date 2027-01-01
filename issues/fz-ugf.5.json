@@ -43,11 +43,15 @@
     {
       "text": "#1740 GREEN at aeab632c16f741fe0eceae47ecf0e19fa4df4bd6 (run 53159650670: success, 0 FAILED; checkout 52962bd = Merge aeab632c1 into develop 542481ceb; head verified gh + ls-remote; merge ref tree equal; distiller 12233/19978/127098 under the ceilings). TECHNICALLY ACCEPTED, BUT the 01151 rise (5044 -\u003e 5166 jobs, 322 -\u003e 340 activations, output identical) is the USER'S to accept (tripwire rule); the PR body carries the explanation. Merging it IS accepting that rise. Closes only after merge + a green develop push run.",
       "timestamp": "2027-01-01T15:57:39Z"
+    },
+    {
+      "text": "MERGED by the user as 656a4d198 (#1740, 2027-01-01). The 01151 rise (jobs 5044 -\u003e 5166, activations 322 -\u003e 340) was presented with its explanation and the statement that merging accepts it. USER, verbatim, to elixir-parity: '1740 is merged; have a subagent work the follow-up that removes the duplicated analysis with a general mechanism, html proposal first'. Proposal in progress; nothing is built until the user has seen it.",
+      "timestamp": "2027-01-01T17:23:36Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A map-key question is exact over the maps it covers; Stated and StatedOfPlainMaps go",
   "type": "task",
-  "updated_at": "2027-01-01T15:57:39Z"
+  "updated_at": "2027-01-01T17:23:36Z"
 }
