@@ -19,11 +19,15 @@
     {
       "text": "Implemented locally at ddd70c0ad on 656a4d198 (bw start refused while .181 is open). Covers x and @a in every block, and x in a module body. A bare @a line in a module body is not covered: fz's parser takes the next item as the attribute's value (reported to the Coordinator).",
       "timestamp": "2027-01-01T17:36:54Z"
+    },
+    {
+      "text": "Draft PR opened at ddd70c0ad, base develop 656a4d198. Local gate green.",
+      "timestamp": "2027-01-01T17:48:47Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "An expression nothing reads: a variable or module attribute on a non-last line warns 'has no effect as it is never returned', as in Elixir",
   "type": "task",
-  "updated_at": "2027-01-01T17:36:54Z"
+  "updated_at": "2027-01-01T17:48:47Z"
 }
