@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "bugs-and-cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T02:37:45Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A fn body with an unused literal before the last expression gets Elixir's 'code block contains unused literal' warning",
   "type": "task",
-  "updated_at": "2027-01-01T02:37:45Z"
+  "updated_at": "2027-01-01T02:37:48Z"
 }
