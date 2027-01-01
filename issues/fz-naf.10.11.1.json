@@ -116,11 +116,15 @@
     {
       "text": "USER (1 Jan), verbatim, on direction: 'the original goal, with our type world and type machinery was to have identity and interning be a basic mechanic that was built, such that any way a given type was created, it'd work out to the same Ty, leaving basic equality as just ==. ... my instincts point to this being an issue of construction.' and 'the first step would seem be be the simplest: route construction through one place. the second would be at the id-assignment step'. JSON's reading: the three canonical-spelling designs are set aside; the work is (1) one constructor per kind of type, lists first, then (2) the id-assignment step; map of the code at fz-probes/naf-10-11/construction/MAP.md.",
       "timestamp": "2027-01-01T16:00:19Z"
+    },
+    {
+      "text": "USER (1 Jan), verbatim: 'proceed. the duplicated types themselves will give us a huge clue as to how they come to be. that can be reduced to a minimal case that expresses the same issue, and then turned into a test/fixture.' JSON's reading: take the real duplicate ids (same set, two ids) from the four programs, trace how each of the two was built, group by cause, reduce each group to a minimal kernel test asserting == on ids; those reds drive the construction fixes.",
+      "timestamp": "2027-01-01T16:52:06Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[BUG] A list's heads merge before its tails, once each: a second normal-form pass changes nothing",
   "type": "bug",
-  "updated_at": "2027-01-01T16:00:19Z"
+  "updated_at": "2027-01-01T16:52:06Z"
 }
