@@ -16,9 +16,15 @@
   "id": "fz-5bq.15",
   "labels": [],
   "parent": "fz-5bq",
+  "comments": [
+    {
+      "text": "EP PROPOSAL (1798830129): the narrower case of fz-qb4: fold into fz-qb4. Needs the user's word; nothing changed.",
+      "timestamp": "2027-01-01T19:03:47Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A body proven disjoint from its @spec result is a compile error",
   "type": "task",
-  "updated_at": "2026-11-29T23:42:52Z"
+  "updated_at": "2027-01-01T19:03:47Z"
 }
