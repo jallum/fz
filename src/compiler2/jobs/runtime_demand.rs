@@ -1758,7 +1758,7 @@ impl<'a> DemandWalk<'a, '_> {
                     let captures = &self.entries[target.as_u32() as usize].captures;
                     let slots = entry_capture_slots(self.out, target, captures.len());
                     for (capture, slot) in captures.iter().zip(slots) {
-                        if let Some(demand) = live.get(capture) {
+                        if let Some(demand) = live.get(&capture.value()) {
                             slot.join_assign(demand);
                         }
                     }
@@ -1812,7 +1812,13 @@ impl<'a> DemandWalk<'a, '_> {
                 (value, demand)
             });
         let slots = entry_capture_slots(self.out, entry_id, entry.captures.len());
-        record_continuation_captures(facts, self.callable_flows, &mut live, &entry.captures, slots);
+        record_continuation_captures(
+            facts,
+            self.callable_flows,
+            &mut live,
+            entry.captures.iter().map(|c| c.value()),
+            slots,
+        );
         for param in &entry.params {
             if let Some(demand) = live.remove(param) {
                 self.walks.note_parameter(*param, demand);
@@ -1846,10 +1852,10 @@ fn record_continuation_captures(
     facts: &RuntimeDemandFacts<'_>,
     callable_flows: &mut CallableFlowBuilder,
     live: &mut LiveDemands,
-    captures: &[ValueId],
+    captures: impl IntoIterator<Item = ValueId>,
     slots: &mut [RuntimeDemand],
 ) {
-    for (&capture, slot) in captures.iter().zip(slots) {
+    for (capture, slot) in captures.into_iter().zip(slots) {
         let Some(demand) = live.get_mut(&capture) else { continue };
         if demand.is_ignore() {
             live.remove(&capture);

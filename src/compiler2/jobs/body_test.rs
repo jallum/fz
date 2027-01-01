@@ -300,7 +300,9 @@ fn a_constant_read_only_after_a_call_is_not_a_capture_of_the_continuation() {
         "the constant is defined by the entry that resumes after the call"
     );
     assert!(
-        entries.iter().all(|entry| !entry.captures.contains(&value)),
+        entries
+            .iter()
+            .all(|entry| !entry.captures.iter().any(|c| c.value() == value)),
         "no entry captures the constant"
     );
 }
@@ -328,7 +330,7 @@ fn a_constant_read_before_and_after_a_call_keeps_its_one_definition_and_is_captu
     assert!(
         entries.iter().any(
             |entry| matches!(entry.origin, ControlEntryOrigin::DeliveredResume { .. })
-                && entry.captures.contains(&value)
+                && entry.captures.iter().any(|c| c.value() == value)
         ),
         "the entry after the call captures it"
     );

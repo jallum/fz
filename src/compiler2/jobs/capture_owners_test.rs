@@ -1,5 +1,5 @@
 use super::*;
-use crate::compiler2::ValueId;
+use crate::compiler2::body::{CaptureOwner, LoweredBody, LoweredClause};
 use crate::compiler2::body::{ControlDestination, ControlEntryOrigin, LoweredTail};
 use crate::source::Span;
 
@@ -7,18 +7,20 @@ fn id(index: u32) -> ControlEntryId {
     ControlEntryId::from_u32(index)
 }
 
-fn holding(captures: &[u32], tail: LoweredTail) -> LoweredEntry {
-    LoweredEntry {
-        span: Span::DUMMY,
-        origin: ControlEntryOrigin::Branch,
-        params: Vec::new(),
-        captures: captures.iter().map(|value| ValueId::from_u32(*value)).collect(),
-        capture_owners: Vec::new(),
-        physical_captures: Vec::new(),
-        physical_params: Vec::new(),
-        steps: Vec::new(),
-        tail,
-    }
+fn holding(captures: &[u32], tail: LoweredTail) -> (LoweredEntry, Vec<ValueId>) {
+    (
+        LoweredEntry {
+            span: Span::DUMMY,
+            origin: ControlEntryOrigin::Branch,
+            params: Vec::new(),
+            captures: Vec::new(),
+            physical_captures: Vec::new(),
+            physical_params: Vec::new(),
+            steps: Vec::new(),
+            tail,
+        },
+        captures.iter().map(|value| ValueId::from_u32(*value)).collect(),
+    )
 }
 
 fn delivering_to(entry: u32) -> LoweredTail {
@@ -42,19 +44,47 @@ fn owner(entry: u32, index: usize) -> CaptureOwner {
     }
 }
 
-fn owners_after(mut entries: Vec<LoweredEntry>, clause_entries: &[u32]) -> Vec<Vec<CaptureOwner>> {
-    record_capture_owners(&mut entries, clause_entries.iter().map(|entry| id(*entry)));
-    entries.into_iter().map(|entry| entry.capture_owners).collect()
+fn recorded(inputs: Vec<(LoweredEntry, Vec<ValueId>)>, starts: &[u32]) -> Vec<LoweredEntry> {
+    let mut seeds = Vec::new();
+    let entries = inputs
+        .into_iter()
+        .enumerate()
+        .map(|(index, (mut entry, values))| {
+            // The condition and return value are local to each test entry.
+            entry.params.extend([0, 99].map(ValueId::from_u32));
+            seeds.push((id(index as u32), values));
+            entry
+        })
+        .collect();
+    let clauses = starts
+        .iter()
+        .map(|i| LoweredClause {
+            span: Span::DUMMY,
+            params: vec![],
+            arguments: Box::default(),
+            entry: id(*i),
+        })
+        .collect();
+    let mut body = LoweredBody::clauses(clauses, entries, vec![], 100);
+    super::super::body::record_entry_captures_of(&mut body, seeds);
+    let LoweredBody::Clauses { entries, .. } = body;
+    entries
+}
+
+fn owners_after(inputs: Vec<(LoweredEntry, Vec<ValueId>)>, starts: &[u32]) -> Vec<Vec<CaptureOwner>> {
+    recorded(inputs, starts)
+        .into_iter()
+        .map(|e| e.captures.into_iter().map(EntryCapture::owner).collect())
+        .collect()
 }
 
 /// A value an entry receives from the only entry that reaches it keeps the
 /// first holder as its owner; a value that entry defines itself is its own.
 #[test]
 fn an_entry_reached_from_one_entry_names_that_entrys_capture_as_owner() {
-    let owners = owners_after(
-        vec![holding(&[1, 2], delivering_to(1)), holding(&[2, 3], returning())],
-        &[0],
-    );
+    let mut parent = holding(&[1, 2], delivering_to(1));
+    parent.0.params.push(ValueId::from_u32(3));
+    let owners = owners_after(vec![parent, holding(&[2, 3], returning())], &[0]);
     assert_eq!(
         owners,
         vec![vec![owner(0, 0), owner(0, 1)], vec![owner(0, 1), owner(1, 1)]]
@@ -113,4 +143,56 @@ fn a_clause_entry_owns_every_capture() {
         &[0, 1],
     );
     assert_eq!(owners, vec![vec![owner(0, 0)], vec![owner(1, 0)]]);
+}
+
+#[test]
+fn moving_an_inherited_capture_keeps_its_owners_value() {
+    let mut entries = recorded(
+        vec![holding(&[1, 2], delivering_to(1)), holding(&[1, 2], returning())],
+        &[0],
+    );
+    entries[1].captures.swap(0, 1);
+    let owner = entries[1].captures[0].owner();
+    assert_eq!(
+        entries[1].captures[0].value(),
+        entries[owner.entry.as_u32() as usize].captures[owner.index].value()
+    );
+}
+
+#[test]
+fn a_child_inherits_the_value_read_by_its_tail() {
+    let mut body = LoweredBody::clauses(
+        vec![],
+        vec![holding(&[], delivering_to(1)).0, holding(&[], returning()).0],
+        vec![],
+        100,
+    );
+    super::super::body::record_entry_captures_of(&mut body, []);
+    let LoweredBody::Clauses { entries, .. } = body;
+    assert_eq!(entries[1].captures[0].owner(), owner(0, 0));
+    assert_eq!(entries[1].captures[0].value(), ValueId::from_u32(99));
+}
+
+#[test]
+fn rebuilding_after_an_edit_discards_obsolete_captures() {
+    let mut body = LoweredBody::clauses(vec![], vec![holding(&[], returning()).0], vec![], 100);
+    super::super::body::record_entry_captures_of(&mut body, [(id(0), vec![ValueId::from_u32(1)])]);
+    let LoweredBody::Clauses { entries, .. } = &body;
+    assert_eq!(entries[0].captures[0].value(), ValueId::from_u32(1));
+    super::super::body::record_entry_captures_of(&mut body, []);
+    let LoweredBody::Clauses { entries, .. } = body;
+    assert_eq!(entries[0].captures.len(), 1);
+    assert_eq!(entries[0].captures[0].value(), ValueId::from_u32(99));
+    assert_eq!(entries[0].captures[0].owner(), owner(0, 0));
+}
+
+#[test]
+fn two_edges_from_one_parent_still_inherit() {
+    let branch = LoweredTail::If {
+        cond: ValueId::from_u32(0),
+        then_entry: id(1),
+        else_entry: id(1),
+    };
+    let rows = owners_after(vec![holding(&[1], branch), holding(&[1], returning())], &[0]);
+    assert_eq!(rows[1], vec![owner(0, 0)]);
 }

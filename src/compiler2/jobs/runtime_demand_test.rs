@@ -126,7 +126,7 @@ fn two_entries_can_capture_the_same_value_but_only_one_reads_it() {
     let mut unused = LiveDemands::from([(ignored, RuntimeDemand::ignore())]);
     for (entry, demands) in [(reader, &mut live), (other, &mut unused)] {
         let slots = super::entry_capture_slots(&mut out, entry, 2);
-        super::record_continuation_captures(&facts, &mut flows, demands, &[value, ignored], slots);
+        super::record_continuation_captures(&facts, &mut flows, demands, [value, ignored], slots);
     }
     assert_eq!(
         out.entry_capture_demands[&reader],
@@ -504,7 +504,6 @@ mod tests {
             origin: ControlEntryOrigin::Clause,
             params: Vec::new(),
             captures: Vec::new(),
-            capture_owners: Vec::new(),
             physical_captures: Vec::new(),
             physical_params: Vec::new(),
             steps: Vec::new(),

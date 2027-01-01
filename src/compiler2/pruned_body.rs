@@ -53,8 +53,8 @@ pub(crate) fn type_unreached_inputs(
         let inputs = entry
             .params
             .iter()
-            .chain(&entry.captures)
             .copied()
+            .chain(entry.captures.iter().map(|capture| capture.value()))
             .chain(entry.origin.input_value());
         for input in inputs {
             value_types.entry(input).or_insert(none);
@@ -178,7 +178,6 @@ fn specialize_entry(entry: &LoweredEntry, is_reachable: bool) -> LoweredEntry {
         origin: entry.origin.clone(),
         params: entry.params.clone(),
         captures: entry.captures.clone(),
-        capture_owners: entry.capture_owners.clone(),
         physical_captures: entry.physical_captures.clone(),
         physical_params: entry.physical_params.clone(),
         steps: steps.to_vec(),
@@ -195,8 +194,8 @@ fn reindex_entries(
         clause.entry = ids[&clause.entry];
     }
     for entry in entries {
-        for owner in &mut entry.capture_owners {
-            owner.entry = ids[&owner.entry];
+        for capture in &mut entry.captures {
+            capture.reindex(ids);
         }
         match &mut entry.tail {
             LoweredTail::Value { dest, .. }

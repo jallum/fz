@@ -89,13 +89,9 @@ pub(super) fn derive_into_body(
         }
         analysis.reachable_entries.retain(|entry| !dropped.contains(entry));
     }
-    for entry in entries.iter_mut() {
-        entry.captures.clear();
-        entry.physical_captures.clear();
-    }
     let value_count = derivation.next_value as usize;
     let mut body = body.edited(value_count);
-    super::jobs::record_entry_captures_of(&mut body);
+    super::jobs::record_entry_captures_of(&mut body, []);
     body
 }
 
@@ -217,7 +213,6 @@ impl Derivation<'_> {
             origin: ControlEntryOrigin::DeliveredResume { value: result },
             params: Vec::new(),
             captures: Vec::new(),
-            capture_owners: Vec::new(),
             physical_captures: Vec::new(),
             physical_params: Vec::new(),
             steps: vec![LoweredStep::Fill {

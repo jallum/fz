@@ -405,15 +405,16 @@ Compiler2 lowers one function body as:
   arguments name (`SubjectOwner::Clause`)
 - `LoweredEntry`: one reusable local control node with `captures`, straight-line
   `steps`, and one `LoweredTail`
-- `CaptureOwner`: for each capture, the capture where its value first joined
-  the chain of entries that pass it along. An entry reached from exactly one
-  other entry (and not a clause's start) names that entry's owner for every
-  value both hold, and owns the values it holds first; an entry reached from
-  several entries owns every capture. `construct_entry_captures` records the
-  owners once, through `record_capture_owners`, right after it settles the
-  captures themselves. When lowering an entry, `backend_entry_captures` pairs
-  each value with its owner. It uses the owner's original entry ID and capture
-  index to look up both the transport layout and the runtime demand
+- `EntryCapture` holds a value and its layout owner together. If A passes x
+  to B and B alone reaches C, C inherits the owner B already holds for x.
+  A clause start or an entry with several predecessors owns its captures.
+  Two edges from the same predecessor still count as one predecessor.
+  `capture_owners::install` computes reads and physical retentions together.
+  Children finish first so a parent can use their live values. After sharing
+  retentions across receive outcomes, installation consumes each plan in
+  reverse finish order. Parents now have final rows when children need them.
+  `backend_entry_captures` uses the owner's original entry ID and slot to
+  look up transport layout and runtime demand.
 - Ground constants: a constant has no effect, so lowering defines it where it
   is used: ahead of the first step that reads it, or, when a call splits the
   block and does not read it, in the entry that resumes after the call

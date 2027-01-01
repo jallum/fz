@@ -1716,11 +1716,10 @@ fn call_inputs_unknown(values: &SemanticValues, callee: Option<ValueId>, args: &
     callee.is_some_and(|callee| values.is_unknown(callee)) || values.any_unknown(args.iter().map(|arg| arg.value))
 }
 
-/// Build an entry's scope from whatever evidence exists. Captures are the
-/// TRANSITIVE free-value closure (`compute_entry_captures`): an entry lists
-/// values only its children read, so a missing capture must not suppress the
-/// entry — every read enforces its own availability via `value_ty`, and a
-/// child entry re-scopes and gates itself.
+/// An entry captures values that only its children read. A missing capture
+/// therefore cannot rule out the whole entry. Build its scope from the
+/// evidence available here. Each read checks availability through `value_ty`
+/// and each child builds its own scope.
 fn entry_scope(
     entries: &[LoweredEntry],
     entry_id: super::super::body::ControlEntryId,
@@ -1740,7 +1739,7 @@ fn entry_scope(
         scope.insert(*param, *value);
     }
     for capture in &entry.captures {
-        scope.inherit(values, *capture);
+        scope.inherit(values, capture.value());
     }
     scope
 }

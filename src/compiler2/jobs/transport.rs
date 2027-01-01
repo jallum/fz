@@ -377,7 +377,7 @@ fn produce_generic_callable_owner(
                 {
                     source_positions.push(TransportPosition::Value {
                         executable: position.executable().clone(),
-                        value: *capture,
+                        value: capture.value(),
                     });
                 }
             }
@@ -1782,7 +1782,7 @@ pub(super) fn entry_capture_value(
     entries
         .get(entry.as_u32() as usize)
         .and_then(|entry| entry.captures.get(capture_index))
-        .copied()
+        .map(|c| c.value())
 }
 
 /// The analyzed type of an entry capture — an invariant, not a lookup with a
