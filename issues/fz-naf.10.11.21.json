@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T16:54:14Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "An intersection with an unsolved type variable is not none: unknown is not bottom",
   "type": "bug",
-  "updated_at": "2027-01-01T16:54:14Z"
+  "updated_at": "2027-01-01T16:54:15Z"
 }
