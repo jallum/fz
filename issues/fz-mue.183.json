@@ -9,9 +9,15 @@
   "id": "fz-mue.183",
   "labels": [],
   "parent": "fz-mue",
+  "comments": [
+    {
+      "text": "Branch reach, probed by bugs-and-cleanup (Elixir 1.19.5, 36 programs, fz-probes/mue183). YES, it reaches every place whose value is dropped: both if branches, case, cond and receive clauses, a for body, the last line of a nested block, the right side of an unread 'and', and the elements of an unread tuple or list ({x + 1, 2}). It also covers a macro call that answers x + 1 and a block a macro builds (at the call's line), a pipe into a built-in, Kernel.+(x, 1), and each of two equal lines. SILENT: a value given to _ or _y, a function argument, code quoted with generated: true, a user-defined +, map_size, send, spawn, apply, Process.put, :erlang.put, and a script's or module body's own lines (Elixir evaluates those without the Erlang compiler). Also silent, apparently by accident of the optimiser: a dropped line inside an fn body (a10) and an unread try body (a06). MY READING, not decided: fz should warn in those last two and in scripts and module bodies, since the line is just as useless there; this would be a recorded deviation. Not started: waits for .182.",
+      "timestamp": "2027-01-01T17:49:21Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "A built-in call whose result is ignored warns as Elixir does ('use of operator == has no effect', 'the result of evaluating operator +/2 is ignored', 'the call to is_integer/1 has no effect', fun construction)",
   "type": "task",
-  "updated_at": "2027-01-01T03:06:02Z"
+  "updated_at": "2027-01-01T17:49:21Z"
 }
