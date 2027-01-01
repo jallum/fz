@@ -11,11 +11,15 @@
     {
       "text": "Draft PR https://github.com/jallum/fz/pull/1737 at 5105d45f840142fb1372f1750e439b6d40442688 on develop 9bb698e45. Local gate green.",
       "timestamp": "2027-01-01T02:29:11Z"
+    },
+    {
+      "text": "CI green at 5105d45f8 (run 53076033744), merged into develop 9bb698e45.",
+      "timestamp": "2027-01-01T02:52:17Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An anonymous function whose clauses have different arities is a compile error, as in Elixir, not a compiler panic",
   "type": "bug",
-  "updated_at": "2027-01-01T02:29:11Z"
+  "updated_at": "2027-01-01T02:52:17Z"
 }
