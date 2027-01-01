@@ -254,6 +254,9 @@ bare name reads the earlier segment's:</p>
     {h, t}  <span class="com"># {"a", "bc"}: ^n is the outer n, 1; n is the segment's, 2</span>
 <span class="kw">end</span></pre>
 
+<p>One size may read both: in the same pattern,
+<code>binary-size(^n + n)</code> is 1 + 2, so it takes three bytes.</p>
+
 <p>A <code>fn</code> head <em>does</em> have bindings before it &mdash;
 everything it closes over &mdash; so a lambda can pin a capture:</p>
 

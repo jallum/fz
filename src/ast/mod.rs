@@ -1,6 +1,7 @@
 use crate::modules::identity::ModuleName;
 use crate::parser::lexer::{Tok, Token};
 use crate::source::Span;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModuleTarget {
@@ -699,10 +700,13 @@ pub enum PatternBitSize {
     Pinned(Var),
     /// `::size(n * 2 - 1)`: any other expression over names in scope. Its names
     /// are earlier fields of the same bitstring or names bound before the
-    /// pattern began, and an expression that errors fails the match. A name in
-    /// `pinned` was written `^name`: it is read as the variable, and means only
-    /// the binding from before the pattern began.
-    Expr { expr: Box<Spanned<Expr>>, pinned: Vec<Var> },
+    /// pattern began, and an expression that errors fails the match. Each
+    /// `^name` written in it is a variable of its own, which `pins` maps to the
+    /// name whose binding from before the pattern began it reads.
+    Expr {
+        expr: Box<Spanned<Expr>>,
+        pins: BTreeMap<Var, Var>,
+    },
     /// A pinned `binary` segment with no size of its own: it is exactly as long
     /// as the binary the pinned variable holds, so `<<^p::binary, rest::binary>>`
     /// is `p` followed by the remainder. Only a pattern has one.
@@ -722,20 +726,14 @@ impl From<BitSize> for PatternBitSize {
 impl PatternBitSize {
     /// The size a pattern's `size(expr)` names. A pin is a pattern's own
     /// form, so it is taken out of the expression here and no reader of the
-    /// size ever meets a call to `^`. A name written both pinned and bare
-    /// keeps its pin as written, since one variable cannot stand for both.
+    /// size ever meets a call to `^`.
     fn of_expr(expr: Spanned<Expr>) -> Self {
         if let Some(name) = pinned_variable(&expr.node) {
             return PatternBitSize::Pinned(name.clone());
         }
-        let mut names = SizeNames::default();
-        names.collect(&expr.node);
-        let pinned: Vec<Var> = names.pinned.difference(&names.bare).cloned().collect();
-        let expr = unpin(expr, &pinned);
-        PatternBitSize::Expr {
-            expr: Box::new(expr),
-            pinned,
-        }
+        let mut pins = BTreeMap::new();
+        let expr = Box::new(name_pins(expr, &mut pins));
+        PatternBitSize::Expr { expr, pins }
     }
 }
 
@@ -754,46 +752,24 @@ fn pinned_variable(expr: &Expr) -> Option<&Var> {
     }
 }
 
-/// The names a size expression writes pinned and bare, through the forms a
-/// size expression is made of.
-#[derive(Default)]
-struct SizeNames {
-    pinned: std::collections::BTreeSet<Var>,
-    bare: std::collections::BTreeSet<Var>,
-}
-
-impl SizeNames {
-    fn collect(&mut self, expr: &Expr) {
-        if let Some(name) = pinned_variable(expr) {
-            self.pinned.insert(name.clone());
-            return;
-        }
-        match expr {
-            Expr::Var(name) => {
-                self.bare.insert(name.clone());
-            }
-            Expr::BinOp(_, left, right) => {
-                self.collect(&left.node);
-                self.collect(&right.node);
-            }
-            Expr::UnOp(_, inner) | Expr::Ascribe(inner, _) => self.collect(&inner.node),
-            Expr::Call(_, args) => args.iter().for_each(|arg| self.collect(&arg.node)),
-            _ => {}
-        }
+/// `expr` with each pin read as a variable minted for it, which `pins` maps to
+/// the name it pins. No pattern binds a minted variable, so `^n` and `n` in one
+/// size are two variables.
+fn name_pins(expr: Spanned<Expr>, pins: &mut BTreeMap<Var, Var>) -> Spanned<Expr> {
+    if let Some(name) = pinned_variable(&expr.node) {
+        let minted = Var {
+            name: name.name.clone(),
+            context: VarContext::minted("^", pins.len() as i64),
+        };
+        pins.insert(minted.clone(), name.clone());
+        return Spanned::new(Expr::Var(minted), expr.span);
     }
-}
-
-/// `expr` with each pin of a name in `pinned` read as its variable.
-fn unpin(expr: Spanned<Expr>, pinned: &[Var]) -> Spanned<Expr> {
-    if let Some(name) = pinned_variable(&expr.node).filter(|name| pinned.contains(name)) {
-        return Spanned::new(Expr::Var(name.clone()), expr.span);
-    }
-    let unpin_box = |inner: Box<Spanned<Expr>>| Box::new(unpin(*inner, pinned));
+    let mut name_boxed = |inner: Box<Spanned<Expr>>| Box::new(name_pins(*inner, pins));
     let node = match expr.node {
-        Expr::BinOp(op, left, right) => Expr::BinOp(op, unpin_box(left), unpin_box(right)),
-        Expr::UnOp(op, inner) => Expr::UnOp(op, unpin_box(inner)),
-        Expr::Ascribe(inner, ty) => Expr::Ascribe(unpin_box(inner), ty),
-        Expr::Call(target, args) => Expr::Call(target, args.into_iter().map(|arg| unpin(arg, pinned)).collect()),
+        Expr::BinOp(op, left, right) => Expr::BinOp(op, name_boxed(left), name_boxed(right)),
+        Expr::UnOp(op, inner) => Expr::UnOp(op, name_boxed(inner)),
+        Expr::Ascribe(inner, ty) => Expr::Ascribe(name_boxed(inner), ty),
+        Expr::Call(target, args) => Expr::Call(target, args.into_iter().map(|arg| name_pins(arg, pins)).collect()),
         other => other,
     };
     Spanned::new(node, expr.span)

@@ -13,7 +13,7 @@ use crate::fast_hash::HashMap;
 use crate::function_surface::CallableSurface;
 use crate::fz_ir::{ExternAbi, ExternReturn, ExternTy};
 use crate::source::Span;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 pub(crate) mod last_resort;
@@ -1562,8 +1562,8 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
             Some(PatternBitSize::ByteSizeOf(name)) => Some(BitstringFieldSize::PinnedByteSize(
                 self.pin_for_name(name, field.value.span),
             )),
-            Some(PatternBitSize::Expr { expr, pinned }) => {
-                Some(self.size_guard(expr, pinned, binding_subjects, resolver)?)
+            Some(PatternBitSize::Expr { expr, pins }) => {
+                Some(self.size_guard(expr, pins, binding_subjects, resolver)?)
             }
         };
         let extraction = super::BitstringExtraction {
@@ -1614,32 +1614,30 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
     }
 
     /// A size written as an expression is a guard expression whose value is the
-    /// size: its names are earlier fields of the bitstring, or pins.
-    /// A size computed from `expr`. A name in `pinned` reads the binding from
-    /// before the pattern began, so an earlier field's binding of that name
-    /// is not in scope for it.
+    /// size. A name an earlier field of the bitstring binds is that field; every
+    /// other name reads a binding from before the pattern began, which for a
+    /// variable in `pins` is the binding of the name it pins.
     fn size_guard(
         &mut self,
         expr: &Spanned<Expr>,
-        pinned: &[Var],
+        pins: &BTreeMap<Var, Var>,
         earlier_fields: &HashMap<Var, SubjectId>,
         resolver: &mut impl PatternResolver<TypeHandle>,
     ) -> Result<BitstringFieldSize, SourcePatternError> {
-        let in_scope: HashMap<Var, SubjectId> = earlier_fields
-            .iter()
-            .filter(|(name, _)| !pinned.contains(name))
-            .map(|(name, subject)| (name.clone(), *subject))
-            .collect();
-        let earlier_names = in_scope.keys().cloned().collect();
+        let earlier_names = earlier_fields.keys().cloned().collect();
         let mut captured = Vec::new();
         source::collect_guard_capture_names(expr, &earlier_names, &mut captured);
-        for pin in captured {
-            self.pin_for_name(&pin.name, pin.span);
-        }
+        let pinned_by_name = captured
+            .into_iter()
+            .map(|read| {
+                let pin = self.pin_for_name(pins.get(&read.name).unwrap_or(&read.name), read.span);
+                (read.name, pin)
+            })
+            .collect();
         let guard = guard_expr_from_ast(
             &expr.node,
-            &in_scope,
-            &self.pinned_by_name,
+            earlier_fields,
+            &pinned_by_name,
             &mut self.prepared_keys,
             resolver,
         )?;

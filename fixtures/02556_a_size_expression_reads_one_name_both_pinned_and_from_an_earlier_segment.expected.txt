@@ -1,0 +1,11 @@
+{2, "abc"}
+{:both, 2, "abc"}
+{:no_match, 3}
+{:earlier_less_outer, 3, "ab"}
+{:no_match, 3}
+{:pinned_twice, 2, "abc"}
+{:two_names, 1, 3, "abcde"}
+{:outer_twice, "abcd"}
+{:nested, 2, "abc"}
+:nested_no_match
+{:received, 2, "abc", "d"}

@@ -354,13 +354,14 @@ pattern's size is made (`PatternBitSize::of_expr` in `ast/mod.rs`), so no
 reader of a size meets a call to `^`. `size(^n)` is `PatternBitSize::Pinned`:
 the binding `n` had before the pattern began, even when an earlier field binds
 an `n` (`<<n::8, h::binary-size(^n)>>` reads the outer `n`, as Elixir does). A
-pin inside an expression, `size(^m * 2)`, is read as the variable `m`, and
-`PatternBitSize::Expr`'s `pinned` lists it, so `size_guard` leaves an earlier
-field's `m` out of scope for it and `scope.rs` counts it as a read of the
-outer binding. One name written both pinned and bare in one size keeps its
-`^` call, which compiles to the unresolved-call error: one variable cannot
-stand for both bindings. `fixtures/02555_*` checks the pinned forms against
-Elixir on all three paths.
+pin inside an expression becomes a variable of its own, minted where it is
+written, and `PatternBitSize::Expr`'s `pins` maps it to the name it pins. So
+`size(^n + n)` reads two variables: `n` is the earlier field's, and the minted
+one reads the outer `n`. No pattern binds a minted variable, so `size_guard` and
+`scope.rs` resolve a size's names one way, an earlier field first and then the
+binding from before the pattern, and only look a pin's name up in `pins`.
+`fixtures/02555_*` and `fixtures/02556_*` check the pinned forms against Elixir
+on all three paths.
 
 - In a pattern, `bitstring_field` (`dispatch_matrix/pattern.rs`) compiles the
   expression with the same `guard_expr_from_ast` a `when` clause uses and

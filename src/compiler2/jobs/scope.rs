@@ -228,11 +228,11 @@ impl ScopeWalk {
                             Some(&binding) => self.bindings[binding].used = true,
                             None => self.reference(var),
                         },
-                        Some(PatternBitSize::Expr { expr, pinned }) => {
+                        Some(PatternBitSize::Expr { expr, pins }) => {
                             for var in free_names(&expr.node) {
-                                match head.get(&var).filter(|_| !pinned.contains(&var)) {
+                                match head.get(&var) {
                                     Some(&binding) => self.bindings[binding].used = true,
-                                    None => self.reference(&var),
+                                    None => self.reference(pins.get(&var).unwrap_or(&var)),
                                 }
                             }
                         }

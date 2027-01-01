@@ -1,0 +1,76 @@
+#---
+# purpose: One size expression may read a name both pinned and bare, as in Elixir. `^n` is the binding from before the pattern and `n` is the earlier segment's, each wherever it is written, so `size(^n + n)` adds the two. When no earlier segment binds the name, both read the outer binding. It holds at the top of a case, nested inside a tuple pattern, and in a receive pattern.
+# oracle: self
+# oracle.stamp: b1c32f0c2f884ce5
+#---
+defmodule Main do
+  def both(n, bin) do
+    case bin do
+      <<n::8, head::binary-size(^n + n), _::binary>> -> {:both, n, head}
+      _ -> {:no_match, n}
+    end
+  end
+
+  def order_matters(n, bin) do
+    case bin do
+      <<n::8, head::binary-size(n - ^n), _::binary>> -> {:earlier_less_outer, n, head}
+      _ -> {:no_match, n}
+    end
+  end
+
+  def pinned_twice(n, bin) do
+    case bin do
+      <<n::8, head::binary-size(^n * n + ^n), _::binary>> -> {:pinned_twice, n, head}
+      _ -> {:no_match, n}
+    end
+  end
+
+  def two_names(m, n, bin) do
+    case bin do
+      <<n::8, m::8, head::binary-size(^m * n + ^n * m), _::binary>> -> {:two_names, m, n, head}
+      _ -> {:no_match, m, n}
+    end
+  end
+
+  def no_earlier_segment(n, bin) do
+    case bin do
+      <<head::binary-size(^n + n), _::binary>> -> {:outer_twice, head}
+      _ -> :no_match
+    end
+  end
+
+  def nested(n, pair) do
+    case pair do
+      {:tag, <<n::8, head::binary-size(^n + n), _::binary>>} -> {:nested, n, head}
+      _ -> :nested_no_match
+    end
+  end
+
+  def received(n) do
+    receive do
+      {:bytes, <<n::8, head::binary-size(^n + n), rest::binary>>} -> {:received, n, head, rest}
+    end
+  end
+
+  def main() do
+    n = 1
+
+    case <<2, "abcd">> do
+      <<n::8, h::binary-size(^n + n), _::binary>> -> IO.inspect({n, h})
+    end
+
+    IO.inspect(both(1, <<2, "abcd">>))
+    IO.inspect(both(3, <<2, "abcd">>))
+    IO.inspect(order_matters(1, <<3, "abcd">>))
+    IO.inspect(order_matters(3, <<1, "abcd">>))
+    IO.inspect(pinned_twice(1, <<2, "abcd">>))
+    IO.inspect(two_names(1, 2, <<3, 1, "abcdef">>))
+    IO.inspect(no_earlier_segment(2, "abcdef"))
+    IO.inspect(nested(1, {:tag, <<2, "abcd">>}))
+    IO.inspect(nested(4, {:tag, <<2, "abcd">>}))
+    send(self(), {:bytes, <<2, "abcd">>})
+    IO.inspect(received(1))
+  end
+end
+
+Main.main()
