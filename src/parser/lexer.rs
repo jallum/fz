@@ -1088,7 +1088,7 @@ impl<'a> Lexer<'a> {
     /// A sigil, from its `~`: the name, a delimited raw body and the modifiers
     /// after it, as Elixir's tokenizer reads them. A lowercase sigil splits its
     /// body at `#{...}`; an uppercase one keeps those characters as text.
-    fn read_sigil(&mut self, start: usize) -> Result<Tok, LexError> {
+    fn read_sigil(&mut self) -> Result<Tok, LexError> {
         self.bump(); // consume ~
         let name = self.read_sigil_name()?;
         let body = Body::Raw {
@@ -1119,8 +1119,7 @@ impl<'a> Lexer<'a> {
         let modifiers_start = self.pos;
         self.eat_while(|c| c.is_ascii_alphanumeric());
         let modifiers = self.text[modifiers_start..self.pos].to_string();
-        let span = self.span_from(start);
-        let pieces = self.string_pieces(parts, span)?;
+        let pieces = self.string_pieces(parts)?;
         Ok(Tok::Sigil(Sigil {
             name,
             pieces,
@@ -1151,14 +1150,14 @@ impl<'a> Lexer<'a> {
     /// A literal's parts as a token's pieces. Empty text beside an
     /// interpolation is dropped, and a literal with no text and no
     /// interpolation is one empty piece.
-    fn string_pieces(&mut self, parts: Vec<StringPart>, span: Span) -> Result<Vec<StringPiece>, LexError> {
+    fn string_pieces(&mut self, parts: Vec<StringPart>) -> Result<Vec<StringPiece>, LexError> {
         let mut pieces = Vec::new();
         for part in parts {
             match part {
                 StringPart::Bytes(bytes) if bytes.is_empty() => {}
                 StringPart::Bytes(bytes) => pieces.push(StringPiece::Text(bytes)),
                 StringPart::Interpolation(range) => {
-                    pieces.push(StringPiece::Interpolation(self.interpolation_tokens(range, span)?));
+                    pieces.push(StringPiece::Interpolation(self.interpolation_tokens(range)?));
                 }
             }
         }
@@ -1168,54 +1167,31 @@ impl<'a> Lexer<'a> {
         Ok(pieces)
     }
 
-    /// The tokens of the `#{expr}` whose source text is `range`, which is
-    /// lexed on its own, and a final `Eof`. Each token spans the whole
-    /// literal.
-    fn interpolation_tokens(&mut self, range: std::ops::Range<usize>, span: Span) -> Result<Vec<Token>, LexError> {
-        let offset = range.start as u32;
-        let source =
-            from_utf8(&self.src[range]).map_err(|e| self.err(format!("invalid UTF-8 in interpolation: {}", e)))?;
-        let mut lexer =
-            Lexer::with_source_version_and_name(source, self.source_version, self.source_name.as_deref().unwrap_or(""));
-        let inner = lexer
-            .read_all(&crate::telemetry::ConfiguredTelemetry::new())
-            .map_err(|e| self.err(format!("in interpolation: {}", e.msg)))?;
-        self.deprecated_escapes
-            .extend(lexer.deprecated_escapes.into_iter().map(|(deprecated, span)| {
-                (
-                    deprecated,
-                    Span::new(span.source_version, span.start + offset, span.end + offset),
-                )
-            }));
-        let mut tokens: Vec<Token> = inner
-            .into_iter()
-            .filter(|token| !matches!(token.tok, Tok::Eof | Tok::Newline))
-            .map(|token| Token {
-                tok: token.tok,
-                span,
-                space_before: false,
-            })
-            .collect();
-        if tokens.is_empty() {
-            return Err(self.err("empty interpolation `#{}`".into()));
-        }
-        tokens.push(Token {
-            tok: Tok::Eof,
-            span,
-            space_before: false,
-        });
+    /// The tokens of the `#{...}` whose source text is `range`, and a final
+    /// `Eof`. They are read where they stand in the source, so each has its
+    /// own position, and line ends separate expressions as they do anywhere.
+    fn interpolation_tokens(&mut self, range: std::ops::Range<usize>) -> Result<Vec<Token>, LexError> {
+        let mut lexer = Lexer {
+            text: &self.text[..range.end],
+            src: &self.src[..range.end],
+            pos: range.start,
+            source_version: self.source_version,
+            source_name: self.source_name.clone(),
+            deprecated_escapes: Vec::new(),
+        };
+        let tokens = lexer.read_all(&crate::telemetry::ConfiguredTelemetry::new())?;
+        self.deprecated_escapes.extend(lexer.deprecated_escapes);
         Ok(tokens)
     }
 
     /// The token for `"a#{x}":`, read up to its closing quote: the colon, and
     /// the pieces of the string that names the key.
-    fn computed_keyword_key(&mut self, parts: Vec<StringPart>, start: usize) -> Result<Tok, LexError> {
+    fn computed_keyword_key(&mut self, parts: Vec<StringPart>) -> Result<Tok, LexError> {
         self.bump(); // consume :
         if !self.keyword_value_starts_after_colon() {
             return Err(self.err("keyword argument must be followed by space after quoted key".into()));
         }
-        let span = self.span_from(start);
-        Ok(Tok::ComputedKwKey(self.string_pieces(parts, span)?))
+        Ok(Tok::ComputedKwKey(self.string_pieces(parts)?))
     }
 }
 
@@ -1223,22 +1199,18 @@ impl<'a> Lexer<'a> {
     /// A quoted atom, from its opening quote. One with no interpolation names
     /// a value, so it is an atom token; one that interpolates is built when
     /// the code runs, from the string its pieces spell.
-    fn read_quoted_atom(&mut self, start: usize) -> Result<Tok, LexError> {
+    fn read_quoted_atom(&mut self) -> Result<Tok, LexError> {
         let parts = self.read_quoted_binary_parts()?;
         match literal_bytes(parts) {
             Ok(bytes) => Ok(Tok::Atom(self.name_from_bytes(bytes)?)),
-            Err(parts) => {
-                let span = self.span_from(start);
-                Ok(Tok::InterpolatedAtom(self.string_pieces(parts, span)?))
-            }
+            Err(parts) => Ok(Tok::InterpolatedAtom(self.string_pieces(parts)?)),
         }
     }
 
     /// The token of a string or heredoc that interpolates, read up to its
     /// closing quotes.
-    fn interpolated(&mut self, parts: Vec<StringPart>, start: usize) -> Result<Tok, LexError> {
-        let span = self.span_from(start);
-        Ok(Tok::Interpolated(self.string_pieces(parts, span)?))
+    fn interpolated(&mut self, parts: Vec<StringPart>) -> Result<Tok, LexError> {
+        Ok(Tok::Interpolated(self.string_pieces(parts)?))
     }
 
     /// A name is text, so a `\xHH` escape that breaks UTF-8 is an error here
@@ -1384,7 +1356,7 @@ impl<'a> Lexer<'a> {
                 Tok::Percent
             }
 
-            b'~' if self.peek(1).is_some_and(|c| c.is_ascii_alphabetic()) => self.read_sigil(start)?,
+            b'~' if self.peek(1).is_some_and(|c| c.is_ascii_alphabetic()) => self.read_sigil()?,
 
             b'<' => match self.peek(1) {
                 Some(b'<') if self.peek(2) == Some(b'<') => {
@@ -1577,7 +1549,7 @@ impl<'a> Lexer<'a> {
                 }
                 Some(b'"') => {
                     self.bump();
-                    self.read_quoted_atom(start)?
+                    self.read_quoted_atom()?
                 }
                 _ => match operator_atom_len(&self.src[self.pos + 1..]) {
                     Some(len) => {
@@ -1598,7 +1570,7 @@ impl<'a> Lexer<'a> {
                 let parts = self.read_heredoc_parts(b'"', Body::Escaped)?;
                 match literal_bytes(parts) {
                     Ok(bytes) => Tok::Binary(bytes),
-                    Err(parts) => self.interpolated(parts, start)?,
+                    Err(parts) => self.interpolated(parts)?,
                 }
             }
 
@@ -1606,8 +1578,8 @@ impl<'a> Lexer<'a> {
                 let parts = self.read_quoted_binary_parts()?;
                 let is_keyword_key = self.peek(0) == Some(b':') && self.peek(1) != Some(b':');
                 match literal_bytes(parts) {
-                    Err(parts) if is_keyword_key => self.computed_keyword_key(parts, start)?,
-                    Err(parts) => self.interpolated(parts, start)?,
+                    Err(parts) if is_keyword_key => self.computed_keyword_key(parts)?,
+                    Err(parts) => self.interpolated(parts)?,
                     Ok(bytes) if is_keyword_key => {
                         self.bump();
                         if self.keyword_value_starts_after_colon() {

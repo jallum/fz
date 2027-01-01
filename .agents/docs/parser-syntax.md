@@ -502,10 +502,14 @@ A string, a heredoc, a quoted atom, a quoted keyword key and a lowercase sigil
 may hold `#{...}`. The lexer gives each one token that carries the literal in
 pieces, `Vec<StringPiece>`: a `StringPiece::Text` holds literal bytes and a
 `StringPiece::Interpolation` holds the tokens written between the braces and a
-final `Eof`. Empty text beside an interpolation is no piece. The tokens are
+final `Eof`, lexed where they stand, so each has its own position. Empty text beside an interpolation is no piece. The tokens are
 `Tok::Interpolated` (string and heredoc), `Tok::InterpolatedAtom`,
 `Tok::ComputedKwKey` and `Tok::Sigil`. The lexer writes no call and no operator
 of its own.
+
+An interpolation holds a block (`parse_interpolation`): expressions separated by
+a `;` or a line end, the last of which is its value. An empty one is the empty
+block, `nil`, which adds no text. Fixture `02576` holds these.
 
 The front door reads the pieces in one place, `interpolated_binary`, and stores
 what Elixir quotes: `"a#{x}b"` is

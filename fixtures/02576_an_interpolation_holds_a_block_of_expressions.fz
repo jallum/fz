@@ -1,0 +1,87 @@
+#---
+# purpose: `#{...}` holds a block, so it may have several expressions, separated by a `;` or a line end, and its value is the last one's. An empty one adds nothing. This is the same in a string, a heredoc, a sigil, a quoted atom, a quoted key and a nested string, a name bound inside is bound after it, and a call may be written without parentheses.
+# oracle: self
+# oracle.stamp: 4cc04d5efa46ed8c
+#---
+defmodule Main do
+  def joined(x) do
+    "a#{y = x + 1; y * 2}b"
+  end
+
+  def lines(x) do
+    "a#{
+      y = x + 1
+
+      # a comment between two expressions
+      y * 3
+    }b"
+  end
+
+  def ends() do
+    "a#{1;}b#{;2}c"
+  end
+
+  def empty() do
+    "a#{}b#{ }c#{
+    }d#{;}e"
+  end
+
+  def heredoc() do
+    """
+    one #{i = 1; i + 1}
+    two #{
+      i = 3
+      i * 5
+    }
+    """
+  end
+
+  def sigil() do
+    ~s(a#{i = 1; i + 1}b)
+  end
+
+  def atom() do
+    :"k#{i = 1; i + 1}"
+  end
+
+  def key() do
+    ["k#{i = 1; i + 1}": 3]
+  end
+
+  def nested() do
+    "a#{i = 1; "b#{j = i; j + 1}"}c"
+  end
+
+  def bound_after() do
+    text = "a#{z = 5; z}b"
+    {text, z}
+  end
+
+  def without_parentheses(list) do
+    "#{hd list} #{inspect [1, 2]} #{inspect -1}"
+  end
+
+  def piped(x) do
+    "#{
+      x
+      |> inspect()
+    }"
+  end
+
+  def main() do
+    IO.inspect(joined(1))
+    IO.inspect(lines(1))
+    IO.inspect(ends())
+    IO.inspect(empty())
+    IO.inspect(heredoc())
+    IO.inspect(sigil())
+    IO.inspect(atom())
+    IO.inspect(key())
+    IO.inspect(nested())
+    IO.inspect(bound_after())
+    IO.inspect(without_parentheses([7]))
+    IO.inspect(piped({1, 2}))
+  end
+end
+
+Main.main()
