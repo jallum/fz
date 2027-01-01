@@ -815,9 +815,7 @@ pub struct LoweredEntry {
     pub span: Span,
     pub origin: ControlEntryOrigin,
     pub params: Vec<ValueId>,
-    pub captures: Vec<ValueId>,
-    /// For each of `captures`, the capture whose transport layout it reuses.
-    pub capture_owners: Vec<CaptureOwner>,
+    pub captures: Vec<EntryCapture>,
     pub physical_captures: Vec<ValueId>,
     pub physical_params: Vec<ValueId>,
     pub steps: Vec<LoweredStep>,
@@ -832,6 +830,47 @@ pub struct LoweredEntry {
 pub struct CaptureOwner {
     pub entry: ControlEntryId,
     pub index: usize,
+}
+
+/// A live value and the first slot on its chain that determines its layout.
+/// Keeping both ids together avoids padding a nested owner beside the value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EntryCapture {
+    value: ValueId,
+    owner_entry: ControlEntryId,
+    owner_index: usize,
+}
+
+impl EntryCapture {
+    pub fn value(self) -> ValueId {
+        self.value
+    }
+    pub fn owner(self) -> CaptureOwner {
+        CaptureOwner {
+            entry: self.owner_entry,
+            index: self.owner_index,
+        }
+    }
+    pub(crate) fn reindex(&mut self, ids: &HashMap<ControlEntryId, ControlEntryId>) {
+        self.owner_entry = ids[&self.owner_entry];
+    }
+    pub(crate) fn resolve(entry: ControlEntryId, values: &[ValueId], parent: &[Self]) -> Vec<Self> {
+        values
+            .iter()
+            .copied()
+            .enumerate()
+            .map(
+                |(index, value)| match parent.binary_search_by_key(&value.as_u32(), |c| c.value.as_u32()) {
+                    Ok(at) => parent[at],
+                    Err(_) => Self {
+                        value,
+                        owner_entry: entry,
+                        owner_index: index,
+                    },
+                },
+            )
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

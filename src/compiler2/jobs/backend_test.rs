@@ -397,7 +397,6 @@ fn an_entry_whose_return_flow_is_refused_reports_the_check_that_refused_it() {
         origin: ControlEntryOrigin::Clause,
         params: Vec::new(),
         captures: Vec::new(),
-        capture_owners: Vec::new(),
         physical_captures: Vec::new(),
         physical_params: Vec::new(),
         steps: Vec::new(),

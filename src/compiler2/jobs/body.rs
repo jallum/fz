@@ -31,11 +31,10 @@ use crate::modules::identity::ModuleName;
 use crate::source::{SourceMap, Span};
 
 use super::super::body::{
-    BodyTables, BuiltItem, CallArg, CallSiteId, ControlDestination, ControlDispatch, ControlEntryId,
-    ControlEntryOrigin, DirectCallee, DispatchBindings, HandlerBinds, LoweredBitField, LoweredBitFieldSpec,
-    LoweredBitSize, LoweredBody, LoweredClause, LoweredEntry, LoweredMapKey, LoweredStep, LoweredTail, MapAccess,
-    MapBaseSite, OutcomeArgument, ReceiveAfter, SubjectOriginRoot, SubjectOwner, SubjectPath, ValueId,
-    step_used_values,
+    BuiltItem, CallArg, CallSiteId, ControlDestination, ControlDispatch, ControlEntryId, ControlEntryOrigin,
+    DirectCallee, DispatchBindings, HandlerBinds, LoweredBitField, LoweredBitFieldSpec, LoweredBitSize, LoweredBody,
+    LoweredClause, LoweredEntry, LoweredMapKey, LoweredStep, LoweredTail, MapAccess, MapBaseSite, OutcomeArgument,
+    ReceiveAfter, SubjectOriginRoot, SubjectOwner, SubjectPath, ValueId, step_used_values,
 };
 use super::super::code::SourceOwner;
 use super::super::drive::{FactKey, JobEffects, current_uses, emit_job_diagnostic};
@@ -979,6 +978,7 @@ struct Lowerer<'w, 'tel, 'f, T: crate::telemetry::Telemetry> {
     generated: Vec<Output>,
     generated_changed: Vec<Changed>,
     generated_ids: Vec<FunctionId>,
+    capture_seeds: Vec<(ControlEntryId, Vec<ValueId>)>,
     ownership_steps_scanned: u64,
     ownership_pairs_compared: u64,
     /// The kind, value and reason each enclosing `catch` or `rescue` clause was
@@ -1548,6 +1548,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             generated: Vec::new(),
             generated_changed: Vec::new(),
             generated_ids: Vec::new(),
+            capture_seeds: Vec::new(),
             ownership_steps_scanned: 0,
             ownership_pairs_compared: 0,
             delivered: Vec::new(),
@@ -3990,7 +3991,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 RewritePermission::RetainOnly,
             );
         }
-        record_entry_captures_of(body);
+        record_entry_captures_of(body, self.capture_seeds.drain(..));
         let origins = collect_value_origins(body, None);
         let index = StorageRootIndex::new(body, &origins);
         construct_call_ownership(body, &origins, &index, &compared);
@@ -4069,12 +4070,14 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 SegmentEnd::Control(step) => self.finish_control(step, dest, entries),
             };
             let entry_id = ControlEntryId::from_u32(entries.len() as u32);
+            if !segment.captures.is_empty() {
+                self.capture_seeds.push((entry_id, segment.captures));
+            }
             entries.push(LoweredEntry {
                 span: segment.span,
                 origin: segment.origin,
                 params: segment.params,
-                captures: segment.captures,
-                capture_owners: Vec::new(),
+                captures: Vec::new(),
                 physical_captures: Vec::new(),
                 physical_params: Vec::new(),
                 steps: segment.steps,
@@ -4536,69 +4539,14 @@ fn scan_steps<'a>(
     })
 }
 
-/// Records on every entry what it captures, how the captures are held, and
-/// which entry owns each capture's layout, from the steps the entries hold now.
-/// An entry keeps the captures it already has.
-pub(crate) fn record_entry_captures_of(body: &mut LoweredBody) {
-    let value_count = body.value_count();
-    let clause_bounds = clause_bounds(body);
-    let LoweredBody::Clauses {
-        clauses,
-        entries,
-        tables,
-        ..
-    } = body;
-    let semantic = compute_entry_captures(entries, tables, &clause_bounds, value_count, false);
-    let mut physical = compute_entry_captures(entries, tables, &clause_bounds, value_count, true);
-    for entry in entries.iter() {
-        let LoweredTail::Receive(receive) = &entry.tail else {
-            continue;
-        };
-        let targets = receive
-            .outcomes
-            .iter()
-            .map(|edge| edge.target)
-            .chain(receive.after.iter().map(|after| after.entry));
-        let mut shared = targets
-            .clone()
-            .flat_map(|target| physical[target.as_u32() as usize].iter().copied())
-            .collect::<Vec<_>>();
-        shared.sort_unstable_by_key(|value| value.as_u32());
-        shared.dedup();
-        for target in targets {
-            physical[target.as_u32() as usize] = shared.clone();
-        }
-    }
-    for ((entry, captures), retained) in entries.iter_mut().zip(semantic).zip(physical) {
-        entry.physical_captures = retained.into_iter().filter(|value| !captures.contains(value)).collect();
-        entry.captures = captures;
-    }
-    super::capture_owners::record_capture_owners(entries, clauses.iter().map(|clause| clause.entry));
-}
-
-fn compute_entry_captures(
-    entries: &[LoweredEntry],
-    tables: &BodyTables,
-    clause_bounds: &HashMap<ControlEntryId, ValueSet>,
-    value_count: usize,
-    physical: bool,
-) -> Vec<Vec<ValueId>> {
-    let mut memo = HashMap::default();
-    for entry_id in 0..entries.len() {
-        let entry_id = ControlEntryId::from_u32(entry_id as u32);
-        record_entry_captures(
-            entries,
-            tables,
-            clause_bounds,
-            value_count,
-            entry_id,
-            physical,
-            &mut memo,
-        );
-    }
-    (0..entries.len())
-        .map(|index| memo.remove(&ControlEntryId::from_u32(index as u32)).unwrap_or_default())
-        .collect()
+pub(crate) fn record_entry_captures_of(
+    body: &mut LoweredBody,
+    seeds: impl IntoIterator<Item = (ControlEntryId, Vec<ValueId>)>,
+) {
+    let count = body.value_count();
+    let bounds = clause_bounds(body);
+    let LoweredBody::Clauses { entries, tables, .. } = body;
+    super::capture_owners::install(entries, tables, &bounds, count, seeds);
 }
 
 fn list_source_origin(
@@ -5290,14 +5238,17 @@ fn call_arg_overlaps_resume_captures(
         };
         value_retains_source(body, origins, arg, &source, None)
     };
-    let holds = |held: &[ValueId], value: &ValueId| held.binary_search(value).is_ok();
     match index.sharing(arg) {
         Some(candidates) => candidates.collect::<HashSet<_>>().into_iter().any(|candidate| {
-            (holds(&target.captures, &candidate) && overlaps_capture(candidate))
-                || (holds(&target.physical_captures, &candidate) && retains_physical_capture(candidate))
+            (target
+                .captures
+                .binary_search_by_key(&candidate.as_u32(), |c| c.value().as_u32())
+                .is_ok()
+                && overlaps_capture(candidate))
+                || (target.physical_captures.binary_search(&candidate).is_ok() && retains_physical_capture(candidate))
         }),
         None => {
-            target.captures.iter().any(|capture| overlaps_capture(*capture))
+            target.captures.iter().any(|capture| overlaps_capture(capture.value()))
                 || target
                     .physical_captures
                     .iter()
@@ -5397,54 +5348,6 @@ fn tuple_item_has_old_owner(
     later.retained_sources(body).any(retains) || competitors.into_iter().any(overlaps)
 }
 
-/// Records in `memo` the values `entry_id` and the entries below it read
-/// without defining, in value order.
-fn record_entry_captures(
-    entries: &[LoweredEntry],
-    tables: &BodyTables,
-    clause_bounds: &HashMap<ControlEntryId, ValueSet>,
-    value_count: usize,
-    entry_id: ControlEntryId,
-    physical: bool,
-    memo: &mut HashMap<ControlEntryId, Vec<ValueId>>,
-) {
-    if memo.contains_key(&entry_id) {
-        return;
-    }
-
-    let entry = &entries[entry_id.as_u32() as usize];
-    let mut needed = ValueSet::for_values(value_count);
-    if physical {
-        needed.extend(tables.entry_retentions_from(entry_id, 0));
-    } else {
-        needed.extend(tables.entry_uses_from(entry_id, 0));
-    }
-    for child in child_entries(&entry.tail) {
-        record_entry_captures(entries, tables, clause_bounds, value_count, child, physical, memo);
-        needed.extend(memo[&child].iter().copied());
-    }
-    if let Some(bound) = clause_bounds.get(&entry_id) {
-        needed.subtract(bound);
-    }
-    let defined_here = entry
-        .params
-        .iter()
-        .copied()
-        .chain(entry.origin.input_value())
-        .chain(tables.entry_defines(entry_id));
-    for value in defined_here {
-        needed.unmark(value);
-    }
-    let mut ordered = needed.iter().collect::<Vec<_>>();
-    for capture in &entry.captures {
-        if !ordered.contains(capture) {
-            ordered.push(*capture);
-        }
-    }
-    ordered.sort_by_key(|value| value.as_u32());
-    memo.insert(entry_id, ordered);
-}
-
 /// Every value identity retained by a lowered body's executable surface.
 /// Running this after artifact pruning gives downstream products the exact
 /// value-type subset that can still be interpreted or lowered.
@@ -5462,7 +5365,7 @@ pub(super) fn retained_value_ids(body: &LoweredBody) -> ValueSet {
     for (index, entry) in entries.iter().enumerate() {
         let entry_id = ControlEntryId::from_u32(index as u32);
         retained.extend(entry.params.iter().copied());
-        retained.extend(entry.captures.iter().copied());
+        retained.extend(entry.captures.iter().map(|c| c.value()));
         retained.extend(entry.physical_captures.iter().copied());
         retained.extend(tables.entry_retentions_from(entry_id, 0));
         if let Some(value) = entry.origin.input_value() {

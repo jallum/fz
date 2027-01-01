@@ -780,7 +780,6 @@ fn a_call_sites_result_is_the_value_its_call_tail_binds() {
         origin: ControlEntryOrigin::Clause,
         params: Vec::new(),
         captures: Vec::new(),
-        capture_owners: Vec::new(),
         physical_captures: Vec::new(),
         physical_params: Vec::new(),
         steps: Vec::new(),

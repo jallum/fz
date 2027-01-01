@@ -584,14 +584,11 @@ fn backend_entry_captures(
     abi: &AbiReadyExecutable,
     entry: &LoweredEntry,
 ) -> Result<Vec<BackendEntryCapture>, FatalError> {
-    if entry.captures.len() != entry.capture_owners.len() {
-        return Err(FatalError);
-    }
     entry
         .captures
         .iter()
-        .zip(&entry.capture_owners)
-        .map(|(value, owner)| {
+        .map(|capture| {
+            let owner = capture.owner();
             let original = abi.materialized.original_entry_id(owner.entry);
             let position = TransportPosition::EntryCapture {
                 executable: abi.transport.executable.clone(),
@@ -616,7 +613,7 @@ fn backend_entry_captures(
                 })
                 .collect::<Vec<_>>();
             Ok(BackendEntryCapture {
-                value: *value,
+                value: capture.value(),
                 layout: super::super::artifact::BackendValueLayout {
                     structural: layout.structural,
                     carrier: layout.carrier,

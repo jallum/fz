@@ -22,8 +22,8 @@ use super::super::artifact::{
     MaterializedExecutable, PositionedCallableConstructionOwner, TransportLayouts, same_physical_layout,
 };
 use super::super::body::{
-    CallArg, CallSiteId, CaptureOwner, ControlDestination, ControlEntryId, ControlEntryOrigin, LoweredBody,
-    LoweredExtern, LoweredStep, LoweredTail, ValueId, ValueRole,
+    CallArg, CallSiteId, ControlDestination, ControlEntryId, ControlEntryOrigin, LoweredBody, LoweredExtern,
+    LoweredStep, LoweredTail, ValueId, ValueRole,
 };
 use super::super::callsite_dispatch::{CallRoute, call_destinations};
 use super::super::drive::{FactKey, emit_job_diagnostic};
@@ -467,17 +467,10 @@ fn required_entry_capture_transport_positions(local: &LocalPositions<'_>) -> Vec
     let mut positions = Vec::new();
     for (entry_index, entry) in entries.iter().enumerate() {
         let entry_id = ControlEntryId::from_u32(entry_index as u32);
-        let owned = entry
-            .capture_owners
-            .iter()
-            .enumerate()
-            .filter(|(capture_index, owner)| {
-                **owner
-                    == CaptureOwner {
-                        entry: entry_id,
-                        index: *capture_index,
-                    }
-            });
+        let owned = entry.captures.iter().enumerate().filter(|(index, capture)| {
+            let owner = capture.owner();
+            owner.entry == entry_id && owner.index == *index
+        });
         for (capture_index, _) in owned {
             positions.push(TransportPosition::EntryCapture {
                 executable: symbol.clone(),
