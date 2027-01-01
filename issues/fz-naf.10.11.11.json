@@ -17,11 +17,15 @@
     {
       "text": "USER (1 Jan), verbatim, on PR #1745 (fz-naf.10.11.10): 'looks good, stack the next on top.' JSON's reading: build .11 on top of 435efc9f9 as a stacked draft PR.",
       "timestamp": "2027-01-01T16:24:48Z"
+    },
+    {
+      "text": "AUDIT FAIL (Remediation, json finding 1798822425; first failed audit of this fix), head 2ed350787 stays LOCAL, not pushed. Counterexample: X = [] | ([v | int | [:a | X]] - [v | int]) at v := :b: the list's ending reads int | [] here and [] on the parent and when solved directly (one type, two ids where the parent had one). Cause (auditor's reading, not proved): the rebuilt cell's tail is a member still being solved, so its copies are left to unfold_folded, which derives them before the solver knows what the subtraction empties. WHAT HOLDS: the main fix: the auditor's sweep (19,278 closed + 14,306 recursive systems) 0 wrong memberships here; the parent has thousands of lost elements/endings and 74 systems with wrong memberships; ids 5,534 + 1,888 two-to-one, 13 one-to-two (7 = .14's existing fault; 2 = this regression; 4 unclassified). Fixes owed: commit message says 5 of the new tests fail on the parent: it is 6 of 7; the fz-9zq.80 witness goes into the tree with refold_cells gone. JSON PROPOSES folding .14 into .11 (one commit: copies of cells in a recursive family derived once, on the settled graph: the repo rule: two steps that cannot be done atomically are ONE): JSON writes the short paper first and waits for the duplicates study. The fold changes two tickets' done-when: THE USER'S word is needed before it is recorded as done; until then .11 and .14 stay separate.",
+      "timestamp": "2027-01-01T16:54:19Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A cell rebuilt by substitution is built from its head and tail",
   "type": "bug",
-  "updated_at": "2027-01-01T16:24:48Z"
+  "updated_at": "2027-01-01T16:54:19Z"
 }
