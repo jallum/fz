@@ -1,0 +1,95 @@
+#---
+# purpose: A number or a string on a line of a block that is not its last line does nothing, so it warns, in Elixir's words. The warning is given in every kind of block - a function, a branch, a clause, an `fn`, a `try`, parentheses, a module body, a script and a block a macro builds - and prints the value as `inspect` does.
+# oracle: self
+# oracle.stamp: 16f6a62811bb7602
+#---
+defmodule Build do
+  defmacro block() do
+    quote do
+      40
+      :block
+    end
+  end
+
+  defmacro first(value) do
+    quote do
+      unquote(value)
+      :first
+    end
+  end
+end
+
+defmodule Noted do
+  "a note"
+  def note(), do: :noted
+  10
+  def more(), do: :more
+end
+
+defmodule Main do
+  require Build
+
+  def body(x) do
+    1_000
+    2.5
+    "line\n"
+    x
+  end
+
+  def branch(x) do
+    if x do
+      3
+      :yes
+    else
+      "no"
+      :no
+    end
+  end
+
+  def clause(x) do
+    case x do
+      1 ->
+        4
+        :one
+    end
+  end
+
+  def function() do
+    fn -> 5; :called end
+  end
+
+  def handled() do
+    try do
+      6
+      throw(:ball)
+    catch
+      :ball ->
+        7
+        :caught
+    after
+      8
+      :ignored
+    end
+  end
+
+  def grouped(), do: (9; :grouped)
+
+  def built(), do: Build.block()
+
+  def given(), do: Build.first(41)
+
+  def main() do
+    IO.inspect(body(:x))
+    IO.inspect({branch(true), branch(false)})
+    IO.inspect(clause(1))
+    IO.inspect(function().())
+    IO.inspect(handled())
+    IO.inspect(grouped())
+    IO.inspect({built(), given()})
+    IO.inspect({Noted.note(), Noted.more()})
+  end
+end
+
+"before main"
+Main.main()
+"after main"

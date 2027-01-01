@@ -3,6 +3,7 @@ use crate::diag::{Diagnostic, codes};
 use crate::source::Span;
 
 use super::quoted_surface::UngroupedClause;
+use super::source::{QuotedSourceCursor, QuotedSourceError};
 
 /// A clause the compiler proves can never run, because an earlier clause
 /// already matches everything that could reach it. Elixir raises the same
@@ -56,6 +57,22 @@ pub(crate) fn undefined_attribute_diagnostic(span: Span, name: &str) -> Diagnost
         ),
         span,
     )
+}
+
+/// A number or a string on a line of a block that is not its last, where
+/// nothing can read it. Elixir warns in these words.
+pub(crate) fn unused_literal_diagnostic(
+    span: Span,
+    literal: &QuotedSourceCursor,
+) -> Result<Diagnostic, QuotedSourceError> {
+    Ok(Diagnostic::warning(
+        codes::LOWER_UNUSED_LITERAL,
+        format!(
+            "code block contains unused literal {} (remove the literal or assign it to _ to avoid warnings)",
+            literal.inspect()?
+        ),
+        span,
+    ))
 }
 
 /// A `try` with an `else` and none of `rescue`, `catch` or `after`. Elixir

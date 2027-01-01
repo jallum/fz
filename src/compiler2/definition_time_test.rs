@@ -308,7 +308,6 @@ fn a_top_level_attribute_may_build_a_struct_of_a_module_defined_above_it() {
 #[test]
 fn a_module_body_expression_that_is_not_a_definition_runs_once_and_its_value_is_dropped() {
     for body in [
-        "42",
         "%{a: 1}",
         "fn x -> x end",
         "_ = 1",
@@ -321,6 +320,18 @@ fn a_module_body_expression_that_is_not_a_definition_runs_once_and_its_value_is_
         ));
         assert_eq!(value, 7, "`{body}`");
         assert_eq!(evaluations, 1, "`{body}` runs once");
+    }
+}
+
+/// A number or a string is its own value, so nothing runs for one.
+#[test]
+fn a_number_or_string_in_a_module_body_has_nothing_to_run() {
+    for body in ["42", "1.5", "\"a note\""] {
+        let (value, evaluations) = run_counting_evaluations(&format!(
+            "defmodule M do\n {body}\n def f(), do: 7\nend\ndef main(), do: M.f()\n"
+        ));
+        assert_eq!(value, 7, "`{body}`");
+        assert_eq!(evaluations, 0, "`{body}` runs no code");
     }
 }
 

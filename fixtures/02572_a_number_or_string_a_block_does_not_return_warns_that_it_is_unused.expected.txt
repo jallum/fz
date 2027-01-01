@@ -1,0 +1,8 @@
+:x
+{:yes, :no}
+:one
+:called
+:caught
+:grouped
+{:block, :first}
+{:noted, :more}

@@ -1,0 +1,7 @@
+warning[lower/unused-literal]: code block contains unused literal 42 (remove the literal or assign it to _ to avoid warnings)
+  --> fixtures/02390_a_module_body_runs_its_expressions_as_the_module_is_defined.fz:1:1
+   |
+1 | defmodule Greeter do
+   | ^^^^^^^^^
+   |
+

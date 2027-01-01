@@ -778,6 +778,14 @@ impl QuotedSourceCursor {
         self.tuple_iter()?.collect()
     }
 
+    /// Whether this is a number or a string itself, and no code.
+    pub(crate) fn is_number_or_string(&self) -> bool {
+        matches!(
+            self.root.value_kind(),
+            ValueKind::INT | ValueKind::FLOAT | ValueKind::BITSTRING | ValueKind::BINVIEW | ValueKind::BINREF
+        )
+    }
+
     /// `inspect/1` of this value.
     pub(crate) fn inspect(&self) -> Result<String, QuotedSourceError> {
         let value = self.root.value("quoted source inspect");
