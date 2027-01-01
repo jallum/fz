@@ -11,9 +11,15 @@
   "id": "fz-naf.10.11.19",
   "labels": [],
   "parent": "fz-naf.10.11",
+  "comments": [
+    {
+      "text": "Depends on the user's answer for the FUNCTION axis (see .17/.18): the laws for the callable axis are asserted with == only after that decision. Unaffected: the 8 list/map/recursion checks and tickets .10-.16.",
+      "timestamp": "2027-01-01T16:11:57Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "The kernel's laws are asserted with == on ids",
   "type": "task",
-  "updated_at": "2027-01-01T16:10:54Z"
+  "updated_at": "2027-01-01T16:11:57Z"
 }
