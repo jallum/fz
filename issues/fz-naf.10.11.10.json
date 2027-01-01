@@ -17,11 +17,15 @@
     {
       "text": "BUILT locally (json complete 1798820221): head 7c8f5ff08, branch fz-naf.10.11.10/list-cell-built-in-one-place (worktree fz-wt-cell), base develop 542481ceb: 20 files +358/-269; new kernel/cell.rs (ConsSig fields private; summary/homogeneous/exact(head, tail)/with_copies_as_written [scaffolding]; Types::cell_sig deleted). Id tables of hello 308, m0 3,796, distiller 5,873, 01860 32,364 types identical before/after (diff -rq identical, re-run by JSON); fz-types 764; workspace 11,362 passed 0 failed 2 ignored; matrix 5,888; no expectation touched. Remediation to audit before the push. Fifth writer found: fz-naf.10.11.20.",
       "timestamp": "2027-01-01T16:17:23Z"
+    },
+    {
+      "text": "#1745 GREEN at 435efc9f9c03059a87d388879a26e4d59b5b3132 (run 53165013767: success, 0 FAILED; checkout 6ffbdcf = Merge 435efc9f9 into develop 542481ceb; head verified gh + ls-remote; merge ref tree equal; now NON-draft: the user's flip). Audit PASS (Remediation, on 7c8f5ff08; the amend is doc comment). ACCEPTED: ready for the user. Closes only after merge + a green develop push run; fz-naf.10.11.16 (scaffolding removal) stays open.",
+      "timestamp": "2027-01-01T16:51:46Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A list cell is built in one place",
   "type": "task",
-  "updated_at": "2027-01-01T16:17:23Z"
+  "updated_at": "2027-01-01T16:51:46Z"
 }
