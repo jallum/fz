@@ -1507,7 +1507,7 @@ fn quicksort_run_lexes_each_source_once() {
     let telemetry_path = ScratchPath::new("fz2_quicksort", ".jsonl");
     let fixture = "fixtures/01577_quicksort.fz";
     let expected_lexer_sources = vec![
-        fixture.to_string(),
+        format!("{}/{fixture}", env!("CARGO_MANIFEST_DIR")),
         "runtime:runtime.fz".to_string(),
         "runtime:Kernel.fz".to_string(),
         "runtime:System.fz".to_string(),

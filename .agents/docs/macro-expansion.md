@@ -299,10 +299,12 @@ differently because one is constant and one varies per call.
 
 `__ENV__` is projected where it is read. `FunctionSourceExpander` answers
 `QuotedExpansionCtx::environment_splice` for `__ENV__` with the env of the
-scope at that position (`project_env_value(scope, Definition)`, cached per
-`Namespace`), so an `alias` earlier in the body shows in `__ENV__.aliases` and
+scope at that position and the place the name is written (`env_at`, cached per
+`Namespace` and `CallSite`), so an `alias` earlier in the body shows in
+`__ENV__.aliases`, `__ENV__.line` is the line of the name and
 `__ENV__.function` is the definition itself. `__MODULE__` is the module's atom
-the same way. The env is a `%Macro.Env{}` (below). (`decode_expr` decodes a raw
+the same way, and `__DIR__` is the directory of the file the name is written in
+(`CallSite::directory`). Fixture `02578` holds `__DIR__`. The env is a `%Macro.Env{}` (below). (`decode_expr` decodes a raw
 map value as a map literal, so the spliced env map decodes as source.) Neither
 is bound in the namespace.
 
@@ -356,7 +358,7 @@ defaults only to raise an exception of that struct. The `Macro.Env` module (`lib
 | --- | --- |
 | `module`, `function` | the scope's module (its atom, as `__MODULE__`; `nil` outside a module) and function (`{name, arity}` or `nil`) |
 | `context` | the expansion context: `nil`, `:match` or `:guard` |
-| `file`, `line` | where the macro call is written (`__CALLER__`) or the definition is (`__ENV__`); `"nofile"` and `0` with no source position (`CallSite::locate`) |
+| `file`, `line` | where the macro call (`__CALLER__`) or the name (`__ENV__`) is written, the file by the name its source was submitted with, which the CLI makes its absolute path (messages show `SourceMap::display_name`, relative to the working directory); `"nofile"` and `0` with no source position (`CallSite::locate`) |
 | `aliases` | `[{Short, Full}]` for each module the namespace binds under a name that is not its own, in the order written |
 | `functions`, `macros` | `[{Module, [{name, arity}]}]` for each callable the namespace binds that another module owns, modules and pairs sorted |
 | `requires` | the modules the namespace `require`s, macros or not, plus those it imports from, sorted |

@@ -147,7 +147,7 @@ impl<'a> Renderer<'a> {
             return Ok(());
         }
         let loc = self.sm.locate(span);
-        let file = self.sm.name(loc.source_version).unwrap_or("<unnamed>");
+        let file = self.sm.display_name(loc.source_version).unwrap_or("<unnamed>");
         writeln!(out, "  --> {}:{}:{}", file, loc.line, loc.col)
     }
 

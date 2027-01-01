@@ -145,3 +145,29 @@ fn line_span_of_a_line_the_file_lacks_is_none() {
     assert!(sm.line_span(v, 0).is_none());
     assert!(sm.line_span(v, 4).is_none());
 }
+
+/// A message names a file as the user would from where they stand; the source's
+/// own name is where it is.
+#[test]
+fn a_file_under_the_working_directory_is_shown_from_there() {
+    let mut sm = SourceMap::new();
+    let shown = |sm: &SourceMap, name: &str| {
+        let mut sm = sm.clone();
+        let version = sm.add_code(Some(name), "");
+        assert_eq!(sm.name(version), Some(name));
+        sm.display_name(version).map(str::to_string)
+    };
+    assert_eq!(shown(&sm, "/work/app/a.fz").as_deref(), Some("/work/app/a.fz"));
+    sm.set_working_directory("/work/app".into());
+    for (name, expected) in [
+        ("/work/app/a.fz", "a.fz"),
+        ("/work/app/lib/a.fz", "lib/a.fz"),
+        ("/work/apple/a.fz", "/work/apple/a.fz"),
+        ("/work/a.fz", "/work/a.fz"),
+        ("lib/kernel.fz", "lib/kernel.fz"),
+    ] {
+        assert_eq!(shown(&sm, name).as_deref(), Some(expected));
+    }
+    let nameless = sm.add_code(None::<String>, "");
+    assert_eq!(sm.display_name(nameless), None);
+}
