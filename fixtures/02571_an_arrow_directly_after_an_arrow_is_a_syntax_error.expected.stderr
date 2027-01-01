@@ -1,0 +1,14 @@
+warning[parse/empty-clause-body]: an expression is always required on the right side of ->. Please provide a value after ->
+  --> fixtures/02571_an_arrow_directly_after_an_arrow_is_a_syntax_error.fz:1:8
+   |
+1 | f = fn -> -> 1 end
+   |        ^^
+   |
+
+error[parse/expected-token]: syntax error before: `->`
+  --> fixtures/02571_an_arrow_directly_after_an_arrow_is_a_syntax_error.fz:1:11
+   |
+1 | f = fn -> -> 1 end
+   |           ^^
+   |
+

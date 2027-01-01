@@ -1456,15 +1456,20 @@ fn decode_lambda(
         .iter()
         .map(|clause| decode_lambda_clause(occurrences, clause, sources))
         .collect::<Result<Vec<_>, _>>()?;
-    refuse_mixed_arities(&clauses)?;
+    require_one_arity(&clauses, span)?;
     Ok(Spanned::new(Expr::Lambda { occurrence, clauses }, span))
 }
 
-/// An anonymous function has one arity, so every clause takes as many
-/// arguments as the first.
-fn refuse_mixed_arities(clauses: &[LambdaClause]) -> Result<(), QuotedSourceError> {
+/// An anonymous function has one arity, so it has a first clause and every
+/// other clause takes as many arguments. Only a macro can build one with no
+/// clauses; the parser refuses it in source text.
+fn require_one_arity(clauses: &[LambdaClause], lambda: Span) -> Result<(), QuotedSourceError> {
     let Some((first, rest)) = clauses.split_first() else {
-        return Ok(());
+        return Err(QuotedSourceError::user(
+            crate::diag::codes::PARSE_INVALID_FUNCTION_DEFINITION,
+            Some(lambda),
+            "an anonymous function needs at least one clause",
+        ));
     };
     let arity = first.params.len();
     let Some(odd) = rest.iter().find(|clause| clause.params.len() != arity) else {

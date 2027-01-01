@@ -1207,7 +1207,7 @@ impl<'t> FrontDoorParser<'t> {
                 Ok(ParsedExpr::direct_name(root, start, Cow::Borrowed("defstruct")))
             }
             other => Err(FrontDoorError::syntax(
-                format!("unsupported expression prefix in compiler2 front door: {:?}", other),
+                format!("expected an expression, got {:?}", other),
                 start,
             )),
         }
@@ -1702,13 +1702,14 @@ impl<'t> FrontDoorParser<'t> {
         scope: &[String],
         start: Span,
     ) -> Result<ParsedExpr<'t>, FrontDoorError> {
-        self.skip_newlines();
-        let clauses = if matches!(self.peek(), Tok::End | Tok::Eof) {
-            Vec::new()
-        } else {
-            let head = self.parse_param_head(None, module_path, scope)?;
-            self.parse_clause_list(ClauseKind::Params, head, &[Tok::End, Tok::Eof], module_path, scope)?
-        };
+        self.skip_eoe()?;
+        match self.peek() {
+            Tok::End => return self.err("syntax error before: `end`"),
+            Tok::Eof => return self.err("expected `end`, got Eof"),
+            _ => {}
+        }
+        let head = self.parse_param_head(None, module_path, scope)?;
+        let clauses = self.parse_clause_list(ClauseKind::Params, head, &[Tok::End, Tok::Eof], module_path, scope)?;
         self.expect(&Tok::End, "`end`")?;
         let span = start.merge(self.prev_span());
         let meta = self.meta(span)?;
@@ -2156,7 +2157,9 @@ impl<'t> FrontDoorParser<'t> {
 
     /// The body after a clause's `->`. A body that is missing, or is only a
     /// `;`, is the empty `__block__` with Elixir's warning; a `;` directly
-    /// before the next head ends the empty body and hands that head on.
+    /// before the next head ends the empty body and hands that head on. A `->`
+    /// there leaves the body empty too, and is itself a syntax error, since
+    /// nothing ended the clause it would follow.
     fn parse_clause_body(
         &mut self,
         kind: ClauseKind,
@@ -2175,6 +2178,10 @@ impl<'t> FrontDoorParser<'t> {
         }
         if had_semi {
             return self.empty_clause_body_before_next_head(kind, arrow, module_path, scope);
+        }
+        if self.peek_is(&Tok::Arrow) {
+            self.empty_clause_body(arrow)?;
+            return self.err("syntax error before: `->`");
         }
         let first_line = self.parse_expr(module_path, scope)?;
         self.parse_block_lines(
