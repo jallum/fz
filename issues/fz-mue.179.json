@@ -15,11 +15,15 @@
     {
       "text": "Draft PR #1738, head 3b73aab7f, base develop fde06321a. Local gate green.",
       "timestamp": "2027-01-01T04:24:23Z"
+    },
+    {
+      "text": "#1738 GREEN at 3b73aab7f1505bfc3f981cc4d2381daa5cfcf166 (run 53086324960: success, 0 FAILED; checkout 9be103b = Merge 3b73aab7f into develop fde06321a; head verified gh + ls-remote; merge ref tree equal). ACCEPTED: ready for the user (draft). Closes only after merge + a green develop push run. #1741 (.180) and #1742 (.181) are stacked on it: NOT accepted until each is retargeted after the one below merges.",
+      "timestamp": "2027-01-01T04:42:02Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "A second zero-argument clause after ';' in a fn is a syntax error in fz and legal in Elixir",
   "type": "bug",
-  "updated_at": "2027-01-01T04:24:23Z"
+  "updated_at": "2027-01-01T04:42:02Z"
 }
