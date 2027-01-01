@@ -38,11 +38,15 @@
     {
       "text": "#1730 GREEN at 4860e747a334c794401b48bc2d4aa8d3a7cc067e (lint+test success; head verified gh + ls-remote; merge ref = develop 84f61e275 + 4860e747a, fresh). ACCEPTED: ready for the user. Closes only after merge + a green develop PUSH run; fz-ub4.39 after that too (retitle this to spawn/1 only on landing; spawn_monitor/link = fz-mue.177).",
       "timestamp": "2026-12-31T23:24:19Z"
+    },
+    {
+      "text": "Scope is spawn/1 only (the user's approved delta, on the ticket); spawn_monitor/1 and spawn_link/1 are fz-mue.177. Landed in #1730 (d7051640e); develop push run at d7051640e GREEN.",
+      "timestamp": "2027-01-01T02:47:56Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "spawn/1 given a value that is not a function raises ArgumentError, as in Elixir",
   "type": "bug",
-  "updated_at": "2027-01-01T02:47:55Z"
+  "updated_at": "2027-01-01T02:47:56Z"
 }
