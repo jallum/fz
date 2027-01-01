@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "elixir-parity",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-11T03:45:42Z",
@@ -13,9 +13,9 @@
       "timestamp": "2027-01-01T17:54:44Z"
     }
   ],
-  "priority": 2,
+  "priority": 1,
   "status": "open",
   "title": "A dispatch whose arms share one runtime question and hold disjoint surfaces sends every value to the first",
   "type": "bug",
-  "updated_at": "2027-01-01T17:54:44Z"
+  "updated_at": "2027-01-01T17:55:11Z"
 }
