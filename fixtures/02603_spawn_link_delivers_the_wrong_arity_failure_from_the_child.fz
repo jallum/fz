@@ -1,0 +1,24 @@
+#---
+# purpose: "spawn_link/1 returns the linked pid for a wrong-arity function from the mailbox and the child sends a badarity exit"
+# oracle: self
+# oracle.stamp: 7c6ace6a9a23404f
+#---
+defmodule Main do
+  def main() do
+    Process.flag(:trap_exit, true)
+    send(self(), fn x -> x end)
+    callback = receive do value -> value end
+
+    pid = spawn_link(callback)
+    receive do
+      {:EXIT, ^pid, {{:badarity, {function, []}}, _stacktrace}} ->
+        IO.inspect({is_pid(pid), :badarity, is_function(function, 1)})
+      {:EXIT, ^pid, reason} ->
+        raise("expected the linked child to exit with badarity, got #{inspect(reason)}")
+    after
+      1000 -> raise("the linked child exit was not delivered")
+    end
+  end
+end
+
+Main.main()

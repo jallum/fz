@@ -1,0 +1,5 @@
+ArgumentError
+errors were found at the given arguments:
+
+  * 1st argument: not a fun
+{:caught_in_caller, :badarg}

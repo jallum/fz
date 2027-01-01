@@ -793,7 +793,10 @@ defmodule Kernel do
 
   def spawn(fun) when is_function(fun), do: fz_spawn(fn -> fun.() end)
 
-  def spawn(_),
+  def spawn(_), do: raise_spawn_argument_error()
+
+  @spec raise_spawn_argument_error() :: none
+  defp raise_spawn_argument_error(),
     do: __raise__(%ArgumentError{message: "errors were found at the given arguments:\n\n  * 1st argument: not a fun\n"}, :badarg)
 
   extern "fz" defp fz_spawn((-> any)) :: pid
@@ -801,7 +804,8 @@ defmodule Kernel do
   @doc """
   Starts a process that applies the zero-argument function `fun`, as
   `spawn/1` does, and monitors it from the start. Returns the pid and the
-  monitor's reference; see `Process.monitor/1`.
+  monitor's reference; see `Process.monitor/1`. A runtime argument that is
+  not a zero-argument function raises `ArgumentError` in the caller.
 
   ## Examples
 
@@ -813,16 +817,20 @@ defmodule Kernel do
 
   """
   @spec spawn_monitor((-> any)) :: {pid, ref}
-  def spawn_monitor(fun) do
+  def spawn_monitor(fun) when is_function(fun, 0) do
     pid = fz_spawn(fun)
     {pid, Process.monitor(pid)}
   end
+
+  def spawn_monitor(_), do: raise_spawn_argument_error()
 
   @doc """
   Starts a process that applies the zero-argument function `fun`, as
   `spawn/1` does, and links the caller to it from the start; see
   `Process.link/1`. When the process ends with a reason other than `:normal`,
-  the caller ends with it too, unless it traps exits.
+  the caller ends with it too, unless it traps exits. At runtime, a
+  non-function raises `ArgumentError` in the caller. A function of the
+  wrong arity fails with `:badarity` in the linked child.
 
   ## Examples
 
@@ -836,7 +844,7 @@ defmodule Kernel do
   """
   @spec spawn_link((-> any)) :: pid
   def spawn_link(fun) do
-    pid = fz_spawn(fun)
+    pid = spawn(fun)
     Process.link(pid)
     pid
   end

@@ -191,6 +191,7 @@ gh pr list --state open --limit 200 --json files --jq '.[].files[].path' | grep 
 | `02560-02569` | fz-ub4.39 (spawn callback arity) |
 | `02570-02589` | Bugs and Cleanup (the `02550-02559` block is full) |
 | `02590-02599` | Remediation (fz-xfu.24) |
+| `02600-02609` | fz-mue.177 (spawn monitor and link callback parity) |
 
 
 ### Routing and ordering
