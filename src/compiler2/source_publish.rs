@@ -1249,23 +1249,17 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         let source_map = self.world.source_map();
         let names = names_of(&statement.source, &source_map.borrow())
             .map_err(|error| emit_surface_read_error(self.telemetry, "module body statement read failed", &error))?;
-        let bound: Vec<String> = names
-            .bound
-            .iter()
-            .filter(|var| var.context.is_user())
-            .map(|var| var.name.clone())
-            .collect();
         let bindings = self.bindings_among(&names.free);
-        let evaluation = if bound.is_empty() {
+        let evaluation = if names.bound.is_empty() {
             Evaluation::Run
         } else {
-            Evaluation::Bind(&bound)
+            Evaluation::Bind(&names.bound)
         };
         let evaluated = match self.evaluate_with(&statement.source, evaluation, &bindings, statement.span)? {
             Evaluated::Value(value) => value,
             Evaluated::Blocked(effects) => return Ok(Some(*effects)),
         };
-        self.bind_body_variables(bound, &statement.source, &evaluated)?;
+        self.bind_body_variables(names.bound, &statement.source, &evaluated)?;
         Ok(None)
     }
 
@@ -1301,30 +1295,30 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     fn bindings_among(&self, free: &HashSet<Var>) -> Vec<BodyBinding> {
         self.body_bindings
             .iter()
-            .filter(|binding| free.contains(&Var::user(binding.name.as_str())))
+            .filter(|binding| free.contains(&binding.var))
             .cloned()
             .collect()
     }
 
-    /// Binds each of `names` to its element of `values`, the quoted list a
-    /// `Bind` evaluation answers, replacing a binding of the same name.
+    /// Binds each of `vars` to its element of `values`, the quoted list a
+    /// `Bind` evaluation answers, replacing an earlier binding of it.
     fn bind_body_variables(
         &mut self,
-        names: Vec<String>,
+        vars: Vec<Var>,
         owner: &QuotedSourceRoot,
         values: &QuotedSourceRoot,
     ) -> Result<(), FatalError> {
-        if names.is_empty() {
+        if vars.is_empty() {
             return Ok(());
         }
         let values = values
             .cursor()
             .list_items()
             .map_err(|error| emit_surface_read_error(self.telemetry, "module body binding read failed", &error))?;
-        for (name, value) in names.into_iter().zip(values) {
-            self.body_bindings.retain(|binding| binding.name != name);
+        for (var, value) in vars.into_iter().zip(values) {
+            self.body_bindings.retain(|binding| binding.var != var);
             self.body_bindings.push(BodyBinding {
-                name,
+                var,
                 value: owner.subroot(value.root()),
             });
         }

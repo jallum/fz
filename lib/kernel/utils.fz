@@ -43,6 +43,32 @@ defmodule Kernel.Utils do
   end
 
   @doc """
+  Returns the quoted code that rebuilds each value a module body's variables
+  hold, for the body code after it that reads them.
+
+  A value `Macro.escape/1` refuses, such as an anonymous function, has no such
+  code. Its code raises what `Macro.escape/1` raised, so the value is refused
+  where it is read, and a value nothing reads is not refused.
+
+  ## Examples
+
+      Kernel.Utils.body_values([1, {1, 2, 3}])
+      #=> [1, {:{}, [], [1, 2, 3]}]
+
+  """
+  @spec body_values([any]) :: [any]
+  def body_values(values), do: Enum.map(values, fn value -> body_value(value) end)
+
+  @spec body_value(any) :: any
+  defp body_value(value) do
+    Macro.escape(value)
+  rescue
+    error in [ArgumentError] ->
+      message = Exception.message(error)
+      quote(do: :erlang.error(ArgumentError.exception(unquote(message))))
+  end
+
+  @doc """
   Splits the argument of `defguard` and `defguardp` into the guard's name, its
   argument variables and its body, with the syntax checks of Elixir's
   `define_guard`.
