@@ -19,11 +19,15 @@
     {
       "text": "Done locally at f245ff494, stacked on fz-mue.179. Local gate green. PR follows once #1737 and fz-mue.179 merge.",
       "timestamp": "2027-01-01T02:48:39Z"
+    },
+    {
+      "text": "Draft PR #1741, head dab22353e, stacked on #1738. Local gate green.",
+      "timestamp": "2027-01-01T04:24:25Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "fn with an empty head or a lone '-\u003e': fz refuses with an internal 'front door' message or PANICS where Elixir runs it (fn; -\u003e 0 end) or gives a syntax error",
   "type": "bug",
-  "updated_at": "2027-01-01T02:48:39Z"
+  "updated_at": "2027-01-01T04:24:25Z"
 }
