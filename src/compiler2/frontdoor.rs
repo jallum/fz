@@ -139,7 +139,8 @@ enum StructName {
 enum StructBinder {
     Variable(String),
     Underscore,
-    Pinned(String),
+    /// The pinned name, and where the pin stands.
+    Pinned(String, Span),
 }
 
 struct BlockEnd {
@@ -1618,7 +1619,7 @@ impl<'t> FrontDoorParser<'t> {
         let meta = self.meta(span)?;
         let alias = match name {
             StructName::Path(path) => self.builder.alias(&meta, &segments_ref(&path)),
-            StructName::Binder(binder) => self.struct_binder_node(binder, &meta),
+            StructName::Binder(binder) => self.struct_binder_node(binder, &meta)?,
             StructName::EnclosingModule(rest) => {
                 let module = self.builder.user_variable(ENCLOSING_MODULE, &meta);
                 if rest.is_empty() {
@@ -1632,15 +1633,16 @@ impl<'t> FrontDoorParser<'t> {
         Ok(ParsedExpr::plain(self.builder.call("%", &meta, &[alias, map]), span))
     }
 
-    fn struct_binder_node(&self, binder: StructBinder, meta: &QuotedSourceMetadata) -> Stored {
-        match binder {
+    fn struct_binder_node(&self, binder: StructBinder, meta: &QuotedSourceMetadata) -> Result<Stored, FrontDoorError> {
+        Ok(match binder {
             StructBinder::Variable(name) => self.builder.user_variable(&name, meta),
             StructBinder::Underscore => self.builder.user_variable("_", meta),
-            StructBinder::Pinned(name) => {
-                let variable = self.builder.user_variable(&name, meta);
-                self.builder.call("^", meta, &[variable])
+            StructBinder::Pinned(name, span) => {
+                let meta = self.meta(span)?;
+                let variable = self.builder.user_variable(&name, &meta);
+                self.builder.call("^", &meta, &[variable])
             }
-        }
+        })
     }
 
     /// The struct a `%Name{}` names: a module path, `__MODULE__` for the
@@ -1653,9 +1655,13 @@ impl<'t> FrontDoorParser<'t> {
                 return Ok(StructName::Binder(StructBinder::Underscore));
             }
             Tok::Caret => {
+                let caret = self.cur_span();
                 self.advance();
                 return match self.bump() {
-                    Tok::Ident(name) => Ok(StructName::Binder(StructBinder::Pinned(name.clone()))),
+                    Tok::Ident(name) => {
+                        let pin = caret.merge(self.prev_span());
+                        Ok(StructName::Binder(StructBinder::Pinned(name.clone(), pin)))
+                    }
                     other => self.err(format!("expected a variable after `^`, got {:?}", other)),
                 };
             }

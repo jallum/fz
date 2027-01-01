@@ -1,0 +1,2 @@
+error[parse/invalid-pin]: invalid argument for unary operator ^, expected an existing variable, got: ^__DIR__
+  --> fixtures/02587_a_pin_of_the_source_directory_is_refused_as_it_is_written.fz:4:7

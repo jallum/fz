@@ -691,6 +691,38 @@ fn a_variable_inside_a_plus_plus_chain_is_refused_where_it_stands() {
     );
 }
 
+fn assert_pin_refused(pattern: &str, message: &str, covered: &str) {
+    let (error, text) = refusal_of(&format!("def f(s) do\n  case s do\n    {pattern} -> 1\n  end\nend\n"));
+    assert_eq!(
+        error.user_code(),
+        Some(crate::diag::codes::PARSE_INVALID_PIN),
+        "{pattern}: {error}"
+    );
+    assert_eq!(error.to_string(), message, "{pattern}");
+    assert_eq!(text, covered, "{pattern}: span");
+}
+
+#[test]
+fn a_pin_of_anything_but_a_variable_is_refused_as_it_is_written() {
+    for pin in [
+        "^1", "^-1", "^\"s\"", "^:a", "^Foo", "^foo()", "^a.b", "^{a, b}", "^[a]", "^%{}",
+    ] {
+        let message = format!("invalid argument for unary operator ^, expected an existing variable, got: {pin}");
+        for pattern in [pin.to_string(), format!("{{:ok, {pin}}}"), format!("%{{k: {pin}}}")] {
+            assert_pin_refused(&pattern, &message, pin);
+        }
+    }
+}
+
+#[test]
+fn a_pinned_underscore_is_refused_at_the_underscore() {
+    assert_pin_refused(
+        "^_",
+        "invalid use of _. _ can only be used inside patterns to ignore values and cannot be used in expressions. Make sure you are inside a pattern or change it accordingly",
+        "_",
+    );
+}
+
 /// A function head the way the expander leaves it after rewriting the one
 /// operator in its first parameter: the stamped call instead of the bare
 /// operator.

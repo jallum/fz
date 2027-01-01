@@ -1,0 +1,17 @@
+#---
+# purpose: "The name a struct pattern pins is a variable, so a pin of __MODULE__ there is refused at the pin and not at the whole struct, as in Elixir"
+# kind: run
+# expect: diagnostic
+#---
+defmodule Pins do
+  defstruct [:a]
+
+  def own?(value) do
+    case value do
+      %^__MODULE__{} -> true
+      _ -> false
+    end
+  end
+end
+
+IO.inspect(Pins.own?(1))

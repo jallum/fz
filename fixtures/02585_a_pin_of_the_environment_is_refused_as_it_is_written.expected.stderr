@@ -1,0 +1,2 @@
+error[parse/invalid-pin]: invalid argument for unary operator ^, expected an existing variable, got: ^__ENV__
+  --> fixtures/02585_a_pin_of_the_environment_is_refused_as_it_is_written.fz:4:7
