@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T17:24:13Z",
+  "description": "Source: elixir-parity propose 1798824219. THE USER'S WORDS (relayed by Elixir Parity; to be recorded verbatim by them on this ticket): \"1740 is merged; have a subagent work the follow-up that removes the duplicated analysis with a general mechanism, html proposal first\". WITNESS: fixture 01151: each X.message/1 is analysed twice after fz-ugf.5 (jobs 5044 -\u003e 5166, activations 322 -\u003e 340, identical output): the rise the user accepted by merging #1740. Board searched (same return, duplicate analys, merge activation, activation key, equal return, same result, X.message, per-site): nothing equal; neighbours fz-xxd.19, fz-sc8.340, fz-9zq.39/.37. Owner: elixir-parity (research tree fz-parity-u; fz-parity-v builds fz-ugf.22). DONE WHEN: the user has the HTML proposal with MEASURED counts; build tickets follow the user's answer. NO cap or budget (the user's standing rule: a cap is a crutch). Proposal only: nothing built for production.",
+  "id": "fz-ugf.31",
+  "labels": [],
+  "parent": "fz-ugf",
+  "priority": 2,
+  "status": "open",
+  "title": "Two analyses of one function that give the same answer are one analysis",
+  "type": "task",
+  "updated_at": "2027-01-01T17:24:13Z"
+}
