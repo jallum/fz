@@ -1,5 +1,5 @@
 {
-  "assignee": "bugs-and-cleanup",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T02:37:45Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-mue",
   "priority": 3,
-  "status": "open",
+  "status": "in_progress",
   "title": "A fn body with an unused literal before the last expression gets Elixir's 'code block contains unused literal' warning",
   "type": "task",
-  "updated_at": "2027-01-01T02:37:48Z"
+  "updated_at": "2027-01-01T02:46:52Z"
 }
