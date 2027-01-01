@@ -1,5 +1,5 @@
 {
-  "assignee": "bugs-and-cleanup",
+  "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T21:01:31Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "fz-mue",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "An anonymous function whose clauses have different arities is a compile error, as in Elixir, not a compiler panic",
   "type": "bug",
-  "updated_at": "2026-12-31T21:01:32Z"
+  "updated_at": "2027-01-01T02:21:24Z"
 }
