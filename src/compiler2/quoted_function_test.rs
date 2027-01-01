@@ -1329,3 +1329,23 @@ fn a_prefix_call_head_is_read_only_when_its_parens_close_the_head() {
     assert_eq!(name, "+");
     assert_eq!(params.len(), 2);
 }
+
+/// An anonymous function has one arity. A clause that takes a different number
+/// of arguments from the first is the user's mistake, reported on that clause.
+#[test]
+fn an_anonymous_function_clause_of_another_arity_is_refused_where_it_stands() {
+    let (error, covered) = refusal_of("def f() do\n  fn x -> x; y when y > 1 -> y; a, b -> {a, b} end\nend\n");
+    assert_eq!(
+        error.user_code(),
+        Some(crate::diag::codes::PARSE_INVALID_FUNCTION_DEFINITION),
+        "{error}"
+    );
+    assert_eq!(
+        error.to_string(),
+        "cannot mix clauses with different arities in anonymous functions: the first clause takes 1, this one takes 2"
+    );
+    assert!(
+        covered.starts_with("a, b ->"),
+        "span starts at the odd clause: {covered:?}"
+    );
+}

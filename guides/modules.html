@@ -178,6 +178,10 @@ are different call shapes.</p>
 an <code>fn</code> or a capture written with more is a compile error,
 <code>parse/too-many-arguments</code>.</p>
 
+<p>An anonymous function has one arity, so every clause of an <code>fn</code>
+takes the same number of arguments. <code>fn x -&gt; x; x, y -&gt; x + y end</code>
+is a compile error that points at the second clause.</p>
+
 <p>A module name is also a value: an atom. A variable that holds one can
 be called the same way, and the call reaches that module's function:</p>
 

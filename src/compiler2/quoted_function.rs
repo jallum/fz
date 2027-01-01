@@ -1456,7 +1456,28 @@ fn decode_lambda(
         .iter()
         .map(|clause| decode_lambda_clause(occurrences, clause, sources))
         .collect::<Result<Vec<_>, _>>()?;
+    refuse_mixed_arities(&clauses)?;
     Ok(Spanned::new(Expr::Lambda { occurrence, clauses }, span))
+}
+
+/// An anonymous function has one arity, so every clause takes as many
+/// arguments as the first.
+fn refuse_mixed_arities(clauses: &[LambdaClause]) -> Result<(), QuotedSourceError> {
+    let Some((first, rest)) = clauses.split_first() else {
+        return Ok(());
+    };
+    let arity = first.params.len();
+    let Some(odd) = rest.iter().find(|clause| clause.params.len() != arity) else {
+        return Ok(());
+    };
+    Err(QuotedSourceError::user(
+        crate::diag::codes::PARSE_INVALID_FUNCTION_DEFINITION,
+        Some(odd.span),
+        format!(
+            "cannot mix clauses with different arities in anonymous functions: the first clause takes {arity}, this one takes {}",
+            odd.params.len()
+        ),
+    ))
 }
 
 fn decode_quote(

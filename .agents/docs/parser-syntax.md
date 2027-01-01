@@ -342,6 +342,13 @@ pins it to what the prefix parser accepts. Only the tokens that are also infix
 operators read spacing: `f -1` and `f +1` are calls while `f - 1` is binary,
 and `f %Point{}` is a call while `f % 4` is the modulus.
 
+The clauses of one `fn` take the same number of arguments. The parser reads each
+clause alone; `decode_lambda` (`quoted_function.rs`) sees them together and
+refuses the first whose count differs from the first clause's, so every
+`Expr::Lambda`, one a macro built included, has one arity. A row of another
+arity in entry dispatch (`RowPatternArity`) is therefore a compiler bug, and
+panics.
+
 ## Special forms are ordinary calls
 
 `if`, `case`, `cond`, `with`, `receive`, `quote`, and `unquote` are plain
