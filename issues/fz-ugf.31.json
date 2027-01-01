@@ -11,11 +11,15 @@
     {
       "text": "USER, verbatim, to elixir-parity, 2027-01-01: '1740 is merged; have a subagent work the follow-up that removes the duplicated analysis with a general mechanism, html proposal first'. In progress: research and prototype in fz-parity-u, output fz-probes/ugf5-dup/proposal.html. Nothing is built to land until the user has answered the proposal.",
       "timestamp": "2027-01-01T17:24:23Z"
+    },
+    {
+      "text": "REVIEW by elixir-parity, 2027-01-01, of the first proposal draft (fz-probes/ugf5-dup/proposal.html): held back, not shown as final. Draft measured a named-map-keys demand: 01151 jobs 5166 -\u003e 5127, activations 340 -\u003e 327, but +3,368 jobs over 137 programs; recommended not building. Gap: 01151's duplicate rows come from Exception.message/1 being analysed at %{__struct__: any} and %{__struct__: any, key: any, message: any, term: any}, an any value entering beside the closed exception unions. Tracing that source is next; removing it may remove the duplicates without a merge mechanism.",
+      "timestamp": "2027-01-01T17:40:54Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Two analyses of one function that give the same answer are one analysis",
   "type": "task",
-  "updated_at": "2027-01-01T17:24:23Z"
+  "updated_at": "2027-01-01T17:40:54Z"
 }
