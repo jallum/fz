@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T16:01:02Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A list cell is built in one place",
   "type": "task",
-  "updated_at": "2027-01-01T16:01:02Z"
+  "updated_at": "2027-01-01T16:01:10Z"
 }
