@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-xxd.19.2"
+  ],
   "created": "2027-01-01T19:05:44Z",
   "description": "Plan: fz-probes/xxd19/paper.md and proposal.html (user's go 2027-01-01, 'proceed.'). PROBE ONLY (the recorder never lands). Measure on develop, fixtures (interp) and the OtpJSON port: (a) calls whose results a split would correlate (a later dispatch in the same body asks the same subject); (b) branch count per function, marking multiplying splits across different values and from undecided guards on one value; (c) rounds each outcome piece takes against its union under today's widening; (d) refusal census the split would lift: c13, t2, c13_list, c13_split, c13_type, JSON climb2/audit sets, 02403, and fz-i89 return-check false reports from lost pairing (C8, fz-probes/i89/STRICT-COST.md); (e) split rows that fz-9zq.62.94 joins back (differ only inside a map, list tail or capture); (f) identical-answer analyses added, via fz-probes/ugf5-dup/census.py (fz-ugf.31); (g) fixtures reaching ACTIVATION_INPUT_ROW_BUDGET today. Done when: results table in the paper, raw data beside it, numbers recorded on fz-xxd.19.",
   "id": "fz-xxd.19.1",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A recorder measures where a caller would split on a call's outcomes",
   "type": "task",
-  "updated_at": "2027-01-01T19:05:44Z"
+  "updated_at": "2027-01-01T19:05:57Z"
 }
