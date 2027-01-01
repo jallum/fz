@@ -69,11 +69,15 @@
     {
       "text": "DECIDED by the user, 2027-01-01, verbatim: 'proceed.' — in reply to elixir-parity's question: 'Do you agree with (B) in two steps: stop trusting unproven spec returns now, and add the compile error once the typing is precise enough not to refuse valid programs?' As presented: (B) = parameters are typed by what arrives (callers, guards, patterns), not by the spec; a provably outside argument stays a compile error at the call (as today); an unproven argument runs, and the caller reads the return the body computed, never the spec's. Step 1: remove the trust in an unproven spec return (refine_observed_return and its uses). Step 2, later: spec/unproven-return, a compile error judged at each spec's own parameter types, its diagnostic writing the fix; after fz-xxd.19 and the typing fixes C1-C9, C11. Not chosen: (A), the spec typing the body; and reporting every call with an unproven argument. Reds for step 1: fz-probes/i89/disagree/c_any.fz, e_return_any.fz; fz-probes/sc309/spec/table.txt; fz-probes/i89/disjoint.fz; fz-probes/9zq101/min.fz. Test changes the user approved 2025-12-23 for step 1: pin 01971 type.clash_folded 11 -\u003e 17, and removal of a_map_whose_body_the_compiler_cannot_type_takes_the_types_its_spec_declares; anything else that moves goes to the user.",
       "timestamp": "2027-01-01T19:01:06Z"
+    },
+    {
+      "text": "ELIXIR PARITY 2027-01-01: fz-sc8.382's program (Q.two(hd(xs)), xs = JSON.decode!) still fails: interp prints \"s\" (Elixir's answer per that ticket), run prints 35184376387040 with exit 0. Binary: fz-xfu10/target/debug/fz2, built 14:01 today in Remediation's tree, which may hold its throwaway edits; build mode not run. Inference, NOT tested: the caller reads the spec's integer over the body's any, which is step 1's fault. Use it as a red for step 1, first confirmed on clean develop.",
+      "timestamp": "2027-01-01T19:02:20Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A caller trusts only a @spec result that something proved",
   "type": "bug",
-  "updated_at": "2027-01-01T19:01:06Z"
+  "updated_at": "2027-01-01T19:02:20Z"
 }
