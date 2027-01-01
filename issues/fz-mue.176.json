@@ -2,6 +2,7 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2027-01-01T04:46:18Z",
   "created": "2026-12-31T21:01:31Z",
   "description": "Found by bugs-and-cleanup (1798750823) while re-probing #1704; pre-existing (same on develop bd13e0fb0 and be58dcc9a). COORDINATOR RAN THE ISOLATED ONE-LINER under Elixir 1.19.5 (fz-probes/pr1704/arity/a4.exs: f = fn -\u003e :none; x -\u003e {:one, x} end): error: cannot mix clauses with different arities in anonymous functions. fz: COMPILER PANIC exit 101, panicked at src/compiler2/jobs/dispatch.rs:900:14: compiler2 built an invalid entry-dispatch row set: SourcePattern(RowPatternArity { expected: 0, actual: 1, ... }). Board searched (mix clauses, different arities, RowPatternArity): nothing (fz-sc8.413 is adjacent: union of closures of different arities). DONE-WHEN: the program is a compile error with a diagnostic that points at the offending clause and says what Elixir says (clauses of one fn must have the same arity), on interp, run and build; a fixture from the 02550-02559 block; the panic site stays reachable only through an internal bug (the assert is kept).",
   "id": "fz-mue.176",
@@ -22,8 +23,8 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "An anonymous function whose clauses have different arities is a compile error, as in Elixir, not a compiler panic",
   "type": "bug",
-  "updated_at": "2027-01-01T02:52:48Z"
+  "updated_at": "2027-01-01T04:46:18Z"
 }
