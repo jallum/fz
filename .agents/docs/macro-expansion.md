@@ -130,11 +130,12 @@ macro's expansion (`macro.run_discarded`) is discarded with what it printed and 
 once the wait ends, so a side effect before a wait still happens once.
 
 A module-body item that is not a definition is such an expression too: a
-`ScopeForm::Statement` (a literal) or an item call that is bound to no macro
+`ScopeForm::Statement` (an atom, a list) or an item call that is bound to no macro
 (`IO.puts("hi")`, `{a, b} = pair`, `Enum.each(...)`) goes to
 `ScopeSession::apply_statement`, which runs it with `Evaluation::Run`: the
 evaluator's value is `nil`, so what the expression evaluates to need not be
-code. Fixtures `02390` and `02391` hold the running.
+code. A number or a string (`ScopeForm::Literal`) has nothing to run.
+Fixtures `02390` and `02391` hold the running.
 
 A variable a body expression binds is a variable of the body code after it,
 as in Elixir. `apply_statement` reads the names of the statement
@@ -535,6 +536,18 @@ not export its own. A directive as the last statement of a block is the module
 atom; `alias A.{B, C}` is the last module's atom. The clause head, guard
 included, expands in the scope the def was written in, so a body import never
 reaches it.
+
+`walk_body_statements`, which both a body's block and a macro result standing
+as a statement go through, also gives the warning `lower/unused-literal`, in
+Elixir's words, for a number or a string on a line that is not the last. It
+looks at each statement before expanding it, so a macro call that answers a
+literal does not warn. `read_surface` reads a module body's own number or
+string as `ScopeForm::Literal`, which `apply_literal` warns about unless it is
+the last item, and never runs. Fixtures `02572` and `02573` hold both.
+
+A quoted literal carries no position, so the warning points at its block, at
+the module, or at the call when a macro built the block. Two equal literals in
+one block therefore give one warning, where Elixir gives two.
 
 - Lowering reads only the definition's scope, so a call resolved through a
   body `import`, or an `imports:` entry (see

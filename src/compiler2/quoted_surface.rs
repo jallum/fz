@@ -67,6 +67,7 @@ pub enum ScopeForm {
     Overridable(OverridableForm),
     MacroCall(MacroCallForm),
     Statement(StatementForm),
+    Literal(LiteralForm),
     Attribute(AttributeForm),
 }
 
@@ -89,11 +90,20 @@ pub struct OverridableForm {
 
 /// A top-level item that is not a call: nothing can make it a definition, so
 /// it can only be an expression of the file's `main/0`. A literal carries no
-/// source position of its own, so its span is `Span::DUMMY`.
+/// source position of its own, so its span is that of the module around it,
+/// or `Span::DUMMY` outside one.
 #[derive(Debug, Clone)]
 pub struct StatementForm {
     pub source: QuotedSourceRoot,
     pub span: Span,
+}
+
+/// A number or a string standing as an item. Running it does nothing, so its
+/// value is wanted only as the last item's.
+#[derive(Debug, Clone)]
+pub struct LiteralForm {
+    pub statement: StatementForm,
+    pub is_last: bool,
 }
 
 /// One `alias`: the module a name stands for. `alias Foo.{A, B}` binds one
@@ -313,7 +323,7 @@ struct PendingFunctionGroup {
 /// later. Structure is never re-parsed from source here; it emerges from the
 /// expand -> `Fz.Compiler.define` -> define pipeline.
 pub fn read_scope_surface(source: &QuotedSourceRoot, sources: &SourceMap) -> Result<ScopeSurface, QuotedSourceError> {
-    read_surface(source, sources)
+    read_surface(source, Span::DUMMY, sources)
 }
 
 /// Reads canonical content — the bootstrap source and any post-expansion node
@@ -326,7 +336,11 @@ pub fn read_compiler_fragment_surface(
     source: &QuotedSourceRoot,
     sources: &SourceMap,
 ) -> Result<ScopeSurface, QuotedSourceError> {
-    canonicalize_definitions(read_surface(source, sources)?, FunctionFormContext::Definition, sources)
+    canonicalize_definitions(
+        read_surface(source, Span::DUMMY, sources)?,
+        FunctionFormContext::Definition,
+        sources,
+    )
 }
 
 /// Extracts the typed definitions out of an already-read surface. A def-head
@@ -361,7 +375,13 @@ fn canonicalize_definitions(
     })
 }
 
-fn read_surface(source: &QuotedSourceRoot, sources: &SourceMap) -> Result<ScopeSurface, QuotedSourceError> {
+/// The forms `source`, a list of items, holds. `around` is where the scope
+/// they stand in is written, for the items that carry no position.
+fn read_surface(
+    source: &QuotedSourceRoot,
+    around: Span,
+    sources: &SourceMap,
+) -> Result<ScopeSurface, QuotedSourceError> {
     let mut attrs = Vec::new();
     let mut forms = Vec::new();
     let mut group_order: Vec<FunctionGroupKey> = Vec::new();
@@ -369,15 +389,24 @@ fn read_surface(source: &QuotedSourceRoot, sources: &SourceMap) -> Result<ScopeS
     let mut pending_function_attrs = Vec::new();
     let mut clause_order = ClauseOrder::default();
 
-    for quoted_item in source.cursor().list_iter() {
+    let mut items = source.cursor().list_iter().peekable();
+    while let Some(quoted_item) = items.next() {
         let quoted_item = quoted_item?;
         let Some(node) = quoted_item.ast_node(sources)? else {
             flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
             reject_dangling_function_attrs(source, &pending_function_attrs, sources)?;
-            forms.push(ScopeForm::Statement(StatementForm {
+            let statement = StatementForm {
                 source: source.subroot(quoted_item.root()),
-                span: Span::DUMMY,
-            }));
+                span: around,
+            };
+            forms.push(if quoted_item.is_number_or_string() {
+                ScopeForm::Literal(LiteralForm {
+                    statement,
+                    is_last: items.peek().is_none(),
+                })
+            } else {
+                ScopeForm::Statement(statement)
+            });
             continue;
         };
         if node.head.root().value_kind() != fz_runtime::any_value::ValueKind::ATOM {
@@ -515,7 +544,12 @@ pub fn read_protocol_impl_body_surface(
 
 fn read_do_body_surface(source: &QuotedSourceRoot, sources: &SourceMap) -> Result<ScopeSurface, QuotedSourceError> {
     let body = extract_do_body_list_root(source, sources)?;
-    read_surface(&body, sources)
+    let around = source
+        .cursor()
+        .ast_node(sources)?
+        .and_then(|node| node.span)
+        .unwrap_or(Span::DUMMY);
+    read_surface(&body, around, sources)
 }
 
 /// A pending `@doc`/`@spec` attaches to the NEXT function group (or extern).

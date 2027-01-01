@@ -1067,18 +1067,20 @@ pub(crate) trait QuotedExpansionCtx {
         depth: usize,
     ) -> Result<ExpandedValue, fz_engine::FatalError> {
         let statements = self.call_args(&node.tail)?;
-        match self.walk_body_statements(owner, &statements, scope, depth)? {
+        match self.walk_body_statements(owner, &statements, node.span, scope, depth)? {
             BodyWalk::Blocked(effects) => Ok(ExpandedValue::Blocked(effects)),
             BodyWalk::Done { expanded, .. } => Ok(self.rebuild_call(owner, cursor, node, &statements, &expanded)),
         }
     }
 
     /// Expands `statements` in order, each in the scope the directives before
-    /// it have made, and answers the scope the last one leaves.
+    /// it have made, and answers the scope the last one leaves. `span` is where
+    /// the source wrote them.
     fn walk_body_statements(
         &mut self,
         owner: &QuotedSourceRoot,
         statements: &[QuotedSourceCursor],
+        span: Option<Span>,
         scope: ScopeSnapshot,
         depth: usize,
     ) -> Result<BodyWalk, fz_engine::FatalError> {
@@ -1086,6 +1088,9 @@ pub(crate) trait QuotedExpansionCtx {
         let mut expanded = Vec::with_capacity(statements.len());
         for (index, statement) in statements.iter().enumerate() {
             let is_last = index + 1 == statements.len();
+            if !is_last {
+                self.warn_unused_literal(statement, span)?;
+            }
             let Some(directive) = self.read_directive(owner, statement)? else {
                 *self.scope_handoff() = ScopeHandoff {
                     statement: Some(statement.root()),
@@ -1114,6 +1119,28 @@ pub(crate) trait QuotedExpansionCtx {
             }
         }
         Ok(BodyWalk::Done { expanded, scope })
+    }
+
+    /// Warns when `statement`, whose value nothing reads, is a number or a
+    /// string. It is asked before the statement is expanded, so a macro call
+    /// that answers a literal does not warn. An atom does not either, as in
+    /// Elixir. A literal carries no position, so the warning stands on its
+    /// block.
+    fn warn_unused_literal(
+        &mut self,
+        statement: &QuotedSourceCursor,
+        block: Option<Span>,
+    ) -> Result<(), fz_engine::FatalError> {
+        if !statement.is_number_or_string() {
+            return Ok(());
+        }
+        let span = block.unwrap_or(Span::DUMMY);
+        let warning = super::source_diagnostics::unused_literal_diagnostic(span, statement).map_err(|error| {
+            emit_internal_surface_error(self.telemetry(), format!("unused literal read failed: {error}"))
+        })?;
+        let (world, telemetry) = self.split();
+        super::drive::ExecutionContext::new(world, telemetry).emit_warning_once(warning);
+        Ok(())
     }
 
     /// A macro's result, expanded where the call stands. A call that is a
@@ -1145,7 +1172,12 @@ pub(crate) trait QuotedExpansionCtx {
             Some(node) => (self.call_args(&node.tail)?, Some(node)),
             None => (vec![result.cursor()], None),
         };
-        let (expanded, ending) = match self.walk_body_statements(&result, &statements, scope, depth)? {
+        let call = invocation
+            .cursor()
+            .ast_node(&source_map.borrow())
+            .map_err(|error| emit_internal_surface_error(self.telemetry(), format!("macro call read failed: {error}")))?
+            .and_then(|node| node.span);
+        let (expanded, ending) = match self.walk_body_statements(&result, &statements, call, scope, depth)? {
             BodyWalk::Blocked(effects) => return Ok(ExpandedValue::Blocked(effects)),
             BodyWalk::Done { expanded, scope } => (expanded, scope),
         };
