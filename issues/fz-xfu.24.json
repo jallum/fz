@@ -17,11 +17,15 @@
       "text": "HEAD 3951ec7b2 pushed as a draft PR. Fixtures 02590-02595. No distiller limit raise needed (19,992 / 127,182 unmoved).",
       "author": "remediation",
       "timestamp": "2027-01-01T04:33:12Z"
+    },
+    {
+      "text": "#1743 GREEN at 3951ec7b2237724e3710218774b8ee3ff8acb70b (run 53089002034: success, 0 FAILED; checkout 23c900f = Merge 3951ec7b2 into develop fde06321a; head verified gh + ls-remote; merge ref tree equal). Distiller unmoved (19,992 / 127,182); two pins lowered (02005, 01032: in the PR body). ACCEPTED: ready for the user (draft). Closes only after merge + a green develop push run. fixtures.md row collides with #1741/#1742: second merger resolves.",
+      "timestamp": "2027-01-01T05:03:02Z"
     }
   ],
   "priority": 0,
   "status": "open",
   "title": "A closure called in view with one type and again through a list, map or elem with another runs the version built for the first",
   "type": "bug",
-  "updated_at": "2027-01-01T04:33:12Z"
+  "updated_at": "2027-01-01T05:03:02Z"
 }
