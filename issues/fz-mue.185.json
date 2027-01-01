@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "bugs-and-cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T17:37:42Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A lone @a line in a module body is an attribute read that warns it has no effect, and never swallows the next item",
   "type": "bug",
-  "updated_at": "2027-01-01T17:37:42Z"
+  "updated_at": "2027-01-01T17:37:54Z"
 }
