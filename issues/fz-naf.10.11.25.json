@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T17:10:30Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A cell less a cell or a list is written as the cells it leaves",
   "type": "bug",
-  "updated_at": "2027-01-01T17:10:30Z"
+  "updated_at": "2027-01-01T17:10:40Z"
 }
