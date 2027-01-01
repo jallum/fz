@@ -584,44 +584,42 @@ fn backend_entry_captures(
     abi: &AbiReadyExecutable,
     entry: &LoweredEntry,
 ) -> Result<Vec<BackendEntryCapture>, FatalError> {
-    entry
-        .captures
-        .iter()
-        .map(|capture| {
-            let owner = capture.owner();
-            let position = TransportPosition::EntryCapture {
-                executable: abi.transport.executable.clone(),
-                entry: owner.entry,
-                capture_index: owner.index,
-            };
-            let layout = abi.transport.position_layouts.layout_at(&position).ok_or(FatalError)?;
-            let ignored = abi
-                .materialized
-                .runtime_demand
-                .entry_capture_demands
-                .get(&owner.entry)
-                .and_then(|demands| demands.get(owner.index))
-                .is_some_and(|demand| demand.is_ignore());
-            let contract = world
-                .layout_physical_lanes(layout)
-                .into_iter()
-                .filter(|physical| !ignored || physical.source == PhysicalLaneSource::Carrier)
-                .map(|physical| {
-                    let ty = world.lane(physical.lane).ty;
-                    (ty, super::super::artifact::AbiValueRepr::for_ty(world, ty))
-                })
-                .collect::<Vec<_>>();
-            Ok(BackendEntryCapture {
-                value: capture.value(),
-                layout: super::super::artifact::BackendValueLayout {
-                    structural: layout.structural,
-                    carrier: layout.carrier,
-                    tys: contract.iter().map(|(ty, _)| *ty).collect(),
-                    reprs: contract.iter().map(|(_, repr)| *repr).collect(),
-                },
+    let mut captures = Vec::with_capacity(entry.captures.len());
+    for capture in &entry.captures {
+        let owner = capture.owner();
+        let position = TransportPosition::EntryCapture {
+            executable: abi.transport.executable.clone(),
+            entry: owner.entry,
+            capture_index: owner.index,
+        };
+        let layout = abi.transport.position_layouts.layout_at(&position).ok_or(FatalError)?;
+        let ignored = abi
+            .materialized
+            .runtime_demand
+            .entry_capture_demands
+            .get(&owner.entry)
+            .and_then(|demands| demands.get(owner.index))
+            .is_some_and(|demand| demand.is_ignore());
+        let contract = world
+            .layout_physical_lanes(layout)
+            .into_iter()
+            .filter(|physical| !ignored || physical.source == PhysicalLaneSource::Carrier)
+            .map(|physical| {
+                let ty = world.lane(physical.lane).ty;
+                (ty, super::super::artifact::AbiValueRepr::for_ty(world, ty))
             })
-        })
-        .collect()
+            .collect::<Vec<_>>();
+        captures.push(BackendEntryCapture {
+            value: capture.value(),
+            layout: BackendValueLayout {
+                structural: layout.structural,
+                carrier: layout.carrier,
+                tys: contract.iter().map(|(ty, _)| *ty).collect(),
+                reprs: contract.iter().map(|(_, repr)| *repr).collect(),
+            },
+        });
+    }
+    Ok(captures)
 }
 
 /// The check that refused to resolve a call's return flow, the position it
