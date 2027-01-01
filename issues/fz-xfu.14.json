@@ -28,11 +28,16 @@
       "text": "DESIGN ROUND (remediation, base 84f61e275; table in fz-probes/none-unknown/xfu14/PAPER.md, last section). (1) develop prints SILENT WRONG ANSWERS of the same root: a closure called directly with one type and then, out of a list, map or elem, with another runs the version built for the first type (programs: xfu14/adversarial). Cause: ground_dispatch_surfaces fills the open surface from an unrelated call. (2) Callee half: the unseen-caller walk brings back the argument types of each visible call it reaches, and these replace the open surface. (3) Argument half: arguments escape at calls that take the seam; costs +0.00% over the fixtures, but demand has to know the call form, which is decided later: not designed yet. Both halves together, in a throwaway build: 6 of 6 red programs and 9 of 9 adversarial right; fixtures +0.24% in total; 01951 breaks (cause not known); 01008 grows 4.4 times. Distiller, callee half only: +217 steps, +2,073 reads. Nothing built for production; waits for the user.",
       "author": "remediation",
       "timestamp": "2027-01-01T00:12:03Z"
+    },
+    {
+      "text": "DESIGN FINDING (base 3951ec7b2; PAPER.md last section; b2-in-and-out.patch, throwaway): no call-form prediction is needed. Rule: a function handed to OR returned by any closure call is built as a value. All known crash programs right on interp and run, no fixture's run differs, dumps +0.04%, distiller unmoved. Develop also crashes on the RETURN side (new: returns/ret_list). Cost: 11 of 4,127 direct closure calls become run-time calls; 2 unit pins go up (02031 7 -\u003e 18 versions, a_closure_cycle_climbs_once 9 -\u003e 10). Asking the user before building.",
+      "author": "remediation",
+      "timestamp": "2027-01-01T04:42:04Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A closure taken from a visible map, list, tuple or struct is materialised, not refused as direct-only",
   "type": "bug",
-  "updated_at": "2027-01-01T00:12:03Z"
+  "updated_at": "2027-01-01T04:42:04Z"
 }
