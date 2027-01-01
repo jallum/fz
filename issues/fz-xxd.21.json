@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T01:49:04Z",
+  "description": "Source: callables pr 1798768118 (fz-xxd.18). .agents/docs/externs.md writes the variadic fixed-string spelling as cstring 9 times; the only spelling the code accepts is c_string (src/extern_contract.rs:102; cstring gives 'unknown type name'). Board searched (cstring, c_string): nothing equal. DONE WHEN: every cstring in externs.md that is an extern type spelling reads c_string (check each: a prose use of the word stays); each documented example compiles as written (run them). Docs only. Not in #1734 (its PR touches externs.md for the guard: rebase, then this).",
+  "id": "fz-xxd.21",
+  "labels": [],
+  "parent": "fz-xxd",
+  "priority": 3,
+  "status": "open",
+  "title": "externs.md spells the variadic fixed-string type cstring; the only accepted spelling is c_string",
+  "type": "task",
+  "updated_at": "2027-01-01T01:49:04Z"
+}
