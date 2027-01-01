@@ -11,11 +11,15 @@
     {
       "text": "Scope confirmed by bugs-and-cleanup against Elixir 1.19.5: it warns 'code block contains unused literal' for a number or a string on any line but the last of any block: def, fn, if, case, try, parentheses, a macro-built block, a script and a module body. It does not warn for atoms, nil, true, lists, tuples, maps, module names, interpolated strings, -1, or a literal a macro call answers; nor inside quote. Done in fz in the expander, before each statement is expanded, and for a module body's items in read_surface. One difference stays: two equal literals in one block give one warning, where Elixir gives two, because a quoted literal carries no position.",
       "timestamp": "2027-01-01T02:54:38Z"
+    },
+    {
+      "text": "Done locally at b9476488c, stacked on fz-mue.180 (now 4202a1973). Local gate green. PR follows once #1737, .179 and .180 merge.",
+      "timestamp": "2027-01-01T03:04:26Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "A fn body with an unused literal before the last expression gets Elixir's 'code block contains unused literal' warning",
   "type": "task",
-  "updated_at": "2027-01-01T02:54:38Z"
+  "updated_at": "2027-01-01T03:04:26Z"
 }
