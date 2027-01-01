@@ -9,9 +9,15 @@
   "id": "fz-mue.182",
   "labels": [],
   "parent": "fz-mue",
+  "comments": [
+    {
+      "text": "Research by bugs-and-cleanup, Elixir 1.19.5, 73 expressions (fz-probes/mue182): two rules. (A) Elixir's expander warns for a bare variable and a module attribute, beside .181's literal. (B) The Erlang compiler warns for ignored built-in calls: 'has no effect' when the call cannot fail (== \u003c is_integer self max), 'is ignored' when it can (+ div not ++ hd length), and for \u0026M.f/1. Proposed to the Coordinator: keep A here, B as a new ticket. Not started: blocked by .181.",
+      "timestamp": "2027-01-01T03:05:30Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "A line whose value nothing reads: fz gives none of Elixir's 'has no effect' / 'result is ignored' warnings",
   "type": "task",
-  "updated_at": "2027-01-01T03:04:52Z"
+  "updated_at": "2027-01-01T03:05:30Z"
 }
