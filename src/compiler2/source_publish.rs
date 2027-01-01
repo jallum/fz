@@ -32,11 +32,12 @@ use super::quoted_expander::{
     read_expanded_items,
 };
 use super::quoted_surface::{
-    AttributeForm, CompilerService, CompilerServiceForm, FragmentForm, FunctionForm, LiteralForm, MacroCallForm,
-    OverridableForm, ProtocolImplForm, ReservedSourceDefinition, ScopeForm, ScopeSurface, StatementForm, StructFields,
-    StructForm, attribute_symbol, defines_a_function, function_doc_attributes, is_documentation_attribute,
-    is_documentation_value, is_written_literal, read_module_body_surface, read_protocol_body_surface,
-    read_protocol_impl_body_surface, read_struct_fields, reserved_source_definition, written_structs,
+    AttributeForm, BareForm, BareValue, CompilerService, CompilerServiceForm, FragmentForm, FunctionForm,
+    MacroCallForm, OverridableForm, ProtocolImplForm, ReservedSourceDefinition, ScopeForm, ScopeSurface, StatementForm,
+    StructFields, StructForm, attribute_symbol, defines_a_function, function_doc_attributes,
+    is_documentation_attribute, is_documentation_value, is_written_literal, read_module_body_surface,
+    read_protocol_body_surface, read_protocol_impl_body_surface, read_struct_fields, reserved_source_definition,
+    written_structs,
 };
 use super::scope::ScopeSnapshot;
 use super::scope_directives::{ScopeDirective, advance_scope};
@@ -914,7 +915,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                 | ScopeForm::CompilerService(_)
                 | ScopeForm::Overridable(_)
                 | ScopeForm::Statement(_)
-                | ScopeForm::Literal(_)
+                | ScopeForm::Bare(_)
                 | ScopeForm::ProtocolImpl(_)
                 | ScopeForm::Attribute(_) => {}
                 ScopeForm::MacroCall(macro_call) => {
@@ -1268,20 +1269,31 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         Ok(None)
     }
 
-    /// A script's number or string is part of its `main/0`; a module body's
-    /// has nothing to run, and warns unless it is the body's value.
-    fn apply_literal(&mut self, literal: &LiteralForm) -> Result<Option<JobEffects>, FatalError> {
+    /// A script's bare value is part of its `main/0`, whose body warns about
+    /// it. A module body's warns here, unless it is the body's value. A literal
+    /// has nothing to run; a variable runs, since it must be bound.
+    fn apply_bare(&mut self, bare: &BareForm) -> Result<Option<JobEffects>, FatalError> {
+        use super::source_diagnostics as diagnostics;
+
+        let statement = &bare.statement;
         if self.is_script_scope() {
-            return self.apply_statement(&literal.statement);
+            return self.apply_statement(statement);
         }
-        if !literal.is_last {
-            let statement = &literal.statement;
-            let warning =
-                super::source_diagnostics::unused_literal_diagnostic(statement.span, &statement.source.cursor())
-                    .map_err(|error| emit_surface_read_error(self.telemetry, "unused literal read failed", &error))?;
+        if !bare.is_last {
+            let warning = match &bare.value {
+                BareValue::Literal => {
+                    diagnostics::unused_literal_diagnostic(statement.span, &statement.source.cursor()).map_err(
+                        |error| emit_surface_read_error(self.telemetry, "unused literal read failed", &error),
+                    )?
+                }
+                BareValue::Variable(name) => diagnostics::variable_without_effect_diagnostic(statement.span, name),
+            };
             super::drive::ExecutionContext::new(self.world, self.telemetry).emit_warning_once(warning);
         }
-        Ok(None)
+        match bare.value {
+            BareValue::Literal => Ok(None),
+            BareValue::Variable(_) => self.apply_statement(statement),
+        }
     }
 
     /// The body variables `free` names, which an expression that reads them
@@ -1386,7 +1398,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             ScopeForm::MacroCall(macro_call) => self.apply_item_macro_call(macro_call),
             ScopeForm::Fragment(fragment) => self.apply_fragment(fragment),
             ScopeForm::Statement(statement) => self.apply_statement(statement),
-            ScopeForm::Literal(literal) => self.apply_literal(literal),
+            ScopeForm::Bare(bare) => self.apply_bare(bare),
             ScopeForm::Attribute(attribute) => self.apply_attribute(attribute),
             ScopeForm::Struct(form) => {
                 let def = match self.struct_def(form)? {

@@ -10,6 +10,7 @@ use crate::parser::lexer::Tok;
 use crate::source::{SourceMap, Span};
 
 use super::namespace::ENCLOSING_MODULE;
+use super::quoted_expander::variable_name;
 use super::quoted_function::{decode_module_target, decode_spec_decl, decode_standalone_expr, module_atom};
 use super::source::{QuotedAstNode, QuotedSourceCursor, QuotedSourceError, QuotedSourceMetadata, QuotedSourceRoot};
 use super::structdef::StructDef;
@@ -67,7 +68,7 @@ pub enum ScopeForm {
     Overridable(OverridableForm),
     MacroCall(MacroCallForm),
     Statement(StatementForm),
-    Literal(LiteralForm),
+    Bare(BareForm),
     Attribute(AttributeForm),
 }
 
@@ -98,12 +99,19 @@ pub struct StatementForm {
     pub span: Span,
 }
 
-/// A number or a string standing as an item. Running it does nothing, so its
-/// value is wanted only as the last item's.
+/// A number, a string or a variable standing as an item. It does nothing, so
+/// its value is wanted only as the last item's.
 #[derive(Debug, Clone)]
-pub struct LiteralForm {
+pub struct BareForm {
     pub statement: StatementForm,
+    pub value: BareValue,
     pub is_last: bool,
+}
+
+#[derive(Debug, Clone)]
+pub enum BareValue {
+    Literal,
+    Variable(AtomName),
 }
 
 /// One `alias`: the module a name stands for. `alias Foo.{A, B}` binds one
@@ -400,8 +408,9 @@ fn read_surface(
                 span: around,
             };
             forms.push(if quoted_item.is_number_or_string() {
-                ScopeForm::Literal(LiteralForm {
+                ScopeForm::Bare(BareForm {
                     statement,
+                    value: BareValue::Literal,
                     is_last: items.peek().is_none(),
                 })
             } else {
@@ -413,6 +422,19 @@ fn read_surface(
             flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
             reject_dangling_function_attrs(source, &pending_function_attrs, sources)?;
             forms.push(build_form(source.subroot(quoted_item.root()), sources)?);
+            continue;
+        }
+        if let Some(name) = bare_variable(&node)? {
+            flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
+            reject_dangling_function_attrs(source, &pending_function_attrs, sources)?;
+            forms.push(ScopeForm::Bare(BareForm {
+                statement: StatementForm {
+                    source: source.subroot(quoted_item.root()),
+                    span: node.span.unwrap_or(around),
+                },
+                value: BareValue::Variable(name),
+                is_last: items.peek().is_none(),
+            }));
             continue;
         }
         let head_name = node.head.atom_name()?;
@@ -787,6 +809,12 @@ fn mentions_unquote_splicing(parameters: &QuotedSourceCursor, sources: &SourceMa
         }
     }
     Ok(false)
+}
+
+/// The variable an item is, when it is one. A `__NAME__` may stand for the
+/// module or its environment, which only expansion knows.
+fn bare_variable(node: &QuotedAstNode) -> Result<Option<AtomName>, QuotedSourceError> {
+    Ok(variable_name(node)?.filter(|name| !name.starts_with("__")))
 }
 
 fn build_form(source: QuotedSourceRoot, sources: &SourceMap) -> Result<ScopeForm, QuotedSourceError> {

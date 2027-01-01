@@ -335,6 +335,18 @@ fn a_number_or_string_in_a_module_body_has_nothing_to_run() {
     }
 }
 
+/// A bare variable does nothing, but one that nothing binds is still an error,
+/// so a module body runs it.
+#[test]
+fn a_variable_in_a_module_body_must_be_bound() {
+    let (value, _) =
+        run_counting_evaluations("defmodule M do\n y = 5\n y\n def f(), do: 7\nend\ndef main(), do: M.f()\n");
+    assert_eq!(value, 7);
+    let (code, message) = refusal("defmodule M do\n zz\n def f(), do: 7\nend\ndef main(), do: M.f()\n");
+    assert_eq!(code, "lower/unbound");
+    assert!(message.contains("`zz`"), "the error names the variable: {message}");
+}
+
 /// A body expression that waits on a module defined later makes the walk run
 /// again; it still runs once.
 #[test]

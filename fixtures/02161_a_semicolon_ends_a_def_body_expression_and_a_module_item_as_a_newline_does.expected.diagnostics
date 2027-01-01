@@ -1,0 +1,7 @@
+warning[lower/no-effect]: variable x in code block has no effect as it is never returned (remove the variable or assign it to _ to avoid warnings)
+  --> fixtures/02161_a_semicolon_ends_a_def_body_expression_and_a_module_item_as_a_newline_does.fz:14:5
+   |
+14 |     x
+   |     ^
+   |
+

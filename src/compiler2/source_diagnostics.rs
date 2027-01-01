@@ -59,6 +59,30 @@ pub(crate) fn undefined_attribute_diagnostic(span: Span, name: &str) -> Diagnost
     )
 }
 
+/// A variable on a line of a block that is not its last, where nothing can
+/// read it. Elixir warns in these words.
+pub(crate) fn variable_without_effect_diagnostic(span: Span, name: &str) -> Diagnostic {
+    Diagnostic::warning(
+        codes::LOWER_NO_EFFECT,
+        format!(
+            "variable {name} in code block has no effect as it is never returned (remove the variable or assign it to _ to avoid warnings)"
+        ),
+        span,
+    )
+}
+
+/// `@name` on a line of a block that is not its last. Elixir warns in these
+/// words.
+pub(crate) fn attribute_without_effect_diagnostic(span: Span, name: &str) -> Diagnostic {
+    Diagnostic::warning(
+        codes::LOWER_NO_EFFECT,
+        format!(
+            "module attribute @{name} in code block has no effect as it is never returned (remove the attribute or assign it to _ to avoid warnings)"
+        ),
+        span,
+    )
+}
+
 /// A number or a string on a line of a block that is not its last, where
 /// nothing can read it. Elixir warns in these words.
 pub(crate) fn unused_literal_diagnostic(

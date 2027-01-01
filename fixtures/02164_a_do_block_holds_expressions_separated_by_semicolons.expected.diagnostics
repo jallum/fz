@@ -12,3 +12,10 @@ warning[lower/unused-literal]: code block contains unused literal 3 (remove the 
    |                                  ^^^^
    |
 
+warning[lower/no-effect]: variable a in code block has no effect as it is never returned (remove the variable or assign it to _ to avoid warnings)
+  --> fixtures/02164_a_do_block_holds_expressions_separated_by_semicolons.fz:6:41
+   |
+6 | IO.inspect(with {:ok, a} <- {:ok, 1} do a; a + 1 end)
+   |                                         ^
+   |
+

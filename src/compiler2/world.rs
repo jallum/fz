@@ -4823,13 +4823,13 @@ fn code_surface_function_match(
             },
             // Top-level expressions become the file's `main/0`, which only
             // scoping the code can publish.
-            ScopeForm::Statement(_) | ScopeForm::Literal(_)
+            ScopeForm::Statement(_) | ScopeForm::Bare(_)
                 if function_ref.is_named("main") && function_ref.arity == 0 =>
             {
                 FunctionSurfaceMatch::Opaque
             }
             ScopeForm::Statement(_)
-            | ScopeForm::Literal(_)
+            | ScopeForm::Bare(_)
             | ScopeForm::Alias(_)
             | ScopeForm::Import(_)
             | ScopeForm::Require(_)
