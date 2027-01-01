@@ -43,11 +43,15 @@
     {
       "text": "#1319 GREEN at 82d91b25ac0286c3af7d7d9e8d8b266c2137d289 (lint+test success; head verified gh + ls-remote; merge ref = develop 84f61e275 + 82d91b25a, fresh). ACCEPTED: ready for the user (it is already non-draft). #1373 (20fa0fbb0, stacked on it) still running. Closes only after merge + a green develop push run.",
       "timestamp": "2026-12-31T23:24:21Z"
+    },
+    {
+      "text": "#1319 GREEN at 82d91b25ac0286c3af7d7d9e8d8b266c2137d289 on a FRESH merge ref (run 53077567741: success, 0 FAILED; checkout 63eb41e = Merge 82d91b25a into develop 9bb698e45; head verified gh + ls-remote; merge ref parents 9bb698e45 + head). ACCEPTED: ready for the user (non-draft). Merge FIRST; #1373 is stacked on it and is re-tested after retarget. Closes only after merge + a green develop push run.",
+      "timestamp": "2027-01-01T03:18:27Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A continuation lives in its process's continuation region and is given back by one store",
   "type": "feature",
-  "updated_at": "2026-12-31T23:24:21Z"
+  "updated_at": "2027-01-01T03:18:27Z"
 }
