@@ -17,11 +17,15 @@
     {
       "text": "PR #1733 (draft, agent:json) head 5491f9f070e3e746b99cb7e8d7ba9a469f07d90f on develop 84f61e275: two commits: dc07fff53 (fz-9zq.129; names the two loops with no witness per Remediation's audit) and 5491f9f07 (fz-9zq.130: apply_plan visits its projections in creation order; no witness, structural argument). Gate on the combined head: workspace 11,129 passed / 0 failed / 2 ignored, matrix 5,771, fmt/clippy clean, no expectation, pin or limit changed. .130's 13-line diff not separately audited.",
       "timestamp": "2027-01-01T00:02:18Z"
+    },
+    {
+      "text": "#1733 GREEN at 5491f9f070e3e746b99cb7e8d7ba9a469f07d90f (run 53059207194: lint + test success; head verified gh + ls-remote; merge ref parents 84f61e275 + head, tree equal). Remediation's audit of dc07fff53 PASS and read of 5491f9f07 (.130) PASS. ACCEPTED: ready for the user. Closes fz-9zq.129 and fz-9zq.130 only after merge + a green develop push run.",
+      "timestamp": "2027-01-01T00:20:50Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Type ids are the same on every run of one binary",
   "type": "bug",
-  "updated_at": "2027-01-01T00:02:18Z"
+  "updated_at": "2027-01-01T00:20:50Z"
 }
