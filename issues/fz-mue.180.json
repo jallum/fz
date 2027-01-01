@@ -23,11 +23,15 @@
     {
       "text": "Draft PR #1741, head dab22353e, stacked on #1738. Local gate green.",
       "timestamp": "2027-01-01T04:24:25Z"
+    },
+    {
+      "text": "PR #1741 carries .180 and .181 (two commits), head efcf8d523 on develop 542481ceb. Local gate green; CI run 53160227088 green on the merge into 542481ceb.",
+      "timestamp": "2027-01-01T16:03:27Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "fn with an empty head or a lone '-\u003e': fz refuses with an internal 'front door' message or PANICS where Elixir runs it (fn; -\u003e 0 end) or gives a syntax error",
   "type": "bug",
-  "updated_at": "2027-01-01T04:24:25Z"
+  "updated_at": "2027-01-01T16:03:27Z"
 }
