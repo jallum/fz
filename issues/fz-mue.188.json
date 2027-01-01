@@ -7,9 +7,15 @@
   "id": "fz-mue.188",
   "labels": [],
   "parent": "fz-mue",
+  "comments": [
+    {
+      "text": "Implemented locally at bb57990c0 on 656a4d198. An interpolation is now a block of ordinary source: several expressions (; or lines), an empty one, and a call without parentheses. 22 probes in fz-probes/mue188 agree with Elixir 1.19.5, except a single-quoted charlist and Regex, which fz does not have.",
+      "timestamp": "2027-01-01T18:17:01Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "An interpolation may hold more than one expression: a#{x; 2}",
   "type": "bug",
-  "updated_at": "2027-01-01T18:06:57Z"
+  "updated_at": "2027-01-01T18:17:01Z"
 }
