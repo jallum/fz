@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "bugs-and-cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T03:06:00Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A built-in call whose result is ignored warns as Elixir does ('use of operator == has no effect', 'the result of evaluating operator +/2 is ignored', 'the call to is_integer/1 has no effect', fun construction)",
   "type": "task",
-  "updated_at": "2027-01-01T03:06:00Z"
+  "updated_at": "2027-01-01T03:06:01Z"
 }
