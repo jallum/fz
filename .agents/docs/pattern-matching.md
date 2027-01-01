@@ -441,6 +441,14 @@ once per later occurrence, in Elixir's words ("the underscored variable
 `compiler2/jobs/scope.rs` sees it. `fixtures/01954_*` checks every pattern
 site against Elixir on all three paths.
 
+Reading an underscored name warns too: `lower/underscored-variable-read`, once
+per place it is read, in Elixir's words ("the underscored variable \"_x\" is used
+after being set ..."). `ScopeWalk::read` in `compiler2/jobs/scope.rs` sees every
+read, a pin and a bit size among them. Only a name the source wrote warns, read
+at a place in the source: a name a macro wrote does not, and neither does the
+read the definition-time evaluator makes of what a module-body line binds, which
+it writes without a span. `fixtures/02580_*` holds this.
+
 ## Pins Resolve Against The Prematch
 
 A pin names a binding that existed BEFORE the pattern began. Three spellings

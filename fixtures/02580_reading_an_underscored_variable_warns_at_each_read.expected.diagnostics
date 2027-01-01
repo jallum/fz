@@ -1,0 +1,84 @@
+warning[lower/underscored-variable-read]: the underscored variable "_seed" is used after being set. A leading underscore indicates that the value of the variable should be ignored. If this is intended please rename the variable to remove the underscore
+  --> fixtures/02580_reading_an_underscored_variable_warns_at_each_read.fz:10:11
+   |
+10 |   _seed = _seed + 1
+   |           ^^^^^
+   |
+
+warning[lower/underscored-variable-read]: the underscored variable "_seed" is used after being set. A leading underscore indicates that the value of the variable should be ignored. If this is intended please rename the variable to remove the underscore
+  --> fixtures/02580_reading_an_underscored_variable_warns_at_each_read.fz:11:9
+   |
+11 |   @seed _seed
+   |         ^^^^^
+   |
+
+warning[lower/underscored-variable-read]: the underscored variable "_x" is used after being set. A leading underscore indicates that the value of the variable should be ignored. If this is intended please rename the variable to remove the underscore
+  --> fixtures/02580_reading_an_underscored_variable_warns_at_each_read.fz:14:26
+   |
+14 |   def parameter(_x), do: _x
+   |                          ^^
+   |
+
+warning[lower/underscored-variable-read]: the underscored variable "_x" is used after being set. A leading underscore indicates that the value of the variable should be ignored. If this is intended please rename the variable to remove the underscore
+  --> fixtures/02580_reading_an_underscored_variable_warns_at_each_read.fz:16:22
+   |
+16 |   def guard(_x) when _x > 0, do: :positive
+   |                      ^^
+   |
+
+warning[lower/underscored-variable-read]: the underscored variable "_y" is used after being set. A leading underscore indicates that the value of the variable should be ignored. If this is intended please rename the variable to remove the underscore
+  --> fixtures/02580_reading_an_underscored_variable_warns_at_each_read.fz:21:9
+   |
+21 |     z = _y
+   |         ^^
+   |
+
+warning[lower/underscored-variable-read]: the underscored variable "_y" is used after being set. A leading underscore indicates that the value of the variable should be ignored. If this is intended please rename the variable to remove the underscore
+  --> fixtures/02580_reading_an_underscored_variable_warns_at_each_read.fz:22:9
+   |
+22 |     z + _y
+   |         ^^
+   |
+
+warning[lower/underscored-variable-read]: the underscored variable "_y" is used after being set. A leading underscore indicates that the value of the variable should be ignored. If this is intended please rename the variable to remove the underscore
+  --> fixtures/02580_reading_an_underscored_variable_warns_at_each_read.fz:27:11
+   |
+27 |     fn -> _y end
+   |           ^^
+   |
+
+warning[lower/underscored-variable-read]: the underscored variable "_y" is used after being set. A leading underscore indicates that the value of the variable should be ignored. If this is intended please rename the variable to remove the underscore
+  --> fixtures/02580_reading_an_underscored_variable_warns_at_each_read.fz:34:7
+   |
+34 |       ^_y -> :same
+   |       ^^^
+   |
+
+warning[lower/underscored-variable-read]: the underscored variable "_start" is used after being set. A leading underscore indicates that the value of the variable should be ignored. If this is intended please rename the variable to remove the underscore
+  --> fixtures/02580_reading_an_underscored_variable_warns_at_each_read.fz:40:7
+   |
+40 |     <<^_start::binary, rest::binary>> = bytes
+   |       ^^^^^^^
+   |
+
+warning[lower/underscored-variable-read]: the underscored variable "_n" is used after being set. A leading underscore indicates that the value of the variable should be ignored. If this is intended please rename the variable to remove the underscore
+  --> fixtures/02580_reading_an_underscored_variable_warns_at_each_read.fz:45:29
+   |
+45 |     <<_n, head::binary-size(_n), tail::binary>> = bytes
+   |                             ^^
+   |
+
+warning[lower/underscored-variable-read]: the underscored variable "_m" is used after being set. A leading underscore indicates that the value of the variable should be ignored. If this is intended please rename the variable to remove the underscore
+  --> fixtures/02580_reading_an_underscored_variable_warns_at_each_read.fz:46:29
+   |
+46 |     <<_m, body::binary-size(_m - 1), _::binary>> = bytes
+   |                             ^^
+   |
+
+warning[lower/underscored-variable-read]: the underscored variable "_y" is used after being set. A leading underscore indicates that the value of the variable should be ignored. If this is intended please rename the variable to remove the underscore
+  --> fixtures/02580_reading_an_underscored_variable_warns_at_each_read.fz:52:11
+   |
+52 |     twice(_y)
+   |           ^^
+   |
+

@@ -86,6 +86,7 @@ pub const LOWER_NO_EFFECT: DiagCode = DiagCode("lower/no-effect");
 pub const LOWER_UNUSED_LITERAL: DiagCode = DiagCode("lower/unused-literal");
 pub const LOWER_UNUSED_VARIABLE: DiagCode = DiagCode("lower/unused-variable");
 pub const LOWER_REPEATED_UNDERSCORED_VARIABLE: DiagCode = DiagCode("lower/repeated-underscored-variable");
+pub const LOWER_UNDERSCORED_VARIABLE_READ: DiagCode = DiagCode("lower/underscored-variable-read");
 
 // ----- planner (post-.11.24) -----
 

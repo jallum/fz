@@ -285,6 +285,11 @@ compares, and warns <code>lower/repeated-underscored-variable</code> in
 Elixir's words: remove the underscore if the comparison is meant, otherwise
 give the variables different names.</p>
 
+<p>A leading underscore says the value is to be ignored, so reading such a
+name, as in <code>def same(_x), do: _x</code>, warns
+<code>lower/underscored-variable-read</code> at each place it is read. Rename
+the variable without the underscore if its value is meant to be used.</p>
+
 <h3>A name nothing reads</h3>
 
 <p>A name a pattern binds and nothing reads is almost always a mistake,
