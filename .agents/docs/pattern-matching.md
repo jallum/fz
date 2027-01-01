@@ -481,7 +481,9 @@ with `@spec`. `::` in a pattern outside a bitstring segment is the error
 words it (`misplaced operator ::/2`); a call in a pattern is
 `parse/call-in-pattern`, worded as Elixir words it (`cannot find or invoke
 local foo/1 inside a match`, or `cannot invoke remote function :erlang.+/2
-inside a match` for an operator). `entry_source_patterns` and the reification
+inside a match` for an operator); a pin of anything but a variable is
+`parse/invalid-pin`, spanned on the pin and quoting it as written (`got:
+^__MODULE__`). `entry_source_patterns` and the reification
 of a guard helper both take their rows from `surface_pattern_rows`, so a call
 and a guard ask the same question.
 

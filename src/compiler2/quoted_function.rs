@@ -21,6 +21,8 @@ type DecodedFnHead = (String, Vec<Spanned<Pattern>>, Span, Option<Spanned<Expr>>
 
 const MISPLACED_TYPE_OPERATOR: &str = "misplaced operator ::/2\n\nThe :: operator is typically used in bitstrings to specify types and sizes of segments:\n\n    <<size::32-integer, letter::utf8, rest::binary>>\n\nIt is also used in typespecs, such as @type and @spec, to describe inputs and outputs";
 
+const PINNED_UNDERSCORE: &str = "invalid use of _. _ can only be used inside patterns to ignore values and cannot be used in expressions. Make sure you are inside a pattern or change it accordingly";
+
 type ExprPair = (Spanned<Expr>, Spanned<Expr>);
 
 #[derive(Default)]
@@ -803,12 +805,7 @@ pub(super) fn decode_pattern(
                 let right = decode_pattern(&args[1], Some(span), sources)?;
                 Ok(Spanned::new(Pattern::Both(Box::new(left), Box::new(right)), span))
             }
-            "^" => {
-                let Some(name) = pattern_var_name(&args[0], Some(span), sources)? else {
-                    return Err(QuotedSourceError::new("pinned pattern expects a variable"));
-                };
-                Ok(Spanned::new(Pattern::Pinned(name), span))
-            }
+            "^" => decode_pinned(&args[0], span, sources),
             "%{}" => decode_map_pattern(&args, span, sources),
             "%" if names_a_module(&args[0], sources)? => decode_struct_pattern(&args, span, sources),
             "%" if args.len() == 2 && is_struct_payload(&args[1], sources)? => {
@@ -2232,20 +2229,33 @@ pub(super) fn decode_module_target(
     )))
 }
 
-/// A wildcard has no context to decode — it cannot be referenced again, so
-/// naming it `_` for an as-bind or pin site is always `Var::user`, never a
-/// macro's or sugar's own context.
-fn pattern_var_name(
-    cursor: &QuotedSourceCursor,
-    fallback_span: Option<Span>,
+/// The variable a pin names. Only a variable holds a value from before the
+/// match, so anything else after `^` is refused in Elixir's words, with the pin
+/// as the source wrote it: by now `__MODULE__` is the atom it stands for.
+fn decode_pinned(
+    operand: &QuotedSourceCursor,
+    pin: Span,
     sources: &SourceMap,
-) -> Result<Option<Var>, QuotedSourceError> {
-    let decoded = decode_pattern(cursor, fallback_span, sources)?;
-    Ok(match decoded.node {
-        Pattern::Var(var) => Some(var),
-        Pattern::Wildcard => Some(Var::user("_")),
-        _ => None,
-    })
+) -> Result<Spanned<Pattern>, QuotedSourceError> {
+    let names_a_variable = operand.ast_node(sources)?.is_some_and(|node| !node.tail.is_list_like());
+    let (span, message) = if names_a_variable {
+        let decoded = decode_pattern(operand, Some(pin), sources)?;
+        match decoded.node {
+            Pattern::Var(var) => return Ok(Spanned::new(Pattern::Pinned(var), pin)),
+            _ => (decoded.span, PINNED_UNDERSCORE.to_string()),
+        }
+    } else {
+        let written = source_text(sources, pin);
+        (
+            pin,
+            format!("invalid argument for unary operator ^, expected an existing variable, got: {written}"),
+        )
+    };
+    Err(QuotedSourceError::user(
+        crate::diag::codes::PARSE_INVALID_PIN,
+        Some(span),
+        message,
+    ))
 }
 
 fn quoted_type_expr_body(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<TypeExprBody, QuotedSourceError> {

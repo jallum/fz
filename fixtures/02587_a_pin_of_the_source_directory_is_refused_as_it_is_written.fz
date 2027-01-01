@@ -1,0 +1,15 @@
+#---
+# purpose: "__DIR__ is a string and no variable, so a pin of it is refused with the source as written, as in Elixir"
+# kind: run
+# expect: diagnostic
+#---
+defmodule Pins do
+  def here?(path) do
+    case path do
+      ^__DIR__ -> true
+      _ -> false
+    end
+  end
+end
+
+IO.inspect(Pins.here?("a"))
