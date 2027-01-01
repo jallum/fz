@@ -13,11 +13,15 @@
     {
       "text": "LIVE WRONG ANSWER PROVEN (elixir-parity, 2027-01-01). fz-probes/ugf22/callsite_arm_tie_develop.fz: put(m, key) with case arms %{^key =\u003e :on} / %{^key =\u003e v}, called in a for over five {map, key} pairs. The fourth, {%{a: 1}, :a}, prints {:on, %{a: 1}}; Elixir 1.19.5 prints {:held, 1}. The fork that built fz-ugf.22 saw it on develop 656a4d198; I re-ran it on fz-ugf.22/land 8955e67d1 (interp and run alike). callsite_arm_tie.fz (another order of pairs) is right on develop per the fork, wrong on 8955e67d1 (I re-ran that side). Cause as read by the fork: call-site arms that differ only in map contents share one run-time test, so arrival order picks the body. Over 720 orderings of one probe, wrong answers: 44 on develop, 120 on fz-ugf.22 (which changes type order). Blocks fz-ugf.22.",
       "timestamp": "2027-01-01T17:54:44Z"
+    },
+    {
+      "text": "COORDINATOR 2027-01-01: witness VERIFIED in isolation (fz-probes/ugf22/callsite_arm_tie_develop.fz): Elixir 1.19.5 prints {:held, 1} for the 4th pair {%{a: 1}, :a}; fz (older develop build, 542481ceb era) prints {:on, %{a: 1}}: a LIVE silent wrong answer. Raised to P1; assigned elixir-parity (was: Remediation after .85; Remediation told and may object); blocks fz-ugf.22. EP edits callsite_dispatch.rs only after confirming nobody holds it.",
+      "timestamp": "2027-01-01T17:55:14Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A dispatch whose arms share one runtime question and hold disjoint surfaces sends every value to the first",
   "type": "bug",
-  "updated_at": "2027-01-01T17:55:13Z"
+  "updated_at": "2027-01-01T17:55:14Z"
 }
