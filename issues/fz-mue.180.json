@@ -11,11 +11,15 @@
     {
       "text": "Correction by bugs-and-cleanup: Elixir 1.19.5 warns on 'fn -\u003e -\u003e 1 end' and then refuses it (SyntaxError, syntax error before: '-\u003e'); it does not accept it. fz must refuse it with that wording. Also in scope: 'fn end' and 'fn; end' panic fz at function_surface.rs:33; Elixir says syntax error before: end.",
       "timestamp": "2027-01-01T02:38:22Z"
+    },
+    {
+      "text": "CORRECTION (B\u0026C, verified by the coordinator): 'fn -\u003e -\u003e 1 end' is REFUSED by Elixir 1.19.5 (after printing a warning): ** (SyntaxError) syntax error before: '-\u003e'; fz refuses too, only its wording ('front door: Arrow') is wrong. The coordinator made the same misread (read only the first output line). DONE WHEN for k: refused with 'syntax error before: -\u003e'. g stands (fn; -\u003e 0 end prints 0 in Elixir). NEW, VERIFIED by the coordinator: 'f = fn end' PANICS fz (exit 101, src/function_surface.rs:33 'functions should have at least one clause'); Elixir: SyntaxError 'syntax error before: end'. 'fn; end' the same. Folded into .180 (fn with an empty head; same few lines of parse_lambda_expr): DONE WHEN adds: fn end and fn; end are syntax errors with Elixir's wording, no panic. Probes fz-probes/mue180/.",
+      "timestamp": "2027-01-01T02:38:36Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "fn with an empty head or empty body: fz refuses with an internal 'front door' message where Elixir accepts (fn; -\u003e 0 end) or warns (fn -\u003e -\u003e 1 end)",
   "type": "bug",
-  "updated_at": "2027-01-01T02:38:22Z"
+  "updated_at": "2027-01-01T02:38:36Z"
 }
