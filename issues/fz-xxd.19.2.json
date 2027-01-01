@@ -3,7 +3,9 @@
   "blocked_by": [
     "fz-xxd.19.1"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-xxd.19.4"
+  ],
   "created": "2027-01-01T19:05:46Z",
   "description": "Plan: fz-probes/xxd19/paper.md and proposal.html (user's go 2027-01-01, 'proceed.'). Standing rule (user 2027-01-01): a cap is a crutch. Remove ACTIVATION_INPUT_ROW_BUDGET (compiler2/semantic.rs) and the factoring/column-wise widening past it, the budget_collapsed event, and the tests built to live with it (world_test past-the-budget, canon_test budget cases, the gate test correlated_input_rows_never_reach_the_widening_budget_on_the_lenses if it only guards the cap). If step 1 shows a fixture reaching it, the recursion or bug it hides is found and fixed first (red test first). Done when: no budget symbol remains, whole workspace green, distiller counts reported with mechanism, semantic-fixpoint.md updated.",
   "id": "fz-xxd.19.2",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "The activation input row budget goes, with its widening code and tests",
   "type": "task",
-  "updated_at": "2027-01-01T19:05:57Z"
+  "updated_at": "2027-01-01T19:06:02Z"
 }
