@@ -30,11 +30,15 @@
     {
       "text": "B\u0026C RE-PROBE at c7a24b1d1 (1798757953; fz-probes/pr1704/c7a/): CLEAN against Elixir 1.19.5 on interp/run/build: pin2/pin/tv/break; 02538/02539; fz-xfu.10's escaped callback (xfu10/x1.exs: 12; {:other,{:tagged,1}}/{:big,21}; :same/:changed; 6 then ArithmeticError exit 1) on BOTH builds. Versus develop 84f61e275: identical except tv (develop refuses guarded with clauses; #1704 matches Elixir, fz-sc8.48) and a4 (fn with mixed arities: same pre-existing panic = fz-mue.176). a1-a3,a5-a7 identical. Side: Kernel.then/2 undefined: already fz-sc8.188. NOTE: CI is RED at this head (distiller derivations +9): the probe is void at any fix head.",
       "timestamp": "2026-12-31T22:59:56Z"
+    },
+    {
+      "text": "#1704 GREEN at b2a38e8eeb3ec45355dd61777e72639a4561d8c0 (run 53057159245 pull_request: lint + test success, 46 'test result: ok', 0 FAILED; checkout = Merge b2a38e8ee into 84f61e275; head verified gh + ls-remote; merge ref tree equal to head). Bugs and Cleanup re-probe at this head CLEAN (1798760697, fz-probes/pr1704/b2a/). Distiller derivations 19992 = ceiling, no move. Textually clean merge against every other open PR (#1319, #1373, #1729, #1730, #1731, #1732, #1733; git merge-tree). ACCEPTED: ready for the user to merge. Closes (fz-ugf, fz-sc8.48, .311, .329 ...) only after merge + a green develop push run; fz-ugf.29 and .5 wait on the merge.",
+      "timestamp": "2027-01-01T00:07:08Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "[EPIC] One relation says what a pattern or guard question proves, on its hit and its miss edge",
   "type": "epic",
-  "updated_at": "2026-12-31T22:59:56Z"
+  "updated_at": "2027-01-01T00:07:08Z"
 }
