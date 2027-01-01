@@ -17,11 +17,15 @@
     {
       "text": "Done locally at b9476488c, stacked on fz-mue.180 (now 4202a1973). Local gate green. PR follows once #1737, .179 and .180 merge.",
       "timestamp": "2027-01-01T03:04:26Z"
+    },
+    {
+      "text": "Draft PR opened at head e043fc3e9, stacked on #1741. Local gate green.",
+      "timestamp": "2027-01-01T04:24:26Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "A fn body with an unused literal before the last expression gets Elixir's 'code block contains unused literal' warning",
   "type": "task",
-  "updated_at": "2027-01-01T03:04:52Z"
+  "updated_at": "2027-01-01T04:24:26Z"
 }
