@@ -1,0 +1,6 @@
+error[parse/invalid-function-definition]: cannot mix clauses with different arities in anonymous functions: the first clause takes 1, this one takes 2
+  --> fixtures/02557_an_anonymous_function_whose_clauses_differ_in_arity_is_refused.fz:6:7
+   |
+6 |       x, y when is_integer(x) -> {:two, x, y}
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |

@@ -1,0 +1,17 @@
+#---
+# purpose: Every clause of one `fn` takes the same number of arguments, as in Elixir. The diagnostic points at the first clause that takes a different number from the first one.
+# expect: diagnostic
+#---
+defmodule Main do
+  def main() do
+    f = fn
+      x -> {:one, x}
+      y when is_atom(y) -> {:atom, y}
+      x, y when is_integer(x) -> {:two, x, y}
+    end
+
+    IO.inspect(f.(1))
+  end
+end
+
+Main.main()
