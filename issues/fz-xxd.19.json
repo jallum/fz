@@ -45,11 +45,15 @@
     {
       "text": "Callables, 2027-01-01: paper at /Users/j5n/Workspace/fz-probes/xxd19/paper.md (measured on develop 542481ceb). The union is made in analyze_activation's row_clauses loop (row_return joins every outcome a row reaches) and kept because a caller's body value has one type; the call boundary already keeps correlated rows apart. Recorder (settled outcomes of one row with different results): 1,323 distinct merges in 525 functions over 1,939 fixtures; 94 in 39 functions in the OtpJSON port; c13's tag/1 and val/1 among them. Recommended design P2: a caller splits on a call's outcomes, carrying each outcome's answers (types and guards) as facts, so a later call on the same value is decided per outcome and the caller publishes correlated rows. No cap: pieces \u003c= callee outcomes, each part of today's union. Caps on the path listed for removal-first: ACTIVATION_INPUT_ROW_BUDGET=8, MAX_ALTERNATIVES=1, the 15 s drive limit. float404 is a separate library bug (lib/erlang.fz formatted_float, no is_integer check).",
       "timestamp": "2027-01-01T17:13:27Z"
+    },
+    {
+      "text": "REMEDIATION FINDING 1798824866 (the user asked Remediation to evaluate the fz-xxd.19 proposal, probes/xxd19/proposal.html, against fz-xfu.14; no build started): (1) SAME THEME, TWO FAULTS: .19 loses which outcome a value came from; .14 is two passes each deciding whether a function is held as a value: neither fixes the other. (2) THEY MEET: splitting outcomes by hand reaches the .14 crash on develop 542481ceb (interp and run): case pick(n) do {:a, f} -\u003e f.(fn a -\u003e {a, :t} end, \"s\"); {:b, f} -\u003e ... end, where pick returns a different lambda per clause: in each arm the type names one exact function but it arrives as a value, so the call takes the seam. .19's caller split creates more arms like this, so .14 should land BEFORE .19's step 4 (a tag/val version with lambdas also crashes; both print Elixir's answer under Remediation's throwaway .14 rule). Programs: /Users/j5n/Workspace/fz-probes/none-unknown/xfu14/outcomes/ (case_handed, two_calls crash; pair_plain, pair_handed pass on develop). (3) TWO GAPS in the paper's termination section (by reading, not measured): 'if the union settles, each piece settles' needs an argument (a piece can keep growing beneath a union that has already widened, unless each piece gets the same widening); the branch count is finite but multiplies across independent splits in one body (today one joined row): census in step 1, before the row budget is removed. SEQUENCING (.14 before .19 step 4) is the user's to order; recorded, not wired.",
+      "timestamp": "2027-01-01T17:34:43Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A valid program is refused as a spec rejection where the refused row is possible but never reached (probes/climb2/c13.fz)",
   "type": "bug",
-  "updated_at": "2027-01-01T17:13:27Z"
+  "updated_at": "2027-01-01T17:34:43Z"
 }
