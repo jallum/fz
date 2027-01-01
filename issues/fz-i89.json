@@ -49,11 +49,15 @@
     {
       "text": "USER (2026-12-31, verbatim): 'this feels right.' — in reply to elixir-parity's proposal: treat admission and return as ONE rule with two halves. A @spec is believed only where something proves it: (parameters) a clause that a value outside its spec can reach, and that hands it on, is a compile error (spec/unguarded-parameter) whose diagnostic names the caller that can send it and writes the fix (a guard on the clause, or a test where the value enters, e.g. JSON.decode/1's is_binary); a private function is flagged only when one of its callers can really send such a value; (returns) a body whose computed return is wider than its spec is a compile error (spec/unproven-return), fix a case/guard or a wider spec. Context the user saw: Elixir 1.19.5/1.20.4 never check specs (fz-probes/i89/elixir-skipws/a.exs: skip_ws(1) returns 1 silently; with 'when is_binary' it raises FunctionClauseError, the same in fz); fz already refuses a provably-outside argument (skip_ws(1) is spec/violation). Reading (elixir-parity's): with both halves, the spec's parameter types hold in every analysis, so checking each spec once at its own parameter types is sound for every caller. Next: measure the admission half (public/private, wrong spec / missing guard / fz typing weakness), then the open questions (remove the return seed now; own epic).",
       "timestamp": "2026-12-31T22:16:07Z"
+    },
+    {
+      "text": "USER (2026-12-31), asked: '(A) the spec types the body (clauses must refuse any outside value first) or (B) the body is typed by what arrives and only the return half is enforced?' Answer: 'Measure A first (Recommended)'. Context presented (elixir-parity's reading): the middle 'hands it on' reading (ADMISSION-COST.md: 196 fixtures / 32 after fixes) mixes A's cost with B's precision and is dropped; A counts every use of an outside value (572 fixtures / 479 Elixir runs before fixes); B = 98 / 87. Measuring A's cost after lib guards and compiler fixes.",
+      "timestamp": "2027-01-01T01:46:42Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A caller trusts only a @spec result that something proved",
   "type": "bug",
-  "updated_at": "2026-12-31T22:16:07Z"
+  "updated_at": "2027-01-01T01:46:42Z"
 }
