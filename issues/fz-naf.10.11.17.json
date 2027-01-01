@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T16:10:43Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A function less a function it cannot overlap is itself",
   "type": "bug",
-  "updated_at": "2027-01-01T16:10:43Z"
+  "updated_at": "2027-01-01T16:10:47Z"
 }
