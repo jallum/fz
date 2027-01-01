@@ -2,6 +2,7 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2027-01-01T04:46:14Z",
   "created": "2027-01-01T02:13:45Z",
   "description": "Split from fz-yh5.37 by the user's choice (2026-12-31, 'Go; delete dead code first (Recommended)', recorded on fz-yh5.37).\n\nRuntimeTypePredicate carries ints: FiniteSet\u003ci64\u003e and floats: FiniteSet\u003cu64\u003e, but its only producer (Types::runtime_type_predicate, crates/fz-types/src/kernel/mod.rs) sets each to every value or none: the type lattice holds numbers as presence bits. So emit_u64_membership never loops, and emit_i64_membership's numeric call is dormant by its own comment.\n\nChange: data model first. ints and floats become bools, so a value set cannot be written. Then emit_u64_membership and the numeric call of emit_i64_membership go; the integer and float axes are a kind test only. emit_i64_membership stays for atom ids (fz-yh5.37 replaces its loop next).\n\nDone when: the fields are bool; the two emitters are removed by name; workspace green; distiller counts equal to the base; docs say numbers are presence bits.",
   "id": "fz-yh5.37.1",
@@ -14,8 +15,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "A runtime type test's integer and float axes are presence bits, not value sets",
   "type": "task",
-  "updated_at": "2027-01-01T03:05:57Z"
+  "updated_at": "2027-01-01T04:46:14Z"
 }
