@@ -19,7 +19,7 @@
   ],
   "priority": 3,
   "status": "open",
-  "title": "fn with an empty head or empty body: fz refuses with an internal 'front door' message where Elixir accepts (fn; -\u003e 0 end) or warns (fn -\u003e -\u003e 1 end)",
+  "title": "fn with an empty head or a lone '-\u003e': fz refuses with an internal 'front door' message or PANICS where Elixir runs it (fn; -\u003e 0 end) or gives a syntax error",
   "type": "bug",
-  "updated_at": "2027-01-01T02:38:36Z"
+  "updated_at": "2027-01-01T02:38:37Z"
 }
