@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "bugs-and-cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T02:37:44Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "fn with an empty head or empty body: fz refuses with an internal 'front door' message where Elixir accepts (fn; -\u003e 0 end) or warns (fn -\u003e -\u003e 1 end)",
   "type": "bug",
-  "updated_at": "2027-01-01T02:37:44Z"
+  "updated_at": "2027-01-01T02:37:47Z"
 }
