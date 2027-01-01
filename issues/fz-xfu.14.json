@@ -33,11 +33,15 @@
       "text": "DESIGN FINDING (base 3951ec7b2; PAPER.md last section; b2-in-and-out.patch, throwaway): no call-form prediction is needed. Rule: a function handed to OR returned by any closure call is built as a value. All known crash programs right on interp and run, no fixture's run differs, dumps +0.04%, distiller unmoved. Develop also crashes on the RETURN side (new: returns/ret_list). Cost: 11 of 4,127 direct closure calls become run-time calls; 2 unit pins go up (02031 7 -\u003e 18 versions, a_closure_cycle_climbs_once 9 -\u003e 10). Asking the user before building.",
       "author": "remediation",
       "timestamp": "2027-01-01T04:42:04Z"
+    },
+    {
+      "text": "REMEDIATION FINDING 1798824866 (the user asked Remediation to evaluate the fz-xxd.19 proposal, probes/xxd19/proposal.html, against fz-xfu.14; no build started): (1) SAME THEME, TWO FAULTS: .19 loses which outcome a value came from; .14 is two passes each deciding whether a function is held as a value: neither fixes the other. (2) THEY MEET: splitting outcomes by hand reaches the .14 crash on develop 542481ceb (interp and run): case pick(n) do {:a, f} -\u003e f.(fn a -\u003e {a, :t} end, \"s\"); {:b, f} -\u003e ... end, where pick returns a different lambda per clause: in each arm the type names one exact function but it arrives as a value, so the call takes the seam. .19's caller split creates more arms like this, so .14 should land BEFORE .19's step 4 (a tag/val version with lambdas also crashes; both print Elixir's answer under Remediation's throwaway .14 rule). Programs: /Users/j5n/Workspace/fz-probes/none-unknown/xfu14/outcomes/ (case_handed, two_calls crash; pair_plain, pair_handed pass on develop). (3) TWO GAPS in the paper's termination section (by reading, not measured): 'if the union settles, each piece settles' needs an argument (a piece can keep growing beneath a union that has already widened, unless each piece gets the same widening); the branch count is finite but multiplies across independent splits in one body (today one joined row): census in step 1, before the row budget is removed. SEQUENCING (.14 before .19 step 4) is the user's to order; recorded, not wired.",
+      "timestamp": "2027-01-01T17:34:45Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A closure taken from a visible map, list, tuple or struct is materialised, not refused as direct-only",
   "type": "bug",
-  "updated_at": "2027-01-01T04:42:04Z"
+  "updated_at": "2027-01-01T17:34:45Z"
 }
