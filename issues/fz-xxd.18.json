@@ -23,11 +23,15 @@
     {
       "text": "User, 2026-12-31, answered directly to Callables' question (a variadic-tail argument ascribed c_int is still cut to 32 bits: printf(\"%d\\n\", n :: c_int) with n = 5000000000 prints 705032704; put its range check in this PR or a separate ticket): chose 'Same PR (Recommended)'. Callables' reading: fz-xxd.18 covers every c_int value, fixed or tail; the tail check raises the same FunctionClauseError naming the extern, with a fixture case and its bench cost.",
       "timestamp": "2027-01-01T01:38:16Z"
+    },
+    {
+      "text": "User, 2026-12-31, answered directly to Callables' corrected question (the c_int variadic-TAIL check needs its own raise on native and interpreter; same PR or separate ticket), verbatim: \"I want to close this as known issue with externs, documented.\" Callables' reading: no tail check; externs.md states that a variadic-tail argument ascribed c_int is cut to its low 32 bits (a known issue); fz-xxd.18 lands the fixed-parameter check only; no ticket for the tail.",
+      "timestamp": "2027-01-01T01:47:43Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] An integer outside c_int's range reaching a c_int extern parameter is truncated, not refused",
   "type": "bug",
-  "updated_at": "2027-01-01T01:38:16Z"
+  "updated_at": "2027-01-01T01:47:43Z"
 }
