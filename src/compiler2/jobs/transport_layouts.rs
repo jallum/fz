@@ -664,7 +664,7 @@ impl<'i> ExecutableLayouts<'i> {
         let inputs = self.inputs;
         let (value, producer, flow) = local_callable_construction(&inputs.facts, &inputs.runtime, position)
             .expect("a callable value with a flow is built here");
-        let captures = callable_capture_tys(world, &inputs.facts, producer);
+        let captures = callable_capture_tys(&inputs.facts, producer);
         let demands = callable_capture_demands(flow, captures.len(), |resolution| {
             self.read_runtime_demand(world, resolution)
         });
@@ -688,13 +688,7 @@ impl<'i> ExecutableLayouts<'i> {
         if !ready {
             return None;
         }
-        let callable_ty = inputs
-            .facts
-            .analysis()
-            .value_types
-            .get(&value)
-            .copied()
-            .unwrap_or_else(|| world.types_mut().any());
+        let callable_ty = inputs.facts.analysis().value_types[&value];
         Some(assemble_local_callable(
             world,
             producer,

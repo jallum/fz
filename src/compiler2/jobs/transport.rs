@@ -695,12 +695,11 @@ fn project_generic_owner_node(
                 );
             }
         }
-        ShapeDescr::Tuple(fields) | ShapeDescr::Union { fields, .. } => {
-            let arity = fields.len();
+        ShapeDescr::Tuple(_) | ShapeDescr::Union { .. } => {
             let ShapeDemand::TupleFields(field_demands) = &demand.shape else {
                 return;
             };
-            let field_tys = laned_field_tys(world, ty).unwrap_or_else(|| vec![world.types_mut().any(); arity]);
+            let field_tys = laned_field_tys(world, ty);
             for (index, (field_ty, field_demand)) in field_tys.into_iter().zip(field_demands).enumerate() {
                 let field = tuple_field(world, shape, index);
                 project_generic_owner_node(
@@ -779,12 +778,11 @@ fn record_generic_owner_facts(
             };
             facts.record_callable(callable, &[], &surface_shapes, &[], &boundary_ids);
         }
-        ShapeDescr::Tuple(fields) | ShapeDescr::Union { fields, .. } => {
-            let arity = fields.len();
+        ShapeDescr::Tuple(_) | ShapeDescr::Union { .. } => {
             let ShapeDemand::TupleFields(field_demands) = &demand.shape else {
                 return;
             };
-            let field_tys = laned_field_tys(world, ty).unwrap_or_else(|| vec![world.types_mut().any(); arity]);
+            let field_tys = laned_field_tys(world, ty);
             for (index, (field_ty, field_demand)) in field_tys.into_iter().zip(field_demands).enumerate() {
                 let field = tuple_field(world, shape, index);
                 record_generic_owner_facts(world, facts, field.structural, field_ty, field_demand, publication);
@@ -1541,23 +1539,9 @@ fn callable_ty_arity(world: &mut World, ty: Ty) -> u16 {
 }
 
 /// The analyzed type of each capture a callable built here closes over.
-pub(super) fn callable_capture_tys(
-    world: &mut World,
-    facts: &ExecutableFacts,
-    producer: &LocalCallableProducer,
-) -> Vec<Ty> {
-    producer
-        .captures
-        .iter()
-        .map(|capture| {
-            facts
-                .analysis()
-                .value_types
-                .get(capture)
-                .copied()
-                .unwrap_or_else(|| world.types_mut().any())
-        })
-        .collect()
+pub(super) fn callable_capture_tys(facts: &ExecutableFacts, producer: &LocalCallableProducer) -> Vec<Ty> {
+    let value_types = &facts.analysis().value_types;
+    producer.captures.iter().map(|capture| value_types[capture]).collect()
 }
 
 /// What each capture is asked to be, joined over every resolution the callable
@@ -1647,13 +1631,8 @@ fn produce_local_callable_construction(
     let ShapeDescr::Callable(callable) = *world.shape(layout.structural) else {
         unreachable!("a callable built here has a callable layout: {producer_position:?}");
     };
-    let callable_ty = facts
-        .analysis()
-        .value_types
-        .get(&value)
-        .copied()
-        .unwrap_or_else(|| world.types_mut().any());
-    let capture_tys = callable_capture_tys(world, facts, producer);
+    let callable_ty = facts.analysis().value_types[&value];
+    let capture_tys = callable_capture_tys(facts, producer);
     let capture_layouts = world.callable(callable).capture_layouts.to_vec();
     let mut builder = TransportFactsBuilder::default();
     let direct_surfaces = surface_shapes(world, &flow.direct_surfaces);
@@ -2561,8 +2540,10 @@ fn lane_union_field_tys(world: &mut World, ty: Ty, demand: &RuntimeDemand) -> Op
 
 /// The field types of a value that travels as lanes whatever the demand: an
 /// exact tuple's, or a lane union's.
-fn laned_field_tys(world: &mut World, ty: Ty) -> Option<Vec<Ty>> {
-    exact_tuple_field_tys(world, ty).or_else(|| world.types_mut().lane_union(&ty).map(|union| union.fields.to_vec()))
+fn laned_field_tys(world: &mut World, ty: Ty) -> Vec<Ty> {
+    exact_tuple_field_tys(world, ty)
+        .or_else(|| world.types_mut().lane_union(&ty).map(|union| union.fields.to_vec()))
+        .expect("a value laid out as fields has a type that names them")
 }
 
 /// Whether `demand` asks for a value as it stands, without reading into it or
