@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-xxd.19.4"
+  ],
   "blocks": [],
   "created": "2027-01-01T19:05:54Z",
   "description": "Plan: fz-probes/xxd19/paper.md and proposal.html (user's go 2027-01-01, 'proceed.'). semantic-fixpoint.md: results keep outcomes, the split rule, the termination argument (pieces widened like returns; branches bounded by outcome counts), the removed row budget. pattern-matching.md: guard facts. Present tense, no ticket numbers; only provable facts from the code.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "Docs: a call's result keeps its callee's outcomes",
   "type": "task",
-  "updated_at": "2027-01-01T19:05:54Z"
+  "updated_at": "2027-01-01T19:06:10Z"
 }

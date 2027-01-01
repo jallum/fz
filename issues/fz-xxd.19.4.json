@@ -6,7 +6,9 @@
     "fz-xxd.19.2",
     "fz-xxd.19.3"
   ],
-  "blocks": [],
+  "blocks": [
+    "fz-xxd.19.5"
+  ],
   "created": "2027-01-01T19:05:51Z",
   "description": "Plan: fz-probes/xxd19/paper.md and proposal.html (user's go 2027-01-01, 'proceed.'). A body value holding a call's result carries the callee's outcomes (condition + type; each piece widened by the same rule at the same point as a whole return). Where a later dispatch in the same body asks the same subject, the rest of the body is analysed per outcome with its facts, and one correlated row per branch is published. Independent calls stay unions. No cap. Red first: fixture (new number) from c13 printing Elixir's answer on interp, run and build; t2, c13_list, c13_type too. Lands AFTER fz-xfu.14 (hand-split outcomes reach its crash) and after fz-9zq.62.94 (same function, analyze_activation).",
   "id": "fz-xxd.19.4",
@@ -16,5 +18,5 @@
   "status": "open",
   "title": "A caller splits on a call's outcomes where a later call asks the same value",
   "type": "task",
-  "updated_at": "2027-01-01T19:06:07Z"
+  "updated_at": "2027-01-01T19:06:10Z"
 }
