@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T16:01:07Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "unfold_folded does not read a cell's copies through binder bodies",
   "type": "bug",
-  "updated_at": "2027-01-01T16:01:07Z"
+  "updated_at": "2027-01-01T16:01:15Z"
 }
