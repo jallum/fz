@@ -37,11 +37,15 @@
     {
       "text": "STANDING RULE (user, 2027-01-01, relayed by the coordinator; verbatim on fz-xxd.19): caps are crutches; where one exists, trying its removal is the first experiment. APPLIES HERE (gc's reading): S2 keeps two limits carried from today's code: the cap .min(SIZE_TABLE[last] ~7 MiB) and BUDGET_FLOOR 4,096 (the floor is what makes reqrep collect every request). NEXT EXPERIMENT, before the commit: S2 with both removed (arms: S2, S2-nocap, S2-nofloor, S2-neither), counted on the rebased #1373 head 20fa0fbb0: UnderD both depths, the 17 workloads, fixture_matrix, runtime lib. A limit stays only if its removal shows the underlying problem it hides, named.",
       "timestamp": "2027-01-01T17:08:14Z"
+    },
+    {
+      "text": "CAP/FLOOR REMOVAL RESULT (gc; local counts on #1373 20fa0fbb0, host quiet; fz-probes/beam-underd-gc/RESULT-s2v.md md5 caa47301e6391b02c278797d52eda398). CAP: removable on the evidence: UnderD d0 identical, d40,000 copied 38.8-\u003e37.7 MB; enum majors 3-\u003e2, copied x0.746-\u003ex0.426 of #1373; one extra pin red (heap_test::a_large_heaps_young_generation_is_one_pooled_block), which pins the cap, not its reason (pick_tip_capacity already keeps the tip in a pooled block); the doc's cycles claim is open for the bench. FLOOR: hides fz-9x7.7's problem (a collection that keeps ~nothing drops S2's budget to ~0: msg 12,179-\u003e133,334 collections, ring 0-\u003e16, 17 lib reds); reqrep unchanged without it (39,993), so it is not reqrep's cause. gc's reading: .17 = S2 without the cap; the floor's removal belongs to fz-9x7.7 with its fix. Rebase check: n1373 and nS2 UnderD per-collection md5s equal to the 61a7affd7 runs. Awaiting the user.",
+      "timestamp": "2027-01-01T17:29:59Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The young budget is sized from what survives a collection, not from the old generation's bytes",
   "type": "task",
-  "updated_at": "2027-01-01T17:08:14Z"
+  "updated_at": "2027-01-01T17:29:59Z"
 }
