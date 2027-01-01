@@ -7,9 +7,15 @@
   "id": "fz-mue.179",
   "labels": [],
   "parent": "fz-mue",
+  "comments": [
+    {
+      "text": "Done locally at 957db859d, stacked on fz-mue.176. Local gate green. PR follows once #1737 merges.",
+      "timestamp": "2027-01-01T02:37:28Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "A second zero-argument clause after ';' in a fn is a syntax error in fz and legal in Elixir",
   "type": "bug",
-  "updated_at": "2027-01-01T02:30:14Z"
+  "updated_at": "2027-01-01T02:37:28Z"
 }
