@@ -1,6 +1,7 @@
 {
   "assignee": "",
   "blocked_by": [
+    "fz-9zq.62.94",
     "fz-sc8.309",
     "fz-ugf.19"
   ],
@@ -28,5 +29,5 @@
   "status": "open",
   "title": "A map pattern's atom-keyed value refines its map, as a struct field does",
   "type": "task",
-  "updated_at": "2027-01-01T17:54:46Z"
+  "updated_at": "2027-01-01T17:55:13Z"
 }
