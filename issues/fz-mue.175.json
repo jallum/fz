@@ -15,11 +15,15 @@
     {
       "text": "Draft PR https://github.com/jallum/fz/pull/1736 at fbdeb9afd on develop 9bb698e45. Local gate green.",
       "timestamp": "2027-01-01T02:29:12Z"
+    },
+    {
+      "text": "CI green at fbdeb9afd (run 53075183064), merged into develop 9bb698e45.",
+      "timestamp": "2027-01-01T02:52:16Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "A size expression may read a name both pinned and from an earlier segment, as in Elixir",
   "type": "bug",
-  "updated_at": "2027-01-01T02:29:12Z"
+  "updated_at": "2027-01-01T02:52:16Z"
 }
