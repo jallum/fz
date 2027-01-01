@@ -740,12 +740,15 @@ impl SemanticOrd<Types> for CallableConstructionKey {
     }
 }
 
-/// Whether a caller the compiler cannot see may enter a callable. There is no
-/// "no": code still to be analyzed can always hand the callable on, so until
-/// the drive settles the other answer is only that no such caller was found.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Who may enter a callable. There is no "nobody else": code still to be
+/// analyzed can always hand the callable on, so until the drive settles the
+/// calls in view are only those found.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UnseenCaller {
-    NoneFound,
+    /// Only calls the compiler sees were found, each with the types of its
+    /// arguments.
+    OnlyInView(BTreeSet<CallableSurface>),
+    /// A caller the compiler cannot see.
     MayEnter,
 }
 
@@ -1179,7 +1182,7 @@ impl RuntimeDemand {
     /// [`ground_dispatch_surfaces`].
     pub(crate) fn ground_callable_surfaces(&mut self, types: &Types) {
         if !self.callable.unnamed.is_empty() {
-            self.callable.unnamed = ground_dispatch_surfaces(types, &self.callable.unnamed, &self.callable.unnamed);
+            self.callable.unnamed = ground_dispatch_surfaces(types, std::mem::take(&mut self.callable.unnamed));
         }
         if let ShapeDemand::TupleFields(fields) = &mut self.shape {
             for field in fields {
@@ -1238,7 +1241,6 @@ pub(crate) struct RuntimeDemandTypeInputs {
 pub(crate) struct RuntimeDemandTypeProjection {
     pub(crate) boundary: RuntimeDemand,
     pub(crate) dispatch: RuntimeDemand,
-    pub(crate) callable_value_demand: Option<RuntimeDemand>,
     /// Whether a value of this type can be something other than a callable.
     /// A callable at such a position has to be told apart from the rest, so
     /// it travels boxed.
@@ -1301,42 +1303,22 @@ impl RuntimeDemandTypeInputs {
 /// erasure and forces an impossible multi-boundary publication in native (one
 /// boxed value has exactly one entry).
 ///
-/// Each surface is therefore grounded: a ground surface is kept, and a template
-/// is replaced only by the same carried set or producer flow's ground surfaces
-/// that instantiate it under one consistent substitution
-/// ([`Types::key_list_subsumes`]). When the callable is invoked at any ground
-/// shape, every template is an inference artifact, so only ground dispatch
-/// shapes are published. A callable with no ground surface in that flow is a
-/// genuinely polymorphic escape, so its templates are kept verbatim.
-pub(crate) fn ground_dispatch_surfaces<'a>(
+/// So where any surface in the set is ground, only the ground ones are
+/// published. A callable with none is a genuinely polymorphic escape, and its
+/// templates are the only surfaces it is published at.
+///
+/// The set must already hold every surface the callable is entered at. A
+/// surface is never filled in from some other call, whose argument types say
+/// nothing about this one's.
+pub(crate) fn ground_dispatch_surfaces(
     types: &Types,
-    surfaces: &'a BTreeSet<CallableSurface>,
-    ground_source: impl IntoIterator<Item = &'a CallableSurface>,
+    surfaces: BTreeSet<CallableSurface>,
 ) -> BTreeSet<CallableSurface> {
-    let ground_candidates = surfaces
-        .iter()
-        .chain(ground_source)
-        .filter(|surface| !types.key_has_open_vars(&surface.inputs))
-        .collect::<BTreeSet<&CallableSurface>>();
-    let mut grounded = BTreeSet::new();
-    for surface in surfaces {
-        if !types.key_has_open_vars(&surface.inputs) {
-            grounded.insert(surface.clone());
-            continue;
-        }
-        grounded.extend(
-            ground_candidates
-                .iter()
-                .filter(|candidate| types.key_list_subsumes(&candidate.inputs, &surface.inputs))
-                .map(|candidate| (*candidate).clone()),
-        );
+    let is_ground = |surface: &CallableSurface| !types.key_has_open_vars(&surface.inputs);
+    if !surfaces.iter().any(is_ground) {
+        return surfaces;
     }
-    if grounded.is_empty() {
-        // No ground dispatch shape exists: a genuinely polymorphic escape. Keep
-        // its templates — they are the only surfaces the callable is published at.
-        return surfaces.clone();
-    }
-    grounded
+    surfaces.into_iter().filter(is_ground).collect()
 }
 
 /// The full runtime-demand projection for one analyzed executable.

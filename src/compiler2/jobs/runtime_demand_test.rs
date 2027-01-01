@@ -307,7 +307,6 @@ fn a_call_between_destinations_asks_for_exactly_the_arguments_its_choice_reads()
             Rc::new(RuntimeDemandTypeProjection {
                 boundary: RuntimeDemand::ignore(),
                 dispatch,
-                callable_value_demand: None,
                 admits_non_callable: true,
                 lanes: Lanes::None,
             }),

@@ -1,13 +1,22 @@
 use super::super::super::drive_harness::Drive;
 use super::super::super::dump::DumpStage;
 use super::super::super::semantic::UnseenCaller;
+use super::super::super::world::World;
 
 /// How many callables a settled program builds that an unseen caller may
 /// enter, and how many it was asked about.
 fn found(source: &str) -> (usize, usize) {
     let settled = Drive::source("unseen_caller.fz", source).dump_stage(DumpStage::Backend);
-    let world = settled.world();
-    let answers = world
+    let answers = answers(settled.world());
+    let entered = answers
+        .iter()
+        .filter(|answer| ***answer == UnseenCaller::MayEnter)
+        .count();
+    (entered, answers.len())
+}
+
+fn answers(world: &World) -> Vec<&UnseenCaller> {
+    world
         .runtime_demand_facts()
         .flat_map(|(owner, demand)| demand.callable_flows.iter().map(move |(value, _)| (owner, value)))
         .filter_map(|(owner, value)| {
@@ -16,12 +25,55 @@ fn found(source: &str) -> (usize, usize) {
                 value,
             })
         })
-        .collect::<Vec<_>>();
-    let entered = answers
+        .collect()
+}
+
+/// The argument types of every call in view that was found for the one
+/// callable `body` builds.
+fn calls_in_view(body: &str) -> Vec<String> {
+    let source = with_helpers(body);
+    let settled = Drive::source("unseen_caller.fz", &source).dump_stage(DumpStage::Backend);
+    let world = settled.world();
+    let [UnseenCaller::OnlyInView(calls)] = answers(world)[..] else {
+        panic!("one callable, entered only by calls in view: {:?}", answers(world));
+    };
+    let mut shown = calls
         .iter()
-        .filter(|answer| **answer == UnseenCaller::MayEnter)
-        .count();
-    (entered, answers.len())
+        .map(|call| {
+            let inputs = call.inputs.iter().map(|ty| world.display_type(ty)).collect::<Vec<_>>();
+            inputs.join(", ")
+        })
+        .collect::<Vec<_>>();
+    shown.sort();
+    shown
+}
+
+/// A callable is entered with what each call passes it, however it got there.
+/// A type only one of the calls passes does not stand for the others.
+#[test]
+fn every_call_in_view_says_what_it_passes() {
+    for (way, body, expected) in [
+        (
+            "called here and out of a list",
+            "h = fn x -> x end\n  dbg(h.(1))\n  [g | _] = [h]\n  dbg(g.(:a))",
+            vec![":a", "int"],
+        ),
+        (
+            "called here and out of a map",
+            "h = fn x -> x end\n  dbg(h.(1))\n  m = %{k: h}\n  dbg(m.k.(2.5))",
+            vec!["float", "int"],
+        ),
+    ] {
+        assert_eq!(calls_in_view(body), expected, "{way}");
+    }
+}
+
+/// An entry that takes any integer or atom also takes an integer, so the
+/// narrower call asks for no entry of its own.
+#[test]
+fn a_call_a_wider_call_covers_asks_for_nothing() {
+    let body = "h = fn x -> x end\n  [g | _] = [h]\n  dbg(g.(1))\n  dbg(g.(one_or_atom(self())))";
+    assert_eq!(calls_in_view(body).len(), 1);
 }
 
 /// However the closure gets to a caller nobody sees, the walk finds it, in
@@ -146,6 +198,8 @@ fn with_helpers(body: &str) -> String {
          def count([_ | rest], n), do: count(rest, n + 1)\n\
          def jobs([]), do: []\n\
          def jobs([n | rest]), do: [fn f -> f.(n) end | jobs(rest)]\n\
+         def one_or_atom(x) when is_pid(x), do: 1\n\
+         def one_or_atom(_), do: :b\n\
          def main() do\n  {body}\nend\n"
     )
 }

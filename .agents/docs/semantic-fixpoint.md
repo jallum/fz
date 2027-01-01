@@ -322,17 +322,31 @@ GROUNDNESS. Collapsing any pair of them is a known defect class.
   nothing instantiates, so a callee that may be any function but one written
   beside a literal (`any ∨ λ`, or any value but `:keep` ∨ λ) is ground.
 
-### A function handed to a caller nobody sees
+### Who enters a function that travels as a value
 
-A closure's parameter is unknown until a call says what it is passed. Most
-functions get that from a call the compiler sees. A function that is sent in a
+A closure's parameter is unknown until a call says what it is passed. A closure
+put in a list, a map or a tuple no longer shows its calls at the place that
+builds it, so the compiler follows the value to them. In
+
+```elixir
+h = fn x -> is_integer(x) end
+h.(1)
+[g | _] = [h]
+g.([1, 2])
+```
+
+the value `h` reaches two calls, one with an integer and one with a list, and
+the function is built for both. What one call passes says nothing about what
+another does: built for the integer alone, `g.([1, 2])` would answer `true`.
+
+Some functions also reach code the compiler does not see. One that is sent in a
 message, thrown, or shown in an error may be called by code the compiler never
 sees, with anything. For such a function a parameter that is still unknown is
 `any`, so `send(self(), fn f -> f.(1) + 10 end)` gets a body for `f = any`, in
 which `f.(1)` is a dynamic edge and answers `any`.
 
-`UnseenCaller(owner, value)` says whether that can happen to the callable
-`owner` builds at `value`. `DeriveUnseenCaller` answers it by following the
+`UnseenCaller(owner, value)` says who enters the callable `owner` builds at
+`value`. `DeriveUnseenCaller` answers it by following the
 callable forward from where it is built: into the tuples, lists, maps and
 captures that hold it, into the functions it is passed to, and back to every
 caller that gets it returned (`ReturnReceivers(E)`). `ExecutableFacts::value_flow`
@@ -354,14 +368,19 @@ returns. A callable returned by a callable that is
 itself followed goes wherever that one goes. A captured callable leaves only if
 the body that captured it lets it out.
 
-When the walk runs out of places it answers `NoneFound`. That says nothing was
-found in the program as it stands, not that nothing ever will be: the walk is
+When the walk runs out of places it answers `OnlyInView` with the calls it
+passed on the way. For each it takes the argument types from the call's own
+settled targets, which are the versions of the function the call was analyzed
+against. Closures written at one place share their function, so a call counts
+only when its target takes what this closure captured. A call whose types a
+wider one covers is left out, since the entry built for the wider call takes it.
+The answer holds for the program as it stands, not for good: the walk is
 subscribed to every fact it read, and runs again when one of them moves.
 
 `DeriveRuntimeDemand` asks only about a callable that has a parameter no visible
-call typed, and `as_an_unseen_caller_enters` is the one place such a parameter
-becomes `any`. Everywhere else, and for a function that never leaves, it stays
-unknown.
+call typed. `OnlyInView` replaces the surfaces that hold one with the calls
+found. `MayEnter` keeps them, and `entered_at` is the one place such a parameter
+becomes `any`. Where no call was found at all, it stays unknown.
 
 The walk ends a path at a call that never returns, so it gives the call's
 result no type. `project_executable_facts` records that result as `none` where

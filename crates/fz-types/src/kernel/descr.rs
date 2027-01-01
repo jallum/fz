@@ -891,10 +891,6 @@ impl Descr {
                 && clauses_disjoint(cx, &self.maps, &other.maps, map_clause_empty)
     }
 
-    pub(super) fn is_equiv(&self, cx: TyCtx<'_>, other: &Descr) -> bool {
-        self == other || (self.is_subtype(cx, other) && other.is_subtype(cx, self))
-    }
-
     pub(super) fn has_known_runtime_kinds(&self) -> bool {
         self.vars.is_none() && !self.opaques.cofinite && self.opaques.values.iter().all(is_runtime_kind)
     }

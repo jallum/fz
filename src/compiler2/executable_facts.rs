@@ -294,10 +294,6 @@ impl RuntimeDemandFacts<'_> {
         read_against_type(self.type_projections, demand, ty);
     }
 
-    pub(crate) fn callable_value_demand(&self, ty: Ty) -> Option<RuntimeDemand> {
-        self.projection(ty).callable_value_demand.clone()
-    }
-
     /// Joins one more use of a value of type `ty` into the demand on it so
     /// far. A union of tagged tuples is joined lane by lane, so a clause that
     /// hands the value back unchanged keeps it in lanes beside a clause that
@@ -805,7 +801,6 @@ fn prepare_type_projection(world: &mut World, builder: &mut RuntimeDemandTypeBui
         Rc::new(RuntimeDemandTypeProjection {
             boundary: RuntimeDemand::whole(),
             dispatch: RuntimeDemand::whole(),
-            callable_value_demand: None,
             admits_non_callable: true,
             lanes: Lanes::None,
         }),
@@ -819,22 +814,9 @@ fn prepare_type_projection(world: &mut World, builder: &mut RuntimeDemandTypeBui
     };
     let boundary = prepare_runtime_demand_for_type(world, builder, ty, boundary_lanes, true);
     let dispatch = prepare_runtime_demand_for_type(world, builder, ty, lanes.tys(), false);
-    let callable_value_demand = world.types_mut().callable_clauses(&ty).and_then(|clauses| {
-        let unnamed = clauses
-            .into_iter()
-            .map(|clause| resolve_surface(world, builder, &clause.args))
-            .collect::<BTreeSet<_>>();
-        (!unnamed.is_empty()).then(|| {
-            RuntimeDemand::callable(CallableDemand {
-                unnamed,
-                ..CallableDemand::default()
-            })
-        })
-    });
     let projection = RuntimeDemandTypeProjection {
         boundary,
         dispatch,
-        callable_value_demand,
         admits_non_callable: world.types().admits_non_callable(&ty),
         lanes,
     };

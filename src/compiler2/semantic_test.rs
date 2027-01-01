@@ -1575,34 +1575,6 @@ mod tests {
     }
 
     #[test]
-    fn ground_dispatch_surfaces_resolves_a_publication_template_to_its_ground_dispatch() {
-        // The Enum.with_index shape: a first-class publication template `(a0, a1)`
-        // whose only real runtime dispatch is the ground sibling `(atom, int)`
-        // collected among the direct surfaces, alongside phantom templates the
-        // mapper picked up flowing through generic recursive code.
-        let _tel = ConfiguredTelemetry::new();
-        let mut world = World::new();
-        let int = world.types_mut().int();
-        let atom = world.types_mut().atom();
-        let a0 = world.types_mut().type_var(TypeVarId(0));
-        let a1 = world.types_mut().type_var(TypeVarId(1));
-
-        let first_class = BTreeSet::from([surface(&[a0, a1], world.types_mut())]);
-        let direct = BTreeSet::from([
-            surface(&[atom, int], world.types_mut()),
-            surface(&[a0, a0], world.types_mut()),
-            surface(&[a0, a1], world.types_mut()),
-        ]);
-        let expected = BTreeSet::from([surface(&[atom, int], world.types_mut())]);
-
-        assert_eq!(
-            ground_dispatch_surfaces(world.types(), &first_class, &direct),
-            expected,
-            "a polymorphic publication template resolves to its single ground dispatch shape; the phantom templates publish no boundary",
-        );
-    }
-
-    #[test]
     fn ground_dispatch_surfaces_drops_a_recurring_var_phantom_beside_a_ground_shape() {
         // A self-grounding demand set: `(atom, int)` is the real dispatch and
         // `(a0, a0)` is a phantom no distinct-argument ground pair instantiates.
@@ -1619,7 +1591,7 @@ mod tests {
         let expected = BTreeSet::from([surface(&[atom, int], world.types_mut())]);
 
         assert_eq!(
-            ground_dispatch_surfaces(world.types(), &resolved, &resolved),
+            ground_dispatch_surfaces(world.types(), resolved),
             expected,
             "a ground dispatch shape exists, so the recurring-var phantom is dropped rather than published as its own boundary",
         );
@@ -1643,7 +1615,7 @@ mod tests {
         let expected = BTreeSet::from([surface(&[closure], world.types_mut())]);
 
         assert_eq!(
-            ground_dispatch_surfaces(world.types(), &resolved, &resolved),
+            ground_dispatch_surfaces(world.types(), resolved),
             expected,
             "a closure argument is a runtime shape, so it grounds the dispatch and the template is dropped",
         );
@@ -1662,7 +1634,7 @@ mod tests {
         let template = BTreeSet::from([surface(&[a0, a1], world.types_mut())]);
 
         assert_eq!(
-            ground_dispatch_surfaces(world.types(), &template, &template),
+            ground_dispatch_surfaces(world.types(), template.clone()),
             template,
             "an escape with no ground instantiation keeps its template verbatim",
         );

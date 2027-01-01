@@ -988,7 +988,7 @@ parameter that can be or hold one: one that takes a whole value
 (`ExternTy::takes_a_whole_value`). An extern of numbers, binaries or pointers
 needs no mark. Where the promise does matter, leaving it out is safe: a function
 passed to it gets an entry that takes any argument (see
-[A function handed to a caller nobody sees](semantic-fixpoint.md#a-function-handed-to-a-caller-nobody-sees)),
+[Who enters a function that travels as a value](semantic-fixpoint.md#who-enters-a-function-that-travels-as-a-value)),
 which costs code and loses nothing. Writing it on an extern that passes a value
 on is a false promise, and the function can then run on a value it was not
 compiled for. Nothing refuses a false promise: the compiler sees the declaration

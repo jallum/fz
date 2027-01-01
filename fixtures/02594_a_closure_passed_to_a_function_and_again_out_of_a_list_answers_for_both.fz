@@ -1,0 +1,17 @@
+#---
+# purpose: "A function calls the closure it is given, first with a number and then, for the same closure out of a list, with a list"
+# kind: run
+# oracle: self
+# oracle.stamp: 02e422eb75db9d2f
+#---
+defmodule Main do
+  def app(f, x), do: f.(x)
+  def first([f | _]), do: f
+  def main() do
+    h = fn x -> is_integer(x) end
+    IO.inspect(app(h, 1))
+    IO.inspect(app(first([h]), [2]))
+    IO.inspect(first([h]).(:a))
+  end
+end
+Main.main()

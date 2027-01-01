@@ -31,6 +31,8 @@ pub(crate) enum Onward {
     /// Code the compiler does not see, or a call here that cannot tell which
     /// function it enters.
     Unseen,
+    /// The callee of this call.
+    Called(CallSiteId),
 }
 
 #[derive(Debug)]
@@ -92,6 +94,8 @@ impl ValueFlow {
                     if check.can_fail() {
                         flow.go(*callee, Onward::Unseen);
                         flow.hand_over(args);
+                    } else {
+                        flow.go(*callee, Onward::Called(*callsite));
                     }
                     flow.follow_call(facts, types, *callsite, *value, args);
                 }

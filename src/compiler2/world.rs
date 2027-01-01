@@ -1560,11 +1560,10 @@ impl World {
         self.executable_facts.get(key)
     }
 
-    /// Whether an unseen caller may enter the callable, or `None` while nothing
-    /// has looked.
-    pub(crate) fn unseen_caller(&self, key: &CallableConstructionKey) -> Option<UnseenCaller> {
+    /// Who may enter the callable, or `None` while nothing has looked.
+    pub(crate) fn unseen_caller(&self, key: &CallableConstructionKey) -> Option<&UnseenCaller> {
         self.fact_revision(&FactKey::UnseenCaller(key.clone()))?;
-        self.unseen_callers.get(key).copied()
+        self.unseen_callers.get(key)
     }
 
     pub(crate) fn callable_construction_target(&self, key: &CallableConstructionTargetKey) -> Option<&ExecutableKey> {

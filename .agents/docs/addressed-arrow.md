@@ -241,9 +241,8 @@ position at a time and merging it in — lowers by union, uppers by meet. A
 position's WITNESS is its ARGUMENT: what the call actually supplied there, never
 the pattern restated. An uninhabited argument is a row no call can supply and is
 `Invalid`; ground disjointness is the structural gate's job, at the end of the
-walk. Five behaviors live here that the boolean subsumption surface
-(`key_subsumes_with`) cannot express, and are the reason contract matching is
-this calculator rather than that one:
+walk. Five behaviors live here that a yes-or-no subtype test cannot express, and
+are the reason contract matching is a calculator of its own:
 
 1. the `Known`/`Underconstrained`/`Invalid` trichotomy, not a bool;
 2. union-on-rebind (`merge_subst_union`) — a variable binding several witnesses
@@ -446,7 +445,7 @@ comparison of normalized forms.
   activation churn — alpha-equivalent signatures are one object.
 - **Cross-scope is the calculator.** When a generic caller threads its *own*
   `a1` into a callee's slot, the namespaces differ; compatibility is consistent-Σ
-  subsumption (`key_subsumes_with` / `match_arrow`), exactly as hard as it
+  subsumption (`match_arrow`), exactly as hard as it
   truly is.
 
 Names (`a`, `t`) and bounds (`when a: number`) are an ephemeral resolution

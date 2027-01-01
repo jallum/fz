@@ -1,0 +1,22 @@
+#---
+# purpose: "A closure that captures a number is called here, out of a list, by Enum.map and out of another closure, each time with another kind of value"
+# kind: run
+# oracle: self
+# oracle.stamp: cbb129d2b7b84c9e
+#---
+defmodule Main do
+  def main() do
+    n = 7
+    h = fn
+      x when is_integer(x) -> x + n
+      x -> {n, x}
+    end
+    IO.inspect(h.(1))
+    [g | _] = [h]
+    IO.inspect(g.("s"))
+    IO.inspect(Enum.map([1, :a, "b"], g))
+    s = fn -> h end
+    IO.inspect(s.().(2.5))
+  end
+end
+Main.main()
