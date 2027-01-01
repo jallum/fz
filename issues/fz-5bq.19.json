@@ -7,9 +7,15 @@
   "id": "fz-5bq.19",
   "labels": [],
   "parent": "fz-5bq",
+  "comments": [
+    {
+      "text": "EP PROPOSAL (1798830129): asks for the opposite of fz-i89 step 1; close as superseded, keeping its repro as a case to check (precision must come from the body's own typing). Needs the user's word; nothing changed.",
+      "timestamp": "2027-01-01T19:03:50Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A function's result is its body's type met with its @spec, not the body's type replacing it",
   "type": "bug",
-  "updated_at": "2026-12-02T23:52:46Z"
+  "updated_at": "2027-01-01T19:03:50Z"
 }
