@@ -4,9 +4,10 @@
 //! and fewer still when an answer about the settle's own nodes is kept until the settle ends.
 use super::*;
 use crate::kernel::bits::BasicBits;
+use crate::kernel::cell::ConsSig;
 use crate::kernel::conj::Conj;
 use crate::kernel::descr::Descr;
-use crate::kernel::sigs::{ConsSig, ListSig};
+use crate::kernel::sigs::ListSig;
 
 fn u(t: &mut Types, parts: &[Ty]) -> Ty {
     let mut acc = t.none();

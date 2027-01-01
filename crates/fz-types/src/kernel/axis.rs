@@ -136,12 +136,13 @@
 use std::collections::BTreeMap;
 
 use super::TyCtx;
+use super::cell::ConsSig;
 use super::conj::Conj;
 use super::descr::Descr;
 use super::dnf::is_dnf_top;
 use super::emptiness::{self, ListDenotation, NonEmptyLists};
 use super::map_line;
-use super::sigs::{ConsSig, ListSig, MapDomain, MapSig, ResourceSig, TupleSig};
+use super::sigs::{ListSig, MapDomain, MapSig, ResourceSig, TupleSig};
 use super::{Coord, Ty};
 
 /// Install one axis's clauses into an otherwise contentless descriptor. The
@@ -257,7 +258,7 @@ fn plain_sig<T>(clause: &Conj<T>) -> Option<&T> {
 /// over all their cells are ordered by their cells alone, so no question is
 /// put for them.
 fn heads_within(a: ConsSig, b: ConsSig, subtype: &dyn Fn(&Ty, &Ty) -> bool) -> bool {
-    (a.head == a.elem && b.head == b.elem) || subtype(&a.head, &b.head)
+    (a.head() == a.elem() && b.head() == b.elem()) || subtype(&a.head(), &b.head())
 }
 
 /// The one positive list sig of a clause that carries nothing else and keeps
@@ -319,10 +320,11 @@ pub(super) const LISTS: AxisView<ListSig> = AxisView {
                             (None, _) => true,
                             (Some(_), None) => false,
                             (Some(a), Some(b)) => {
-                                b.tail.is_none_or(|tail| a.tail.is_some_and(|ours| sub(&ours, &tail)))
-                                    && sub(&a.elem, &b.elem)
+                                b.tail()
+                                    .is_none_or(|tail| a.tail().is_some_and(|ours| sub(&ours, &tail)))
+                                    && sub(&a.elem(), &b.elem())
                                     && heads_within(a, b, sub)
-                                    && sub(&a.last, &b.last)
+                                    && sub(&a.last(), &b.last())
                             }
                         }
                 }
@@ -361,11 +363,11 @@ pub(super) const LISTS: AxisView<ListSig> = AxisView {
         let wider: Vec<_> = plain
             .iter()
             .filter_map(|theirs| theirs.cons)
-            .filter(|theirs| (subtype)(&ours.elem, &theirs.elem))
+            .filter(|theirs| (subtype)(&ours.elem(), &theirs.elem()))
             .collect();
         if wider
             .iter()
-            .any(|theirs| heads_within(ours, *theirs, subtype) && (subtype)(&ours.last, &theirs.last))
+            .any(|theirs| heads_within(ours, *theirs, subtype) && (subtype)(&ours.last(), &theirs.last()))
         {
             Coverage::Covered
         } else if wider.is_empty() {
@@ -379,7 +381,7 @@ pub(super) const LISTS: AxisView<ListSig> = AxisView {
     // together. If none accepts every later cell, a long enough list can
     // contain a cell outside each signature.
     plain_top: |cx, sigs| {
-        if sigs.iter().any(|s| s.cons.is_some_and(|c| c.tail.is_some())) {
+        if sigs.iter().any(|s| s.cons.is_some_and(|c| c.tail().is_some())) {
             return Coverage::Unproven;
         }
         if !sigs.iter().any(|sig| sig.empty) {
@@ -388,12 +390,12 @@ pub(super) const LISTS: AxisView<ListSig> = AxisView {
         let mut full_elements = sigs
             .iter()
             .filter_map(|sig| sig.cons)
-            .filter(|cons| is_full(cx, cons.elem))
+            .filter(|cons| is_full(cx, cons.elem()))
             .peekable();
         if full_elements.peek().is_none() {
             return Coverage::NotCovered;
         }
-        if full_elements.any(|cons| is_full(cx, cons.head) && ends_anywhere(cx, cons.last)) {
+        if full_elements.any(|cons| is_full(cx, cons.head()) && ends_anywhere(cx, cons.last())) {
             Coverage::Covered
         } else {
             Coverage::Unproven
@@ -432,12 +434,7 @@ pub(super) fn list_clause_of(denotation: ListDenotation, intern: &mut dyn FnMut(
     let elem = intern(elem);
     let positive = ListSig {
         empty: holds_empty,
-        cons: Some(ConsSig {
-            tail: None,
-            head: head.map_or(elem, &mut *intern),
-            elem,
-            last: intern(last),
-        }),
+        cons: Some(ConsSig::summary(head.map_or(elem, &mut *intern), elem, intern(last))),
     };
     Conj {
         pos: vec![positive],

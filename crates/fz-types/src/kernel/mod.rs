@@ -10,6 +10,7 @@ mod axis;
 mod bits;
 mod canon;
 mod capacity;
+mod cell;
 mod children;
 mod clash;
 mod closure_surface_var;
@@ -49,6 +50,7 @@ use crate::predicate::{
 
 use crate::types::{ClosureTypes as SharedClosureTypes, RenderTypes as SharedRenderTypes, Types as SharedTypes};
 use bits::BasicBits;
+use cell::ConsSig;
 use children::ChildRole;
 use memo::TyMemo;
 
@@ -76,9 +78,7 @@ use fz_runtime::module_name::ModuleName;
 use fz_runtime::module_name::{RESOURCE_PAYLOAD_FIELD, STRUCT_MODULE_FIELD};
 use map_line::{Slot, SlotKey};
 pub use sigs::MapDomain;
-use sigs::{
-    ArrowSig, ClosureLit, ConsSig, ListSig, MapDomains, MapField, MapSig, MergeSig, PosMeet, ResourceSig, TupleSig,
-};
+use sigs::{ArrowSig, ClosureLit, ListSig, MapDomains, MapField, MapSig, MergeSig, PosMeet, ResourceSig, TupleSig};
 
 /// Current resolved identity for a protocol-domain contract obligation.
 ///
@@ -1282,14 +1282,15 @@ impl Types {
         while at < clauses.len() {
             let Some((sig, cell, tail)) = Self::plain_cell(&clauses[at]).filter(|(_, cell, _)| {
                 // The head is asked about alone: both cells have the same one.
-                !self.coordinate_names_committing(cell.head, cell.head)
+                !self.coordinate_names_committing(cell.head(), cell.head())
             }) else {
                 at += 1;
                 continue;
             };
             let twin = (at + 1..clauses.len()).find_map(|next| {
                 let (other, other_cell, other_tail) = Self::plain_cell(&clauses[next])?;
-                (other_cell.head == cell.head && !self.coordinate_names_committing(tail, other_tail)).then_some((
+                let same_head = other_cell.head() == cell.head();
+                (same_head && !self.coordinate_names_committing(tail, other_tail)).then_some((
                     next,
                     other.empty,
                     other_tail,
@@ -1302,7 +1303,7 @@ impl Types {
             let either = self.union(tail, other_tail);
             let merged = ListSig {
                 empty: sig.empty || other_empty,
-                cons: Some(self.cell_sig(cell.head, either)),
+                cons: Some(ConsSig::exact(self, cell.head(), either)),
             };
             clauses.remove(next);
             clauses[at] = self.list_normal_form(Conj::pos_of(merged));
@@ -1314,7 +1315,7 @@ impl Types {
     fn plain_cell(clause: &Conj<ListSig>) -> Option<(ListSig, ConsSig, Ty)> {
         let sig = axis::plain_cons(clause)?;
         let cell = sig.cons?;
-        Some((sig, cell, cell.tail?))
+        Some((sig, cell, cell.tail()?))
     }
 
     /// Union the heads of cells that allow exactly the same tails. For summary
@@ -1333,12 +1334,13 @@ impl Types {
                 let Some(other) = axis::plain_cons(&clauses[next]).filter(|other| {
                     other.empty == sig.empty
                         && other.cons.zip(sig.cons).is_some_and(|(o, s)| {
-                            let same_elements = o.elem == s.elem;
-                            let positional = o.tail.is_some();
-                            o.tail == s.tail
-                                && o.last == s.last
-                                && (same_elements || (positional && !self.coordinate_names_committing(o.elem, s.elem)))
-                                && !self.coordinate_names_committing(o.head, s.head)
+                            let same_elements = o.elem() == s.elem();
+                            let positional = o.tail().is_some();
+                            o.tail() == s.tail()
+                                && o.last() == s.last()
+                                && (same_elements
+                                    || (positional && !self.coordinate_names_committing(o.elem(), s.elem())))
+                                && !self.coordinate_names_committing(o.head(), s.head())
                         })
                 }) else {
                     next += 1;
@@ -1348,9 +1350,9 @@ impl Types {
                     sig.cons.expect("a merged clause has cells"),
                     other.cons.expect("so has its twin"),
                 );
-                let head = self.union(own.head, theirs.head);
-                let elem = self.union(own.elem, theirs.elem);
-                sig.cons = Some(ConsSig { head, elem, ..own });
+                let head = self.union(own.head(), theirs.head());
+                let elem = self.union(own.elem(), theirs.elem());
+                sig.cons = Some(ConsSig::with_copies_as_written(own.tail(), head, elem, own.last()));
                 clauses.remove(next);
                 clauses[at] = Conj::pos_of(sig.clone());
             }
@@ -1392,8 +1394,8 @@ impl Types {
         if let ([sig], []) = (c.pos.as_slice(), c.neg.as_slice())
             && sig
                 .cons
-                .is_none_or(|cons| !self.descr(&cons.elem).looks_empty() && !self.descr(&cons.last).looks_empty())
-            && sig.cons.is_none_or(|cons| !self.descr(&cons.head).looks_empty())
+                .is_none_or(|cons| !self.descr(&cons.elem()).looks_empty() && !self.descr(&cons.last()).looks_empty())
+            && sig.cons.is_none_or(|cons| !self.descr(&cons.head()).looks_empty())
             && !self.terminator_carries_lists(sig)
         {
             return c;
@@ -1432,13 +1434,13 @@ impl Types {
         let Some(cell) = sig.cons else {
             return;
         };
-        let Some(tail) = cell.tail else {
+        let Some(tail) = cell.tail() else {
             return;
         };
-        if self.coordinate_names_committing(cell.elem, cell.last) {
+        if self.coordinate_names_committing(cell.elem(), cell.last()) {
             return;
         }
-        let list = ConsSig { tail: None, ..cell };
+        let list = ConsSig::summary(cell.head(), cell.elem(), cell.last());
         if self.cons_tail(list) == tail {
             sig.cons = Some(list);
         }
@@ -1454,22 +1456,22 @@ impl Types {
         let Some((p, n)) = positive.cons.zip(negative.cons) else {
             return clause;
         };
-        let Some((pt, nt)) = p.tail.zip(n.tail) else {
+        let Some((pt, nt)) = p.tail().zip(n.tail()) else {
             return clause;
         };
-        if (p.head != n.head && pt != nt)
+        if (p.head() != n.head() && pt != nt)
             || !self.ctx().recursion.committing.is_empty()
-            || [p.head, n.head, pt, nt].iter().any(|t| self.has_vars(t))
+            || [p.head(), n.head(), pt, nt].iter().any(|t| self.has_vars(t))
         {
             return clause;
         }
         let (head, tail) = if pt == nt {
-            (self.difference(p.head, n.head), pt)
+            (self.difference(p.head(), n.head()), pt)
         } else {
-            (p.head, self.difference(pt, nt))
+            (p.head(), self.difference(pt, nt))
         };
         let empty = positive.empty && !negative.empty;
-        let cons = (!self.is_empty(&head) && !self.is_empty(&tail)).then(|| self.cell_sig(head, tail));
+        let cons = (!self.is_empty(&head) && !self.is_empty(&tail)).then(|| ConsSig::exact(self, head, tail));
         Conj::pos_of(ListSig { empty, cons })
     }
 
@@ -1480,7 +1482,7 @@ impl Types {
             .iter()
             .chain(&c.neg)
             .filter_map(|sig| sig.cons)
-            .any(|cons| self.is_committing(cons.last) || self.names_committing(self.descr(&cons.last)))
+            .any(|cons| self.is_committing(cons.last()) || self.names_committing(self.descr(&cons.last())))
     }
 
     /// Whether interning what `denotation` spells would build a type that
@@ -1530,14 +1532,14 @@ impl Types {
             .iter()
             .chain(&c.neg)
             .filter_map(|sig| sig.cons)
-            .any(|cons| self.has_vars(&cons.head) || self.has_vars(&cons.elem) || self.has_vars(&cons.last))
+            .any(|cons| self.has_vars(&cons.head()) || self.has_vars(&cons.elem()) || self.has_vars(&cons.last()))
     }
 
     /// Whether a sig's terminator still holds lists of its own, as one does
     /// after a substitution writes a list type into a terminator variable.
     fn terminator_carries_lists(&self, sig: &ListSig) -> bool {
         sig.cons.is_some_and(|cons| {
-            let lists = &self.descr(&cons.last).lists;
+            let lists = &self.descr(&cons.last()).lists;
             !lists.is_empty() && !matches!(lists.as_slice(), [only] if only.pos.len() == 1 && only.neg.is_empty() && only.pos[0].is_exact_empty())
         })
     }
@@ -1552,13 +1554,8 @@ impl Types {
                 continue;
             }
             let cons = sig.cons.expect("a terminator carrying lists belongs to a cons");
-            let (elem, last) = self.fold_tail(cons.elem, cons.last);
-            sig.cons = Some(ConsSig {
-                tail: cons.tail,
-                head: cons.head,
-                elem,
-                last,
-            });
+            let (elem, last) = self.fold_tail(cons.elem(), cons.last());
+            sig.cons = Some(ConsSig::summary(cons.head(), elem, last));
         }
         c
     }
@@ -2257,23 +2254,13 @@ impl Types {
         let mut d = Descr::unbranded();
         d.lists.push(Conj::pos_of(ListSig {
             empty: false,
-            cons: Some(self.cell_sig(head, tail)),
+            cons: Some(ConsSig::exact(self, head, tail)),
         }));
         self.intern(d)
     }
 
-    fn cell_sig(&mut self, head: Ty, tail: Ty) -> ConsSig {
-        let (elem, last) = self.fold_tail(head, tail);
-        ConsSig {
-            head,
-            elem,
-            last,
-            tail: Some(tail),
-        }
-    }
-
     fn cons_tail(&mut self, cons: ConsSig) -> Ty {
-        match cons.tail {
+        match cons.tail() {
             Some(tail) => tail,
             None => {
                 let cx = self.ctx();
@@ -2772,7 +2759,7 @@ impl Types {
     /// is a non-empty list.
     pub fn list_tail_type(&mut self, a: &Ty) -> Ty {
         if let [clause] = self.descr(a).lists.as_slice()
-            && let Some(tail) = axis::plain_cons(clause).and_then(|sig| sig.cons?.tail)
+            && let Some(tail) = axis::plain_cons(clause).and_then(|sig| sig.cons?.tail())
         {
             return tail;
         }
@@ -2808,7 +2795,7 @@ impl Types {
                 !sig.empty
                     && sig
                         .cons
-                        .and_then(|cons| cons.tail)
+                        .and_then(|cons| cons.tail())
                         .is_some_and(|tail| cx.attrs(&tail).has_finite_spine())
             })
     }
@@ -3451,7 +3438,7 @@ impl Types {
             .flat_map(|c| &mut c.pos)
             .filter_map(|s| s.cons.as_mut())
         {
-            cell.tail = None;
+            *cell = ConsSig::summary(cell.head(), cell.elem(), cell.last());
         }
         self.intern(summary)
     }
@@ -4118,8 +4105,8 @@ impl Types {
         for conj in &descr.lists {
             for sig in &conj.pos {
                 if let Some(cons) = sig.cons {
-                    self.collect_protocol_domain_obligations(cons.elem, seen, obligations);
-                    self.collect_protocol_domain_obligations(cons.last, seen, obligations);
+                    self.collect_protocol_domain_obligations(cons.elem(), seen, obligations);
+                    self.collect_protocol_domain_obligations(cons.last(), seen, obligations);
                 }
             }
         }
@@ -4459,8 +4446,10 @@ impl Types {
                 continue;
             };
             cells.push(ConsQuestion {
-                head: self.runtime_type_predicate_along(&cons.head, entered),
-                tail: cons.tail.map(|tail| self.runtime_type_predicate_along(&tail, entered)),
+                head: self.runtime_type_predicate_along(&cons.head(), entered),
+                tail: cons
+                    .tail()
+                    .map(|tail| self.runtime_type_predicate_along(&tail, entered)),
             });
         }
         if cells.is_empty() {
@@ -5707,7 +5696,7 @@ fn list_element_type(cx: TyCtx<'_>, d: &Descr) -> Descr {
         let Some(conses) = conj.pos.iter().map(|sig| sig.cons).collect::<Option<Vec<_>>>() else {
             continue;
         };
-        let clause = meet_of(conses.iter().map(|cons| cx.descr(&cons.elem)));
+        let clause = meet_of(conses.iter().map(|cons| cx.descr(&cons.elem())));
         let clause = clause.unwrap_or_else(|| Cow::Owned(Descr::any()));
         joined = joined.union(cx, &clause);
     }
@@ -6496,11 +6485,11 @@ fn runtime_list_sig(
     let Some(cons) = sig.cons else {
         return Some(sig);
     };
-    let elem = runtime_envelope(types, cons.elem, polarity, purpose, bounds);
-    let head = if cons.head == cons.elem {
+    let elem = runtime_envelope(types, cons.elem(), polarity, purpose, bounds);
+    let head = if cons.head() == cons.elem() {
         elem
     } else {
-        runtime_envelope(types, cons.head, polarity, purpose, bounds)
+        runtime_envelope(types, cons.head(), polarity, purpose, bounds)
     };
     // A run-time test never reaches a list's terminator: it reads cells, and
     // a cell holds its tail, not what the tail ends in. So a value that
@@ -6509,19 +6498,20 @@ fn runtime_list_sig(
     let last = if purpose == RuntimeEnvelopePurpose::Predicate && polarity == RuntimeEnvelopePolarity::Positive {
         types.core.terminator
     } else {
-        runtime_envelope(types, cons.last, polarity, purpose, bounds)
+        runtime_envelope(types, cons.last(), polarity, purpose, bounds)
     };
     if types.is_empty(&head) || types.is_empty(&elem) || types.is_empty(&last) {
         return sig.empty.then(ListSig::empty);
     }
     Some(ListSig {
         empty: sig.empty,
-        cons: Some(ConsSig {
-            tail: cons.tail.map(|t| runtime_envelope(types, t, polarity, purpose, bounds)),
+        cons: Some(ConsSig::with_copies_as_written(
+            cons.tail()
+                .map(|t| runtime_envelope(types, t, polarity, purpose, bounds)),
             head,
             elem,
             last,
-        }),
+        )),
     })
 }
 
@@ -6785,8 +6775,7 @@ fn forget_list_heads(t: &mut Types, a: Ty, map_value: fn(&mut Types, &Ty) -> Ty)
         .flat_map(|conj| conj.pos.iter_mut())
         .filter_map(|sig| sig.cons.as_mut())
     {
-        cons.tail = None;
-        cons.head = cons.elem;
+        *cons = ConsSig::homogeneous(cons.elem(), cons.last());
     }
     forgotten.map_positive_children(&mut |ty, role| match role {
         ChildRole::Value => map_value(t, &ty),
@@ -6833,8 +6822,8 @@ fn refine_widen_uncached(t: &mut Types, a: Ty, b: Ty) -> Ty {
     ) {
         let cons = match (l.cons, r.cons) {
             (Some(l), Some(r)) => Some(ConsSig::homogeneous(
-                t.refine_widen(&l.elem, &r.elem),
-                t.union(l.last, r.last),
+                t.refine_widen(&l.elem(), &r.elem()),
+                t.union(l.last(), r.last()),
             )),
             (cons, None) | (None, cons) => cons,
         };
@@ -7027,8 +7016,8 @@ fn aligned_children(t: &Types, any: Ty, pat: &Descr, wit: &Descr, side: BindingS
     if let (Some(ps), Some(ws)) = (pat.as_pure_list(any, terminator), wit.as_pure_list(any, terminator))
         && let (Some(p), Some(w)) = (ps.cons, ws.cons)
     {
-        children.push((p.elem, w.elem, side));
-        children.push((p.last, w.last, side));
+        children.push((p.elem(), w.elem(), side));
+        children.push((p.last(), w.last(), side));
     }
     if let (Some(ps), Some(ws)) = (pat.pure_resource(any), wit.pure_resource(any)) {
         children.push((ps.payload, ws.payload, side));

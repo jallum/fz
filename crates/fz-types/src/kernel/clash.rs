@@ -47,6 +47,7 @@
 use std::rc::Rc;
 
 use super::MapKey;
+use super::cell::ConsSig;
 use super::descr::Descr;
 use super::{Ty, TypeVarId, Types, is_struct_module_key};
 use crate::fast_hash::{HashMap, HashSet};
@@ -119,13 +120,13 @@ impl Pf {
             for conj in &d.lists {
                 for sig in &conj.pos {
                     if let Some(cons) = sig.cons {
-                        match cons.tail {
+                        match cons.tail() {
                             Some(tail) => add(
                                 &mut heads,
-                                cell_head(types, cons.head),
-                                vec![Some(cons.head), Some(tail)],
+                                cell_head(types, cons.head()),
+                                vec![Some(cons.head()), Some(tail)],
                             ),
-                            None => add(&mut heads, Head::List, vec![Some(cons.elem), Some(cons.last)]),
+                            None => add(&mut heads, Head::List, vec![Some(cons.elem()), Some(cons.last())]),
                         }
                     }
                 }
@@ -547,9 +548,9 @@ impl Types {
         for conj in &mut d.lists {
             for sig in conj.pos.iter_mut().chain(conj.neg.iter_mut()) {
                 if let Some(cons) = sig.cons
-                    && let Some(tail) = cons.tail
+                    && let Some(tail) = cons.tail()
                 {
-                    sig.cons = Some(self.cell_sig(cons.head, tail));
+                    sig.cons = Some(ConsSig::exact(self, cons.head(), tail));
                 }
             }
         }
@@ -674,7 +675,7 @@ impl Types {
         let Some(mut sigs) = super::axis::plain_sigs(&d.lists) else {
             return;
         };
-        sigs.retain(|sig| sig.cons.is_none_or(|cons| cons.tail.is_none()));
+        sigs.retain(|sig| sig.cons.is_none_or(|cons| cons.tail().is_none()));
         if sigs.len() < 2 {
             return;
         }
@@ -682,8 +683,8 @@ impl Types {
         let mut elem = self.none();
         let mut last = self.none();
         for cons in sigs.into_iter().filter_map(|sig| sig.cons) {
-            elem = self.union(elem, cons.elem);
-            last = self.union(last, cons.last);
+            elem = self.union(elem, cons.elem());
+            last = self.union(last, cons.last());
         }
         let summary = if empty {
             Descr::list_of(elem, last)
@@ -783,20 +784,18 @@ impl Types {
         for conj in &mut d.lists {
             for sig in &mut conj.pos {
                 if let Some(cons) = &mut sig.cons {
-                    if let Some(previous) = cons.tail {
-                        let cell = [cell_head(self, cons.head)];
-                        let head = at(self, &cell, 0, cons.head);
+                    if let Some(previous) = cons.tail() {
+                        let cell = [cell_head(self, cons.head())];
+                        let head = at(self, &cell, 0, cons.head());
                         let tail = at(self, &cell, 1, previous);
-                        if head != cons.head || tail != previous {
-                            *cons = self.cell_sig(head, tail);
+                        if head != cons.head() || tail != previous {
+                            *cons = ConsSig::exact(self, head, tail);
                         }
                         continue;
                     }
-                    let elem = at(self, &[Head::List], 0, cons.elem);
-                    let last = at(self, &[Head::List], 1, cons.last);
-                    cons.elem = elem;
-                    cons.head = cons.elem;
-                    cons.last = last;
+                    let elem = at(self, &[Head::List], 0, cons.elem());
+                    let last = at(self, &[Head::List], 1, cons.last());
+                    *cons = ConsSig::homogeneous(elem, last);
                 }
             }
         }

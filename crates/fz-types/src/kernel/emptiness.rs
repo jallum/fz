@@ -4,9 +4,10 @@ use crate::types::ClosureTarget;
 use std::borrow::Cow;
 use std::ops::ControlFlow;
 
+use super::cell::ConsSig;
 use super::conj::Conj;
 use super::descr::Descr;
-use super::sigs::{ArrowSig, ClosureLit, ConsSig, ListSig, ResourceSig, TupleSig};
+use super::sigs::{ArrowSig, ClosureLit, ListSig, ResourceSig, TupleSig};
 use super::split::{Coordinate, Pieces, clause_pieces, inhabited_pieces, summary_tails};
 use super::{Coord, Ty, TyCtx};
 use std::rc::Rc;
@@ -90,11 +91,11 @@ pub(super) enum Factor {
 impl Factor {
     /// What follows a cell's first cell.
     pub(super) fn tails_of(cell: ConsSig) -> Self {
-        match cell.tail {
+        match cell.tail() {
             Some(tail) => Self::Type(tail),
             None => Self::SummaryTails {
-                elem: cell.elem,
-                last: cell.last,
+                elem: cell.elem(),
+                last: cell.last(),
             },
         }
     }
@@ -341,11 +342,11 @@ fn positive_fragment<'a>(cx: TyCtx<'a>, c: &Conj<ListSig>) -> Option<Fragment<'a
     let mut last = Evidence::Unconstrained;
     for p in &c.pos {
         let cons = p.cons?;
-        if cons.head != cons.elem {
-            head = head.meet(cx, cons.head);
+        if cons.head() != cons.elem() {
+            head = head.meet(cx, cons.head());
         }
-        elem = elem.meet(cx, cons.elem);
-        last = last.meet(cx, cons.last);
+        elem = elem.meet(cx, cons.elem());
+        last = last.meet(cx, cons.last());
     }
     let elem_met = elem.fragment(Descr::any)?;
     let last = last.fragment(Descr::any_terminator)?.into_cow(cx);
@@ -418,11 +419,11 @@ enum CutReach {
 }
 
 fn cut_reach(cx: TyCtx<'_>, fragment: &Fragment<'_>, cut: ConsSig) -> CutReach {
-    if !cx.element_differences.is_empty(cx, &fragment.elem, cut.elem) {
+    if !cx.element_differences.is_empty(cx, &fragment.elem, cut.elem()) {
         return CutReach::Smaller;
     }
-    let covers_head = (fragment.head.is_none() && cut.head == cut.elem)
-        || fragment.head_or_elem(cx).diff(cx.descr(&cut.head)).is_empty(cx);
+    let covers_head = (fragment.head.is_none() && cut.head() == cut.elem())
+        || fragment.head_or_elem(cx).diff(cx.descr(&cut.head())).is_empty(cx);
     if covers_head {
         CutReach::Covers
     } else {
@@ -449,8 +450,8 @@ fn surviving_terminators<'f>(
     let mut rectangles: Vec<[&Descr; 2]> = Vec::new();
     for (cut, reach) in cuts {
         match reach {
-            CutReach::Covers => last = Cow::Owned(last.diff(cx.descr(&cut.last))),
-            CutReach::Rectangle => rectangles.push([cx.descr(&cut.head), cx.descr(&cut.last)]),
+            CutReach::Covers => last = Cow::Owned(last.diff(cx.descr(&cut.last()))),
+            CutReach::Rectangle => rectangles.push([cx.descr(&cut.head()), cx.descr(&cut.last())]),
             CutReach::Smaller => {}
         }
     }
@@ -496,11 +497,11 @@ pub(crate) fn list_denotation(cx: TyCtx<'_>, c: &Conj<ListSig>) -> Option<ListDe
         if matches!(reach, CutReach::Covers) {
             continue;
         }
-        let cut_elem = fragment.elem.descr(cx).intersect(cx.descr(&n.elem));
+        let cut_elem = fragment.elem.descr(cx).intersect(cx.descr(&n.elem()));
         if cut_elem.is_empty(cx) {
             continue;
         }
-        let cut_last = fragment.last.intersect(cx.descr(&n.last));
+        let cut_last = fragment.last.intersect(cx.descr(&n.last()));
         if cut_last.is_empty(cx) {
             continue;
         }
@@ -542,17 +543,17 @@ fn absorb_whole_cuts(cx: TyCtx<'_>, fragment: &mut Fragment<'_>, cuts: &[(ConsSi
         for (cut, _) in cuts {
             match cut_reach(cx, fragment, *cut) {
                 CutReach::Covers => {
-                    let rest = fragment.last.diff(cx.descr(&cut.last));
+                    let rest = fragment.last.diff(cx.descr(&cut.last()));
                     if !fragment.last.is_subtype(cx, &rest) {
                         fragment.last = Cow::Owned(rest);
                         moved = true;
                     }
                 }
                 CutReach::Rectangle
-                    if fragment.last.diff(cx.descr(&cut.last)).is_empty(cx)
-                        && !fragment.head_or_elem(cx).is_disjoint(cx, cx.descr(&cut.head)) =>
+                    if fragment.last.diff(cx.descr(&cut.last())).is_empty(cx)
+                        && !fragment.head_or_elem(cx).is_disjoint(cx, cx.descr(&cut.head())) =>
                 {
-                    let rest = fragment.head_or_elem(cx).diff(cx.descr(&cut.head));
+                    let rest = fragment.head_or_elem(cx).diff(cx.descr(&cut.head()));
                     fragment.head = Some(Coord::Built(Box::new(rest)));
                     moved = true;
                 }
@@ -568,10 +569,10 @@ fn absorb_whole_cuts(cx: TyCtx<'_>, fragment: &mut Fragment<'_>, cuts: &[(ConsSi
 /// The first cells a subtraction takes out of the fragment: `Some(None)` when
 /// it takes them from all of `cut_elem`, and `None` when it takes none.
 fn cut_head(cx: TyCtx<'_>, fragment: &Fragment<'_>, cut: ConsSig, cut_elem: &Descr) -> Option<Option<Descr>> {
-    if fragment.head.is_none() && cut.head == cut.elem {
+    if fragment.head.is_none() && cut.head() == cut.elem() {
         return Some(None);
     }
-    let met = fragment.head_or_elem(cx).intersect(cx.descr(&cut.head));
+    let met = fragment.head_or_elem(cx).intersect(cx.descr(&cut.head()));
     if met.is_empty(cx) {
         return None;
     }
@@ -608,7 +609,7 @@ fn two_exact_cells(c: &Conj<ListSig>) -> Option<(ConsSig, ConsSig)> {
         return None;
     }
     let (a, b) = (a.cons?, b.cons?);
-    (a.tail.is_some() && b.tail.is_some()).then_some((a, b))
+    (a.tail().is_some() && b.tail().is_some()).then_some((a, b))
 }
 
 pub(crate) fn list_clause_empty(cx: TyCtx<'_>, c: &Conj<ListSig>) -> bool {
@@ -617,7 +618,7 @@ pub(crate) fn list_clause_empty(cx: TyCtx<'_>, c: &Conj<ListSig>) -> bool {
     }
     if c.has_exact_tail() {
         if let Some((a, b)) = two_exact_cells(c) {
-            return cx.descr(&a.head).is_disjoint(cx, cx.descr(&b.head))
+            return cx.descr(&a.head()).is_disjoint(cx, cx.descr(&b.head()))
                 || super::split::cell_tails(cx, a).is_disjoint(cx, &super::split::cell_tails(cx, b));
         }
         return super::split::list_clause_pieces(cx, c, &mut FirstPiece).is_continue();
