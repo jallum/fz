@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T16:17:18Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "merge_clauses_that_differ_only_in_head stores the cell's copies as written: go through exact() and the ids it moves are named",
   "type": "bug",
-  "updated_at": "2027-01-01T16:17:18Z"
+  "updated_at": "2027-01-01T16:17:19Z"
 }
