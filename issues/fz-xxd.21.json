@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "callables",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T01:49:04Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "externs.md spells the variadic fixed-string type cstring; the only accepted spelling is c_string",
   "type": "task",
-  "updated_at": "2027-01-01T01:49:04Z"
+  "updated_at": "2027-01-01T01:49:05Z"
 }
