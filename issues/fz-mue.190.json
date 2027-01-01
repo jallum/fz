@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T17:37:53Z",
+  "description": "Source: bugs-and-cleanup finding 1798825014 (probes fz-probes/mue182/edge/\u003cname\u003e.{exs,fz}, mue182/more/; Elixir 1.19.5 vs fz; pre-existing; found while building fz-mue.182). Board searched (module body, @a(), __DIR__, interpolation, underscored, parse_attribute_item, quote binds): nothing equal. CASE v06: '_y = x; _y': Elixir warns when an underscored variable is read after being set; fz does not. (Searched only the keyword underscored.) Relates fz-mue.182/.183 (warnings family). DONE WHEN: a fixture shows the warning as Elixir does.",
+  "id": "fz-mue.190",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "An underscored variable read after it is set warns as Elixir does",
+  "type": "bug",
+  "updated_at": "2027-01-01T17:37:53Z"
+}
