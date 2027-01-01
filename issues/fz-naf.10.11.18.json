@@ -9,9 +9,15 @@
   "id": "fz-naf.10.11.18",
   "labels": [],
   "parent": "fz-naf.10.11",
+  "comments": [
+    {
+      "text": "BLOCKED ON THE USER'S DECISION (json finding 1798819900, CORRECTION to the proposal behind .17/.18): the function findings are NOT accidental construction faults but a DOCUMENTED DESIGN EXCEPTION: crates/fz-types/src/kernel/axis.rs:91-125 (develop 542481ceb): 'the callable axis is excluded' from absorption on three measured facts: an arrow carries MORE than the set it denotes and each surplus has a reader: (1) a lit-free arrow is how the compiler writes a RECORD (ActivationKey keeps inputs and result as an arrow's params and result and reads them back with arrow_params; a resolved @spec likewise); (2) a lit-bearing arrow's args/ret are evidence subtyping does not read (two specializations of one lambda are mutual subtypes, kept apart on purpose; pinned by semantic activation_input_rows_keep_arrows_that_differ_only_where_subtyping_is_blind); (3) a closure literal's capture layout (types_test keeps_a_subsumed_closure_alternative_when_nothing_is_recursive asserts assert_ne!(joined, over_any) AND is_equivalent(joined, over_any)). mod.rs:1240-1245 says the same of idle negatives. So 36 of the 44 same-meaning-different-id checks are the kernel deliberately giving two ids to one set: the design question is 'is a record a type?': JSON puts it to the user. NOT DETERMINED: whether dropping an idle NEGATIVE on an arrow (the 30 arity cases) loses anything a reader takes back out: needs a read of who reads arrow negatives BEFORE anyone builds .17. Do NOT build until the user answers.",
+      "timestamp": "2027-01-01T16:11:56Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "any or a function is any; a function union drops an alternative another contains",
   "type": "bug",
-  "updated_at": "2027-01-01T16:10:52Z"
+  "updated_at": "2027-01-01T16:11:56Z"
 }
