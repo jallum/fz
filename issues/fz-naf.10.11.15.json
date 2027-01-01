@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T16:01:08Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "One region, one cell: region_proof and the native backend build the same thing one way",
   "type": "bug",
-  "updated_at": "2027-01-01T16:01:08Z"
+  "updated_at": "2027-01-01T16:01:17Z"
 }
