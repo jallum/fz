@@ -57,11 +57,15 @@
     {
       "text": "READING A MEASURED (elixir-parity, 2026-12-31; develop 84f61e275; fz-probes/i89/READING-A-COST.md; counts, instrumentation reverted). (A) the spec types the body, every use of an outside value counts: 532 functions flagged (394 lib, 138 fixture); 1650 of 1653 judged fixtures stop compiling, 1011 of which Elixir runs. To clear it: 341 lib edits (183 guards, 122 wider specs, 34 per-clause specs on raise-only clauses, 2 others) and 12 compiler fixes (C1-C9, C11, C13, new C14). After all of them 70 fixtures / 49 Elixir runs still need their own code changed (75 functions need a guard, 40 need a wider spec because no guard can check list elements, improper tails or map shapes). Exempting raise-only clauses and reading a list spec as maybe_improper_list leaves 948 / 726 before edits. Taken to the user next with (B).",
       "timestamp": "2027-01-01T02:03:26Z"
+    },
+    {
+      "text": "ELIXIR PARITY, 2026-12-31: asked (A) spec types the body vs (B) body typed by what arrives, recommending (B), the user replied (verbatim): 'If we type by what arrives and there's a spec that disagrees, what happens?' NOT a decision; being answered. New evidence, fz-probes/i89/disagree/ (build cc9af7b62 = develop 9bb698e45 + ugf.29 + ugf.5; not run on plain develop): c_any.fz (@spec trim(binary) :: binary, last clause def trim(b), do: b, called with 1 received by message): interp prints 1 / true, run and build exit 139 (segfault); Elixir prints 1 / false. e_return_any.fz (@spec arrive() :: integer returning :oops from receive): interp :oops / true, run prints 3 / true; Elixir :oops / false. f_guarded.fz (when is_binary(b)): FunctionClauseError on interp, run and Elixir alike.",
+      "timestamp": "2027-01-01T03:59:29Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A caller trusts only a @spec result that something proved",
   "type": "bug",
-  "updated_at": "2027-01-01T02:03:26Z"
+  "updated_at": "2027-01-01T03:59:29Z"
 }
