@@ -7,9 +7,15 @@
   "id": "fz-8bz.13",
   "labels": [],
   "parent": "fz-8bz",
+  "comments": [
+    {
+      "text": "WITNESS (elixir-parity, 2027-01-01; from fz-ugf.29/#1739): a program that defines its own plain module FunctionClauseError (no defexception) is refused with resolve/not-a-struct pointing at \u003cgenerated\u003e, not at the program's defmodule. Before #1739 it was refused with resolve/unknown-import.",
+      "timestamp": "2027-01-01T15:30:26Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "An error found in generated code points at the source that caused it",
   "type": "bug",
-  "updated_at": "2026-12-02T03:09:37Z"
+  "updated_at": "2027-01-01T15:30:26Z"
 }
