@@ -79,9 +79,9 @@
       "timestamp": "2027-01-01T19:02:50Z"
     }
   ],
-  "priority": 2,
+  "priority": 1,
   "status": "open",
-  "title": "[BUG] A caller trusts only a @spec result that something proved",
+  "title": "A caller trusts only a @spec result that something proved (step 1: no trust in an unproven spec return)",
   "type": "bug",
-  "updated_at": "2027-01-01T19:02:50Z"
+  "updated_at": "2027-01-01T19:02:52Z"
 }
