@@ -17,11 +17,15 @@
     {
       "text": "COORDINATOR 2027-01-01: witness VERIFIED in isolation (fz-probes/ugf22/callsite_arm_tie_develop.fz): Elixir 1.19.5 prints {:held, 1} for the 4th pair {%{a: 1}, :a}; fz (older develop build, 542481ceb era) prints {:on, %{a: 1}}: a LIVE silent wrong answer. Raised to P1; assigned elixir-parity (was: Remediation after .85; Remediation told and may object); blocks fz-ugf.22. EP edits callsite_dispatch.rs only after confirming nobody holds it.",
       "timestamp": "2027-01-01T17:55:14Z"
+    },
+    {
+      "text": "DESIGN + PROTOTYPE (elixir-parity, 2027-01-01; fz-probes/62-94/PAPER.md; branch fz-9zq.62.94/spike, local, develop 656a4d198). Arms of one callee that no order of run-time tests can keep apart are joined into one arm before any activation is keyed, computed from the call's own rows, so arrival order cannot choose the body. Result: wrong orderings 20 -\u003e 0 of 720 (also 0 with fz-ugf.22 on top); uncovered same-callee ties at call sites 71 -\u003e 0; 1948 fixtures on interp differ from develop only in the new fixture; over 71 programs jobs 238129 -\u003e 236122, activations 20111 -\u003e 19773. NOT READY: distiller derivations 19978 -\u003e 21248 (over the ceiling; a retired activation is seeded again late), 3 lib pins move, construction wrappers still hold 2 uncovered ties, and 3 ties between different callees are unproven. CORRECTION PENDING: my earlier comment says 44 wrong orderings on develop; this probe measures 20; being reconciled.",
+      "timestamp": "2027-01-01T18:40:41Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A dispatch whose arms share one runtime question and hold disjoint surfaces sends every value to the first",
   "type": "bug",
-  "updated_at": "2027-01-01T17:55:14Z"
+  "updated_at": "2027-01-01T18:40:41Z"
 }
