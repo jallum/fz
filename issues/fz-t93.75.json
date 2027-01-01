@@ -23,11 +23,15 @@
     {
       "text": "ROW JIT_ARENA_BYTES = 2 GiB (clif.rs:72): verdict (d) REPRESENTATION (a platform reach), LOUD at its edge, no answer changes (B\u0026C 1798706584): one address-space reservation (committed lazily) for a JIT module's code and data sized by the reach of pc-relative data addressing (signed 32-bit page distance; pipeline.md:1628); only fz2 run (JIT) uses it. PROBE: at 1 MiB, 00382, 00571 and the three largest fixtures (02274, 02326, 01994) compile and run; at 64 KiB the four larger ones stop with exit 1, no stdout, stderr 'fz2 run: compiler2 root 0 JIT compile failed: codegen: ... pre-allocated jit memory region exhausted' (cranelift-jit 0.137.2): no fallback, no wrong answer; the corpus's largest program fits in 1 MiB: the limit is three orders of magnitude above anything compiled. No ticket. Both UNDECIDED rows now decided (LITERAL_FIELD_BITS (d); JIT_ARENA_BYTES (d)).",
       "timestamp": "2026-12-31T08:43:11Z"
+    },
+    {
+      "text": "2026-12-31/2027-01-01 delete-and-measure of PRODUCT_DRIVE_BUDGET (fz-engine-2, for fz-t93.73; patch fz-probes/t93_73/no_budget.diff sets it to u64::MAX, which lifts both the request budget and the per-fact job budget it feeds), at develop 84f61e275, debug opt-level 1: (1) fixture_matrix 5771 passed / 0 failed (142.7 s); (2) 192 sample streams plus the distiller: product requests, evaluations, re-runs and polled counts identical to the stock build (136,793 requests); (3) largest single drive in the sample is 02047 at 21,773 requests (44% of 50,000), then the distiller at 12,270. So in this sample it is kind (b): it only ever stops loudly and no compile reaches it. Not run: lib, workspace, the budget-seam tests (they pass their own small budgets). Removal ledger if it goes: PRODUCT_DRIVE_BUDGET; ProductDriveError::{request_budget_exhausted, fact_wait_budget_exceeded} in 3 impls (compiler.rs, jobs/backend.rs, transport_contract_test.rs); test_support::drive_root_backend_product_with_budgets; their tests in product_drive_test.rs; ProductDriveReport.budget.",
+      "timestamp": "2027-01-01T17:13:39Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Every analysis cap is found, sorted, and each that changes an answer is removed with the bug it hides",
   "type": "task",
-  "updated_at": "2026-12-31T08:43:11Z"
+  "updated_at": "2027-01-01T17:13:39Z"
 }
