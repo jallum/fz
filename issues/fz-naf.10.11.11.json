@@ -13,9 +13,15 @@
   "id": "fz-naf.10.11.11",
   "labels": [],
   "parent": "fz-naf.10.11",
+  "comments": [
+    {
+      "text": "USER (1 Jan), verbatim, on PR #1745 (fz-naf.10.11.10): 'looks good, stack the next on top.' JSON's reading: build .11 on top of 435efc9f9 as a stacked draft PR.",
+      "timestamp": "2027-01-01T16:24:48Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A cell rebuilt by substitution is built from its head and tail",
   "type": "bug",
-  "updated_at": "2027-01-01T16:10:54Z"
+  "updated_at": "2027-01-01T16:24:48Z"
 }
