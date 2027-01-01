@@ -7,7 +7,6 @@
   "blocks": [
     "fz-5bq.4",
     "fz-fzm",
-    "fz-i89",
     "fz-sc8.317",
     "fz-w0l"
   ],
@@ -20,5 +19,5 @@
   "status": "open",
   "title": "A Stream.map chain whose stages have different domains compiles: each stage sees only its predecessor's output",
   "type": "bug",
-  "updated_at": "2026-12-23T19:46:34Z"
+  "updated_at": "2027-01-01T19:02:54Z"
 }

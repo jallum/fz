@@ -2,7 +2,6 @@
   "assignee": "",
   "blocked_by": [
     "fz-5bq.64",
-    "fz-sc8.354",
     "fz-sc8.418"
   ],
   "blocks": [
@@ -83,5 +82,5 @@
   "status": "open",
   "title": "A caller trusts only a @spec result that something proved (step 1: no trust in an unproven spec return)",
   "type": "bug",
-  "updated_at": "2027-01-01T19:02:52Z"
+  "updated_at": "2027-01-01T19:02:54Z"
 }
