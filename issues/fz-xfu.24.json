@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T00:12:26Z",
+  "description": "Source: remediation finding 1798762301 (designing fz-xfu.14). VERIFIED by the coordinator on a clean develop 84f61e275 build (Callables' control arm, fz-xxd18-control/target/release/fz2), interp AND run, against Elixir 1.19.5: program fz-probes/none-unknown/xfu14/adversarial/int_then_list.fz: h = fn x -\u003e is_integer(x) end; h.(1); [g | _] = [h]; g.([1, 2]); g.(:a): fz prints true true true (exit 0), Elixir true false false. int_then_string.fz: fz :one :other :other, Elixir :one :ess :other (a closure with clauses 1 / \"s\" / _ takes the _ clause). Native also prints a garbage tuple for {x, x} called with a string (int_then_float_sent etc.). SILENT WRONG ANSWERS, same class as fz-xfu.10. CAUSE (Remediation, code + experiment): the closure's general entry has a parameter no visible call typed; ground_dispatch_surfaces fills it from the OTHER call's types, so the second call runs the version built for the first. NOT CHECKED: when it began; whether a library fixture hits it. Board searched (ground_dispatch_surfaces, called directly, version built for, general entry): nothing equal; fz-xfu.13 is the sent-function case, fz-xfu.14 the materialise case, shared root (one rule in Remediation's prototype fixes both). Programs and wants: fz-probes/none-unknown/xfu14/adversarial/*.fz + *.want. DONE WHEN: the four wrong programs (num_then_float, int_then_string, int_then_list, int_then_float_sent) print what Elixir prints on interp, run and build as self fixtures (numbers in Remediation's block 02540-02549 remainder); the distiller ceilings per the tripwire rule. Owner: remediation; whether to fold into fz-xfu.14 is the user's (Remediation is asking).",
+  "id": "fz-xfu.24",
+  "labels": [],
+  "parent": "fz-xfu",
+  "priority": 0,
+  "status": "open",
+  "title": "A closure called in view with one type and again through a list, map or elem with another runs the version built for the first",
+  "type": "bug",
+  "updated_at": "2027-01-01T00:12:26Z"
+}
