@@ -1,0 +1,18 @@
+#---
+# purpose: An `fn` clause that takes no arguments may follow another one after a `;`, as in Elixir, with or without a line end beside the `;`. Only the first clause can ever match, so it is the one that runs.
+# oracle: self
+# oracle.stamp: cb6eb3a871a63d57
+#---
+f = fn -> 0; -> 1 end
+IO.inspect(f.())
+
+semicolon_ends_the_line = fn -> :first;
+  -> :second end
+IO.inspect(semicolon_ends_the_line.())
+
+semicolon_starts_the_line = fn -> :first
+  ; -> :second end
+IO.inspect(semicolon_starts_the_line.())
+
+three = fn -> a = 3; a; -> 1; -> 2 end
+IO.inspect(three.())
