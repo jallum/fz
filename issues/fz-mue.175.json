@@ -7,9 +7,15 @@
   "id": "fz-mue.175",
   "labels": [],
   "parent": "fz-mue",
+  "comments": [
+    {
+      "text": "Dependency on fz-mue.174 removed by the coordinator: #1729 merged (4101bc721); fz-mue.174 stays open only for its develop push run (53072399425, in progress), which is bookkeeping, not a build dependency.",
+      "timestamp": "2027-01-01T02:11:07Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "A size expression may read a name both pinned and from an earlier segment, as in Elixir",
   "type": "bug",
-  "updated_at": "2027-01-01T02:11:04Z"
+  "updated_at": "2027-01-01T02:11:07Z"
 }
