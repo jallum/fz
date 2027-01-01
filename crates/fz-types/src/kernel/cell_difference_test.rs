@@ -101,3 +101,28 @@ fn cell_subtraction_recomputes_the_ending_when_the_tail_changes() {
     let ending = t.list_terminator_type(&result);
     assert!(t.is_equivalent(&ending, &keep));
 }
+
+#[test]
+fn disjoint_cut_uses_the_elements_of_the_resolved_tail() {
+    let mut t = Types::new();
+    let (tag, empty, int, excluded_end) = (t.atom_lit("b"), t.empty_list(), t.int(), t.atom_lit("excluded"));
+    // Z = {Z} has no finite member. Y = [] | [int | Z] is therefore [].
+    let x = t.recursive(3, |t, members| {
+        let x_cell = t.cons_cell(empty, members[1]);
+        let y_cell = t.cons_cell(int, members[2]);
+        vec![t.union(tag, x_cell), t.union(empty, y_cell), t.tuple(&[members[2]])]
+    })[0];
+    let cut = t.cons_cell(empty, excluded_end);
+    let result = t.difference(x, cut);
+    let surviving_cell = t.cons_cell(empty, empty);
+    let expected = t.union(tag, surviving_cell);
+
+    assert!(
+        t.is_equivalent(&result, &expected),
+        "the disjoint cut must preserve every value"
+    );
+    let elements = t.list_element_type(&result);
+    assert!(t.is_equivalent(&elements, &empty), "the only element of [[]] is []");
+    let ending = t.list_terminator_type(&result);
+    assert!(t.is_equivalent(&ending, &empty), "[[]] ends in []");
+}

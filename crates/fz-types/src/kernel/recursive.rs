@@ -880,7 +880,7 @@ impl Types {
                 let Some(cons) = d.lists[at].pos[sig].cons else {
                     continue;
                 };
-                let (elem, last) = self.fold_tail_read_by(cons.elem(), cons.last(), &mut |types, tail| {
+                let (elem, last) = self.fold_tail_read_by(cons.elem(), cons.last(), None, &mut |types, tail| {
                     types.read_binder_tail(tail, binders, bodies)
                 });
                 if self.is_empty(&elem) || self.is_empty(&last) {

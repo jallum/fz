@@ -63,6 +63,13 @@ impl ConsSig {
         }
     }
 
+    pub(super) fn refresh_exact(types: &mut Types, cell: Self) -> Self {
+        let tail = cell.tail.expect("only exact cells have summaries derived from a tail");
+        let prior = Some((cell.elem, cell.last));
+        let (elem, last) = types.fold_tail_read_by(cell.head, tail, prior, &mut |_, tail| tail);
+        Self { elem, last, ..cell }
+    }
+
     /// Scaffolding: stores the four fields as given, for the writers whose
     /// copies are not what head and tail give. Deleted by fz-naf.10.11.16.
     pub(super) fn with_copies_as_written(tail: Option<Ty>, head: Ty, elem: Ty, last: Ty) -> Self {

@@ -1446,9 +1446,9 @@ impl Types {
         }
     }
 
-    /// When exact cells share one coordinate, disjointness of the other
-    /// leaves the positive cell and its summaries intact. Otherwise derive
-    /// the summaries from the surviving pair. The empty-list bit is separate.
+    /// Subtract exact cells sharing one coordinate. If the other coordinate
+    /// is disjoint, the positive pair survives. Its summaries still have to
+    /// describe the resolved pair. The empty-list bit is separate.
     fn factor_exact_cell_difference(&mut self, clause: Conj<ListSig>) -> Conj<ListSig> {
         let ([positive], [negative]) = (clause.pos.as_slice(), clause.neg.as_slice()) else {
             return clause;
@@ -1470,7 +1470,7 @@ impl Types {
         let cons = if self.is_empty(&p.head()) || self.is_empty(&pt) {
             None
         } else if self.is_disjoint(&kept, &excluded) {
-            Some(p)
+            Some(ConsSig::refresh_exact(self, p))
         } else {
             let narrowed = self.difference(kept, excluded);
             let (head, tail) = if pt == nt { (narrowed, pt) } else { (p.head(), narrowed) };
@@ -2301,13 +2301,19 @@ impl Types {
     /// equation graph can lead back to itself, and the walk visits each tail
     /// once.
     fn fold_tail(&mut self, elem: Ty, tail: Ty) -> (Ty, Ty) {
-        self.fold_tail_read_by(elem, tail, &mut |_, tail| tail)
+        self.fold_tail_read_by(elem, tail, None, &mut |_, tail| tail)
     }
 
     /// [`Self::fold_tail`] where each tail is read through `read`: the type
     /// whose lists and terminator stand for it. A binder that is still a
     /// variable is read as the type its equation gives it.
-    fn fold_tail_read_by(&mut self, elem: Ty, tail: Ty, read: &mut dyn FnMut(&mut Self, Ty) -> Ty) -> (Ty, Ty) {
+    fn fold_tail_read_by(
+        &mut self,
+        elem: Ty,
+        tail: Ty,
+        prior: Option<(Ty, Ty)>,
+        read: &mut dyn FnMut(&mut Self, Ty) -> Ty,
+    ) -> (Ty, Ty) {
         let mut elems = vec![elem];
         let mut ends = Vec::new();
         let mut seen: Vec<Ty> = Vec::new();
@@ -2331,12 +2337,37 @@ impl Types {
             ends.push(self.terminator(t));
             todo.push(self.intern(tail_last));
         }
-        let join = |types: &mut Self, mut tys: Vec<Ty>| {
+        let join = |types: &mut Self, mut tys: Vec<Ty>, prior: Option<Ty>| {
             tys.sort_unstable();
             tys.dedup();
+            if let Some(prior) = prior.filter(|prior| types.fold_summary_matches(&tys, *prior)) {
+                return prior;
+            }
             tys.into_iter().fold(types.core.none, |acc, ty| types.union(acc, ty))
         };
-        (join(self, elems), join(self, ends))
+        let (prior_elem, prior_last) = prior.unzip();
+        (join(self, elems, prior_elem), join(self, ends, prior_last))
+    }
+
+    /// Reuse a folded summary when its value set already equals the current
+    /// pieces. A raw union can prove this for a common brand slot. Arrows and
+    /// open coordinates retain the usual union path for their evidence.
+    fn fold_summary_matches(&self, pieces: &[Ty], stored: Ty) -> bool {
+        let cx = self.ctx();
+        let stored_descr = cx.descr(&stored);
+        let exact = |ty: Ty| {
+            let attrs = cx.attrs(&ty);
+            !attrs.has_vars()
+                && !attrs.unsettled()
+                && !attrs.has_arrow_signature()
+                && cx.descr(&ty).brands == stored_descr.brands
+        };
+        let inhabited = || pieces.iter().copied().filter(|ty| *ty != self.core.none);
+        if !exact(stored) || !inhabited().all(exact) {
+            return false;
+        }
+        let folded = inhabited().fold(Descr::none(), |folded, ty| folded.union(cx, cx.descr(&ty)));
+        folded.is_subtype(cx, stored_descr) && stored_descr.is_subtype(cx, &folded)
     }
 
     /// Every value that can end a list: everything but a non-empty list.
