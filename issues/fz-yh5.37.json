@@ -11,11 +11,15 @@
     {
       "text": "User, 2026-12-31, answered directly to Callables' question (go on the bitmask membership test per /Users/j5n/Workspace/fz-probes/yh537/paper.md; whether to delete emit_u64_membership and the unused per-value integer wiring first): chose 'Go; delete dead code first (Recommended)'. Callables' reading: first a removal PR (emit_u64_membership and the dormant per-value integer wiring), then the bitmask change, measured on the bench against the paper's kill criterion (distiller above 20 G cycles = dropped).",
       "timestamp": "2026-12-31T22:51:26Z"
+    },
+    {
+      "text": "Callables, 2026-12-31, finding before building (paper section 'Finding on 2026-12-31', /Users/j5n/Workspace/fz-probes/yh537/paper.md): the paper's L premise is wrong. In a residue guard '===' is not one Prim::BinOp but a call of Kernel's === helper plan (lib/kernel.fz:2306; PatternGuardExpr::Dispatch, inlined by lower_guard_dispatch), so native lowering cannot see 'x === \u003cint\u003e'. Baseline on #1735's head, plain/1 CLIF: 8-way 22 icmp / 8 brif; 93-way 277 icmp / 93 brif. Proposed L': recognise the shape when the guard is built (guard_expr_from_ast) as one node PatternGuardExpr::IntegerIn; every guard consumer learns it (12 match sites, 7 files). Asking the user.",
+      "timestamp": "2027-01-01T02:44:08Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A guard that is an 'or' of '===' tests on one integer compiles to a test bounded independent of the disjunct count, as BEAM's select_val does",
   "type": "bug",
-  "updated_at": "2026-12-31T22:51:26Z"
+  "updated_at": "2027-01-01T02:44:08Z"
 }
