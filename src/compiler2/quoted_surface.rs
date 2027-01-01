@@ -10,7 +10,7 @@ use crate::parser::lexer::Tok;
 use crate::source::{SourceMap, Span};
 
 use super::namespace::ENCLOSING_MODULE;
-use super::quoted_expander::variable_name;
+use super::quoted_expander::{attribute_read_name, variable_name};
 use super::quoted_function::{decode_module_target, decode_spec_decl, decode_standalone_expr, module_atom};
 use super::source::{QuotedAstNode, QuotedSourceCursor, QuotedSourceError, QuotedSourceMetadata, QuotedSourceRoot};
 use super::structdef::StructDef;
@@ -99,8 +99,8 @@ pub struct StatementForm {
     pub span: Span,
 }
 
-/// A number, a string or a variable standing as an item. It does nothing, so
-/// its value is wanted only as the last item's.
+/// A number, a string, a variable or an attribute read standing as an item. It
+/// does nothing, so its value is wanted only as the last item's.
 #[derive(Debug, Clone)]
 pub struct BareForm {
     pub statement: StatementForm,
@@ -112,6 +112,7 @@ pub struct BareForm {
 pub enum BareValue {
     Literal,
     Variable(AtomName),
+    Attribute(String),
 }
 
 /// One `alias`: the module a name stands for. `alias Foo.{A, B}` binds one
@@ -424,7 +425,7 @@ fn read_surface(
             forms.push(build_form(source.subroot(quoted_item.root()), sources)?);
             continue;
         }
-        if let Some(name) = bare_variable(&node)? {
+        if let Some(value) = bare_value(&node, sources)? {
             flush_function_groups(source, &mut forms, &mut group_order, &mut groups, sources)?;
             reject_dangling_function_attrs(source, &pending_function_attrs, sources)?;
             forms.push(ScopeForm::Bare(BareForm {
@@ -432,7 +433,7 @@ fn read_surface(
                     source: source.subroot(quoted_item.root()),
                     span: node.span.unwrap_or(around),
                 },
-                value: BareValue::Variable(name),
+                value,
                 is_last: items.peek().is_none(),
             }));
             continue;
@@ -809,6 +810,14 @@ fn mentions_unquote_splicing(parameters: &QuotedSourceCursor, sources: &SourceMa
         }
     }
     Ok(false)
+}
+
+/// The variable or attribute an item reads, when it does only that.
+fn bare_value(node: &QuotedAstNode, sources: &SourceMap) -> Result<Option<BareValue>, QuotedSourceError> {
+    if let Some(name) = attribute_read_name(node, sources)? {
+        return Ok(Some(BareValue::Attribute(name)));
+    }
+    Ok(bare_variable(node)?.map(BareValue::Variable))
 }
 
 /// The variable an item is, when it is one. A `__NAME__` may stand for the

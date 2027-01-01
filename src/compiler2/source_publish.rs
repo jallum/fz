@@ -1265,7 +1265,8 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
 
     /// A script's bare value is part of its `main/0`, whose body warns about
     /// it. A module body's warns here, unless it is the body's value. A literal
-    /// has nothing to run; a variable runs, since it must be bound.
+    /// has nothing to run; a variable runs, since it must be bound, and an
+    /// attribute runs, since one never set warns.
     fn apply_bare(&mut self, bare: &BareForm) -> Result<Option<JobEffects>, FatalError> {
         use super::source_diagnostics as diagnostics;
 
@@ -1281,12 +1282,13 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                     )?
                 }
                 BareValue::Variable(name) => diagnostics::variable_without_effect_diagnostic(statement.span, name),
+                BareValue::Attribute(name) => diagnostics::attribute_without_effect_diagnostic(statement.span, name),
             };
             super::drive::ExecutionContext::new(self.world, self.telemetry).emit_warning_once(warning);
         }
         match bare.value {
             BareValue::Literal => Ok(None),
-            BareValue::Variable(_) => self.apply_statement(statement),
+            BareValue::Variable(_) | BareValue::Attribute(_) => self.apply_statement(statement),
         }
     }
 

@@ -134,9 +134,10 @@ A module-body item that is not a definition is such an expression too: a
 (`IO.puts("hi")`, `{a, b} = pair`, `Enum.each(...)`) goes to
 `ScopeSession::apply_statement`, which runs it with `Evaluation::Run`: the
 evaluator gives the expression's value to `_` and answers `nil`, so what the
-expression evaluates to need not be code. A number, a string or a variable is
-a `ScopeForm::Bare`. A literal has nothing to run; a variable runs, so that one
-nothing binds is an error.
+expression evaluates to need not be code. A number, a string, a variable or an
+attribute read (`@a`) is a `ScopeForm::Bare`. A literal has nothing to run; a
+variable runs, so that one nothing binds is an error, and an attribute runs, so
+that one never set warns.
 Fixtures `02390` and `02391` hold the running.
 
 A variable a body expression binds is a variable of the body code after it,
@@ -550,9 +551,9 @@ not the last and does nothing: `lower/unused-literal` for a number or a string,
 `lower/no-effect` for a variable or an attribute read. `warn_without_effect`
 judges the statement as it was written, so a macro call that answers one of
 these does not warn. A variable must also still be one after expansion, which
-`__MODULE__` is not. `read_surface` reads a module body's own literal or
-variable as `ScopeForm::Bare`, which `apply_bare` warns about unless it is the
-last item. Fixtures `02572` to `02575` hold these.
+`__MODULE__` is not. `read_surface` reads a module body's own literal, variable
+or attribute read as `ScopeForm::Bare`, which `apply_bare` warns about unless it
+is the last item. Fixtures `02572` to `02575` and `02579` hold these.
 
 A quoted literal carries no position, so the warning points at its block, at
 the module, or at the call when a macro built the block. Two equal literals in

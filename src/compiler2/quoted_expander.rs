@@ -2413,7 +2413,10 @@ fn is_quote_call(node: &QuotedAstNode) -> Result<bool, QuotedSourceError> {
 }
 
 /// The name `@name` reads, when `node` is that read.
-fn attribute_read_name(node: &QuotedAstNode, sources: &SourceMap) -> Result<Option<String>, QuotedSourceError> {
+pub(crate) fn attribute_read_name(
+    node: &QuotedAstNode,
+    sources: &SourceMap,
+) -> Result<Option<String>, QuotedSourceError> {
     if node.head.root().value_kind() != ValueKind::ATOM || node.head.atom_name()? != "@" || !is_list_like(&node.tail) {
         return Ok(None);
     }

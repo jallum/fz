@@ -820,6 +820,11 @@ cargo test --lib compiler2::drive_test::compiler2_enum_reduce_selects_list_proto
 ## A module attribute
 
 `@name value` is a `ScopeForm::Attribute`, ordered among the module's forms.
+The value stands beside the name, where a call to `name` would take an
+argument (`at_attribute_value` in `frontdoor.rs`): `@a -1` and `@a [:k]` set
+`@a`. Anything else reads it, as in Elixir: `@a` alone on its line, `@a - 1`,
+`@a[:k]`, `@a.k`. Such an item is an expression, and never takes the next line
+as its value. Fixture `02579` holds this.
 `@doc` and `@spec` attach to the next function, `@type` is a scope attribute,
 and any other name is a value attribute, `@moduledoc` and `@typedoc` among
 them. The documentation attributes take any expression: a heredoc, a sigil, a
