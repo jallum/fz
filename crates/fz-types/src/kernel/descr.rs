@@ -547,8 +547,8 @@ impl Descr {
             || !self.maps.is_empty()
     }
 
-    /// The one record this type is, with whatever it excludes: a map literal
-    /// is its fields less the maps that name a module.
+    /// The one record this type is, with whatever it excludes: an open map
+    /// known to be no struct is its fields less the maps that name a module.
     pub(super) fn sole_record(&self) -> Option<Record<'_>> {
         let maps_only = self.axis_free()
             && self.tuples.is_empty()

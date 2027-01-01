@@ -1,12 +1,12 @@
 #---
 # purpose: A closure applied to each entry of a map through a parameter the `@spec` declares as an arrow renders a nested map as the list Elixir renders, on all three paths
 # root: main/0
-# assert.metric.semantic.activations: 7
-# assert.metric.semantic.executables: 7
-# assert.metric.semantic.callsites: 13
-# assert.metric.call_edges.count: 13
+# assert.metric.semantic.activations: 9
+# assert.metric.semantic.executables: 9
+# assert.metric.semantic.callsites: 15
+# assert.metric.call_edges.count: 15
 # oracle: self
-# oracle.stamp: 6090a00dec0c518a
+# oracle.stamp: 8f085e759136d4d4
 #---
 #
 # `Fmt.fmt/3` is passed as its own `enc`. The lambdas `wrap` builds call `enc`
@@ -25,7 +25,7 @@ end
 
 defmodule Main do
   def main() do
-    IO.inspect(Fmt.fmt(%{1 => 1}, &Fmt.fmt/3, %{}))
+    IO.inspect(Fmt.fmt(%{1 => %{2 => 3}}, &Fmt.fmt/3, %{}))
   end
 end
 

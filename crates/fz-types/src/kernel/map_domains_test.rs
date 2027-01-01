@@ -626,6 +626,46 @@ fn a_literal_with_a_key_known_by_type_builds_a_domain_not_the_open_map() {
     assert!(!t.is_subtype(&open, &literal));
 }
 
+/// What a literal built from `entries` holds under an atom key it does not
+/// write, and under a key of a kind it does not write.
+fn held_under_unwritten_keys(t: &mut Types, entries: &[MapTypeEntry]) -> (Ty, Ty) {
+    let literal = t.map_literal_of_entries(entries);
+    let float = t.float();
+    (
+        t.value_at(&literal, &KeyAt::Exact(MapKey::Atom("unwritten".to_string()))),
+        t.value_at(&literal, &KeyAt::OfType(float)),
+    )
+}
+
+#[test]
+fn a_literal_holds_nothing_under_a_key_it_does_not_write() {
+    let mut t = Types::new();
+    let (int, none) = (t.int(), t.none());
+    let by_name = named_entry("a", int);
+    let by_one_of_two_names = ["a", "b"].map(|name| MapTypeEntry {
+        optional: true,
+        ..named_entry(name, int)
+    });
+    let by_kind = kind_entry(MapDomain::Binary, int);
+
+    assert_eq!(held_under_unwritten_keys(&mut t, &[]), (none, none), "%{{}}");
+    assert_eq!(
+        held_under_unwritten_keys(&mut t, std::slice::from_ref(&by_name)),
+        (none, none),
+        "%{{a: 1}}"
+    );
+    assert_eq!(
+        held_under_unwritten_keys(&mut t, &by_one_of_two_names),
+        (none, none),
+        "%{{k => 1}} where k is :a or :b"
+    );
+    assert_eq!(
+        held_under_unwritten_keys(&mut t, &[by_name, by_kind]),
+        (none, none),
+        "%{{:a => 1, \"b\" => 2}}"
+    );
+}
+
 #[test]
 fn updating_a_struct_at_atom_keys_that_exclude_its_module_key_keeps_the_struct() {
     // `%{point | k => v}` with `k` one of `:x | :y` cannot change what

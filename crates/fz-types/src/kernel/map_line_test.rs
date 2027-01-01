@@ -292,32 +292,24 @@ fn reading_a_key_of_a_map_nothing_is_subtracted_from_takes_no_walk_step() {
 const EMPTINESS_STEPS: usize = 3;
 const PROJECTION_STEPS: usize = 5;
 
+/// A map known to hold some keys and to be no struct, as the `%{k: x}` clause
+/// of a function given a plain map sees it: its type excludes every struct, a
+/// negative that names only `__struct__`.
 #[test]
-fn reading_a_key_of_a_map_literals_type_walks_nothing_but_reading_its_struct_module_does() {
+fn reading_a_key_of_an_open_plain_map_walks_nothing_but_reading_its_struct_module_does() {
     let mut t = Types::new();
     let [a, b] = ["a", "b"].map(|name| t.atom_lit(name));
     let ab = t.union(a, b);
-    let literal = t.map_literal_of_entries(&[
-        crate::MapTypeEntry {
-            key: crate::MapTypeKey::Literal(key("k")),
-            optional: false,
-            value: ab,
-        },
-        crate::MapTypeEntry {
-            key: crate::MapTypeKey::Literal(key("j")),
-            optional: false,
-            value: a,
-        },
-    ]);
-    // The literal's type excludes every struct, a negative that names only
-    // `__struct__`.
+    let open = t.map(&[(key("k"), ab), (key("j"), a)]);
+    let plain = t.plain_map();
+    let record = t.intersect(open, plain);
     assert_eq!(
-        t.descr(&literal).maps.iter().map(|c| c.neg.len()).collect::<Vec<_>>(),
+        t.descr(&record).maps.iter().map(|c| c.neg.len()).collect::<Vec<_>>(),
         [1]
     );
 
     let before = t.interning_work_stats();
-    let read = t.value_at(&literal, &crate::KeyAt::Exact(key("k")));
+    let read = t.value_at(&record, &crate::KeyAt::Exact(key("k")));
     let after = t.interning_work_stats();
     assert!(t.is_equivalent(&read, &ab));
     assert_eq!(
@@ -332,7 +324,7 @@ fn reading_a_key_of_a_map_literals_type_walks_nothing_but_reading_its_struct_mod
     let atom = t.atom();
     let any = t.any();
     let before = t.interning_work_stats();
-    let module = t.value_at(&literal, &crate::KeyAt::Exact(key("__struct__")));
+    let module = t.value_at(&record, &crate::KeyAt::Exact(key("__struct__")));
     let after = t.interning_work_stats();
     let not_a_module = t.difference(any, atom);
     assert!(t.is_equivalent(&module, &not_a_module));

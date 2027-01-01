@@ -1422,15 +1422,18 @@ fn a_struct_is_a_map_and_a_map_literal_is_not_a_struct() {
     );
 }
 
-/// `A ∧ ¬N = A` when no value of `A` is in `N`: a map literal is no struct, so
-/// taking a `Range` away from one removes nothing, and the result is the
-/// literal's own id rather than a second spelling of it.
+/// `A ∧ ¬N = A` when no value of `A` is in `N`, and a negative another one
+/// already covers is dropped: an open map known to be no struct excludes every
+/// struct, so taking a `Range` away from it removes nothing, and the result is
+/// that map's own id rather than a second spelling of it.
 #[test]
 fn a_map_difference_whose_operands_are_disjoint_is_its_left_operand() {
     let mut t = Types::new();
     let int = t.int();
     let a = t.atom_lit("a");
-    let literal = t.map_literal(&[(MapKey::Int(1), a)]);
+    let exact = t.map(&[(MapKey::Int(1), a)]);
+    let plain_map = t.plain_map();
+    let plain = t.intersect(exact, plain_map);
     let range = t.struct_map(
         &module_name("Range"),
         &[
@@ -1440,24 +1443,22 @@ fn a_map_difference_whose_operands_are_disjoint_is_its_left_operand() {
         ],
     );
     assert!(
-        t.is_disjoint(&literal, &range),
-        "every Range names a module and no literal does"
+        t.is_disjoint(&plain, &range),
+        "every Range names a module and no plain map does"
     );
 
-    let without_range = t.difference(literal, range);
+    let without_range = t.difference(plain, range);
 
-    let exact = t.map(&[(MapKey::Int(1), a)]);
-    let exact_literal = t.intersect(exact, literal);
     assert!(
-        t.is_subtype(&exact_literal, &without_range),
-        "the literal's own maps are all still there"
+        t.is_subtype(&plain, &without_range),
+        "the plain map's own values are all still there"
     );
     assert_eq!(
         t.display(&without_range),
-        t.display(&literal),
+        t.display(&plain),
         "nothing subtracted is written"
     );
-    assert_eq!(without_range, literal, "one type, one id");
+    assert_eq!(without_range, plain, "one type, one id");
 }
 
 /// The same rule on tuples, and through a negative another negative already
@@ -6622,13 +6623,14 @@ mod terminators {
     }
 }
 
-// Every map literal carries `not(%{__struct__ => atom})`, so a union of n map literals negates to 2^n clauses
-// unless the intersection drops the clauses another clause covers. Sixteen members finish at once, and each
+// Every open map known to be no struct carries `not(%{__struct__ => atom})`, so a union of n of them negates to
+// 2^n clauses unless the intersection drops the clauses another clause covers. Sixteen members finish at once, and each
 // stays its own clause: they differ in a field, so none covers another.
 // The 2^n clause count itself is pinned in dnf_test.rs; this test keeps the union exact end to end.
 #[test]
 fn a_union_of_sixteen_four_field_maps_interns_as_sixteen_clauses() {
     let mut t = Types::new();
+    let plain_map = t.plain_map();
     let (low, high) = (t.atom_lit("a"), t.atom_lit("b"));
     let mut union = t.none();
     for member in 0..16usize {
@@ -6640,7 +6642,8 @@ fn a_union_of_sixteen_four_field_maps_interns_as_sixteen_clauses() {
                 )
             })
             .collect();
-        let map = t.map_literal(&fields);
+        let open = t.map(&fields);
+        let map = t.intersect(open, plain_map);
         union = t.union(union, map);
     }
     let any = t.any();

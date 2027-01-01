@@ -86,7 +86,8 @@ fn dropping_covered_clauses_keeps_the_intersection_exact() {
     }
 }
 
-/// The negation of a union of map literals is two clauses however many members the union has. Each member
+/// The negation of a union of open maps known to be no struct is two clauses however many members the union
+/// has. Each member
 /// `m` negates to `not m` or the struct exclusion's complement; of the 2^n ways to pick one per member, every
 /// pick that takes the complement at least once is covered by the pick that takes it everywhere.
 #[test]
