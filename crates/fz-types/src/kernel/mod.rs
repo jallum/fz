@@ -1054,8 +1054,8 @@ impl Types {
     ///
     /// IDLE NEGATIVES go first. A negative the rest of its clause is already
     /// disjoint from takes nothing away (`A ∧ ¬N = A` when `A ∧ N = ∅`), so it
-    /// is dropped on the tuple, resource and map axes: a map literal less a
-    /// struct is that literal, since the literal's own negative already
+    /// is dropped on the tuple, resource and map axes: an open map known to be
+    /// no struct, less a struct, is that map, since its own negative already
     /// excludes every struct. It leads so the clauses it leaves plain reach
     /// the tuple carving below.
     ///
@@ -2388,8 +2388,16 @@ impl Types {
     /// never present. One that writes only named fields writes no kind, and
     /// every domain stays `any`, so it holds other keys too.
     pub fn map_of_entries(&mut self, entries: &[MapTypeEntry]) -> Ty {
-        let (any, none) = (self.core.any, self.core.none);
-        let mut sig = MapSig::open(BTreeMap::new(), any);
+        self.map_over(entries, self.core.any)
+    }
+
+    /// The map with these entries whose every other key holds `other_keys`.
+    fn map_over(&mut self, entries: &[MapTypeEntry], other_keys: Ty) -> Ty {
+        let none = self.core.none;
+        let mut sig = MapSig {
+            fields: BTreeMap::new(),
+            domains: MapDomains::all(other_keys),
+        };
         let mut written = BTreeSet::new();
         for entry in entries {
             match &entry.key {
@@ -2658,19 +2666,13 @@ impl Types {
         self.map_literal_of_entries(&entries)
     }
 
-    /// The map a literal builds when some keys are known only by type: a
-    /// literal key is a required field, and every kind of key the others may
-    /// be holds their values as a domain, joined where several share a kind.
-    /// The entries of a key known only by type are written `optional`, as the
+    /// The map a literal builds: it holds the keys the literal writes and no
+    /// other. A literal key is a required field. A key known only by type
+    /// makes every kind of key it may be hold its value as a domain, joined
+    /// where several share a kind; such entries are written `optional`, as the
     /// literal does not say which of its kinds the key is.
     pub fn map_literal_of_entries(&mut self, entries: &[MapTypeEntry]) -> Ty {
-        if entries.is_empty() {
-            return self.intern(Descr::map_sig(MapSig {
-                fields: BTreeMap::new(),
-                domains: MapDomains::all(self.core.none),
-            }));
-        }
-        let record = self.map_of_entries(entries);
+        let record = self.map_over(entries, self.core.none);
         let names_a_module = entries
             .iter()
             .any(|entry| matches!(&entry.key, MapTypeKey::Literal(key) if is_struct_module_key(key)));

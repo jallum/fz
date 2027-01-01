@@ -16251,7 +16251,7 @@ const SOURCE_ORDER_BLIND_ESCAPES: &[&str] = &[];
 /// walk only reports the kinds it saw; a row appearing or leaving is the
 /// census fixtures changing shape, which wants looking at either way.
 const SOURCE_ORDER_PLANS_ON_THE_CENSUS: &[(&str, usize, usize)] =
-    &[("case", 65, 39), ("entry", 136, 123), ("receive", 2, 0)];
+    &[("case", 64, 39), ("entry", 135, 123), ("receive", 2, 0)];
 
 /// The subjects at which seating `early` before `late` lets a value reach a
 /// body that never named it: the two arms put one and the same question there,
@@ -16822,7 +16822,7 @@ const SURFACE_MEMBERSHIP_CENSUS: [(&str, &str, usize, usize); 13] = [
         0,
     ),
     ("fixtures/01425_callable_union_capture_containment.fz", "", 6, 0),
-    ("fixtures/00626_map_fetch_and_update_agree_with_elixir.fz", "", 7, 0),
+    ("fixtures/00626_map_fetch_and_update_agree_with_elixir.fz", "", 6, 0),
     ("fixtures/01450_dispatch_list_head_separates.fz", "", 2, 0),
 ];
 

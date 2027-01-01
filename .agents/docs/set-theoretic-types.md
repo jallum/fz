@@ -130,8 +130,9 @@ when each of its positive and negative literals is also a literal of the
 other: the other only adds conditions, so dropping it changes no denotation
 (`A ∨ (A ∧ B) = A`; equal clauses cover each other, so `A ∨ A = A` is the
 same rule). Because of it, the negation of n clauses that share one negative
-literal is two clauses rather than 2^n; every map literal carries the
-struct-exclusion negative, so a union of n map literals negates this way.
+literal is two clauses rather than 2^n; every open map known to be no struct
+carries the struct-exclusion negative, so a union of n of them negates this
+way.
 `dnf_union` drops duplicate clauses and `dnf_neg` skips duplicate factors.
 
 The structural difference in `kernel/dnf.rs` intersects the left clauses with the
@@ -146,9 +147,10 @@ entering the interner.
 Its first pass drops IDLE NEGATIVES (`axis::drop_idle_negatives`): a negative
 the rest of its clause is already disjoint from takes nothing away (`A ∧ ¬N =
 A` when `A ∧ N = ∅`), so it is dropped from the clause. "The rest" includes
-the other negatives, so a negative another one already covers goes too: a map
-literal carries `¬%{__struct__: atom}`, so `%{1 => :a}` less `%Range{}` is the
-literal itself, one id, not a second spelling with `& not(%Range{...})`. A
+the other negatives, so a negative another one already covers goes too: an open
+map known to be no struct carries `¬%{__struct__: atom}`, so that map less
+`%Range{}` is the map itself, one id, not a second spelling with
+`& not(%Range{...})`. A
 negative is idle when its clause with that negative made positive denotes
 nothing, asked of the axis's own clause emptiness. It runs on the tuple,
 resource and map axes. The list normal form below already rewrites a list
@@ -1015,16 +1017,17 @@ empty map belongs to every domain. A domain of `any` constrains nothing, so the
 open map (`Types::map_top`) is the signature whose every domain is `any`. No
 flag marks a map type open or closed: the domains say it.
 
-A map type that writes at least one kind of key (`%{binary => integer}`,
-`%{atom => t}`, a literal such as `%{"a" => 1}`) holds only keys of the kinds it
-writes. `Types::map_of_entries`, which builds written types and literals alike,
-sets every domain it does not write to `none`, so a key of another kind is never
-present: on a `%{binary => integer}`, `m[:zzz]` is `nil`, a binary key reads
-`integer | nil`, and a map literal that carries an atom key violates a spec of
-that type. A map that writes only named fields (`%{a: integer}`, `%{a: 1}`) or
-nothing (`%{}`) writes no kind, so every domain stays `any` and it holds other
-keys too; so does `map_top` and a pattern (a `%S{}` pattern included), so
-`%{a: x}` still matches a map that holds more. A struct the program builds
+A written map type that writes at least one kind of key
+(`%{binary => integer}`, `%{atom => t}`) holds only keys of the kinds it
+writes. `Types::map_of_entries` sets every domain it does not write to `none`,
+so a key of another kind is never present: on a `%{binary => integer}`,
+`m[:zzz]` is `nil`, a binary key reads `integer | nil`, and a map literal that
+carries an atom key violates a spec of that type. A written type that names only
+fields (`%{a: integer}`) or nothing (`%{}`) writes no kind, so every domain
+stays `any` and it holds other keys too; so does `map_top` and a pattern (a
+`%S{}` pattern included), so `%{a: x}` still matches a map that holds more. A
+map literal holds the keys it writes and no other (`Types::map_literal_of_entries`,
+below). A struct the program builds
 holds exactly its declared fields and `__struct__`: every domain is `none`
 (`Types::closed_struct_map`; which structs close is in the struct paragraph
 below). Entries are read in order, as a literal writes them:
@@ -1164,21 +1167,22 @@ it produces no list at all.
 
 A plain map is a map that names no module: `Types::plain_map` is
 `map_top \ %{__struct__: atom}`. `Types::map_literal_of_entries` intersects it
-into the type of any nonempty literal that writes no `__struct__` key, so a
-literal map is known not to be a struct. A literal that writes the key is typed
-by the record alone.
+into the type of any literal that writes no `__struct__` key, so a literal map
+is known not to be a struct. The exclusion shows in the type only of a literal
+with a key that is some unknown atom; any other holds no `__struct__` to begin
+with. A literal that writes the key is typed by the record alone.
 
-The empty literal `%{}` constructs exactly the empty map. An empty map
-pattern still matches any plain map or struct.
-
-A map literal's type says each key the literal writes. An atom or integer
-literal key is a required field. Any other key whose type is known (a binary,
-a float, a tuple, a variable of known type; `unnamed_key_entries`) writes its
-value's type into the domain of each kind its type reaches, and the values of
-every such key of one kind join. The kinds no key writes stay `any`, as
-`%{a: 1}` leaves every domain. So `%{"a" => 1, "b" => 2.0}` is
+A map literal's type holds the keys the literal writes and no other. An atom or
+integer literal key is a required field. Any other key whose type is known (a
+binary, a float, a tuple, a variable of known type; `unnamed_key_entries`)
+writes its value's type into the domain of each kind its type reaches, and the
+values of every such key of one kind join. The kinds no key writes are `none`.
+So `%{}` is the empty map alone, `%{"a" => 1, "b" => 2.0}` is
 `%{binary => int | float}`, `%{:a => 1, "b" => 2}` is `%{:a: int, binary => int}`,
-and `value_at` of either at a binary key answers the joined value type. One
+and `value_at` of either at a binary key answers the joined value type.
+`Map.fetch!(%{a: 1}, :b)` is typed as never returning, and `Map.to_list(%{a: 1})`
+as `[{:a, int}]` (`map_literal_type_test.rs`). A pattern stays open: `%{a: x}`
+and `%{}` match a map or struct that holds more. One
 function types a literal with a constant key and a literal built from
 variables. A key that is no kind of key leaves the literal bare `map`. A
 domain says every key of that kind the map holds is of that type, so

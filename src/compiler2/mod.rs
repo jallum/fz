@@ -211,6 +211,8 @@ mod map_key_decision_test;
 #[cfg(test)]
 mod map_key_literal_test;
 #[cfg(test)]
+mod map_literal_type_test;
+#[cfg(test)]
 mod map_value_lookup_test;
 #[cfg(test)]
 mod namespace_test;
