@@ -1211,16 +1211,14 @@ fn a_hole_still_open_at_the_next_minor_stays_listed_and_keeps_its_place() {
     assert_eq!(cell_of(roots[0].heap_object_word().unwrap()).tail(), ListTail::Hole);
 }
 
-/// Collect minor, minor, then the major the second minor makes due, keeping
-/// `roots` and a ballast list that tips the heap into a major collection.
+/// Collect `roots` with a minor collection, which makes what they hold old,
+/// then with a major one, whatever the heap's sizing rule would choose.
 fn through_a_major(heap: &mut Heap, roots: &mut Vec<AnyValueRef>) -> GcStats {
-    let ballast = root_of(list_of(heap, 0, 200, EMPTY_LIST));
-    roots.push(ballast);
-    assert_eq!(heap.collect_stats(roots).generation, Generation::Minor);
-    let stats = heap.collect_stats(roots);
-    assert_eq!(stats.generation, Generation::Major);
-    roots.pop();
-    stats
+    assert_eq!(
+        heap.collect_generation_stats(Generation::Minor, roots).generation,
+        Generation::Minor
+    );
+    heap.collect_generation_stats(Generation::Major, roots)
 }
 
 #[test]

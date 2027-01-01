@@ -764,9 +764,10 @@ fn empty_list_ref() -> AnyValueRef {
 }
 
 /// Intent: the bytes of a process's live region frames weigh on its collection
-/// budget as the bytes of those frames did when they were heap objects: a
-/// process holding N live region bytes after a collection waits for N more
-/// young bytes before the next one, and the collection reports them live.
+/// budget as the bytes of those frames did when they were heap objects: they
+/// count in a collection's work as survivors do, so a process holding N live
+/// region bytes after a collection waits for 3N more young bytes before the
+/// next one, and the collection reports them live.
 #[test]
 fn the_collection_budget_after_a_collection_includes_the_live_region_bytes() {
     let schemas = Rc::new(RefCell::new(SchemaRegistry::new()));
@@ -784,8 +785,8 @@ fn the_collection_budget_after_a_collection_includes_the_live_region_bytes() {
     let second = *process.collect(&mut [] as &mut [AnyValueRef; 0]).stats();
 
     assert!(
-        second.young_budget >= region_bytes,
-        "the budget {} is at least the region's {region_bytes} bytes",
+        second.young_budget >= 3 * region_bytes,
+        "the budget {} is at least three times the region's {region_bytes} bytes",
         second.young_budget
     );
 }

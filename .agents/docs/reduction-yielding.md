@@ -49,11 +49,13 @@ quanta through a self tail call beside a second process.
   "Accounting at the boundary").
 - **`Heap`** (`runtime/src/heap`) owns allocation, block growth, and
   `should_gc`, a pure function of the heap's state: the young bytes, those
-  allocated or received since the last collection (`young_bytes`), against
-  `live_baseline`, the bytes in old blocks, held between `BUDGET_FLOOR` (4096
-  bytes) and the largest pooled block (`young_budget`). A
-  collection sets `live_baseline` to the old bytes it leaves; allocation and
-  `graft` leave it alone. Exhausting the current
+  allocated or received since the last collection (`young_bytes`), against the
+  young budget (`young_budget`): three times the last minor collection's work
+  (`last_minor_copied_bytes` plus the frame bytes it walked outside the heap),
+  at least an eighth of `live_baseline`, the bytes in old blocks, and at least
+  `BUDGET_FLOOR` (4096 bytes). A budget past the largest pooled block is filled
+  in pooled blocks, one after another. A collection sets `live_baseline` to the
+  old bytes it leaves; allocation and `graft` leave it alone. Exhausting the current
   block parks it in `young_blocks` for the next Cheney pass and installs a tip
   one capacity step up; an object larger than that step is parked in a block of
   its own and the tip is left as it was. The tip and `young_blocks` are the
@@ -138,7 +140,7 @@ allocation        bump_top += size
                     move old current block to young_blocks
 
 boundary          if heap.should_gc():   (bump_top >= collect_at, which is
-                                          young_bytes >= max(live_baseline, BUDGET_FLOOR)
+                                          young_bytes >= collection_budget()
                                           or young_binary_bytes >= binary_budget)
                     Process::collect
                   clear yield_reasons

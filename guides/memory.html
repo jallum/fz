@@ -583,16 +583,16 @@ does not force a yield.</p>
 <p>Every <code>Heap::alloc()</code> call is a bump and nothing else. Whether a
 collection is due is a question about the heap's state, answered by
 <code>Heap::should_gc</code> when the scheduler asks at a boundary: the fill of
-the young blocks (the tip and every parked block) against the heap's
-<code>live_baseline</code>, held between the 4096-byte budget floor and the largest
-pooled block. The baseline is the
-fill of the old blocks: a collection sets it to the bytes that survived, and
-allocation and <code>graft</code> leave it alone. The young blocks include the
-blocks of the messages receives have taken.
-A heap holding N old bytes is therefore due a collection once it has allocated
-or received N more, and never more than the largest pooled block (about 7.4 MB).
-A larger young generation would collect less often and copy less, but measured
-on a large program it ran slower: up to 1.15 times the cycles with no cap at all.
+the young blocks (the tip and every parked block) against the heap's young
+budget: three times what its last minor collection kept (the bytes it copied and
+the frame bytes it walked outside the heap), at least an eighth of the old bytes,
+and at least 4096 bytes. The young blocks include the blocks of the messages
+receives have taken.
+A minor collection that keeps K bytes therefore makes the next one due once the
+process has allocated or received 3K more, as BEAM sizes a young heap from what
+survives. A program whose young data mostly dies collects rarely; one that keeps
+what it builds collects in step with its growth. A budget past the largest
+pooled block (about 7.4 MB) is filled in pooled blocks, one after another.
 A collection that reclaims those bytes answers the question by itself;
 nothing is cleared. If an allocation no longer fits in the current
 block, the heap parks it in <code>young_blocks</code> for the next Cheney pass and

@@ -171,11 +171,10 @@ impl Heap {
     }
 
     /// Whether a collection is due: the young bytes, those allocated or
-    /// received since the last collection, have reached the larger of the old
-    /// bytes and `BUDGET_FLOOR`. A collection sets the old bytes to what it
-    /// keeps, so a heap that holds N live bytes collects after taking in N
-    /// more. A pure function of the heap's state, so a collection that
-    /// reclaims the bytes answers the question by itself.
+    /// received since the last collection, have reached the collection
+    /// budget. A minor collection that keeps K bytes makes the next one due
+    /// after 3K more. A pure function of the heap's state, so a collection
+    /// that reclaims the bytes answers the question by itself.
     ///
     /// One compare: `collect_at` is the bump pointer at which the young bytes
     /// reach the budget, and the tip's start while the binary budget is due.
@@ -232,15 +231,15 @@ impl Heap {
         self.young_budget().max(BUDGET_FLOOR)
     }
 
-    /// The young bytes the heap allocates before a collection is due: as many
-    /// as it holds old, and never more than the largest pooled block (about
-    /// 7 MiB). A larger young generation collects less often and copies less,
-    /// but runs slower: on the distiller's full trace, caps of 32 MiB, 128 MiB
-    /// and none cut minor collections from 262 to 112, 83 and 79, and took
-    /// 1.04, 1.13 and 1.15 times the cycles, the extra being back-end stalls
-    /// that grow with the young generation's size.
+    /// The young bytes the heap allocates before a collection is due: three
+    /// times the last minor collection's work, the bytes it copied and the
+    /// frame bytes it walked outside the heap, and at least an eighth of the
+    /// old bytes. Sized from what survives, as BEAM sizes its young heap from
+    /// its survivors, so garbage held old does not stretch it. A budget past
+    /// the largest pooled block is filled in pooled blocks, one after another.
     fn young_budget(&self) -> usize {
-        self.live_total().min(SIZE_TABLE[SIZE_TABLE.len() - 1])
+        let minor_work = self.last_minor_copied_bytes + self.outside_baseline_slots as usize * 16;
+        (3 * minor_work).max(self.live_baseline / 8)
     }
 
     /// The bytes the last collection left live: the old heap bytes and the

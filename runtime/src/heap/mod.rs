@@ -272,7 +272,8 @@ pub struct Heap {
     /// measured against. Zero until the first major collection.
     old_after_last_major: usize,
     /// The bytes the last minor collection copied: the guess for how many the
-    /// next one will. Zero until the first minor collection.
+    /// next one will, and what the young budget is sized from. Zero until the
+    /// first minor collection; a major collection leaves it as it was.
     last_minor_copied_bytes: usize,
     /// The capacity of the next overflow block a collection's copy installs
     /// when the to-space block fills. Reset when a collection starts to the
