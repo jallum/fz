@@ -62,11 +62,15 @@
     {
       "text": "Callables, 2027-01-01: step 1 extended per Elixir Parity's reading: census includes fz-i89 return-check false reports from lost pairing (C8, fz-probes/i89/STRICT-COST.md); counts split rows fz-9zq.62.94 joins back (differ only inside map/list tail/capture); counts identical-answer analyses with fz-probes/ugf5-dup/census.py (fz-ugf.31). fz-9zq.62.94 lands before any landing edit to analyze_activation.",
       "timestamp": "2027-01-01T18:57:56Z"
+    },
+    {
+      "text": "User, 2027-01-01, answered Callables' question (file the five tickets; steps 1-3 now, step 4 after fz-xfu.14 lands; proposal fz-probes/xxd19/proposal.html), verbatim: \"proceed.\"",
+      "timestamp": "2027-01-01T19:05:26Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A valid program is refused as a spec rejection where the refused row is possible but never reached (probes/climb2/c13.fz)",
   "type": "bug",
-  "updated_at": "2027-01-01T19:02:58Z"
+  "updated_at": "2027-01-01T19:05:26Z"
 }
