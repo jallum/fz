@@ -19,11 +19,15 @@
     {
       "text": "User, 2026-12-31, answered directly to Callables' question (land design A now with the measured cost, ~2.9 cycles per call received / 1.15 literal; or fz-yh5.38 first; or a one-compare marshal-site check): chose 'Land now, cost stated (Recommended)'. Callables' reading: open the PR as built, with the bench numbers in the body; fz-yh5.38 later reduces the cost for every guard.",
       "timestamp": "2027-01-01T01:35:02Z"
+    },
+    {
+      "text": "User, 2026-12-31, answered directly to Callables' question (a variadic-tail argument ascribed c_int is still cut to 32 bits: printf(\"%d\\n\", n :: c_int) with n = 5000000000 prints 705032704; put its range check in this PR or a separate ticket): chose 'Same PR (Recommended)'. Callables' reading: fz-xxd.18 covers every c_int value, fixed or tail; the tail check raises the same FunctionClauseError naming the extern, with a fixture case and its bench cost.",
+      "timestamp": "2027-01-01T01:38:16Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] An integer outside c_int's range reaching a c_int extern parameter is truncated, not refused",
   "type": "bug",
-  "updated_at": "2027-01-01T01:35:02Z"
+  "updated_at": "2027-01-01T01:38:16Z"
 }
