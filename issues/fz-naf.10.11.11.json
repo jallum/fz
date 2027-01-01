@@ -4,6 +4,7 @@
     "fz-naf.10.11.10"
   ],
   "blocks": [
+    "fz-9zq.79",
     "fz-naf.10.11.16"
   ],
   "created": "2027-01-01T16:01:03Z",
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "A cell rebuilt by substitution is built from its head and tail",
   "type": "bug",
-  "updated_at": "2027-01-01T16:01:24Z"
+  "updated_at": "2027-01-01T16:01:29Z"
 }

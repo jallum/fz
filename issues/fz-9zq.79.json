@@ -1,6 +1,8 @@
 {
   "assignee": "json",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-naf.10.11.11"
+  ],
   "blocks": [
     "fz-9zq.80"
   ],
@@ -27,5 +29,5 @@
   "status": "open",
   "title": "[BUG] Instantiating a cell's tail variable with a non-empty list forgets that the tail is non-empty",
   "type": "bug",
-  "updated_at": "2026-12-31T21:00:28Z"
+  "updated_at": "2027-01-01T16:01:29Z"
 }
