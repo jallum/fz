@@ -313,8 +313,8 @@ fn static_tests() -> Vec<(&'static str, fn())> {
             a_receiver_of_large_binaries_is_collected_by_its_binary_budget_on_every_path,
         ),
         (
-            "a_collection_that_finds_a_builders_last_cell_open_is_seen_in_minor_and_major_passes_on_run_and_build",
-            a_collection_that_finds_a_builders_last_cell_open_is_seen_in_minor_and_major_passes_on_run_and_build,
+            "a_minor_collection_finds_a_builders_last_cell_open_on_run_and_build",
+            a_minor_collection_finds_a_builders_last_cell_open_on_run_and_build,
         ),
         (
             "a_long_body_copies_its_frame_forward_when_a_collection_kept_it",
@@ -4523,10 +4523,10 @@ fn a_matched_reply_fixture_collects_only_the_child_and_only_where_it_yields() {
 
     // The child yields on its reduction budget while it builds and sends the
     // 50000-element log; a yield collects only when the heap is due, once the
-    // child has allocated as many bytes as it held live after its last
-    // collection. The log is built one cell per element, so the bytes a
-    // quantum allocates are mostly cells that survive, and the child is
-    // collected on 3 of its yields. Its exit is not a collection.
+    // child has allocated three times the bytes its last minor collection
+    // kept. The log is built one cell per element, so the bytes a quantum
+    // allocates are mostly cells that survive, and the child is collected on 3
+    // of its yields. Its exit is not a collection.
     let events = gc_events_for_fixture(&fixture, FixtureMatrixPath::Run, "run");
     let count = |boundary: &str| events.iter().filter(|e| e.boundary == boundary).count();
     assert_eq!(
@@ -4537,7 +4537,7 @@ fn a_matched_reply_fixture_collects_only_the_child_and_only_where_it_yields() {
     assert!(events.iter().all(|e| e.pid != 1), "run: the parent is never collected");
     assert_eq!(
         events.iter().map(|e| e.copied_bytes).sum::<usize>(),
-        512_000,
+        640_000,
         "run: the bytes every collection copied"
     );
 
@@ -4580,24 +4580,24 @@ fn a_receiver_of_large_binaries_is_collected_by_its_binary_budget_on_every_path(
 }
 
 /// Fixture 01758 builds a list whose last cell has an open tail while the
-/// process yields, so the collector must find an open hole in a minor pass and
-/// in a major pass (`open_holes` of the `fz.runtime.gc` event); the fill that
-/// follows stores a younger cell into the older one, and the fixture's output
-/// proves no element was lost. The interpreter charges no reductions, so it
-/// never yields mid-build and is never collected: no pass can see a hole.
-fn a_collection_that_finds_a_builders_last_cell_open_is_seen_in_minor_and_major_passes_on_run_and_build() {
+/// process yields, so a minor collection finds an open hole (`open_holes` of
+/// the `fz.runtime.gc` event) in compiled code; the fill that follows stores a
+/// younger cell into the older one, and the fixture's output proves no element
+/// was lost. Which collections land mid-build is the budget's choice, so a
+/// major pass over an open hole is reached directly by the heap's own tests,
+/// not here. The interpreter charges no reductions, so it never yields
+/// mid-build and is never collected: no pass can see a hole.
+fn a_minor_collection_finds_a_builders_last_cell_open_on_run_and_build() {
     let fixture =
         FixtureCase::new("fixtures/01758_a_list_whose_open_tail_is_held_across_collections_keeps_every_element.fz");
     for (path, label) in [(FixtureMatrixPath::Run, "run"), (FixtureMatrixPath::Build, "build")] {
         let events = gc_events_for_fixture(&fixture, path, label);
-        for generation in ["minor", "major"] {
-            assert!(
-                events
-                    .iter()
-                    .any(|event| event.generation == generation && event.open_holes >= 1),
-                "{label}: no {generation} collection found the builder's last cell open: {events:?}"
-            );
-        }
+        assert!(
+            events
+                .iter()
+                .any(|event| event.generation == "minor" && event.open_holes >= 1),
+            "{label}: no minor collection found the builder's last cell open: {events:?}"
+        );
     }
     let events = gc_events_for_fixture(&fixture, FixtureMatrixPath::Interp, "interp");
     assert!(
@@ -4849,10 +4849,11 @@ fn a_large_list_passed_back_and_forth_crosses_as_one_gift_per_message_on_every_p
     // for the announcement, then one per ball taken. The JIT yields while the
     // parent builds the list: a clause loop charges one reduction per step, so a
     // yield falls every 4,000 steps, and it collects only when the heap is due.
-    // Each minor collection copies what was allocated since the last one;
-    // those whose old bytes passed twice what the last major collection left
-    // are major and copy everything live. A park copies nothing: its record's
-    // frame lives in the region.
+    // A collection is next due after three times the bytes the last minor
+    // collection kept: the first copies the 4,000 cells built so far (64,000
+    // bytes), so the next waits 192,000 more, by which time the whole list is
+    // built, and that collection, major, copies all 20,000 cells. A park copies
+    // nothing: its record's frame lives in the region.
     let events = gc_events_for_fixture(&fixture, FixtureMatrixPath::Interp, "interp");
     assert_eq!(
         collections_as_tuples(&events),
@@ -4874,7 +4875,7 @@ fn a_large_list_passed_back_and_forth_crosses_as_one_gift_per_message_on_every_p
             // The frames the parent and the child hold live in their regions, which no
             // collection copies: every byte copied is a list cell.
             (1, "yield", 64_000),
-            (1, "yield", 192_000),
+            (1, "yield", 320_000),
             (2, "park", 0),
             (1, "park", 0),
             (2, "park", 0),

@@ -534,8 +534,10 @@ major collection's from-space is every block (`Heap::next_generation`):
   fill (`Heap::young_bytes`): what `Heap::should_gc` compared with the budget
   when the collection became due. A process runs its whole quantum before the
   boundary asks, so it can be many times `young_budget`;
-- `young_budget`: the young bytes at which the collection was due: the old
-  bytes, at most the largest pooled block and at least `BUDGET_FLOOR` (4096);
+- `young_budget`: the young bytes at which the collection was due: three times
+  the last minor collection's work (bytes copied plus frame bytes walked outside
+  the heap), at least an eighth of the old bytes and at least `BUDGET_FLOOR`
+  (4096);
 - `received_bytes`: the bytes of `young_bytes` that receives brought in, the fill of
   the gift blocks `Heap::graft` parked since the previous collection;
 - `young_binary_bytes`: capacity of the shared binary buffers the heap made or received since

@@ -647,9 +647,10 @@ collection, the region mark first (`Tracer::forward_root`, `forward_frame_slot`)
 collector classifies is a literal, in a heap block, or in a chunk of some region,
 and that no heap data object's edge points into a chunk. A frame does not count
 toward the heap's young bytes, so a program's collections follow what its data
-holds. Its bytes do count in the live bytes a collection leaves
-(`Heap::live_total`), which the next young budget and the choice of a major
-collection read, so every collection asks the region for its live bytes
+holds. Its bytes do count in the work a minor collection does, which sizes the
+next young budget, and in the live bytes a collection leaves
+(`Heap::live_total`), which the choice of a major collection reads, so every
+collection asks the region for its live bytes
 (`Region::live_bytes`). Each chunk's header keeps the live bytes of the chunks
 older than it. A push that enters a chunk (`Region::push_slow`) marks that
 count stale, because the older
