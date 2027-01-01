@@ -23,11 +23,15 @@
     {
       "text": "From elixir-parity: read-side build at 34a26c64b (not pushed). Reds pass; 01151 jobs 5057-\u003e5044, activations 316-\u003e314, output identical. It moved pin a_program_defines_only_the_exception_modules_it_can_raise (fixture 1152: +FunctionClauseError) because a handler 'rescue e in KeyError' was handed the whole union and waited on every member's definition. Not blessed: that work isn't necessary (the clause never takes FunctionClauseError). Decision: the wait is clause-aware: a declared member is shaped (and its StructDefined waited on) only if a clause of the handler can take its module; others pass on as identities. Also: a program defining a runtime exception module with no defexception (e.g. defmodule FunctionClauseError) is now refused with resolve/not-a-struct, as a %Mod{} literal of a non-struct is.",
       "timestamp": "2026-12-31T21:15:53Z"
+    },
+    {
+      "text": "#1739 GREEN at 7a6a5b05fb39d74fef69556320b0defe2d8d4aa9 (run 53086447000: success, 0 FAILED; checkout f155744 = Merge 7a6a5b05f into develop fde06321a; head verified gh + ls-remote; merge ref tree equal). Distiller under the ceilings (EP's counts: 12240/19991/127194 vs 12434/19992/127385). ACCEPTED: ready for the user (draft). #1740 (fz-ugf.5) is stacked on it and stays NOT accepted (01151 rise is the user's). Closes only after merge + a green develop push run.",
+      "timestamp": "2027-01-01T04:31:25Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A runtime-raised exception's shape waits for its defexception",
   "type": "task",
-  "updated_at": "2026-12-31T21:15:53Z"
+  "updated_at": "2027-01-01T04:31:25Z"
 }
