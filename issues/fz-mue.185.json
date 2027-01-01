@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T17:37:42Z",
+  "description": "Source: bugs-and-cleanup finding 1798825014 (probes fz-probes/mue182/edge/\u003cname\u003e.{exs,fz}, mue182/more/; Elixir 1.19.5 vs fz; pre-existing; found while building fz-mue.182). Board searched (module body, @a(), __DIR__, interpolation, underscored, parse_attribute_item, quote binds): nothing equal. CASES v25, v26, v28: '@a' alone on a line in a MODULE body: Elixir reads it and warns 'has no effect'; fz parse_attribute_item reads the NEXT item as its value: '@a' then 'def f() ...' makes f/0 undefined; '@a' then 'end' is a syntax error. fz-mue.182 covers @a in function bodies and nested blocks only; this is the module-body half (parser). Relates fz-mue.182, fz-sc8.96, fz-5bq.31.1. DONE WHEN: fixtures for the three cases run as Elixir (warning, no swallowed item).",
+  "id": "fz-mue.185",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "A lone @a line in a module body is an attribute read that warns it has no effect, and never swallows the next item",
+  "type": "bug",
+  "updated_at": "2027-01-01T17:37:42Z"
+}
