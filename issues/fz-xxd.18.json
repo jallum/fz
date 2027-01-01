@@ -27,11 +27,15 @@
     {
       "text": "User, 2026-12-31, answered directly to Callables' corrected question (the c_int variadic-TAIL check needs its own raise on native and interpreter; same PR or separate ticket), verbatim: \"I want to close this as known issue with externs, documented.\" Callables' reading: no tail check; externs.md states that a variadic-tail argument ascribed c_int is cut to its low 32 bits (a known issue); fz-xxd.18 lands the fixed-parameter check only; no ticket for the tail.",
       "timestamp": "2027-01-01T01:47:43Z"
+    },
+    {
+      "text": "#1734 GREEN at 7c7da3fbc382f3f2ecd54466741d8ab6065f243e (run 53074225553: lint + test success, 0 FAILED; checkout 2d0c35d = Merge 7c7da3fbc into develop 9bb698e45; head verified gh + ls-remote; merge ref tree equal). ACCEPTED: ready for the user (draft). Closes only after merge + a green develop push run.",
+      "timestamp": "2027-01-01T02:41:03Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] An integer outside c_int's range reaching a c_int extern parameter is truncated, not refused",
   "type": "bug",
-  "updated_at": "2027-01-01T01:47:43Z"
+  "updated_at": "2027-01-01T02:41:03Z"
 }
