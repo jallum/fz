@@ -1391,7 +1391,7 @@ fn pattern_dispatch_matrix_preserves_bitstring_shape_and_dynamic_size_binding() 
                     value: sp(Pattern::Var(Var::user("payload"))),
                     spec: BitFieldSpec {
                         ty: BitType::Binary,
-                        size: Some(PatternBitSize::Var(Var::user("n"))),
+                        size: Some(PatternBitSize::Var(Spanned::dummy(Var::user("n")))),
                         ..Default::default()
                     },
                 },
@@ -1454,7 +1454,7 @@ fn a_bitstring_field_is_asked_only_when_a_question_reads_its_value() {
                 field(
                     Pattern::Var(Var::user("payload")),
                     BitType::Binary,
-                    Some(PatternBitSize::Var(Var::user("n"))),
+                    Some(PatternBitSize::Var(Spanned::dummy(Var::user("n")))),
                 ),
             ])],
             0,
@@ -1486,7 +1486,7 @@ fn pattern_dispatch_plan_carries_executable_payloads_directly() {
                         value: sp(Pattern::Var(Var::user("payload"))),
                         spec: BitFieldSpec {
                             ty: BitType::Binary,
-                            size: Some(PatternBitSize::Var(Var::user("n"))),
+                            size: Some(PatternBitSize::Var(Spanned::dummy(Var::user("n")))),
                             ..Default::default()
                         },
                     },
@@ -1665,7 +1665,7 @@ fn a_bitstring_head_demands_the_input_that_delivers_a_pinned_size() {
                     value: sp(Pattern::Var(Var::user("payload"))),
                     spec: BitFieldSpec {
                         ty: BitType::Binary,
-                        size: Some(PatternBitSize::Var(Var::user("n"))),
+                        size: Some(PatternBitSize::Var(Spanned::dummy(Var::user("n")))),
                         ..Default::default()
                     },
                 }])),

@@ -1,0 +1,10 @@
+4
+1
+:positive
+2
+1
+:same
+"b"
+{"ab", "a", "c"}
+4
+:unread

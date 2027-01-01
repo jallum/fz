@@ -30,7 +30,7 @@ defmodule Main do
   def literal_false(x) when positive?(-3), do: {:neg, x}
   def literal_false(x), do: {:not, x}
 
-  def ignored(_x) when anything?(_x), do: :any
+  def ignored(x) when anything?(x), do: :any
 
   def ambiguous(x) when either?(x) and x > 0, do: :big
   def ambiguous(_), do: :small

@@ -693,7 +693,7 @@ pub enum BitSize {
     /// `::8`, `::16`, `::size(42)` with a literal
     Literal(u32),
     /// `::size(n)` where n is an in-scope variable name
-    Var(Var),
+    Var(Spanned<Var>),
     /// `::size(n * 2 - 1)`: any other expression over names in scope.
     Expr(Box<Spanned<Expr>>),
 }
@@ -705,10 +705,10 @@ pub enum PatternBitSize {
     Literal(u32),
     /// `::size(n)` where n is a name bound before the pattern began or by an
     /// earlier field of it
-    Var(Var),
+    Var(Spanned<Var>),
     /// `::size(^n)`: only the binding `n` had before the pattern began, even
     /// when an earlier field of the same bitstring binds a variable `n`.
-    Pinned(Var),
+    Pinned(Spanned<Var>),
     /// `::size(n * 2 - 1)`: any other expression over names in scope. Its names
     /// are earlier fields of the same bitstring or names bound before the
     /// pattern began, and an expression that errors fails the match. Each
@@ -740,7 +740,7 @@ impl PatternBitSize {
     /// size ever meets a call to `^`.
     fn of_expr(expr: Spanned<Expr>) -> Self {
         if let Some(name) = pinned_variable(&expr.node) {
-            return PatternBitSize::Pinned(name.clone());
+            return PatternBitSize::Pinned(Spanned::new(name.clone(), expr.span));
         }
         let mut pins = BTreeMap::new();
         let expr = Box::new(name_pins(expr, &mut pins));

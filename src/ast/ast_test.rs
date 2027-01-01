@@ -70,7 +70,7 @@ fn a_size_that_is_one_pin_names_the_binding_from_before_the_pattern() {
     let super::PatternBitSize::Pinned(name) = pattern_size(pin("n")) else {
         panic!("`size(^n)` is a pinned size");
     };
-    assert_eq!(name, super::Var::user("n"));
+    assert_eq!(name.node, super::Var::user("n"));
 }
 
 /// The two factors of `size(left * right)` in a pattern, and what its pins

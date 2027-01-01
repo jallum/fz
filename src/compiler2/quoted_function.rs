@@ -2601,10 +2601,11 @@ fn decode_bit_size(
     if let Some(node) = cursor.ast_node(sources)?
         && !node.tail.is_list_like()
     {
-        return Ok(BitSize::Var(Var {
+        let variable = Var {
             name: node.head.atom_name()?.to_string(),
             context: decode_var_context(&node)?,
-        }));
+        };
+        return Ok(BitSize::Var(Spanned::new(variable, node.span.unwrap_or(error_span))));
     }
     if cursor.ast_node(sources)?.is_some() {
         return Ok(BitSize::Expr(Box::new(decode_standalone_expr(
@@ -2619,7 +2620,10 @@ fn decode_bit_size(
         // only ever a variable the user wrote. No producer in this compiler
         // emits a bitstring size this way today; a future one that does
         // still cannot mean anything but `User`.
-        fz_runtime::any_value::ValueKind::ATOM => Ok(BitSize::Var(Var::user(cursor.atom_name()?.to_string()))),
+        fz_runtime::any_value::ValueKind::ATOM => Ok(BitSize::Var(Spanned::new(
+            Var::user(cursor.atom_name()?.to_string()),
+            error_span,
+        ))),
         other => Err(QuotedSourceError::user(
             crate::diag::codes::PARSE_BITSTRING_BAD_SIZE,
             Some(error_span),

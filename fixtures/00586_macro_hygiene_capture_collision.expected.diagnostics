@@ -1,0 +1,7 @@
+warning[lower/underscored-variable-read]: the underscored variable "__fz_capture_arg_1" is used after being set. A leading underscore indicates that the value of the variable should be ignored. If this is intended please rename the variable to remove the underscore
+  --> fixtures/00586_macro_hygiene_capture_collision.fz:3:14
+   |
+3 |   f = &(&1 + __fz_capture_arg_1)
+   |              ^^^^^^^^^^^^^^^^^^
+   |
+
