@@ -777,9 +777,9 @@ root-wide relation inventory.
 `ReturnReceivers(E)` is the same record for returns: who gets what `E` returns,
 as the result value of a call or through a callable that can enter `E`. The
 same run publishes both, and every executable claims its own empty entry.
-`UnseenCaller(owner, value)` follows both records to say whether code outside
-the program can call the callable `owner` builds at `value` (see
-[semantic fixpoint](semantic-fixpoint.md#a-function-handed-to-a-caller-nobody-sees)).
+`UnseenCaller(owner, value)` follows both records to say who enters the callable
+`owner` builds at `value`: code outside the program, or only the calls in it (see
+[semantic fixpoint](semantic-fixpoint.md#who-enters-a-function-that-travels-as-a-value)).
 
 Each executable owns three transport facts, all scoped to its root. Its
 interface is the positions another executable reads, and it is two facts:
@@ -1347,11 +1347,12 @@ threading through the recursive `with_index_list/3`) is analyzed against the
 polymorphic template that slot is typed at *and* the concrete arrow a real call
 instantiates — the template is not a distinct dispatch, so publishing a boundary
 per surface would put several boundaries on one boxed value, which has exactly one
-entry. `semantic::ground_dispatch_surfaces` resolves each surface to the ground
-shapes the runtime invokes (templates replaced by their consistent-substitution
-instantiations via `Types::key_list_subsumes`; a genuinely polymorphic escape
-with no ground surface in the same carried demand or producer flow keeps its
-template). It is the authoritative surface-set
+entry. `semantic::ground_dispatch_surfaces` keeps the ground shapes the runtime
+invokes and drops the templates beside them; a genuinely polymorphic escape, with
+no ground surface in the same set, keeps its templates. It adds no surface: every
+call of a construction is already in the set, found by the walk in
+[semantic-fixpoint.md](semantic-fixpoint.md#who-enters-a-function-that-travels-as-a-value).
+It is the authoritative surface-set
 operation, applied at the demand→representation seam — `CallableFlowFact`
 first-class surfaces at construction and every callable axis at demand
 finalization (`ExecutableRuntimeDemand::ground_callable_surfaces`) — so transport

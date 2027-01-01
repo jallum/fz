@@ -1,20 +1,25 @@
-//! Whether a caller the compiler cannot see may enter a callable.
+//! Who may enter a callable: a caller the compiler cannot see, or only the
+//! calls in view, and then with what.
 //!
 //! The walk starts where the callable is built and goes wherever the value
 //! goes: into other values, into the functions it is passed to, and back to
-//! whoever receives a return. It ends at code the compiler does not see, or
-//! where there is nowhere further to go.
+//! whoever receives a return. On the way it takes down what each call of the
+//! callable passes. It ends at code the compiler does not see, or where there
+//! is nowhere further to go.
 
 use super::super::drive::{FactKey, Job, JobEffects, UseCollector};
-use super::super::identity::ExecutableKey;
+use super::super::identity::{ExecutableKey, FunctionId};
 use super::super::incoming_inputs::InputSlot;
-use super::super::semantic::{CallableConstructionKey, UnseenCaller};
+use super::super::semantic::{CallableConstructionKey, CallableSurface, SelectedCallee, SettledTarget, UnseenCaller};
+use super::super::types::{Ty, Types};
 use super::super::value_flow::Onward;
 use super::super::world::World;
 use super::super::{ValueId, executable_facts::ExecutableFacts};
+use super::runtime_demand::takes_captures;
 use crate::fast_hash::HashSet;
 use crate::telemetry::RawSpanTelemetry;
 use fz_engine::{FactUse, FatalError};
+use std::collections::BTreeSet;
 
 /// Somewhere a callable, or a value holding it, can be.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -29,11 +34,16 @@ pub(super) fn derive(
     tel: &impl RawSpanTelemetry,
     key: &CallableConstructionKey,
 ) -> Result<JobEffects, FatalError> {
+    let callable = world
+        .executable_facts(&key.owner)
+        .and_then(|facts| Callable::built_at(facts, key.value));
     let mut walk = Walk {
         world,
         uses: UseCollector::new(Job::DeriveUnseenCaller(key.clone())),
         seen: HashSet::default(),
         work: Vec::new(),
+        callable,
+        calls: BTreeSet::new(),
     };
     walk.visit(Place::Value {
         executable: key.owner.clone(),
@@ -42,7 +52,7 @@ pub(super) fn derive(
     let answer = walk.run();
     let places = walk.seen.len() as u64;
     let (reads, waits) = walk.uses.into_reads_waits();
-    if answer == UnseenCaller::NoneFound && !waits.is_empty() {
+    if answer != UnseenCaller::MayEnter && !waits.is_empty() {
         return Ok(JobEffects {
             reads,
             waits: waits.into_iter().collect(),
@@ -67,11 +77,44 @@ pub(super) fn derive(
     })
 }
 
+/// The callable being followed. Closures written at one place share their
+/// function and are told apart by what they hold.
+struct Callable<'a> {
+    function: FunctionId,
+    captures: &'a [Ty],
+}
+
+impl<'a> Callable<'a> {
+    fn built_at(facts: &'a ExecutableFacts, value: ValueId) -> Option<Self> {
+        Some(Self {
+            function: facts.callable_origin(value)?.function,
+            captures: facts.folded_capture_types.get(&value)?,
+        })
+    }
+
+    /// What a call passes, if this is the callable it enters.
+    fn passed_by(&self, types: &Types, target: &SettledTarget) -> Option<CallableSurface> {
+        let enters = target.callee == SelectedCallee::Function(self.function)
+            && takes_captures(
+                types,
+                self.captures,
+                target.activation_inputs.as_ref()?,
+                target.surface_inputs.len(),
+            );
+        enters.then(|| CallableSurface {
+            inputs: target.surface_inputs.clone(),
+        })
+    }
+}
+
 struct Walk<'a> {
     world: &'a World,
     uses: UseCollector,
     seen: HashSet<Place>,
     work: Vec<Place>,
+    /// Absent where a capture has no type, so that no call was analyzed.
+    callable: Option<Callable<'a>>,
+    calls: BTreeSet<CallableSurface>,
 }
 
 impl<'a> Walk<'a> {
@@ -89,7 +132,7 @@ impl<'a> Walk<'a> {
                 return UnseenCaller::MayEnter;
             }
         }
-        UnseenCaller::NoneFound
+        UnseenCaller::OnlyInView(widest(self.world.types(), &self.calls))
     }
 
     fn visit(&mut self, place: Place) {
@@ -116,6 +159,14 @@ impl<'a> Walk<'a> {
         for onward in facts.value_flow(executable.need, self.world.types()).onward_from(value) {
             match onward {
                 Onward::Unseen => return true,
+                Onward::Called(callsite) => self.calls.extend(
+                    facts
+                        .callsites()
+                        .get(callsite)
+                        .into_iter()
+                        .flat_map(|summary| &summary.targets)
+                        .filter_map(|target| self.callable.as_ref()?.passed_by(self.world.types(), target)),
+                ),
                 Onward::Value(value) => self.visit(Place::Value {
                     executable: executable.clone(),
                     value: *value,
@@ -197,6 +248,24 @@ impl<'a> Walk<'a> {
             });
         }
     }
+}
+
+/// The calls no wider call covers. An entry built for a call takes every call
+/// whose arguments are all narrower. Two calls that cover each other both stay.
+fn widest(types: &Types, calls: &BTreeSet<CallableSurface>) -> BTreeSet<CallableSurface> {
+    let covers = |wide: &CallableSurface, call: &CallableSurface| {
+        wide.inputs.len() == call.inputs.len()
+            && call
+                .inputs
+                .iter()
+                .zip(&wide.inputs)
+                .all(|(input, wide)| types.is_subtype(input, wide))
+    };
+    calls
+        .iter()
+        .filter(|call| !calls.iter().any(|wide| covers(wide, call) && !covers(call, wide)))
+        .cloned()
+        .collect()
 }
 
 #[cfg(test)]

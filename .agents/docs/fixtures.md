@@ -189,6 +189,7 @@ gh pr list --state open --limit 200 --json files --jq '.[].files[].path' | grep 
 | `02540-02549` | fz-xfu.10 |
 | `02550-02559` | Bugs and Cleanup (fz-9zq.125 holds `02550`-`02552`, fz-t93.76 holds `02553`) |
 | `02560-02569` | fz-ub4.39 (spawn callback arity) |
+| `02590-02599` | Remediation (fz-xfu.24) |
 
 
 ### Routing and ordering

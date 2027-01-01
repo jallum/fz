@@ -4009,51 +4009,6 @@ impl Types {
         key.iter().map(|t| self.descr(t).vars.finite_len().unwrap_or(0)).sum()
     }
 
-    pub fn key_subsumes_with(&self, query: &Ty, key: &Ty, sigma: &mut Sigma<Ty>) -> bool {
-        let qd = self.descr(query);
-        let kd = self.descr(key);
-        if kd.looks_full() {
-            return true;
-        }
-        if let Some(alphas) = pure_var_ids(kd) {
-            for alpha in alphas {
-                match sigma.get(&alpha) {
-                    None => {
-                        sigma.insert(alpha, *query);
-                    }
-                    Some(existing) => {
-                        let cx = self.ctx();
-                        if !self.descr(existing).is_equiv(cx, qd) {
-                            return false;
-                        }
-                    }
-                }
-            }
-            return true;
-        }
-        let cx = self.ctx();
-        qd.is_subtype(cx, kd)
-    }
-
-    /// True when the polymorphic argument list `template` subsumes `candidate`
-    /// under one consistent variable substitution — i.e. `candidate` is an
-    /// instantiation of `template`. A single substitution is threaded across
-    /// every position, so a template variable that recurs (e.g. `[α, α]`) is
-    /// instantiated only by argument lists whose corresponding positions are
-    /// type-equivalent. This is the authoritative surface-subsumption fact;
-    /// callers must not approximate it by checking each position in isolation,
-    /// which would treat the two `α`s as independent and accept `[binary, int]`.
-    pub fn key_list_subsumes(&self, candidate: &[Ty], template: &[Ty]) -> bool {
-        if candidate.len() != template.len() {
-            return false;
-        }
-        let mut sigma = Sigma::default();
-        candidate
-            .iter()
-            .zip(template.iter())
-            .all(|(query, key)| self.key_subsumes_with(query, key, &mut sigma))
-    }
-
     /// True when any argument in `key` is open ([`Types::has_open_vars`]). A
     /// key with no open argument names a real runtime dispatch shape; one with
     /// an open argument is an inference template, not a runtime fact.
@@ -5487,10 +5442,6 @@ impl SharedTypes for Types {
         Types::key_var_count(self, key)
     }
 
-    fn key_subsumes_with(&self, query: &Self::Ty, key: &Self::Ty, sigma: &mut Sigma<Self::Ty>) -> bool {
-        Types::key_subsumes_with(self, query, key, sigma)
-    }
-
     fn opaque_singleton(&self, a: &Self::Ty) -> Option<String> {
         Types::opaque_singleton(self, a)
     }
@@ -6656,7 +6607,7 @@ fn tuple_lit_elems(cx: TyCtx<'_>, d: &Descr) -> Option<Vec<Ty>> {
 fn is_literal(cx: TyCtx<'_>, a: &Ty) -> bool {
     let d = cx.descr(a);
     d.is_singleton_literal()
-        || d.is_equiv(cx, &Descr::nil())
+        || *d == Descr::nil()
         || tuple_lit_elems(cx, d).is_some()
         || d.as_closure_lit()
             .is_some_and(|lit| lit.captures.iter().all(|capture| is_literal(cx, capture)))

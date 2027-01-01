@@ -1,0 +1,15 @@
+#---
+# purpose: "A closure called here with an integer is also taken out of a tuple, and its type test answers for the float it is then given"
+# kind: run
+# oracle: self
+# oracle.stamp: d505d1cb8bcbbb72
+#---
+defmodule Main do
+  def main() do
+    h = fn x -> is_integer(x) end
+    IO.inspect(h.(1))
+    t = elem({h, 1}, 0)
+    IO.inspect(t.(2.5))
+  end
+end
+Main.main()

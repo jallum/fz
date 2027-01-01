@@ -1,0 +1,16 @@
+#---
+# purpose: "A closure called here with a number is also taken out of a list and called with a list and an atom, and its type test answers for each"
+# kind: run
+# oracle: self
+# oracle.stamp: e4afe7b60ecbd00d
+#---
+defmodule Main do
+  def main() do
+    h = fn x -> is_integer(x) end
+    IO.inspect(h.(1))
+    [g | _] = [h]
+    IO.inspect(g.([1, 2]))
+    IO.inspect(g.(:a))
+  end
+end
+Main.main()

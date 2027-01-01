@@ -16744,13 +16744,10 @@ fn compiler2_no_value_reaches_a_construction_member_that_never_named_it() {
 /// `01450_dispatch_list_head_separates` reads its two observations from a
 /// dispatch plan rather than a wrapper, and its header says why the mixed list
 /// never reaches the `[:false | :true]` arm; this row holds that sentence to
-/// the tree. `01032_mapset_collects_and_answers_in` observes 13 where open
-/// struct types observed 11: a built `%MapSet{}` is closed, so the members of
+/// the tree. `01032_mapset_collects_and_answers_in` observes 11: the members of
 /// the closure wrapper `Collectable.MapSet.into/1#lambda@0/2` are compiled for
-/// the closed struct, while the values that reach it are typed by an open
-/// `%MapSet{}` pattern, and selecting a member tests argument 0 against the
-/// member's struct type twice more. A pattern stays open and a built struct
-/// is closed, so the two questions are the price of both; none escapes.
+/// the `%MapSet{}` its calls pass, so selecting one tests only the command in
+/// argument 1.
 ///
 /// A RATCHET, not a blessing. A count this table does not carry -- in either
 /// direction, and in either column -- is either a new latent miscompile, a
@@ -16783,7 +16780,7 @@ const SURFACE_MEMBERSHIP_CENSUS: [(&str, &str, usize, usize); 13] = [
         0,
     ),
     ("fixtures/00613_enum_over_runtime_typed_values.fz", "", 5, 0),
-    ("fixtures/01032_mapset_collects_and_answers_in.fz", "", 13, 0),
+    ("fixtures/01032_mapset_collects_and_answers_in.fz", "", 11, 0),
     (
         "fixtures/01125_a_never_returning_closure_call_over_decoded_records_asks_nothing_of_the_boxed_return.fz",
         "",

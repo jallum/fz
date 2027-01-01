@@ -217,9 +217,6 @@ pub trait Types {
     /// most-specific-wins dispatch ordering: fewer vars = more concrete.
     fn key_var_count(&self, key: &[Self::Ty]) -> usize;
 
-    /// Query-key subsumption with positional type-var binding for spec lookup.
-    fn key_subsumes_with(&self, query: &Self::Ty, key: &Self::Ty, sigma: &mut Sigma<Self::Ty>) -> bool;
-
     /// True iff `lhs` is strictly more specific than `rhs` positionwise:
     /// every element of `lhs` is a subtype of the corresponding element
     /// of `rhs`, and at least one position is a strict subtype.

@@ -1139,13 +1139,10 @@ fn plan_callable_flows(
                 .into_iter()
                 .map(|edge| edge.surface),
         );
-        let producer_surfaces = callable_value_type_demand(facts, value)
-            .map(|demand| demand.callable.unnamed)
-            .unwrap_or_default();
         let producer_arity = world.function_arity(producer.function);
         // A call of n arguments raises at the call when the callable takes another
-        // number, so such a surface never reaches this producer, nor takes part
-        // in grounding the surfaces that do.
+        // number, so such a surface never reaches this producer, nor stands
+        // in for the surfaces that do.
         let takes_producer_arity = |surface: &&CallableSurface| surface.inputs.len() == producer_arity;
         named_surfaces.retain(|surface| takes_producer_arity(&surface));
         let asks_unseen_caller = named_surfaces
@@ -1156,11 +1153,18 @@ fn plan_callable_flows(
                 owner: executable.clone(),
                 value,
             };
+            let any = facts.demand_types.any;
             named_surfaces = match world.unseen_caller(&asked) {
-                Some(UnseenCaller::NoneFound) => named_surfaces,
+                Some(UnseenCaller::OnlyInView(calls)) if calls.is_empty() => named_surfaces,
+                Some(UnseenCaller::OnlyInView(calls)) => named_surfaces
+                    .iter()
+                    .filter(|surface| !types.key_has_open_vars(&surface.inputs))
+                    .chain(calls.iter().filter(takes_producer_arity))
+                    .map(|surface| entered_at(types, any, surface))
+                    .collect(),
                 Some(UnseenCaller::MayEnter) => named_surfaces
                     .iter()
-                    .map(|surface| as_an_unseen_caller_enters(types, facts.demand_types.any, surface))
+                    .map(|surface| entered_at(types, any, surface))
                     .collect(),
                 // The surfaces left out come back with the answer.
                 None => named_surfaces
@@ -1169,14 +1173,7 @@ fn plan_callable_flows(
                     .collect(),
             };
         }
-        let first_class_surfaces = ground_dispatch_surfaces(
-            types,
-            &named_surfaces,
-            producer_surfaces
-                .iter()
-                .chain(&direct_surfaces)
-                .filter(takes_producer_arity),
-        );
+        let first_class_surfaces = ground_dispatch_surfaces(types, named_surfaces);
         let mut ordered = first_class_surfaces.iter().collect::<Vec<_>>();
         ordered.sort_by(|a, b| types.cmp_activation_tys(&a.inputs, &b.inputs));
         let first_class_edges = ordered
@@ -1210,9 +1207,19 @@ fn plan_callable_flows(
     (plans, requested, unresolved)
 }
 
-/// `surface` as a caller the compiler cannot see enters it. That caller may
-/// pass anything, so a parameter no visible call has typed is `any` here.
-fn as_an_unseen_caller_enters(types: &Types, any: Ty, surface: &CallableSurface) -> CallableSurface {
+/// Whether a version of a function built at `inputs`, its captures and then
+/// `arity` arguments, takes a closure holding `captures`.
+pub(super) fn takes_captures(types: &Types, captures: &[Ty], inputs: &[Ty], arity: usize) -> bool {
+    inputs.len() == captures.len() + arity
+        && inputs
+            .iter()
+            .zip(captures)
+            .all(|(input, capture)| types.is_subtype(capture, input))
+}
+
+/// `surface` with a type for every parameter. One still open is one whose
+/// caller may pass anything, so it is `any`.
+fn entered_at(types: &Types, any: Ty, surface: &CallableSurface) -> CallableSurface {
     CallableSurface {
         inputs: surface
             .inputs
@@ -1247,12 +1254,12 @@ fn callable_flow_edges_for_targets(
         .iter()
         .filter(|target| target.activation.root == executable.activation.root && target.activation.function == function)
         .filter(|target| {
-            target.activation_inputs.len() == captures_len + target.surface.inputs.len()
-                && target
-                    .activation_inputs
-                    .iter()
-                    .zip(capture_tys.iter())
-                    .all(|(target, capture)| types.is_subtype(capture, target))
+            takes_captures(
+                types,
+                capture_tys,
+                &target.activation_inputs,
+                target.surface.inputs.len(),
+            )
         })
         .map(|target| CallableFlowEdge {
             surface: target.surface.clone(),
@@ -2366,11 +2373,6 @@ fn closure_capture_boundary_demand(
         record_first_class_boundary_demand(facts, callable_flows, capture, &upgraded, None);
     }
     upgraded
-}
-
-fn callable_value_type_demand(facts: &RuntimeDemandFacts<'_>, value: ValueId) -> Option<RuntimeDemand> {
-    let ty = facts.value_types.get(&value).copied()?;
-    facts.callable_value_demand(ty)
 }
 
 fn direct_call_arg_demands(

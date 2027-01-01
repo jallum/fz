@@ -15,8 +15,8 @@
 //! This is the authoritative calculator behind direct-call contract
 //! application. It is the home — per "Types is the calculator" — of the
 //! substitution/witness logic that previously lived hand-rolled in
-//! `contract.rs`. Six behaviors the boolean subsumption surface
-//! (`key_subsumes_with`) cannot express live here: the Known/Underconstrained/
+//! `contract.rs`. Six behaviors a yes-or-no subtype test
+//! cannot express live here: the Known/Underconstrained/
 //! Invalid trichotomy; union-on-rebind when one variable binds several
 //! witnesses; structural-mismatch -> Invalid for arrow arity; the same for
 //! map-key presence and tuple arity; the POLARITY of a variable's occurrences;
