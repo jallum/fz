@@ -174,6 +174,7 @@ impl Tok {
                 | Tok::Sigil(_)
                 | Tok::Interpolated(_)
                 | Tok::InterpolatedAtom(_)
+                | Tok::At
         )
     }
 }

@@ -992,6 +992,51 @@ fn compiler2_frontdoor_an_interpolation_gives_its_warnings() {
     }
 }
 
+/// An item `@name` takes a value where a call without parentheses would take
+/// an argument: after a space, on the same line. Otherwise it is read.
+#[test]
+fn compiler2_frontdoor_an_attribute_item_is_set_only_by_a_value_beside_it() {
+    let items = |body: &str| {
+        let tel = ConfiguredTelemetry::new();
+        let root = parse_quoted_program("attribute.fz", body, &tel).unwrap_or_else(|error| panic!("{body:?}: {error}"));
+        quoted_shapes(&root)
+    };
+    for (item, set_to) in [
+        ("@a 5", "5"),
+        ("@a -1", "-(1)"),
+        ("@a [:k]", "[:k]"),
+        ("@a (1)", "1"),
+        ("@a(1)", "1"),
+        ("@a @b", "@($b)"),
+        ("@a k: 1", "[{:k, 1}]"),
+        ("@a not b", "not($b)"),
+    ] {
+        assert_eq!(items(item), [format!("@a({set_to})")], "{item:?}");
+    }
+    for (item, read) in [
+        ("@a", "@($a)"),
+        ("@a - 1", "-(@($a), 1)"),
+        ("@a + b", "+(@($a), $b)"),
+        ("@a |> f()", "|>(@($a), f())"),
+        ("@a == 1", "==(@($a), 1)"),
+    ] {
+        assert_eq!(items(item), [read], "{item:?}");
+    }
+    for (beside, in_parentheses) in [
+        ("@a %__MODULE__{}", "@a(%__MODULE__{})"),
+        ("@a %Point{}", "@a(%Point{})"),
+        ("@a %__MODULE__.In{}", "@a(%__MODULE__.In{})"),
+        ("f %__MODULE__{}", "f(%__MODULE__{})"),
+        ("f @a", "f(@a)"),
+    ] {
+        assert_eq!(items(beside), items(in_parentheses), "{beside:?}");
+    }
+    assert_eq!(items("a %b"), items("a % b"), "the modulus");
+    for beside in ["@a\nb", "@a; b", "@a\n\n# note\nb"] {
+        assert_eq!(items(beside), ["@($a)", "$b"], "{beside:?}");
+    }
+}
+
 /// One `;` may stand between `fn` and its first clause, as in Elixir. It reads
 /// the same as the function written without it.
 #[test]

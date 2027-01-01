@@ -244,7 +244,7 @@ impl<'t> FrontDoorParser<'t> {
     /// any expression, as in Elixir.
     fn parse_item(&mut self, module_path: &[String]) -> Result<Stored, FrontDoorError> {
         match self.peek() {
-            Tok::At => self.parse_attribute_item(module_path),
+            Tok::At if self.at_attribute_value(2) => self.parse_attribute_item(module_path),
             Tok::Alias => self.parse_alias(),
             Tok::Import => self.parse_import_like("import", Tok::Import),
             Tok::Require => self.parse_import_like("require", Tok::Require),
@@ -256,6 +256,13 @@ impl<'t> FrontDoorParser<'t> {
             Tok::Defmacro => self.parse_defmacro_item(module_path),
             _ => Ok(self.parse_expr(module_path, &[])?.root),
         }
+    }
+
+    /// Whether the token at `offset`, which follows `@name`, begins a value the
+    /// attribute is set to. It does where it would begin the argument of a call
+    /// to `name`, with parentheses or without; otherwise `@name` is read.
+    fn at_attribute_value(&self, offset: usize) -> bool {
+        self.starts_no_parens_arg_at(offset) || (*self.peek_at(offset) == Tok::LParen && !self.space_before_at(offset))
     }
 
     /// `@name value`. A type or spec attribute holds its tokens, read by the
@@ -2918,13 +2925,25 @@ impl<'t> FrontDoorParser<'t> {
     }
 
     fn starts_no_parens_arg(&self) -> bool {
-        if !self.space_before_at(0) {
+        self.starts_no_parens_arg_at(0)
+    }
+
+    fn starts_no_parens_arg_at(&self, offset: usize) -> bool {
+        if !self.space_before_at(offset) {
             return false;
         }
-        match self.peek() {
-            Tok::Minus | Tok::Plus => !self.space_before_at(1),
-            // `x % y` is the modulus; `x %Point{}` starts a struct argument.
-            Tok::Percent => !self.space_before_at(1) && matches!(self.peek_at(1), Tok::Upper(_)),
+        match self.peek_at(offset) {
+            Tok::Minus | Tok::Plus => !self.space_before_at(offset + 1),
+            // `x % y` and `x %y` are the modulus; `x %Point{}` and
+            // `x %__MODULE__{}` start a struct argument.
+            Tok::Percent => {
+                !self.space_before_at(offset + 1)
+                    && match self.peek_at(offset + 1) {
+                        Tok::Upper(_) => true,
+                        Tok::Ident(name) => name == ENCLOSING_MODULE || *self.peek_at(offset + 2) == Tok::LBrace,
+                        _ => false,
+                    }
+            }
             Tok::KwKey(_) | Tok::ComputedKwKey(_) => true,
             tok => tok.starts_expression(),
         }
