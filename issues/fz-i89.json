@@ -73,11 +73,15 @@
     {
       "text": "ELIXIR PARITY 2027-01-01: fz-sc8.382's program (Q.two(hd(xs)), xs = JSON.decode!) still fails: interp prints \"s\" (Elixir's answer per that ticket), run prints 35184376387040 with exit 0. Binary: fz-xfu10/target/debug/fz2, built 14:01 today in Remediation's tree, which may hold its throwaway edits; build mode not run. Inference, NOT tested: the caller reads the spec's integer over the body's any, which is step 1's fault. Use it as a red for step 1, first confirmed on clean develop.",
       "timestamp": "2027-01-01T19:02:20Z"
+    },
+    {
+      "text": "USER DECISION on fz-i89, 2027-01-01 (heard directly by Elixir Parity; relayed in mail 1798830119; verbatim): \"proceed.\" in reply to: \"Do you agree with (B) in two steps: stop trusting unproven spec returns now, and add the compile error once the typing is precise enough not to refuse valid programs?\" Full wording on this ticket per EP. (A), the spec typing the body, is NOT chosen. BOARD CHANGES by the coordinator (EP's proposal 1-2; searched: no new tickets for the two steps): fz-i89 = STEP 1 only (remove the trust in an unproven spec return: refine_observed_return and its uses); raised to P1 (EP: fz-probes/i89/disagree/c_any.fz segfaults on run and build; NOT re-run by me: my older interp build printed 1/true without a crash); edges from fz-sc8.354 and fz-sc8.360 REMOVED here (fz-probes/i89/STRICT-COST.md line 212: 'fz-sc8.354 and fz-sc8.360 are not needed by strict if strict judges the spec's own domain'; they stay on fz-qb4). fz-qb4 = STEP 2, retitled, blocked by fz-i89, fz-xxd.19 and the typing fixes C1-C9, C11 (EP files those as tickets when step 1 lands, after searching). NOT done: closing fz-wrd as superseded (needs the user's word: see the ticket); fz-sc8.382 and fz-5bq.14/.15/.19 are EP reading/red-testing, no change yet.",
+      "timestamp": "2027-01-01T19:02:50Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A caller trusts only a @spec result that something proved",
   "type": "bug",
-  "updated_at": "2027-01-01T19:02:20Z"
+  "updated_at": "2027-01-01T19:02:50Z"
 }
