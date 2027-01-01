@@ -41,11 +41,15 @@
     {
       "text": "User, 2027-01-01, in conversation with Callables. On the problem: \"so, since 1704 landed, we tie type narrowing into the dispatch matrix itself. we have a number of outcomes. each of those has a _type_ when you look at it. i think the trouble is that we're looking at the union of those outcomes here.\" Callables confirmed in the code: semantic.rs ~819, row_return = join_path_results(row_return, clause_return) joins every outcome one input row reaches; guarded_returns keep one answer per row, not per outcome. On Callables' proposed cap on outcomes per result, verbatim: \"the cap is a crutch, and every time we've put one in, we've ended up covering up bugs. every time we've removed one, we've fixed the underlying problems and found that the cap was unnecessary. i want to make that our general stance.\" Callables' reading: the paper designs a call result kept per callee outcome with NO cap; termination and size must come from the structure (finite outcomes, the fixpoint), and any case that seems to need a cap is a bug to find.",
       "timestamp": "2027-01-01T17:07:18Z"
+    },
+    {
+      "text": "Callables, 2027-01-01: paper at /Users/j5n/Workspace/fz-probes/xxd19/paper.md (measured on develop 542481ceb). The union is made in analyze_activation's row_clauses loop (row_return joins every outcome a row reaches) and kept because a caller's body value has one type; the call boundary already keeps correlated rows apart. Recorder (settled outcomes of one row with different results): 1,323 distinct merges in 525 functions over 1,939 fixtures; 94 in 39 functions in the OtpJSON port; c13's tag/1 and val/1 among them. Recommended design P2: a caller splits on a call's outcomes, carrying each outcome's answers (types and guards) as facts, so a later call on the same value is decided per outcome and the caller publishes correlated rows. No cap: pieces \u003c= callee outcomes, each part of today's union. Caps on the path listed for removal-first: ACTIVATION_INPUT_ROW_BUDGET=8, MAX_ALTERNATIVES=1, the 15 s drive limit. float404 is a separate library bug (lib/erlang.fz formatted_float, no is_integer check).",
+      "timestamp": "2027-01-01T17:13:27Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A valid program is refused as a spec rejection where the refused row is possible but never reached (probes/climb2/c13.fz)",
   "type": "bug",
-  "updated_at": "2027-01-01T17:07:18Z"
+  "updated_at": "2027-01-01T17:13:27Z"
 }
