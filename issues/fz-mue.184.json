@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T17:07:49Z",
+  "description": "Source: callables finding 1798823240. VERIFIED by the coordinator in isolation (Elixir 1.19.5 vs fz interp): defmodule M do def f(x), do: :erlang.float_to_binary(0.5, decimals: x) end; M.f(2.5) rescues ArgumentError and M.f(2) is \"0.50\" in Elixir; fz: error[spec/violation]: call to float_to_binary/2 violates its @spec for arguments (float, [{:decimals, float}, ...]); the declared domain is (float, [{:decimals, int}] | [:short]). Cause (Callables): lib/erlang.fz formatted_float (line ~36) passes decimals straight to fz_float_to_fixed_binary with no is_integer check. Board searched (float_to_binary): nothing equal. DONE WHEN: the program runs as Elixir on interp, run and build (a fixture): M.f(2.5) raises ArgumentError at run time, M.f(2) prints 0.50; no compile-time refusal of a call Erlang accepts to type-check.",
+  "id": "fz-mue.184",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": ":erlang.float_to_binary(f, decimals: x) with x maybe a float is refused at compile time; Erlang raises ArgumentError at run time",
+  "type": "bug",
+  "updated_at": "2027-01-01T17:07:49Z"
+}
