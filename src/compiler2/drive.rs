@@ -16,7 +16,7 @@ use super::code::SourceOwner;
 use super::identity::{ActivationKey, ExecutableKey, FunctionId, ModuleId, RootId, TypeName};
 use super::pull::{ProductKey, ProductScope};
 use super::reach::ReachSeed;
-use super::semantic::{CallSiteKey, CallableConstructionKey, CallableConstructionTargetKey};
+use super::semantic::{CallSiteKey, CallableConstructionKey, CallableConstructionTargetsKey};
 use super::types::{Ty, Types};
 use super::work_start::{JobStartCause, WorkStartReason};
 use super::world::World;
@@ -276,7 +276,7 @@ pub enum Job {
     SeedActivation(ActivationKey),
     AnalyzeActivation(ActivationKey),
     DeriveExecutableFacts(ExecutableKey),
-    DeriveCallableConstructionTarget(CallableConstructionTargetKey),
+    DeriveCallableConstructionTargets(CallableConstructionTargetsKey),
     DeriveUnseenCaller(CallableConstructionKey),
     DeriveRuntimeDemand(ExecutableKey),
     DeriveTransportLayout(ExecutableKey, TransportLayoutPart),
@@ -315,7 +315,7 @@ impl SemanticOrd<Types> for Job {
                     left_part.cmp(right_part).then_with(|| left.semantic_cmp(right, types))
                 }
                 (Job::DeriveUnseenCaller(left), Job::DeriveUnseenCaller(right)) => left.semantic_cmp(right, types),
-                (Job::DeriveCallableConstructionTarget(left), Job::DeriveCallableConstructionTarget(right)) => {
+                (Job::DeriveCallableConstructionTargets(left), Job::DeriveCallableConstructionTargets(right)) => {
                     left.semantic_cmp(right, types)
                 }
                 _ => std::cmp::Ordering::Equal,
@@ -343,7 +343,7 @@ fn job_order_rank(job: &Job) -> u8 {
         Job::ScopeCode(_) => 18,
         Job::SeedActivation(_) => 19,
         Job::SeedRoot(_) => 20,
-        Job::DeriveCallableConstructionTarget(_) => 21,
+        Job::DeriveCallableConstructionTargets(_) => 21,
         Job::DeriveRuntimeDemand(_) => 22,
         Job::DeriveStaticReach(_) => 23,
         Job::DeriveExecutableReach(..) => 24,
@@ -400,7 +400,7 @@ pub enum FactKey {
     CallSiteTargets(CallSiteKey),
     Executable(ExecutableKey),
     ExecutableFacts(ExecutableKey),
-    CallableConstructionTarget(CallableConstructionTargetKey),
+    CallableConstructionTargets(CallableConstructionTargetsKey),
     /// Whether a caller the compiler cannot see may enter the callable.
     UnseenCaller(CallableConstructionKey),
     RuntimeDemandInput(ExecutableKey),
@@ -467,7 +467,7 @@ impl FactKey {
             FactKey::CallSiteTargets(_) => "a call site's targets",
             FactKey::Executable(_) => "an executable",
             FactKey::ExecutableFacts(_) => "an executable's facts",
-            FactKey::CallableConstructionTarget(_) => "a callable's construction target",
+            FactKey::CallableConstructionTargets(_) => "a callable's construction target",
             FactKey::UnseenCaller(_) => "whether an unseen caller may enter a callable",
             FactKey::RuntimeDemandInput(_) => "an executable's runtime-demand input",
             FactKey::RuntimeDemand(_) => "an executable's runtime demand",
@@ -514,7 +514,7 @@ impl FactKey {
                 .then_with(|| types.cmp_activation_tys(a, b)),
             (FactKey::CallSiteTargets(left), FactKey::CallSiteTargets(right)) => left.semantic_cmp(right, types),
             (FactKey::UnseenCaller(left), FactKey::UnseenCaller(right)) => left.semantic_cmp(right, types),
-            (FactKey::CallableConstructionTarget(left), FactKey::CallableConstructionTarget(right)) => {
+            (FactKey::CallableConstructionTargets(left), FactKey::CallableConstructionTargets(right)) => {
                 left.semantic_cmp(right, types)
             }
             (FactKey::ExecutableReach(left), FactKey::ExecutableReach(right)) => left.semantic_cmp(right, types),
@@ -538,7 +538,7 @@ fn fact_diagnostic_rank(fact: &FactKey) -> u8 {
         FactKey::ActivationAnalyzed(_) => 1,
         FactKey::ActivationInputs(_) => 2,
         FactKey::CallSiteTargets(_) => 6,
-        FactKey::CallableConstructionTarget(_) => 36,
+        FactKey::CallableConstructionTargets(_) => 36,
         FactKey::DeclarationsChecked(_) => 4,
         FactKey::CodeIndexed(_) => 7,
         FactKey::CodeScoped(_) => 8,
@@ -677,10 +677,13 @@ pub(crate) enum AnswerUse {
 }
 
 /// One reader's accumulated use of the facts it consults while it runs:
-/// every answer available to read, and every answer it must still wait for.
-#[derive(Debug, Clone)]
+/// every answer available to read, every answer it must still wait for, and
+/// every job whose answer is one fixpoint with its own. All three are the
+/// run's: a walk that is given up gives up its collector and leaves nothing.
+#[derive(Debug)]
 pub(crate) struct UseCollector {
     reader: Job,
+    partners: PartnerJoins<Job>,
     reads: Vec<FactUse<FactKey>>,
     waits: HashSet<FactUse<FactKey>>,
 }
@@ -689,6 +692,7 @@ impl UseCollector {
     pub(crate) fn new(reader: Job) -> Self {
         Self {
             reader,
+            partners: PartnerJoins::default(),
             reads: Vec::new(),
             waits: HashSet::default(),
         }
@@ -702,12 +706,10 @@ impl UseCollector {
         self.waits.insert(FactUse::current(fact));
     }
 
-    /// Classifies `fact` through [`World::answer_use`] without recording it.
-    pub(crate) fn classify(&self, world: &World, fact: FactKey) -> AnswerUse {
-        let mut joins = PartnerJoins::default();
-        let answer = world.answer_use(&self.reader, fact, &mut joins);
-        world.work_graph.join_partners(joins);
-        answer
+    /// Classifies `fact` through [`World::answer_use`] without recording a
+    /// read or a wait.
+    pub(crate) fn classify(&mut self, world: &World, fact: FactKey) -> AnswerUse {
+        world.answer_use(&self.reader, fact, &mut self.partners)
     }
 
     /// Records a read exactly as classified.
@@ -729,7 +731,10 @@ impl UseCollector {
         answer
     }
 
-    pub(crate) fn into_reads_waits(self) -> (Vec<FactUse<FactKey>>, HashSet<FactUse<FactKey>>) {
+    /// Ends the run: the partners it found join its group, and its reads and
+    /// waits are the job's.
+    pub(crate) fn into_reads_waits(self, world: &World) -> (Vec<FactUse<FactKey>>, HashSet<FactUse<FactKey>>) {
+        world.work_graph.join_partners(self.partners);
         (self.reads, self.waits)
     }
 
@@ -1248,7 +1253,7 @@ impl World {
                 Some(Job::AnalyzeActivation(activation.clone()))
             }
             FactKey::ExecutableFacts(executable) => Some(Job::DeriveExecutableFacts(executable.clone())),
-            FactKey::CallableConstructionTarget(key) => Some(Job::DeriveCallableConstructionTarget(key.clone())),
+            FactKey::CallableConstructionTargets(key) => Some(Job::DeriveCallableConstructionTargets(key.clone())),
             FactKey::UnseenCaller(key) => Some(Job::DeriveUnseenCaller(key.clone())),
             FactKey::RuntimeDemand(executable)
             | FactKey::RuntimeDemandInputs(executable)
@@ -1275,8 +1280,14 @@ impl World {
     /// between members of a cycle seats a key, and its arrow cannot state the
     /// slots its cycle supplies. The seed is never its producer.
     fn seed_activation_producer(&self, activation: &ActivationKey) -> Option<Job> {
-        (activation.seat.is_none() && !self.has_fact(&FactKey::ActivationInputs(activation.clone())))
+        self.awaits_its_seed(activation)
             .then(|| Job::SeedActivation(activation.clone()))
+    }
+
+    /// Whether nothing claims `activation` or supplies its inputs, and its key
+    /// states them all: whoever needs it needs its seed.
+    pub(crate) fn awaits_its_seed(&self, activation: &ActivationKey) -> bool {
+        activation.seat.is_none() && !self.has_fact(&FactKey::ActivationInputs(activation.clone()))
     }
 
     fn demand_producer_if_needed(&mut self, job: Job, target_fact: &FactKey, reason: WorkStartReason) -> bool {

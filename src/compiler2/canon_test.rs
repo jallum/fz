@@ -628,11 +628,10 @@ const LENSES: [u32; 4] = [571, 420, 183, 567];
 /// two of the four at those counts. The byte-for-byte half is
 /// `the_backend_plan_is_the_same_whichever_order_the_agenda_pops_jobs`, which
 /// compiles each lens under both orders.
-/// `enum_predicate_search` has ONE dispatch whose two distinguishable arms could swap
-/// with the schedule that settled them, 28 lines apart; it is closed by seating the arm
-/// whose surface COVERS its sibling's ahead of it, whichever order the two arrived in
-/// (`callsite_dispatch::specificity_order`). Its executable COUNT is
-/// schedule-independent too (204 under both), which is what this gate pins.
+/// The order a plan tests its arms in is a fact about the arms and not about how they
+/// arrived (`call_arms::separating_order`), so `enum_predicate_search`'s dispatch reads the
+/// same under every schedule. Its executable COUNT is schedule-independent too, which is
+/// what this gate pins.
 ///
 /// `enum_map_family` is schedule-stable: the callable-flow construction wrapper has one
 /// canonical typed activation edge order. TWO corpus fixtures still move and are not this

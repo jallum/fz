@@ -573,7 +573,10 @@ jobs of one climb so that readers outside it hear one answer.
   The most recent entry reaches the remaining members first, preserving which
   path forms the group even when the search reenters it. A group that
   already holds a job of the path counts as one node, however far along the
-  path it sits: a wait on any member reaches every member. Membership is by run identity, so every
+  path it sits: a wait on any member reaches every member. A body keeps the
+  joins its questions add in its own `UseCollector` and commits them with its
+  reads and waits (`into_reads_waits`), so a walk that is given up forms no
+  group. Membership is by run identity, so every
   answer a job owns belongs to its group. Partner detection is asked through a
   shared reference, and joining takes one too, so the groups sit behind a
   `RefCell` in the scheduler.
@@ -896,7 +899,11 @@ one of its executables (`DeriveExecutableFacts`, `DeriveRuntimeDemand`,
 (`Job::lacks_its_claim`, `World::needs_a_claim`): it has no input types of its
 own, because its key leaves a slot to its cycle and no caller's evidence
 supplies it. A key that names its inputs is the truth by itself, and its
-executables stand without a caller. The completion goes through
+executables stand without a caller. Whoever needs the executable facts of an
+activation that waits for its claim asks for the claim before the analysis
+(`derive_executable_facts_gates`, `World::awaits_its_seed`), so a stale reader
+waits on the claim and does not ask the retired analysis to run again.
+The completion goes through
 `World::complete_job` like any other, with `JobEffects::retired` set.
 
 A retirement is a known answer, not a silence. The engine records it
@@ -1232,8 +1239,9 @@ publishes its World-owned immutable value after settled reads of
 `LoweredBody(E.function)`, `EntryDispatch(E.function)`. `DeriveRuntimeDemand(E)` waits for that fact's first settled value,
 then subscribes to its Current content, its exact caller-owned input cell, and
 the `RuntimeDemandInputs(target)` sub-facts named by direct or first-class
-callable edges. `CallableConstructionTarget(owner, value, surface)` supplies an
-exact first-class target. Newly exposed local callables extend that finite
+callable edges. `CallableConstructionTargets(owner, value, surfaces)` supplies the
+exact first-class targets of every surface a callable is entered at, in one
+answer; a callable entered at one surface, named by a call, needs none. Newly exposed local callables extend that finite
 keyed read set until it stops growing; there is no function or executable scan.
 For a callable with a parameter no visible call typed, the formula also waits
 for `UnseenCaller(owner, value)`. `DeriveUnseenCaller` waits for the

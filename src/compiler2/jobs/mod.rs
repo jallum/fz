@@ -88,7 +88,7 @@ pub(crate) fn run<T: crate::telemetry::RawSpanTelemetry>(
         Job::SeedActivation(activation) => root::seed_activation(world, activation),
         Job::AnalyzeActivation(activation) => semantic::analyze_activation(world, tel, activation),
         Job::DeriveExecutableFacts(executable) => executable_facts::derive_executable_facts(world, tel, executable),
-        Job::DeriveCallableConstructionTarget(key) => callable_target::derive(world, key),
+        Job::DeriveCallableConstructionTargets(key) => callable_target::derive(world, key),
         Job::DeriveUnseenCaller(key) => unseen_caller::derive(world, tel, key),
         Job::DeriveRuntimeDemand(executable) => runtime_demand::derive_runtime_demand_fact(world, tel, executable),
     }
@@ -262,7 +262,7 @@ impl Job {
             | Job::ReifyGuardDispatch(_)
             | Job::PlanEntryDispatch(_)
             | Job::SeedActivation(_)
-            | Job::DeriveCallableConstructionTarget(_)
+            | Job::DeriveCallableConstructionTargets(_)
             | Job::DeriveUnseenCaller(_) => Vec::new(),
             Job::DeriveExecutableFacts(executable) => {
                 settled_uses(executable_facts::derive_executable_facts_gates(world, executable))

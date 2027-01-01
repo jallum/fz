@@ -102,8 +102,8 @@ BackendExecutable(E)
 The formula waits for executable facts once and then subscribes to their
 Current content, the Current exact caller contribution, and Current exact
 `RuntimeDemandInputs(target)` sub-facts. Direct edges name their executable;
-first-class surfaces name exact
-`CallableConstructionTarget(owner, value, surface)` facts. A loaded target can
+the first-class surfaces of a callable name one exact
+`CallableConstructionTargets(owner, value, surfaces)` fact. A loaded target can
 expose another captured local callable, so the formula follows only those keys
 until the local read set stops growing. A callee's answer is read only once it
 has concluded, unless the callee is already waiting on this formula, in which

@@ -17,8 +17,8 @@ use fz_engine::{FactUse, FatalError, SemanticOrd};
 
 /// A walk that met facts not yet answered stops with what it read and what it
 /// waits on; it runs again when one of them arrives.
-fn waiting_on(uses: UseCollector) -> JobEffects {
-    let (reads, waits) = uses.into_reads_waits();
+fn waiting_on(world: &World, uses: UseCollector) -> JobEffects {
+    let (reads, waits) = uses.into_reads_waits(world);
     JobEffects {
         reads,
         waits: waits.into_iter().collect(),
@@ -56,9 +56,9 @@ pub(super) fn derive_static_reach(world: &mut World, function: FunctionId) -> Re
         }
     }
     if uses.has_waits() {
-        return Ok(waiting_on(uses));
+        return Ok(waiting_on(world, uses));
     }
-    let (reads, _) = uses.into_reads_waits();
+    let (reads, _) = uses.into_reads_waits(world);
     let fact = FactKey::StaticReach(function);
     let changed = world.define_static_reach(function, Rc::new(reach));
     Ok(JobEffects {
@@ -97,7 +97,7 @@ pub(super) fn derive_executable_reach(world: &mut World, seed: &ReachSeed) -> Re
         read_settled(world, &mut uses, fact);
     }
     if uses.has_waits() {
-        return Ok(waiting_on(uses));
+        return Ok(waiting_on(world, uses));
     }
     let executable = seed.executable(world);
     let mut nodes = IndexSet::from_iter([executable]);
@@ -131,9 +131,9 @@ pub(super) fn derive_executable_reach(world: &mut World, seed: &ReachSeed) -> Re
         edges.push(CallEdges { targets, direct });
     }
     if uses.has_waits() {
-        return Ok(waiting_on(uses));
+        return Ok(waiting_on(world, uses));
     }
-    let (reads, _) = uses.into_reads_waits();
+    let (reads, _) = uses.into_reads_waits(world);
     let fact = FactKey::ExecutableReach(seed.clone());
     let changed = world.define_executable_reach(seed.clone(), Rc::new(ExecutableGraph::new(nodes, edges)));
     Ok(JobEffects {

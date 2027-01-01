@@ -1,5 +1,10 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use super::*;
 use crate::compiler2::body::LoweredEntry;
+use crate::compiler2::{Job, JobCompletion};
+use crate::telemetry::ConfiguredTelemetry;
 
 fn dispatch_projection(world: &mut World, ty: Ty) -> RuntimeDemand {
     let any = world.types_mut().any();
@@ -265,4 +270,65 @@ fn ensuring_a_projection_makes_it_once() {
     assert!(world.types_missing_runtime_demand_projection(&[pair, int]).is_empty());
     project_missing_runtime_demand_types(&mut world, Vec::new());
     assert_eq!(world.runtime_demand_type_projections().len(), size);
+}
+
+/// Whether each call in `source` that chooses among several bodies reads its
+/// arguments to do it: calls to a named function, then calls through a value.
+fn argument_reads_of_choosing_calls(source: &str) -> [Vec<bool>; 2] {
+    let tel = ConfiguredTelemetry::new();
+    let projected = Rc::new(RefCell::new(Vec::new()));
+    let seen = Rc::clone(&projected);
+    tel.attach_raw_event2::<World, JobCompletion, _>(
+        &["fz", "compiler2", "work_graph", "applied"],
+        move |_, _, _, _, completion| {
+            if let Job::DeriveExecutableFacts(executable) = &completion.job {
+                seen.borrow_mut().push(executable.clone());
+            }
+        },
+    );
+    let mut world = World::new();
+    world.submit_code(Some("choosing_a_body.fz".to_string()), source.to_string());
+    let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
+    let mut sessions = crate::compiler2::pull::ProductSessions::default();
+    crate::compiler2::product_drive::drive_retained_root_backend_product(&mut world, &tel, &mut sessions, root, None)
+        .expect("the program should settle its backend product");
+
+    let mut reads = [Vec::new(), Vec::new()];
+    for executable in projected.borrow().iter() {
+        let Some(facts) = world.executable_facts(executable) else {
+            continue;
+        };
+        for (callsite, _) in facts.callsites().iter().filter(|(_, summary)| summary.is_decision()) {
+            let body = world.lowered_body(executable.activation.function);
+            let through_a_value = body.call_input_mode(*callsite) != Some(CallInputMode::Direct);
+            reads[usize::from(through_a_value)].push(facts.callsite_dispatch_demand.contains_key(callsite));
+        }
+    }
+    reads
+}
+
+/// The value a closure call calls says which body runs, so choosing among
+/// several asks nothing of the arguments. A call to a named function that has
+/// several bodies does ask.
+#[test]
+fn only_a_call_to_a_named_function_reads_its_arguments_to_choose_a_body() {
+    let [named, _] = argument_reads_of_choosing_calls(include_str!(
+        "../../fixtures/01121_a_stream_over_a_map_before_the_map_itself.fz"
+    ));
+    assert!(
+        named.contains(&true),
+        "a named call reads what its plan tests: {named:?}"
+    );
+
+    let [_, through_a_value] = argument_reads_of_choosing_calls(include_str!(
+        "../../fixtures/01429_closure_capture_requirement_projection.fz"
+    ));
+    assert!(
+        !through_a_value.is_empty(),
+        "a closure call here chooses among several bodies"
+    );
+    assert!(
+        !through_a_value.contains(&true),
+        "a closure call reads nothing to choose: {through_a_value:?}"
+    );
 }

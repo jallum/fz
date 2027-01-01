@@ -4540,8 +4540,7 @@ impl Types {
     /// An interned callable clause pins exactly one literal. Equal-target
     /// literals merge at the type boundary; different targets make the clause
     /// empty and the boundary drops it. `callable_identity_literal` refuses
-    /// clauses that name no literal, subtract one, or name an anonymous
-    /// literal.
+    /// clauses that name no literal or name an anonymous literal.
     fn runtime_type_predicate_callables(&self, descr: &Descr, entered: &mut Vec<Ty>) -> CallableShapes {
         let mut shapes = Vec::with_capacity(descr.funcs.len());
         for clause in &descr.funcs {
@@ -4912,6 +4911,32 @@ impl Types {
             ty,
             RuntimeEnvelopePolarity::Positive,
             RuntimeEnvelopePurpose::Predicate,
+            &Sigma::default(),
+        )
+    }
+
+    /// What a run-time test for `ty` asks. It is the question a plan asks with
+    /// [`Self::runtime_type_test_envelope`], read without making that type: a
+    /// plan compares the types it tests, and a question asked once does not.
+    pub fn runtime_type_question(&mut self, ty: Ty) -> RuntimeTypePredicate {
+        let observable = runtime_envelope(
+            self,
+            ty,
+            RuntimeEnvelopePolarity::Positive,
+            RuntimeEnvelopePurpose::Question,
+            &Sigma::default(),
+        );
+        self.runtime_type_predicate(&observable)
+    }
+
+    /// The values `ty` holds, told apart by everything a value carries: two
+    /// types that differ only in a closure's arrow read the same.
+    pub fn held_values(&mut self, ty: Ty) -> Ty {
+        runtime_envelope(
+            self,
+            ty,
+            RuntimeEnvelopePolarity::Positive,
+            RuntimeEnvelopePurpose::Held,
             &Sigma::default(),
         )
     }
@@ -6003,22 +6028,22 @@ fn negative_swallows_the_fragment(clause: &Conj<ListSig>, negative: &ListSig) ->
     matches!(clause.pos.as_slice(), [positive] if positive.cons.is_some() && positive.cons == negative.cons)
 }
 
-/// The arities one tuple clause admits: none, one, or every arity but the
-/// negated ones.
+/// The arities one tuple clause admits: none, one, or every arity but those
+/// its negatives take whole.
 enum TupleClauseArities {
     Nothing,
     One(usize),
     Every,
 }
 
+/// A clause is stored only while it holds something, so one that names an arity
+/// has tuples of it left whatever its negatives take.
 fn tuple_clause_arities(clause: &Conj<TupleSig>) -> TupleClauseArities {
     let mut positives = clause.pos.iter().map(|sig| sig.elems.len());
     let Some(arity) = positives.next() else {
         return TupleClauseArities::Every;
     };
-    if positives.any(|other| other != arity)
-        || (!tuple_clause_has_equality(clause) && clause.neg.iter().any(|sig| sig.elems.len() == arity))
-    {
+    if positives.any(|other| other != arity) {
         return TupleClauseArities::Nothing;
     }
     TupleClauseArities::One(arity)
@@ -6028,35 +6053,25 @@ fn tuple_clause_has_equality(clause: &Conj<TupleSig>) -> bool {
     clause.sigs().any(|sig| !sig.equal.is_empty())
 }
 
+/// The arities of the tuples `descr` holds. A test reads the arity and not what
+/// was subtracted from it, so an arity goes only when no tuple of it is left.
 fn runtime_type_predicate_tuple_arities(cx: TyCtx<'_>, descr: &Descr) -> FiniteSet<usize> {
-    let mut out = FiniteSet::none();
-    for clause in &descr.tuples {
-        let mut allowed = if clause.pos.is_empty() {
-            FiniteSet::any()
-        } else {
-            let arities = clause.pos.iter().map(|sig| sig.elems.len()).collect::<BTreeSet<_>>();
-            if arities.len() != 1 {
-                continue;
-            }
-            FiniteSet::lit(*arities.iter().next().expect("one tuple arity"))
-        };
-        if tuple_clause_has_equality(clause) {
-            if clause.pos.is_empty() {
-                let excluded_arities = clause.neg.iter().map(|sig| sig.elems.len()).collect::<BTreeSet<_>>();
-                for arity in excluded_arities {
-                    if split::clause_pieces(cx, clause, arity, &mut emptiness::FirstPiece).is_continue() {
-                        allowed = runtime_type_predicate_remove(&allowed, &arity);
-                    }
-                }
-            }
-        } else {
-            for sig in &clause.neg {
-                allowed = runtime_type_predicate_remove(&allowed, &sig.elems.len());
-            }
-        }
-        out = out.union(&allowed);
-    }
-    out
+    descr.tuples.iter().fold(FiniteSet::none(), |out, clause| {
+        out.union(&match tuple_clause_arities(clause) {
+            TupleClauseArities::Nothing => FiniteSet::none(),
+            TupleClauseArities::One(arity) => FiniteSet::lit(arity),
+            TupleClauseArities::Every => clause
+                .neg
+                .iter()
+                .map(|sig| sig.elems.len())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .filter(|arity| split::clause_pieces(cx, clause, *arity, &mut emptiness::FirstPiece).is_continue())
+                .fold(FiniteSet::any(), |left, arity| {
+                    runtime_type_predicate_remove(&left, &arity)
+                }),
+        })
+    })
 }
 
 /// Every callable a function axis admits, named the way the runtime tells them
@@ -6064,8 +6079,8 @@ fn runtime_type_predicate_tuple_arities(cx: TyCtx<'_>, descr: &Descr) -> FiniteS
 /// callables this side cannot enumerate.
 ///
 /// A clause that pins no closure literal admits any callable at all, and one
-/// such clause makes the whole union unrestricted; so does a clause that
-/// SUBTRACTS a literal, whose remainder is not enumerable from this side.
+/// such clause makes the whole union unrestricted. So `fun` less a literal is
+/// unrestricted, and one literal less another is the first.
 /// A canonical clause has exactly one literal: same-identity literals merged
 /// at the type boundary, while distinct identities made the clause empty and
 /// were dropped. If that invariant breaks, the exact reader below fails rather
@@ -6126,16 +6141,15 @@ fn is_every_function_of_its_arity(arrow: &ArrowSig, none: Ty, any: Ty) -> bool {
     arrow.lit.is_none() && arrow.ret == any && arrow.args.iter().all(|arg| *arg == none)
 }
 
-/// The one runtime-observable literal of an interned callable clause.
+/// The one runtime-observable literal of an interned callable clause. What the
+/// clause subtracts does not change whose value it holds: `f` less `g` is
+/// still `f`.
 ///
 /// An anonymous literal is valid only in a non-runtime activation key, so it
 /// asks the caller to take the unrestricted predicate path. Several literals
 /// mean the interner invariant was violated and must never be recovered into a
 /// lossy runtime test.
 fn callable_identity_literal(clause: &Conj<ArrowSig>) -> Option<&ClosureLit> {
-    if !clause.neg.is_empty() {
-        return None;
-    }
     let mut literals = clause.pos.iter().filter_map(|sig| sig.lit.as_ref());
     let literal = literals.next()?;
     debug_assert!(
@@ -6200,6 +6214,15 @@ enum RuntimeEnvelopePurpose {
     /// Observe callable construction and struct identity, erasing arrows and
     /// positive struct fields that a type predicate cannot inspect.
     Predicate,
+    /// `Predicate` for a question that is not kept: a callable whose function
+    /// the type names keeps the arrow beside it, which no predicate reads.
+    Question,
+    /// The values themselves: `Predicate` with everything a body reads and no
+    /// test sees still in the type. Only what no value carries is gone: the
+    /// arrow of a callable whose function the type does not name. A callable
+    /// it names is that function and its captures whatever arrow stands beside
+    /// them, so its arrow is left as it is.
+    Held,
     /// The union over every instantiation of a clause's free variables:
     /// behaves like `Projection` and also descends the callable axis, reading
     /// an arrow's parameters at the flipped polarity.
@@ -6207,6 +6230,13 @@ enum RuntimeEnvelopePurpose {
     /// Upper and lower bounds for strict runtime identity. The value has an
     /// arity and structure. Brands and callable contracts are typing facts.
     ValueEquality,
+}
+
+impl RuntimeEnvelopePurpose {
+    /// Whether the reading is what a run-time test can see of a type.
+    fn is_a_test(self) -> bool {
+        matches!(self, Self::Predicate | Self::Question)
+    }
 }
 
 fn runtime_envelope(
@@ -6231,7 +6261,7 @@ fn runtime_envelope(
         return types.unchanged(ty);
     }
     let mapper = || recursive::Mapper::RuntimeEnvelope(polarity, purpose, bounds.clone());
-    if purpose == RuntimeEnvelopePurpose::Predicate && polarity == RuntimeEnvelopePolarity::Positive {
+    if purpose.is_a_test() && polarity == RuntimeEnvelopePolarity::Positive {
         return types.memoized(
             mapper(),
             |t| &mut t.type_test_envelopes,
@@ -6285,11 +6315,11 @@ fn runtime_envelope_of(
     // widens each capture by this same reading, so it names at least the
     // callables the clause it replaces named -- the direction a test must err
     // in, and the opposite of the direction a subtracted region may.
-    if purpose == RuntimeEnvelopePurpose::Predicate
+    if (purpose.is_a_test() || purpose == RuntimeEnvelopePurpose::Held)
         && polarity == RuntimeEnvelopePolarity::Positive
         && !descr.funcs.is_empty()
     {
-        descr.funcs = callable_identity_clauses(types, &descr.funcs);
+        descr.funcs = callable_identity_clauses(types, &descr.funcs, purpose);
     }
     if matches!(
         purpose,
@@ -6328,7 +6358,7 @@ fn runtime_envelope_of(
 /// list, callable or variable at any depth has neither: its attributes say
 /// it is its own envelope without a walk.
 fn nothing_for_a_test_to_rewrite(types: &Types, ty: Ty, purpose: RuntimeEnvelopePurpose) -> bool {
-    purpose == RuntimeEnvelopePurpose::Predicate && types.ctx().attrs(&ty).path_free()
+    (purpose.is_a_test() || purpose == RuntimeEnvelopePurpose::Held) && types.ctx().attrs(&ty).path_free()
 }
 
 /// A descriptor with no variable and no structural axis: nothing in it is
@@ -6380,7 +6410,11 @@ fn bound_variables_reading(
     Some(reading)
 }
 
-fn callable_identity_clauses(types: &mut Types, funcs: &[Conj<ArrowSig>]) -> Vec<Conj<ArrowSig>> {
+fn callable_identity_clauses(
+    types: &mut Types,
+    funcs: &[Conj<ArrowSig>],
+    purpose: RuntimeEnvelopePurpose,
+) -> Vec<Conj<ArrowSig>> {
     let (ret, none) = (types.any(), types.none());
     if callable_identity_targets(funcs).is_none() {
         let arities = callable_arities(funcs, none, ret);
@@ -6415,19 +6449,26 @@ fn callable_identity_clauses(types: &mut Types, funcs: &[Conj<ArrowSig>]) -> Vec
                         types,
                         *capture,
                         RuntimeEnvelopePolarity::Positive,
-                        RuntimeEnvelopePurpose::Predicate,
+                        purpose,
                         &Sigma::default(),
                     );
-                    types.widen_literals(&enveloped)
+                    match purpose {
+                        RuntimeEnvelopePurpose::Held => enveloped,
+                        _ => types.widen_literals(&enveloped),
+                    }
                 })
                 .collect();
-            pos.push(ArrowSig {
-                lit: Some(ClosureLit {
-                    kind: CallableValueKind::Closure,
-                    fn_id: lit.fn_id,
-                    captures,
-                }),
-                ..any_callable_of_arity(sig.args.len(), none, ret)
+            let lit = Some(ClosureLit {
+                kind: CallableValueKind::Closure,
+                fn_id: lit.fn_id,
+                captures,
+            });
+            pos.push(match purpose {
+                RuntimeEnvelopePurpose::Question | RuntimeEnvelopePurpose::Held => ArrowSig { lit, ..sig.clone() },
+                _ => ArrowSig {
+                    lit,
+                    ..any_callable_of_arity(sig.args.len(), none, ret)
+                },
             });
         }
         clauses.push(Conj { pos, neg: Vec::new() });
@@ -6534,7 +6575,7 @@ fn runtime_list_sig(
     // a cell holds its tail, not what the tail ends in. So a value that
     // passes is known to end anywhere -- except where the type names the tail
     // exactly, which the test reads (`ConsQuestion`), terminator and all.
-    let last = if purpose == RuntimeEnvelopePurpose::Predicate && polarity == RuntimeEnvelopePolarity::Positive {
+    let last = if purpose.is_a_test() && polarity == RuntimeEnvelopePolarity::Positive {
         types.core.terminator
     } else {
         runtime_envelope(types, cons.last(), polarity, purpose, bounds)
@@ -6578,7 +6619,11 @@ fn runtime_map_sig(
     match (purpose, names_module, polarity) {
         // A struct question observes the module; the fields' layout is owned
         // by the settled schema and lowered operation, not the question.
-        (RuntimeEnvelopePurpose::Predicate, true, RuntimeEnvelopePolarity::Positive) => {
+        (
+            RuntimeEnvelopePurpose::Predicate | RuntimeEnvelopePurpose::Question,
+            true,
+            RuntimeEnvelopePolarity::Positive,
+        ) => {
             let any = types.any();
             sig.fields.retain(|key, _| is_struct_module_key(key));
             Some(sigs::MapSig::open(sig.fields, any))
@@ -6586,12 +6631,16 @@ fn runtime_map_sig(
         // A struct negative naming a field cannot be tested exactly.
         // Dropping it widens in the safe direction; one naming only the
         // module names the whole family.
-        (RuntimeEnvelopePurpose::Predicate, true, RuntimeEnvelopePolarity::Negative)
-            if sig.fields.len() == 1 && !limits_a_kind_of_key =>
-        {
-            Some(sig)
-        }
-        (RuntimeEnvelopePurpose::Predicate, true, RuntimeEnvelopePolarity::Negative) => None,
+        (
+            RuntimeEnvelopePurpose::Predicate | RuntimeEnvelopePurpose::Question,
+            true,
+            RuntimeEnvelopePolarity::Negative,
+        ) if sig.fields.len() == 1 && !limits_a_kind_of_key => Some(sig),
+        (
+            RuntimeEnvelopePurpose::Predicate | RuntimeEnvelopePurpose::Question,
+            true,
+            RuntimeEnvelopePolarity::Negative,
+        ) => None,
         // Semantic projection retains every record's field evidence. A map
         // naming no module also retains it in the runtime test surface.
         _ => {

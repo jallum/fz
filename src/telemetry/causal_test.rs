@@ -22,14 +22,14 @@ fn construction_target_surfaces_use_the_trace_type_dictionary() {
         functions: HashMap::default(),
     };
     let raw = serde_json::json!({
-        "kind": "DeriveCallableConstructionTarget",
+        "kind": "DeriveCallableConstructionTargets",
         "surface": [7, 8],
     });
 
     assert_eq!(
         serde_json::from_str::<Json>(&RawIdentity::new(&raw).canonical(&canon)).unwrap(),
         serde_json::json!({
-            "kind": "DeriveCallableConstructionTarget",
+            "kind": "DeriveCallableConstructionTargets",
             "surface": ["int", "atom"],
         })
     );

@@ -14,7 +14,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::drive::{FactKey, Job};
+use super::SourceOwner;
+use super::drive::{AnswerUse, FactKey, Job, JobEffects, UseCollector};
 use super::drive_harness::Drive;
 use super::dump::DumpStage;
 use super::identity::FunctionId;
@@ -199,4 +200,32 @@ fn a_json_roundtrip_analyzes_its_comparison_helper_for_the_eight_types_the_decod
     let same = settled.functions().id("same", 2);
 
     assert_eq!(climb.activations_of(same).len(), 8);
+}
+
+/// A walk that is given up leaves nothing: the partners it found join no
+/// group. Only the walk that ends the run ties its job to them.
+#[test]
+fn a_walk_that_is_given_up_ties_its_job_to_no_partner() {
+    let (declared, indexed) = (SourceOwner::for_test(1), SourceOwner::for_test(2));
+    let (check, index) = (Job::CheckDeclarations(declared), Job::IndexCode(indexed));
+    let mut world = World::new();
+    world.complete_job(check, JobEffects::wait_on_current(FactKey::CodeIndexed(indexed)));
+    let walk = |world: &World| {
+        let mut uses = UseCollector::new(index.clone());
+        let answer = uses.answer(world, FactKey::DeclarationsChecked(declared));
+        assert!(
+            matches!(answer, AnswerUse::Partner(_)),
+            "the check waits on the indexing, so the two are one fixpoint: {answer:?}"
+        );
+        uses
+    };
+
+    drop(walk(&world));
+    assert!(world.work_graph.open_group_members(&index).is_none());
+
+    walk(&world).into_reads_waits(&world);
+    assert_eq!(
+        world.work_graph.open_group_members(&index).map(|members| members.len()),
+        Some(2)
+    );
 }

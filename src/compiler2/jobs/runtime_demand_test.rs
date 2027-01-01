@@ -441,10 +441,13 @@ mod tests {
             member: int_target.clone(),
             own_return_demand: RuntimeDemand::ignore(),
             target_inputs: HashMap::default(),
-            construction_targets: HashMap::from_iter([
-                ((value, int_surface.clone()), int_target.clone()),
-                ((value, atom_surface.clone()), atom_target.clone()),
-            ]),
+            construction_targets: HashMap::from_iter([(
+                value,
+                vec![
+                    (int_surface.clone(), int_target.clone()),
+                    (atom_surface.clone(), atom_target.clone()),
+                ],
+            )]),
         };
         let derive = |inputs: &RuntimeDemandFormulaSnapshot| {
             let mut live = LiveDemands::new();

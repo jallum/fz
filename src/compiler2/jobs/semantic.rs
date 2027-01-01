@@ -24,6 +24,7 @@ use super::super::body::{
     CallArg, CallSiteId, ControlDestination, DirectCallee, HandlerBinds, LoweredBody, LoweredEntry, LoweredMapKey,
     LoweredStep, LoweredTail, ValueId,
 };
+use super::super::call_arms::callee_bodies;
 use super::super::dispatch_reachability::{
     ReachedEdges, calculate_dispatch_reachability, calculate_supported_dispatch,
 };
@@ -675,19 +676,91 @@ pub(super) fn analyze_activation(
     tel: &impl crate::telemetry::Telemetry,
     activation: &ActivationKey,
 ) -> Result<JobEffects, FatalError> {
-    walk_activation(world, tel, activation).map_err(|stop| stop.into_fatal(tel))
+    // Which rows of a call are one arm is known only once every path to the
+    // call has been walked, and a joined arm answers with its own return. A
+    // call's rows turn on the calls before it and never on its own, so each
+    // walk settles at least the next call in order.
+    let mut joins = CallJoins::default();
+    loop {
+        match walk_activation(world, tel, activation, &joins).map_err(|stop| stop.into_fatal(tel))? {
+            Walked::Concluded(effects) => return Ok(*effects),
+            Walked::Rejoined(next) => joins = next,
+        }
+    }
+}
+
+/// The inputs a call's rows are keyed by where several rows are one arm.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct CallJoins(HashMap<(CallSiteId, FunctionId, Vec<Ty>), Vec<Ty>>);
+
+impl CallJoins {
+    fn key_inputs<'a>(&'a self, site: CallSiteId, function: FunctionId, row: &'a [Ty]) -> &'a [Ty] {
+        if self.0.is_empty() {
+            return row;
+        }
+        self.0.get(&(site, function, row.to_vec())).map_or(row, Vec::as_slice)
+    }
+
+    /// The joins the rows of `calls` need. They are read off the rows alone,
+    /// so the order the rows were walked in and the joins that stood while
+    /// they were walked take no part. `None` while a joined arm's key stands
+    /// on a fact the run has to wait for.
+    fn of(world: &mut World, caller: &ActivationKey, calls: &[CallEmission], uses: &mut UseCollector) -> Option<Self> {
+        let mut ready = true;
+        let mut joins = HashMap::default();
+        for call in calls.iter().filter(|call| call.activations.len() > 1) {
+            let mut by_function = Vec::<(FunctionId, Vec<&[Ty]>)>::new();
+            for sent in &call.activations {
+                let function = sent.key.function;
+                let at = by_function
+                    .iter()
+                    .position(|(callee, _)| *callee == function)
+                    .unwrap_or_else(|| {
+                        by_function.push((function, Vec::new()));
+                        by_function.len() - 1
+                    });
+                let rows = &mut by_function[at].1;
+                if !rows.contains(&sent.inputs.as_slice()) {
+                    rows.push(&sent.inputs);
+                }
+            }
+            for (function, rows) in by_function.into_iter().filter(|(_, rows)| rows.len() > 1) {
+                let bodies = callee_bodies(world, &rows, |world, row| call_key(world, caller, function, row));
+                for arm in bodies
+                    .into_iter()
+                    .filter(|body| body.key.is_none())
+                    .map(|body| body.arm)
+                {
+                    ready &= world.require_call_key_facts(caller.root, function, &arm.inputs, uses);
+                    for row in arm.rows {
+                        joins.insert((call.key.callsite, function, rows[row].to_vec()), arm.inputs.clone());
+                    }
+                }
+            }
+        }
+        ready.then_some(Self(joins))
+    }
+}
+
+enum Walked {
+    Concluded(Box<JobEffects>),
+    /// The calls' rows need other joins than the walk was given.
+    Rejoined(CallJoins),
 }
 
 fn walk_activation(
     world: &mut World,
     tel: &impl crate::telemetry::Telemetry,
     activation: &ActivationKey,
-) -> Result<JobEffects, WalkStop> {
+    joins: &CallJoins,
+) -> Result<Walked, WalkStop> {
     let activation_inputs_fact = FactKey::ActivationInputs(activation.clone());
     let Some(alternatives) = world.activation_input_alternatives(activation) else {
         world.replace_map_warnings(activation, Vec::new());
         world.release_refusals(tel, &Job::AnalyzeActivation(activation.clone()));
-        return Ok(JobEffects::wait_on_current(activation_inputs_fact));
+        return Ok(Walked::Concluded(Box::new(JobEffects::wait_on_current(
+            activation_inputs_fact,
+        ))));
     };
     let input_rows: Vec<Rc<[Ty]>> = alternatives.rows().iter().map(|row| row.columns().into()).collect();
     let row_entries: Vec<Rc<[MapReach]>> = alternatives.rows().iter().map(|row| row.entry().into()).collect();
@@ -720,7 +793,7 @@ fn walk_activation(
     if !is_extern {
         uses.read(lowered_fact);
     }
-    let mut walk = SemanticWalk::new(&mut uses);
+    let mut walk = SemanticWalk::new(&mut uses, joins);
     let mut warnings = Vec::new();
     let mut outputs = Vec::new();
     let mut changed = Vec::new();
@@ -855,7 +928,20 @@ fn walk_activation(
         *answer = refine_call_return(world, *answer, contract);
     }
 
+    #[cfg(test)]
+    find_rows_in_another_order(&mut analysis_calls);
     analysis_calls = coalesce_call_emissions(world, analysis_calls)?;
+    let Some(needed) = CallJoins::of(world, activation, &analysis_calls, walk.uses) else {
+        let (reads, waits) = uses.into_reads_waits(world);
+        return Ok(Walked::Concluded(Box::new(JobEffects {
+            reads,
+            waits: waits.into_iter().collect(),
+            ..JobEffects::default()
+        })));
+    };
+    if needed != *joins {
+        return Ok(Walked::Rejoined(needed));
+    }
 
     // Read before the loop below overwrites each callsite's stored targets.
     let withdrawn_activations = superseded_activations(world, activation, &analysis_calls);
@@ -1029,8 +1115,8 @@ fn walk_activation(
         changed.push(analyzed_fact);
     }
 
-    let (reads, waits) = uses.into_reads_waits();
-    Ok(JobEffects {
+    let (reads, waits) = uses.into_reads_waits(world);
+    Ok(Walked::Concluded(Box::new(JobEffects {
         reads,
         waits: waits.into_iter().collect(),
         outputs: dedupe_facts(outputs),
@@ -1038,7 +1124,7 @@ fn walk_activation(
         activation_input_contributions,
         withdrawn_activations,
         ..JobEffects::default()
-    })
+    })))
 }
 
 /// The activations this analysis's callsites used to name and a resolved
@@ -1171,6 +1257,7 @@ pub struct WalkOutcome {
 /// for the rest of this activation's analysis.
 struct SemanticWalk<'a> {
     uses: &'a mut UseCollector,
+    joins: &'a CallJoins,
     reached_unknown: bool,
     claims: WalkClaims,
 }
@@ -1179,6 +1266,7 @@ struct CallResolution<'a> {
     values: &'a SemanticValues,
     site: CallSiteId,
     uses: &'a mut UseCollector,
+    joins: &'a CallJoins,
     claims: &'a mut WalkClaims,
     reached: Vec<Alternative>,
 }
@@ -1217,9 +1305,10 @@ impl CallResolution<'_> {
 }
 
 impl<'a> SemanticWalk<'a> {
-    fn new(uses: &'a mut UseCollector) -> Self {
+    fn new(uses: &'a mut UseCollector, joins: &'a CallJoins) -> Self {
         Self {
             uses,
+            joins,
             reached_unknown: false,
             claims: WalkClaims::default(),
         }
@@ -1230,6 +1319,7 @@ impl<'a> SemanticWalk<'a> {
             values,
             site,
             uses: self.uses,
+            joins: self.joins,
             claims: &mut self.claims,
             reached: Vec::new(),
         }
@@ -2191,6 +2281,36 @@ fn merge_value_type(world: &mut World, merged: &mut ValueTypes, value: ValueId, 
     }
 }
 
+/// Shuffles the rows of each callsite, and what each row names, under
+/// `call_arms::arrival`. The callsites keep their own order, which is the body's.
+#[cfg(test)]
+fn find_rows_in_another_order(calls: &mut [CallEmission]) {
+    use super::super::call_arms::arrival::shuffle;
+
+    let sites = calls.iter().map(|call| call.key.clone()).collect::<Vec<_>>();
+    for (first, site) in sites.iter().enumerate() {
+        if sites[..first].contains(site) {
+            continue;
+        }
+        let places = (first..sites.len())
+            .filter(|at| sites[*at] == *site)
+            .collect::<Vec<_>>();
+        let mut found = places.clone();
+        shuffle(&mut found);
+        let rows = found.iter().map(|at| calls[*at].clone()).collect::<Vec<_>>();
+        for (place, row) in places.into_iter().zip(rows) {
+            calls[place] = row;
+        }
+    }
+    for call in calls {
+        shuffle(&mut call.activations);
+        shuffle(&mut call.reached);
+        if let CallSiteResolution::Resolved(summary) = &mut call.resolution {
+            shuffle(&mut summary.targets);
+        }
+    }
+}
+
 fn coalesce_call_emissions(world: &mut World, calls: Vec<CallEmission>) -> Result<Vec<CallEmission>, WalkStop> {
     let mut order = Vec::new();
     let mut grouped = HashMap::<CallSiteKey, CallEmission>::default();
@@ -2380,7 +2500,7 @@ fn prepare_keyed_call(
         contract_return_ty,
         rejection,
     } = keyed;
-    let (activation, observed_return) = prepare_function_call(world, call.uses, caller, function, &input_types);
+    let (activation, observed_return) = prepare_function_call(world, call, caller, function, &input_types);
     call.reach(&SelectedCallee::Function(function), Some(&activation), rejection);
     let call_return = refine_call_return(world, observed_return, contract_return_ty);
     (
@@ -2614,7 +2734,7 @@ fn resolve_protocol_call(
         rejection,
     } in planned
     {
-        let (activation, observed_return) = prepare_function_call(world, call.uses, caller, function, &refined_inputs);
+        let (activation, observed_return) = prepare_function_call(world, call, caller, function, &refined_inputs);
         call.reach(&SelectedCallee::Function(function), Some(&activation), rejection);
         let target_return = refine_call_return(world, observed_return, contract_return_ty);
         call_return = join_path_results(world.types_mut(), call_return, target_return);
@@ -3413,12 +3533,14 @@ fn refine_observed_return(world: &mut World, observed: Ty, contract: Option<Ty>)
 /// waiting, so mutual recursion cannot deadlock.
 fn prepare_function_call(
     world: &mut World,
-    uses: &mut UseCollector,
+    call: &mut CallResolution,
     caller: &ActivationKey,
     function: FunctionId,
     arg_types: &[Ty],
 ) -> (ActivationKey, PathResult) {
-    let activation = call_key(world, caller, function, arg_types);
+    let keyed_by = call.joins.key_inputs(call.site, function, arg_types);
+    let uses = &mut *call.uses;
+    let activation = call_key(world, caller, function, keyed_by);
     let row = world.call_return_row(&activation, arg_types);
     let fact = match &row {
         Some((fact, _)) => fact.clone(),

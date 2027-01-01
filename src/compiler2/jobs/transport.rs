@@ -1288,6 +1288,15 @@ fn combine_capture_parts(world: &mut World, left: TransportLayout, right: Transp
                     .collect::<Option<Box<_>>>()?;
                 world.intern_shape(ShapeDescr::Tuple(fields))
             }
+            // A value that reaches both activations lies in both lanes' types.
+            (&ShapeDescr::Lane(left), &ShapeDescr::Lane(right)) => {
+                let (left, right) = (world.lane(left).ty, world.lane(right).ty);
+                let both = world.types_mut().intersect(left, right);
+                if world.types().is_empty(&both) {
+                    return None;
+                }
+                value_lane_shape(world, both)
+            }
             (&ShapeDescr::Callable(left), &ShapeDescr::Callable(right)) => {
                 let left = world.callable(left).clone();
                 let right = world.callable(right).clone();
@@ -1676,12 +1685,9 @@ fn produce_local_callable_construction(
             .into_iter()
             .map(Some)
             .collect::<Vec<_>>();
-        // ONE ROUTING RULE, MEMBER SELECTION INCLUDED (fz-kdt.179). The
-        // selection names which edges are destinations at all and the order
-        // the wrapper tests them in; the member list below is built by walking
-        // exactly that, which is how the fz-kdt.108 weld -- selection row `i`
-        // is member `i` -- is re-derived from the seated order instead of
-        // inherited from the edge list's typed activation content order.
+        // The selection names the order the wrapper tests its members in, and
+        // the member list below is built by walking that order, so selection
+        // row `i` is member `i`.
         let selection =
             super::super::callsite_dispatch::construction_member_selection(world.types_mut(), &flow.first_class_edges)
                 .expect("settled callable flow edges should produce a dispatch plan");

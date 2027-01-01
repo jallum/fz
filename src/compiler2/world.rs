@@ -70,9 +70,10 @@ use super::scope::ScopeSnapshot;
 use super::semantic::{
     ActivationAnalysis, ActivationInput, ActivationInputAlternatives, ActivationInputMap, ActivationInputRow,
     ActivationMap, ActivationSlot, CallSiteAnswer, CallSiteKey, CallSiteMap, CallSiteMembership, CallSiteResolution,
-    CallSiteSummary, CallSiteTargets, CallSiteTargetsMap, CallableConstructionKey, CallableConstructionTargetKey,
-    ContributionMap, ContributionReplace, ExecutableRuntimeDemand, JoinContribution, PathResult, RuntimeDemand,
-    RuntimeDemandInputMap, RuntimeDemandTypeProjection, TargetDemandContribution, UnseenCaller,
+    CallSiteSummary, CallSiteTargets, CallSiteTargetsMap, CallableConstructionKey, CallableConstructionTarget,
+    CallableConstructionTargetsKey, ContributionMap, ContributionReplace, ExecutableRuntimeDemand, JoinContribution,
+    PathResult, RuntimeDemand, RuntimeDemandInputMap, RuntimeDemandTypeProjection, TargetDemandContribution,
+    UnseenCaller,
 };
 use super::source::{QuotedSourceBuilder, QuotedSourceError, QuotedSourceRoot};
 use super::source_publish::first_clause_span;
@@ -238,7 +239,7 @@ pub struct World {
     callsites: CallSiteMap,
     callsite_targets: CallSiteTargetsMap,
     executable_facts: HashMap<ExecutableKey, std::rc::Rc<super::executable_facts::ExecutableFacts>>,
-    callable_construction_targets: HashMap<CallableConstructionTargetKey, ExecutableKey>,
+    callable_construction_targets: HashMap<CallableConstructionTargetsKey, Box<[CallableConstructionTarget]>>,
     unseen_callers: HashMap<CallableConstructionKey, UnseenCaller>,
     /// A projection is a function of its type alone: it reads the type
     /// calculator and no fact, so an entry never goes stale and any job may
@@ -1566,9 +1567,12 @@ impl World {
         self.unseen_callers.get(key)
     }
 
-    pub(crate) fn callable_construction_target(&self, key: &CallableConstructionTargetKey) -> Option<&ExecutableKey> {
-        self.fact_revision(&FactKey::CallableConstructionTarget(key.clone()))?;
-        self.callable_construction_targets.get(key)
+    pub(crate) fn callable_construction_targets(
+        &self,
+        key: &CallableConstructionTargetsKey,
+    ) -> Option<&[CallableConstructionTarget]> {
+        self.fact_revision(&FactKey::CallableConstructionTargets(key.clone()))?;
+        self.callable_construction_targets.get(key).map(Box::as_ref)
     }
 
     pub(crate) fn runtime_demand(&self, key: &ExecutableKey) -> Option<&std::rc::Rc<ExecutableRuntimeDemand>> {
@@ -4334,7 +4338,7 @@ impl World {
             | FactKey::CallSiteTargets(_)
             | FactKey::Executable(_)
             | FactKey::ExecutableFacts(_)
-            | FactKey::CallableConstructionTarget(_)
+            | FactKey::CallableConstructionTargets(_)
             | FactKey::UnseenCaller(_)
             | FactKey::RuntimeDemandInput(_)
             | FactKey::RuntimeDemand(_)
@@ -5140,12 +5144,12 @@ impl World {
         define_changed(&mut self.unseen_callers, key, answer)
     }
 
-    pub(crate) fn define_callable_construction_target(
+    pub(crate) fn define_callable_construction_targets(
         &mut self,
-        key: CallableConstructionTargetKey,
-        target: ExecutableKey,
+        key: CallableConstructionTargetsKey,
+        targets: Box<[CallableConstructionTarget]>,
     ) -> bool {
-        define_changed(&mut self.callable_construction_targets, key, target)
+        define_changed(&mut self.callable_construction_targets, key, targets)
     }
 
     /// Records an executable's runtime demand; whether it changed.

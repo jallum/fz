@@ -252,6 +252,12 @@ sees `x` as `int` and `y` as `:e`, and the third `x` as `int` and `y` as
 types, and publishes semantic outputs. Each path answers a `PathResult`: a
 value, a value so far, or the reason it has none (see *What a path through the walk answers*).
 
+One analysis may walk its body more than once. After a walk, `CallJoins::of`
+asks which of the rows each call gives a callee are one arm
+(`dispatch-matrix.md`, "The arms of a call"). Where rows join, the body is
+walked again with them keyed by the joined inputs, and only the walk that joins
+nothing new publishes.
+
 A pending callee is different: `prepare_function_call` asks `World::answer_use`
 how to read the callee's `ReturnType`. A partner — the caller itself, or a
 callee already waiting on the caller — is read current, so mutual recursion
@@ -709,9 +715,12 @@ dependencies grow artifact membership; no root-wide scan decides it.
 fact. It waits for `ExecutableFacts(E)` to appear settled and thereafter reads
 its Current content, the Current exact `RuntimeDemandInput(E)`, and Current
 `RuntimeDemandInputs(target)` sub-facts for direct and first-class callable
-targets. First-class surfaces name exact
-`CallableConstructionTarget(owner, value, surface)` facts, one per surface
-whose input count is the producing lambda's own arity: a call of n arguments
+targets. First-class surfaces name one exact
+`CallableConstructionTargets(owner, value, surfaces)` fact, asked of every
+surface together because which of them enter one body turns on them all (see
+`dispatch-matrix.md`, "The arms of a call"). A callable entered at one surface,
+named by a call, enters the body that call names and asks for no such fact.
+Only a surface whose input count is the producing lambda's own arity counts: a call of n arguments
 raises at the call when the callable takes another number, so a surface of
 another arity is no flow to that producer, is never requested and never
 settles to an activation. A loaded target

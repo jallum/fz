@@ -8,7 +8,6 @@ use super::super::body::{
     CallArg, CallInputMode, CallSiteId, ControlDestination, ControlDispatch, ControlEntryId, DeliveredValueSource,
     DirectCallee, LoweredBody, LoweredEntry, LoweredStep, LoweredTail, SubjectOwner, ValueId,
 };
-use super::super::callsite_dispatch::dispatch_stress;
 use super::super::drive::{AnswerUse, FactKey, Job, JobEffects, UseCollector, settled_uses};
 use super::super::entry_walk::{EnterResult, Entered, EntriesWalked, EntryWalk, ResumeResult, Resumed, walk_entries};
 use super::super::executable_facts::{
@@ -16,13 +15,13 @@ use super::super::executable_facts::{
 };
 #[cfg(test)]
 use super::super::executable_facts::{TransportOrigin, collect_value_origins};
-use super::super::identity::{ExecutableKey, ExecutableNeed, FunctionId};
+use super::super::identity::{ActivationKey, ExecutableKey, ExecutableNeed, FunctionId};
 use super::super::incoming_inputs::{
     IncomingInputRole, IncomingInputSource, IncomingInputSources, InputSlot, ReturnReceiver, ReturnReceivers,
 };
 use super::super::pruned_body::as_run;
 use super::super::semantic::{
-    CallableConstructionKey, CallableConstructionTargetKey, CallableDemand, CallableFlowEdge, CallableFlowFact,
+    CallableConstructionKey, CallableConstructionTargetsKey, CallableDemand, CallableFlowEdge, CallableFlowFact,
     CallableSurface, CallableTarget, ExecutableRuntimeDemand, RuntimeDemand, SettledCallSite, ShapeDemand,
     TargetDemandContribution, UnseenCaller, callee_check, ground_dispatch_surfaces,
 };
@@ -86,7 +85,7 @@ pub(crate) struct RuntimeDemandFormulaSnapshot {
     member: ExecutableKey,
     pub(crate) own_return_demand: RuntimeDemand,
     pub(crate) target_inputs: HashMap<ExecutableKey, Vec<RuntimeDemand>>,
-    construction_targets: HashMap<(ValueId, CallableSurface), ExecutableKey>,
+    construction_targets: HashMap<ValueId, Vec<(CallableSurface, ExecutableKey)>>,
 }
 
 struct RuntimeDemandFormulaInput<'a> {
@@ -173,6 +172,19 @@ struct CallableFlowPlan {
     asks_unseen_caller: bool,
     opaque: bool,
     escape: bool,
+}
+
+impl CallableFlowPlan {
+    fn edges(&self) -> impl Iterator<Item = &CallableFlowEdge> {
+        self.direct_edges.iter().chain(&self.first_class_edges)
+    }
+
+    /// Whether what the callable's targets ask for reaches this body. It does
+    /// through the callable's captures and no other way, so a callable that
+    /// captures nothing leaves nothing to walk again for.
+    fn hears_its_targets(&self) -> bool {
+        !self.producer.captures.is_empty()
+    }
 }
 
 /// The one fact `derive_runtime_demand_fact` cannot conclude without: the
@@ -269,39 +281,47 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
             plan_callable_flows(world, &input, &derived.callable_flows, &derived.demand);
         callable_target_reads.extend(requested);
         let mut input_grew = false;
-        for plan in &plans {
-            for edge in &plan.first_class_edges {
-                let target = (plan.value, edge.surface.clone());
-                match input
-                    .current
-                    .construction_targets
-                    .insert(target, edge.resolution.clone())
-                {
-                    None => input_grew = true,
-                    Some(previous) => assert_eq!(
-                        previous, edge.resolution,
-                        "one construction value and surface must resolve to one exact target"
-                    ),
-                }
+        // A callable's surfaces turn on the targets of the callables that
+        // capture it, each built after it, and on what this executable asks of
+        // itself, which only widens. So the targets settle from the last
+        // callable built to the first.
+        for plan in plans.iter().filter(|plan| plan.hears_its_targets()) {
+            let targets = plan
+                .first_class_edges
+                .iter()
+                .map(|edge| (edge.surface.clone(), edge.resolution.clone()))
+                .collect::<Vec<_>>();
+            let standing = input.current.construction_targets.entry(plan.value).or_default();
+            if *standing != targets {
+                *standing = targets;
+                input_grew = true;
             }
         }
         let mut exact_targets = plans
             .iter()
-            .flat_map(|plan| plan.direct_edges.iter().chain(&plan.first_class_edges))
+            .flat_map(CallableFlowPlan::edges)
             .map(|edge| edge.resolution.clone())
             .collect::<Vec<_>>();
         exact_targets.sort_by(|left, right| left.semantic_cmp(right, world.types()));
         exact_targets.dedup();
+        let heard = plans
+            .iter()
+            .filter(|plan| plan.hears_its_targets())
+            .flat_map(CallableFlowPlan::edges)
+            .map(|edge| edge.resolution.clone())
+            .collect::<HashSet<_>>();
+        if !calls_itself && heard.contains(executable) {
+            calls_itself = true;
+            input_grew = true;
+        }
         for target in exact_targets {
-            if !loaded_target_demands.insert(target.clone()) {
+            if target == *executable || !loaded_target_demands.insert(target.clone()) {
                 continue;
             }
-            if target == *executable {
-                calls_itself = true;
-                input_grew = true;
-            } else if let Some(demands) = answers.read(world, &mut uses, executable, &target) {
+            let hears = heard.contains(&target);
+            if let Some(demands) = answers.read(world, &mut uses, executable, &target) {
                 input.current.target_inputs.insert(target, demands);
-                input_grew = true;
+                input_grew |= hears;
             }
         }
         if input_grew {
@@ -312,7 +332,7 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
     let derived_entries_walked = derived.entries_walked;
     let derived_demands_held = derived.demands_held;
     for key in &callable_target_reads {
-        let fact = FactKey::CallableConstructionTarget(key.clone());
+        let fact = FactKey::CallableConstructionTargets(key.clone());
         uses.read(fact.clone());
         if unresolved_construction_targets.contains(key) {
             uses.wait(fact);
@@ -329,7 +349,7 @@ pub(super) fn derive_runtime_demand_fact<T: Telemetry>(
             uses.wait(fact);
         }
     }
-    let (reads, waits) = uses.into_reads_waits();
+    let (reads, waits) = uses.into_reads_waits(world);
     let waits = waits.into_iter().collect::<Vec<_>>();
     finish_callable_flows(plans, &mut derived.demand);
     let mut return_requests = 0;
@@ -877,34 +897,34 @@ impl RuntimeDemandFormulaSnapshot {
     }
 }
 
+/// The edge of a callable entered at `surface` to the body `activation` keys.
 fn construction_flow_edge(
-    world: &World,
-    input: &RuntimeDemandFormulaInput<'_>,
-    key: &CallableConstructionTargetKey,
-    producer: &LocalCallableProducer,
+    capture_len: usize,
     surface: &CallableSurface,
-) -> Option<CallableFlowEdge> {
-    let facts = &input.facts;
-    assert!(
-        producer
-            .captures
-            .iter()
-            .all(|capture| facts.value_types.contains_key(capture)),
-        "settled callable producer has no capture types: {producer:?}"
-    );
-    let capture_len = producer.captures.len();
-    let resolution = world.callable_construction_target(key)?.clone();
-    let resolution = ExecutableKey {
-        activation: resolution.activation,
-        need: ExecutableNeed::Value,
-    };
-    let input_len = capture_len + surface.inputs.len();
-    Some(CallableFlowEdge {
+    activation: &ActivationKey,
+) -> CallableFlowEdge {
+    CallableFlowEdge {
         surface: surface.clone(),
-        resolution,
+        resolution: ExecutableKey {
+            activation: activation.clone(),
+            need: ExecutableNeed::Value,
+        },
         capture_semantic_inputs: (0..capture_len).collect(),
-        surface_semantic_inputs: (capture_len..input_len).collect(),
-    })
+        surface_semantic_inputs: (capture_len..capture_len + surface.inputs.len()).collect(),
+    }
+}
+
+/// The body a call already names for a callable it enters at `surface`.
+fn body_named_at<'a>(
+    types: &Types,
+    named: &'a [CallableFlowEdge],
+    surface: &CallableSurface,
+) -> Option<&'a ActivationKey> {
+    named
+        .iter()
+        .filter(|edge| edge.surface == *surface)
+        .map(|edge| &edge.resolution.activation)
+        .min_by(|left, right| left.semantic_cmp(right, types))
 }
 
 fn collect_callsite_input_sources(
@@ -1112,8 +1132,8 @@ fn plan_callable_flows(
     demand: &ExecutableRuntimeDemand,
 ) -> (
     Vec<CallableFlowPlan>,
-    HashSet<CallableConstructionTargetKey>,
-    HashSet<CallableConstructionTargetKey>,
+    HashSet<CallableConstructionTargetsKey>,
+    HashSet<CallableConstructionTargetsKey>,
 ) {
     let executable = input.member;
     let facts = &input.facts;
@@ -1134,11 +1154,8 @@ fn plan_callable_flows(
         let mut direct_surfaces = callable_flows.direct_surfaces(value).clone();
         direct_surfaces.extend(direct_edges.iter().map(|edge| edge.surface.clone()));
         let mut named_surfaces = callable_flows.first_class_surfaces(value).clone();
-        named_surfaces.extend(
-            edges_of(callable_flows.first_class_targets(value))
-                .into_iter()
-                .map(|edge| edge.surface),
-        );
+        let named_edges = edges_of(callable_flows.first_class_targets(value));
+        named_surfaces.extend(named_edges.iter().map(|edge| edge.surface.clone()));
         let producer_arity = world.function_arity(producer.function);
         // A call of n arguments raises at the call when the callable takes another
         // number, so such a surface never reaches this producer, nor stands
@@ -1173,25 +1190,45 @@ fn plan_callable_flows(
                     .collect(),
             };
         }
-        let first_class_surfaces = ground_dispatch_surfaces(types, named_surfaces);
-        let mut ordered = first_class_surfaces.iter().collect::<Vec<_>>();
-        ordered.sort_by(|a, b| types.cmp_activation_tys(&a.inputs, &b.inputs));
-        let first_class_edges = ordered
-            .into_iter()
-            .filter_map(|surface| {
-                let key = CallableConstructionTargetKey {
-                    owner: executable.clone(),
-                    value,
-                    surface: surface.clone(),
-                };
-                requested.insert(key.clone());
-                let edge = construction_flow_edge(world, input, &key, producer, surface);
-                if edge.is_none() {
-                    unresolved.insert(key);
-                }
-                edge
-            })
-            .collect();
+        let mut first_class_surfaces = ground_dispatch_surfaces(types, named_surfaces);
+        let capture_len = producer.captures.len();
+        // A callable entered at one surface enters the body its caller names.
+        // Which bodies several surfaces amount to is asked of them together.
+        let sole_body = match first_class_surfaces.len() {
+            1 => first_class_surfaces
+                .first()
+                .and_then(|surface| Some((surface, body_named_at(types, &named_edges, surface)?))),
+            _ => None,
+        };
+        let first_class_edges = if first_class_surfaces.is_empty() {
+            Vec::new()
+        } else if let Some((surface, activation)) = sole_body {
+            vec![construction_flow_edge(capture_len, surface, activation)]
+        } else {
+            let key = CallableConstructionTargetsKey::new(
+                types,
+                executable.clone(),
+                value,
+                first_class_surfaces.iter().cloned(),
+            );
+            let targets = world.callable_construction_targets(&key);
+            if targets.is_none() {
+                unresolved.insert(key.clone());
+            }
+            requested.insert(key);
+            targets
+                .unwrap_or_default()
+                .iter()
+                .map(|target| {
+                    let activation =
+                        body_named_at(types, &named_edges, &target.surface).unwrap_or(&target.resolution.activation);
+                    construction_flow_edge(capture_len, &target.surface, activation)
+                })
+                .collect()
+        };
+        if !first_class_edges.is_empty() {
+            first_class_surfaces = first_class_edges.iter().map(|edge| edge.surface.clone()).collect();
+        }
         plans.push(CallableFlowPlan {
             value,
             producer: producer.clone(),
@@ -2330,9 +2367,10 @@ fn propagate_lambda_capture_demands(
     exact_edges.extend(
         all_demands
             .construction_targets
-            .iter()
-            .filter(|((owner_value, _), target)| *owner_value == value && target.activation.function == function)
-            .map(|((_, surface), target)| (surface, target)),
+            .get(&value)
+            .into_iter()
+            .flatten()
+            .map(|(surface, target)| (surface, target)),
     );
     exact_edges.sort_by(|left, right| left.1.semantic_cmp(right.1, types));
     exact_edges.dedup_by(|left, right| left.1 == right.1 && left.0 == right.0);
@@ -2775,11 +2813,10 @@ fn closure_callee_demand(
 fn finish_callable_flows(plans: Vec<CallableFlowPlan>, demand: &mut ExecutableRuntimeDemand) {
     demand.callable_flows.clear();
     for plan in plans {
-        let first_class_edges = dispatch_stress::perturbed_construction_edges(plan.first_class_edges);
         let resolutions = unique_in_order(
             plan.direct_edges
                 .iter()
-                .chain(&first_class_edges)
+                .chain(&plan.first_class_edges)
                 .map(|edge| edge.resolution.clone()),
         );
         demand.callable_flows.insert(
@@ -2790,7 +2827,7 @@ fn finish_callable_flows(plans: Vec<CallableFlowPlan>, demand: &mut ExecutableRu
                 direct_surfaces: plan.direct_surfaces,
                 first_class_surfaces: plan.first_class_surfaces,
                 direct_edges: plan.direct_edges,
-                first_class_edges,
+                first_class_edges: plan.first_class_edges,
                 opaque: plan.opaque,
                 escape: plan.escape,
                 resolutions,

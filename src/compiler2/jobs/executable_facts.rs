@@ -16,12 +16,15 @@ use crate::source::Span;
 use fz_engine::FatalError;
 
 pub(super) fn derive_executable_facts_gates(world: &World, executable: &ExecutableKey) -> Vec<FactKey> {
-    let analyzed = FactKey::ActivationAnalyzed(executable.activation.clone());
-    if world.fact_is_settled(&analyzed) {
-        Vec::new()
-    } else {
-        vec![analyzed]
-    }
+    let activation = &executable.activation;
+    // An analysis nothing claims has let go of its callees, so it names
+    // activations that are gone. The claim comes first and brings them back.
+    let claim = world
+        .awaits_its_seed(activation)
+        .then(|| FactKey::Activation(activation.clone()));
+    let analyzed = FactKey::ActivationAnalyzed(activation.clone());
+    let analyzed = (!world.fact_is_settled(&analyzed)).then_some(analyzed);
+    claim.into_iter().chain(analyzed).collect()
 }
 
 pub(super) fn derive_executable_facts(

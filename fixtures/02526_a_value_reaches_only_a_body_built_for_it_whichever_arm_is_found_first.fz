@@ -1,0 +1,24 @@
+#---
+# purpose: "A value reaches only a body built for it, whichever arm is found first: a test sees that a map is a map, not what it holds."
+# kind: run
+# oracle: self
+# oracle.stamp: 5b5e8a30f8d74f4e
+#---
+defmodule S do
+  defstruct a: nil, b: 1
+end
+defmodule Main do
+  def put(m, key) do
+    case m do
+      %{^key => :on} -> {:on, m}
+      %{^key => v} -> {:held, v}
+      _ -> :none
+    end
+  end
+  def main() do
+    for {m, k} <- [{%{a: :on}, :a}, {%{a: 1}, :b}, {%{k: 1}, :k}, {%{a: 1}, :a}, {%{"z" => :on}, "z"}] do
+      IO.inspect(put(m, k))
+    end
+  end
+end
+Main.main()

@@ -3,6 +3,7 @@ mod backend_program;
 mod bad_arguments;
 mod body;
 pub(crate) use body::{OutcomeEdge, outcome_argument_subjects};
+pub(crate) mod call_arms;
 pub(crate) mod callsite_dispatch;
 mod callsite_needs;
 mod canon;
@@ -131,7 +132,7 @@ pub use semantic::{
     ContributionReplace, EntryReachability, ExecutableRuntimeDemand, NoReturnWhy, PathResult, RuntimeDemand,
     SelectedCallee, ShapeDemand, UndefinedFunction, UnknownWhy,
 };
-pub(crate) use semantic::{CallableConstructionKey, CallableConstructionTargetKey};
+pub(crate) use semantic::{CallableConstructionKey, CallableConstructionTargetsKey};
 pub use source::{
     Horizon, QuotedAstNode, QuotedSourceBuilder, QuotedSourceCursor, QuotedSourceError, QuotedSourceHeap,
     QuotedSourceKey, QuotedSourceMetadata, QuotedSourceRoot,
