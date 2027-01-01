@@ -19,11 +19,15 @@
     {
       "text": "CI green at fbdeb9afd (run 53075183064), merged into develop 9bb698e45.",
       "timestamp": "2027-01-01T02:52:16Z"
+    },
+    {
+      "text": "#1736 GREEN at fbdeb9afd32d51176f402473daa2b95664ead780 (run 53075183064: lint + test success, 0 FAILED; checkout 92895c5 = Merge fbdeb9afd into develop 9bb698e45; head verified gh + ls-remote; merge ref tree equal). ACCEPTED: ready for the user (draft). Closes only after merge + a green develop push run.",
+      "timestamp": "2027-01-01T02:52:47Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "A size expression may read a name both pinned and from an earlier segment, as in Elixir",
   "type": "bug",
-  "updated_at": "2027-01-01T02:52:16Z"
+  "updated_at": "2027-01-01T02:52:47Z"
 }
