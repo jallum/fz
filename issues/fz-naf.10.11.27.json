@@ -1,7 +1,9 @@
 {
   "assignee": "json",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-naf.10.11.19"
+  ],
   "created": "2027-01-01T17:10:34Z",
   "description": "Source: json finding 1798823364 (2027-01-01). MEASURED at 2ed350787 (the .11 head; throwaway; a subagent's run): EVERY duplicate id (two ids, one set by is_subtype both ways) in the four programs, each with a cause: evidence fz-probes/naf-10-11/duplicates/ (coverage.txt, dup_cases_test.rs = 15 red tests: equivalence passes, == on ids fails; dup_controls_test.rs = 9 passing controls; instrument.patch; NOTES.md). COUNTS (classes / ids): hello 0; m0 15/30; distiller 688/2,088 (ALL function-only: records by design, see fz-naf.10.11.17/.18); 01860 1,637/3,924 of 32,368 ids (function 1,337, list 177, tuple 157, map 6, mixed 95). The five scaffolding writers (.11-.14, .20) explain only 2 of about 300 non-function classes: the real causes are in the UNION and DIFFERENCE normal forms and the recursive solver not recognising an existing solution: i.e. the user's step 2 (the id-assignment step). LIMITS: causes tagged from clause shapes, not by fixing and recounting; brute-force all-pairs validation covered hello/m0/distiller, not 01860. JSON builds NONE until the user picks the order. Board searched (sibling, overlap, naf.10.x): RELATED OPEN tickets to reconcile when building: fz-naf.10.11.2 (tuple union order), .3, .5, .7, .8, fz-naf.10.12 (decision needed), fz-naf.10.13 (two orders of joining list cells).\nCAUSE 6 (0 + 4 classes; one class is [] under 38 ids). Relates fz-naf.10.11.21 (unknown is not bottom: intersect with a type variable). DONE WHEN: red fails on base and passes; == on ids; moved ids named; gate green.",
   "id": "fz-naf.10.11.27",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A type variable does not block a subtraction in another field",
   "type": "bug",
-  "updated_at": "2027-01-01T17:10:45Z"
+  "updated_at": "2027-01-01T17:11:05Z"
 }
