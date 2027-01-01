@@ -9,9 +9,15 @@
   "id": "fz-naf.10.11.25",
   "labels": [],
   "parent": "fz-naf.10.11",
+  "comments": [
+    {
+      "text": "USER (1 Jan). JSON asked: 'May the two \"subtraction stays stored\" lines change when fz-naf.10.11.25 is built?' (attrs_test::a_signed_nullable_tail_still_has_a_positive_length_bound restated to assert the plain answer [:right] with a finite length, has_signed_bounded_spine and its one caller tested for removal; clash_test::an_excluded_head_cannot_return_through_an_exact_tail_back_edge keeps every value assertion and drops the spelling line), recommending yes to both. USER, verbatim: 'proceed.' JSON's reading: yes to both; the two lines are spelling pins, not behaviour.",
+      "timestamp": "2027-01-01T17:17:12Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A cell less a cell or a list is written as the cells it leaves",
   "type": "bug",
-  "updated_at": "2027-01-01T17:11:01Z"
+  "updated_at": "2027-01-01T17:17:12Z"
 }
