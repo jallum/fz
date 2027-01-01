@@ -1,0 +1,11 @@
+module body: true
+absolute: true
+ends with a slash: false
+script: true
+attribute: true
+pattern: {true, false}
+interpolation: true
+fn: true
+env: {true, 25, 26}
+file is in it: true
+macros: {true, true, true, 22}

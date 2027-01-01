@@ -5,6 +5,7 @@
 //! those bytes directly and `locate(span)` computes line/col on demand from a
 //! lazily-built line-offset index.
 
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use super::{SourceVersion, Span};
@@ -66,12 +67,14 @@ pub struct Location {
 #[derive(Debug, Default, Clone)]
 pub struct SourceMap {
     codes: Vec<Code>,
+    /// The directory messages show file names relative to.
+    working_directory: Option<PathBuf>,
 }
 
 impl SourceMap {
     #[cfg(test)]
     pub fn new() -> Self {
-        Self { codes: Vec::new() }
+        Self::default()
     }
 
     /// The version of this exact name and text: the entry already holding
@@ -101,6 +104,21 @@ impl SourceMap {
 
     pub fn name(&self, id: SourceVersion) -> Option<&str> {
         self.code(id).name.as_deref()
+    }
+
+    /// The name a message shows: a file under the working directory is named
+    /// from there, and any other source by its own name.
+    pub fn display_name(&self, id: SourceVersion) -> Option<&str> {
+        let name = self.name(id)?;
+        let shown = self
+            .working_directory
+            .as_ref()
+            .and_then(|directory| Path::new(name).strip_prefix(directory).ok()?.to_str());
+        Some(shown.unwrap_or(name))
+    }
+
+    pub fn set_working_directory(&mut self, directory: PathBuf) {
+        self.working_directory = Some(directory);
     }
 
     pub(crate) fn code_count(&self) -> usize {

@@ -1,0 +1,42 @@
+#---
+# purpose: "__DIR__ is the directory of the file it is written in, in a body, an attribute, a pattern, an interpolation and what a macro answers, and __ENV__ holds the absolute path of its file and the line it is written on, as in Elixir"
+# oracle: self
+# oracle.stamp: ad340cf75e9914e2
+#---
+defmodule Here do
+  defmacro written(), do: __DIR__
+  defmacro quoted(), do: quote(do: __DIR__)
+  defmacro called(), do: {__CALLER__.file, __CALLER__.line}
+end
+
+defmodule Place do
+  require Here
+  @dir __DIR__
+  IO.inspect(__DIR__ == @dir, label: "module body")
+  def dir(), do: __DIR__
+  def attribute(), do: @dir
+  def here?(__DIR__), do: true
+  def here?(_), do: false
+  def inside(name), do: "#{__DIR__}/#{name}"
+  def later(), do: (fn -> __DIR__ end).()
+  def macros(), do: {Here.written(), Here.quoted(), Here.called()}
+
+  def env() do
+    first = __ENV__
+    second = __ENV__
+    {first.file == second.file, first.line, second.line}
+  end
+end
+
+dir = Place.dir()
+IO.inspect(String.starts_with?(dir, "/"), label: "absolute")
+IO.inspect(String.ends_with?(dir, "/"), label: "ends with a slash")
+IO.inspect(__DIR__ == dir, label: "script")
+IO.inspect(Place.attribute() == dir, label: "attribute")
+IO.inspect({Place.here?(dir), Place.here?("elsewhere")}, label: "pattern")
+IO.inspect(Place.inside("x") == dir <> "/x", label: "interpolation")
+IO.inspect(Place.later() == dir, label: "fn")
+IO.inspect(Place.env(), label: "env")
+IO.inspect(String.starts_with?(__ENV__.file, dir <> "/"), label: "file is in it")
+{written, quoted, {called, line}} = Place.macros()
+IO.inspect({written == dir, quoted == dir, String.starts_with?(called, dir), line}, label: "macros")

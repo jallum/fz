@@ -212,3 +212,24 @@ mod test_backend_flags_test {
         assert!(TestBackend::from_flag("--jit").is_none());
     }
 }
+
+#[cfg(test)]
+mod absolute_path_test {
+    use super::super::absolute_path;
+    use std::path::Path;
+
+    /// A source is named by where it is, however the command line spelled it.
+    #[test]
+    fn a_path_is_read_from_the_working_directory_with_its_dots_resolved() {
+        let here = std::env::current_dir().expect("a working directory");
+        for (written, expected) in [
+            ("a.fz", here.join("a.fz")),
+            ("./lib/./a.fz", here.join("lib/a.fz")),
+            ("lib/../a.fz", here.join("a.fz")),
+            ("/work/x/../a.fz", "/work/a.fz".into()),
+            ("/../a.fz", "/a.fz".into()),
+        ] {
+            assert_eq!(absolute_path(Path::new(written)).ok(), Some(expected), "{written}");
+        }
+    }
+}

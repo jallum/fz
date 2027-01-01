@@ -472,7 +472,7 @@ fn warn_ungrouped_clauses(world: &mut World, tel: &impl crate::telemetry::Teleme
             .iter()
             .map(|clause| {
                 let first = source_map.locate(clause.first_span);
-                let file = source_map.name(first.source_version).unwrap_or("<unnamed>");
+                let file = source_map.display_name(first.source_version).unwrap_or("<unnamed>");
                 super::source_diagnostics::ungrouped_clause_diagnostic(clause, file, first.line)
             })
             .collect()

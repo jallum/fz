@@ -1478,7 +1478,7 @@ impl ProgramCanon<'_> {
         }
         let source_map = self.world.source_map();
         let source_map = source_map.borrow();
-        let name = source_map.name(span.source_version).unwrap_or("<anonymous>");
+        let name = source_map.display_name(span.source_version).unwrap_or("<anonymous>");
         format!("@{name}:{}-{}", span.start, span.end)
     }
 }

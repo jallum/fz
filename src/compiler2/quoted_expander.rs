@@ -245,7 +245,12 @@ pub(crate) trait QuotedExpansionCtx {
     /// What a name that stands for a value of the scope itself, as `__ENV__`
     /// does, expands to where `scope` stands, or `None` when this expansion
     /// binds no such name.
-    fn environment_splice(&mut self, _name: &str, _scope: ScopeSnapshot) -> Option<QuotedSourceRoot> {
+    fn environment_splice(
+        &mut self,
+        _name: &str,
+        _scope: ScopeSnapshot,
+        _span: Option<Span>,
+    ) -> Option<QuotedSourceRoot> {
         None
     }
 
@@ -376,7 +381,7 @@ pub(crate) trait QuotedExpansionCtx {
                 {
                     return Ok(ExpandedValue::Complete(snippet.root()));
                 }
-                if let Some(snippet) = self.environment_splice(&name, scope) {
+                if let Some(snippet) = self.environment_splice(&name, scope, node.span) {
                     return Ok(ExpandedValue::Complete(snippet.root()));
                 }
             }

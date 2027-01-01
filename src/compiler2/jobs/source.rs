@@ -19,6 +19,7 @@ use super::super::source::{QuotedAstNode, QuotedSourceCursor, QuotedSourceRoot};
 use super::super::source_publish::{self, ScopePublication};
 use super::super::world::World;
 use super::super::{QuotedCodeSource, parse_quoted_program};
+use crate::source::Span;
 use fz_engine::FatalError;
 
 /// Parses a code submission and records the parts other jobs can ask for later.
@@ -474,10 +475,8 @@ struct FunctionSourceExpander<'world, 'tel, T: crate::telemetry::Telemetry> {
     scope_handoff: ScopeHandoff,
     /// The function's own source, whose heap holds what the expansion builds.
     declared: QuotedSourceRoot,
-    /// Where the definition stands, which is the line `__ENV__` reports.
-    definition_site: CallSite,
-    /// The `__ENV__` of each scope this body has read it in.
-    envs: crate::fast_hash::HashMap<Namespace, QuotedSourceRoot>,
+    /// The `__ENV__` of each scope and place this body has read it in.
+    envs: crate::fast_hash::HashMap<(Namespace, CallSite), QuotedSourceRoot>,
 }
 
 impl<'world, 'tel, T: crate::telemetry::Telemetry> QuotedExpansionCtx for FunctionSourceExpander<'world, 'tel, T> {
@@ -514,11 +513,16 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> QuotedExpansionCtx for Functi
     }
 
     /// `__ENV__` is the env at the position the name is read, so it is
-    /// projected from the scope the expansion has reached, and `__MODULE__`
-    /// is the module's atom.
-    fn environment_splice(&mut self, name: &str, scope: ScopeSnapshot) -> Option<QuotedSourceRoot> {
+    /// projected from the scope the expansion has reached and from where the
+    /// name is written. `__DIR__` is the directory of that file, and
+    /// `__MODULE__` is the module's atom.
+    fn environment_splice(&mut self, name: &str, scope: ScopeSnapshot, span: Option<Span>) -> Option<QuotedSourceRoot> {
         match name {
-            "__ENV__" => Some(self.env_at(scope)),
+            "__ENV__" => Some(self.env_at(scope, self.site_of(span))),
+            "__DIR__" => {
+                let directory = self.declared.builder().utf8_binary(self.site_of(span).directory());
+                Some(self.declared.subroot(directory))
+            }
             "__MODULE__" => Some(
                 self.declared.subroot(
                     self.world
@@ -596,16 +600,8 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> FunctionSourceExpander<'world
             .declared_root()
             .expect("only declared functions are expanded")
             .clone();
-        let definition_span = declared
-            .cursor()
-            .ast_node(&world.source_map().borrow())
-            .ok()
-            .flatten()
-            .and_then(|node| node.span);
-        let definition_site = CallSite::locate(definition_span, &world.source_map().borrow());
         Self {
             declared,
-            definition_site,
             envs: Default::default(),
             world,
             telemetry,
@@ -623,17 +619,22 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> FunctionSourceExpander<'world
 
     /// The env of the scope a body has reached, as a splice: the definition's
     /// env, with the aliases, imports and requires in force at that point.
-    fn env_at(&mut self, scope: ScopeSnapshot) -> QuotedSourceRoot {
-        if let Some(env) = self.envs.get(&scope.namespace()) {
+    fn env_at(&mut self, scope: ScopeSnapshot, site: CallSite) -> QuotedSourceRoot {
+        let read = (scope.namespace(), site);
+        if let Some(env) = self.envs.get(&read) {
             return env.clone();
         }
         let builder = self.declared.builder();
         let env = self
             .world
-            .project_env_value(&builder, scope, ExpansionContext::Expression, &self.definition_site);
+            .project_env_value(&builder, scope, ExpansionContext::Expression, &read.1);
         let env = self.declared.subroot(env);
-        self.envs.insert(scope.namespace(), env.clone());
+        self.envs.insert(read, env.clone());
         env
+    }
+
+    fn site_of(&self, span: Option<Span>) -> CallSite {
+        CallSite::locate(span, &self.world.source_map().borrow())
     }
 
     fn expand(mut self, source: &FunctionSource) -> Result<FunctionSourceExpansion, FatalError> {
