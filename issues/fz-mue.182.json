@@ -1,6 +1,8 @@
 {
   "assignee": "bugs-and-cleanup",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-mue.181"
+  ],
   "blocks": [],
   "created": "2027-01-01T03:04:50Z",
   "description": "Source: bugs-and-cleanup note 1798772666 (after fz-mue.181). VERIFIED by the coordinator in isolation (Elixir 1.19.5): 'variable x in code block has no effect as it is never returned' and 'the result of evaluating operator +/2 is ignored (suppress the warning by assigning the expression to the _ variable)' both warn; fz gives neither. B\u0026C also lists (not re-run by me): module attribute @a in code block has no effect; 'the result of fun construction is ignored (\u0026M.f/1)'; 'use of operator == has no effect'. Probes: fz-probes/mue181/{e24,h03,e25}, mue180/c07. Board searched (has no effect): nothing equal. Builds on fz-mue.181 (walk_body_statements). DONE WHEN: each form above warns with Elixir's exact wording where Elixir warns (confirm each with the isolated one-liner; a form Elixir does not warn on stays silent); fixtures declare the warnings.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A line whose value nothing reads: fz gives none of Elixir's 'has no effect' / 'result is ignored' warnings",
   "type": "task",
-  "updated_at": "2027-01-01T03:04:51Z"
+  "updated_at": "2027-01-01T03:04:52Z"
 }
