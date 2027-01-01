@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "bugs-and-cleanup",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T17:37:44Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "@a() in a function body reads the attribute with a deprecation warning",
   "type": "bug",
-  "updated_at": "2027-01-01T17:37:44Z"
+  "updated_at": "2027-01-01T17:37:56Z"
 }
