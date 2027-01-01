@@ -658,7 +658,7 @@ fn walk_guard_calls<E>(
         | Expr::Match(_, _)
         | Expr::Block(_)
         | Expr::Lambda { .. }
-        | Expr::Quote(_, _)
+        | Expr::Quote(..)
         | Expr::Unquote(_) => Err(GuardWalkError::NotAGuardExpr(expr.span)),
     }
 }

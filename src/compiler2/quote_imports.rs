@@ -24,15 +24,26 @@ use super::source::{
 use super::world::World;
 
 /// The quote whose body is being annotated: its context, and how many `quote`s
-/// of the body enclose the node in hand.
+/// of the body enclose the node in hand. An unquote fragment has no context: it
+/// is the code as it was written, so nothing is recorded in it.
 pub(super) struct QuoteSite {
-    context: AtomName,
+    context: Option<AtomName>,
     nested: usize,
 }
 
 impl QuoteSite {
-    pub(super) fn new(context: AtomName) -> Self {
-        Self { context, nested: 0 }
+    pub(super) fn quote(context: AtomName) -> Self {
+        Self {
+            context: Some(context),
+            nested: 0,
+        }
+    }
+
+    pub(super) fn fragment() -> Self {
+        Self {
+            context: None,
+            nested: 0,
+        }
     }
 
     /// The site of the body of a `quote` this one's body contains.
@@ -70,21 +81,24 @@ pub(super) fn annotated_parts(
     if node.head.root().value_kind() != ValueKind::ATOM {
         return Ok(unchanged);
     }
+    let Some(context) = &site.context else {
+        return Ok(unchanged);
+    };
     let name = node.head.atom_name()?;
     let mut entries = MetaEntries::of(&node.meta)?;
     if !node.tail.is_list_like() {
-        record_imports(world, builder, namespace, site, &mut entries, &name);
-        return Ok((entries.build(builder), context_tail(builder, site, node)));
+        record_imports(world, builder, namespace, context, &mut entries, &name);
+        return Ok((entries.build(builder), context_tail(builder, context, node)));
     }
     let arguments = node.tail.list_items()?;
     match (name.as_str(), arguments.len()) {
         ("__aliases__", _) => {}
-        ("quote", 1 | 2) => entries.keystore(builder, META_CONTEXT_KEY, builder.atom(site.context.as_str())),
-        ("&", 1) => record_capture(world, builder, namespace, site, &mut entries, &arguments[0], sources)?,
+        ("quote", 1 | 2) => entries.keystore(builder, META_CONTEXT_KEY, builder.atom(context.as_str())),
+        ("&", 1) => record_capture(world, builder, namespace, context, &mut entries, &arguments[0], sources)?,
         _ => {
-            record_imports(world, builder, namespace, site, &mut entries, &name);
+            record_imports(world, builder, namespace, context, &mut entries, &name);
             if !arguments.is_empty() && matches!(name.as_str(), "import" | "alias" | "require") {
-                entries.keystore(builder, META_CONTEXT_KEY, builder.atom(site.context.as_str()));
+                entries.keystore(builder, META_CONTEXT_KEY, builder.atom(context.as_str()));
             }
         }
     }
@@ -101,6 +115,9 @@ pub(super) fn annotated_definition_head(
     definition: &QuotedSourceCursor,
     sources: &SourceMap,
 ) -> Result<Stored, QuotedSourceError> {
+    let Some(context) = &site.context else {
+        return Ok(definition.root());
+    };
     let Some(node) = definition.ast_node(sources)? else {
         return Ok(definition.root());
     };
@@ -117,7 +134,7 @@ pub(super) fn annotated_definition_head(
         return Ok(builder.tuple(&[node.head.root(), node.meta.root(), tail]));
     }
     let mut entries = MetaEntries::of(&node.meta)?;
-    entries.keystore(builder, META_CONTEXT_KEY, builder.atom(site.context.as_str()));
+    entries.keystore(builder, META_CONTEXT_KEY, builder.atom(context.as_str()));
     Ok(builder.tuple(&[node.head.root(), entries.build(builder), node.tail.root()]))
 }
 
@@ -128,7 +145,7 @@ fn record_imports(
     world: &mut World,
     builder: &QuotedSourceBuilder,
     namespace: Namespace,
-    site: &QuoteSite,
+    context: &AtomName,
     entries: &mut MetaEntries,
     name: &str,
 ) {
@@ -139,7 +156,7 @@ fn record_imports(
     if imports.is_empty() {
         return;
     }
-    entries.keystore(builder, META_CONTEXT_KEY, builder.atom(site.context.as_str()));
+    entries.keystore(builder, META_CONTEXT_KEY, builder.atom(context.as_str()));
     entries.keystore(builder, META_IMPORTS_KEY, import_list(world, builder, &imports));
 }
 
@@ -149,7 +166,7 @@ fn record_capture(
     world: &mut World,
     builder: &QuotedSourceBuilder,
     namespace: Namespace,
-    site: &QuoteSite,
+    context: &AtomName,
     entries: &mut MetaEntries,
     operand: &QuotedSourceCursor,
     sources: &SourceMap,
@@ -165,7 +182,7 @@ fn record_capture(
         return Ok(());
     };
     entries.keystore(builder, META_IMPORTS_KEY, import_list(world, builder, &[import]));
-    entries.keystore(builder, META_CONTEXT_KEY, builder.atom(site.context.as_str()));
+    entries.keystore(builder, META_CONTEXT_KEY, builder.atom(context.as_str()));
     Ok(())
 }
 
@@ -201,11 +218,11 @@ fn captured_name_and_arity(
 }
 
 /// A variable's tail is its context: the quote's, where the source wrote none.
-fn context_tail(builder: &QuotedSourceBuilder, site: &QuoteSite, node: &QuotedAstNode) -> Stored {
+fn context_tail(builder: &QuotedSourceBuilder, context: &AtomName, node: &QuotedAstNode) -> Stored {
     let written_none =
         node.tail.root().value_kind() == ValueKind::ATOM && node.tail.atom_name().is_ok_and(|name| name == "nil");
     if written_none {
-        builder.atom(site.context.as_str())
+        builder.atom(context.as_str())
     } else {
         node.tail.root()
     }

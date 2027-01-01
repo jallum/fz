@@ -1199,7 +1199,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     /// the walk has it, each `unquote` takes its value, and what comes back
     /// is defined as if it had been written.
     fn apply_fragment(&mut self, fragment: &FragmentForm) -> Result<Option<JobEffects>, FatalError> {
-        let expansion = match self.evaluate_at_definition(&fragment.source, Evaluation::Quote, fragment.span)? {
+        let expansion = match self.evaluate_at_definition(&fragment.source, Evaluation::Fragment, fragment.span)? {
             Evaluated::Value(expansion) => expansion,
             Evaluated::Blocked(effects) => return Ok(Some(*effects)),
         };

@@ -13,7 +13,8 @@ use std::rc::Rc;
 
 use crate::ast::{
     AfterClause, BinOp, BitField, BitSize, CallableName, CatchClause, Expr, FnClause, LambdaClause, MatchClause,
-    ModuleTarget, Pattern, PatternBitSize, RaisingForm, RescueClause, Spanned, TryForm, UnOp, Var, WithBinding,
+    ModuleTarget, Pattern, PatternBitSize, QuoteForm, RaisingForm, RescueClause, Spanned, TryForm, UnOp, Var,
+    WithBinding,
 };
 use crate::diag::Diagnostic;
 use crate::diag::codes;
@@ -715,7 +716,7 @@ fn collect_local_dispatch_requirements(
         Expr::Ascribe(rhs, _) | Expr::UnOp(_, rhs) | Expr::Capture(rhs) | Expr::Unquote(rhs) => {
             collect_local_dispatch_requirements(world, tel, namespace, user, owner, rhs, reads, waits)?;
         }
-        Expr::Quote(_, splices) => {
+        Expr::Quote(_, _, splices) => {
             // The quote's own text is data, not code, until whatever it
             // expands into is spliced somewhere and decoded on its own; only
             // its already-decoded `unquote` splices run here, so only they
@@ -990,6 +991,7 @@ struct QuoteLowerer<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Tel
     lowerer: &'a mut Lowerer<'w, 'tel, 'f, T>,
     env: &'env mut HashMap<Var, ValueId>,
     steps: &'steps mut Vec<ExprStep>,
+    form: QuoteForm,
     /// Every `unquote(e)` inside this quote, already decoded in the same
     /// walk order this lowering walk encounters them. `next_splice` tracks
     /// how many have been taken so far.
@@ -1007,12 +1009,14 @@ impl<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Telemetry>
         lowerer: &'a mut Lowerer<'w, 'tel, 'f, T>,
         env: &'env mut HashMap<Var, ValueId>,
         steps: &'steps mut Vec<ExprStep>,
+        form: QuoteForm,
         splices: &'q [Spanned<Expr>],
     ) -> Self {
         Self {
             lowerer,
             env,
             steps,
+            form,
             splices,
             next_splice: 0,
             nested_quotes: 0,
@@ -1288,12 +1292,13 @@ impl<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Telemetry>
     /// in only if it is quoted code, and `unquote` raises `ArgumentError` on
     /// anything else. The test and the raise are the runtime's externs, called
     /// directly, so a macro that unquotes analyses two externs and no wrapper.
-    /// A bootstrap quote and an unquote fragment's quote are built without the
-    /// check.
+    /// A bootstrap quote is built without the check, and so is an unquote
+    /// fragment: Elixir never calls `unquote/1` for one, and the expander
+    /// refuses an invalid value in it as `macro/invalid-quoted-expr`.
     fn lower_checked_unquote(&mut self) -> Result<ValueId, FatalError> {
         let span = self.next_splice_span();
         let value = self.lower_unquote()?;
-        if self.quotes_bootstrap_code() || self.quotes_unquote_fragment() {
+        if self.form == QuoteForm::Fragment || self.quotes_bootstrap_code() {
             return Ok(value);
         }
         let kernel = self
@@ -1327,20 +1332,6 @@ impl<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Telemetry>
     /// Elixir builds its own bootstrap quotes without the check too.
     fn quotes_bootstrap_code(&self) -> bool {
         self.lowerer.world.is_bootstrap(self.lowerer.source.owner)
-    }
-
-    /// Whether the quote is the one an unquote fragment in a definition
-    /// (`def m(), do: unquote(x)`) is evaluated through. Elixir never calls
-    /// `unquote/1` for a fragment, and the expander refuses an invalid fragment
-    /// value as `macro/invalid-quoted-expr`. The owner read is the lexical one:
-    /// a lambda inside the evaluator macro has no source name of its own.
-    fn quotes_unquote_fragment(&self) -> bool {
-        self.lowerer
-            .world
-            .function_ref(self.lowerer.owner)
-            .lexical_owner()
-            .source_name()
-            .is_some_and(super::super::definition_time::is_evaluator_name)
     }
 
     fn next_splice_span(&self) -> Span {
@@ -1388,8 +1379,8 @@ impl<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Telemetry>
 
     /// The entries of `node`'s metadata a quote keeps, in the order the
     /// source carries them: `from_interpolation`, `no_parens`, and Elixir's
-    /// `context:` and `imports:`. A quoted node carries no span: it takes the span of the
-    /// macro call that expands it.
+    /// `context:` and `imports:`. A quoted node carries no span: it takes the
+    /// span of the macro call that expands it. A fragment keeps every entry.
     fn node_meta(&self, node: &QuotedAstNode) -> Result<LiteralTerm, FatalError> {
         let kept = [
             super::super::source::META_FROM_INTERPOLATION_KEY,
@@ -1401,7 +1392,7 @@ impl<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Telemetry>
         let mut kept_entries = Vec::new();
         for (key, value) in entries {
             let key = key.atom_name().map_err(|error| self.surface_error(error))?;
-            if kept.contains(&key.as_str()) {
+            if self.form == QuoteForm::Fragment || kept.contains(&key.as_str()) {
                 let value = meta_literal(&value).map_err(|error| self.surface_error(error))?;
                 kept_entries.push(LiteralTerm::Tuple(vec![
                     GroundValue::Atom(key.to_string()).into(),
@@ -1519,9 +1510,16 @@ fn meta_literal(cursor: &QuotedSourceCursor) -> Result<LiteralTerm, QuotedSource
                 .map(meta_literal)
                 .collect::<Result<_, _>>()?,
         ),
+        ValueKind::MAP => LiteralTerm::Map(
+            cursor
+                .map_entries()?
+                .iter()
+                .map(|(key, value)| Ok((meta_literal(key)?, meta_literal(value)?)))
+                .collect::<Result<_, QuotedSourceError>>()?,
+        ),
         other => {
             return Err(QuotedSourceError::new(format!(
-                "quoted metadata holds a {other:?}, which is no integer, atom, list or tuple"
+                "quoted metadata holds a {other:?}, which is no integer, atom, list, tuple or map"
             )));
         }
     })
@@ -2042,9 +2040,9 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 steps,
             ),
             Expr::Lambda { occurrence, clauses } => self.lower_lambda(*occurrence, expr.span, clauses, env, steps),
-            Expr::Quote(cursor, splices) => {
+            Expr::Quote(form, cursor, splices) => {
                 let source_map = self.world.source_map();
-                QuoteLowerer::new(self, env, steps, splices).lower(cursor, &source_map.borrow())
+                QuoteLowerer::new(self, env, steps, *form, splices).lower(cursor, &source_map.borrow())
             }
             Expr::Unquote(_) => Err(emit_job_diagnostic(
                 self.telemetry,
@@ -5745,7 +5743,7 @@ fn expr_name(expr: &Expr) -> &'static str {
         Expr::Match(_, _) => "Match",
         Expr::Block(_) => "Block",
         Expr::Lambda { .. } => "Lambda",
-        Expr::Quote(_, _) => "Quote",
+        Expr::Quote(..) => "Quote",
         Expr::Unquote(_) => "Unquote",
     }
 }

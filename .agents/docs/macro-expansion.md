@@ -175,16 +175,29 @@ A `def`, `defp`, `defmacro` or `defmacrop` clause with an `unquote` outside any
 `quote` is a fragment (`ScopeForm::Fragment`, built by `build_fragment_form`),
 as in Elixir: the `unquote` runs in the module body and its value is spliced
 in as quoted code, in the name, a parameter or the body. The walk evaluates it
-with the definition-time evaluator (`definition_time::Evaluation::Quote`, the
-one `defstruct` defaults use), whose body is `quote do <the clause> end`, so a
-quote's own `unquote` does the splicing. The evaluator runs with the module as
+with the definition-time evaluator (`definition_time::Evaluation::Fragment`),
+whose body is one call the source cannot spell (`FRAGMENT_HEAD`) around the
+clause. It decodes to the same `Expr::Quote` a `quote` does, so the same walk
+does the splicing, with `QuoteForm::Fragment` in place of `QuoteForm::Quote`:
+
+- A `quote` builds a macro's code. Its variables take the quote's context, its
+  calls record what the scope imports, its nodes lose their places in the
+  source, and each `unquote` is checked to be quoted code.
+- A fragment is the definition as written, as with Elixir's
+  `Macro.escape(clause, unquote: true)`. Its variables stay the source's own,
+  so `var!(x)` in a macro reaches a parameter `x`, and the warnings about them
+  are given, each where its variable stands. Nothing is recorded.
+
+The evaluator runs with the module as
 walked so far and the body variables its `unquote`s read. `apply_fragment` reads the result
 as a written clause and publishes it like one, and a result that is not
 quoted code is refused with `macro/invalid-quoted-expr`. A fragment whose name
 is a literal (`unquote(:true)`) reserves it with the body's other names
 (`FragmentHead`); a computed name is bound once the fragment has run. Any atom
 spelled as a word names a function this way, `true` and `:"a b"` included.
-Fixture `01932` holds fragments in a name, a pattern, a body and a macro.
+Fixture `01932` holds fragments in a name, a pattern, a body and a macro,
+`02581` and `02582` whose variables a fragment's are, and `02583` the check a
+`quote` in a module body makes.
 
 An `unquote` inside a `quote` in a function body is expanded like any other
 expression, so `@name` reads and macro calls in it resolve; an `unquote` in a
@@ -727,8 +740,8 @@ a node's metadata is always part of a constant.
     - `define_args`: the `Macro.Env` argument of `Fz.Compiler.define(source,
       env)`, which fz carries inside the AST (the same argument
       `is_compiler_define_call` exempts from the compile-time check);
-    - `quotes_unquote_fragment`: the quote a definition-time evaluator runs
-      (see "Unquote Fragments"), judged by the lexical owner's source name.
+    - `QuoteForm::Fragment`: a definition that holds an `unquote` (see "Unquote
+      Fragments"). A `quote` the source writes in a module body is checked.
       Elixir never calls `unquote/1` for a fragment, and the expander refuses an
       invalid fragment value with `macro/invalid-quoted-expr`.
   - binds an atom-headed call to its callable through
