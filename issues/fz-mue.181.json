@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T02:37:45Z",
+  "description": "Source: bugs-and-cleanup note 1798771048. 'fn -\u003e 0; 5; -\u003e 1 end': Elixir 1.19.5 warns 'code block contains unused literal 0'; fz runs it without the warning (reported by B\u0026C against Elixir 1.19.5; NOT re-run by the coordinator: confirm with the isolated Elixir one-liner first). Board searched ('unused literal'): nothing. DONE WHEN: confirmed against Elixir; the warning appears with Elixir's wording wherever Elixir gives it (check a plain def body too before scoping).",
+  "id": "fz-mue.181",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "A fn body with an unused literal before the last expression gets Elixir's 'code block contains unused literal' warning",
+  "type": "task",
+  "updated_at": "2027-01-01T02:37:45Z"
+}
