@@ -1958,16 +1958,16 @@ impl<'t> FrontDoorParser<'t> {
         scope: &[String],
     ) -> Result<BlockEnd, FrontDoorError> {
         let mut exprs = Vec::new();
-        let mut block_end = self.cur_span();
-        let mut last_span = block_end;
+        let mut last_span = self.cur_span();
+        let mut first_span = None;
         let mut next = first;
         let mut next_head = None;
         loop {
             if let Some(line) = next.take() {
                 last_span = line.span;
+                first_span.get_or_insert(line.span);
                 exprs.push(line.root);
                 self.require_newline_or_terminator(terminators, missing_separator)?;
-                block_end = self.prev_span();
             }
             if terminators.iter().any(|terminator| self.peek_is(terminator)) {
                 break;
@@ -1983,7 +1983,8 @@ impl<'t> FrontDoorParser<'t> {
                 },
             }
         }
-        let body = self.block_body(exprs, block_end)?;
+        let block_span = first_span.map_or(last_span, |first| first.merge(last_span));
+        let body = self.block_body(exprs, block_span)?;
         Ok(BlockEnd {
             body,
             span: last_span,
@@ -1991,11 +1992,11 @@ impl<'t> FrontDoorParser<'t> {
         })
     }
 
-    fn block_body(&mut self, mut exprs: Vec<Stored>, block_end: Span) -> Result<Stored, FrontDoorError> {
+    fn block_body(&mut self, mut exprs: Vec<Stored>, span: Span) -> Result<Stored, FrontDoorError> {
         if exprs.len() == 1 {
             return Ok(exprs.pop().expect("single block expr"));
         }
-        let meta = self.meta(block_end)?;
+        let meta = self.meta(span)?;
         Ok(self.builder.call("__block__", &meta, &exprs))
     }
 

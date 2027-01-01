@@ -1,0 +1,112 @@
+warning[lower/unused-literal]: code block contains unused literal "a note" (remove the literal or assign it to _ to avoid warnings)
+  --> fixtures/02572_a_number_or_string_a_block_does_not_return_warns_that_it_is_unused.fz:17:1
+   |
+17 | defmodule Noted do
+   | ^^^^^^^^^
+   |
+
+warning[lower/unused-literal]: code block contains unused literal 10 (remove the literal or assign it to _ to avoid warnings)
+  --> fixtures/02572_a_number_or_string_a_block_does_not_return_warns_that_it_is_unused.fz:17:1
+   |
+17 | defmodule Noted do
+   | ^^^^^^^^^
+   |
+
+warning[lower/unused-literal]: code block contains unused literal "line\n" (remove the literal or assign it to _ to avoid warnings)
+  --> fixtures/02572_a_number_or_string_a_block_does_not_return_warns_that_it_is_unused.fz:28:5
+   |
+28 |     1_000
+   |     ^^^^^
+   |
+
+warning[lower/unused-literal]: code block contains unused literal 1000 (remove the literal or assign it to _ to avoid warnings)
+  --> fixtures/02572_a_number_or_string_a_block_does_not_return_warns_that_it_is_unused.fz:28:5
+   |
+28 |     1_000
+   |     ^^^^^
+   |
+
+warning[lower/unused-literal]: code block contains unused literal 2.5 (remove the literal or assign it to _ to avoid warnings)
+  --> fixtures/02572_a_number_or_string_a_block_does_not_return_warns_that_it_is_unused.fz:28:5
+   |
+28 |     1_000
+   |     ^^^^^
+   |
+
+warning[lower/unused-literal]: code block contains unused literal 3 (remove the literal or assign it to _ to avoid warnings)
+  --> fixtures/02572_a_number_or_string_a_block_does_not_return_warns_that_it_is_unused.fz:36:7
+   |
+36 |       3
+   |       ^
+   |
+
+warning[lower/unused-literal]: code block contains unused literal "no" (remove the literal or assign it to _ to avoid warnings)
+  --> fixtures/02572_a_number_or_string_a_block_does_not_return_warns_that_it_is_unused.fz:39:7
+   |
+39 |       "no"
+   |       ^^^^
+   |
+
+warning[lower/unused-literal]: code block contains unused literal 4 (remove the literal or assign it to _ to avoid warnings)
+  --> fixtures/02572_a_number_or_string_a_block_does_not_return_warns_that_it_is_unused.fz:47:9
+   |
+47 |         4
+   |         ^
+   |
+
+warning[lower/unused-literal]: code block contains unused literal 5 (remove the literal or assign it to _ to avoid warnings)
+  --> fixtures/02572_a_number_or_string_a_block_does_not_return_warns_that_it_is_unused.fz:53:11
+   |
+53 |     fn -> 5; :called end
+   |           ^^^^^^^^^^
+   |
+
+warning[lower/unused-literal]: code block contains unused literal 6 (remove the literal or assign it to _ to avoid warnings)
+  --> fixtures/02572_a_number_or_string_a_block_does_not_return_warns_that_it_is_unused.fz:58:7
+   |
+58 |       6
+   |       ^
+   |
+
+warning[lower/unused-literal]: code block contains unused literal 7 (remove the literal or assign it to _ to avoid warnings)
+  --> fixtures/02572_a_number_or_string_a_block_does_not_return_warns_that_it_is_unused.fz:62:9
+   |
+62 |         7
+   |         ^
+   |
+
+warning[lower/unused-literal]: code block contains unused literal 8 (remove the literal or assign it to _ to avoid warnings)
+  --> fixtures/02572_a_number_or_string_a_block_does_not_return_warns_that_it_is_unused.fz:65:7
+   |
+65 |       8
+   |       ^
+   |
+
+warning[lower/unused-literal]: code block contains unused literal 9 (remove the literal or assign it to _ to avoid warnings)
+  --> fixtures/02572_a_number_or_string_a_block_does_not_return_warns_that_it_is_unused.fz:70:23
+   |
+70 |   def grouped(), do: (9; :grouped)
+   |                       ^^^^^^^^^^^
+   |
+
+warning[lower/unused-literal]: code block contains unused literal 40 (remove the literal or assign it to _ to avoid warnings)
+  --> fixtures/02572_a_number_or_string_a_block_does_not_return_warns_that_it_is_unused.fz:72:20
+   |
+72 |   def built(), do: Build.block()
+   |                    ^^^^^^^^^^^^^
+   |
+
+warning[lower/unused-literal]: code block contains unused literal 41 (remove the literal or assign it to _ to avoid warnings)
+  --> fixtures/02572_a_number_or_string_a_block_does_not_return_warns_that_it_is_unused.fz:74:20
+   |
+74 |   def given(), do: Build.first(41)
+   |                    ^^^^^^^^^^^^^^^
+   |
+
+warning[lower/unused-literal]: code block contains unused literal "before main" (remove the literal or assign it to _ to avoid warnings)
+  --> fixtures/02572_a_number_or_string_a_block_does_not_return_warns_that_it_is_unused.fz:89:1
+   |
+89 | Main.main()
+   | ^^^^^^^^^^^
+   |
+

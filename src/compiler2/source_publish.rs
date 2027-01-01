@@ -32,11 +32,11 @@ use super::quoted_expander::{
     read_expanded_items,
 };
 use super::quoted_surface::{
-    AttributeForm, CompilerService, CompilerServiceForm, FragmentForm, FunctionForm, MacroCallForm, OverridableForm,
-    ProtocolImplForm, ReservedSourceDefinition, ScopeForm, ScopeSurface, StatementForm, StructFields, StructForm,
-    attribute_symbol, defines_a_function, function_doc_attributes, is_documentation_attribute, is_documentation_value,
-    is_written_literal, read_module_body_surface, read_protocol_body_surface, read_protocol_impl_body_surface,
-    read_struct_fields, reserved_source_definition, written_structs,
+    AttributeForm, CompilerService, CompilerServiceForm, FragmentForm, FunctionForm, LiteralForm, MacroCallForm,
+    OverridableForm, ProtocolImplForm, ReservedSourceDefinition, ScopeForm, ScopeSurface, StatementForm, StructFields,
+    StructForm, attribute_symbol, defines_a_function, function_doc_attributes, is_documentation_attribute,
+    is_documentation_value, is_written_literal, read_module_body_surface, read_protocol_body_surface,
+    read_protocol_impl_body_surface, read_struct_fields, reserved_source_definition, written_structs,
 };
 use super::scope::ScopeSnapshot;
 use super::scope_directives::{ScopeDirective, advance_scope};
@@ -668,12 +668,16 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     }
 
     fn publish_script_main(&mut self) -> Result<(), FatalError> {
-        let (Some(first), Some(last)) = (self.statements.first(), self.statements.last()) else {
+        let Some(span) = self
+            .statements
+            .iter()
+            .map(|statement| statement.span)
+            .reduce(Span::merge)
+        else {
             return Ok(());
         };
-        let span = first.span.merge(last.span);
         if let Some(main) = self.local_callables.get(&("main".to_string(), 0)) {
-            return Err(self.script_and_main_diagnostic(first.span, main.symbol.clone()));
+            return Err(self.script_and_main_diagnostic(span, main.symbol.clone()));
         }
         let function = build_script_main(&self.statements, span);
         let context = FragmentPublicationContext::module_surface(self.current_module);
@@ -910,6 +914,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                 | ScopeForm::CompilerService(_)
                 | ScopeForm::Overridable(_)
                 | ScopeForm::Statement(_)
+                | ScopeForm::Literal(_)
                 | ScopeForm::ProtocolImpl(_)
                 | ScopeForm::Attribute(_) => {}
                 ScopeForm::MacroCall(macro_call) => {
@@ -1263,6 +1268,22 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         Ok(None)
     }
 
+    /// A script's number or string is part of its `main/0`; a module body's
+    /// has nothing to run, and warns unless it is the body's value.
+    fn apply_literal(&mut self, literal: &LiteralForm) -> Result<Option<JobEffects>, FatalError> {
+        if self.is_script_scope() {
+            return self.apply_statement(&literal.statement);
+        }
+        if !literal.is_last {
+            let statement = &literal.statement;
+            let warning =
+                super::source_diagnostics::unused_literal_diagnostic(statement.span, &statement.source.cursor())
+                    .map_err(|error| emit_surface_read_error(self.telemetry, "unused literal read failed", &error))?;
+            super::drive::ExecutionContext::new(self.world, self.telemetry).emit_warning_once(warning);
+        }
+        Ok(None)
+    }
+
     /// The body variables `free` names, which an expression that reads them
     /// runs with bound.
     fn bindings_among(&self, free: &HashSet<Var>) -> Vec<BodyBinding> {
@@ -1365,6 +1386,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             ScopeForm::MacroCall(macro_call) => self.apply_item_macro_call(macro_call),
             ScopeForm::Fragment(fragment) => self.apply_fragment(fragment),
             ScopeForm::Statement(statement) => self.apply_statement(statement),
+            ScopeForm::Literal(literal) => self.apply_literal(literal),
             ScopeForm::Attribute(attribute) => self.apply_attribute(attribute),
             ScopeForm::Struct(form) => {
                 let def = match self.struct_def(form)? {
