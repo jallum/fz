@@ -144,7 +144,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
                     demand_work.0 += 1;
                     demand_work.2.insert(completion.job.clone());
                 }
-                Job::DeriveCallableConstructionTarget(_) => {
+                Job::DeriveCallableConstructionTargets(_) => {
                     demand_work.2.insert(completion.job.clone());
                 }
                 _ => {}
@@ -161,7 +161,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
                 {
                     demand_work.1 += 1;
                     let cause = match &wake.cause {
-                        fz_engine::FactUse::Current(super::DependencyKey::Fact(FactKey::CallableConstructionTarget(_))) => {
+                        fz_engine::FactUse::Current(super::DependencyKey::Fact(FactKey::CallableConstructionTargets(_))) => {
                             0
                         }
                         fz_engine::FactUse::Settled(super::DependencyKey::Fact(FactKey::ExecutableFacts(_))) => 1,
@@ -239,7 +239,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
         // body, and each one that takes inputs its inputs. Each callable built
         // here and handed over is asked once whether an unseen caller may
         // enter it.
-        (2813, 15, 31, 189),
+        (2775, 15, 31, 189),
         "ordinary generic helper work has the exact source/module/executable-fact census"
     );
     // Every applied work step is a run, and every run is charged to exactly
@@ -261,7 +261,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
     );
     assert_eq!(
         starts[WorkStartReason::BlockedWaiterExpansion.into()],
-        465,
+        427,
         "the blocked-waiter census includes only the prerequisites each completion's own waits expand",
     );
     assert_eq!(
@@ -282,7 +282,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
     );
     assert_eq!(
         demanded_formula_keys.len(),
-        227,
+        189,
         "the demand frontier retains every ordinary generic helper key",
     );
     assert_eq!(

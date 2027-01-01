@@ -253,18 +253,15 @@ why the cut needs no pass over finished shapes.
 
 ### Which inputs the plan asks, and in what order
 
-`dispatch_columns` decides both, once, from the same runtime questions the drop
-and the seat read.
+`dispatch_columns` decides both, once, from the runtime questions the arms ask.
 
 *Which*: only the inputs the alternatives do not all carry one observable
 surface at. Where every arm carries the same surface the emitted test admits the
 same values to all of them, so it separates nothing and the plan does not ask
-it — the same fact *Seating* states from the other side.
+it.
 
 *In what order*: an input where some pair of arms is **separated** — their
-questions admit no value in common, `separated_at`, which is the one relation
-`seating` folds across the inputs and this folds across the pairs — is asked
-before an input the arms only **overlap** at. Among inputs of one kind the plan
+questions admit no value in common (`separates_some_pair`) — is asked before an input the arms only **overlap** at. Among inputs of one kind the plan
 keeps input order, which is determinism and nothing more.
 
 The order is free to choose because a row is a conjunction over its inputs and
@@ -272,7 +269,7 @@ every row lists the same inputs: permuting the conjuncts leaves each arm
 admitting exactly the set it admitted, arm order is untouched, and a first-match
 walk over unchanged arms admitting unchanged sets routes every value where it
 already went. What the order does decide is how many questions a value answers
-on the way. A value bound for a later arm walks through the arms seated ahead of
+on the way. A value bound for a later arm walks through the arms tested ahead of
 it and leaves each at the first question that refuses it, so a separating input
 costs it one question per arm skipped, while an overlapping input costs it that
 question *plus* the separating one behind it.
@@ -280,8 +277,7 @@ question *plus* the separating one behind it.
 This is Maranget's column selection, with one twist: our "constructors" are
 type-membership tests that OVERLAP — `{:cont, C}` lies inside
 `{:cont | :halt, C}` — so "separates" is the overlap verdict on the runtime
-tests — `RuntimeTypePredicate::overlaps`, read as `separated_at` — and not
-constructor inequality. The decision-tree spine is already in
+tests — `RuntimeTypePredicate::overlaps` — and not constructor inequality. The decision-tree spine is already in
 `compile_arm_sequence`: it walks the columns in the order the rows state them
 and shares one test node across the run of arms that ask a column identically.
 What it lacked was a principled order, and it needs no verdicts of its own to
@@ -291,11 +287,8 @@ order, so the block's arms already agree on which column comes next.
 `List.reduce_while_step/3`'s `delivered_resume` continuation is the measured
 case: two arms carrying `{:cont | :halt, {[int], int}}` and `{:cont, {[int], int}}`
 at one input and two disjoint closure sets at another. Asking the closure first
-costs two matched questions in either seat; asking the tuple first costs three
-for the values of whichever arm is seated second. That is why the seat a separated pair is
-given is now a determinism choice in COST as well as in meaning — flipping
-`lex_elements_then_longer`'s tie-break, which decides that seat, moves no
-`SURFACE_MEMBERSHIP_CENSUS` row.
+costs two matched questions in either order; asking the tuple first costs three
+for the values of whichever arm is tested second.
 
 What this does NOT do is merge the two arms' separating questions into one test.
 Sharing a test node needs the two arms to ask the SAME question, and a
@@ -303,42 +296,10 @@ separating column's questions are disjoint by definition; collapsing them would
 need a proof that failing one arm's question implies passing the other's, which
 nothing on the path supplies.
 
-A settled target is not automatically a destination. An arm asks its question
-through `RuntimeTypePredicate`, which is coarser than the type it is projected
-from: `[int]` and `[int | :ok]` project to overlapping questions -- the head
-test separates only DISJOINT element families (the one-sided-filter law), and
-a same-fn-id pair differing only in captures projects to one question
-entirely. (Before fz-kdt.107 step 3, ANY two list types were one question --
-a list test read the cons cell and nothing inside it; `[int]` vs `[:ok]` now
-separate by head.)
-
-A target is dropped when some sibling W *stands in for* it — names the SAME
-callee, accepts a strictly wider analyzed input domain, and asks a question that
-admits everything its own admits — **and** the seat itself would not put it
-ahead of W:
-
-```text
-    unroutable(N)  ⇔  ∃ W ≠ N :  stands_in_for(W, N)  ∧  ¬ seats_before(N, W)
-```
-
-`seats_before` is the seating relation under *Seating* below, factored into one
-free function that both the seat and the drop call. For a stand-in pair that is
-a routing question at all, `seating(W, N)` is `Covering` unconditionally, so the
-condition reduces to
-*keep N iff `covering(N, W)` and N's test is strictly inside W's*: a redundant
-arm survives exactly where the seat would place it ahead of the arm that stands
-in for it, and nowhere else. A callsite left with one destination is a `Direct`
-call rather than a one-armed dispatch.
-
-All three conjuncts of `stands_in_for` are load-bearing. The same-callee one:
-a multi-target summary normally names one target per selected callee, which is
-exactly what protocol dispatch is, and a wider domain sitting on a different
-function's body is no stand-in at all. Strictness makes the relation a strict
-partial order, so a maximal arm has no stand-in and survives, and arms with mutually covering analyzed inputs keep each other. And test containment is NOT implied by
-surface containment: `[int | :ok] & not([:ok])` is a strict subtype of
-`[int | :ok]`, but a negated list clause cannot be projected to a head
-question, so its axis degrades to `ListShapes::shape_only` and the narrower
-SURFACE carries the WIDER TEST — it admits `[:zzz]`, which its sibling refuses.
+Every settled target is a destination. Which rows of a call are one target is
+decided before any body is keyed, under *The arms of a call* below, so a plan
+never offers two arms a test cannot tell apart and nothing is dropped from it.
+A callsite with one target is a `Direct` call, not a one-armed dispatch.
 
 The observable envelope is also the static projection surface. Plain-map
 fields remain in it so map patterns can project and bind their values, although
@@ -347,15 +308,8 @@ structs take the other branch: the envelope preserves the atomic schema tag and
 clears positive fields because schema identity is the runtime question and the
 settled schema/lowered struct operation owns field storage.
 
-The compiler checks input coverage on the settled `surface_inputs` with
-`Types::row_dominates`, the coverage relation used for activation input rows.
-It checks both the runtime values and the callable signatures the body can
-read at each input position.
-It checks runtime coverage on the predicates obtained from
-`Types::runtime_type_test_envelope`. For example, a body accepting one or two
-cells can handle a singleton. If the two bodies ask the same runtime question,
-the covering body handles both lengths. The envelope
-erases what no runtime test can read back off a value: a callable argument
+The plan's tests are the predicates of `Types::runtime_type_test_envelope`. The
+envelope erases what no runtime test can read back off a value: a callable argument
 keeps its literal `fn_id` AND the capture types beside it, and loses the
 parameter and result types of the arrow it was typed at, because a closure
 object's heap word at `+8` is the address of the construction wrapper that
@@ -402,230 +356,26 @@ are two observables exactly as `#66(int)` and `#66(float)` are, and
 `fun_top` instead would reproduce the defect above one tuple deep, and leave a
 depth-0/depth-1 seam nothing in the runtime justifies.
 
-Dropping decides no routing except in the one shape named after this paragraph,
-and the argument is relative to arrival order rather than absolute. Take the
-arrival [survivors in post-drop seated order, then the dropped arms
-widest-first]. It is a permutation of the settled targets, so it is an order
-the fixpoint could have delivered, and the seat reproduces its own output — for
-two arms adjacent in a seated order the later one refuses to pass the earlier,
-either because it stopped there or because the earlier one passed it and
-antisymmetry forbids the reverse — so the first k insertions reproduce the
-survivors' seat and the dropped arms arriving afterwards cannot reach back into
-it. Each dropped N is then inserted and cannot pass its stand-in W: passing it
-needs `seats_before(N, W)`, which the drop condition says is false. So W
-precedes N there and admits everything N admits, N receives nothing, and the
-routing the plan performs after the drop is one that legal arrival already
-produced.
+### The orders no program states
 
-WHERE THAT STOPS: THE DROP CAN DISSOLVE A GROUP. Every step above assumes the
-survivors group the same way with the dropped arm and without it. The seat
-moves whole question groups and coverage quantifies over the product, so a
-group is harder to cover than any one member — an arm sharing its question with
-a SURVIVOR is part of what pins that survivor behind a wider arm. Drop it, the
-group dissolves, the survivor is judged alone, and the seat can promote it past
-the arm that used to swallow its values: those values then reach the survivor's
-body, where every arrival of the un-dropped arms sent them to the wider arm. It
-is not a blind escape — `seats_before` demands `Covering` before it moves
-anything, so the promoted arm's surface names what it now receives, and the
-escape census does not move — it is a routing the drop decides that arm order
-used to.
-`a_drop_that_dissolves_a_question_group_reseats_the_survivor_it_pinned` builds
-the smallest case, three arms wide, and pins it. The precondition is exactly "a
-dropped arm shares its question with a surviving one", and no callsite on the
-corpus has one: swept over 597 fixtures at the fz-kdt.143 landing the count is
-zero, which is why the corpus reads 0 behaviour movers on both doors. The
-residue is fz-kdt.118's as much as fz-kdt.143's — 118 dropped a member of a
-group, which dissolves one just the same. The re-routed values lie in BOTH
-surfaces, so when the promoted survivor and the wider arm are specializations of
-ONE callee the move is meaning-neutral by construction and the post-drop seat is
-simply the more precise one; it is meaning-bearing only when they are DIFFERENT
-callees, which is the semantic layer offering two callees for one value at one
-callsite — an ambiguity no seat can resolve honestly. **fz-kdt.176** owns that
-invariant (targets of different callees at one callsite have disjoint observable
-surfaces, or the overlap is a diagnostic); with it this residue reduces to a
-statement about precision.
+A callsite's targets arrive in the order the semantic fixpoint found them, and
+a callable value's surfaces in the order the demand walk met them. Neither
+order is the program's, so neither decides anything. `separating_order`
+(`call_arms.rs`) orders both by what the arms say. `CallableConstructionTargetsKey`
+sorts its surfaces with `Types::cmp_activation_tys`, which walks the typed
+arrows and callable identities; raw type handles and rendered strings never
+establish an order.
 
-The population beyond fz-kdt.118's is named exactly. Where the two arms ask ONE
-question their tests are equal, `strictly_inside` is false, and N is dropped —
-118's rule, decided identically, which is why the generalization is the
-identity on 118's population. Everything the quantifier adds is
-`{N : some W stands in for N and ¬covering(N, W)}`, and `¬covering(N, W)` is by
-definition "seating N ahead of W is a blind escape". So nothing the seat would
-have put first is ever dropped, and what leaves is exactly the arms that were
-either dead behind their stand-in or a blind-escape seat waiting for a legal
-arrival to produce it.
-
-The check's shape carries two facts. The drop asks `seats_before` of two single
-arms while the seat asks it of two question GROUPS; coverage quantifies over
-the product of the groups, so a group reading can only be falser than the
-singleton one. That mismatch cannot drop an arm the seat would have put ahead
-of its stand-in: reading it group-wise could only turn `covering(W, N)` false,
-which reduces `seats_before(N, W)` to plain `covering(N, W)`, and for the
-singleton check to have refused while that holds the two tests must be equal —
-which puts N and W in ONE group, where no seat separates them at all. What it
-does not cover is the grouping the drop CHANGES, above. And no
-cascade is needed: `stands_in_for` is a strict partial order, the existential
-ranges over every arm rather than the survivors, so an arm dropped only on
-account of another dropped arm is dropped by that one's own stand-in too.
-
-Two adjacent facts close the loop. A drop to a single destination converts the
-plan to a `Direct` call, which also removes the plan's fail node — a value
-outside every arm's observable domain would have trapped and now routes to the
-survivor. That conversion is fz-kdt.104's pre-existing `sole_destination` and
-is fenced by the semantic analysis, not by this rule; what fz-kdt.143 changed
-is that the drop can now reach it across the whole arm set where fz-kdt.118
-reached it only within one question group. Measured at that landing: 51 call
-dispatch sites before and 51 after, so no callsite on the corpus collapsed to
-`Direct` that was not one already. And a drop cannot ground a call it should
-not: `call_destinations` has exactly one consumer, at artifact materialization
-— the semantic fixpoint, `RuntimeDemand`, and transport never read it, so
-dropping an arm cannot shrink a `CallableDemand.targets` count or manufacture a
-`CallEdge::Direct`.
-
-What separability does not buy is order-independence. A test is coarser than
-the surface it was projected from, so a value can pass an arm's test without
-belonging to the domain that test was projected from, and seating decides which
-arm receives it — order costs meaning wherever two tests overlap, and that is
-fz-kdt.107's subject one rung wider than the arms asking ONE question.
-(fz-kdt.129 corrects the "order costs precision, not meaning" phrasing this
-paragraph inherited; the measurement is under *Seating*.) A `:timeout` arm
-beside an `any` arm is the benign case — the atom test is exact, so nothing but
-a `:timeout` passes it, coverage runs both ways, and the narrower TEST is
-seated first rather than dropped.
-
-Arms with no stand-in between them survive and stay order-decided: neither
-analyzed input domain covers the other, or they are two different functions, or
-the narrower surface carries the wider test.
-
-That surviving order-decided residue is a live wrong answer, not a tolerated
-imprecision: a body specialized on a closure literal can ground a DIRECT call
-to it (`exact_direct_callable_layout` → `TransportCarrier::Absent` →
-`closure_call_form`), so a sibling's closure routed into it never
-runs. Keeping the dead arm does not prevent that — the plan has no question to
-separate them either way. See fz-kdt.107 and fz-kdt.125.
-
-### The two free orders, and the stress that moves them
-
-Two orders decide which body a value reaches, and neither is the language's.
-
-A callsite's **arrival order** is the settled targets' order, which is the
-semantic fixpoint's, which is the agenda's. A callable value's
-**construction-wrapper member order** starts from the same free order: a
-`BTreeSet<CallableSurface>` walked in interned-id order — the type interner's
-mint order, which is the agenda's again. `plan_callable_flows`
-(`jobs/runtime_demand.rs`) removes that schedule channel by sorting the
-first-class surfaces with `Types::cmp_activation_tys` over their inputs. The
-typed relation walks addressed arrows and typed callable identities; raw type
-handles and rendered strings never establish construction order. The formula
-then resolves each edge directly from the same immutable callable-flow plan.
-`finish_callable_flows` preserves that edge order and applies
-the test perturbation. The semantic ordering authority comes afterwards:
-**fz-kdt.179** routes those edges through `construction_member_selection`, which
-drops the members no seat would route to and seats the rest, and
-`jobs/transport.rs` builds the member list by walking exactly that seated order.
-So the fz-kdt.108 weld — a selection row's `body_id` equals its member's index —
-is re-derived from the seat as a data dependency (member `i` was PUT there by
-the same walk), never inherited from resolution-product completion order. The direct half
-(`callable_flow_edges_for_targets`, a `BTreeSet<CallableTarget>`) is ordered by
-the same typed relation for the same reason. The stress knob still owns the
-order for testing: `wrappers:<seed>`
-permutes the resolved edge list in `finish_callable_flows`, before
-`construction_member_selection` drops and seats it, so the fz-kdt.141 gate that
-proves the perturbation reseats the members stays honest.
-
-Any permutation of either order is one the fixpoint could have delivered, so an
-answer that moves under one is an answer a schedule decides. `dispatch_stress`
-(in `callsite_dispatch.rs`) makes that testable through
-`FZ_STRESS_PERMUTE_DISPATCH`, a comma-separated list of clauses:
-
-| setting | what it perturbs |
-| --- | --- |
-| unset, `""`, `0` | nothing — production borrows the settled order |
-| `7` | seed 7 on both surfaces |
-| `arms:7` | a callsite's arrival order only |
-| `wrappers:7` | a construction wrapper's member order only |
-| `reverse` | both surfaces reversed |
-| `arms:reverse` | each runtime-indistinguishable GROUP mirrored — what the retired `FZ_STRESS_REVERSE_DISPATCH_ARMS` did |
-| `arms:3,wrappers:9` | a different seed per surface |
-
-A seed names a permutation of the whole order and NEVER the settled one: most
-free orders in the corpus are two items long, a fair shuffle of two comes out
-settled half the time, and a seed that leaves the order it was asked to perturb
-is a green reading with nothing behind it. A setting the grammar does not
-recognize panics rather than sweeping inertly, for the same reason.
-
-**Why the group reversal was not enough** (fz-kdt.141). It reaches ONE
-permutation, of exactly the pairs the plan cannot separate — so every time the
-predicate learned to separate more of them (fz-kdt.119) the same knob got
-weaker, and on a callsite whose groups are all singletons it is the identity.
-And it never touched the wrapper order at all (fz-kdt.136). Measured by
-backend-dump comparand over all 604 corpus fixtures, 475 of which render one:
-
-| perturbation | movers at fz-kdt.141 (584 fixtures) | at `ca23b676f` | + fz-kdt.194 |
-| --- | --- | --- | --- |
-| `arms:reverse` | 8 | 0 | 0 |
-| `arms:<seed>` | 27 | 22 | 0 |
-| `wrappers:<seed>` | 19 | 19 | 19 |
-| unset vs `""` vs `0` | 0 — the knob is inert when off, on the same comparand | | |
-
-`arms:reverse` reached 8 fixtures at the fz-kdt.141 landing and reaches none
-now, because fz-kdt.119 and fz-kdt.107 step 3 turned the groups it mirrors into
-singletons. An arm seed reached 27 then and 22 at `ca23b676f` — the identical
-fixture set at each of seeds 1-6 — and fz-kdt.194's canonical order over
-separated pairs takes those 22 to 0 at every seed. The wrapper column does not
-move, and the reason is fz-kdt.107's and fz-kdt.131's residue on that surface,
-not a repair that declines it: see "The canonical order over separated pairs"
-below, where the repair is measured firing on wrapper members.
-
-**The gates.** `compiler2_dispatch_answers_the_same_under_a_permuted_arm_order`
-and `..._under_a_permuted_wrapper_order` hold each census to one answer through
-the interpreter, in process, under `arms:reverse` + two arm seeds and two
-wrapper seeds respectively.
-`compiler2_a_permuted_wrapper_order_reseats_the_construction_members` asserts
-the wrapper perturbation LANDS (a moved canon), because a gate is worth exactly
-what its perturbation reaches. `compiler2_jit_halts_a_reduce_under_every_arm_order`
-holds the one fixture that can face the native door in process.
-
-**The sweep recipe.** The in-process gates are bounded; the whole corpus by
-every door is a shell sweep, and it is what a dispatch-order change should be
-re-measured with:
-
-    for setting in arms:reverse arms:1 arms:6 wrappers:1 wrappers:6 1 6; do
-      for fixture in fixtures2/*.fz fixtures/*.fz; do
-        base=$(fz2 interp "$fixture" 2>/dev/null); base_rc=$?
-        stressed=$(FZ_STRESS_PERMUTE_DISPATCH=$setting fz2 interp "$fixture" 2>/dev/null); rc=$?
-        [ "$base" = "$stressed" ] && [ "$base_rc" = "$rc" ] || echo "MOVER $setting $fixture"
-      done
-    done
-
-Swap `interp` for `run` (JIT) and for `build -o /tmp/x && /tmp/x` (AOT). Stdout
-and the exit status are the behaviour comparand — stderr carries thread ids.
-This recipe measures BEHAVIOUR movers (the zero column). The artifact-mover
-table above is measured with the canon comparand instead: add
-`--dump backend=<path>` to both invocations and compare the dump hashes -- a
-fixture whose stdout is invariant can still move its plan content, which is
-what the 8/27/19 numbers count.
-
-**What the sweep reported at fz-kdt.141, and what it reports now.** The
-interpreter was invariant under every setting then and is now: 0 movers over the
-corpus × 19 settings. Natively FOUR fixtures aborted, all with one signature —
-`fz_list_head_int_ref`, a list whose elements are not ints (atoms on two
-fixtures, bitstrings on `enum_map_family`, structs on `00277`) read through the
-int accessor — and all in the fz-kdt.107 step-3 class of list arms whose bodies
-use incompatible element accessors and none of which covers another:
-
-| fixture | settings that aborted it | at fz-kdt.107 step 3 |
-| --- | --- | --- |
-| `enum_map_family` | `arms:reverse`, `arms:6` | rc 0 |
-| `00277_enum_tier0_fixture` | `arms:1` … `arms:5` | rc 0 |
-| `dispatch_seat_element_blind` | every arm seed | rc 0 |
-| `enum_predicate_search` | `arms:6` | rc 0 |
-
-All four are dead. Re-measured at the step-3 landing over `arms:reverse` and
-`arms:1` … `arms:6` on the JIT, and over `arms:reverse`/`1`/`6` on the AOT door:
-every run exits 0 and prints what the settled order prints. The head question is
-what killed them — the three arms of each group are three questions now, and
-where two of them still meet at the head the covering one is seated first.
+`the_order_arms_are_tested_in_is_the_same_from_every_arrival` and
+`the_arms_do_not_depend_on_the_order_of_the_rows` (`call_arms_test.rs`) hold
+this over every permutation of their rows. Two tests hold it over whole programs.
+`the_backend_program_is_the_same_whichever_order_rows_are_found_in`
+(`drive_test.rs`) compiles a program again with its rows shuffled and compares
+the artifact and what it prints. The shuffle (`call_arms::arrival`, test builds
+only) stands where rows enter: the emissions of a call before
+`coalesce_call_emissions`, and the surfaces of a callable before the key sorts
+them. `the_backend_plan_is_the_same_whichever_order_the_agenda_pops_jobs`
+reorders the jobs instead.
 
 ### What a test can see
 
@@ -740,7 +490,7 @@ before the arm that assumes it runs. The interpreter asks through
 `RuntimeValueReader::captures`; the native doors emit the compare, then
 `closure_capture` and the capture's own runtime test, inside a guard that the
 code word matched. The receive door names no callable and refuses the question.
-The two-test relations a seat reads (containment, overlap, erasing overlap) are
+The two-test relations an order reads (containment, overlap, erasing overlap) are
 the ordinary ones, and recurse into the captures exactly as a tuple's recurse
 into its positions. A capture test is a projection like any argument test: a
 list capture is asked its head, an int capture its presence.
@@ -765,7 +515,7 @@ head load is a one-sided test:
 - EXACT ON REJECTION. A head outside the element question proves the whole value
   lies outside the surface. That is a real proof, and it is what makes disjoint
   heads a real separation: `[:false | :true]` against `[int]` can never both
-  admit a value, so no seat between them owes a surface check.
+  admit a value, so their order routes nothing.
 - ERASING ON ACCEPTANCE. A head inside the question proves nothing about the
   tail, which no test reads unless the clause names it exactly. So two `NonEmpty` tests whose heads overlap AT ALL
   erase, however exactly the heads themselves are decided: `[int]` and
@@ -774,13 +524,10 @@ head load is a one-sided test:
 
 Disjoint heads, and disjoint exact tails, are therefore the ONLY claimable
 separations, and this direction is
-load-bearing rather than conservative. The rule that shipped in the step-3
-proposal read "the heads differ" as separation; the prototype measured it seating
-`[int]` ahead of `[int | :ok]` on the precision preference, at which point
-`[1, :ok]` passes the narrow head test and lands in the body that reads every
-element as an int — the very abort the axis exists to kill, re-created by it.
-`an_arm_whose_head_overlaps_a_wider_one_is_seated_after_it` is the gate that
-catches it.
+load-bearing rather than conservative. Were "the heads differ" read as
+separation, `[int]` could be tested ahead of `[int | :ok]`, and `[1, :ok]` would
+pass the narrow head test and land in the body that reads every element as an
+int. `lists_a_first_element_cannot_tell_apart_are_one_arm` holds this.
 
 **The `[]` exception.** Two tests meeting ONLY at the empty list do not erase.
 `[]` is a single value carrying nothing for a body to misread, which is the same
@@ -797,33 +544,18 @@ every lowering must register a schema for; `RuntimeTypePredicate::sub_predicates
 is the ONE walk that reports them, matched exhaustively over the axis table so
 the next nested axis cannot forget to answer (**fz-kdt.145**).
 
-**What the head does not buy.** Splitting a question group does not cost the
-drop any more, and `[int]` beside `[int | :ok]` is why: they are two questions
-now, so fz-kdt.118's group-local drop no longer reaches the pair, but the arm
-rule under *Protocol call dispatch* is quantified over every arm and drops
-`[int]` anyway — their heads overlap, so `covering([int], [int | :ok])` is false,
-the seat would never place `[int]` first, and an arm the seat would never place
-first is no destination (**fz-kdt.143**). What the head DOES leave behind is a
-pair whose heads overlap while neither surface contains the other: no seat is
-escape-free, neither arm stands in for the other, so nothing is dropped and
-arrival stands. `enum_predicate_search` carries the corpus's two, and
-**fz-kdt.131** owns them.
-
-The dropped arm is still a demanded executable wherever something else calls
-it. On `dispatch_list_head_separates` the two arms fz-kdt.143 removes from the
-`List.reduce_while_cont/3` callsite stay in the artifact and stay natively
-defined, reached by direct call edges the callable-flow path grounds:
-`define_function` holds at 111 while the callsite's arms go 4 → 2. Where the
-dropped arms had no other caller the code goes with them — the three receive
-fixtures lose six `Kernel.dbg/1` arms each, `define_function` 46 → 34, 49 → 37,
-49 → 37.
+**What the head does not buy.** `[int]` beside `[int | :ok]` is two questions and
+still one arm: their heads overlap, `[1, :ok]` passes the narrow head test, and
+only the wide arm holds it, while the wide test takes every value of the narrow
+one. Two lists whose heads overlap while neither holds the other are one arm
+too: each would take a value of the other's. Disjoint heads keep their own
+bodies.
 
 **Every position is asked, at every depth.** A tuple position carries a full
 predicate, so it is decided by the same lattice and the same three lowerings as
 a top-level test, whatever axes it spans — a list-bearing position asks the list
 axis, and a position holding a tuple recurses. There is no position a test
-declines to ask, so there is no position a seat has to treat as overlapping and
-erasing on principle.
+declines to ask.
 
 It read differently until **fz-kdt.138**: a position that could hold a LIST was
 excluded from the lattice and from all three lowerings alike, because deciding
@@ -859,263 +591,99 @@ refuses a disagreeing arrival as an incomplete native program). A served input i
 bound in `ValueEnv::served`, not as a value: only the extern that reads the
 property takes it (`call_lanes`), and any other read of it is an internal error.
 
-## Seating
+## The arms of a call
 
-Which arm is tested first is therefore not read off arrival alone.
-`specificity_order` starts from arrival order and corrects it wherever the arms
-themselves say it is wrong.
+A call reaches a callee along several paths, each with its own row of argument
+types, and each row could be an activation with a body of its own. A running
+value chooses between those bodies by tests, and a test is COARSER than the type
+it is projected from: a list test reads the first cell, a map test reads that
+the value is a map. A body built for one row may leave out a check its types
+already answered. So a value may only reach a body whose inputs hold it, and a
+body it must not reach has to be one it cannot reach.
 
-### What a seat can get wrong
+`call_arms.rs` owns that rule, in two halves.
 
-An arm's `RuntimeTypePredicate` is COARSER than the surface its body was
-compiled for: a list head says nothing about the tail, and a tuple position
-erases whatever its own sub-test erases.
-So a value can satisfy every question an arm asks and still lie outside that
-arm's surface, and seating that arm first routes the value into a body whose
-representation never named it — the integer head read takes a list of atoms for
-a list of ints on the JIT and native doors, while the interpreter's dynamic tags
-hide it.
+### Which rows are one arm
 
-Call that a BLIND ESCAPE: `early` is seated before `late`, and at some position
-the two tests both admit some value on an axis whose projection erases what the
-bodies read, while `late`'s surface holds values `early`'s does not. Two
-orderings were built on containment alone and BOTH create blind escapes, in
-opposite directions (both were measured when a list test still saw empty-or-cons
-and nothing else, which is why both examples turn on lists):
+Arm E TAKES A VALUE IT DOES NOT HOLD from arm L when one value passes both
+arms' tests and, at some input, a value L holds and E does not passes E's test.
+L must then be tested before E. Two arms are ONE arm when
 
-- seating the narrower SURFACE first puts `list(int) × {all?/1, all?/2, empty?}`
-  ahead of `list(:ok) × {empty?}`. `list(int)` was a subtype of its sibling and
-  the very same test — every list was "a non-empty list" to a predicate that
-  recorded list shape and nothing else — so the surface rule seats an arm whose
-  CALLABLE test admits three lambdas in front of one admitting a single lambda,
-  where it swallows that sibling's values.
-- seating the narrower TEST first puts `list(int) × {all?/1}` ahead of
-  `list(:ok) × {all?/1, empty?}`, because a callable set of one is strictly
-  inside a set of two. Then `Enum.all?([:ok, :ok])` carrying the shared lambda
-  satisfied BOTH of its questions and reached the int-reading body.
-  `dispatch_seat_element_blind` is that program; fz-kdt.107 step 3 gave those
-  two arms disjoint head questions, so the pair no longer meets on an erasing
-  axis at all.
+- each must be tested before the other, along any chain of such pairs, or
+- one must be tested before the other and its test takes every value of the
+  other, which would then never be reached.
 
-Neither containment is the criterion on its own, and neither applies at all
-until the pair is a routing question. `seating(early, late)` answers one of
-three things:
+A joined arm's inputs are the union of its members', column by column; where one
+member's column holds the other's, it is that column. Joining repeats until
+nothing joins, because a union can overlap an arm its members did not.
 
-- SEPARATED — no value satisfies both arms' tests. A plan row is a conjunction
-  over its subjects, so the two arms admit a common call only where EVERY
-  subject admits a common value (`RuntimeTypePredicate::overlaps`, position by
-  position). Where one subject refuses, the plan's own test keeps the arms
-  apart whichever way round they sit; the seat has nothing to decide and the
-  pair keeps arrival order (**fz-kdt.186**). Before 186 the coverage check ran
-  position by position under an `all`, so a pair disjoint at subject 0 passed
-  that subject on the separation arm and was then judged blind at subject 1 —
-  a routing that routes nothing, reported as a seat obligation.
-  A subject the two arms ask IDENTICALLY is skipped: it admits the same set to
-  both, whatever that set is, and where every arm asks it `dispatch_columns`
-  drops it and the plan emits no test there at all. That is stated rather than
-  inferred, because not every projected test is realizable — a tuple clause with
-  a subtracted signature loses its whole arity in
-  `runtime_type_predicate_tuple_arities`, so `{any, any} & not({int, int})`
-  projects to a test that admits nothing and does not overlap itself, and
-  reading a subject like that as a separation collapsed a two-arm callsite to a
-  `Direct` call on the arm the seat had put SECOND
-  (`an_untested_position_is_not_a_separation`). So a separated pair always
-  differs at the separating subject, which makes that subject discriminating and
-  the emitted test the thing that keeps the arms apart.
-- COVERING — some value satisfies both, and SURFACE COVERAGE holds: at every
-  position where their tests could both admit a value on an ERASING axis
-  (`overlaps_on_an_erasing_axis`, which reads the `AxisPrecision` table above),
-  `early`'s surface already contains `late`'s.
-- ESCAPING — some value satisfies both and that coverage fails somewhere.
+`%{a: :on}` beside `%{a: int}` is one arm: a test sees a map in both. `[int]`
+beside `[binary]` is two: the first cell tells them apart. `int` beside `any` is
+two: `int`'s test takes only integers, so it goes first and `any` keeps the
+rest.
 
-"The tests differ" is not separation on an erasing axis: `[int]` and `[int | :ok]`
-both admit a cons cell whose head is an int, and an arity-only tuple test at {2}
-and one at {2,3} both admit a 2-tuple. A separating axis excuses the surface
-check, because a value passing it is pinned down far enough that no admitted
-body can misread it. A tuple pair is judged position by position: it is erasing
-only where two shapes that could both admit a value overlap at a position that
-is itself erasing — so `{:cont, int}` against `{:halt, int}` separates on an
-atom and needs no surface check, while `{:ok, [int]}` against `{:ok, [int | :ok]}` is
-one and the same question. Under that definition, seating a covering arm first
-cannot escape anything, by construction -- the surface check is skipped only
-where the tests cannot both admit a value the projection would blur.
+What the arms agree on is asked of none of them: the rule reads only the inputs
+where some two arms say different things (`where_arms_differ`).
 
-### The rule
+The question is `Types::runtime_type_question`: the plan's predicate, with a
+named closure's own arrow kept. Two closures are told apart by the address of
+their construction wrapper, so a closure less another one is still that closure.
+`Types::held_values` is the type side of the same comparison: two types that
+differ only in a closure's arrow hold the same values.
 
-- arms are seated by their QUESTION GROUP, and a group's members keep arrival
-  order. Keeping arrival order inside a group is the safety story — no test the
-  plan emits separates a group's members, so their order decides which body
-  their shared values run,
-  and fz-kdt.107 prototyped canonically ordering them and got `{:done, 3}` where
-  `{:halted, 3}` was due.
-- groups start in arrival order, and group `x` is moved ahead of group `y` when
+What L holds and E does not is a type difference, so the rule leans on a test
+admitting everything its type holds, differences included. A tuple test reads
+the arity and never what was subtracted: `{:ok, map}` less `{:ok, %{a: int}}`
+still asks for pairs. An arity leaves the test only when no tuple of it is left
+(`runtime_type_predicate_tuple_arities`).
 
-      covering(x, y) and ( not covering(y, x) or test(x) strictly inside test(y) )
+### Where it is asked
 
-  The first disjunct is the OBLIGATION — only one direction is escape-free, so
-  take it. The second is the PRECISION preference — both directions are
-  escape-free, so hand a value both tests admit to the arm that named it most
-  precisely. The relation is antisymmetric: if both directions held, both would
-  need `Covering` both ways, so both would rest on strict mutual containment of
-  the tests, which makes the tests equal and the two groups one. A SEPARATED
-  pair is false both ways for free.
-- where NEITHER group covers the other, no seat is escape-free and the rule
-  declines to have an opinion: the pair keeps arrival order. That is fz-kdt.107's
-  inseparable class one rung wider, and **fz-kdt.131** owns it. The cure is a
-  runtime test that can see what the body relies on — fz-kdt.119's per-position
-  tuple tags, fz-kdt.107 step 3's list elements — not a cleverer sort.
-- where the pair is SEPARATED, the seat has nothing to decide — and because it
-  has nothing to decide, that pair is put in a CANONICAL order rather than the
-  one the fixpoint delivered (**fz-kdt.194**, below).
+`callee_bodies` is the one authority. It is asked where a body is about to be
+keyed, before any body exists:
 
-So the three pair classes the covering relation leaves are one apiece: an
-inseparable GROUP (fz-kdt.107), an overlap WITHOUT containment (fz-kdt.131),
-and a SEPARATED pair (fz-kdt.194). The first two carry a routing the order
-decides and keep arrival order. The third carries none, and is the only one any
-canonical order may touch.
+- **A call to a named callee.** `analyze_activation` walks the body, then
+  `CallJoins::of` asks it of each callsite's rows, callee by callee. Where rows
+  join, the body is walked again with those rows keyed by the joined inputs. A
+  call's rows turn on the calls before it and never on its own result, so each
+  walk settles at least the next call in order, and the walks end without a
+  bound. A walk that is given up leaves nothing: its reads, waits and partners
+  go with its `UseCollector`. A joined arm whose own key stands on a fact that
+  is not ready ends the run with its reads and waits alone.
+- **A callable value.** `DeriveCallableConstructionTargets(owner, value,
+  surfaces)` asks it of every surface the callable is entered at, together,
+  since which of them are one body turns on them all. A callable entered at one
+  surface, named by a call, enters the body that call names and asks nothing.
 
-The correction is one backward insertion pass: each group walks left past
-already-seated groups for as long as the relation holds of the pair, and stops
-at the first group it may not pass. A permutation comes out, so the seat is
-TOTAL by construction and needs no tie-break to fall through to, and it is a
-deterministic function of the arms and their arrival order. Stopping at the
-first refusal is a requirement, not a compromise: passing a group means passing
-everything between. `Covering` is not transitive — two groups can be blind at
-different positions — so no rank or comparator linearizes it, which is why the
-pass is an explicit insertion rather than a sort.
+So an activation the rule refuses is never keyed, and no call, wrapper or dump
+names it.
 
-### The canonical order over separated pairs
+### The order arms are tested in
 
-Reordering two arms changes where a value lands only if that value satisfies
-BOTH arms' tests: a plan is a first-match walk, so a value only one arm admits
-reaches that arm wherever the other sits. `Separated` is the statement that no
-such value exists. Swapping a separated pair is therefore a routing no-op by
-construction, and the order such a pair was in was never a fact about the
-program — it was the order the fixpoint's agenda delivered.
+What is left can be ordered. `separating_order` takes, again and again, an arm
+that no waiting arm must be tested before. Among those it prefers one whose test
+lies strictly inside no other's, so a wide arm does not leave a narrow one
+nothing, and `Types::cmp_activation_tys` settles what remains. The result is a
+fact about the arms. If no arm is free to go, a pair that should have been
+joined was keyed, and it panics rather than route a value wrongly.
 
-So `canonically_order_separated_neighbours` runs after the insertion pass and
-puts every ADJACENT separated pair in `Types::cmp_activation_tys` order of what
-the two groups say. Three properties carry it:
+`call_route` uses it for a call and `construction_member_selection` for a
+wrapper's members. Plan row `i` is target `i` and selection row `i` is member
+`i`, because the targets and members are listed in the same order.
 
-- **Adjacent transpositions only, never a sort.** One swap of two adjacent
-  entries changes the relative order of exactly one pair — the pair it swapped
-  — and leaves every other pair alone. By induction over the swaps, the only
-  pairs this can reorder are separated ones, so fz-kdt.107's and fz-kdt.131's
-  residues are untouched by construction, and every inversion against arrival
-  order is still `Covering` or `Separated` and never `Escaping`. A comparison
-  sort would not have that property: it moves entries past neighbours the
-  comparator never examined, and a group could then cross a pair the relation
-  refuses. `specificity_order`'s `only_separated_pairs_moved` debug_assert
-  holds the result to it on every seated plan of every debug compile, which the
-  fixture matrix drives across the corpus.
-- **The key is the group's, not the first member's.** A group is compared by
-  typed-activation-least observable surface among its members. Reading the key
-  off whichever member arrived first would put the schedule straight back,
-  because a group's internal order is fz-kdt.107's residue. The key is a strict
-  total order across groups: the typed activation relation is `Equal` only on
-  identical `Ty` slices, identical surfaces project to identical questions,
-  and one question is one group — so two distinct groups can never tie. The
-  relation walks structural addresses and immutable typed callable identities; neither
-  raw type ids nor rendered strings break ties.
-- **It removes the axis exactly where the axis was free, and nowhere else.**
-  `Separated` is symmetric but NOT transitive: `A|B` and `B|C` separated says
-  nothing about `A|C`. The repair settles a run only where the run is pairwise
-  separated END TO END. One non-separated pair anywhere in it stops the repair
-  there, and everything that pair sits between stays a deterministic function
-  of the arrival rather than of the arm SET. The blocking pair is not
-  necessarily one whose order means something: a `Covering` pair — one the seat
-  ITSELF decided — blocks it exactly as an `Escaping` one does, which
-  `a_covering_pair_blocks_the_repair_and_leaves_the_arrival_showing` builds on
-  a callsite carrying neither an fz-kdt.107 group nor an fz-kdt.131 pair. So
-  the honest claim is the narrow one, and this repair does not make the
-  artifact a function of the arm set.
+Two callees are not joined by this rule: a protocol call's arms name different
+functions, and no union gives one body that is both. Their order still comes
+from it. `separating_order` tests the callee that alone holds a value before one
+that would take it, and panics if neither can go first.
 
-**Two keys, and they are different quantities.** This repair orders semantic
-destinations by the typed activation relation over the OBSERVABLE ENVELOPE.
-Earlier, `plan_callable_flows` orders independent first-class surfaces by their
-full inputs before resolving them. That order schedules resolution; it does not
-order wrapper destinations. `construction_member_selection` alone drops and seats
-the finished edges, so no concordance between the two quantities is assumed.
+A call through a callable value has no route at all. The value it calls says
+which body runs, so `callsite_dispatch_demands` asks nothing of its arguments.
 
-**Under this rule, `Separated` means "may reorder" and not merely "leave
-alone",** which raises the bar on the one separation `seating` can read off a
-fiction: two arms with DIFFERENT surfaces at a position where one projects to a
-predicate admitting nothing (**fz-kdt.202**). Such a pair is still a routing
-no-op, one step further along — `dispatch_row`'s preconditions are these same
-observable `Ty`s, so the arm emits a row no value can take, and moving an
-unreachable row changes no destination. The population is measured rather than
-assumed: classifying every `Separated` verdict as a FICTION when every
-separating position is self-blind on one side, the count over all 604 fixtures
-is **0** at the settled arrival and under `arms:1`/`:3`/`:6` and
-`wrappers:1`/`:6`, against 172-214 real separation readings per setting.
-
-Measured at `ca23b676f` over all 604 corpus fixtures, sweeping
-`interp --dump backend=`: the settled canon differed from the `arms:N` canon on
-**22** fixtures at each of seeds 1-6 — the identical fixture set at every seed
-— and on **0** with the repair in place, at every seed. `arms:reverse` moved 0
-both before and after, because a group mirror is the identity on singleton
-groups. The construction-wrapper axis reads **19 movers under
-`wrappers:1`/`6`/`reverse` before and after, the same fixture set** — and NOT
-because the repair declines a wrapper. It applies there (member selection runs
-the same `routable_alternatives`) and it FIRES there: 0 swaps at the settled
-arrival, and 14 / 10 / 14 under `wrappers:1` / `:6` / `:reverse`, on
-`00197_poly_capture_ref`, `00391_poly_capture_ref`,
-`fixtures/01425_callable_union_capture_containment`,
-`fixtures/01569_opaque_fn_mixed_return` and
-`fixtures/01608_same_lambda_two_capture_types_dynamic`. The 19 are unchanged because
-the residue those 19 carry is fz-kdt.107's and fz-kdt.131's, which no canonical
-order may touch.
-
-`compiler2_a_permuted_arm_order_renders_the_same_artifact` is the ratchet over
-that whole population. Removing the repair returns it to 66 findings under the
-four settings the prototype swept (22 fixtures × seeds 1, 3, 6; `arms:reverse`
-contributes none), and to 44 under the two seeds it now drives.
-
-### What the seat guarantees
-
-**All of this is about COMPILER-SEATED dispatch: a call edge and a construction
-wrapper's member selection alike.** The seat runs where `routable_alternatives`
-runs, and both paths run it — the callsite path through `call_destinations`, and
-member selection through `construction_member_selection` (**fz-kdt.179**), which
-before then built a wrapper's rows straight from the edge list and ran neither
-the drop nor the seat. The three SOURCE-ORDER sites — an executable's own entry
-dispatch, a body's `case`, a `receive` — have no seat, and must not: their order
-is the source clause order, which is the language's meaning.
-
-Of compiler-seated dispatch, then: every pair whose seat differs from arrival
-order was individually checked and moved only under `Covering`, which admits no
-blind escape; every other pair sits exactly as arrival left it. So **the seat's
-blind escapes are a SUBSET of arrival order's** — this rule can only ever remove
-one, never add one. A `debug_assert` in `specificity_order` holds every seated
-plan of every debug compile to it — call edge and member selection both — and
-the fixture matrix drives every fixture through a debug build, so that assert is
-the seat law's gate in production. `compiler2_dispatch_blind_escape_census_is_the_known_population`
-reads the same property back off the landed artifact across the arm-order census,
-and it reads zero.
-
-What the seat does NOT guarantee, in principle, is that no blind escape remains.
-`compiler2_dispatch_blind_escape_census_is_the_known_population` counts the
-survivors, and today there are none. At fz-kdt.129's landing there were 19, over
-12 arm pairs, every one a list subject a shape-only test could not see the
-elements of; fz-kdt.119 retired none of them, exactly because they were all
-lists. fz-kdt.107 step 3 retired SEVENTEEN — a pair whose heads are disjoint
-never meets on an erasing axis at all, including all three of `enum_map_family`'s
-(which is why its arm-reversal abort dies) and `dispatch_seat_element_blind`'s
-one (which is why that fixture stops aborting under every arm seed).
-
-The last two on call edges were both in `enum_predicate_search` — `[:false | :nil]`
-seated before `[int | :nil]`, and `[:false | :true]` before `[int | :ok | :true]`,
-heads that genuinely OVERLAP with neither surface containing the other, which is
-**fz-kdt.131**'s facet 3. fz-kdt.183 retired them: the two arms were reducer
-specializations sharing one activation key over a list element the key did not
-name, and keying on that element makes them two keys whose arms no longer meet
-blind. And fz-kdt.179 retired the wrapper-selection escapes by putting member
-selection through the drop and the seat. So the reachable census now reads zero.
-The reproducer fixture `dispatch_list_head_separates` still carries the facet-3
-pair on purpose, but the fold hands the recursive dispatch the list's TAIL, so
-the mixed list never reaches the `[:false | :true]` arm — the pair is statically
-constructible and dynamically unreached, and **fz-kdt.131** owns constructing a
-new live reproducer.
+Three things hold the landed artifact to the rule without consulting it:
+`compiler2_dispatch_blind_escape_census_is_the_known_population` reads each
+plan's order back, `compiler2_dispatch_offers_no_runtime_indistinguishable_arm`
+looks for two arms with one question, and the dynamic tripwire below watches the
+values themselves.
 
 ### What the static census walks
 
@@ -1136,9 +704,9 @@ the reachable clause ids, the `case` arms and `receive` clauses whose target
 analysis did not prove unreachable, the member index — and
 `compiler2_dispatch_lists_its_bodies_in_the_graphs_first_match_order` holds
 that list to the order the graph actually reaches them in, over every plan the
-census fixtures carry plus 00637's `||` and `&&` (242 plans, 0 disagreements),
-because the list is what every seat argument here is read off and the graph is
-what execution follows. A plan narrowed by what its subject is known to be
+census fixtures carry plus 00637's `||` and `&&` (269 plans, 0 disagreements),
+because the order rule speaks of the list and the graph is what execution
+follows. A plan narrowed by what its subject is known to be
 keeps every outcome id, but a `case` keeps an edge, an entry and bound
 arguments only for an outcome its trimmed plan can win: `nil ->` on a boolean
 subject has no arm in that executable's body. A `receive` plan is not trimmed,
@@ -1146,74 +714,40 @@ so a `receive` clause that cannot win keeps its edge, its target entry has an
 `unreachable` tail, and the site does not offer it.
 
 TWO OF THE FIVE ARE THE COMPILER'S ORDER and three are the PROGRAMMER's. A
-call edge's arms and a wrapper's members are seated by the compiler, and those
-are the two a seat rule may move. A function's clauses, a `case`'s clauses and
-a `receive`'s clauses are tried first-match in SOURCE order, which is what the
-language means, so all three are excluded from the seat and counted for blind
-escapes under one source-order class instead.
+call edge's arms and a wrapper's members are ordered by `separating_order`. A
+function's clauses, a `case`'s clauses and a `receive`'s clauses are tried
+first-match in SOURCE order, which is what the language means, so those three
+are counted for blind escapes under one source-order class instead.
 
-The population, on the 22 census fixtures at the settled arrival:
+The population, as the gate prints it:
 
-| kind | plans | unreadable | blind readings | seat findings | one-question groups |
-| --- | --- | --- | --- | --- | --- |
-| call edge | 21 | 0 | 0 | 0 | 0 |
-| entry | 169 | 162 | 0 | excluded | 0 |
-| case | 3 | 3 | 0 | excluded | 0 |
-| receive | 2 | 0 | 0 | excluded | 0 |
-| wrapper selection | 49 | 0 | 0 | 0 | — |
+| kind | plans | unreadable | blind readings |
+| --- | --- | --- | --- |
+| call edge | 6 | 0 | 0 |
+| entry | 136 | 123 | 0 |
+| case | 65 | 39 | 0 |
+| receive | 2 | 0 | 0 |
+| wrapper selection | 1 | 0 | 0 |
 
-244 plans, of which 79 are readable — 21 call edges, 49 wrapper selections, 7
-entries and both receives. Those 79 open 87 arm pairs: 36 `Separated`, 51
-`Covering`, 0 `Escaping`. Re-measured at fz-kdt.193 (the table read 17 / 153,146
-/ 86 before); the entry class grew with fz-kdt.183's and fz-kdt.199's keying and
-the selection class shrank because fz-kdt.199 collapsed most wrappers to a
-single member, which needs no selection plan at all.
+`compiler2_dispatch_offers_no_runtime_indistinguishable_arm` counts the groups
+of arms with one question on its own fixture list, and reads **0**.
 
-The wrapper-selection seat findings are ZERO now that member selection runs the
-drop and the seat (**fz-kdt.179**); before it there were 45 REACHABLE readings —
-34 on 00277's escaping wrappers, 3 on `enum_hof_three_distinct_closures`, four
-apiece on `00420_enum_take_drop_split` and `enum_take_drop_split` — plus 28 that
-stood here until **fz-kdt.186** on seven of 00277's wrappers, which were never
-readings at all (the pair is SEPARATED, the walk does not open it). Those seven
-were `w13`-`w19` in the PUBLISHED numbering of the tree they were measured in;
-00277 publishes five wrappers at head, so that range names nothing in either
-numbering now, and the wrappers themselves are gone (fz-kdt.199 collapsed them
-to single members). The one-question groups are counted on their own
-thirteen-fixture list by
-`compiler2_dispatch_offers_no_runtime_indistinguishable_arm`, and they read
-**0**: the 44 that stood here — all fz-kdt.107's, members no runtime predicate
-told apart — dissolved when fz-kdt.199 gave a returned accumulator position its
-own type.
-
-THE SOURCE-ORDER CLASS READS 0, and that zero speaks for 15 plans of 168: a
-clause dispatch asks whatever the source patterns ask, and the reader compares
-`Region::Type` questions only, so 153 are skipped — on entry plans
-`Region::List` 73, `Region::Equal` 11, `Region::TupleArity` 45,
-`Region::Guard` 13, and all eleven `case` plans on a `Region::Equal`. The gate
-prints the breakdown and pins the plans and the skips per kind. A guard that
-only calls type predicates is not among the 13: it is read as the type
-questions it is (see pattern-matching.md), and the 13 are guards the reader
-cannot see into. A `Guard` cannot be read statically; a `List` or a
-`TupleArity` can, and reading them is **fz-kdt.187**'s.
-
-The `case` and `receive` kinds contribute nothing to any of those columns
-ANYWHERE, not just here: a corpus walk of the 469 drivable fixtures finds 70
-`case` plans and 86 `receive` plans, and zero blind pairs across all 156,
-because those sites ask `Region::Equal`, `TupleArity`, `List`, `MapKind`,
-`Bitstring` or a guard and almost never a bare `Region::Type`. So the census
-fixture list needed no widening for them.
+An unreadable plan is one that asks something other than a type: the reader
+compares `Region::Type` questions only. The entry plans skipped ask
+`Region::List` (73), `Region::TupleArity` (21), `Region::Equal` (17) and
+`Region::Guard` (12); the `case` plans ask `Region::List` (16), `Region::Equal`
+(12), `Region::TupleArity` (6) and `Region::MapKind` (5). The gate pins the
+plans and the skips per kind. A guard that only calls type predicates is not
+among the 12: it is read as the type questions it is (see pattern-matching.md).
+A `Guard` cannot be read statically; a `List` or a `TupleArity` can, and reading
+them is **fz-kdt.187**'s.
 
 The census is a RATCHET pointing at its tickets, not a target: any other new
 entry is a new latent miscompile and wants a ticket, not a re-blessed constant.
 
-The static and the dynamic instrument see different subsets of the same class,
-and it takes both to tell them apart. Before fz-kdt.183 and fz-kdt.179 the two
-saw complementary halves of the live population — `enum_predicate_search`'s pair
-statically real and dynamically reached only under `arms:6`, 00277's wrapper
-selections both (34 reachable seats statically, 12 escapes dynamically) — and
-both are cured now, so both instruments read zero and hold that zero as a
-ratchet. `dispatch_list_head_separates` remains statically constructible and
-never reached at all (fz-kdt.131).
+The static and the dynamic instrument see different subsets of the same class:
+the static one reads pairs no run may reach, and the dynamic one reads values
+the static reader's question cannot name. Both read zero and hold it.
 
 ### The dynamic tripwire
 
@@ -1254,10 +788,7 @@ the element that broke it, and a corpus census is
     FZ_STRESS_ASSERT_SURFACE_MEMBERSHIP=1 fz2 interp <fixture> 2>&1 >/dev/null \
       | grep -c 'surface-membership escape'
 
-Sweep the whole corpus by looping that over `fixtures2/*.fz
-fixtures/*.fz`, and re-run it under each legal arrival by adding
-`FZ_STRESS_PERMUTE_DISPATCH=<setting>`: an escape the settled order does not
-reach is still a latent one. The whole 597-fixture sweep costs about 10s, and
+Sweep the whole corpus by looping that over `fixtures/*.fz`. The whole 597-fixture sweep costs about 10s, and
 the knob's cost does not separate from that sweep's run-to-run spread —
 measured at fz-kdt.144, 9.4-9.8s off against 11.0-13.2s on, and re-measured on a
 second machine at 9.0-12.6s off against 8.9-10.6s on. Read it as free at corpus
@@ -1270,72 +801,17 @@ between doors is the HARM — `interp` survives on dynamic tags where the native
 doors read the element through a grounded accessor — and harm is what the
 three-door behaviour sweep above measures.
 
-**The measured population is now zero at every setting on every fixture.** The
-two that once reported are cured:
+**The measured population is zero on every fixture.**
 
-| fixture | setting | escapes then | escapes now | cure |
-| --- | --- | --- | --- | --- |
-| `00277_enum_tier0_fixture` | settled, `arms:reverse`, `arms:1` … `arms:6` | 12 | 0 | fz-kdt.179 |
-| `00277_enum_tier0_fixture` | `wrappers:1`, `wrappers:6`, `wrappers:reverse` | 0 | 0 | — |
-| `enum_predicate_search` | `arms:6` | 1 | 0 | fz-kdt.183 |
-| `enum_predicate_search` | settled, every other setting | 0 | 0 | — |
-
-`00277` is a construction-wrapper MEMBER SELECTION, not a callsite: a wrapper's
-plan for `Enum.reverse(1..7//2, [:tail])`'s reducer tested
-`empty_list() → list(int) → list(int | :tail)`, so the accumulator `[1, :tail]`
-and its growth (`[3, 1, :tail]`, `[5, 3, 1, :tail]`, four values each) passed
-`list(int)`'s head test and ran the body compiled for `[integer]`. stdout was
-right on every door because the accumulator lane is `ValueRef` in both bodies
-(boxed element access, the correlation nobody proved), so the escape was latent —
-and only the SETTLED wrapper order escaped, fz-kdt.147's shape reborn on the list
-axis. **fz-kdt.179** routes member selection through `routable_alternatives`, so
-the covering member stands in for `list(int)`, the drop takes it, and the settled
-order reads 0 like every wrapper permutation always did.
-
-`enum_predicate_search` under `arms:6` was fz-kdt.131's facet 3 measured on the
-production path for the first time: `[1, :ok]` reaching a `[integer]` body
-through two arms whose heads overlap and neither of whose surfaces contains the
-other. **fz-kdt.183** cured it by keying the two reducer specializations on the
-list element they carry, so the arms no longer meet blind.
-`dispatch_list_head_separates` — the written-down reproducer for the same
-facet — reads 0 at EVERY setting, because `Enum.all?` consumes the first element
-before the recursive dispatch: the values that reach the `[:false | :true]` arm
-are `[false]` and `[]`. That pair is statically real and dynamically unreached,
-and **fz-kdt.131** owns constructing a new live one.
-
-**A row must OBSERVE before its zero means anything (fz-kdt.187).** The
-tripwire counts the values it looks at as well as the ones that escape, and
-`SurfaceMembershipCensus` exposes both. Measured at head, seven of the fifteen
-rows the ratchet used to drive observed NOTHING — `00277_enum_tier0_fixture` at
-the settled arrival, `arms:6`, `wrappers:1`, `wrappers:6` and
-`wrappers:reverse`, and `enum_predicate_search` at the settled arrival and
-`arms:6` — so their 0 said "nothing was looked at" rather than "nothing
-escaped". The cause is **fz-kdt.199**, read off `interp --dump backend=`:
-`00277` now publishes five construction wrappers and `enum_predicate_search`
-32, and every one of them is single-member with NO selection plan, so
-`select_construction_member` takes its `None if members.len() == 1` branch and
-no dispatch runs. The cures above are real; those two fixtures no longer build
-the shape that shows them.
-
-The census stays a RATCHET with names, and it is now THIRTEEN named
-`(fixture, arrival)` pairs:
-`compiler2_no_value_reaches_a_construction_member_that_never_named_it` drives
-the SETTLED arrival of `00183`, `00230`, `00418`, `00419`, `00420`,
-`fixtures/00420_enum_take_drop_split`, `fixtures/01638_unused_range_binding` and
-`fixtures/01450_dispatch_list_head_separates` (the last being the row that holds its header's
-"dynamically unreached" sentence to the tree), plus five permuted arrivals
-re-homed off the blind fixtures: `fixtures/00420_enum_take_drop_split` under `arms:6`
-and each of the three wrapper orders — 23 of its 38 wrappers are multi-member
-WITH a selection plan, so a permuted order really does reseat the members a
-value is routed among — and `00419_enum_take_mixed` under `arms:6`, which is
-where fz-kdt.183's "two list arms whose ELEMENTS differ" still lives. The gate
-asserts a positive observation count before it reads the escapes, and pins
-both, so a count that moves in either column is a new latent miscompile, a cure,
-or a fixture that stopped exercising the property — and all three want the table
-edited deliberately rather than a number re-blessed. The remaining `arms:` seeds
-are the SWEEP's measurement above, re-read with the recipe rather than pinned in
-process, because every one of them reads
-what the settled row already pins.
+**A row must OBSERVE before its zero means anything.** A wrapper with one member
+has no selection plan, so a fixture whose wrappers are all single-member reads 0
+because nothing was looked at. The tripwire counts the values it looks at as
+well as the ones that escape, `SurfaceMembershipCensus` exposes both, and
+`compiler2_no_value_reaches_a_construction_member_that_never_named_it` pins both
+for its named fixtures after asserting that each observed something. A count
+that moves in either column is a new latent miscompile, a cure, or a fixture
+that stopped exercising the property, and all three want the table edited
+deliberately.
 
 **What it read before the spine.** fz-kdt.119 landed the tuple reading and
 measured SEVEN fixtures and 268 occurrences (`00183` 16, `00230` 16, `00418` 4,
@@ -1348,30 +824,11 @@ accumulator's ascent stopped one rung short and the accumulator the fold
 actually produces got no specialization and no construction member at all.
 fz-kdt.132 minted the rung and the tuple population emptied; fz-kdt.138 then made
 those positions testable, at which point the two scopes coincided and the
-instrument had nothing left to compare. All seven still read 0, and they are in
-the ratchet table's first rows so that stays a measurement.
+instrument had nothing left to compare.
 
-Arm order was the settled targets' order and nothing else before fz-kdt.129 —
-the fixpoint's, which is the agenda's — and `enum_predicate_search` seated one
-`List.reduce_while_step/3` dispatch's wide arm first under FIFO and its narrow
-one first under LIFO. That pair is now seated the same way under both, and
-fz-kdt.119 moved WHICH way: the two arms' `{:halt, :false}` and
-`{:cont, :true} | {:halt, :false}` states used to be one question, so coverage
-had to seat the wide arm first to keep a `{:cont, :true}` out of the narrow
-arm's body. Both positions of that state are atoms, the test now asks them, a
-`{:cont, :true}` fails the narrow arm's first question outright, and with
-nothing left for coverage to protect the second conjunct — precision — seats the
-narrow arm first. Measured at the landing: all four schedule lenses stay
-byte-identical under FIFO and LIFO, and the corpus dump census stays at the same
-three schedule-movers (`00277_enum_tier0_fixture`, `enum_map_family`,
-`dead_closure_capture_empty_list`), which carry arms no seat can separate.
-Re-measured at fz-kdt.107 step 3: the four lenses are byte-identical still, and
-the census is unchanged at three.
-
-**The schedule sweep recipe.** The perturbation above permutes ARM order; the
-agenda's own order is a second axis, and it is measured by rebuilding with
-`Agenda::pop` flipped from `pop_front` to `pop_back` (`crates/fz-engine/src/agenda.rs`) and
-comparing the two builds' canon dumps over the corpus (`fz2-fifo` is the
+**The schedule sweep recipe.** The order the agenda pops jobs in is
+measured by rebuilding with `Agenda::pop` flipped from `pop_front` to `pop_back`
+(`crates/fz-engine/src/agenda.rs`) and comparing the two builds' canon dumps over the corpus (`fz2-fifo` is the
 unpatched binary, `fz2-lifo` the one built with `pop_back`):
 
     for fixture in fixtures2/*.fz fixtures/*.fz; do

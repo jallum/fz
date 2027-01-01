@@ -911,6 +911,33 @@ fn runtime_type_predicate_projects_tuple_positions_and_list_heads() {
     );
 }
 
+/// A test reads a tuple's arity and not what was subtracted from it, so it
+/// admits every tuple of an arity that has any left. An arity with none left is
+/// refused.
+#[test]
+fn a_tuple_type_less_some_of_its_tuples_is_tested_by_the_arity_they_leave() {
+    let mut t = Types::new();
+    let (any, int) = (t.any(), t.int());
+    let key = MapKey::Atom("more".to_string());
+    let (more, less) = (t.map(&[(key, int)]), t.map(&[]));
+    let (any_pair, int_pair) = (t.tuple(&[any, any]), t.tuple(&[int, int]));
+    let (more_pair, less_pair) = (t.tuple(&[int, more]), t.tuple(&[int, less]));
+    let triple = t.tuple(&[any, any, any]);
+    for (whole, gone) in [(any_pair, int_pair), (less_pair, more_pair)] {
+        let left = t.difference(whole, gone);
+        assert!(!t.is_empty(&left));
+        let test = t.runtime_type_predicate(&left);
+        assert!(test.overlaps(&test), "{} passes its own test", t.display(&left));
+        assert!(test.overlaps(&t.runtime_type_predicate(&gone)));
+        assert!(!test.overlaps(&t.runtime_type_predicate(&triple)));
+    }
+    let not_a_pair = t.difference(any, any_pair);
+    let not_an_int_pair = t.difference(any, int_pair);
+    let admits_pairs = |t: &Types, ty: &Ty| t.runtime_type_predicate(ty).tuples.arities().contains(&2);
+    assert!(!admits_pairs(&t, &not_a_pair));
+    assert!(admits_pairs(&t, &not_an_int_pair));
+}
+
 /// The exact tuple arity is read from the type's axes, and it is the arity the
 /// runtime predicate names when that predicate admits tuples of one arity and
 /// nothing else.
@@ -1717,6 +1744,32 @@ fn the_envelope_and_the_predicate_agree_on_a_callable_clause() {
         direct, through_envelope,
         "projecting a clause and projecting its envelope must reach the same callable axis",
     );
+    assert_eq!(
+        t.runtime_type_question(both),
+        t.runtime_type_predicate(&enveloped),
+        "a question asked once asks what the plan's test asks",
+    );
+}
+
+/// Taking one function away from another leaves the first, and its test still
+/// names it. Taking one away from every function names none.
+#[test]
+fn a_closure_less_another_is_still_that_closure() {
+    let mut t = Types::new();
+    let (f, g) = (
+        t.closure_lit(ClosureTarget(1), Vec::new(), 1),
+        t.closure_lit(ClosureTarget(2), Vec::new(), 1),
+    );
+    let either = t.union(f, g);
+    let left = t.difference(either, g);
+    let asked = |t: &mut Types, ty: Ty| {
+        let observable = t.runtime_type_test_envelope(ty);
+        t.runtime_type_predicate(&observable)
+    };
+    assert_eq!(asked(&mut t, left), asked(&mut t, f));
+    let any = t.any();
+    let open = t.difference(any, g);
+    assert!(asked(&mut t, open).overlaps(&asked(&mut t, g)));
 }
 
 /// A construction is a function at one capture layout, and a capture's literal

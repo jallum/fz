@@ -277,7 +277,7 @@ pub(super) fn derive_layouts(
             None => unanswered += 1,
         }
     }
-    let (reads, waits) = layouts.uses.into_reads_waits();
+    let (reads, waits) = layouts.uses.into_reads_waits(world);
     if !waits.is_empty() {
         return Ok(JobEffects {
             reads,

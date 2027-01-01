@@ -1810,7 +1810,7 @@ fn target_fixture_reports_exercise_all_five_request_scenarios() {
                 runtime_demand.runtime_demand_evaluations,
                 // Executable facts are a pure function of their declared reads, so a reached leaf
                 // edit re-derives nothing it did not change and walks exactly the edited body.
-                [[114, 0, 0, 1, 4], [468, 0, 0, 1, 4], [482, 0, 0, 1, 4]][fixture_index][scenario],
+                [[112, 0, 0, 1, 4], [458, 0, 0, 1, 4], [472, 0, 0, 1, 4]][fixture_index][scenario],
                 "{fixture} {name}: count actual body walks, not scheduler completions; all scenarios: {:?}",
                 reports
                     .iter()

@@ -122,10 +122,10 @@ impl<T: Ord + Clone> FiniteSet<T> {
     /// infinite element domain that is exact; on a finite one (`ListShape`) a
     /// finite set that happens to enumerate the whole domain is missed, and
     /// the answer is `false` where `true` would have been sound.
-    /// `RuntimeTypePredicate::contained_in` uses it to express a PREFERENCE
-    /// between two seats that are both already safe, never to drop an arm or
-    /// to justify a seat, so a missed containment costs a preference and
-    /// nothing else -- and the relation stays TRANSITIVE, because a link this
+    /// `RuntimeTypePredicate::contained_in` uses it to prefer one of two arms
+    /// that may both be tested next, and to find an arm whose every value an
+    /// earlier one takes. A missed containment leaves two arms where one would
+    /// do, each still given only values it holds -- and the relation stays TRANSITIVE, because a link this
     /// case refuses is never part of a chain. `Descr::diff` uses it on the
     /// brand slot, whose domain is infinite (brand names, plus the unbranded
     /// case that no finite set can name), so there the answer is exact.

@@ -380,7 +380,9 @@ readiness changes, and wakes. Its `runtime_demand_evaluations` counts actual
 body walks: a prerequisite-only return counts zero, while locally discovering
 further callable captures can require multiple walks. A construction target
 and its available input demands enter the same snapshot update; the body runs
-again only after that input grows. Scheduler completions and body walks are
+again only after that input grows, and only for a callable that captures: what
+a target asks reaches the body through the callable's captures and no other way
+(`CallableFlowPlan::hears_its_targets`). Scheduler completions and body walks are
 different measures, carried by the same completion record and grouped by the
 same typed executable identity. The count is not part of that identity.
 

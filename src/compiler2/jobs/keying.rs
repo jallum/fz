@@ -469,8 +469,8 @@ pub(super) fn derive_input_demand(
 ) -> Result<JobEffects, FatalError> {
     let mut walk = ForwardingWalk::new(world, function);
     walk.visit_body(function);
-    let ForwardingWalk { uses, graph, .. } = walk;
-    let (reads, waits) = uses.into_reads_waits();
+    let ForwardingWalk { world, uses, graph } = walk;
+    let (reads, waits) = uses.into_reads_waits(world);
     if !waits.is_empty() {
         return Ok(JobEffects {
             reads,
@@ -545,7 +545,7 @@ impl<'w> ForwardingWalk<'w> {
         // this walk to a fact it otherwise never touches. An answer that
         // exists is a leaf, partner or not: the callee's own job derived it.
         let fact = FactKey::InputDemand(callee);
-        match self.uses.classify(&*self.world, fact) {
+        match self.uses.classify(self.world, fact) {
             AnswerUse::Wait(wait) => self.uses.record_wait(wait),
             AnswerUse::Partner(read) | AnswerUse::Concluded(read) => match self.world.input_demand(callee) {
                 Some(answer) => {

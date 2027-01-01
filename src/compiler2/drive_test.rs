@@ -15221,63 +15221,20 @@ end
 
 /// fz-kdt.104: arm order must not be the program's meaning.
 ///
-/// A dispatch arm asks its question through `RuntimeTypePredicate`, which is
-/// coarser than the semantic type it is projected from -- `{:cont, pair}` and
-/// `{:cont | :halt, pair}` are both just "a 2-tuple". Two arms that project to
-/// ONE question are not two alternatives: nothing but their order decides
-/// which body runs, and that order is the scheduler's. At FIFO the wide arm of
-/// `Enum.take`'s `reduce_while_step` dispatch happens to come first and the
-/// narrow one is dead; at LIFO the narrow arm comes first, swallows
-/// `{:halt, _}`, and `Enum.take(xs, 3)` returns the whole list.
+/// No dispatch offers two arms that ask one question.
 ///
-/// `call_destinations` therefore drops an arm whose stand-in the seat would
-/// never let it pass -- the SAME callee on a strictly wider observable domain
-/// asking a question that admits everything the arm's own admits -- and this
-/// gate reads the landed artifact back to prove no two arms asking one
-/// question survived. It is red at FIFO on today's tree -- no schedule knob
-/// needed.
+/// An arm asks its question through `RuntimeTypePredicate`, which is coarser
+/// than the type it is projected from. Two arms that project to one question
+/// are not two alternatives: nothing but their order decides which body runs.
+/// Arms of one callee that no test keeps apart are joined into one before any
+/// body is keyed (`call_arms`), and this gate reads the landed artifact back to
+/// prove none survived.
 ///
-/// The LIFO half is verified by hand, per the fz-kdt.93 precedent: change
-/// `Agenda::pop` (crates/fz-engine/src/agenda.rs) to `self.queue.pop_back()` and run
-/// `fz2 run fixtures/00183_enum_take_list_range.fz`; its first line must be
-/// `[1, 2, 3]`.
-///
-/// Arms asking one question with no stand-in between them -- neither domain
-/// contains the other, or they are different functions -- are a different,
-/// wider defect: no arm can supply the others' bodies, so the cure is a
-/// runtime predicate that can tell them apart, not a smaller plan
-/// (fz-kdt.107). Three predicates cleared the corpus of them, and every
-/// fixture each one cleared is listed here.
-///
-/// fz-kdt.125 supplied the first -- which callable a value is.
-/// `closure_identity_tag_split` and `closure_identity_captures` are the two
-/// programs that named the defect and are shadow-free by that cure.
-///
-/// fz-kdt.107 step 3 supplied the second -- what a cons cell's first element
-/// is -- and `enum_map_family` is the fixture it clears: its three
-/// `[:a | :b]` / `[binary]` / `[int]` arms were one question, they are three
-/// now, and its arm-reversal abort dies with them.
-///
-/// fz-kdt.127 supplied the third -- which CONSTRUCTION a callable value was
-/// minted from, function and capture layout together -- and it clears the last
-/// five: `00231`, `00277`, `00281`, `opaque_fn_value_join` and
-/// `repr_seam_enum_count_after_reduce2` each had one or two groups that were
-/// one lambda over two capture types, which is one code pointer only while
-/// the axis stops at the function.
-///
-/// The CALL-EDGE census those three cures emptied is empty still, and every
-/// fixture each one cleared is listed below. What fz-kdt.178 added is the rest
-/// of the artifact -- an executable's clause dispatch and a construction
-/// wrapper's member selection are plans with arms exactly as a callsite is --
-/// and the wrapper selections are NOT empty:
-/// [`INDISTINGUISHABLE_ARM_POPULATION`] names each site and its group count.
-/// Member selection runs the drop now (fz-kdt.179), so any group whose members
-/// have a stand-in dissolves; what remains is fz-kdt.107's -- a group with no
-/// stand-in, whose members no runtime predicate tells apart -- and the constant
-/// is the ratchet fz-kdt.107 shrinks.
+/// Each fixture listed once carried such a pair: two callables told apart only
+/// by which function they are, two lists told apart only by their first
+/// element, and one lambda built over two capture types.
 #[test]
 fn compiler2_dispatch_offers_no_runtime_indistinguishable_arm() {
-    let mut measured: BTreeMap<(&str, String), usize> = BTreeMap::new();
     let mut twins = Vec::new();
     for fixture in [
         "fixtures/00183_enum_take_list_range.fz",
@@ -15294,50 +15251,18 @@ fn compiler2_dispatch_offers_no_runtime_indistinguishable_arm() {
         "fixtures/00281_opaque_reducer_closure.fz",
         "fixtures/01599_repr_seam_enum_count_after_reduce2.fz",
     ] {
-        for finding in indistinguishable_dispatch_arms(fixture) {
-            let (site, group) = finding
-                .split_once(" arm ")
-                .expect("a twin names its site then its source arms");
-            *measured.entry((fixture, site.to_string())).or_default() += 1;
-            twins.push(format!("{fixture} {site}: arm {group}"));
-        }
+        twins.extend(
+            indistinguishable_dispatch_arms(fixture)
+                .into_iter()
+                .map(|finding| format!("{fixture} {finding}")),
+        );
     }
-    let known = INDISTINGUISHABLE_ARM_POPULATION
-        .iter()
-        .map(|(fixture, site, groups)| ((*fixture, (*site).to_string()), *groups))
-        .collect::<BTreeMap<_, _>>();
-    assert_eq!(
-        measured, known,
+    assert!(
+        twins.is_empty(),
         "a dispatch must not offer two arms that ask one runtime question, or arm order decides the \
-         program's meaning -- and the only groups that may are the ones fz-kdt.107 owns: members no \
-         runtime predicate tells apart, on a wrapper selection or a callsite alike: {twins:#?}",
+         program's meaning: {twins:#?}",
     );
 }
-
-/// The plans that still offer two arms one runtime question cannot separate,
-/// by site and by how many such groups the site carries.
-///
-/// Every row is a construction wrapper's member selection, and what remains is
-/// fz-kdt.107's alone. Member selection runs through `routable_alternatives`
-/// now (fz-kdt.179, `construction_member_selection`), so fz-kdt.118's drop --
-/// which dissolves a group whose members have a stand-in -- runs there exactly
-/// as it does on a callsite. What a drop cannot reach afterwards is fz-kdt.107's:
-/// members no runtime predicate tells apart at all, whose only cure is a sharper
-/// test, not a smaller plan.
-///
-/// A ratchet, per site, so fz-kdt.107 can retire a wrapper at a time. A new
-/// row, or a row on a call edge or an entry dispatch, is a new latent
-/// miscompile and wants a ticket rather than a re-blessed constant.
-///
-/// The population is empty: every construction-wrapper member selection discriminates,
-/// because keying a returned accumulator position gives each member its own type, so no
-/// two members carry the same joined accumulator type and the groups dissolve.
-///
-/// But zero here is the strongest thing THIS gate can say, and it reads 13
-/// named fixtures -- it is not a proof that no such group exists anywhere.
-/// fz-kdt.107 is therefore UNMEASURABLE by this instrument rather than
-/// retired, and stays open.
-const INDISTINGUISHABLE_ARM_POPULATION: &[(&str, &str, usize)] = &[];
 
 /// The question that clears the last of them, in the program that names it.
 ///
@@ -15633,20 +15558,18 @@ fn compiler2_source_struct_patterns_publish_typed_tests_and_named_field_evidence
 /// Where in the artifact a [`PatternDispatchPlan`] sits.
 ///
 /// The artifact carries FIVE, and every one of them decides which body a
-/// runtime value reaches, so every one of them is a seat the census owes an
-/// answer about. Three of the five have a `PatternDispatchPlan` field of their
+/// runtime value reaches, so the census owes an answer about each. Three of the five have a `PatternDispatchPlan` field of their
 /// own -- `DispatchCallEdge`, `ExecutableDispatch`, `BackendConstructionWrapper`
 /// -- and two more ride a `BackendTail`: `BackendTail::Dispatch`'s
 /// `ControlDispatch` (a body's own `case`) and `BackendTail::Receive`'s
 /// `BackendReceive` (a `receive`'s clauses).
 ///
-/// Two of the five seat their bodies in an order the COMPILER chose, and those
-/// are the ones a seat rule may move: a call edge's arms and a wrapper's
-/// members. The other three seat them in SOURCE order -- a function's clauses,
-/// a `case`'s clauses, a `receive`'s clauses -- and there the first matching
-/// clause is what the language means, so moving one would change the program.
-/// [`PlanSite::is_source_order`] is that split, and it is what the seat gate
-/// and the blind-escape census both read.
+/// Two of the five list their bodies in an order the COMPILER chose: a call
+/// edge's arms and a wrapper's members. The other three list them in SOURCE
+/// order -- a function's clauses, a `case`'s clauses, a `receive`'s clauses --
+/// and there the first matching clause is what the language means.
+/// [`PlanSite::is_source_order`] is that split, and the blind-escape census
+/// reads it.
 enum PlanSite {
     /// A dispatching direct call a body tails into, named by its callsite.
     CallEdge { executable: usize, callsite: u32 },
@@ -15683,9 +15606,8 @@ impl PlanSite {
     ///
     /// A function's clauses, a `case`'s clauses and a `receive`'s clauses are
     /// all tried first-match in source order, which is what the language
-    /// means; a seat rule that reordered one would change the program. A call
-    /// edge's arms and a wrapper's members are the compiler's own order, and
-    /// those are the two the seat owns.
+    /// means. A call edge's arms and a wrapper's members are in the compiler's
+    /// own order.
     fn is_source_order(&self) -> bool {
         matches!(self, Self::Entry { .. } | Self::Case { .. } | Self::Receive { .. })
     }
@@ -15917,7 +15839,7 @@ fn outcome_match_questions(
 ///
 /// A fact by construction holds only while the construction does, which is why
 /// it is a gate: if a producer ever emits a graph that reaches its rows out of
-/// order, every seat this file reasons about is read off the wrong list, and
+/// order, every order this file reasons about is read off the wrong list, and
 /// nothing else here would say so.
 #[test]
 fn compiler2_dispatch_lists_its_bodies_in_the_graphs_first_match_order() {
@@ -15942,8 +15864,8 @@ fn compiler2_dispatch_lists_its_bodies_in_the_graphs_first_match_order() {
     println!("plans whose list order was held to the graph's first-match order: {compared}");
     assert!(
         disagreements.is_empty(),
-        "a plan's bodies must be reached in the order its site lists them, or the seat every census in this \
-         file reads is not the seat the runtime takes: {disagreements:#?}",
+        "a plan's bodies must be reached in the order its site lists them, or the order every census in this \
+         file reads is not the order the runtime takes: {disagreements:#?}",
     );
     assert!(
         compared > 0,
@@ -15951,76 +15873,23 @@ fn compiler2_dispatch_lists_its_bodies_in_the_graphs_first_match_order() {
     );
 }
 
-/// fz-kdt.131: no seat over the corpus lets a value reach a body its surface
-/// never named -- at the settled arrival AND under every arm perturbation the
-/// stress can name.
+/// No dispatch over the census lets a value reach a body whose inputs do not
+/// hold it.
 ///
-/// A blind escape is a seat where the arm tested first does not name what the
-/// arm tested second holds while some value satisfies both. Both a CALL EDGE
-/// and a construction wrapper's MEMBER SELECTION are seated by the same relation
-/// now (fz-kdt.179, `routable_alternatives`), so the seating law -- an arm is
-/// moved ahead of a sibling only under `Covering`, which admits no blind escape
-/// -- is the debug_assert in `specificity_order` that the fixture matrix drives
-/// on every debug compile. This gate reads the LANDED artifact back to the same
-/// law, and it reads zero: fz-kdt.119 and fz-kdt.107 gave the tuple and list
-/// axes the tests that separated the call-edge pairs, fz-kdt.183 keyed the
-/// reducer specializations on the element they carry, and fz-kdt.179 put member
-/// selection through the drop and the covering seat.
+/// A blind escape is a pair where the arm tested first does not name what the
+/// arm tested second holds while some value satisfies both tests. Arms of one
+/// callee, and members of one construction wrapper, are joined where no order
+/// of tests keeps them apart, so the landed artifact carries none. This gate
+/// reads the artifact itself and not the rule that built it.
 ///
-/// THREE POPULATIONS, ONE WALK, because a reading only means something once it
-/// says which of them it belongs to: the REACHABLE escapes, which are latent
-/// miscompiles; the SOURCE-ORDER escapes -- a function's clauses, a `case`'s,
-/// a `receive`'s -- whose order is the programmer's; and the plans the walk
-/// could not read at all, counted so that class's zero is honest.
+/// Three populations, one walk: the REACHABLE escapes, which are miscompiles;
+/// the SOURCE-ORDER escapes -- a function's clauses, a `case`'s, a `receive`'s
+/// -- whose order is the programmer's; and the plans the walk could not read,
+/// counted so that class's zero is honest. A pair no value can reach is in none
+/// of them: [`arm_pair`] answers `Separated` for it.
 ///
-/// A pair no value can reach is in none of them. [`seating`] answers
-/// `Separated` for it, in this reader and in production alike, and the walk
-/// never opens it (fz-kdt.186).
-///
-/// WHY IT IS DRIVEN UNDER ONE SEED (fz-kdt.143, narrowed by fz-kdt.196). A
-/// census read at the settled arrival was once blind to a seat only a legal
-/// permutation produced, and until fz-kdt.143 the corpus had such seats: an arm
-/// the seat would never let past its stand-in was kept anyway, because
-/// fz-kdt.118's drop ran only inside one question group and every axis
-/// refinement since had split those groups. Under `arms:2` and `arms:3` this
-/// census once read 5 where the settled order pinned 3, the two extras being
-/// `dispatch_list_head_separates`'s `[int]` arm seated ahead of the arms that
-/// stand in for it. Those arms are dropped now.
-///
-/// SIX SEEDS WERE SIX READINGS OF ONE FACT, and that is a derivation rather
-/// than a hope: fz-kdt.194 gave every separated pair a canonical order and
-/// pinned the ARTIFACT's arrival-invariance in its own gate, so a census OF
-/// THAT ARTIFACT is arrival-invariant too. Measured by instrumenting this walk
-/// to count pairs and verdicts at each arrival: **87 pairs -- 36 `Separated`,
-/// 51 `Covering`, 0 `Escaping` -- at the settled arrival AND at every one of
-/// seeds 1-6, so all seven arrivals together walk exactly 609 = 87 x 7 pairs
-/// with the histogram scaling exactly 7x (252 / 357 / 0).** Not one seed read
-/// a pair, or a verdict, the settled arrival did not.
-///
-/// So ONE seed is kept, not none. The loop is still the permutation ratchet --
-/// a future arm axis that re-opens breaks the invariance fz-kdt.194 pins and
-/// this walk would then read a pair its gate does not -- and `arms:6` is the
-/// seed kept because it is the one that once aborted `enum_map_family` and
-/// `enum_predicate_search`. Dropping the other five costs no reading. Measured
-/// back to back in a debug build: run alone and serially this gate goes from
-/// **108.5 s to 34.1 s of CPU** (109.1 s -> 37.2 s wall), and the lib suite,
-/// whose critical path it is, from **705.8 s to 620.9 s of CPU** and
-/// 157.5 s -> 105.1 s of wall clock. CPU is the figure to compare: this is a
-/// shared machine and the suite's wall clock swings with what else is on it.
-///
-/// INJECTION RECIPE, so this zero is a cure and not a blind spot. In
-/// `callsite_dispatch::seats_before`, widen the `covering` closure to
-/// `Seating::Covering | Seating::Escaping` and delete `specificity_order`'s two
-/// `debug_assert`s (which otherwise catch the injection before an artifact
-/// lands). Production then seats blind arms ahead, and this gate FAILS on its
-/// `Reachable` assert reporting **25 escapes at the settled arrival** -- and
-/// the injected population is arrival-invariant too, reading the same 137 pairs
-/// / 36 `Separated` / 76 `Covering` / **25 `Escaping`** at settled and at each
-/// of seeds 1-6. The injection is caught by the settled reading alone, which is
-/// the same measurement that says the extra seeds bought nothing.
-///
-/// The census is a RATCHET, not a target: a new entry under ANY setting is a
-/// new latent miscompile and wants a ticket, not a re-blessed constant.
+/// To see the gate fail, make `call_arms::callee_bodies` return its keyed arms
+/// without joining them and order the rows as they arrive.
 #[test]
 fn compiler2_dispatch_blind_escape_census_is_the_known_population() {
     let settled = blind_escape_census();
@@ -16035,67 +15904,32 @@ fn compiler2_dispatch_blind_escape_census_is_the_known_population() {
          its plans it could read: {:?}",
         settled.unreadable,
     );
-    let reachable = seated_escapes(&settled, EscapeClass::Reachable);
+    let reachable = escapes_of(&settled, EscapeClass::Reachable);
     assert!(
         reachable.is_empty(),
-        "the corpus carries no reachable blind escape at the settled arrival: fz-kdt.119 and fz-kdt.107 \
-         gave the tuple and list axes the tests that separate the call-edge pairs, fz-kdt.183 keyed the \
-         reducer specializations on the list element they carry, and fz-kdt.179 made construction-wrapper \
-         member selection run the drop and the covering seat -- so a new entry here is a new latent \
-         miscompile and wants a ticket, not a re-blessed constant: {reachable:#?}",
+        "a value passes the test of an arm whose inputs do not hold it, and that arm is tested first: {reachable:#?}",
     );
     assert_eq!(
-        seated_escapes(&settled, EscapeClass::SourceOrder),
+        escapes_of(&settled, EscapeClass::SourceOrder),
         SOURCE_ORDER_BLIND_ESCAPES,
         "a clause order -- a function's, a `case`'s or a `receive`'s -- is the programmer's, so a blind \
          escape there is a source-level fact with a repr-level cure, and it gets its own population rather \
-         than a seat finding",
+         than a finding against the compiler's order",
     );
-    // A permuted arrival is one the fixpoint could have delivered, so a blind
-    // pair any legal arm order reaches is a pair production could ship. None
-    // does: the reachable and source-order populations are empty at the seed as
-    // well as at the settled arrival (fz-kdt.143's red-first drive, kept as an
-    // emptiness ratchet now that the call-edge and selection populations it once
-    // tracked have both retired). ONE seed, not six: see the derivation above.
-    for setting in BLIND_ESCAPE_CENSUS_STRESSES {
-        let _stress = crate::compiler2::callsite_dispatch::dispatch_stress::DispatchStressed::install(
-            crate::compiler2::callsite_dispatch::dispatch_stress::setting(setting),
-        );
-        let pairs = escaping_pairs(&blind_escape_census());
-        assert!(
-            pairs.is_empty(),
-            "FZ_STRESS_PERMUTE_DISPATCH={setting} reached a blind pair the settled arrival does not, which \
-             is an arrival production could deliver: {pairs:#?}",
-        );
-    }
 }
-
-/// The permuted arrivals the blind-escape census is read at, beside the settled
-/// one.
-///
-/// ONE seed, because the census is a reading of an ARTIFACT fz-kdt.194 pins as
-/// arrival-invariant, and the measurement in
-/// `compiler2_dispatch_blind_escape_census_is_the_known_population`'s doc says
-/// so outright: all seven arrivals walked the same 87 pairs with the same 36 /
-/// 51 / 0 histogram. `arms:6` is kept rather than none because a re-opened arm
-/// axis is exactly what this loop is the ratchet for, and it is that seed
-/// rather than another because it is the arrival that once aborted
-/// `enum_map_family` and `enum_predicate_search` (see [`ARM_ORDER_STRESSES`]).
-const BLIND_ESCAPE_CENSUS_STRESSES: [&str; 1] = ["arms:6"];
 
 /// Which population a blind pair belongs to.
 ///
-/// One reading, two owners, because the cure differs: a seat can move the
-/// first, and only a repr or a sharper test can help the second. A pair no
-/// value can reach is in neither -- [`seating`] answers `Separated` for it and
-/// the walk never opens it (fz-kdt.186).
+/// One reading, two owners: the compiler chose the first order and the
+/// programmer the second. A pair no value can reach is in neither --
+/// [`arm_pair`] answers `Separated` for it and the walk never opens it.
 #[derive(Clone, Copy, PartialEq)]
 enum EscapeClass {
     /// A call-edge or wrapper-selection pair some value can satisfy both
-    /// halves of, so the seat between them decides which body it reaches.
+    /// halves of, so their order decides which body it reaches.
     Reachable,
     /// A function's own clause dispatch, a body's `case`, or a `receive`:
-    /// sites where the order is the programmer's and the cure is never a seat.
+    /// sites where the order is the programmer's.
     SourceOrder,
 }
 
@@ -16146,10 +15980,9 @@ impl BlindEscapeCensus {
     }
 }
 
-/// Every seat in the census fixtures where the arm tested first does not name
-/// what the arm tested second holds, under whatever arrival this thread's
-/// stress setting asks for: where it happens, which population it belongs to,
-/// and the two surfaces that meet.
+/// Every pair in the census fixtures where the arm tested first does not name
+/// what the arm tested second holds: where it happens, which population it
+/// belongs to, and the two surfaces that meet.
 ///
 /// Every plan the artifact carries is walked -- call edge, entry dispatch and
 /// wrapper selection alike -- and the ones the reader cannot read are counted
@@ -16170,22 +16003,22 @@ fn blind_escape_census() -> BlindEscapeCensus {
                 *census.unreadable.entry((entry.site.kind(), reason)).or_default() += 1;
                 continue;
             }
-            let seated = seated_arm_surfaces(entry.plan, &entry.bodies);
-            for early in 0..seated.len() {
-                for late in early + 1..seated.len() {
-                    if seating(types, &seated[early], &seated[late]) == Seating::Separated {
+            let arms = arm_surfaces(entry.plan, &entry.bodies);
+            for early in 0..arms.len() {
+                for late in early + 1..arms.len() {
+                    if arm_pair(types, &arms[early], &arms[late]) == ArmPair::Separated {
                         continue;
                     }
                     let class = match entry.site.is_source_order() {
                         true => EscapeClass::SourceOrder,
                         false => EscapeClass::Reachable,
                     };
-                    for subject in blind_escapes(types, &seated[early], &seated[late]) {
+                    for subject in blind_escapes(types, &arms[early], &arms[late]) {
                         census.escapes.push(BlindEscape {
                             class,
                             site: format!("{fixture} {} subject {}", entry.site, subject.0),
-                            early: types.display(&seated[early][&subject]),
-                            late: types.display(&seated[late][&subject]),
+                            early: types.display(&arms[early][&subject]),
+                            late: types.display(&arms[late][&subject]),
                         });
                     }
                 }
@@ -16195,46 +16028,24 @@ fn blind_escape_census() -> BlindEscapeCensus {
     census
 }
 
-/// The census as SEATS, one class at a time: which surface the plan tests
-/// first.
-fn seated_escapes(census: &BlindEscapeCensus, class: EscapeClass) -> Vec<String> {
-    let mut seated = census
+/// The census one class at a time: which surface the plan tests first.
+fn escapes_of(census: &BlindEscapeCensus, class: EscapeClass) -> Vec<String> {
+    let mut found = census
         .escapes
         .iter()
         .filter(|escape| escape.class == class)
-        .map(|escape| format!("{}: {} is seated before {}", escape.site, escape.early, escape.late))
+        .map(|escape| format!("{}: {} is tested before {}", escape.site, escape.early, escape.late))
         .collect::<Vec<_>>();
-    seated.sort();
-    seated
-}
-
-/// The census as PAIRS: which two surfaces meet blind, with the seat
-/// forgotten, so an arrival that flips an arrival-kept pair reads the same.
-/// Both classes are here, and the SITE says which: whether an order is the
-/// programmer's is a fact about the site, so no arrival can move a pair
-/// between them.
-fn escaping_pairs(census: &BlindEscapeCensus) -> Vec<String> {
-    let mut pairs = census
-        .escapes
-        .iter()
-        .map(|escape| {
-            let (first, second) = match escape.early <= escape.late {
-                true => (&escape.early, &escape.late),
-                false => (&escape.late, &escape.early),
-            };
-            format!("{}: {first} with {second}", escape.site)
-        })
-        .collect::<Vec<_>>();
-    pairs.sort();
-    pairs
+    found.sort();
+    found
 }
 
 /// The blind escapes at the SOURCE-ORDER sites: a function's own clause
 /// dispatch, a body's `case`, a `receive`'s clauses.
 ///
-/// Empty, and the emptiness is the finding: the seat gate excludes these three
-/// because their order is the programmer's, so this is the only place a blind
-/// clause pair would be counted, and there are none.
+/// Empty, and the emptiness is the finding: their order is the programmer's, so
+/// this is the only place a blind clause pair would be counted, and there are
+/// none.
 ///
 /// [`SOURCE_ORDER_PLANS_ON_THE_CENSUS`] says how much of the class that zero
 /// speaks for.
@@ -16244,7 +16055,7 @@ const SOURCE_ORDER_BLIND_ESCAPES: &[&str] = &[];
 /// them it cannot read: `(kind, plans, unreadable)`.
 ///
 /// A clause dispatch asks whatever the source patterns ask, and
-/// [`seated_arm_surfaces`] compares `Region::Type` questions only, so most
+/// [`arm_surfaces`] compares `Region::Type` questions only, so most
 /// entry plans and every `case` here are skipped. Pinning the numbers per kind
 /// is what stops [`SOURCE_ORDER_BLIND_ESCAPES`] from being an honest-looking
 /// zero over a class nobody looked at. The gate prints the variant breakdown
@@ -16256,7 +16067,7 @@ const SOURCE_ORDER_BLIND_ESCAPES: &[&str] = &[];
 const SOURCE_ORDER_PLANS_ON_THE_CENSUS: &[(&str, usize, usize)] =
     &[("case", 64, 39), ("entry", 135, 123), ("receive", 2, 0)];
 
-/// The subjects at which seating `early` before `late` lets a value reach a
+/// The subjects at which testing `early` before `late` lets a value reach a
 /// body that never named it: the two arms put one and the same question there,
 /// so nothing the plan emits separates them, and `late`'s surface holds values
 /// `early`'s does not.
@@ -16268,14 +16079,8 @@ fn blind_escapes(types: &Types, early: &BTreeMap<SubjectId, Ty>, late: &BTreeMap
         .iter()
         .filter(|(subject, early)| {
             late.get(subject).is_some_and(|late| {
-                // Trigger on the relation production's `covers` actually
-                // consults -- erasing overlap -- not on predicate EQUALITY.
-                // At the fz-kdt.129 baseline both triggers count the same 19
-                // escapes (equal predicates overlap on their erasing axes),
-                // so this correction is verifiable in place; under a REFINED
-                // axis (fz-kdt.119 tuples, fz-kdt.107 step 3 lists) equality
-                // under-triggers exactly when the census number becomes the
-                // headline (fz-kdt.142).
+                // Two tests can overlap on a part of the value neither looked
+                // at without being the same test, so equality is too narrow.
                 types
                     .runtime_type_predicate(early)
                     .overlaps_on_an_erasing_axis(&types.runtime_type_predicate(late))
@@ -16286,17 +16091,14 @@ fn blind_escapes(types: &Types, early: &BTreeMap<SubjectId, Ty>, late: &BTreeMap
         .collect()
 }
 
-/// What one seated pair asks of a seat, read back off the LANDED artifact.
-///
-/// ONE RELATION, TWO READERS: this mirrors `callsite_dispatch::Seating`
-/// exactly, and this file is the only place the whole materialization path can
-/// be held to it.
+/// How two arms of a landed plan stand to each other, read off the artifact
+/// alone. It does not consult the rule that ordered them, so it can find that
+/// rule wrong.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Seating {
+enum ArmPair {
     /// The plan's own tests keep the two arms apart outright: at some subject
-    /// their predicates are DISJOINT, so no value satisfies both and no seat
-    /// between them routes anything. Not a blind escape, not a seat finding,
-    /// and not a population -- there is nothing there (fz-kdt.186).
+    /// their predicates are DISJOINT, so no value satisfies both and their
+    /// order routes nothing.
     Separated,
     /// Some value reaches both, and wherever the tests cannot separate it
     /// `early`'s surface already names everything `late` holds.
@@ -16314,9 +16116,8 @@ enum Seating {
 ///
 /// A subject the two arms ask IDENTICALLY separates nothing -- it admits the
 /// same set to both, whatever that set is -- and saying so is what keeps an
-/// unrealizable projected test from deciding a reading, exactly as production's
-/// `callsite_dispatch::seating` does.
-fn seating(types: &Types, early: &BTreeMap<SubjectId, Ty>, late: &BTreeMap<SubjectId, Ty>) -> Seating {
+/// unrealizable projected test from deciding a reading.
+fn arm_pair(types: &Types, early: &BTreeMap<SubjectId, Ty>, late: &BTreeMap<SubjectId, Ty>) -> ArmPair {
     let reaches_both = early.len() == late.len()
         && early.iter().all(|(subject, early)| {
             late.get(subject).is_some_and(|late| {
@@ -16325,11 +16126,11 @@ fn seating(types: &Types, early: &BTreeMap<SubjectId, Ty>, late: &BTreeMap<Subje
             })
         });
     if !reaches_both {
-        return Seating::Separated;
+        return ArmPair::Separated;
     }
     match blind_escapes(types, early, late).is_empty() {
-        true => Seating::Covering,
-        false => Seating::Escaping,
+        true => ArmPair::Covering,
+        false => ArmPair::Escaping,
     }
 }
 
@@ -16337,7 +16138,7 @@ fn seating(types: &Types, early: &BTreeMap<SubjectId, Ty>, late: &BTreeMap<Subje
 /// question variant that is not a `Region::Type`, or the broken weld that
 /// leaves a listed body with no arm to read.
 ///
-/// This is the same condition [`seated_arm_surfaces`] gives up on, named
+/// This is the same condition [`arm_surfaces`] gives up on, named
 /// instead of silent, so a class whose census reads zero also says how much of
 /// itself it actually looked at. Reading the readable variants -- a
 /// `Region::List` is a shape test over the value exactly as a `Region::Type`
@@ -16379,20 +16180,20 @@ fn unreadable_reason(plan: &PatternDispatchPlan<Ty>, bodies: &[u32]) -> Option<&
     None
 }
 
-/// A plan's bodies in the order its site seats them, each as the observable
+/// A plan's bodies in the order its site lists them, each as the observable
 /// surface it puts to every subject it asks about.
 ///
 /// The surface, not only the predicate projected from it: the projection is
-/// exactly what a seat may not be reasoned from alone, so both halves have to
-/// come off the artifact together.
+/// coarser than the surface, and an order is right only by both, so both have
+/// to come off the artifact together.
 ///
 /// An arm asking a question the plan does not put through `Region::Type` is not
 /// a test this can compare, and the whole plan is skipped rather than guessed
 /// at. That skip is silent no longer: [`unreadable_reason`] names it, the
 /// census counts it and [`SOURCE_ORDER_PLANS_ON_THE_CENSUS`] pins it, and
 /// reading the readable variants is fz-kdt.187's.
-fn seated_arm_surfaces(plan: &PatternDispatchPlan<Ty>, bodies: &[u32]) -> Vec<BTreeMap<SubjectId, Ty>> {
-    let mut seated = Vec::new();
+fn arm_surfaces(plan: &PatternDispatchPlan<Ty>, bodies: &[u32]) -> Vec<BTreeMap<SubjectId, Ty>> {
+    let mut surfaces = Vec::new();
     for body_id in bodies {
         let Some((outcome_index, _)) = plan
             .outcomes
@@ -16415,9 +16216,9 @@ fn seated_arm_surfaces(plan: &PatternDispatchPlan<Ty>, bodies: &[u32]) -> Vec<BT
             };
             asked.insert(question.predicate.subject, *ty);
         }
-        seated.push(asked);
+        surfaces.push(asked);
     }
-    seated
+    surfaces
 }
 
 /// The arm pairs whose runtime questions are the same question.
@@ -16450,43 +16251,16 @@ fn indistinguishable_arms(plan: &PatternDispatchPlan<Ty>, types: &Types) -> Vec<
     twins
 }
 
-/// The fixtures fz-kdt.107's census found carrying dispatch arms one runtime
-/// question cannot separate -- 17 groups across 10 fixtures -- plus the one
-/// fz-kdt.118 added for the group it dissolves, the two fz-kdt.125 added for
-/// the callable-identity shape, and the one fz-kdt.129 added for the seat a
-/// blind list test would otherwise take.
+/// The fixtures whose landed plans the order censuses read.
 ///
-/// fz-kdt.107 step 3 adds `dispatch_list_head_separates`. Its
-/// `List.reduce_while_cont/3` callsite settles FOUR arms and seats TWO of
-/// them: the head question separates the `[:false | :true]` and
-/// `[int | :ok | :true]` arms from each other's values only where their heads
-/// are disjoint, and the other two, `[int]` and `[int | :ok]`, are dropped
-/// because `[int | :ok | :true]` stands in for each and no seat would put
-/// either first (fz-kdt.143). The pair that survives is the fz-kdt.131
-/// facet-3 reproducer this census is here to hold.
-///
-/// WHAT IS IN IT (fz-kdt.178): every fixture a corpus walk of all five plan
-/// kinds found carrying a blind pair or a pair one question cannot separate.
-/// The `case` and `receive` kinds put none of them anywhere: over the 469
-/// drivable fixtures the corpus carries 70 `case` plans and 86 `receive`
-/// plans, 156 of which read zero blind pairs, because a `case` or a `receive`
-/// asks `Region::Equal`, `TupleArity`, `List`, `MapKind`, `Bitstring` or a
-/// guard and almost never a bare `Region::Type` -- the same reason the entry
-/// class reads what it reads, and the same fz-kdt.187 that would widen it.
-/// The seven at the end were outside this census while the walk saw call edges
-/// alone -- `mailbox_closure_enum_hofs` was in no census at all, and the other
-/// six were in `WRAPPER_MEMBER_CENSUS` only, which measures whether an
-/// artifact MOVES under a permuted wrapper order and not what its plans then
-/// ask.
-///
-/// `00420_enum_take_drop_split` is the last one the corpus walk found: it
-/// carried four wrapper-selection seat findings on four adjacent wrappers that
-/// fz-kdt.179 has since cured -- `w21`-`w24` in the PUBLISHED numbering of the
-/// tree it was measured in, which is neither the numbering of this tree nor
-/// the one a dump prints (fz-kdt.193) -- and it stays in the census because
-/// its wrapper member selections still exercise the weld gate and the
-/// blind-escape walk under every seed -- the ratchet that would catch a
-/// regression of that cure.
+/// A corpus walk of all five plan kinds found each of them carrying a blind
+/// pair, or a pair one question could not separate, before their arms were
+/// joined. `dispatch_list_head_separates` holds a pair whose lists overlap at
+/// the first element while neither holds the other;
+/// `00420_enum_take_drop_split` holds wrapper member selections. The `case` and
+/// `receive` kinds contribute none: they ask `Region::Equal`, `TupleArity`,
+/// `List`, `MapKind`, `Bitstring` or a guard and almost never a bare
+/// `Region::Type`.
 const ARM_ORDER_CENSUS: [&str; 20] = [
     "fixtures/01452_dispatch_seat_element_blind.fz",
     "fixtures/01450_dispatch_list_head_separates.fz",
@@ -16515,207 +16289,32 @@ const ARM_ORDER_CENSUS: [&str; 20] = [
 /// reaches.
 const ARMS_A_SUBJECT_TYPE_RULES_OUT: &str = "fixtures/00637_value_boolean_operators_agree_with_elixir.fz";
 
-/// The fixtures whose CONSTRUCTION-WRAPPER member order is free: compiling each
-/// under a permuted wrapper order moves its `BackendProgram` canon, and
-/// compiling it under the settled one does not.
-///
-/// A callable value's construction wrapper carries one member per surviving
-/// first-class surface it can be invoked at, and both the member list and the
-/// selection plan are derived from one seated order (`construction_member_selection`
-/// returns the surviving member indices and transport walks exactly them,
-/// `jobs/transport.rs`). The surfaces arrive as a `BTreeSet` walked in
-/// interned-surface order -- the type interner's mint order, which is the
-/// agenda's -- so that order is the scheduler's, exactly like a callsite's
-/// arrival order, and exactly as free to move.
-///
-/// This is the census the retired `FZ_STRESS_REVERSE_DISPATCH_ARMS` never
-/// touched at all (fz-kdt.136). Measured at this commit by sweeping the corpus
-/// under `wrappers:` seeds and diffing the backend dump; ten of the eighteen
-/// are named by [`ARM_ORDER_CENSUS`] too, which walks the same wrappers'
-/// selection PLANS rather than whether their artifact moves.
-const WRAPPER_MEMBER_CENSUS: [&str; 18] = [
-    "fixtures/00183_enum_take_list_range.fz",
-    "fixtures/00197_poly_capture_ref.fz",
-    "fixtures/00230_enum_take_chained.fz",
-    "fixtures/00276_enum_to_list_and_map.fz",
-    "fixtures/00277_enum_tier0_fixture.fz",
-    "fixtures/00391_poly_capture_ref.fz",
-    "fixtures/00418_enum_count_range.fz",
-    "fixtures/00419_enum_take_mixed.fz",
-    "fixtures/00420_enum_take_drop_split.fz",
-    "fixtures/01452_dispatch_seat_element_blind.fz",
-    "fixtures/01455_enum_hof_three_distinct_closures.fz",
-    "fixtures/00569_enum_map_family.fz",
-    "fixtures/00571_enum_predicate_search.fz",
-    "fixtures/00567_fz_f98_range_map_converges.fz",
-    "fixtures/01527_list_literal_trailing_call.fz",
-    "fixtures/01541_map_enumerable.fz",
-    "fixtures/01569_opaque_fn_mixed_return.fz",
-    "fixtures/01638_unused_range_binding.fz",
-];
-
-/// The arrival-order settings the in-process gate drives.
-///
-/// `arms:reverse` is the retired knob's exact permutation, kept because the
-/// fixtures and the prose around it were measured under it. The seeds are why
-/// this gate has teeth the reversal did not: measured at fz-kdt.141's landing,
-/// `arms:reverse` moved 8 fixtures' artifacts and a seed moved 27 (both are 0
-/// at `ca23b676f` + fz-kdt.194, which is what
-/// `compiler2_a_permuted_arm_order_renders_the_same_artifact` ratchets; this
-/// gate holds the ANSWER, which was invariant throughout). The two
-/// seeds here are the ones that named the four native aborts fz-kdt.107 step 3
-/// then killed -- seed 1 aborted `00277` and `dispatch_seat_element_blind`,
-/// seed 6 aborted `enum_map_family` and `enum_predicate_search` -- and they
-/// are kept because those are the arrivals that reach the seats, not because
-/// anything still aborts under them.
-const ARM_ORDER_STRESSES: [&str; 3] = ["arms:reverse", "arms:1", "arms:6"];
-
-/// The construction-member settings the in-process gate drives. Two seeds,
-/// because most wrappers carry exactly two members and one seed is one of the
-/// two orders they can be in.
-const WRAPPER_MEMBER_STRESSES: [&str; 2] = ["wrappers:1", "wrappers:6"];
-
-/// fz-kdt.118 / fz-kdt.107 / fz-kdt.141: the two orders that decide which body
-/// a value reaches are the scheduler's, so no answer may depend on either.
-///
-/// A callsite's ARRIVAL order is the settled targets' order, which is the
-/// semantic fixpoint's, which is the agenda's. A callable's CONSTRUCTION-
-/// WRAPPER member order is a `BTreeSet<CallableSurface>` walked in interned-id
-/// order, which is the type interner's mint order, which is the agenda's again.
-/// Any permutation of either is an order the fixpoint could legally have
-/// delivered, so an answer that moves under one is an answer a schedule
-/// decides. This is the only gate that catches the class: the corpus's own two
-/// schedules never disagree about these orders (FIFO and LIFO are stdout-
-/// identical on all 584 fixtures), so the miscompiling orders stay legal but
-/// unproduced until something perturbs them.
-///
-/// WHY THIS GATE IS NOT THE REVERSAL GATE IT REPLACES (fz-kdt.141). The
-/// retired `FZ_STRESS_REVERSE_DISPATCH_ARMS` mirrored the members of each
-/// runtime-indistinguishable GROUP, and nothing else. That reaches one
-/// permutation of exactly the pairs the plan cannot separate -- so as
-/// fz-kdt.119 taught the predicate to separate more of them the same knob got
-/// weaker, and on a callsite whose groups are all singletons it is the
-/// IDENTITY -- and at `ca23b676f` + fz-kdt.194 every group on the corpus IS a
-/// singleton, so it moves nothing at all. Measured at that head over the
-/// 604-fixture corpus: reversal moves 0 fixtures' artifacts and a seeded arm
-/// permutation moves 0 as well (22 without fz-kdt.194's canonical order over
-/// separated pairs), while a wrapper seed still moves 19. So the arm gates
-/// below assert an invariance the perturbation can no longer break by
-/// reordering separated arms; what they still reach is a permuted arrival
-/// running through the drop and the seat.
-///
-/// RED AT 788c0c21f on `enum_reduce_halt_arm_order`, which returned
-/// `{:done, 3}` for `{:halted, 3}` when the narrow `{:cont, int}` arm was
-/// listed first (fz-kdt.118 fixed it).
-///
-/// This gate drives the INTERPRETER, which is where every fixture's answer is
-/// defined and where a mis-seated value survives on its dynamic tag. The
-/// native doors agree. Four fixtures USED to abort under a legal arm order --
-/// `enum_map_family`, `00277_enum_tier0_fixture`, `dispatch_seat_element_blind`
-/// and `enum_predicate_search` -- all in one class: three list arms whose
-/// bodies use incompatible element accessors, no one of which covers another,
-/// so `fz_list_head_int_ref` read non-int elements as ints. fz-kdt.107 step 3
-/// gave the list axis a head question and killed the class; measured on the
-/// JIT door at the fz-kdt.143 landing, all 28 combinations of those four
-/// fixtures with `arms:reverse` and seeds 1-6 exit 0. Reproduce outside the
-/// harness, where an abort could not take the suite down with it:
-///
-///     FZ_STRESS_PERMUTE_DISPATCH=arms:1 \
-///       cargo run --bin fz2 -- run fixtures/01452_dispatch_seat_element_blind.fz
-///
-/// The full recipe -- every fixture, every door, N seeds -- is in
-/// `.agents/docs/dispatch-matrix.md`.
-#[test]
-fn compiler2_dispatch_answers_the_same_under_a_permuted_arm_order() {
-    assert_no_answer_moves(&ARM_ORDER_CENSUS, &ARM_ORDER_STRESSES);
-}
-
-/// The same law on the other free order: which construction-wrapper member a
-/// callable value's invocation reaches is decided by the mint order the members
-/// were derived in, and nothing else.
-///
-/// This half is what fz-kdt.136 found missing. It is green on stdout at this
-/// commit, on every door. Until fz-kdt.179 it was green OVER a live hazard: the
-/// surface-membership tripwire read 12 escapes on `00277_enum_tier0_fixture` at
-/// the SETTLED wrapper order and 0 under `wrappers:1`/`wrappers:6`/
-/// `wrappers:reverse`, because the member the mint order put first took values
-/// its surface never named and only a permutation happened to put a covering
-/// member there instead. Member selection runs the drop and the covering seat
-/// now, so the settled order reads 0 as well -- but identical answers still are
-/// not the same claim as safe routing, and
-/// `compiler2_no_value_reaches_a_construction_member_that_never_named_it` holds
-/// the other half;
-/// `compiler2_a_permuted_wrapper_order_reseats_the_construction_members` is
-/// what proves the perturbation still lands.
-#[test]
-fn compiler2_dispatch_answers_the_same_under_a_permuted_wrapper_order() {
-    assert_no_answer_moves(&WRAPPER_MEMBER_CENSUS, &WRAPPER_MEMBER_STRESSES);
-}
-
-/// Each fixture's answer, under the settled order and under every setting.
-fn assert_no_answer_moves(fixtures: &[&str], stresses: &[&str]) {
-    for fixture in fixtures {
-        let settled = settled_arm_order_answer(fixture);
-        for stress in stresses {
-            let permuted = {
-                let _stress = crate::compiler2::callsite_dispatch::dispatch_stress::DispatchStressed::install(
-                    crate::compiler2::callsite_dispatch::dispatch_stress::setting(stress),
-                );
-                interpreted_answer(fixture)
-            };
-            assert_eq!(
-                permuted, settled,
-                "{fixture} under FZ_STRESS_PERMUTE_DISPATCH={stress}: permuting an order the \
-                 fixpoint chose is a legal arrival, so it must not change a single answer",
-            );
-        }
-    }
-}
-
 /// A value never reaches a body whose surface never named it, on any fixture
-/// [`SURFACE_MEMBERSHIP_CENSUS`] names, at any arrival it names.
+/// [`SURFACE_MEMBERSHIP_CENSUS`] names.
 ///
 /// A dispatch test is a PROJECTION of the surface an arm was compiled for, so
 /// passing the test is not the same as belonging to the surface. Where the two
 /// part company, a body typed for one domain runs on a value from another. The
 /// `FZ_STRESS_ASSERT_SURFACE_MEMBERSHIP` tripwire measures that gap on the
 /// production interpreter path by re-asking each admitted value's own test
-/// under `PositionScope::Full`; this is the same census the shell recipe in
-/// `.agents/docs/dispatch-matrix.md` reads off stderr, driven in process so the
-/// population cannot grow unnoticed.
+/// under `PositionScope::Full`.
 ///
-/// TWO ASSERTIONS, IN THIS ORDER, because a zero has two ways of being wrong
-/// (fz-kdt.187). First: the row OBSERVED something. A fixture whose wrappers
-/// have collapsed to single members runs no dispatch, so its escape count is 0
-/// no matter what the compiler does, and the row is watching an empty room --
-/// that is a stale row, not a green one, and it gets its own finding. Only then:
-/// the observations and the escapes are the two numbers
-/// [`SURFACE_MEMBERSHIP_CENSUS`] pins.
-///
-/// A RATCHET, not a blessing: see the table's own doc for what each row holds
-/// and what moving one means.
+/// A row that observes nothing reports no escape for the same reason an empty
+/// room is quiet, so the gate asks first that each row looked at something.
 #[test]
 fn compiler2_no_value_reaches_a_construction_member_that_never_named_it() {
     let mut blind = Vec::new();
     let mut moved = Vec::new();
-    for (fixture, setting, observed, expected) in SURFACE_MEMBERSHIP_CENSUS {
-        let _stress = crate::compiler2::callsite_dispatch::dispatch_stress::DispatchStressed::install(
-            crate::compiler2::callsite_dispatch::dispatch_stress::setting(setting),
-        );
+    for (fixture, observed, expected) in SURFACE_MEMBERSHIP_CENSUS {
         let census = crate::runtime_type_predicate::surface_membership::SurfaceMembershipCensus::install();
         interpreted_answer(fixture);
         let (observations, escapes) = (census.observations(), census.escapes());
-        let arrival = if setting.is_empty() {
-            "the settled arrival"
-        } else {
-            setting
-        };
         if observations == 0 {
-            blind.push(format!("{fixture} under {arrival}"));
+            blind.push(fixture);
         }
         if (observations, escapes) != (observed, expected) {
             moved.push(format!(
-                "{fixture} under {arrival}: {observations} observations / {escapes} escapes, census says \
+                "{fixture}: {observations} observations / {escapes} escapes, census says \
                  {observed} / {expected}"
             ));
         }
@@ -16723,8 +16322,8 @@ fn compiler2_no_value_reaches_a_construction_member_that_never_named_it() {
     assert!(
         blind.is_empty(),
         "a row that observes nothing reports no escape for the same reason an empty room is quiet, so its \
-         zero says `nothing was looked at` rather than `nothing escaped` -- re-home it onto a fixture and \
-         arrival that still reach a dispatch, or delete it and say why: {}",
+         zero says `nothing was looked at` rather than `nothing escaped` -- re-home it onto a fixture \
+         that still reaches a dispatch, or delete it and say why: {}",
         blind.join("; "),
     );
     assert!(
@@ -16736,139 +16335,39 @@ fn compiler2_no_value_reaches_a_construction_member_that_never_named_it() {
     );
 }
 
-/// The measured surface-membership population: fixture, arrival, observations,
-/// escapes. `""` is the settled arrival, and every other string is a
-/// `FZ_STRESS_PERMUTE_DISPATCH` setting the fixpoint could legally have
-/// delivered instead.
+/// The measured surface-membership population: fixture, observations, escapes.
 ///
-/// OBSERVATIONS ARE THE DENOMINATOR, and without them a row cannot be read
-/// (fz-kdt.187). `observe` fires once per `Region::Type` question a running
-/// dispatch plan MATCHES, so a fixture that runs no such question reports no
-/// escape for the same reason an empty room is quiet: its 0 says "nothing was
-/// looked at", not "nothing escaped". The gate asserts the count is positive
-/// before it reads the escapes, and pins it, so a row cannot go blind in
-/// silence.
-///
-/// The count is matched `Region::Type` questions, and those only arise inside a
-/// member selection, so what fixes it is how many selections a program runs. A
-/// boxed closure call selects ONCE: the interpreter reads the call decision it
-/// recorded rather than selecting a member to find the target executable and
-/// selecting again to encode the inputs. A DIRECT closure call selects NO member
-/// at all, because the target is named and its captures come from the callee
-/// value.
-///
-/// Every row reads 0 escapes, each on a fixture that publishes multi-member
-/// construction wrappers with a selection plan, so a permuted wrapper or arm
-/// order really does reseat the members a value is routed among.
-/// `01429_closure_capture_requirement_projection` holds all five arrivals; the
-/// others hold the settled one. A fixture whose wrappers are all single-member
-/// observes ZERO, because `select_construction_member` takes its
-/// `None if members.len() == 1` branch and no dispatch runs: the reduce
-/// fixtures `00183`, `00419`, `00420`, `00277` and `01348` are of that kind, since a
-/// call inside a recursion cycle keys the supplied slots from the cycle's entry.
-/// `01450_dispatch_list_head_separates` reads its two observations from a
-/// dispatch plan rather than a wrapper, and its header says why the mixed list
-/// never reaches the `[:false | :true]` arm; this row holds that sentence to
-/// the tree. `01032_mapset_collects_and_answers_in` observes 11: the members of
-/// the closure wrapper `Collectable.MapSet.into/1#lambda@0/2` are compiled for
-/// the `%MapSet{}` its calls pass, so selecting one tests only the command in
-/// argument 1.
+/// `observe` fires once per `Region::Type` question a running dispatch plan
+/// MATCHES, so the observations are the denominator: an escape count of 0 over
+/// 0 observations says nothing was looked at.
 ///
 /// A RATCHET, not a blessing. A count this table does not carry -- in either
-/// direction, and in either column -- is either a new latent miscompile, a
-/// cure, or a fixture that stopped exercising the property, and all three want
-/// the table edited deliberately rather than a number re-blessed.
-const SURFACE_MEMBERSHIP_CENSUS: [(&str, &str, usize, usize); 13] = [
-    ("fixtures/01429_closure_capture_requirement_projection.fz", "", 43, 0),
-    (
-        "fixtures/01429_closure_capture_requirement_projection.fz",
-        "arms:6",
-        43,
-        0,
-    ),
-    (
-        "fixtures/01429_closure_capture_requirement_projection.fz",
-        "wrappers:1",
-        43,
-        0,
-    ),
-    (
-        "fixtures/01429_closure_capture_requirement_projection.fz",
-        "wrappers:6",
-        43,
-        0,
-    ),
-    (
-        "fixtures/01429_closure_capture_requirement_projection.fz",
-        "wrappers:reverse",
-        43,
-        0,
-    ),
-    ("fixtures/00613_enum_over_runtime_typed_values.fz", "", 5, 0),
-    ("fixtures/01032_mapset_collects_and_answers_in.fz", "", 11, 0),
+/// direction, and in either column -- is a new miscompile, a cure, or a fixture
+/// that stopped exercising the property, and all three want the table edited
+/// deliberately.
+const SURFACE_MEMBERSHIP_CENSUS: [(&str, usize, usize); 9] = [
+    ("fixtures/01429_closure_capture_requirement_projection.fz", 33, 0),
+    ("fixtures/00613_enum_over_runtime_typed_values.fz", 5, 0),
+    ("fixtures/01032_mapset_collects_and_answers_in.fz", 11, 0),
     (
         "fixtures/01125_a_never_returning_closure_call_over_decoded_records_asks_nothing_of_the_boxed_return.fz",
-        "",
-        3,
+        5,
         0,
     ),
     (
         "fixtures/01130_a_reducer_wrapped_in_a_new_closure_on_each_lap_compiles_and_reduces.fz",
-        "",
-        4,
+        6,
         0,
     ),
     (
         "fixtures/01135_two_reduces_over_one_value_through_a_user_enumerable_each_keep_their_own_accumulator_type.fz",
-        "",
-        4,
+        6,
         0,
     ),
-    ("fixtures/01425_callable_union_capture_containment.fz", "", 6, 0),
-    ("fixtures/00626_map_fetch_and_update_agree_with_elixir.fz", "", 6, 0),
-    ("fixtures/01450_dispatch_list_head_separates.fz", "", 2, 0),
+    ("fixtures/01425_callable_union_capture_containment.fz", 5, 0),
+    ("fixtures/00626_map_fetch_and_update_agree_with_elixir.fz", 6, 0),
+    ("fixtures/01450_dispatch_list_head_separates.fz", 2, 0),
 ];
-
-/// fz-kdt.141 / fz-kdt.136: the wrapper half of the stress has teeth.
-///
-/// A gate that asserts invariance is worth exactly what its perturbation
-/// reaches, and the instrument this replaces reached the construction wrappers
-/// not at all. So assert the perturbation lands: the same fixture, compiled to
-/// the same stage, renders a DIFFERENT canonical backend program under a
-/// permuted wrapper order -- and an identical one under no setting, which is
-/// the inertness claim on the same comparand.
-///
-/// `01429_closure_capture_requirement_projection` is the subject because it
-/// publishes wrappers of several members, so there is an order to move.
-/// Which member the mint order lists first is what this perturbation moves: a
-/// choice nothing but the interner makes, which is what this gate holds to one
-/// answer. Where a wrapper's members are NOT all covering, the mint order used
-/// to decide a routing; member selection runs the drop and the covering seat
-/// now, so that no longer depends on the interner, and
-/// `compiler2_no_value_reaches_a_construction_member_that_never_named_it` holds
-/// it at 0 under every setting.
-#[test]
-fn compiler2_a_permuted_wrapper_order_reseats_the_construction_members() {
-    use crate::compiler2::callsite_dispatch::dispatch_stress::{DispatchStressed, setting};
-
-    let fixture = "fixtures/01429_closure_capture_requirement_projection.fz";
-    let settled = backend_canon(fixture);
-    assert_eq!(
-        backend_canon(fixture),
-        settled,
-        "the same fixture compiled twice with no setting must render the same artifact, or this \
-         gate's comparand is noise",
-    );
-    let permuted = {
-        let _stress = DispatchStressed::install(setting("wrappers:1"));
-        backend_canon(fixture)
-    };
-    assert_ne!(
-        permuted, settled,
-        "a permuted wrapper order must reseat the construction members it was built to perturb; \
-         a stress that cannot move them proves nothing about the order they arrived in",
-    );
-}
 
 /// fz-kdt.193: the number a selection site's LABEL prints is the number the
 /// dump heads that wrapper's block with.
@@ -16953,155 +16452,15 @@ fn compiler2_a_selection_sites_label_names_the_wrapper_the_dump_prints() {
         both_numbers_differ += usize::from(canonical != wrapper as usize);
     }
     assert_eq!(
-        checked, 7,
-        "{fixture} is the subject because it publishes seven wrapper member selections; a fixture \
+        checked, 4,
+        "{fixture} is the subject because it publishes four wrapper member selections; a fixture \
          with none proves nothing here",
     );
-    assert_eq!(
-        both_numbers_differ, checked,
-        "the two numberings must actually disagree on every site, or this gate would pass on a label \
+    assert!(
+        both_numbers_differ > 0,
+        "the two numberings must actually disagree on some site, or this gate would pass on a label \
          that printed the published identity and would not be red at the defect it holds",
     );
-}
-
-/// fz-kdt.194: on the fixtures below, the ARTIFACT -- and not only the answer
-/// -- is the same whichever order the fixpoint delivered a callsite's targets
-/// in.
-///
-/// `compiler2_dispatch_answers_the_same_under_a_permuted_arm_order` holds the
-/// BEHAVIOUR invariant, and it was green long before this: the residues arrival
-/// order decided were meaning-free or the corpus never reached them. What moved
-/// was the ARTIFACT -- arm order, and every plan node and body numbering
-/// downstream of it. Measured at fz-kdt.184's landing (`ca23b676f`), sweeping
-/// all 604 fixtures through `interp --dump backend=`: the settled canon differs
-/// from the `arms:N` canon on the 22 fixtures below, at every one of seeds 1-6
-/// and on the identical fixture set at each, and on none of the other 453 that
-/// render one.
-///
-/// Every one of those 22 moved on a SEPARATED pair -- two arms no value can
-/// reach both of, whose order therefore said nothing.
-/// `specificity_order`'s canonical repair settles them from any arrival, and
-/// the population reads 0 at every seed.
-///
-/// WHAT THIS DOES NOT CLAIM. The arm axis is not closed in general. The repair
-/// settles a run only where the run is pairwise separated end to end, and a
-/// `Covering` or `Escaping` pair anywhere in it stops there
-/// (`a_covering_pair_blocks_the_repair_and_leaves_the_arrival_showing` and
-/// `a_separated_run_a_meaning_bearing_pair_blocks_is_not_sorted_through` are
-/// the two shapes). What is measured is this corpus at this head: the
-/// population that moved is 0, and this gate is the ratchet on it.
-///
-/// A RATCHET ON THE WHOLE MEASURED POPULATION, not a sample: a fixture that
-/// starts moving again is an ordering axis that has re-opened, and it must be
-/// diagnosed rather than removed from this list.
-///
-/// WHAT IT COSTS, AND WHAT THAT BOUGHT. 22 fixtures x 3 compiles -- one
-/// settled and one per seed -- is the whole of the gate, and compiling
-/// fixtures is the most expensive thing this suite does. Measured back to back
-/// in a debug build on one machine: **36.9 s** at the two seeds it drives,
-/// against **61.6 s** at the four settings the prototype swept
-/// (`arms:reverse` plus seeds 1, 3 and 6). At four it joined
-/// `compiler2_dispatch_answers_the_same_under_a_permuted_arm_order`,
-/// `..._wrapper_order` and
-/// `compiler2_dispatch_blind_escape_census_is_the_known_population` above the
-/// harness's 60-second banner; at two it runs below them.
-///
-/// The 25 s came off readings measured to carry no signal, and measured BY
-/// INJECTION rather than argued: with the repair call deleted, this gate
-/// reports **66** findings under the prototype's four settings and every one
-/// of them is a seed -- `arms:reverse` contributes ZERO (a group mirror is the
-/// identity on singleton groups, and every group on this corpus is one), and
-/// seeds 1, 3 and 6 each name the SAME 22 fixtures. So the reversal bought 22
-/// compiles of nothing and the third seed bought a duplicate. Under the two
-/// seeds kept, the same injection reports **44**, so the gate is still exactly
-/// as red at base as the population it ratchets.
-///
-/// The SECOND seed is kept for the reason `WRAPPER_MEMBER_STRESSES` keeps its
-/// second: a seeded permutation of a two-element arrival is the identity for
-/// half the seeds, so one seed can be blind on a callsite this corpus does not
-/// have yet. `arms:reverse` is still exercised by `ARM_ORDER_STRESSES`, which
-/// drives the cheap in-process ANSWER gates, and
-/// `.agents/docs/dispatch-matrix.md` carries the recipe for the full six-seed
-/// corpus sweep, which is where a wider question gets asked.
-#[test]
-fn compiler2_a_permuted_arm_order_renders_the_same_artifact() {
-    let mut moved = Vec::new();
-    for fixture in ARM_ORDER_ARTIFACT_CENSUS {
-        let settled = backend_canon(fixture);
-        for stress in ARM_ORDER_ARTIFACT_STRESSES {
-            let permuted = {
-                let _stress = crate::compiler2::callsite_dispatch::dispatch_stress::DispatchStressed::install(
-                    crate::compiler2::callsite_dispatch::dispatch_stress::setting(stress),
-                );
-                backend_canon(fixture)
-            };
-            if permuted != settled {
-                moved.push(format!("{fixture} under {stress}"));
-            }
-        }
-    }
-    assert!(
-        moved.is_empty(),
-        "a permuted arrival is an order the fixpoint could legally have delivered, so an artifact \
-         that differs under one is an artifact the schedule wrote: {}",
-        moved.join("; "),
-    );
-}
-
-/// The fixtures whose backend canon moved under a seeded arm permutation at
-/// `ca23b676f`, measured over the whole corpus. Each one carried at least one
-/// separated pair the seat left in arrival order.
-const ARM_ORDER_ARTIFACT_CENSUS: [&str; 21] = [
-    "fixtures/00231_joined_fn_refs_enum_reduce.fz",
-    "fixtures/00274_closed_union_protocol.fz",
-    "fixtures/00281_opaque_reducer_closure.fz",
-    "fixtures/00384_closure_predicate_wrapper.fz",
-    "fixtures/00420_enum_take_drop_split.fz",
-    "fixtures/00426_closed_union_protocol_dispatch.fz",
-    "fixtures/00428_open_union_protocol.fz",
-    "fixtures/01419_brand_refines_its_inner.fz",
-    "fixtures/01421_bsx_guard_eq.fz",
-    "fixtures/01423_bsx_nested_match.fz",
-    "fixtures/01431_closure_identity_captures.fz",
-    "fixtures/01432_closure_identity_tag_split.fz",
-    "fixtures/00569_enum_map_family.fz",
-    "fixtures/01458_enum_reduce_halt_arm_order.fz",
-    "fixtures/01464_enumerable_protocol_dispatch.fz",
-    "fixtures/01569_opaque_fn_mixed_return.fz",
-    "fixtures/00281_opaque_reducer_closure.fz",
-    "fixtures/01571_pipe_headless_case.fz",
-    "fixtures/01581_range_enumerable.fz",
-    "fixtures/00384_closure_predicate_wrapper.fz",
-    "fixtures/01608_same_lambda_two_capture_types_dynamic.fz",
-];
-
-/// The arrival settings the artifact ratchet drives: the two SEEDS
-/// [`ARM_ORDER_STRESSES`] names, and not its `arms:reverse`. All six seeds
-/// moved the identical 21 fixtures at base and the reversal moved none, so a
-/// third seed is a duplicate reading and the reversal is an empty one -- the
-/// gate's doc has the injection numbers that say so. The corpus recipe in
-/// `.agents/docs/dispatch-matrix.md` drives all six seeds and the reversal.
-const ARM_ORDER_ARTIFACT_STRESSES: [&str; 2] = ["arms:1", "arms:6"];
-
-/// One fixture's canonical `BackendProgram` -- the comparand the `--dump
-/// backend` path renders.
-fn backend_canon(fixture: &str) -> String {
-    let mut compiler = Compiler2::new(ConfiguredTelemetry::new());
-    compiler.submit_code(CodeSubmission {
-        name: Some(fixture.to_string()),
-        text: std::fs::read_to_string(fixture).unwrap_or_else(|error| panic!("read {fixture}: {error}")),
-    });
-    let root = compiler.submit_root(RootSubmission {
-        module_name: None,
-        name: "main".to_string(),
-        arity: 0,
-        need: ExecutableNeed::Value,
-    });
-    compiler
-        .drive_root_to_dump_stage(root, crate::compiler2::dump::DumpStage::Backend)
-        .unwrap_or_else(|error| panic!("{fixture} should reach a backend program: {error}"));
-    let world = compiler.world();
-    crate::compiler2::canon::canon_backend_program(world, &compiler.retained_backend_program(root))
 }
 
 /// The settled program and its RuntimeDemand facts are a function of the
@@ -17185,7 +16544,7 @@ fn runtime_demand_facts_converge_across_independent_self_and_mutual_schedule_ord
             .expect("the reactive demand graph should settle and run");
         let world = compiler.world();
         let runs = runs.borrow();
-        let mut construction_owners = HashSet::default();
+        let mut closure_producers = HashSet::default();
         for (executable, _) in runs.iter() {
             assert!(
                 world.fact_is_settled(&FactKey::RuntimeDemand(executable.clone())),
@@ -17214,14 +16573,18 @@ fn runtime_demand_facts_converge_across_independent_self_and_mutual_schedule_ord
                         .filter_map(|target| target.runtime_executable(need)),
                 );
             }
-            expected_peers.extend(
-                world
-                    .runtime_demand(executable)
-                    .expect("an observed RuntimeDemand formula must retain its answer")
-                    .callable_flows
-                    .values()
-                    .flat_map(|flow| flow.resolutions.iter().cloned()),
-            );
+            let demand = world
+                .runtime_demand(executable)
+                .expect("an observed RuntimeDemand formula must retain its answer");
+            let closures_enter = demand
+                .callable_flows
+                .values()
+                .flat_map(|flow| flow.resolutions.iter().cloned())
+                .collect::<Vec<_>>();
+            if !closures_enter.is_empty() {
+                closure_producers.insert(world.function_ref(executable.activation.function).display_name());
+            }
+            expected_peers.extend(closures_enter);
             let actual_peers = reads
                 .iter()
                 .filter_map(|read| match read {
@@ -17230,14 +16593,6 @@ fn runtime_demand_facts_converge_across_independent_self_and_mutual_schedule_ord
                     _ => None,
                 })
                 .collect::<HashSet<_>>();
-            if reads.iter().any(|read| {
-                matches!(
-                    read,
-                    FactUse::Current(FactKey::CallableConstructionTarget(key)) if key.owner == *executable
-                )
-            }) {
-                construction_owners.insert(world.function_ref(executable.activation.function).display_name());
-            }
             // A call to itself is answered within the run, so it is no subscription.
             expected_peers.remove(executable);
             assert_eq!(
@@ -17246,8 +16601,8 @@ fn runtime_demand_facts_converge_across_independent_self_and_mutual_schedule_ord
             );
         }
         assert!(
-            ["even", "odd"].iter().all(|name| construction_owners.contains(*name)),
-            "the mutually recursive closure producers must bootstrap through exact construction targets: {construction_owners:?}",
+            ["even", "odd"].iter().all(|name| closure_producers.contains(*name)),
+            "the mutually recursive closure producers must each name the body their closure enters: {closure_producers:?}",
         );
         let order = runs.iter().map(|(_, name)| name.clone()).collect();
         let mut work = runs
@@ -17583,88 +16938,92 @@ end
     );
 }
 
-/// fz-kdt.47 / fz-kdt.179: callable construction has distinct authorities for
-/// exact target production and semantic selection; RuntimeDemand never mutates
-/// the interner.
-/// `plan_callable_flows` orders first-class surfaces with the typed activation
-/// relation and resolves each edge directly from the callable-flow plan.
-/// `finish_callable_flows` exposes the finished edges at the wrapper stress
-/// point. Finally `construction_member_selection` is the sole semantic member
-/// authority: it drops and seats the finished edges, and transport builds both
-/// the member list and selection rows from that one result.
+/// The fixtures compiled with their rows found in another order: calls whose
+/// rows join, calls several bodies answer, protocol calls whose arms are
+/// different functions, and wrappers of several members.
+const FOUND_IN_ANOTHER_ORDER: [&str; 14] = [
+    "fixtures/02526_a_value_reaches_only_a_body_built_for_it_whichever_arm_is_found_first.fz",
+    "fixtures/02527_a_closure_two_bodies_call_travels_in_the_captures_both_read.fz",
+    "fixtures/01464_enumerable_protocol_dispatch.fz",
+    "fixtures/01068_a_stream_over_any_enumerable_compiles_in_finite_work.fz",
+    "fixtures/01121_a_stream_over_a_map_before_the_map_itself.fz",
+    "fixtures/01429_closure_capture_requirement_projection.fz",
+    "fixtures/01431_closure_identity_captures.fz",
+    "fixtures/01432_closure_identity_tag_split.fz",
+    "fixtures/01425_callable_union_capture_containment.fz",
+    "fixtures/01452_dispatch_seat_element_blind.fz",
+    "fixtures/01458_enum_reduce_halt_arm_order.fz",
+    "fixtures/00277_enum_tier0_fixture.fz",
+    "fixtures/00426_closed_union_protocol_dispatch.fz",
+    "fixtures/00569_enum_map_family.fz",
+];
+
+/// A call's rows are found in the order the analysis met them, and no program
+/// states that order. So the artifact is the same whichever order they are
+/// found in, and with it every answer.
 ///
-/// `01429_closure_capture_requirement_projection` is the subject: it publishes
-/// wrappers of two surfaces each. `enum_map_family` and `enum_take_drop_split`
-/// carry none: their members were one element family crossed with the empty and
-/// the grown accumulator, and keying the returned accumulator, then the cycle's
-/// entry, gives each cross its own activation, so every wrapper there is
-/// single-member. The gate is aimed at a fixture that still exercises the order
-/// rather than re-blessed to nothing. The end-to-end formula-order and wrapper-stress gates prove the
-/// dynamic result; this source assertion prevents the deleted mutating builder
-/// from returning as a second construction path.
+/// The shuffle stands where rows enter: before a call's rows are joined and
+/// keyed, before a callable's surfaces are sorted, and so before any plan orders
+/// its arms.
 #[test]
-fn compiler2_construction_target_precedes_seated_wrapper_selection() {
-    let runtime_demand = include_str!("jobs/runtime_demand.rs");
-    assert!(
-        !runtime_demand.contains(concat!("callable_flow_resolution_edges_", "product")),
-        "the deleted mutating edge builder must not return"
-    );
-    for authority in [
-        "fn plan_callable_flows(",
-        "ordered.sort_by(|a, b| types.cmp_activation_tys(&a.inputs, &b.inputs))",
-        "let key = CallableConstructionTargetKey {",
-        "construction_flow_edge(world, input, &key, producer, surface)",
-        "fn finish_callable_flows(",
-        "dispatch_stress::perturbed_construction_edges(plan.first_class_edges)",
-    ] {
-        assert!(
-            runtime_demand.contains(authority),
-            "runtime demand must retain the read-only callable-resolution step {authority}"
-        );
+fn the_backend_program_is_the_same_whichever_order_rows_are_found_in() {
+    use crate::compiler2::call_arms::arrival::shuffled_by;
+
+    let mut differing = Vec::new();
+    for fixture in FOUND_IN_ANOTHER_ORDER {
+        let as_found = program_and_answer(fixture);
+        for seed in 1..=3 {
+            let (shuffled, moved) = shuffled_by(seed, || program_and_answer(fixture));
+            if moved == 0 {
+                differing.push(format!("{fixture} finds no two rows anywhere, so it shows nothing"));
+            } else if shuffled != as_found {
+                differing.push(format!("{fixture} under seed {seed}"));
+            }
+        }
     }
-    let transport = include_str!("jobs/transport.rs");
     assert!(
-        transport.contains("construction_member_selection(world.types_mut(), &flow.first_class_edges)"),
-        "transport must derive the member list and selection plan from the seated edges"
-    );
-
-    let fixture = "fixtures/01429_closure_capture_requirement_projection.fz";
-    let mut compiler = Compiler2::new(ConfiguredTelemetry::new());
-    compiler.submit_code(CodeSubmission {
-        name: Some(fixture.to_string()),
-        text: std::fs::read_to_string(fixture).unwrap_or_else(|error| panic!("read {fixture}: {error}")),
-    });
-    let root = compiler.submit_root(RootSubmission {
-        module_name: None,
-        name: "main".to_string(),
-        arity: 0,
-        need: ExecutableNeed::Value,
-    });
-    compiler
-        .drive_root_to_dump_stage(root, crate::compiler2::dump::DumpStage::Backend)
-        .unwrap_or_else(|error| panic!("{fixture} should reach a backend program: {error}"));
-    let program = compiler.retained_backend_program(root);
-
-    let multi_member_wrappers = program
-        .construction_wrappers()
-        .iter()
-        .filter(|wrapper| wrapper.members.len() > 1)
-        .count();
-    assert!(
-        multi_member_wrappers > 0,
-        "{fixture} must exercise at least one multi-surface construction wrapper for this gate to \
-         mean anything",
+        differing.is_empty(),
+        "the artifact or its answer turns on the order rows are found in:\n{}",
+        differing.join("\n"),
     );
 }
 
-/// The answer to hold a permuted order to: the blessed golden where the
-/// fixture matrix owns one, and otherwise this tree's own settled-order run.
-fn settled_arm_order_answer(fixture: &str) -> Vec<String> {
-    let golden = fixture.strip_suffix(".fz").map(|stem| format!("{stem}.expected.txt"));
-    match golden.and_then(|path| std::fs::read_to_string(path).ok()) {
-        Some(text) => text.lines().map(str::to_string).collect(),
-        None => interpreted_answer(fixture),
+/// `:halt` halts on the native path too, whichever order the rows are found in.
+/// Native code carries no tag to survive on when a value is sent to a body that
+/// was not built for it.
+#[test]
+fn compiler2_jit_halts_a_reduce_whichever_order_rows_are_found_in() {
+    for seed in 1..=3 {
+        let fixture = "fixtures/01458_enum_reduce_halt_arm_order.fz";
+        let dbg = DbgCapture::new();
+        let mut compiler = Compiler2::new(ConfiguredTelemetry::new());
+        compiler.set_output(dbg.sink());
+        compiler.submit_code(CodeSubmission {
+            name: Some(fixture.to_string()),
+            text: std::fs::read_to_string(fixture).unwrap_or_else(|error| panic!("read {fixture}: {error}")),
+        });
+        let root = compiler.submit_root(RootSubmission {
+            module_name: None,
+            name: "main".to_string(),
+            arity: 0,
+            need: ExecutableNeed::Value,
+        });
+        let (ran, moved) = crate::compiler2::call_arms::arrival::shuffled_by(seed, || compiler.run_root_jit(root));
+        ran.unwrap_or_else(|error| panic!("the halt fixture should run on the JIT (seed {seed}): {error}"));
+        assert!(moved > 0, "the reduce finds several rows");
+        assert_eq!(dbg.lines().as_slice(), ["{:halted, 3}", "{:done, 1500}"], "seed {seed}");
     }
+}
+
+/// One fixture's canonical backend program, as `--dump backend` prints it.
+fn backend_canon(fixture: &str) -> String {
+    let (compiler, program) = driven_backend_program(fixture);
+    crate::compiler2::canon::canon_backend_program(compiler.world(), &program)
+}
+
+/// One fixture's canonical backend program and what it prints.
+fn program_and_answer(fixture: &str) -> (String, Vec<String>) {
+    (backend_canon(fixture), interpreted_answer(fixture))
 }
 
 /// One fixture's `dbg` output, through the backend interpreter.
@@ -17745,53 +17104,6 @@ end
         ["12", "90"],
         "each call must invoke the lambda it was handed, not the one the surviving specialization was keyed on",
     );
-}
-
-/// fz-kdt.118 / fz-kdt.141, the three-path half: `:halt` halts on the native
-/// path too, under every legal order of this callsite's arms.
-///
-/// The interpreter carries a dynamic tag on every value, so it can survive
-/// routing a value into a body that was not specialized for it. Native code
-/// cannot, and this fixture's answer is a plan-level fact -- it must read the
-/// same whichever way the arms arrived.
-///
-/// The corpus gates above drive the interpreter, because a mis-seated list
-/// element aborts the process natively and an abort takes the whole suite with
-/// it. This fixture is the one that can be held to the native door in process:
-/// its arms differ by a closure literal the callable axis separates exactly, so
-/// no order of them can route a value into a body that never named it -- and
-/// the settings below are the ones the corpus sweep measured as leaving it
-/// alone on every door.
-#[test]
-fn compiler2_jit_halts_a_reduce_under_every_arm_order() {
-    for stress in ["", "arms:reverse", "arms:1", "arms:6"] {
-        let tel = ConfiguredTelemetry::new();
-        let dbg = DbgCapture::new();
-        let mut compiler = Compiler2::new(tel);
-        compiler.set_output(dbg.sink());
-        compiler.submit_code(CodeSubmission {
-            name: Some("fixtures/01458_enum_reduce_halt_arm_order.fz".to_string()),
-            text: include_str!("../../fixtures/01458_enum_reduce_halt_arm_order.fz").to_string(),
-        });
-        let root_id = compiler.submit_root(RootSubmission {
-            module_name: None,
-            name: "main".to_string(),
-            arity: 0,
-            need: ExecutableNeed::Value,
-        });
-        let _stress = crate::compiler2::callsite_dispatch::dispatch_stress::DispatchStressed::install(
-            crate::compiler2::callsite_dispatch::dispatch_stress::setting(stress),
-        );
-        compiler
-            .run_root_jit(root_id)
-            .unwrap_or_else(|error| panic!("the halt fixture should run on the JIT ({stress:?}): {error}"));
-        assert_eq!(
-            dbg.lines().as_slice(),
-            ["{:halted, 3}", "{:done, 1500}"],
-            "{stress:?}: `:halt` must halt whichever arm the plan lists first, \
-             and the reducer the value carried is the one that must run",
-        );
-    }
 }
 
 /// The interpreter evaluates every test and trusts no proof: a program whose

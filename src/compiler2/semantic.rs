@@ -753,18 +753,50 @@ pub enum UnseenCaller {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct CallableConstructionTargetKey {
+pub struct CallableConstructionTargetsKey {
     pub(crate) owner: ExecutableKey,
     pub(crate) value: ValueId,
-    pub(crate) surface: CallableSurface,
+    /// Every surface the callable is entered at, in semantic order: which of
+    /// them are one body turns on them all.
+    pub(crate) surfaces: Box<[CallableSurface]>,
 }
 
-impl SemanticOrd<Types> for CallableConstructionTargetKey {
+impl CallableConstructionTargetsKey {
+    pub(crate) fn new(
+        types: &Types,
+        owner: ExecutableKey,
+        value: ValueId,
+        surfaces: impl IntoIterator<Item = CallableSurface>,
+    ) -> Self {
+        let mut surfaces = surfaces.into_iter().collect::<Box<[_]>>();
+        #[cfg(test)]
+        super::call_arms::arrival::shuffle(&mut surfaces);
+        surfaces.sort_by(|a, b| types.cmp_activation_tys(&a.inputs, &b.inputs));
+        Self { owner, value, surfaces }
+    }
+}
+
+/// One body a constructed callable enters, and the surface it is entered at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CallableConstructionTarget {
+    pub(crate) surface: CallableSurface,
+    pub(crate) resolution: ExecutableKey,
+}
+
+impl SemanticOrd<Types> for CallableConstructionTargetsKey {
     fn semantic_cmp(&self, other: &Self, types: &Types) -> Ordering {
         self.owner
             .semantic_cmp(&other.owner, types)
             .then_with(|| self.value.cmp(&other.value))
-            .then_with(|| types.cmp_activation_tys(&self.surface.inputs, &other.surface.inputs))
+            .then_with(|| self.surfaces.len().cmp(&other.surfaces.len()))
+            .then_with(|| {
+                self.surfaces
+                    .iter()
+                    .zip(&other.surfaces)
+                    .map(|(a, b)| types.cmp_activation_tys(&a.inputs, &b.inputs))
+                    .find(|order| order.is_ne())
+                    .unwrap_or(Ordering::Equal)
+            })
     }
 }
 

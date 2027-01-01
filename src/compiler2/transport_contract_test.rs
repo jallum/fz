@@ -14,7 +14,7 @@ use super::transport::ExecutableSymbol;
 use super::transport::{BoundaryDescr, LaneId, ShapeDescr, ShapeId, TransportPosition};
 use super::types::Ty;
 use super::{
-    CallableConstructionTargetKey, CodeSubmission, Compiler2, ExecutableKey, ExecutableNeed, ExecutableRuntimeDemand,
+    CallableConstructionTargetsKey, CodeSubmission, Compiler2, ExecutableKey, ExecutableNeed, ExecutableRuntimeDemand,
     FactKey, Job, RootSubmission, RuntimeDemand, ShapeDemand, World,
 };
 use crate::exec::runtime::DbgCapture;
@@ -5570,15 +5570,15 @@ end
             .is_empty(),
         "the escaped-only path must prove construction-fact correlation rather than the direct-target path",
     );
-    let target_key = CallableConstructionTargetKey {
+    let target_key = CallableConstructionTargetsKey {
         owner: owner.clone(),
         value,
-        surface: flow.first_class_edges[0].surface.clone(),
+        surfaces: Box::new([flow.first_class_edges[0].surface.clone()]),
     };
     assert!(
         world
             .job_reads(&Job::DeriveRuntimeDemand(owner))
-            .contains(&FactUse::current(FactKey::CallableConstructionTarget(target_key))),
+            .contains(&FactUse::current(FactKey::CallableConstructionTargets(target_key))),
         "the owner formula must retain the exact construction-target dependency used to select the row",
     );
     let callables = callable_contributions(session);

@@ -42,21 +42,21 @@ const TARGET_FIXTURES: [TargetFixture; 3] = [
     TargetFixture {
         source: "fixtures/00420_enum_take_drop_split.fz",
         golden: "fixtures/00420_enum_take_drop_split.fz",
-        runtime_demand_walks: 631,
+        runtime_demand_walks: 621,
         mainline_runtime_demand_walks: 6252,
         mainline_runtime_demand_door: ObservationDoor::Interp,
     },
     TargetFixture {
         source: "fixtures/00571_enum_predicate_search.fz",
         golden: "fixtures/00571_enum_predicate_search.fz",
-        runtime_demand_walks: 610,
+        runtime_demand_walks: 600,
         mainline_runtime_demand_walks: 6378,
         mainline_runtime_demand_door: ObservationDoor::Interp,
     },
     TargetFixture {
         source: "fixtures/00567_fz_f98_range_map_converges.fz",
         golden: "fixtures/00567_fz_f98_range_map_converges.fz",
-        runtime_demand_walks: 130,
+        runtime_demand_walks: 128,
         mainline_runtime_demand_walks: 2971,
         mainline_runtime_demand_door: ObservationDoor::Run,
     },
@@ -280,7 +280,6 @@ struct ProcessObservation {
     stdout: String,
     stderr: Vec<u8>,
     report: CausalReport,
-    construction_targets: BTreeSet<String>,
     backend: String,
 }
 
@@ -412,22 +411,6 @@ fn compile_process_observation(request: ProcessRequest) -> Result<ProcessObserva
         )
     })?;
 
-    let construction_targets = report
-        .formulas
-        .keys()
-        .filter(|identity| {
-            serde_json::from_str::<serde_json::Value>(identity)
-                .ok()
-                .and_then(|identity| {
-                    identity
-                        .get("kind")
-                        .and_then(serde_json::Value::as_str)
-                        .map(str::to_owned)
-                })
-                .is_some_and(|kind| kind == "DeriveCallableConstructionTarget")
-        })
-        .cloned()
-        .collect();
     let stdout = String::from_utf8(output.stdout).map_err(|error| {
         observation_failure(
             request.spec,
@@ -441,7 +424,6 @@ fn compile_process_observation(request: ProcessRequest) -> Result<ProcessObserva
         stdout,
         stderr: output.stderr,
         report,
-        construction_targets,
         backend: String::from_utf8(backend).map_err(|error| {
             observation_failure(
                 request.spec,
@@ -651,9 +633,8 @@ fn assert_file_contains(path: &Path, needle: &str, context: &str) {
     );
 }
 
-fn public_trace_ratchet(observation: &TargetObservation) -> Result<usize, ObservationFailure> {
+fn public_trace_ratchet(observation: &TargetObservation) -> Result<(), ObservationFailure> {
     let expected = fixture_expected_stdout(observation.fixture.golden);
-    let mut construction_targets = 0;
     for (process, process_observation) in ObservationProcess::ALL.into_iter().zip(&observation.processes) {
         let phase = process.phase();
         let fail =
@@ -695,18 +676,8 @@ fn public_trace_ratchet(observation: &TargetObservation) -> Result<usize, Observ
         {
             return Err(fail(format!("evaluation is unattributed: {unattributed:?}")));
         }
-        if let Some(undefined) = process_observation
-            .construction_targets
-            .iter()
-            .find(|identity| identity.contains("?ty:"))
-        {
-            return Err(fail(format!(
-                "callable-construction target surface has an undefined canonical type: {undefined}"
-            )));
-        }
-        construction_targets += process_observation.construction_targets.len();
     }
-    Ok(construction_targets)
+    Ok(())
 }
 
 fn causal_work_ratchet(observation: &TargetObservation) -> Result<(), ObservationFailure> {
@@ -743,7 +714,7 @@ fn causal_work_ratchet(observation: &TargetObservation) -> Result<(), Observatio
     Ok(())
 }
 
-fn backend_identity_ratchet(observation: &TargetObservation) -> Result<usize, ObservationFailure> {
+fn backend_identity_ratchet(observation: &TargetObservation) -> Result<(), ObservationFailure> {
     let fail =
         |phase, detail| observation_failure(observation.spec, observation.fixture, phase, "backend-identity", detail);
     for (process, process_observation) in ObservationProcess::ALL.into_iter().zip(&observation.processes) {
@@ -760,12 +731,6 @@ fn backend_identity_ratchet(observation: &TargetObservation) -> Result<usize, Ob
     }
 
     let [first, second] = &observation.processes;
-    if first.construction_targets != second.construction_targets {
-        return Err(fail(
-            "cross-process-comparison",
-            "canonical callable-construction target identities differ".to_string(),
-        ));
-    }
     if first.backend != second.backend {
         let divergence = first
             .backend
@@ -781,7 +746,7 @@ fn backend_identity_ratchet(observation: &TargetObservation) -> Result<usize, Ob
             ),
         ));
     }
-    Ok(first.construction_targets.len())
+    Ok(())
 }
 
 fn synthetic_process_observation(fixture: TargetFixture) -> ProcessObservation {
@@ -789,7 +754,6 @@ fn synthetic_process_observation(fixture: TargetFixture) -> ProcessObservation {
         stdout: fixture_expected_stdout(fixture.golden),
         stderr: Vec::new(),
         report: CausalReport::default(),
-        construction_targets: BTreeSet::new(),
         backend: "x".repeat(1_001),
     }
 }
@@ -1420,12 +1384,10 @@ fn target_fixture_public_causal_and_backend_observations_are_reproducible() {
         );
     }
 
-    let mut public_construction_targets = 0;
-    let mut backend_construction_targets = 0;
     for observation in &observations {
-        public_construction_targets += public_trace_ratchet(observation).unwrap_or_else(|error| panic!("{error}"));
+        public_trace_ratchet(observation).unwrap_or_else(|error| panic!("{error}"));
         causal_work_ratchet(observation).unwrap_or_else(|error| panic!("{error}"));
-        backend_construction_targets += backend_identity_ratchet(observation).unwrap_or_else(|error| panic!("{error}"));
+        backend_identity_ratchet(observation).unwrap_or_else(|error| panic!("{error}"));
         for process in &observation.processes {
             let walks = process.report.formula_totals().runtime_demand_evaluations;
             assert_eq!(
@@ -1451,9 +1413,39 @@ fn target_fixture_public_causal_and_backend_observations_are_reproducible() {
             }
         }
     }
+}
+
+/// A callable entered at several surfaces that no call names asks for all of its
+/// targets in one fact. The fact is keyed by those surfaces, so two processes,
+/// each with its own hash seeds and type ids, must name it the same way.
+#[test]
+fn a_callable_entered_at_several_surfaces_is_asked_about_the_same_way_in_every_process() {
+    let asked = || {
+        let log = ScratchPath::new("fz2_construction_targets", ".jsonl");
+        let fixture = "fixtures/01425_callable_union_capture_containment.fz";
+        let output = run_fz2(&[
+            "--log-telemetry".as_ref(),
+            log.as_os_str(),
+            "interp".as_ref(),
+            fixture.as_ref(),
+        ]);
+        assert_successful_stdout(&output, &fixture_expected_stdout(fixture), fixture);
+        let trace = read(&log).expect("read the public trace");
+        CausalReport::derive(&parse_public_trace(&trace))
+            .formulas
+            .into_keys()
+            .filter(|job| job.contains("\"kind\":\"DeriveCallableConstructionTargets\""))
+            .collect::<BTreeSet<_>>()
+    };
+    let (first, second) = (asked(), asked());
+    assert_eq!(first, second, "the surfaces read the same in every process");
     assert!(
-        public_construction_targets > 0 && backend_construction_targets > 0,
-        "the three demand fixtures must carry exact callable targets from public facts into the backend"
+        first.iter().any(|job| job.matches("\"surface\":").count() > 1),
+        "one fact covers several surfaces together: {first:#?}"
+    );
+    assert!(
+        first.iter().all(|job| !job.contains("?ty:")),
+        "every surface's type is named: {first:#?}"
     );
 }
 
@@ -2469,7 +2461,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
         formula_totals,
         FormulaWork {
             evaluations: 625,
-            runtime_demand_evaluations: 60,
+            runtime_demand_evaluations: 59,
             initial: 494,
             content_caused: 129,
             readiness_caused: 0,

@@ -589,8 +589,7 @@ pub(crate) mod surface_membership {
     /// NOT thread ownership -- under `--test-threads=1` libtest runs every
     /// case serially on the main thread, so the thread-local persists between
     /// cases -- it is [`SurfaceMembershipCensus`]'s RAII save/restore: install
-    /// saves both cells and `Drop` restores them (the `dispatch_stress`
-    /// shape, for the same reason).
+    /// saves both cells and `Drop` restores them.
     pub(crate) fn mode() -> Mode {
         MODE.with(|mode| match mode.get() {
             Mode::Unread => {
