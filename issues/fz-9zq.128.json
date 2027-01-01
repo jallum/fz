@@ -9,9 +9,15 @@
   "id": "fz-9zq.128",
   "labels": [],
   "parent": "fz-9zq",
+  "comments": [
+    {
+      "text": "refold_cells is DELETED by fz-naf.10.11.11 (json complete 1798821892; local head 2ed350787 stacked on #1745; suite green without it). This ticket closes with .11 after its merge + a green develop push run (the coordinator closes both together).",
+      "timestamp": "2027-01-01T16:45:15Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "refold_cells is deleted when a cell stores its head and tail only",
   "type": "task",
-  "updated_at": "2026-12-31T20:41:39Z"
+  "updated_at": "2027-01-01T16:45:15Z"
 }
