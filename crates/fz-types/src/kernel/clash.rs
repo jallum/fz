@@ -705,9 +705,9 @@ impl Types {
         if !self.has_vars(&root) {
             return root;
         }
-        for ((parent, guard), projected) in equations.projections {
-            let body = equations.bodies[parent].expect("a projection reads its completed equation");
-            equations.bodies[projected] = Some(self.intersect(body, guard));
+        for projection in std::mem::take(&mut equations.projections_in_creation_order) {
+            let body = equations.bodies[projection.parent].expect("a projection reads its completed equation");
+            equations.bodies[projection.index] = Some(self.intersect(body, projection.guard));
         }
         let bodies: Vec<Ty> = equations
             .bodies
@@ -838,7 +838,15 @@ struct Equations {
     bodies: Vec<Option<Ty>>,
     joined: Vec<Ty>,
     projections: HashMap<(usize, Ty), usize>,
+    projections_in_creation_order: Vec<Projection>,
     reopened: HashMap<(Rc<[Ty]>, Option<Ty>), Ty>,
+}
+
+/// The equation at `index` is the part of the equation at `parent` that `guard` admits.
+struct Projection {
+    parent: usize,
+    guard: Ty,
+    index: usize,
 }
 
 impl Equations {
@@ -858,6 +866,8 @@ impl Equations {
         }
         let (index, reference) = self.bind(types);
         self.projections.insert((parent, guard), index);
+        self.projections_in_creation_order
+            .push(Projection { parent, guard, index });
         reference
     }
 
