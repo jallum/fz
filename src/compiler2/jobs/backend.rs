@@ -1626,6 +1626,7 @@ fn collect_region_atoms(world: &mut World, region: &Region<Ty>, names: &mut Exec
         | Region::MapKeyPresent {
             key: ComparisonValue::Pinned(_) | ComparisonValue::Subject(_),
         }
+        | Region::IntegerIn(_)
         | Region::TupleArity(_)
         | Region::Arity(_)
         | Region::MapSize(_)

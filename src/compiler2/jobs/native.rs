@@ -4993,6 +4993,15 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 );
                 var
             }
+            Region::IntegerIn(values) => {
+                // A tuple held as lanes is no integer.
+                if let NativeBoundValue::Transport { .. } = self.dispatch_subject_value(ctx, plan, state, subject)? {
+                    return Ok(RegionOutcome::Answer(DispatchAnswer::Static(false)));
+                }
+                let subject = self.dispatch_subject_var(ctx, plan, state, subject)?;
+                let (var, _) = ctx.emit_let(Prim::IntegerIn(subject, values.clone()), self.world.types_mut().bool());
+                var
+            }
             Region::Guard(guard) => {
                 let expr = plan.guards.get(guard.0 as usize).ok_or_else(|| {
                     incomplete_native_program(

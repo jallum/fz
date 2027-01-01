@@ -29,8 +29,8 @@ use super::{
 };
 use crate::ast::{BinOp, CallableName, Expr, Spanned, UnOp, Var};
 use crate::dispatch_matrix::{
-    ComparisonValue, GroundValue, ProjectedProperty, ProjectionKind, Region, RegionPredicate, RegionQuestion, Subject,
-    SubjectId, SubjectSource,
+    ComparisonValue, GroundValue, IntegerSet, ProjectedProperty, ProjectionKind, Region, RegionPredicate,
+    RegionQuestion, Subject, SubjectId, SubjectSource,
 };
 use crate::fast_hash::HashMap;
 
@@ -321,7 +321,7 @@ impl<TypeHandle: Clone + PartialEq> Alternatives<TypeHandle> {
         let ways: Vec<_> = sides.iter().flat_map(|side| side.ways.iter().cloned()).collect();
         let live: Vec<_> = ways.iter().filter(|way| way.refused.is_none()).collect();
         if live.len() > MAX_ALTERNATIVES {
-            return Self::type_union(&live, union);
+            return Self::type_union(&live, union).or_else(|| Self::integer_union(&live));
         }
         if live.is_empty() {
             return Some(last.clone());
@@ -360,6 +360,41 @@ impl<TypeHandle: Clone + PartialEq> Alternatives<TypeHandle> {
         let mut way = Conjunction::default();
         way.ask(RegionQuestion::new(RegionPredicate::new(subject, union(&regions)?)));
         Some(Self::single(way))
+    }
+}
+
+impl<TypeHandle: Clone + PartialEq> Alternatives<TypeHandle> {
+    /// Ways that each ask one subject whether it is one integer, or one of
+    /// several, as the one question whether it is one of all of them: what an
+    /// `or` of `===` tests against integer constants asks. `None` when any way
+    /// asks anything else.
+    fn integer_union(ways: &[&Conjunction<TypeHandle>]) -> Option<Self> {
+        let subject = ways.first()?.questions.first()?.predicate.subject;
+        let sets = ways
+            .iter()
+            .map(|way| match way.questions.as_slice() {
+                [question] if way.cannot_raise() && question.predicate.subject == subject => {
+                    integers_asked(&question.predicate.region)
+                }
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let values = sets.iter().fold(IntegerSet::new([]), |all, set| all.union(set));
+        let mut way = Conjunction::default();
+        way.ask(RegionQuestion::new(RegionPredicate::new(
+            subject,
+            Region::IntegerIn(values),
+        )));
+        Some(Self::single(way))
+    }
+}
+
+/// The integers a question admits, when it admits integers and nothing else.
+fn integers_asked<TypeHandle>(region: &Region<TypeHandle>) -> Option<IntegerSet> {
+    match region {
+        Region::Equal(ComparisonValue::Const(GroundValue::Int(value))) => Some(IntegerSet::new([*value])),
+        Region::IntegerIn(values) => Some(values.clone()),
+        _ => None,
     }
 }
 
@@ -1420,6 +1455,7 @@ fn decide_at_constant<TypeHandle, F: PatternResolver<TypeHandle>>(
 ) -> Option<Asked<TypeHandle>> {
     let verdict = match region {
         Region::Equal(ComparisonValue::Const(constant)) => constant == value,
+        Region::IntegerIn(values) => matches!(value, GroundValue::Int(int) if values.contains(*int)),
         Region::ByteSize(size) => match value {
             GroundValue::Binary(bytes) | GroundValue::Utf8Binary(bytes) => bytes.len() == *size as usize,
             _ => false,

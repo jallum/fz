@@ -16338,6 +16338,7 @@ fn unreadable_reason(plan: &PatternDispatchPlan<Ty>, bodies: &[u32]) -> Option<&
             let variant = match &question.predicate.region {
                 Region::Type(_) => continue,
                 Region::Equal(_) => "Region::Equal",
+                Region::IntegerIn(_) => "Region::IntegerIn",
                 Region::TupleArity(_) => "Region::TupleArity",
                 Region::List(_) => "Region::List",
                 Region::MapKind => "Region::MapKind",

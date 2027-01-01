@@ -1,7 +1,9 @@
 use super::*;
 use crate::ast::{BitType, Pattern, Spanned, Var};
 use crate::dispatch_matrix::pattern::{PatternRow, RowTarget, SourcePatternRows, pattern_dispatch_from_source};
-use crate::dispatch_matrix::{BitstringShape, DispatchNode, GuardId, PinnedValueId, RegionPredicate, SubjectId};
+use crate::dispatch_matrix::{
+    BitstringShape, DispatchNode, GuardId, IntegerSet, PinnedValueId, RegionPredicate, SubjectId,
+};
 
 fn proof(types: &mut Types, region: Region<Ty>) -> RegionProof {
     region.proves(types, None, &mut NoOperands)
@@ -436,6 +438,10 @@ fn statement_for(region: &Region<Ty>, types: &mut Types) -> Statement {
         },
         Region::Equal(ComparisonValue::Const(_)) => Statement {
             proves: Proves::Holders(types.int()),
+            next: Some(Region::IntegerIn(IntegerSet::new([3, 4]))),
+        },
+        Region::IntegerIn(_) => Statement {
+            proves: Proves::Holders(types.int()),
             next: Some(Region::Equal(ComparisonValue::Pinned(PinnedValueId(0)))),
         },
         Region::Equal(ComparisonValue::Pinned(_)) => Statement {
@@ -522,7 +528,7 @@ fn every_region_variant_states_what_its_hit_and_miss_edges_prove() {
     }
     assert_eq!(
         walked.len(),
-        15,
+        16,
         "one sample for each variant and each payload that proves differently"
     );
 }

@@ -883,6 +883,8 @@ pub enum Prim {
     /// predicate seam because the runtime sees tags/shapes, not full semantic
     /// types.
     RuntimeTypeTest(Var, Box<RuntimeTypePredicate>),
+    /// Whether the value is an integer and one of these.
+    IntegerIn(Var, crate::dispatch_matrix::IntegerSet),
     /// Read one captured value back out of a closure object.
     ///
     /// Captures retain lexical source order. The slot's runtime kind describes
@@ -1064,7 +1066,7 @@ impl Prim {
                 used(*pos);
                 field.size_var().into_iter().for_each(&mut *used);
             }
-            Prim::RuntimeTypeTest(v, _) => {
+            Prim::RuntimeTypeTest(v, _) | Prim::IntegerIn(v, _) => {
                 used(*v);
             }
             Prim::ClosureCapture { closure, .. } => {
@@ -1984,6 +1986,7 @@ impl fmt::Display for Prim {
             Prim::RuntimeTypeTest(v, d) => {
                 write!(f, "runtime_type_test({}, {})", v, d)
             }
+            Prim::IntegerIn(v, values) => write!(f, "integer_in({}, {:?})", v, values.values()),
             Prim::ClosureCapture { closure, index } => write!(f, "closure_capture({closure}, {index})"),
             Prim::Frame => write!(f, "frame"),
             Prim::FrameLoad { frame, slot, lane } => write!(f, "frame_load({frame}, {slot}, {lane:?})"),

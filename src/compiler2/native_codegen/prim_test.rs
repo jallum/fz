@@ -323,3 +323,45 @@ fn an_equality_of_two_raw_scalars_is_equal_when_kind_and_word_are() {
         }
     }
 }
+
+/// A set's windows, compiled and run, admit exactly its members: each member
+/// and the integers beside it, at the edges of windows and of the 64-bit
+/// integers, where the distance from a window's base wraps.
+#[test]
+fn a_set_of_integers_admits_exactly_its_members() {
+    use super::super::runtime_test::emit_window_membership;
+    let json_plain: Vec<i64> = (32..=126).filter(|byte| *byte != 34 && *byte != 92).collect();
+    let sets: [&[i64]; 4] = [
+        &json_plain,
+        &[-5, 0, 63, 64, 127, 128, 1000, 1 << 40],
+        &[i64::MIN, i64::MIN + 63, i64::MIN + 64],
+        &[i64::MAX - 64, i64::MAX - 1, i64::MAX],
+    ];
+    for values in sets {
+        let probes = values
+            .iter()
+            .flat_map(|value| [value.checked_sub(1), Some(*value), value.checked_add(1)])
+            .flatten()
+            .chain([0, i64::MIN, i64::MAX]);
+        for probe in probes {
+            let admitted = run_on_raw_int(probe, |body, raw| {
+                let flag = emit_window_membership(body.b, raw, values);
+                body.b.ins().uextend(types::I64, flag)
+            });
+            assert_eq!(admitted != 0, values.contains(&probe), "{probe} in {values:?}");
+        }
+    }
+}
+
+/// A window holds 64 consecutive integers from the least value no earlier
+/// window holds, so any set of bytes is at most four windows.
+#[test]
+fn a_set_of_bytes_is_at_most_four_windows() {
+    use super::super::runtime_test::windows;
+    let every_byte: Vec<i64> = (0..=255).collect();
+    assert_eq!(windows(&every_byte).len(), 4);
+    assert_eq!(windows(&[0, 64, 128, 192]).len(), 4);
+    assert_eq!(windows(&[0, 63]), [(0, 1 | 1 << 63)]);
+    assert_eq!(windows(&[1, 64]), [(1, 1 | 1 << 63)]);
+    assert_eq!(windows(&[1, 65]), [(1, 1), (65, 1)]);
+}
