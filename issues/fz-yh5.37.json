@@ -35,11 +35,15 @@
     {
       "text": "BENCH RESULT (Callables, slot 2027-01-01; PREREG md5 7b9d7cd481ef53de2fe78ef7d3aa0bd8; run.sh md5 7aa51df2...; raw TSVs complete: 7 rounds x 3 arms x 2 passes, 21 rows each): cycles median base 30.145 G / 30.118 G; set 5.312 G / 5.311 G (ratio 0.1763 / 0.1759; min..max 0.1744..0.1782); noise 1.0007 / 1.0010 (includes 1.0: NOT void). Set far below the 20 G kill line, inside the predicted 5..10 G; instructions 207.3 G -\u003e 35.3 G (diagnostic). The slot script's fetch bug (only first glob packed) lost sum-*.txt/times.txt: summaries recomputed from the raw TSVs with measure.py's formulas; fetch fixed. Coordinator: lock confirmed gone (separate host check: no BENCH_BUSY, no stray processes; leftover dirs xxd18 and yh537 under ~/Workspace/fz/callables on the bench: Callables to remove). RESULT.md: fz-probes/yh537/bench/RESULT.md.",
       "timestamp": "2027-01-01T16:02:58Z"
+    },
+    {
+      "text": "#1744 GREEN at 159b033b846f8b534f17e3bbf2255a71ed93cef3 (run 53163037718: success, 0 FAILED; checkout 2920ae8 = Merge 159b033b8 into develop 542481ceb; head verified gh + ls-remote; merge ref tree equal). Distiller equal to clean 542481ceb (12,240/19,991/127,194); bench -82% cycles (recorded above). ACCEPTED: ready for the user (draft). Overlaps: #1740 touches four of its files (whichever lands second rebases). Closes only after merge + a green develop push run.",
+      "timestamp": "2027-01-01T16:21:47Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A guard that is an 'or' of '===' tests on one integer compiles to a test bounded independent of the disjunct count, as BEAM's select_val does",
   "type": "bug",
-  "updated_at": "2027-01-01T16:02:58Z"
+  "updated_at": "2027-01-01T16:21:47Z"
 }
