@@ -17,7 +17,7 @@
   ],
   "priority": 3,
   "status": "open",
-  "title": "A line whose value nothing reads: fz gives none of Elixir's 'has no effect' / 'result is ignored' warnings",
+  "title": "An expression nothing reads: a variable or module attribute on a non-last line warns 'has no effect as it is never returned', as in Elixir",
   "type": "task",
-  "updated_at": "2027-01-01T03:05:30Z"
+  "updated_at": "2027-01-01T03:05:59Z"
 }
