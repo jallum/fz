@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-xxd.19.4"
+  ],
   "created": "2027-01-01T19:05:49Z",
   "description": "Plan: fz-probes/xxd19/paper.md and proposal.html (user's go 2027-01-01, 'proceed.'). In reachability, a branch carrying facts from an earlier outcome (type narrowing, and each guard passed or failed) decides a later Region::Guard only when it is the SAME guard expression on the same subject; implication between different guards is not claimed. Red first: a unit test in dispatch_reachability_test.rs where a plan asking is_integer(n) and n \u003e 0 under the fact 'passed' reaches only its first outcome. Docs: pattern-matching.md (guard facts). Coordinate with Elixir Parity (dispatch_reachability.rs narrow_by).",
   "id": "fz-xxd.19.3",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A guard already answered about a value is decided when asked again",
   "type": "task",
-  "updated_at": "2027-01-01T19:05:49Z"
+  "updated_at": "2027-01-01T19:05:59Z"
 }
