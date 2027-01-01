@@ -3,6 +3,8 @@
 //! domains: an absent key satisfies a domain, a present one must fit it.
 
 use super::{KeyAt, MapDomain, MapKey, MapReading, MapTypeEntry, MapTypeKey, Ty, Types};
+use crate::finite_set::FiniteSet;
+use fz_runtime::module_name::ModuleName;
 
 fn domain(t: &mut Types, kind: MapDomain, value: Ty) -> Ty {
     t.map_of_entries(&[MapTypeEntry {
@@ -631,7 +633,7 @@ fn updating_a_struct_at_atom_keys_that_exclude_its_module_key_keeps_the_struct()
     let mut t = Types::new();
     let (int, float, atom) = (t.int(), t.float(), t.atom());
     let point = t.struct_map(
-        &fz_runtime::module_name::ModuleName::from_atom_name("Elixir.Pt").expect("a module name"),
+        &ModuleName::from_atom_name("Elixir.Pt").expect("a module name"),
         &[(MapKey::Atom("x".to_string()), int)],
     );
     let (x, y) = (t.atom_lit("x"), t.atom_lit("y"));
@@ -945,4 +947,59 @@ fn an_optional_entry_for_a_named_key_joins_what_the_key_holds() {
         "{}",
         t.display(&required_last)
     );
+}
+
+// Which maps pass a run-time test of a map type. The test reads only the module
+// a map names, so it asks what the type says about the `__struct__` key.
+
+/// Whether the test for `ty` lets a map that names no module pass, and which
+/// modules a map that passes may name.
+fn modules_tested(t: &Types, ty: &Ty) -> (bool, FiniteSet<ModuleName>) {
+    let test = t.runtime_type_predicate(ty);
+    (test.maps, test.named_structs)
+}
+
+#[test]
+fn a_run_time_test_of_the_empty_map_admits_no_struct() {
+    let mut t = Types::new();
+    let empty = t.map_literal(&[]);
+
+    assert_eq!(modules_tested(&t, &empty), (true, FiniteSet::none()));
+}
+
+#[test]
+fn a_run_time_test_of_a_map_that_holds_no_atom_key_admits_no_struct() {
+    let mut t = Types::new();
+    let int = t.int();
+    let by_binary = domain(&mut t, MapDomain::Binary, int);
+
+    assert_eq!(modules_tested(&t, &by_binary), (true, FiniteSet::none()));
+}
+
+#[test]
+fn a_run_time_test_of_a_map_whose_atom_keys_hold_no_atom_admits_no_struct() {
+    let mut t = Types::new();
+    let int = t.int();
+    let by_atom = domain(&mut t, MapDomain::Atom, int);
+
+    assert_eq!(modules_tested(&t, &by_atom), (true, FiniteSet::none()));
+}
+
+#[test]
+fn a_run_time_test_of_a_map_that_may_lack_its_module_admits_a_map_without_one() {
+    let mut t = Types::new();
+    let range = ModuleName::from_atom_name("Elixir.Range").expect("a module name");
+    let module = t.atom_lit(&range.atom_name());
+    let maybe_range = field(&mut t, "__struct__", module, true);
+
+    assert_eq!(modules_tested(&t, &maybe_range), (true, FiniteSet::lit(range)));
+}
+
+#[test]
+fn a_run_time_test_of_an_open_map_admits_every_map() {
+    let mut t = Types::new();
+    let int = t.int();
+    let open = field(&mut t, "a", int, false);
+
+    assert_eq!(modules_tested(&t, &open), (true, FiniteSet::any()));
 }

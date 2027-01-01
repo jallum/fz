@@ -5867,8 +5867,7 @@ fn runtime_type_predicate_map_modules(cx: TyCtx<'_>, descr: &Descr) -> (bool, Fi
         let (mut clause_plain, mut clause_structs) = clause
             .pos
             .iter()
-            .filter_map(|sig| sig.fields.get(&struct_module_key()))
-            .map(|module| map_module_axes(cx.descr(&module.ty)))
+            .map(|sig| map_module_axes(cx, sig.field_at(&struct_module_key())))
             .fold(
                 (true, FiniteSet::any()),
                 |(plain, structs), (sig_plain, sig_structs)| (plain && sig_plain, structs.intersect(&sig_structs)),
@@ -5887,7 +5886,7 @@ fn runtime_type_predicate_map_modules(cx: TyCtx<'_>, descr: &Descr) -> (bool, Fi
                         && !module.optional
                         && !limits_a_kind_of_key =>
                 {
-                    let (_, removed) = map_module_axes(cx.descr(&module.ty));
+                    let (_, removed) = map_module_axes(cx, *module);
                     if removed.cofinite && removed.values.is_empty() {
                         clause_structs = FiniteSet::none();
                     } else if !removed.cofinite {
@@ -5905,17 +5904,20 @@ fn runtime_type_predicate_map_modules(cx: TyCtx<'_>, descr: &Descr) -> (bool, Fi
     (plain, structs)
 }
 
-/// For the type of a `__struct__` field: whether it admits a value that is
-/// not an atom, and the modules its atoms name. An atom that names no module,
-/// as `Elixir.` with no path does, widens to all.
-fn map_module_axes(module: &Descr) -> (bool, FiniteSet<ModuleName>) {
-    let admits_non_atom = *module
+/// For what a map holds under `__struct__`: whether the map may name no
+/// module, as it does when the key is absent or its value is not an atom, and
+/// the modules its atoms name. An atom that names no module, as `Elixir.` with
+/// no path does, widens to all.
+fn map_module_axes(cx: TyCtx<'_>, field: MapField) -> (bool, FiniteSet<ModuleName>) {
+    let module = cx.descr(&field.ty);
+    let holds_a_non_atom = *module
         != Descr {
             atoms: module.atoms.clone(),
             ..Descr::unbranded()
         };
+    let may_name_none = field.optional || holds_a_non_atom;
     if module.atoms.cofinite {
-        return (admits_non_atom, FiniteSet::any());
+        return (may_name_none, FiniteSet::any());
     }
     let names: Option<Vec<ModuleName>> = module
         .atoms
@@ -5923,7 +5925,7 @@ fn map_module_axes(module: &Descr) -> (bool, FiniteSet<ModuleName>) {
         .iter()
         .map(|atom| ModuleName::from_atom_name(atom))
         .collect();
-    (admits_non_atom, names.map_or_else(FiniteSet::any, FiniteSet::finite))
+    (may_name_none, names.map_or_else(FiniteSet::any, FiniteSet::finite))
 }
 
 fn runtime_type_predicate_list_shapes(descr: &Descr) -> FiniteSet<ListShape> {

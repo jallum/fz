@@ -863,6 +863,15 @@ maps that name no module. `named_structs` is the set of modules a map may
 name. The test for every map (`RuntimeTypePredicate::map_kind`) sets `maps`
 and admits every module.
 
+`Types::runtime_type_predicate` derives both from what the type says the map
+holds under `__struct__` (`MapSig::field_at`): the field that names the key, or
+else what the type gives every atom key. A key that may be absent, or that may
+hold a value that is not an atom, admits the maps that name no module; the
+atoms it may hold are the modules. So `%{}`, `%{binary => integer}` and
+`%{atom => integer}` admit no struct, `%{optional(:__struct__) => Range}`
+admits a `Range` and a map that names none, and an open map admits both
+(fixtures `02410` and `02411`).
+
 A struct's header word also holds its field count, written once at birth from
 its `StructShape` (`StructShape::header_word`) and copied verbatim. Bits 6 to
 39 (`STRUCT_HEADER_COUNT_SHIFT`, `STRUCT_HEADER_COUNT_BITS`) hold it. A named
