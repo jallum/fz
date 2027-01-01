@@ -33,11 +33,15 @@
     {
       "text": "USER ANSWERS (heard by gc in session, 2026-12-31; verbatim choices): to 'Should those two pinned numbers be allowed to rise?' (matched-reply 512,000 -\u003e 640,000; large list 192,000 -\u003e 320,000): 'Allow, bench decides (Recommended)'. To 'May I rewrite the test to force a major collection while the cell is open?' (a_collection_that_finds_a_builders_last_cell_open...): 'Rewrite it (Recommended)'. Reading (gc's): both rises are the designed consequence of the rule (budget 3 x 64,000 = 192,000 lets the next collection find more of a surviving structure); the open-cell test is a test-design fix (reach the case directly, not via budget timing), part of S2's commit. S2 is re-counted on the rebased stack before landing.",
       "timestamp": "2026-12-31T22:53:33Z"
+    },
+    {
+      "text": "STANDING RULE (user, 2027-01-01, relayed by the coordinator; verbatim on fz-xxd.19): caps are crutches; where one exists, trying its removal is the first experiment. APPLIES HERE (gc's reading): S2 keeps two limits carried from today's code: the cap .min(SIZE_TABLE[last] ~7 MiB) and BUDGET_FLOOR 4,096 (the floor is what makes reqrep collect every request). NEXT EXPERIMENT, before the commit: S2 with both removed (arms: S2, S2-nocap, S2-nofloor, S2-neither), counted on the rebased #1373 head 20fa0fbb0: UnderD both depths, the 17 workloads, fixture_matrix, runtime lib. A limit stays only if its removal shows the underlying problem it hides, named.",
+      "timestamp": "2027-01-01T17:08:14Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The young budget is sized from what survives a collection, not from the old generation's bytes",
   "type": "task",
-  "updated_at": "2026-12-31T22:53:33Z"
+  "updated_at": "2027-01-01T17:08:14Z"
 }
