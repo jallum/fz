@@ -19,11 +19,15 @@
     {
       "text": "User, 2026-12-31, answered directly to Callables' question (the paper's L premise is wrong: === in a guard is a helper call, not a primitive; go with a PatternGuardExpr::IntegerIn node built at guard construction, tag helper calls instead, or stop and re-paper): chose 'Stop and re-paper'. Callables' reading: no code on fz-yh5.37 until a revised paper (covering the guard node, helper tagging and the matrix-region option M, with measurements) is put to the user.",
       "timestamp": "2027-01-01T03:53:26Z"
+    },
+    {
+      "text": "Callables, 2026-12-31: paper revision 2 written (/Users/j5n/Workspace/fz-probes/yh537/paper.md, section 'Revision 2'). Measured: all three spellings (or of ===, defguardp as json.erl's port writes it, and 'in [...]') lower to the same chain: 8 values 22 icmp / 8 brif, 93 values 277 / 93. The chain is made when Alternatives::or (unfold.rs) has more live ways than MAX_ALTERNATIVES and type_union cannot write an integer set as a type, so the or falls back to the residue. Options: G (guard node, 12 sites/7 files, stays a residue), T (tag helper calls, not recommended), M' (a value union beside type_union: Region::IntegerIn, 9 sites/7 files, the matrix knows the set; may move pins). Recommendation M'. Asking the user.",
+      "timestamp": "2027-01-01T03:55:02Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A guard that is an 'or' of '===' tests on one integer compiles to a test bounded independent of the disjunct count, as BEAM's select_val does",
   "type": "bug",
-  "updated_at": "2027-01-01T03:53:26Z"
+  "updated_at": "2027-01-01T03:55:02Z"
 }
