@@ -53,11 +53,15 @@
     {
       "text": "Callables, 2027-01-01: paper and proposal.html revised for Remediation's review: (a) each piece is widened by the same rule at the same point as a whole return, so it terminates as a one-clause return; step 1 records rounds per piece against its union; (b) a caller splits only where a later dispatch in the same body is decided by the split; independent calls stay unions; splits on different correlated values multiply (m1 x m2), counted in step 1 before the row budget goes; (c) fz-xfu.14 lands before step 4 (caller split); steps 1-3 do not depend on it.",
       "timestamp": "2027-01-01T17:35:24Z"
+    },
+    {
+      "text": "Callables, 2027-01-01: revised again for Remediation's second reading: the split decides a later question only by type narrowing or the same guard expression on the same value; implication between different guards (n \u003e 0 vs n \u003e 5) is not claimed and stays open; undecided guards on one value can multiply branches, counted in step 1. Remediation reran c13, c13_split, t2 with its throwaway fz-xfu.14 rule: still refused; case_handed and two_calls right with it. .14 before step 4 stands.",
+      "timestamp": "2027-01-01T17:39:17Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A valid program is refused as a spec rejection where the refused row is possible but never reached (probes/climb2/c13.fz)",
   "type": "bug",
-  "updated_at": "2027-01-01T17:35:24Z"
+  "updated_at": "2027-01-01T17:39:17Z"
 }
