@@ -171,7 +171,7 @@ impl Answers<'_> {
         let program = self.program;
         let answer = match &program.executables()[index].body {
             BackendBody::Extern { .. } => true,
-            BackendBody::Clauses { entries, .. } => entries.iter().all(|entry| self.tail_needs_no_frame(&entry.tail)),
+            BackendBody::Clauses { entries, .. } => entries.values().all(|entry| self.tail_needs_no_frame(&entry.tail)),
         };
         self.states[index] = State::Answered(answer);
         if answer {
@@ -198,7 +198,7 @@ impl Answers<'_> {
             return callee_cost(callee);
         }
         let callees: usize = entries
-            .iter()
+            .values()
             .flat_map(|entry| self.callee_indices(&entry.tail))
             .map(callee_cost)
             .sum();
@@ -212,7 +212,8 @@ impl Answers<'_> {
         let BackendBody::Clauses { entries, .. } = &executable.body else {
             return None;
         };
-        let [entry] = entries.as_slice() else {
+        let mut kept = entries.values();
+        let (Some(entry), None) = (kept.next(), kept.next()) else {
             return None;
         };
         if !entry.steps.is_empty() {

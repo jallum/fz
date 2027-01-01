@@ -2319,12 +2319,12 @@ pub(crate) fn list_retention_counts(program: &crate::compiler2::BackendProgram) 
             continue;
         };
         construction_count += entries
-            .iter()
+            .values()
             .flat_map(|entry| &entry.steps)
             .filter(|step| matches!(step, crate::compiler2::BackendStep::List { retention: Some(_), .. }))
             .count() as u64;
         physical_capture_count += entries
-            .iter()
+            .values()
             .map(|entry| entry.physical_captures.len() as u64)
             .sum::<u64>();
     }

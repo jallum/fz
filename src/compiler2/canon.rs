@@ -164,11 +164,11 @@ impl Out {
     }
 }
 
-/// Body-local names. `ValueId`/`CallSiteId` survive pruning without being
-/// renumbered (`prune_lowered_body` reindexes entries only), so their raw
-/// values are sparse and carry no meaning. Names are handed out at first
-/// appearance in the body walk, which is the one traversal order the artifact
-/// itself fixes.
+/// Body-local names. Pruning drops values and call sites without renumbering
+/// the rest, so their raw ids are sparse and carry no meaning. Names are handed
+/// out at first appearance in the body walk, which is the one traversal order
+/// the artifact itself fixes. An entry is named by its own id (`e7`), the one
+/// its tails, captures and transport positions use.
 #[derive(Clone)]
 struct Names {
     values: ValueMap<usize>,
@@ -844,8 +844,7 @@ impl ProgramCanon<'_> {
         ordered(rows)
     }
 
-    /// `ControlEntryId` is already a dense DFS index into the body's `entries`
-    /// vector, so it needs no remapping — only a stable iteration order.
+    /// One row for each entry `map` answers for, in id order.
     fn keyed_by_entry<V>(
         &mut self,
         map: &HashMap<ControlEntryId, V>,
@@ -879,8 +878,8 @@ impl ProgramCanon<'_> {
                 for (index, clause) in clauses.iter().enumerate() {
                     self.clause(&mut out, index, clause);
                 }
-                for (index, entry) in entries.iter().enumerate() {
-                    self.entry(&mut out, index, entry);
+                for (id, entry) in entries {
+                    self.entry(&mut out, id, entry);
                 }
                 out.section(
                     "generated",
@@ -952,8 +951,8 @@ impl ProgramCanon<'_> {
         out.exit();
     }
 
-    fn entry(&mut self, out: &mut Out, index: usize, entry: &BackendEntry) {
-        out.enter(&format!("entry e{index} {}", self.span(entry.span)));
+    fn entry(&mut self, out: &mut Out, id: ControlEntryId, entry: &BackendEntry) {
+        out.enter(&format!("entry e{} {}", id.as_u32(), self.span(entry.span)));
         let origin = self.entry_origin(&entry.origin);
         out.put(&format!("origin {origin}"));
         let params: Vec<String> = entry.params.iter().map(|v| self.names.value(*v)).collect();

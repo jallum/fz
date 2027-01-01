@@ -3929,7 +3929,7 @@ fn a_map_literal_of_literal_atom_keys_is_written_in_key_order() {
         .executables()
         .into_iter()
         .filter_map(|executable| match &executable.body {
-            BackendBody::Clauses { entries, .. } => Some(entries.iter().flat_map(|entry| &entry.steps)),
+            BackendBody::Clauses { entries, .. } => Some(entries.values().flat_map(|entry| &entry.steps)),
             _ => None,
         })
         .flatten()
@@ -3991,7 +3991,7 @@ fn an_update_of_a_known_struct_replaces_slots_and_any_other_update_finds_its_key
         .executables()
         .into_iter()
         .filter_map(|executable| match &executable.body {
-            BackendBody::Clauses { entries, .. } => Some(entries.iter().flat_map(|entry| &entry.steps)),
+            BackendBody::Clauses { entries, .. } => Some(entries.values().flat_map(|entry| &entry.steps)),
             _ => None,
         })
         .flatten()

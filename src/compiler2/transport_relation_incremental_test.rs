@@ -351,10 +351,11 @@ fn generic_callable_owner_appears_and_withdraws_with_its_positioned_obligation()
         .find(|(key, _)| compiler.world().function_ref(key.activation.function).is_named("main"))
         .map(|(key, abi)| (key.clone(), Rc::clone(abi)))
         .unwrap();
-    let super::body::LoweredBody::Clauses { entries, .. } = &abi.materialized.body;
-
-    let value = entries
-        .iter()
+    let value = abi
+        .materialized
+        .body
+        .entries
+        .values()
         .find_map(|entry| match &entry.tail {
             super::body::LoweredTail::DirectCall { value, callee, .. }
                 if callee

@@ -599,7 +599,7 @@ a dispatch holds an edge for exactly those outcomes
 when the plan can fail; `edges()` and `numbered_edges()` yield the edges
 themselves. Every walk of an executable's body follows `targets()`: executable
 facts' need walk, runtime demand, the return-origin walk, `BodyTables::ways_in`
-and the divergence check, and so do pruning, renumbering and native lowering.
+and the divergence check, and so do pruning and native lowering.
 For `pick(1)` over `case x do nil -> :none; n -> n end`, the trimmed plan wins
 only the `n` arm, so type analysis, executable facts and runtime demand all
 enter the clause's entry and the `n` arm and never the `nil` arm; the pruned

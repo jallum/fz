@@ -1640,7 +1640,7 @@ lowers one complete body and creates wrappers only for positioned owners whose
 callable facts with no construction, so lowering does not rejoin boundary
 publications to recover first-class eligibility. A delivered resume looks up its layout in
 the same return-endpoint index that lowering uses for calls. Its key pairs the
-local executable with the entry ID from before body pruning.
+local executable with the entry's ID.
 
 ### Absence, omission, and ABI width
 

@@ -107,7 +107,7 @@ fn a_derived_body_ends_every_path_in_a_fill_and_takes_the_destination() {
         };
         assert!(
             entries
-                .iter()
+                .values()
                 .any(|entry| entry.steps.iter().any(|step| matches!(step, BackendStep::Fill { .. }))),
             "a derived body fills the destination"
         );

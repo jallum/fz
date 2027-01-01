@@ -19,7 +19,7 @@ fn modes_at_calls(source: &str, callee: impl Fn(&Settled) -> crate::compiler2::F
         let BackendBody::Clauses { entries, .. } = &executable.body else {
             continue;
         };
-        for entry in entries {
+        for entry in entries.values() {
             let BackendTail::DirectCall { target, args, .. } = &entry.tail else {
                 continue;
             };

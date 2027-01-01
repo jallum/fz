@@ -680,7 +680,7 @@ already-joined boundary surface instead of rediscovering or deduplicating
 semantic targets.
 
 
-An activation can prove that no input reaches a direct tail call even if its shared dispatch still names the containing entry. It records the original control-entry ID in `unreachable_call_tails` only when all analysed paths to that call prove it unreachable. Executable projection preserves the entry and its preceding steps, replaces the tail with `Unreachable`, and rebuilds the body tables. A missing or unresolved call target without that evidence follows the normal diagnostic path.
+An activation can prove that no input reaches a direct tail call even if its shared dispatch still names the containing entry. It records the control-entry ID in `unreachable_call_tails` only when all analysed paths to that call prove it unreachable. Executable projection preserves the entry and its preceding steps, replaces the tail with `Unreachable`, and rebuilds the body tables. A missing or unresolved call target without that evidence follows the normal diagnostic path.
 
 ## Artifact products wait on exact facts
 

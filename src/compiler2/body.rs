@@ -517,10 +517,10 @@ pub(crate) fn count_ways_in(entries: &[LoweredEntry]) -> Vec<WaysIn> {
 /// The entry whose `DirectCall` or `ClosureCall` tail makes each call, indexed
 /// by call-site number.
 ///
-/// No call site is named by two entries: lowering mints each call site once,
-/// and pruning only drops entries. Lowering numbers a function's call sites
-/// densely, and pruning leaves holes, so the index is as long as the largest
-/// number kept and a hole answers `None`.
+/// No call site is named by two entries: lowering mints each call site once.
+/// It numbers a function's call sites densely, and a call proved unreachable
+/// leaves a hole, so the index is as long as the largest number left and a hole
+/// answers `None`.
 fn callsite_entries(entries: &[LoweredEntry]) -> Vec<Option<ControlEntryId>> {
     let mut table = Vec::new();
     for (index, entry) in entries.iter().enumerate() {
@@ -540,6 +540,12 @@ fn callsite_entries(entries: &[LoweredEntry]) -> Vec<Option<ControlEntryId>> {
 /// read from.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EntryPlan(Rc<PatternDispatchPlan<Ty>>);
+
+impl EntryPlan {
+    pub(crate) fn plan(&self) -> &PatternDispatchPlan<Ty> {
+        &self.0
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum LoweredBody {
@@ -619,14 +625,9 @@ impl LoweredBody {
     }
 
     /// The body of a function whose clauses the plan selects among and feeds.
-    pub(crate) fn with_entry_plan(self, plan: Rc<PatternDispatchPlan<Ty>>) -> Self {
-        self.with_entry_plan_of(&Some(EntryPlan(plan)))
-    }
-
-    /// The body of the same function with a different set of its clauses.
-    pub(crate) fn with_entry_plan_of(mut self, plan: &Option<EntryPlan>) -> Self {
+    pub(crate) fn with_entry_plan(mut self, plan: Rc<PatternDispatchPlan<Ty>>) -> Self {
         let Self::Clauses { entry_plan, .. } = &mut self;
-        entry_plan.clone_from(plan);
+        *entry_plan = Some(EntryPlan(plan));
         self
     }
 
@@ -851,9 +852,6 @@ impl EntryCapture {
             index: self.owner_index,
         }
     }
-    pub(crate) fn reindex(&mut self, ids: &HashMap<ControlEntryId, ControlEntryId>) {
-        self.owner_entry = ids[&self.owner_entry];
-    }
     pub(crate) fn resolve(entry: ControlEntryId, values: &[ValueId], parent: &[Self]) -> Vec<Self> {
         values
             .iter()
@@ -999,6 +997,16 @@ fn delivered_value_source_sort_key(source: &DeliveredValueSource) -> String {
 pub enum ControlDestination {
     Return,
     Deliver(ControlEntryId),
+}
+
+impl ControlDestination {
+    /// The entry the value is delivered to, when it does not leave the body.
+    pub(crate) fn delivered(&self) -> Option<ControlEntryId> {
+        match self {
+            Self::Return => None,
+            Self::Deliver(entry) => Some(*entry),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1161,14 +1169,6 @@ impl ControlDispatch {
         self.edges().map(|edge| edge.target).chain(self.miss_entry)
     }
 
-    pub(crate) fn targets_mut(&mut self) -> impl Iterator<Item = &mut ControlEntryId> {
-        self.outcomes
-            .iter_mut()
-            .flatten()
-            .map(|edge| &mut edge.target)
-            .chain(self.miss_entry.as_mut())
-    }
-
     /// Adopt the plan an activation's types leave. An outcome or a miss that
     /// plan cannot take is no longer named, so no body keeps an entry for it.
     pub(crate) fn adopt_trimmed(&mut self, plan: Rc<PatternDispatchPlan<Ty>>) {
@@ -1281,12 +1281,10 @@ impl LoweredBody {
         } = self;
         match owner {
             SubjectOwner::Entry(entry) => entries[entry.as_u32() as usize].tail.dispatch_plan(),
-            SubjectOwner::Clause(_) => {
-                &entry_plan
-                    .as_ref()
-                    .expect("a clause is fed by its function's entry plan")
-                    .0
-            }
+            SubjectOwner::Clause(_) => entry_plan
+                .as_ref()
+                .expect("a clause is fed by its function's entry plan")
+                .plan(),
         }
     }
 
@@ -1343,35 +1341,41 @@ impl LoweredBody {
     pub(crate) fn dispatch_subject_origin(
         &self,
         owner: SubjectOwner,
-        mut subject: crate::dispatch_matrix::SubjectId,
+        subject: crate::dispatch_matrix::SubjectId,
     ) -> (SubjectOriginRoot, SubjectPath<'_>) {
         let Self::Clauses { clauses, entries, .. } = self;
-        let plan = self.decision_plan(owner);
-        let mut path = SubjectPath::new();
-        loop {
-            match plan.subject(subject) {
-                crate::dispatch_matrix::SubjectSource::Input { ordinal } => {
-                    path.reverse();
-                    let ordinal = *ordinal as usize;
-                    let root = match owner {
-                        SubjectOwner::Clause(clause) => {
-                            SubjectOriginRoot::Value(clauses[clause as usize].params[ordinal])
-                        }
-                        SubjectOwner::Entry(entry) => match &entries[entry.as_u32() as usize].tail {
-                            LoweredTail::Dispatch { inputs, .. } => SubjectOriginRoot::Value(inputs[ordinal]),
-                            LoweredTail::Receive(_) => {
-                                assert_eq!(ordinal, 0, "receive has one mailbox message input");
-                                SubjectOriginRoot::MailboxMessage(entry)
-                            }
-                            _ => unreachable!(),
-                        },
-                    };
-                    return (root, path);
+        let (ordinal, path) = plan_input_of(self.decision_plan(owner), subject);
+        let root = match owner {
+            SubjectOwner::Clause(clause) => SubjectOriginRoot::Value(clauses[clause as usize].params[ordinal]),
+            SubjectOwner::Entry(entry) => match &entries[entry.as_u32() as usize].tail {
+                LoweredTail::Dispatch { inputs, .. } => SubjectOriginRoot::Value(inputs[ordinal]),
+                LoweredTail::Receive(_) => {
+                    assert_eq!(ordinal, 0, "receive has one mailbox message input");
+                    SubjectOriginRoot::MailboxMessage(entry)
                 }
-                crate::dispatch_matrix::SubjectSource::Projection(projection) => {
-                    path.push(&projection.kind);
-                    subject = projection.source;
-                }
+                _ => unreachable!(),
+            },
+        };
+        (root, path)
+    }
+}
+
+/// The input of `plan` that `subject` is a part of, and the path from that
+/// input to it.
+pub(crate) fn plan_input_of(
+    plan: &PatternDispatchPlan<Ty>,
+    mut subject: crate::dispatch_matrix::SubjectId,
+) -> (usize, SubjectPath<'_>) {
+    let mut path = SubjectPath::new();
+    loop {
+        match plan.subject(subject) {
+            crate::dispatch_matrix::SubjectSource::Input { ordinal } => {
+                path.reverse();
+                return (*ordinal as usize, path);
+            }
+            crate::dispatch_matrix::SubjectSource::Projection(projection) => {
+                path.push(&projection.kind);
+                subject = projection.source;
             }
         }
     }
