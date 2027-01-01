@@ -1,6 +1,8 @@
 {
   "assignee": "bugs-and-cleanup",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-mue.182"
+  ],
   "blocks": [],
   "created": "2027-01-01T03:06:00Z",
   "description": "Split from fz-mue.182 on B\u0026C's proposal (mail 1798772730; B\u0026C confirmed 73 expressions against Elixir 1.19.5, probes fz-probes/mue182/exprs.txt). This is the Erlang compiler's pass over built-in calls, not Elixir's expander, so it needs the RESOLVED function and whether it can fail: cannot-fail (== != === !== \u003c \u003c= \u003e \u003e=; is_*, self/0, node/0, make_ref/0, max/2): 'use of operator == has no effect' / 'the call to is_integer/1 has no effect'; can-fail (+ - * / unary, div, rem, not, ++, --, Bitwise.band; hd, length, tuple_size, abs, round; elem(t,0) is element/2): 'the result of evaluating operator +/2 is ignored (suppress the warning by assigning the expression to the _ variable)' / 'the result of calling hd/1 is ignored (...)'; \u0026M.g/1: 'the result of fun construction is ignored (...)'. SILENT in Elixir, so silent in fz: \u0026g/1, \u0026(\u00261 + 1), fn, !x, \u0026\u0026 ||, \u003c\u003e, a range, |\u003e, to_string, any Elixir or user function call, atoms, lists, tuples, maps, interpolation, \u003c\u003cx\u003e\u003e, if/case, map.field. Do NOT copy: 'x in [1, 2]' naming Elixir's rewrite (operator === has no effect). NOT YET PROBED: whether it reaches into branches (if c, do: x + 1 on a non-last line). Verified by the coordinator earlier: the variable and the + warnings. DONE WHEN: every form above warns with Elixir's exact wording; every silent form stays silent; the branch question answered by probe first.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A built-in call whose result is ignored warns as Elixir does ('use of operator == has no effect', 'the result of evaluating operator +/2 is ignored', 'the call to is_integer/1 has no effect', fun construction)",
   "type": "task",
-  "updated_at": "2027-01-01T03:06:01Z"
+  "updated_at": "2027-01-01T03:06:02Z"
 }
