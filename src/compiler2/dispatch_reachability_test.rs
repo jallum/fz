@@ -1716,6 +1716,7 @@ fn a_join_merges_rows_that_differ_in_one_input_only() {
     let row = |inputs: Vec<Ty>| FlowRow {
         inputs,
         list_shapes: Vec::new(),
+        missed: None,
     };
     let met = Vec::meet(vec![vec![row(vec![a, x])], vec![row(vec![b, x])]], &mut types);
     let a_or_b = types.union(a, b);
@@ -1738,6 +1739,7 @@ fn a_join_keeps_rows_whose_brands_differ_apart() {
     let row = |input| FlowRow {
         inputs: vec![input],
         list_shapes: Vec::new(),
+        missed: None,
     };
     let met = Vec::meet(vec![vec![row(meters)], vec![row(tuple_b)]], &mut types);
     assert!(
@@ -2039,4 +2041,267 @@ fn a_pin_held_at_a_type_variable_keeps_the_arm_it_may_equal() {
             "a pin held at a type variable may equal {subject}, so its arm stays"
         );
     }
+}
+
+fn atom_key(name: &str) -> MapKey {
+    MapKey::Atom(name.into())
+}
+
+/// A map pattern whose atom keys hold the given patterns.
+fn map_of(entries: Vec<(impl Into<String>, Pattern)>) -> Pattern {
+    Pattern::Map(
+        entries
+            .into_iter()
+            .map(|(key, value)| (Spanned::dummy(Pattern::Atom(key.into())), Spanned::dummy(value)))
+            .collect(),
+    )
+}
+
+fn single_input_plan(patterns: Vec<Pattern>) -> PatternDispatchPlan<Ty> {
+    let rows = patterns
+        .into_iter()
+        .enumerate()
+        .map(|(body, pattern)| row(pattern, body as u32))
+        .collect();
+    pattern_dispatch_from_source(SourcePatternRows::lexical(1, rows)).expect("single-input clauses compile")
+}
+
+/// Asserts the one input each listed outcome is reached with, and that no
+/// other outcome is reached.
+fn assert_outcome_inputs(types: &mut Types, reachability: &DispatchReachability, expected: &[(u32, Ty)], intent: &str) {
+    let reached = reachability
+        .outcome_inputs
+        .iter()
+        .map(|(outcome, inputs)| (outcome.0, types.display(&inputs[0])))
+        .collect::<Vec<_>>();
+    let exact = reachability.outcome_inputs.len() == expected.len()
+        && expected.iter().all(|(outcome, want)| {
+            reachability
+                .outcome_inputs
+                .iter()
+                .any(|(reached, inputs)| reached.0 == *outcome && types.is_equivalent(&inputs[0], want))
+        });
+    let wanted = expected
+        .iter()
+        .map(|(outcome, want)| (*outcome, types.display(want)))
+        .collect::<Vec<_>>();
+    assert!(exact, "{intent}: want {wanted:?}, got {reached:?}");
+}
+
+/// A value pattern under an atom key refines the map it was read from, as a
+/// struct field does: `%{a: :x}` over `%{a: int | :x}` is reached with
+/// `%{a: :x}`, and the clause after it with `%{a: int}`, what Elixir's
+/// `%{a: p}` = `%{..., a: p}` gives.
+#[test]
+fn a_value_under_an_atom_key_refines_its_map_on_the_hit_edge_and_on_the_miss_edge() {
+    let plan = single_input_plan(vec![map_of(vec![("a", Pattern::Atom("x".into()))]), Pattern::Wildcard]);
+    let mut types = Types::new();
+    let int = types.int();
+    let x = types.atom_lit("x");
+    let int_or_x = types.union(int, x);
+    let input = types.map_literal(&[(atom_key("a"), int_or_x)]);
+    let with_x = types.map_literal(&[(atom_key("a"), x)]);
+    let with_int = types.map_literal(&[(atom_key("a"), int)]);
+
+    let reachability = calculate_dispatch_reachability(&mut types, &plan, &[input], &[]);
+
+    assert_outcome_inputs(
+        &mut types,
+        &reachability,
+        &[(0, with_x), (1, with_int)],
+        "%{a: :x} takes the maps holding :x and leaves the ones holding an int",
+    );
+}
+
+/// On a map of unknown keys, `%{status: :ok}` proves the key and its value:
+/// the clause is reached with `%{..., status: :ok}`, as Elixir types `m` in
+/// `case m do %{status: :ok} -> m`.
+#[test]
+fn a_value_under_an_atom_key_refines_a_map_of_unknown_keys() {
+    let plan = single_input_plan(vec![
+        map_of(vec![("status", Pattern::Atom("ok".into()))]),
+        Pattern::Wildcard,
+    ]);
+    let mut types = Types::new();
+    let input = types.map_top();
+    let ok = types.atom_lit("ok");
+    let with_ok = types.map(&[(atom_key("status"), ok)]);
+    let without_ok = types.difference(input, with_ok);
+
+    let reachability = calculate_dispatch_reachability(&mut types, &plan, &[input], &[]);
+
+    assert_outcome_inputs(
+        &mut types,
+        &reachability,
+        &[(0, with_ok), (1, without_ok)],
+        "the hit holds status: :ok; the miss lacks the key or holds something else there",
+    );
+}
+
+/// Clauses that each test a key of their own over a map of unknown keys: what
+/// each clause misses is one type, so what reaches the last clause grows by
+/// one field for each clause before it.
+#[test]
+fn clauses_testing_keys_of_their_own_leave_one_alternative() {
+    let clauses = (0..6).map(|at| map_of(vec![(format!("k{at}"), Pattern::Atom(format!("v{at}")))]));
+    let plan = single_input_plan(clauses.chain([Pattern::Wildcard]).collect());
+    let mut types = Types::new();
+    let input = types.map_top();
+
+    let reachability = calculate_dispatch_reachability(&mut types, &plan, &[input], &[]);
+
+    let (_, missed) = reachability
+        .outcome_inputs
+        .iter()
+        .find(|(outcome, _)| outcome.0 == 6)
+        .expect("a map that holds none of the values reaches the last clause");
+    let missed = missed[0];
+    assert_eq!(
+        types.projection_alternatives(missed),
+        vec![missed],
+        "the last clause is reached with one alternative, got {}",
+        types.display(&missed)
+    );
+}
+
+/// Clauses that each test two keys of their own. A clause is missed at either
+/// key, and both misses together are what reached it less its pattern, so the
+/// last clause is reached with one alternative and not with one for each way
+/// to miss every clause before it.
+#[test]
+fn clauses_testing_two_keys_of_their_own_leave_one_alternative() {
+    let clauses = (0..8).map(|at| {
+        map_of(vec![
+            (format!("a{at}"), Pattern::Atom("x".into())),
+            (format!("b{at}"), Pattern::Atom("y".into())),
+        ])
+    });
+    let plan = single_input_plan(clauses.chain([Pattern::Wildcard]).collect());
+    let mut types = Types::new();
+    let [x, y] = ["x", "y"].map(|name| types.atom_lit(name));
+    let input = types.map_top();
+    let expected = (0..8).fold(input, |left, at| {
+        let pattern = types.map(&[(atom_key(&format!("a{at}")), x), (atom_key(&format!("b{at}")), y)]);
+        types.difference(left, pattern)
+    });
+
+    let reachability = calculate_dispatch_reachability(&mut types, &plan, &[input], &[]);
+
+    let (_, missed) = reachability
+        .outcome_inputs
+        .iter()
+        .find(|(outcome, _)| outcome.0 == 8)
+        .expect("a map that answers no clause reaches the last one");
+    assert_eq!(missed, &vec![expected], "got {}", types.display(&missed[0]));
+    assert_eq!(types.projection_alternatives(expected), vec![expected]);
+}
+
+/// `{:a, :x}`, then `{k, v}`: the second clause reads both places of what the
+/// first left, so it is reached once for each way to miss `{:a, :x}`, and no
+/// row pairs `:a` with `:x`.
+#[test]
+fn a_clause_that_reads_both_places_of_a_missed_tuple_gets_the_pairs_that_miss_it() {
+    let atom = |name: &str| Spanned::dummy(Pattern::Atom(name.into()));
+    let var = |name: &str| Spanned::dummy(Pattern::Var(Var::user(name)));
+    let plan = single_input_plan(vec![
+        Pattern::Tuple(vec![atom("a"), atom("x")]),
+        Pattern::Tuple(vec![var("k"), var("v")]),
+    ]);
+    let mut types = Types::new();
+    let [a, b, x, y] = ["a", "b", "x", "y"].map(|name| types.atom_lit(name));
+    let [ab, xy] = [(a, b), (x, y)].map(|(left, right)| types.union(left, right));
+    let input = types.tuple(&[ab, xy]);
+    let [taken, other_k, other_v] = [[a, x], [b, xy], [a, y]].map(|pair| types.tuple(&pair));
+
+    let reachability = calculate_dispatch_reachability(&mut types, &plan, &[input], &[]);
+
+    assert_outcome_inputs(
+        &mut types,
+        &reachability,
+        &[(0, taken), (1, other_k), (1, other_v)],
+        "{k, v} is reached with {:b, :x | :y} and with {:a, :y}",
+    );
+}
+
+/// Two keys that hold one variable narrow each other: the clause is reached
+/// with the value both may hold under each key.
+#[test]
+fn a_variable_repeated_under_two_keys_refines_the_map_at_both() {
+    let var = || Pattern::Var(Var::user("x"));
+    let plan = single_input_plan(vec![map_of(vec![("a", var()), ("b", var())]), Pattern::Wildcard]);
+    let mut types = Types::new();
+    let int = types.int();
+    let c = types.atom_lit("c");
+    let int_or_c = types.union(int, c);
+    let input = types.map_literal(&[(atom_key("a"), int_or_c), (atom_key("b"), int)]);
+    let both_int = types.map_literal(&[(atom_key("a"), int), (atom_key("b"), int)]);
+
+    let reachability = calculate_dispatch_reachability(&mut types, &plan, &[input], &[]);
+
+    assert_outcome_inputs(
+        &mut types,
+        &reachability,
+        &[(0, both_int), (1, input)],
+        "%{a: x, b: x} takes the maps whose a is an int, and any map may miss it",
+    );
+}
+
+/// `%{k: :a, v: v}`, then `%{v: v}`, over `%{k: :a, v: int} | %{k: :b, v:
+/// binary}`: the first clause binds `v` as an int and the second as a binary
+/// (`p2 split_val`).
+#[test]
+fn a_tag_value_selects_the_map_alternative_the_next_binding_reads() {
+    let var = |name| Pattern::Var(Var::user(name));
+    let plan = single_input_plan(vec![
+        map_of(vec![("k", Pattern::Atom("a".into())), ("v", var("v"))]),
+        map_of(vec![("v", var("v"))]),
+    ]);
+    let mut types = Types::new();
+    let [a, b] = ["a", "b"].map(|name| types.atom_lit(name));
+    let int = types.int();
+    let binary = types.str_t();
+    let tagged_a = types.map_literal(&[(atom_key("k"), a), (atom_key("v"), int)]);
+    let tagged_b = types.map_literal(&[(atom_key("k"), b), (atom_key("v"), binary)]);
+    let input = types.union(tagged_a, tagged_b);
+
+    let reachability = calculate_dispatch_reachability(&mut types, &plan, &[input], &[]);
+
+    assert_outcome_inputs(
+        &mut types,
+        &reachability,
+        &[(0, tagged_a), (1, tagged_b)],
+        "k: :a takes the first alternative and the second clause reads the other",
+    );
+}
+
+/// `case m do %{a: v} when is_integer(v) -> g(m); other -> h(other) end` over
+/// `%{a: int | :x}`: `g` is keyed at `%{a: int}` and `h` at `%{a: :x}`, the
+/// types Elixir 1.20 gives `m` and `other` (`p1 guard_hit`).
+#[test]
+fn a_guard_on_a_map_value_refines_the_map_each_clause_receives() {
+    let source = r#"
+defmodule Main do
+  def value(0), do: 1
+  def value(_), do: :x
+
+  def classify(m) do
+    case m do
+      %{a: v} when is_integer(v) -> g(m)
+      other -> h(other)
+    end
+  end
+
+  def g(m), do: m
+  def h(m), do: m
+
+  def main() do
+    classify(%{a: value(length(System.argv()))})
+  end
+end
+
+def main(), do: Main.main()
+"#;
+    let settled = Drive::source("map_value_guard", source).settle();
+    settled.assert_keyed_only_at(&["g"], "%{:a: int}", "the clause whose guard passed sees a: int");
+    settled.assert_keyed_only_at(&["h"], "%{:a: :x}", "the clause after it sees a: :x");
 }

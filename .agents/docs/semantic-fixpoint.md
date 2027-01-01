@@ -180,7 +180,13 @@ original input to each alternative. A union of maps splits into one alternative
 per map clause, as a union of tuples or lists does
 (`Descr::projection_alternatives`): `f(%S{k: k, v: v})` of
 `%S{k: :a, v: :x} | %S{k: :b, v: :y}` supplies the pairs `(:a, :x)` and
-`(:b, :y)`, never `(:a, :y)` (fixture 02487). A single varying field and bindings of independent inputs
+`(:b, :y)`, never `(:a, :y)` (fixture 02487). A shape less a pattern of several
+fields is one alternative until a clause reads more than one of those fields;
+then it is one for each way to miss the pattern (`Types::alternatives_read_at`):
+after `f(%S{k: :a, v: :x})`, `f(%S{k: k, v: v})` of `%S{k: :a | :b, v: :x | :y}`
+supplies `(:b, :x | :y)` and `(:a, :y)`, never `(:a, :x)` (fixture 02489). A
+pattern that also tests a field the clause does not read splits nothing: a value
+can miss it there, so it says nothing about the fields read. A single varying field and bindings of independent inputs
 leave the input rows unchanged. This happens after the `PatternDispatchPlan` has
 already chosen the reachable outcomes. The projection follows a shared explicit
 list prefix as far as the bindings inspect it.

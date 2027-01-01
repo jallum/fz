@@ -364,6 +364,41 @@ impl MapSig {
         !(field.optional && cx.descr(&field.ty).is_full(cx))
     }
 
+    /// Drop each field that holds what its key's kind says of every key it
+    /// does not name.
+    pub(crate) fn drop_unlimited_fields(&mut self) {
+        let domains = &self.domains;
+        self.fields
+            .retain(|key, field| *field != MapField::optional(domains[MapDomain::of_key(key)]));
+    }
+
+    /// The union of `self` and `other` as one signature, when they differ at
+    /// one key only and one of them holds `absent` there, the field of a key
+    /// no map has.
+    pub(crate) fn joined_at_an_absent_key(&self, other: &Self, absent: MapField) -> Option<Self> {
+        if self.domains != other.domains {
+            return None;
+        }
+        let keys: BTreeSet<&MapKey> = self.fields.keys().chain(other.fields.keys()).collect();
+        let mut differing = keys.into_iter().filter(|key| self.field_at(key) != other.field_at(key));
+        let key = differing.next()?;
+        if differing.next().is_some() {
+            return None;
+        }
+        let (ours, theirs) = (self.field_at(key), other.field_at(key));
+        let held = if ours == absent {
+            theirs.ty
+        } else if theirs == absent {
+            ours.ty
+        } else {
+            return None;
+        };
+        let mut joined = self.clone();
+        joined.fields.insert(key.clone(), MapField::optional(held));
+        joined.drop_unlimited_fields();
+        Some(joined)
+    }
+
     /// Every child type: the fields' values in key order, then the domains'.
     pub(crate) fn child_tys(&self) -> impl Iterator<Item = Ty> + '_ {
         self.fields.values().map(|field| field.ty).chain(self.domains.tys())

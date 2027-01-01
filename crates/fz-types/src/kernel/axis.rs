@@ -248,7 +248,7 @@ fn factors_are_superset<T: PartialEq>(wider: &Conj<T>, narrower: &Conj<T>) -> bo
 /// The one positive sig of a clause that carries nothing else. Every
 /// structural rule here reads this shape and nothing more: a clause with a
 /// negative factor describes a carved-out set that no sig comparison can see.
-fn plain_sig<T>(clause: &Conj<T>) -> Option<&T> {
+pub(super) fn plain_sig<T>(clause: &Conj<T>) -> Option<&T> {
     match (clause.pos.as_slice(), clause.neg.as_slice()) {
         ([sig], []) => Some(sig),
         _ => None,
@@ -657,8 +657,8 @@ pub(super) fn drop_empty_clauses(cx: TyCtx<'_>, d: &mut Descr, is_empty_ty: &dyn
 /// A negative the rest of its clause is already disjoint from takes nothing
 /// away, so it is dropped: the clause with that negative made positive denotes
 /// nothing. That covers a negative disjoint from the positives (`{int, int} ∧
-/// ¬{atom, atom}`) and one another negative already takes away (`%{1 => :a} ∧
-/// ¬%{__struct__: atom} ∧ ¬%Range{}`: every `Range` names a module).
+/// ¬{atom, atom}`) and one another negative already takes away (`%{} ∧ ¬%{a: any,
+/// b: any} ∧ ¬%{a: int, b: int}`).
 ///
 /// Negatives are visited in their stored order, and each is asked about
 /// against the ones still kept, so of two negatives that each make the other

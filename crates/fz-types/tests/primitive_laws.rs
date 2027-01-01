@@ -1,4 +1,6 @@
-use fz_types::{BuiltinOpaque, MapKey, Ty, TypeVarId, Types};
+use std::collections::BTreeSet;
+
+use fz_types::{BuiltinOpaque, MapKey, Part, Ty, TypeVarId, Types};
 
 #[test]
 fn operations_on_disjoint_ground_kinds_follow_their_membership_table() {
@@ -100,6 +102,42 @@ fn check_two_alternatives(t: &mut Types, left: Ty, right: Ty) {
     }
     let restored = t.union(alternatives[0], alternatives[1]);
     assert!(t.is_equivalent(&input, &restored));
+}
+
+/// A cut across two parts is two alternatives to a reader of both, which
+/// together are the cut value, and one to a reader of either alone.
+#[test]
+fn a_cut_splits_only_for_a_reader_of_every_part_it_spans() {
+    let mut t = Types::new();
+    let [a, b, x, y] = ["a", "b", "x", "y"].map(|name| t.atom_lit(name));
+    let [ab, xy] = [(a, b), (x, y)].map(|(left, right)| t.union(left, right));
+    let [k, v] = ["k", "v"].map(|name| MapKey::Atom(name.to_string()));
+    let map = t.map(&[(k.clone(), ab), (v.clone(), xy)]);
+    let map_cut = t.map(&[(k.clone(), a), (v.clone(), x)]);
+    let map_parts = [Part::Key(k), Part::Key(v)];
+    let tuple = t.tuple(&[ab, xy]);
+    let tuple_cut = t.tuple(&[a, x]);
+    let tuple_parts = [Part::Place(0), Part::Place(1)];
+    for (held, cut, parts) in [(map, map_cut, map_parts), (tuple, tuple_cut, tuple_parts)] {
+        let left = t.difference(held, cut);
+        let both = BTreeSet::from(parts.clone());
+        let split = t.alternatives_read_at(left, &both);
+        let together = split.iter().fold(t.none(), |joined, piece| t.union(joined, *piece));
+        assert_eq!(
+            split.len(),
+            2,
+            "one alternative for each way to miss {}",
+            t.display(&cut)
+        );
+        assert!(
+            t.is_equivalent(&together, &left),
+            "the split holds {}",
+            t.display(&left)
+        );
+        for part in parts {
+            assert_eq!(t.alternatives_read_at(left, &BTreeSet::from([part])), [left]);
+        }
+    }
 }
 
 #[test]

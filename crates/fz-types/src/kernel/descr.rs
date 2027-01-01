@@ -467,6 +467,40 @@ impl Descr {
         None
     }
 
+    /// The tuples of `held` less `cuts`.
+    pub(super) fn of_tuple(held: TupleSig, cuts: Vec<TupleSig>) -> Self {
+        Self {
+            tuples: vec![Conj {
+                pos: vec![held],
+                neg: cuts,
+            }],
+            ..Self::unbranded()
+        }
+    }
+
+    /// The maps of `held` less `cuts`.
+    pub(super) fn of_map(held: MapSig, cuts: Vec<MapSig>) -> Self {
+        Self {
+            maps: vec![Conj {
+                pos: vec![held],
+                neg: cuts,
+            }],
+            ..Self::unbranded()
+        }
+    }
+
+    /// A type that is one tuple signature less others, as the two.
+    pub(super) fn cut_tuple(&self) -> Option<(&TupleSig, &[TupleSig])> {
+        let (held, cuts) = sole_cut_clause(&self.tuples)?;
+        (*self == Self::of_tuple(held.clone(), cuts.to_vec())).then_some((held, cuts))
+    }
+
+    /// A type that is one map signature less others, as the two.
+    pub(super) fn cut_map(&self) -> Option<(&MapSig, &[MapSig])> {
+        let (held, cuts) = sole_cut_clause(&self.maps)?;
+        (*self == Self::of_map(held.clone(), cuts.to_vec())).then_some((held, cuts))
+    }
+
     /// A union of functions as one descriptor per function, or `None` for a
     /// type that is not purely callable or holds a single function.
     pub(super) fn callable_alternatives(&self) -> Option<Vec<Descr>> {
@@ -949,6 +983,16 @@ fn one_per_clause<T: Clone>(clauses: &[Conj<T>], axis: impl Fn(&mut Descr) -> &m
             alternative
         })
         .collect()
+}
+
+fn sole_cut_clause<T>(clauses: &[Conj<T>]) -> Option<(&T, &[T])> {
+    let [Conj { pos, neg }] = clauses else {
+        return None;
+    };
+    let [held] = pos.as_slice() else {
+        return None;
+    };
+    (!neg.is_empty()).then_some((held, neg.as_slice()))
 }
 
 fn single_positive<T>(clauses: &[Conj<T>]) -> Option<&T> {

@@ -6,12 +6,13 @@ use super::CallableValueKind;
 use super::MapKey;
 use super::Ty;
 use super::TyCtx;
+use super::axis::drop_empty_clauses;
 use super::bits::basic_names;
 use super::cell::ConsSig;
 use super::conj::Conj;
 use super::descr::Descr;
 use super::sharing::{SharedWalk, Sharing, can_share, render_shared};
-use super::sigs::{ArrowSig, ListSig, MapSig, ResourceSig, TupleSig};
+use super::sigs::{ArrowSig, ListSig, MapDomain, MapField, MapSig, ResourceSig, TupleSig};
 use crate::finite_set::FiniteSet;
 
 /// Display of a type by handle, so a recursive type can be written with its
@@ -257,33 +258,78 @@ impl Render<'_> {
         }
     }
 
+    /// A field that takes something away from every map is written as the maps
+    /// it excludes: the maps whose `k` is absent or holds no atom are
+    /// `not(%{k: atom})`, which is how a pattern or a literal's type puts it.
     fn map_clause(&self, c: &Conj<MapSig>) -> String {
-        format_conj(c, "map", |sig| {
-            let module = super::sig_struct(self.cx, sig);
-            let mut fields: Vec<String> = sig
+        if c.pos.is_empty() && c.neg.is_empty() {
+            return "map".to_string();
+        }
+        let mut parts = Vec::new();
+        let mut exclusions = Vec::new();
+        for sig in &c.pos {
+            let (excluding, stated): (Vec<_>, Vec<_>) = sig
                 .fields
                 .iter()
-                .filter(|(k, _)| module.is_none() || !super::is_struct_module_key(k))
-                .map(|(k, field)| match field.optional {
-                    false => format!("{}: {}", format_map_key(k), self.ty(&field.ty)),
-                    true => format!("optional({}) => {}", format_map_key(k), self.ty(&field.ty)),
-                })
-                .collect();
-            // A signature whose every domain says something holds only the keys
-            // of the kinds it names, so the kinds it holds none of are left out.
-            let holds_only_named_kinds = !sig.domains.iter().any(|(_, ty)| self.cx.descr(&ty).is_full(self.cx));
-            fields.extend(
-                sig.domains
-                    .iter()
-                    .filter(|(_, ty)| !self.cx.descr(ty).is_full(self.cx))
-                    .filter(|(_, ty)| !(holds_only_named_kinds && self.cx.descr(ty).is_empty(self.cx)))
-                    .map(|(domain, ty)| format!("{} => {}", domain.name(), self.ty(&ty))),
-            );
-            match &module {
-                None => format!("%{{{}}}", fields.join(", ")),
-                Some(name) => format!("%{}{{{}}}", name, fields.join(", ")),
+                .map(|(key, field)| (key, field, self.excluded_by(sig, key, field)))
+                .partition(|(_, _, excluded)| excluded.is_some());
+            let says_more = !stated.is_empty() || sig.domains.tys().any(|ty| !self.cx.descr(&ty).is_full(self.cx));
+            if says_more {
+                parts.push(self.map_sig(sig, stated.into_iter().map(|(key, field, _)| (key, field))));
             }
-        })
+            exclusions.extend(
+                excluding
+                    .into_iter()
+                    .filter_map(|(key, _, excluded)| Some((key, excluded?)))
+                    .map(|(key, excluded)| format!("not(%{{{}: {}}})", format_map_key(key), self.descr(&excluded))),
+            );
+        }
+        parts.extend(exclusions);
+        parts.extend(
+            c.neg
+                .iter()
+                .map(|sig| format!("not({})", self.map_sig(sig, sig.fields.iter()))),
+        );
+        parts.join(" & ")
+    }
+
+    /// What `key` may not hold, when `field` is every value and absence less
+    /// something: only such a type holds all but a few of the opaque kinds.
+    fn excluded_by(&self, sig: &MapSig, key: &MapKey, field: &MapField) -> Option<Descr> {
+        let held = self.cx.descr(&field.ty);
+        let takes_from_every_value = held.opaques.cofinite || held.looks_empty();
+        let every_value = self.cx.descr(&sig.domains[MapDomain::of_key(key)]);
+        if !(field.optional && takes_from_every_value && every_value.is_full(self.cx)) {
+            return None;
+        }
+        let mut excluded = Descr::any().diff(held);
+        drop_empty_clauses(self.cx, &mut excluded, &|ty| self.cx.descr(ty).is_empty(self.cx));
+        Some(excluded)
+    }
+
+    fn map_sig<'s>(&self, sig: &MapSig, stated: impl Iterator<Item = (&'s MapKey, &'s MapField)>) -> String {
+        let module = super::sig_struct(self.cx, sig);
+        let mut fields: Vec<String> = stated
+            .filter(|(k, _)| module.is_none() || !super::is_struct_module_key(k))
+            .map(|(k, field)| match field.optional {
+                false => format!("{}: {}", format_map_key(k), self.ty(&field.ty)),
+                true => format!("optional({}) => {}", format_map_key(k), self.ty(&field.ty)),
+            })
+            .collect();
+        // A signature whose every domain says something holds only the keys
+        // of the kinds it names, so the kinds it holds none of are left out.
+        let holds_only_named_kinds = !sig.domains.iter().any(|(_, ty)| self.cx.descr(&ty).is_full(self.cx));
+        fields.extend(
+            sig.domains
+                .iter()
+                .filter(|(_, ty)| !self.cx.descr(ty).is_full(self.cx))
+                .filter(|(_, ty)| !(holds_only_named_kinds && self.cx.descr(ty).is_empty(self.cx)))
+                .map(|(domain, ty)| format!("{} => {}", domain.name(), self.ty(&ty))),
+        );
+        match &module {
+            None => format!("%{{{}}}", fields.join(", ")),
+            Some(name) => format!("%{}{{{}}}", name, fields.join(", ")),
+        }
     }
 }
 
