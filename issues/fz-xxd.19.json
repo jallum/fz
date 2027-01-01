@@ -29,11 +29,15 @@
     {
       "text": "Callables, 2026-12-31, probes on PR #1704 head c7a24b1d1 (fz-ugf, Elixir Parity), interp and run; sources in /Users/j5n/Workspace/fz-probes/xxd19/:\n- c13, c13_list, t2, float404: refused exactly as on develop. #1704 does not change this.\n- c13_split (n split by hand with the same guard 'is_integer and \u003e 0' before calling tag/val): still refused, int | [int, ...]. The range test '\u003e 0' is not a type (integer types are presence bits), so val(int) still reaches val's second clause and answers int | [int].\n- c13_type (guards are only is_integer, no split): refused.\n- c13_type_split (guards only is_integer, n split by hand with is_integer): compiles and prints 5 on both paths. So a function's per-clause result is precise once its argument is narrowed; what is missing is splitting a shared untyped argument at the callees' clause domains before the calls.\nReading (Callables'): two causes. (1) Precision: a caller that feeds one untyped value to several guarded calls joins their answers; splitting that value along the callees' type domains would keep the pairs (the user's point, 2026-12-31: the return depends on the clause taken). That belongs with #1704's row model. (2) Ranges: when the clause domain is a value range (n \u003e 0), no type split can separate the clauses, so c13 exactly as written compiles only if the extern admits on overlap with its run-time check.",
       "timestamp": "2026-12-31T23:07:23Z"
+    },
+    {
+      "text": "User, 2027-01-01, answered Callables' question (admit a C call on overlap where the parameter has a run-time check / keep refusing / precision only), verbatim: \"explain, then ask.\" Callables' reading: the explanation was outside the question dialog and not seen; ask again with the explanation inside the question. Probes rerun on develop 542481ceb (includes #1704): unchanged (c13, c13_list, c13_split, c13_type, t2, float404 refused; c13_type_split prints 5).",
+      "timestamp": "2027-01-01T16:48:47Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A valid program is refused as a spec rejection where the refused row is possible but never reached (probes/climb2/c13.fz)",
   "type": "bug",
-  "updated_at": "2026-12-31T23:07:23Z"
+  "updated_at": "2027-01-01T16:48:47Z"
 }
