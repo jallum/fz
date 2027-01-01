@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T16:01:03Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A cell rebuilt by substitution is built from its head and tail",
   "type": "bug",
-  "updated_at": "2027-01-01T16:01:03Z"
+  "updated_at": "2027-01-01T16:01:12Z"
 }
