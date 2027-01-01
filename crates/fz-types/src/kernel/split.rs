@@ -14,10 +14,11 @@ mod equality;
 
 use std::ops::{ControlFlow, Range};
 
+use super::cell::ConsSig;
 use super::conj::Conj;
 use super::descr::Descr;
 use super::emptiness::{Factor, Met};
-use super::sigs::{ConsSig, ListSig, TupleSig};
+use super::sigs::{ListSig, TupleSig};
 use super::{Ty, TyCtx};
 
 /// One axis of a rectangle: a set of values with the operations the walk needs.
@@ -279,10 +280,10 @@ pub(super) fn tuple_fields(cx: TyCtx<'_>, d: &Descr, arity: Option<usize>, wante
 
 /// Removing a list's first cell leaves its terminator or more cells, all in `elem`.
 pub(super) fn cell_tails(cx: TyCtx<'_>, cons: ConsSig) -> Descr {
-    if let Some(tail) = cons.tail {
+    if let Some(tail) = cons.tail() {
         return cx.descr(&tail).clone();
     }
-    summary_tails(cx, cons.elem, cons.last)
+    summary_tails(cx, cons.elem(), cons.last())
 }
 
 /// What follows the first cell of a list whose cells lie in `elem` and which
@@ -305,23 +306,23 @@ pub(super) fn list_clause_pieces<V: Pieces<Descr>>(
         .neg
         .iter()
         .filter_map(|sig| sig.cons)
-        .map(|cons| (cx.descr(&cons.head), cell_tails(cx, cons)))
+        .map(|cons| (cx.descr(&cons.head()), cell_tails(cx, cons)))
         .collect();
     let cuts: Vec<[&Descr; 2]> = cuts.iter().map(|(heads, tails)| [*heads, tails]).collect();
     if let [sig] = clause.pos.as_slice()
         && let Some(cons) = sig.cons
-        && let Some(tail) = cons.tail
+        && let Some(tail) = cons.tail()
     {
-        if cx.coordinate_empty(&cons.head) || cx.coordinate_empty(&tail) {
+        if cx.coordinate_empty(&cons.head()) || cx.coordinate_empty(&tail) {
             return ControlFlow::Continue(());
         }
-        return inhabited_pieces(cx, &[cx.descr(&cons.head), cx.descr(&tail)], &cuts, visitor);
+        return inhabited_pieces(cx, &[cx.descr(&cons.head()), cx.descr(&tail)], &cuts, visitor);
     }
     if clause.pos.iter().any(|positive| positive.cons.is_none()) {
         return ControlFlow::Continue(());
     }
     let cells = || clause.pos.iter().filter_map(|positive| positive.cons);
-    let heads = Met::of(cx, cells().map(|cell| Factor::Type(cell.head)).collect());
+    let heads = Met::of(cx, cells().map(|cell| Factor::Type(cell.head())).collect());
     let tails = Met::of(cx, cells().map(Factor::tails_of).collect());
     let (heads, tails) = (heads.descr(cx), tails.descr(cx));
     if heads.is_empty(cx) || tails.is_empty(cx) {
@@ -391,18 +392,19 @@ impl Endings<'_> {
             .pos
             .iter()
             .filter_map(|sig| sig.cons)
-            .map(|cons| cx.descr(&cons.head));
+            .map(|cons| cx.descr(&cons.head()));
         let cells = clause
             .pos
             .iter()
             .filter_map(|sig| sig.cons)
-            .map(|cons| cx.descr(&cons.elem));
+            .map(|cons| cx.descr(&cons.elem()));
         let heads = heads.fold(Descr::any(), |met, head| met.intersect(head));
         let cells = cells.fold(Descr::any(), |met, cell| met.intersect(cell));
         for cons in clause.neg.iter().filter_map(|sig| sig.cons) {
-            let covers = heads.diff(cx.descr(&cons.head)).is_empty(cx) && cells.diff(cx.descr(&cons.elem)).is_empty(cx);
+            let covers =
+                heads.diff(cx.descr(&cons.head())).is_empty(cx) && cells.diff(cx.descr(&cons.elem())).is_empty(cx);
             if covers {
-                ends = ends.diff(cx.descr(&cons.last));
+                ends = ends.diff(cx.descr(&cons.last()));
             }
         }
         ends
@@ -412,7 +414,7 @@ impl Endings<'_> {
 fn meet_of_lasts(cx: TyCtx<'_>, clause: &Conj<ListSig>) -> Option<Descr> {
     let mut ends = Descr::any_terminator();
     for positive in &clause.pos {
-        ends = ends.intersect(cx.descr(&positive.cons?.last));
+        ends = ends.intersect(cx.descr(&positive.cons?.last()));
     }
     Some(ends)
 }

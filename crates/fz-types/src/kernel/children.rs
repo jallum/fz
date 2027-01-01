@@ -5,6 +5,7 @@
 //! closure captures. Every walk over interned types asks this module for them,
 //! so no walker restates which positions a descriptor has.
 
+use super::cell::ConsSig;
 use super::conj::{Conj, Signs};
 use super::descr::Descr;
 use super::sigs::ArrowSig;
@@ -47,10 +48,10 @@ impl Descr {
             .flat_map(|cons| {
                 // A first cell that ranges over every cell is the cells' own
                 // child, not a second one.
-                let head = (cons.head != cons.elem).then_some((cons.head, ChildRole::Value));
+                let head = (cons.head() != cons.elem()).then_some((cons.head(), ChildRole::Value));
                 head.into_iter()
-                    .chain([(cons.elem, ChildRole::Value), (cons.last, ChildRole::Value)])
-                    .chain(cons.tail.map(|t| (t, ChildRole::Value)))
+                    .chain([(cons.elem(), ChildRole::Value), (cons.last(), ChildRole::Value)])
+                    .chain(cons.tail().map(|t| (t, ChildRole::Value)))
             });
         let resources = self
             .resources
@@ -111,16 +112,11 @@ impl Descr {
         }
         for sig in self.lists.iter_mut().flat_map(|c| c.sigs_mut_of(signs)) {
             if let Some(cons) = &mut sig.cons {
-                let ranges_over_cells = cons.head == cons.elem;
-                if !ranges_over_cells {
-                    cons.head = f(cons.head, ChildRole::Value);
-                }
-                cons.elem = f(cons.elem, ChildRole::Value);
-                if ranges_over_cells {
-                    cons.head = cons.elem;
-                }
-                cons.last = f(cons.last, ChildRole::Value);
-                cons.tail = cons.tail.map(|t| f(t, ChildRole::Value));
+                let own_head = (cons.head() != cons.elem()).then(|| f(cons.head(), ChildRole::Value));
+                let elem = f(cons.elem(), ChildRole::Value);
+                let last = f(cons.last(), ChildRole::Value);
+                let tail = cons.tail().map(|t| f(t, ChildRole::Value));
+                *cons = ConsSig::with_copies_as_written(tail, own_head.unwrap_or(elem), elem, last);
             }
         }
         for sig in self.resources.iter_mut().flat_map(|c| c.sigs_mut_of(signs)) {

@@ -293,6 +293,19 @@ change. An intersection built during the fold, an unsettled solver slot, or a
 cluster still being normalized takes the direct construction path. Each proof
 tests the difference for emptiness under its own recursive assumptions.
 
+A list signature holds its non-empty lists as one cell (`ConsSig`,
+`crates/fz-types/src/kernel/cell.rs`), in one of two forms. A SUMMARY cell
+(`ConsSig::summary`) has no tail: `head`, `elem` and `last` are what it says. An
+EXACT cell (`ConsSig::exact`) is a head and the interned tail that follows it;
+its `elem` and `last` are copies, which the constructor derives from the head
+and tail with `fold_tail`. The fields are private to that module, so every cell
+is written by one of its constructors, and a changed cell is a newly built one.
+A third entry, `ConsSig::with_copies_as_written`, stores the fields it is given
+without deriving the copies. `Descr::map_children`, the activation-key
+addressing of lists, the run-time envelope of a list, `unfold_folded` and the
+merge of cells that differ only in `head` write through it, so the copies in an
+exact cell they wrote can differ from what its head and tail give.
+
 A constructed list cell built by `Types::cons_cell(head, tail)` stores the
 interned tail. For a frame built from two such cells, popping twice retrieves
 the original suffix. Narrowing a union of frames by tag preserves the matching
@@ -302,7 +315,7 @@ own equations. A reference to a positional member inside the reopened family
 retains its first-cell constraint and its original empty-list possibility.
 Two references with the same constraint share the projected equation. A cell
 whose stored tail becomes a member's reference reads its elements and
-terminator again from that reference (`Types::cell_sig`). The list axis drops a
+terminator again from that reference (`ConsSig::exact`). The list axis drops a
 clause by comparing those two fields when the covering clause stores no tail,
 so a cell still carrying the replaced member's elements and `[]` would be
 dropped from a union that does not hold it. A positive exact prefix can be summarized by

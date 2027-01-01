@@ -31,9 +31,9 @@ use crate::fast_hash::HashMap;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::cell::ConsSig;
 use super::conj::Conj;
 use super::descr::Descr;
-use super::sigs::ConsSig;
 use super::{Ty, TypeVarId, Types};
 use crate::finite_set::FiniteSet;
 
@@ -565,18 +565,19 @@ impl Types {
                 let Some(cons) = self.descr(&ty).lists[ci].sig(si).cons else {
                     continue;
                 };
-                let elem = self.address_child(cons.elem, AddrStep::Elem, path, correlations, owner);
-                let head = if cons.head == cons.elem {
+                let elem = self.address_child(cons.elem(), AddrStep::Elem, path, correlations, owner);
+                let head = if cons.head() == cons.elem() {
                     elem
                 } else {
-                    self.address_child(cons.head, AddrStep::Head, path, correlations, owner)
+                    self.address_child(cons.head(), AddrStep::Head, path, correlations, owner)
                 };
-                let last = self.address_child(cons.last, AddrStep::Last, path, correlations, owner);
+                let last = self.address_child(cons.last(), AddrStep::Last, path, correlations, owner);
                 let tail = cons
-                    .tail
+                    .tail()
                     .map(|v| self.address_child(v, AddrStep::Tail, path, correlations, owner));
-                if tail != cons.tail || head != cons.head || elem != cons.elem || last != cons.last {
-                    self.owned_copy(changed, ty).lists[ci].sig_mut(si).cons = Some(ConsSig { tail, head, elem, last });
+                if tail != cons.tail() || head != cons.head() || elem != cons.elem() || last != cons.last() {
+                    self.owned_copy(changed, ty).lists[ci].sig_mut(si).cons =
+                        Some(ConsSig::with_copies_as_written(tail, head, elem, last));
                 }
             }
         }

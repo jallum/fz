@@ -77,9 +77,9 @@ use crate::fast_hash::{HashMap, HashSet};
 
 use super::attrs::{self, TyAttrs};
 use super::axis;
+use super::cell::ConsSig;
 use super::descr::Descr;
 use super::order::ClauseOrder;
-use super::sigs::ConsSig;
 use super::{BinaryTypeOperation, Ty, TyCtx, TypeVarId, Types};
 
 /// The tag of a binder variable: a placeholder for a member of a recursive
@@ -880,18 +880,13 @@ impl Types {
                 let Some(cons) = d.lists[at].pos[sig].cons else {
                     continue;
                 };
-                let (elem, last) = self.fold_tail_read_by(cons.elem, cons.last, &mut |types, tail| {
+                let (elem, last) = self.fold_tail_read_by(cons.elem(), cons.last(), &mut |types, tail| {
                     types.read_binder_tail(tail, binders, bodies)
                 });
                 if self.is_empty(&elem) || self.is_empty(&last) {
                     continue;
                 }
-                d.lists[at].pos[sig].cons = Some(ConsSig {
-                    tail: cons.tail,
-                    head: cons.head,
-                    elem,
-                    last,
-                });
+                d.lists[at].pos[sig].cons = Some(ConsSig::with_copies_as_written(cons.tail(), cons.head(), elem, last));
             }
         }
         d
@@ -1169,7 +1164,7 @@ impl Types {
         };
         let cons = sig.cons.filter(|_| sig.empty && member.lists_alone())?;
         let itself = self.type_var(TypeVarId(CANON_TAG));
-        (cons.tail == Some(itself) && cons.head != itself).then(|| self.list(cons.head))
+        (cons.tail() == Some(itself) && cons.head() != itself).then(|| self.list(cons.head()))
     }
 
     /// The types of a new cluster. Its members are placed so that normal form

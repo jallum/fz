@@ -1,7 +1,8 @@
 use super::{list_clause_empty, list_denotation, phi_tuple};
+use crate::kernel::cell::ConsSig;
 use crate::kernel::conj::Conj;
 use crate::kernel::descr::Descr;
-use crate::kernel::sigs::{ConsSig, ListSig};
+use crate::kernel::sigs::ListSig;
 use crate::kernel::{Ty, Types};
 
 /// Deciding emptiness carries no path of descriptors under decision, which is
@@ -585,7 +586,9 @@ fn the_meets_of_a_clauses_exact_cells_are_built_once() {
         })
         .collect();
     assert!(
-        cells.iter().all(|sig| sig.cons.is_some_and(|cons| cons.tail.is_some())),
+        cells
+            .iter()
+            .all(|sig| sig.cons.is_some_and(|cons| cons.tail().is_some())),
         "every cell must have an exact tail, or the clause is not decided by its pieces"
     );
     let cx = t.ctx();

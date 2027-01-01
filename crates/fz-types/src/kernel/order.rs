@@ -263,10 +263,10 @@ impl<'a> ClauseOrder<'a> {
             (None, Some(_)) => Ordering::Less,
             (Some(_), None) => Ordering::Greater,
             (Some(x), Some(y)) => self
-                .cmp_ty(x.elem, y.elem)
-                .then_with(|| self.cmp_ty(x.head, y.head))
-                .then_with(|| self.cmp_ty(x.last, y.last))
-                .then_with(|| match (x.tail, y.tail) {
+                .cmp_ty(x.elem(), y.elem())
+                .then_with(|| self.cmp_ty(x.head(), y.head()))
+                .then_with(|| self.cmp_ty(x.last(), y.last()))
+                .then_with(|| match (x.tail(), y.tail()) {
                     (Some(a), Some(b)) => self.cmp_ty(a, b),
                     (a, b) => a.is_some().cmp(&b.is_some()),
                 }),

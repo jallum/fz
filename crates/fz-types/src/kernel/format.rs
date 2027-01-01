@@ -7,10 +7,11 @@ use super::MapKey;
 use super::Ty;
 use super::TyCtx;
 use super::bits::basic_names;
+use super::cell::ConsSig;
 use super::conj::Conj;
 use super::descr::Descr;
 use super::sharing::{SharedWalk, Sharing, can_share, render_shared};
-use super::sigs::{ArrowSig, ConsSig, ListSig, MapSig, ResourceSig, TupleSig};
+use super::sigs::{ArrowSig, ListSig, MapSig, ResourceSig, TupleSig};
 use crate::finite_set::FiniteSet;
 
 /// Display of a type by handle, so a recursive type can be written with its
@@ -180,9 +181,11 @@ impl Render<'_> {
         format_conj(c, "[any | any]", |sig| match (sig.empty, sig.cons) {
             (true, None) => "[]".to_string(),
             (false, None) => "nonempty([])".to_string(),
-            (empty, Some(cons)) if cons.tail.is_none() && cons.head == cons.elem && self.is_empty_list(cons.last) => {
+            (empty, Some(cons))
+                if cons.tail().is_none() && cons.head() == cons.elem() && self.is_empty_list(cons.last()) =>
+            {
                 let more = if empty { "" } else { ", ..." };
-                format!("[{}{more}]", self.ty(&cons.elem))
+                format!("[{}{more}]", self.ty(&cons.elem()))
             }
             (empty, Some(cons)) => or_empty(empty, self.non_empty_list_form(&cons)),
         })
@@ -190,18 +193,22 @@ impl Render<'_> {
 
     /// The spelling of a list clause's cells, every one of which is non-empty.
     fn non_empty_list_form(&self, cons: &ConsSig) -> String {
-        if let Some(tail) = cons.tail {
-            return format!("[{} | {}]", self.ty(&cons.head), self.ty(&tail));
+        if let Some(tail) = cons.tail() {
+            return format!("[{} | {}]", self.ty(&cons.head()), self.ty(&tail));
         }
-        let end = if self.is_empty_list(cons.last) {
+        let end = if self.is_empty_list(cons.last()) {
             String::new()
         } else {
-            format!(" | {}", self.ty(&cons.last))
+            format!(" | {}", self.ty(&cons.last()))
         };
-        if cons.head != cons.elem {
-            format!("[head: {}, cells: {}{end}]", self.ty(&cons.head), self.ty(&cons.elem))
+        if cons.head() != cons.elem() {
+            format!(
+                "[head: {}, cells: {}{end}]",
+                self.ty(&cons.head()),
+                self.ty(&cons.elem())
+            )
         } else {
-            format!("[{}, ...{end}]", self.ty(&cons.elem))
+            format!("[{}, ...{end}]", self.ty(&cons.elem()))
         }
     }
 
