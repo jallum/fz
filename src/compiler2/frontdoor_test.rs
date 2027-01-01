@@ -116,7 +116,10 @@ fn quoted_shape(cursor: &super::QuotedSourceCursor, sources: &crate::source::Sou
         ),
         ValueKind::STRUCT => {
             if let Some(node) = cursor.ast_node(sources).expect("quoted AST probe") {
-                let head = node.head.atom_name().expect("quoted AST head");
+                let head = match node.head.root().value_kind() {
+                    ValueKind::ATOM => node.head.atom_name().expect("quoted AST head").to_string(),
+                    _ => quoted_shape(&node.head, sources),
+                };
                 if node.tail.root().value_kind() == ValueKind::LIST {
                     let args = node
                         .tail
@@ -927,6 +930,65 @@ fn compiler2_frontdoor_an_arrow_after_a_semicolon_heads_a_clause_without_argumen
     ] {
         let shape = |function: &str| only_shape("headless_clause.fz", &format!("probe({function})\n"));
         assert_eq!(shape(bare), shape(written_out), "{bare}");
+    }
+}
+
+/// `#{...}` holds a block, which reads the same as one in parentheses.
+#[test]
+fn compiler2_frontdoor_an_interpolation_holds_a_block() {
+    for (block, in_parentheses) in [
+        ("a; b", "(a; b)"),
+        ("a\nb", "(a; b)"),
+        ("\n\n a\n;\n b\n", "(a; b)"),
+        ("a;", "a"),
+        (";a", "a"),
+        ("", "()"),
+        (" \n ", "()"),
+        ("hd a", "hd(a)"),
+    ] {
+        let shape = |held: &str| only_shape("interpolation.fz", &format!("probe(\"#{{{held}}}\")\n"));
+        assert_eq!(shape(block), shape(in_parentheses), "{block:?}");
+    }
+}
+
+/// What cannot go on a block is refused where it stands, not at the string
+/// around it.
+#[test]
+fn compiler2_frontdoor_an_interpolation_is_refused_at_the_token_that_ends_it() {
+    let tel = ConfiguredTelemetry::new();
+    for (held, refused) in [("1, 2", ","), ("x -> 1", "->"), ("1;;2", ";2"), ("a\n 2 3", "3")] {
+        let text = format!("probe(\"#{{{held}}}\")\n");
+        let (error, _) = parse_quoted_error("interpolation.fz", &text, &tel);
+        let start = text.rfind(refused).expect("the refused token");
+        assert_eq!(error.span.start as usize, start, "{held:?}: {}", error.msg);
+    }
+}
+
+/// A warning about the code in an interpolation is given, whether or not that
+/// code is then refused.
+#[test]
+fn compiler2_frontdoor_an_interpolation_gives_its_warnings() {
+    for (held, is_refused) in [("fn -> end", false), ("fn -> end, 1", true)] {
+        let text = format!("probe(\"#{{{held}}}\")\n");
+        let tel = ConfiguredTelemetry::new();
+        let capture = crate::telemetry::Capture::new();
+        capture.install(&tel, &["fz", "diag"]);
+        let mut sources = crate::source::SourceMap::default();
+        let version = sources.add_code(Some("interpolation.fz"), text.as_str());
+        let parsed = super::parse_quoted_program(&sources, version, &tel);
+        assert_eq!(parsed.is_err(), is_refused, "{held:?}");
+        let warnings = capture.find(&["fz", "diag", "warning"]);
+        let codes: Vec<_> = warnings
+            .iter()
+            .map(|event| {
+                event
+                    .diagnostic
+                    .as_ref()
+                    .expect("a warning carries its diagnostic")
+                    .code
+            })
+            .collect();
+        assert_eq!(codes, [crate::diag::codes::PARSE_EMPTY_CLAUSE_BODY], "{held:?}");
     }
 }
 

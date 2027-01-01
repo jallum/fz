@@ -807,6 +807,38 @@ fn an_interpolated_string_is_one_token_of_its_pieces() {
     assert_eq!(pieces_of(pieces), a_then_x());
 }
 
+/// The tokens of an interpolation are read where they stand, at any depth: each
+/// has its own position, the space before it and the line ends between them.
+#[test]
+fn an_interpolations_tokens_keep_their_places_in_the_source() {
+    fn placed(src: &str, tokens: &[Token], out: &mut Vec<(String, bool)>) {
+        for token in tokens {
+            match &token.tok {
+                Tok::Interpolated(pieces) => {
+                    for piece in pieces {
+                        if let StringPiece::Interpolation(inner) = piece {
+                            placed(src, inner, out);
+                        }
+                    }
+                }
+                Tok::Eof => {}
+                _ => {
+                    let text = &src[token.span.start as usize..token.span.end as usize];
+                    out.push((text.to_string(), token.space_before));
+                }
+            }
+        }
+    }
+    let src = "\"é#{hd x\n\"b#{ y }\"}\"";
+    let tokens = test_lexer(src)
+        .tokenize(&crate::telemetry::ConfiguredTelemetry::new())
+        .unwrap();
+    let mut found = Vec::new();
+    placed(src, &tokens, &mut found);
+    let expected = [("hd", false), ("x", true), ("\n", false), ("y", true)];
+    assert_eq!(found, expected.map(|(text, space)| (text.to_string(), space)));
+}
+
 /// Empty text beside an interpolation is no piece, so `"#{x}"` is the
 /// interpolation alone.
 #[test]

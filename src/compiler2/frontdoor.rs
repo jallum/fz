@@ -1255,7 +1255,7 @@ impl<'t> FrontDoorParser<'t> {
             segments.push(match piece {
                 StringPiece::Text(bytes) => self.builder.bitstring(bytes, (bytes.len() * 8) as u64),
                 StringPiece::Interpolation(tokens) => {
-                    let value = self.parse_embedded_expr(tokens, module_path, scope)?;
+                    let value = self.parse_interpolation(tokens, module_path, scope)?;
                     let text = self.interpolation_to_string(value, &meta);
                     let binary = self.builder.user_variable("binary", &meta);
                     self.builder.call("::", &meta, &[text, binary])
@@ -1297,8 +1297,9 @@ impl<'t> FrontDoorParser<'t> {
             .call_callee(callee, &meta, &[name, self.builder.atom("utf8")]))
     }
 
-    /// The expression a `#{...}` holds, read from its own tokens.
-    fn parse_embedded_expr(
+    /// The block a `#{...}` holds, read from its own tokens. An empty one is
+    /// an empty block, whose value is `nil`.
+    fn parse_interpolation(
         &mut self,
         tokens: &'t [Token],
         module_path: &[String],
@@ -1307,9 +1308,22 @@ impl<'t> FrontDoorParser<'t> {
         let mut inner = FrontDoorParser::building_into(tokens, self.builder.clone());
         inner.emit_type_payloads = self.emit_type_payloads;
         inner.allow_extern_symbol_folding = self.allow_extern_symbol_folding;
-        let expr = inner.parse_expr(module_path, scope)?;
-        inner.expect(&Tok::Eof, "the end of the interpolation")?;
-        Ok(expr.root)
+        let block = inner.parse_interpolated_block(module_path, scope);
+        self.warnings.append(&mut inner.warnings);
+        block
+    }
+
+    fn parse_interpolated_block(&mut self, module_path: &[String], scope: &[String]) -> Result<Stored, FrontDoorError> {
+        self.skip_eoe()?;
+        let block = self.parse_block_lines(
+            None,
+            &[Tok::Eof],
+            "unexpected token in an interpolation",
+            None,
+            module_path,
+            scope,
+        )?;
+        Ok(block.body)
     }
 
     fn parse_prefix_operator(
