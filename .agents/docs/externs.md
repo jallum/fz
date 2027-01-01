@@ -765,6 +765,21 @@ makes each door narrow and widen it:
   hands back. An argument still travels as a 64-bit word: SysV and AAPCS64
   both have the callee read an `int` parameter out of the low 32 bits.
 
+A fixed `c_int` parameter takes only an integer that fits 32 bits. The
+extern's entry row binds each `c_int` parameter and guards it with
+`-2147483648 <= x and x <= 2147483647` (`extern_entry_row`,
+`src/compiler2/jobs/dispatch.rs`), so a wider integer misses the row and raises
+`FunctionClauseError` naming the extern on every door, as a value of the wrong
+type does, instead of reaching C cut to its low half
+(`01267_an_integer_too_wide_for_a_c_int_parameter_raises_function_clause_error_and_is_never_cut_to_32_bits.fz`).
+Integer types carry no ranges, so no argument is proven to fit: every call of
+an extern with a `c_int` parameter runs the guard, a literal argument included.
+
+**Known issue:** a variadic-tail argument ascribed `:: c_int` is not checked.
+The tail has no declared parameter, so the entry row cannot ask it, and
+`libc::printf("%d\n", n :: c_int)` with `n = 5000000000` prints `705032704`:
+the argument is cut to its low 32 bits.
+
 A field of a tuple has no register of its own, so writing `c_int` inside one is
 the misplaced-spelling refusal above.
 
@@ -1106,9 +1121,11 @@ parameter in its diagnostic, marked `...` (`00253_variadic_float_error.fz`).
 
 ## An extern is a function with one typed clause
 
-An extern's entry dispatch is a single row of wildcard patterns plus one type
-precondition per declared fixed parameter, built by `extern_entry_preconditions`
-(`src/compiler2/jobs/dispatch.rs`) from the contract's first arrow. The type
+An extern's entry dispatch is a single row (`extern_entry_row`,
+`src/compiler2/jobs/dispatch.rs`): a wildcard per input (a `c_int` parameter
+binds a name for its range guard, below), one type precondition per declared
+fixed parameter, built by `extern_entry_preconditions` from the contract's
+first arrow, and the guard that each `c_int` parameter fits a C `int`. The type
 asked is `ContractArrow::entry_domain`: a variable with a bound reads as that
 bound, an unbounded variable and `any` read as `any`, and a parameter that
 admits every value adds no precondition. The row's precondition goes through
@@ -1116,8 +1133,8 @@ admits every value adds no precondition. The row's precondition goes through
 error: `** (FunctionClauseError) no function clause matching in
 fz_op_add_ii/2`. `rescue` catches it.
 
-A call whose arguments are proven to fit the parameters leaves a plan that
-wins its one outcome without asking, so `executable_dispatch` retains no
+A call whose arguments are proven to fit the parameters, of an extern with no
+`c_int` parameter, leaves a plan that wins its one outcome without asking, so `executable_dispatch` retains no
 dispatch and the executable is the extern call alone on every door. A call with
 an `any` argument keeps the test:
 

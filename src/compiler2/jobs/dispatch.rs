@@ -16,7 +16,7 @@ use super::super::types::Ty;
 use super::super::world::{BareUser, World};
 use super::semantic::{ExternRow, extern_row};
 use super::type_predicate::{is_type_predicate, require_guard_callee};
-use crate::ast::{CallableName, Expr, Pattern, Spanned, UnOp, Var, VarContext};
+use crate::ast::{BinOp, CallableName, Expr, Pattern, Spanned, UnOp, Var, VarContext};
 use crate::diag::Diagnostic;
 use crate::diag::codes;
 use crate::dispatch_matrix::PinnedValueId;
@@ -26,6 +26,7 @@ use crate::dispatch_matrix::pattern::{
     guard_dispatch_from_rows, pattern_dispatch_from_source_with_resolver,
 };
 use crate::function_surface::FunctionSurface;
+use crate::fz_ir::ExternTy;
 use crate::source::Span;
 use fz_engine::FatalError;
 
@@ -465,14 +466,7 @@ fn entry_source_patterns(
     if surface.extern_abi.is_some() {
         return SourcePatternRows::entry(
             input_count,
-            vec![PatternRow {
-                patterns: (0..input_count)
-                    .map(|_| Spanned::new(Pattern::Wildcard, surface.span))
-                    .collect(),
-                preconditions: extern_entry_preconditions(world, function),
-                guard: None,
-                target: RowTarget::Body(0),
-            }],
+            vec![extern_entry_row(world, function, input_count, surface.span)],
             captures,
         );
     }
@@ -487,6 +481,66 @@ fn entry_source_patterns(
 /// outside a declared parameter's type meets the same arm of last resort an
 /// ordinary function's mismatch does. A parameter that admits every value
 /// asks nothing.
+/// An extern's one clause: a wildcard per input, the type of each declared
+/// parameter as a precondition, and a guard that each `c_int` parameter fits
+/// a C `int`. A C `int` is 32 bits, so a wider integer misses the row and meets
+/// the function-clause error, as a value of the wrong type does, rather than
+/// reaching C cut to its low half.
+fn extern_entry_row(world: &mut World, function: FunctionId, input_count: usize, span: Span) -> PatternRow<Ty> {
+    let c_int_inputs = world
+        .extern_wire(function)
+        .expect("an extern's wire is settled with its contract, before its entry dispatch is planned")
+        .params
+        .iter()
+        .enumerate()
+        .filter(|(_, lane)| **lane == ExternTy::I32)
+        .map(|(input, _)| input)
+        .collect::<Vec<_>>();
+    PatternRow {
+        patterns: (0..input_count)
+            .map(|input| {
+                let pattern = if c_int_inputs.contains(&input) {
+                    Pattern::Var(c_int_input(input))
+                } else {
+                    Pattern::Wildcard
+                };
+                Spanned::new(pattern, span)
+            })
+            .collect(),
+        preconditions: extern_entry_preconditions(world, function),
+        guard: c_int_inputs
+            .iter()
+            .map(|&input| fits_a_c_int(c_int_input(input), span))
+            .reduce(|left, right| both(left, right, span)),
+        target: RowTarget::Body(0),
+    }
+}
+
+const C_INT_CONTEXT: &str = "fz_c_int";
+
+/// The name the entry row binds the `c_int` parameter at `input` to.
+pub(super) fn c_int_input(input: usize) -> Var {
+    Var {
+        name: format!("c_int{input}"),
+        context: VarContext::minted(C_INT_CONTEXT, input as i64),
+    }
+}
+
+/// `-2147483648 <= value and value <= 2147483647`.
+pub(super) fn fits_a_c_int(value: Var, span: Span) -> Spanned<Expr> {
+    let read = || Box::new(Spanned::new(Expr::Var(value.clone()), span));
+    let bound = |bound: i32| Box::new(Spanned::new(Expr::Int(i64::from(bound)), span));
+    both(
+        Spanned::new(Expr::BinOp(BinOp::GtEq, read(), bound(i32::MIN)), span),
+        Spanned::new(Expr::BinOp(BinOp::LtEq, read(), bound(i32::MAX)), span),
+        span,
+    )
+}
+
+fn both(left: Spanned<Expr>, right: Spanned<Expr>, span: Span) -> Spanned<Expr> {
+    Spanned::new(Expr::BinOp(BinOp::And, Box::new(left), Box::new(right)), span)
+}
+
 fn extern_entry_preconditions(world: &mut World, function: FunctionId) -> Vec<(PatternSubjectRef, Ty)> {
     let (contract, types) = world
         .function_contract_and_types_mut(function)

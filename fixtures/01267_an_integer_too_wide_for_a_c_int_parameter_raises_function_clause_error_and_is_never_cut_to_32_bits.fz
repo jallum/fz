@@ -1,0 +1,34 @@
+#---
+# purpose: "an integer outside a C int's 32 bits that reaches a c_int extern parameter raises FunctionClauseError naming the extern on every path, literal or received, instead of reaching C cut to its low half; the two bounds pass"
+#---
+extern "C" defp libc::abs(c_int) :: c_int
+
+defmodule Main do
+  def call(n) do
+    try do
+      libc::abs(n)
+    rescue
+      e -> e.__struct__
+    end
+  end
+
+  def received(n) do
+    send(self(), n)
+
+    receive do
+      m -> call(m)
+    end
+  end
+
+  def main() do
+    IO.inspect(call(5_000_000_000))
+    IO.inspect(received(5_000_000_000))
+    IO.inspect(received(-2_147_483_649))
+    IO.inspect(received(2_147_483_648))
+    IO.inspect(received(2_147_483_647))
+    IO.inspect(received(-2_147_483_647))
+    IO.inspect(call(-7))
+  end
+end
+
+Main.main()
