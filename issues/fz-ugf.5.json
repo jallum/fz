@@ -39,11 +39,15 @@
     {
       "text": "#1740 (stacked on #1739): 01151 jobs 5044 -\u003e 5166 and activations 322 -\u003e 340 over fz-ugf.29, output identical. THE USER'S to accept (tripwire rule: indicator, not the signal; the PR body must explain why necessary and minimal). NOT accepted. Distiller counts at exact commits (req/der/reads): develop fde06321a 12240/19992/127182; .29 12240/19991/127194; .5 12233/19978/127098; ceilings 12434/19992/127385 unmoved.",
       "timestamp": "2027-01-01T04:08:59Z"
+    },
+    {
+      "text": "#1740 GREEN at aeab632c16f741fe0eceae47ecf0e19fa4df4bd6 (run 53159650670: success, 0 FAILED; checkout 52962bd = Merge aeab632c1 into develop 542481ceb; head verified gh + ls-remote; merge ref tree equal; distiller 12233/19978/127098 under the ceilings). TECHNICALLY ACCEPTED, BUT the 01151 rise (5044 -\u003e 5166 jobs, 322 -\u003e 340 activations, output identical) is the USER'S to accept (tripwire rule); the PR body carries the explanation. Merging it IS accepting that rise. Closes only after merge + a green develop push run.",
+      "timestamp": "2027-01-01T15:57:39Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A map-key question is exact over the maps it covers; Stated and StatedOfPlainMaps go",
   "type": "task",
-  "updated_at": "2027-01-01T04:08:59Z"
+  "updated_at": "2027-01-01T15:57:39Z"
 }
