@@ -3,7 +3,8 @@
   "blocked_by": [
     "fz-naf.10.11.11",
     "fz-naf.10.11.17",
-    "fz-naf.10.11.18"
+    "fz-naf.10.11.18",
+    "fz-naf.10.11.23"
   ],
   "blocks": [],
   "created": "2027-01-01T16:10:46Z",
@@ -21,5 +22,5 @@
   "status": "open",
   "title": "The kernel's laws are asserted with == on ids",
   "type": "task",
-  "updated_at": "2027-01-01T16:11:57Z"
+  "updated_at": "2027-01-01T17:10:56Z"
 }
