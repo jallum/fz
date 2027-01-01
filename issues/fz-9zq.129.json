@@ -13,11 +13,15 @@
     {
       "text": "CAUSE NAMED AND PROVEN (JSON 1798754642; fz-probes/9zq-129/NOTES.md, instrument.patch; origin/develop bd13e0fb0; throwaway): FIVE LOOPS over randomly seeded hash tables mint type ids in visit order: src/compiler2/executable_facts.rs:631 and :724 (callsites), :744 (a type set); src/compiler2/resolve.rs:439 (spec variables), :444 (bounds; no fixture shows it). REPRO (10 runs each): hello, m0 0/9 differ; distiller 9/9 (3-17 ids move); 01860 9/9 (4-91 ids). 1,890 fixtures x 3 seeds: 82 move; smallest witness 3 lines (raw/small/wit-bounds.fz). First divergence is inside one DeriveExecutableFacts job; job order never differed. PROOF: sorting all five sites gives 0/19 on the distiller and 01860 and 0/1,890 fixtures (interp and JIT); one fixed hash seed without sorting gives 0/9 (rules out threads, addresses, pid, time). NEVER VARIED: output, diagnostics, requests/derivations/reads, CLIF and backend dumps: no pinned distiller count moves. PROPOSED FIX (not built): keep the order already there: settled_callsites returns an IndexMap in analysis.callsites order; the type set an IndexSet; the spec maps BTreeMaps. RED TEST: compile one program 20 times in one process and compare id tables (prototype 4/4 red, green with the switches). JSON has NOT started the fix; asking the user whether it goes now (user flagged tangents).",
       "timestamp": "2026-12-31T22:04:16Z"
+    },
+    {
+      "text": "PR #1733 (draft, agent:json) head 5491f9f070e3e746b99cb7e8d7ba9a469f07d90f on develop 84f61e275: two commits: dc07fff53 (fz-9zq.129; names the two loops with no witness per Remediation's audit) and 5491f9f07 (fz-9zq.130: apply_plan visits its projections in creation order; no witness, structural argument). Gate on the combined head: workspace 11,129 passed / 0 failed / 2 ignored, matrix 5,771, fmt/clippy clean, no expectation, pin or limit changed. .130's 13-line diff not separately audited.",
+      "timestamp": "2027-01-01T00:02:18Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Type ids are the same on every run of one binary",
   "type": "bug",
-  "updated_at": "2026-12-31T23:52:20Z"
+  "updated_at": "2027-01-01T00:02:18Z"
 }
