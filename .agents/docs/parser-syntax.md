@@ -434,7 +434,13 @@ the warning `parse/empty-clause-body` with Elixir's text, spanned on the
 `->`. The parser has no telemetry handle: it collects its warnings and
 `parse_quoted_program` emits them once parsing ends, so a warning is reported
 even when a later syntax error refuses the file. `1 ->` and a newline and then
-`2 -> :b` stays a syntax error, as in Elixir.
+`2 -> :b` stays a syntax error, as in Elixir. So does a `->` directly after a
+`->`: the first one gets the warning and the second the error.
+
+An `fn` has at least one clause. `parse_lambda_expr` reads past one `;` between
+`fn` and the first clause, and refuses an `end` there. A macro can still build
+`{:fn, [], []}`, which `decode_lambda` refuses as
+`parse/invalid-function-definition`.
 
 ## A no-parens call's own comma is not always its own
 

@@ -1,0 +1,6 @@
+#---
+# purpose: An anonymous function has at least one clause, so `fn end` is a syntax error at its `end`, as in Elixir.
+# expect: diagnostic
+#---
+f = fn end
+IO.inspect(f)

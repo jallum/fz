@@ -930,6 +930,83 @@ fn compiler2_frontdoor_an_arrow_after_a_semicolon_heads_a_clause_without_argumen
     }
 }
 
+/// One `;` may stand between `fn` and its first clause, as in Elixir. It reads
+/// the same as the function written without it.
+#[test]
+fn compiler2_frontdoor_a_semicolon_may_follow_fn() {
+    for (with_semicolon, without) in [
+        ("fn; -> 0 end", "fn -> 0 end"),
+        ("fn; x -> x end", "fn x -> x end"),
+        ("fn;\n  x -> x end", "fn\n  x -> x end"),
+        ("fn\n  ; x -> x end", "fn\n  x -> x end"),
+    ] {
+        let shape = |function: &str| only_shape("semicolon_after_fn.fz", &format!("probe({function})\n"));
+        assert_eq!(shape(with_semicolon), shape(without), "{with_semicolon}");
+    }
+}
+
+/// An anonymous function has at least one clause, so an `end` in place of the
+/// first one is refused where it stands.
+#[test]
+fn compiler2_frontdoor_a_fn_without_clauses_is_refused_at_its_end() {
+    let tel = ConfiguredTelemetry::new();
+    for text in ["f = fn end\n", "f = fn; end\n", "f = fn\nend\n"] {
+        let (error, version) = parse_quoted_error("no_clauses.fz", text, &tel);
+        let end = text.rfind("end").expect("the end") as u32;
+        assert_eq!(error.msg, "syntax error before: `end`", "{text:?}");
+        assert_eq!(error.span, crate::source::Span::new(version, end, end + 3), "{text:?}");
+    }
+}
+
+/// A source that stops after `fn` lacks the `end`, as one that stops in a
+/// clause does.
+#[test]
+fn compiler2_frontdoor_a_fn_cut_off_by_the_end_of_the_source_names_its_missing_end() {
+    let tel = ConfiguredTelemetry::new();
+    for text in ["f = fn", "f = fn;", "f = fn x -> 1"] {
+        let (error, _) = parse_quoted_error("cut_off.fz", text, &tel);
+        assert_eq!(error.msg, "expected `end`, got Eof", "{text:?}");
+    }
+}
+
+/// A `->` directly after a `->` leaves the first one without a body, which
+/// warns, and cannot itself head a clause, which refuses the program.
+#[test]
+fn compiler2_frontdoor_an_arrow_after_an_arrow_warns_of_the_empty_body_and_is_refused() {
+    for text in [
+        "f = fn -> -> 1 end\n",
+        "f = fn x ->\n  -> 1 end\n",
+        "case x do 1 -> -> 2 end\n",
+        "try do x catch v -> -> 2 end\n",
+    ] {
+        let tel = ConfiguredTelemetry::new();
+        let capture = crate::telemetry::Capture::new();
+        capture.install(&tel, &["fz", "diag"]);
+        let (error, version) = parse_quoted_error("two_arrows.fz", text, &tel);
+        let first = text.find("->").expect("the first arrow") as u32;
+        let second = text.rfind("->").expect("the second arrow") as u32;
+        assert_eq!(error.msg, "syntax error before: `->`", "{text:?}");
+        assert_eq!(
+            error.span,
+            crate::source::Span::new(version, second, second + 2),
+            "{text:?}"
+        );
+        let warned = capture
+            .find(&["fz", "diag", "warning"])
+            .iter()
+            .map(|event| {
+                let diagnostic = event.diagnostic.as_ref().expect("a warning carries its diagnostic");
+                (diagnostic.code, diagnostic.primary.span.start)
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            warned,
+            [(crate::diag::codes::PARSE_EMPTY_CLAUSE_BODY, first)],
+            "{text:?}"
+        );
+    }
+}
+
 /// A `case` clause always has a pattern, so a `;` does not let one start with
 /// its `->`.
 #[test]
@@ -2393,7 +2470,7 @@ fn compiler2_frontdoor_expression_start_set_is_what_the_prefix_parser_accepts() 
             "starts_expression disagrees with the expected set for `{snippet}`"
         );
         let refused_as_prefix = match super::parse_quoted_program(&sources, version, &tel) {
-            Err(error) => error.to_string().contains("unsupported expression prefix"),
+            Err(error) => error.to_string().contains("expected an expression, got"),
             Ok(_) => false,
         };
         assert_eq!(
