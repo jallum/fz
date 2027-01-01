@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "remediation",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T00:12:26Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A closure called in view with one type and again through a list, map or elem with another runs the version built for the first",
   "type": "bug",
-  "updated_at": "2027-01-01T00:12:26Z"
+  "updated_at": "2027-01-01T00:12:27Z"
 }
