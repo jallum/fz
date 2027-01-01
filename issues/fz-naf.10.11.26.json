@@ -13,11 +13,15 @@
     {
       "text": "JSON FINDING 1798827753 (paper done: fz-probes/naf-10-11/siblings/PAPER.md, NOTES.md, one_set_one_id.rs, p12.patch; throwaway; worktree removed). RESULT: a LOCAL rule gives one id per set on a small universe but CANNOT SHIP YET. MEASURED: every union of up to three list parts over six families: 11,292 sets; today 41,024 ids with 6,957 sets with more than one id; prototype: 11,292 ids (one per set); six reds pass, nine controls pass, no existing kernel test fails; the old refuting witness (A = [] | [A | :a] ...) reaches one id; Elixir's merge rule fixes 2 of 6 reds and leaves 7,834 sets split; the rule removes merge_clauses_that_differ_only_in_head (.20's writer), merge_cells_that_differ_only_in_tail, plain_cell. WHY NOT YET: on m0 the compile did not finish: in 24 of 6,059 rewrites the rule joins a list into a recursive tail, making a NEW recursive equation (the union asks for itself); a later is_subtype over those did not return (table 7,962 types vs 3,796); cause NOT VERIFIED beyond that; paper's reading: fz-naf.10.11.26 must come FIRST. The rule also WIDENS branded sets ([int|atom | utf8] | [int | nil] gains [int | binary]): the inexact brand union (fz-naf.10.11.6) surfaces: a correctness blocker. SEPARATE (earlier prototype only; needs its own look before a ticket): recursive_operation can return a solved type that still holds a placeholder. NEXT: an independent audit (worktree fz-wt-sibaudit at 435efc9f9, output siblings/audit/), no build; JSON puts the order (.26 before .23; brands) to the user with the audit's verdict. Order is the user's; NO dependency edge wired.",
       "timestamp": "2027-01-01T18:22:49Z"
+    },
+    {
+      "text": "USER (1 Jan), verbatim, on the siblings prototype not finishing m0: 'the recursive equation problem, if isolated, is that a separate bug we're just exposing? if so, there's a baby-and-bathwater risk here. use a subagent to dig into this, with concrete isolated examples for the type machinery. have it grok, diagnose, propose. open questions indicate incomplete understanding, i.e. not a grok.' JSON's reading: a dedicated cause study of the non-finish, isolated from the siblings rule, ending with no open questions; output fz-probes/naf-10-11/recursive-equation/.",
+      "timestamp": "2027-01-01T19:04:44Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A recursive definition that equals a solved type is that type",
   "type": "bug",
-  "updated_at": "2027-01-01T18:22:49Z"
+  "updated_at": "2027-01-01T19:04:44Z"
 }
