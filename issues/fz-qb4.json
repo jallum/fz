@@ -12,7 +12,7 @@
   "labels": [],
   "priority": 2,
   "status": "open",
-  "title": "A body whose reachable return is wholly outside its @spec result is a compile error",
+  "title": "A body whose return is wider than its @spec is a compile error (spec/unproven-return, judged at the spec's own parameter types)",
   "type": "bug",
-  "updated_at": "2026-12-23T18:27:08Z"
+  "updated_at": "2027-01-01T19:02:56Z"
 }
