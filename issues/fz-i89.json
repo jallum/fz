@@ -61,11 +61,15 @@
     {
       "text": "ELIXIR PARITY, 2026-12-31: asked (A) spec types the body vs (B) body typed by what arrives, recommending (B), the user replied (verbatim): 'If we type by what arrives and there's a spec that disagrees, what happens?' NOT a decision; being answered. New evidence, fz-probes/i89/disagree/ (build cc9af7b62 = develop 9bb698e45 + ugf.29 + ugf.5; not run on plain develop): c_any.fz (@spec trim(binary) :: binary, last clause def trim(b), do: b, called with 1 received by message): interp prints 1 / true, run and build exit 139 (segfault); Elixir prints 1 / false. e_return_any.fz (@spec arrive() :: integer returning :oops from receive): interp :oops / true, run prints 3 / true; Elixir :oops / false. f_guarded.fz (when is_binary(b)): FunctionClauseError on interp, run and Elixir alike.",
       "timestamp": "2027-01-01T03:59:29Z"
+    },
+    {
+      "text": "ELIXIR PARITY, 2027-01-01: the user pointed to fz-xxd.19 (fz-probes/xxd19/proposal.html) as related, and said Remediation is pondering the same question from another angle. No ruling on (A)/(B) yet. My reading: fz-xxd.19 (results keep their callee's outcomes) bears on the ORDER of fz-i89. Today's unions contain combinations no run can produce (1,323 merges in 525 functions, Callables' count), so any check that reports an unproven value, at the return or at the call, would report some of those on valid programs. Removing the trust in an unproven spec result needs none of that precision and fixes the wrong answers and the segfault in fz-probes/i89/disagree/. Proposed order: remove the trust first; the compile error after the precision fixes.",
+      "timestamp": "2027-01-01T18:57:47Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A caller trusts only a @spec result that something proved",
   "type": "bug",
-  "updated_at": "2027-01-01T03:59:29Z"
+  "updated_at": "2027-01-01T18:57:47Z"
 }
