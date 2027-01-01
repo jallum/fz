@@ -13,9 +13,15 @@
   "id": "fz-naf.10.11.10",
   "labels": [],
   "parent": "fz-naf.10.11",
+  "comments": [
+    {
+      "text": "BUILT locally (json complete 1798820221): head 7c8f5ff08, branch fz-naf.10.11.10/list-cell-built-in-one-place (worktree fz-wt-cell), base develop 542481ceb: 20 files +358/-269; new kernel/cell.rs (ConsSig fields private; summary/homogeneous/exact(head, tail)/with_copies_as_written [scaffolding]; Types::cell_sig deleted). Id tables of hello 308, m0 3,796, distiller 5,873, 01860 32,364 types identical before/after (diff -rq identical, re-run by JSON); fz-types 764; workspace 11,362 passed 0 failed 2 ignored; matrix 5,888; no expectation touched. Remediation to audit before the push. Fifth writer found: fz-naf.10.11.20.",
+      "timestamp": "2027-01-01T16:17:23Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "A list cell is built in one place",
   "type": "task",
-  "updated_at": "2027-01-01T16:17:20Z"
+  "updated_at": "2027-01-01T16:17:23Z"
 }
