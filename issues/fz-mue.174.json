@@ -25,11 +25,15 @@
     {
       "text": "Draft PR #1729 at 7000ebcad on develop 84f61e275: CI green (run 53057385509, lint and test). Two earlier reds (runs 53051355248 and 53053348783) tested a stale merge ref into fz-ugf after the base was retargeted, and show #1704's +9 derivations. At the real base, the distiller's derivations are 20061 on both develop and this head (+0).",
       "timestamp": "2027-01-01T00:13:00Z"
+    },
+    {
+      "text": "#1729 GREEN at 7000ebcad1f1b5e74782692f04cd37d0e8e56d30 (run 53057385509: lint + test success, 0 FAILED; checkout f775c8a = Merge 7000ebcad into 84f61e275; head verified gh + ls-remote; merge ref tree equal to head). The earlier two reds were a stale merge ref (tested against #1704's old head). Distiller +0 (20061/20061, 127735/127735). ACCEPTED: ready for the user. Closes (fz-mue.174, and .175 after its own fix) only after merge + a green develop push run.",
+      "timestamp": "2027-01-01T00:13:21Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "A bitstring segment's size may be a pinned variable, as in Elixir",
   "type": "bug",
-  "updated_at": "2027-01-01T00:13:00Z"
+  "updated_at": "2027-01-01T00:13:21Z"
 }
