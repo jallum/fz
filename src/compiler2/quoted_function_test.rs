@@ -1349,3 +1349,21 @@ fn an_anonymous_function_clause_of_another_arity_is_refused_where_it_stands() {
         "span starts at the odd clause: {covered:?}"
     );
 }
+
+/// A macro can build a `fn` with no clauses, which no source text spells. It
+/// has no arity, so it is refused as the user's mistake.
+#[test]
+fn an_anonymous_function_without_clauses_is_refused() {
+    let heap = std::rc::Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    let root = builder.root(builder.call("fn", &QuotedSourceMetadata::default(), &[]));
+    let error =
+        super::quoted_function::decode_standalone_expr(&root.cursor(), None, &crate::source::SourceMap::default())
+            .expect_err("a function needs a clause");
+    assert_eq!(
+        error.user_code(),
+        Some(crate::diag::codes::PARSE_INVALID_FUNCTION_DEFINITION),
+        "{error}"
+    );
+    assert_eq!(error.to_string(), "an anonymous function needs at least one clause");
+}

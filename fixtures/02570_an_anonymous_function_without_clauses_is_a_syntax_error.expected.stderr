@@ -1,0 +1,7 @@
+error[parse/expected-token]: syntax error before: `end`
+  --> fixtures/02570_an_anonymous_function_without_clauses_is_a_syntax_error.fz:1:8
+   |
+1 | f = fn end
+   |        ^^^
+   |
+

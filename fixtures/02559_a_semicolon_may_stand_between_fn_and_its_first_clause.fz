@@ -1,0 +1,23 @@
+#---
+# purpose: One `;` may stand between `fn` and its first clause, as in Elixir, with or without a line end beside it. The function is the same as without the `;`.
+# oracle: self
+# oracle.stamp: a0e698bdaa09dc98
+#---
+no_arguments = fn; -> 0 end
+IO.inspect(no_arguments.())
+
+one_line = fn; x -> x + 1 end
+IO.inspect(one_line.(1))
+
+ends_the_line = fn;
+  0 -> :zero
+  x -> {:other, x}
+end
+
+IO.inspect({ends_the_line.(0), ends_the_line.(5)})
+
+starts_the_line = fn
+  ; x, y -> x - y
+end
+
+IO.inspect(starts_the_line.(9, 4))
