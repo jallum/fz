@@ -5,7 +5,8 @@
     "fz-naf.10.11.11",
     "fz-naf.10.11.12",
     "fz-naf.10.11.13",
-    "fz-naf.10.11.14"
+    "fz-naf.10.11.14",
+    "fz-naf.10.11.20"
   ],
   "created": "2027-01-01T16:01:02Z",
   "description": "Source: json propose 1798819220 (2027-01-01). THE USER'S DIRECTION (verbatim, recorded on fz-naf.10.11.1): canonical ids are a matter of CONSTRUCTION: 'any way a given type was created, it'd work out to the same Ty, leaving basic equality as just =='; 'the first step would seem to be the simplest: route construction through one place. the second would be at the id-assignment step'. The three canonical-spelling designs are set aside as designs (evidence stays). MAP (read-only, origin/develop 542481ceb): /Users/j5n/Workspace/fz-probes/naf-10-11/construction/MAP.md (193 lines; a subagent's read, nothing run): 17 kernel places write a list cell: 13 pure rerouting, 4 DISAGREE (map_children, addressed.rs, runtime_list_sig, unfold_folded); all 41 compiler sites already use named functions. Board searched (fz-naf.10.11, refold, list cell): related fz-9zq.91 (single stored form, removal-led), fz-9zq.79, fz-9zq.128; nothing equal.\nWHAT: the cell's fields become private to one module with one constructor per stored form; the 13 agreeing writers are rerouted; the 4 disagreeing writers go through ONE explicitly named entry that stores what they store today. Files (JSON): kernel sigs.rs (or a new module), mod.rs, axis.rs, clash.rs, recursive.rs, addressed.rs, children.rs; readers move to getters in descr, canon, capacity, emptiness, split, order, format, attrs, arrow_match, predicate. DONE WHEN: compiles; NO id changes: the whole id table of hello, m0, the distiller and 01860 is identical before and after (#1733 made that possible), workspace gate green with NO expectation touched; distiller counts unmoved. The named entry is SCAFFOLDING: it is deleted by the ticket that removes its last caller (see the scaffolding-removal ticket). Relation to fz-9zq.91 (one stored FORM): this ticket changes WHERE cells are built, not what is stored: JSON says on fz-9zq.91 whether it is subsumed.",
@@ -16,5 +17,5 @@
   "status": "open",
   "title": "A list cell is built in one place",
   "type": "task",
-  "updated_at": "2027-01-01T16:01:23Z"
+  "updated_at": "2027-01-01T16:17:20Z"
 }

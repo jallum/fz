@@ -1,6 +1,8 @@
 {
   "assignee": "json",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-naf.10.11.10"
+  ],
   "blocks": [],
   "created": "2027-01-01T16:17:18Z",
   "description": "Source: json complete 1798820221 (fz-naf.10.11.10 built locally). A FIFTH disagreeing list-cell writer the MAP missed: merge_clauses_that_differ_only_in_head (crates/fz-types/src/kernel/mod.rs ~1355). Sent through exact() (which derives the copies) it changes stored copies: [int | a] | [atom | b] with both variables set to list(float): stores elements int | atom ending [float]; exact gives int | float | atom ending []; it moves m0's id table. It goes through the scaffolding entry (with_copies_as_written) for now. RED FIRST; names the ids that move. DONE WHEN: red fails on base and passes; the writer goes through exact(); moved ids named; gate green; fz-naf.10.11.16 (delete the scaffolding) is blocked by this ticket. Board searched (merge_clauses, with_copies): nothing equal.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "merge_clauses_that_differ_only_in_head stores the cell's copies as written: go through exact() and the ids it moves are named",
   "type": "bug",
-  "updated_at": "2027-01-01T16:17:19Z"
+  "updated_at": "2027-01-01T16:17:20Z"
 }
