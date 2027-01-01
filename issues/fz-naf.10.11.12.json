@@ -1,6 +1,8 @@
 {
   "assignee": "json",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-naf.10.11.10"
+  ],
   "blocks": [],
   "created": "2027-01-01T16:01:04Z",
   "description": "Source: json propose 1798819220 (2027-01-01). THE USER'S DIRECTION (verbatim, recorded on fz-naf.10.11.1): canonical ids are a matter of CONSTRUCTION: 'any way a given type was created, it'd work out to the same Ty, leaving basic equality as just =='; 'the first step would seem to be the simplest: route construction through one place. the second would be at the id-assignment step'. The three canonical-spelling designs are set aside as designs (evidence stays). MAP (read-only, origin/develop 542481ceb): /Users/j5n/Workspace/fz-probes/naf-10-11/construction/MAP.md (193 lines; a subagent's read, nothing run): 17 kernel places write a list cell: 13 pure rerouting, 4 DISAGREE (map_children, addressed.rs, runtime_list_sig, unfold_folded); all 41 compiler sites already use named functions. Board searched (fz-naf.10.11, refold, list cell): related fz-9zq.91 (single stored form, removal-led), fz-9zq.79, fz-9zq.128; nothing equal.\nWHAT: addressed.rs addresses the copies on separate paths. RED FIRST; each red names the ids that move. DONE WHEN: red fails on base and passes; moved ids named; gate green.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A cell's copies are addressed by one path, not on their own paths",
   "type": "bug",
-  "updated_at": "2027-01-01T16:01:13Z"
+  "updated_at": "2027-01-01T16:01:20Z"
 }
