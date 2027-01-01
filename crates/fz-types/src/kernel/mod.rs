@@ -1446,9 +1446,9 @@ impl Types {
         }
     }
 
-    /// Subtract two cells sharing a coordinate by subtracting the other
-    /// coordinate. Derive the surviving cell's element and ending summaries
-    /// from the surviving pair, just as for a cell built by the source.
+    /// When exact cells share one coordinate, disjointness of the other
+    /// leaves the positive cell and its summaries intact. Otherwise derive
+    /// the summaries from the surviving pair. The empty-list bit is separate.
     fn factor_exact_cell_difference(&mut self, clause: Conj<ListSig>) -> Conj<ListSig> {
         let ([positive], [negative]) = (clause.pos.as_slice(), clause.neg.as_slice()) else {
             return clause;
@@ -1465,13 +1465,17 @@ impl Types {
         {
             return clause;
         }
-        let (head, tail) = if pt == nt {
-            (self.difference(p.head(), n.head()), pt)
-        } else {
-            (p.head(), self.difference(pt, nt))
-        };
         let empty = positive.empty && !negative.empty;
-        let cons = (!self.is_empty(&head) && !self.is_empty(&tail)).then(|| ConsSig::exact(self, head, tail));
+        let (kept, excluded) = if pt == nt { (p.head(), n.head()) } else { (pt, nt) };
+        let cons = if self.is_empty(&p.head()) || self.is_empty(&pt) {
+            None
+        } else if self.is_disjoint(&kept, &excluded) {
+            Some(p)
+        } else {
+            let narrowed = self.difference(kept, excluded);
+            let (head, tail) = if pt == nt { (narrowed, pt) } else { (p.head(), narrowed) };
+            (!self.is_empty(&narrowed)).then(|| ConsSig::exact(self, head, tail))
+        };
         Conj::pos_of(ListSig { empty, cons })
     }
 
@@ -7095,6 +7099,9 @@ mod widening_test;
 
 #[cfg(test)]
 mod key_before_normal_form_test;
+
+#[cfg(test)]
+mod cell_difference_test;
 
 #[cfg(test)]
 mod empty_coordinate_test;
