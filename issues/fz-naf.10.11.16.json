@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T16:01:09Z",
+  "description": "SCAFFOLDING REMOVAL (repo rule: the price of scaffolding is a ticket to remove it). The named entry added by the 'A list cell is built in one place' ticket is deleted when its last caller goes. DONE WHEN: residual grep census shows no caller and no definition; gate green; no id changes beyond those already named by the caller tickets.",
+  "id": "fz-naf.10.11.16",
+  "labels": [],
+  "parent": "fz-naf.10.11",
+  "priority": 2,
+  "status": "open",
+  "title": "Delete the named entry the four disagreeing cell writers go through",
+  "type": "task",
+  "updated_at": "2027-01-01T16:01:09Z"
+}
