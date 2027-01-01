@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T02:29:28Z",
+  "description": "Source: bugs-and-cleanup pr 1798770545 (found during fz-mue.176). VERIFIED by the coordinator: f = fn -\u003e 0; -\u003e 1 end; IO.inspect(f.()): Elixir 1.19.5 prints 0; fz interp: error[parse/expected-token]: syntax error before: '-\u003e' (1:14). With a newline instead of ';' both refuse it; with () -\u003e written out both accept it. The second clause can never match, so only odd or generated source has it. Probes: fz-probes/mue175/mid1..3. Board searched (zero-argument clause, before: -\u003e): nothing equal. DONE WHEN: the program above prints 0 on interp, run and build as a fixture; the newline and () forms keep their answers.",
+  "id": "fz-mue.179",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "A second zero-argument clause after ';' in a fn is a syntax error in fz and legal in Elixir",
+  "type": "bug",
+  "updated_at": "2027-01-01T02:29:28Z"
+}
