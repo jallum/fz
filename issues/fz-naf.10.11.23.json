@@ -9,9 +9,15 @@
   "id": "fz-naf.10.11.23",
   "labels": [],
   "parent": "fz-naf.10.11",
+  "comments": [
+    {
+      "text": "USER (1 Jan), verbatim, after JSON recommended starting the five duplicate-cause tickets with .23 (list siblings do not overlap): 'proceed.' JSON's reading: .23 first, paper before code.",
+      "timestamp": "2027-01-01T17:17:14Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Siblings in a list union do not overlap",
   "type": "bug",
-  "updated_at": "2027-01-01T17:10:56Z"
+  "updated_at": "2027-01-01T17:17:14Z"
 }
