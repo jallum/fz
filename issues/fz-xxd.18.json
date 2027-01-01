@@ -15,11 +15,15 @@
     {
       "text": "Callables, 2026-12-31: built design A (range guard on the extern's entry row, src/compiler2/jobs/dispatch.rs), branch fz-xxd.18-c-int-range (local, not pushed). Fixture 01267 red on develop 84f61e275, green on interp/run/build; whole workspace 11,125 passed 0 failed; distiller counts equal (12,268 / 20,061 / 127,735). Bench (RESULT: /Users/j5n/Workspace/fz-probes/xxd18/bench/RESULT.md): resolved rise of about 2.9 cycles per call with a received argument (+66-69% on a loop of libc::abs, base ~4.3 cycles per call) and 1.15 with a literal (+29%); noise not resolved. Cause: guard 'and' lowering (filed as fz-yh5.38). Waits on the user: land A with the cost stated, or first fz-yh5.38, or the one-compare marshal-site check (B).",
       "timestamp": "2026-12-31T23:45:50Z"
+    },
+    {
+      "text": "User, 2026-12-31, answered directly to Callables' question (land design A now with the measured cost, ~2.9 cycles per call received / 1.15 literal; or fz-yh5.38 first; or a one-compare marshal-site check): chose 'Land now, cost stated (Recommended)'. Callables' reading: open the PR as built, with the bench numbers in the body; fz-yh5.38 later reduces the cost for every guard.",
+      "timestamp": "2027-01-01T01:35:02Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] An integer outside c_int's range reaching a c_int extern parameter is truncated, not refused",
   "type": "bug",
-  "updated_at": "2026-12-31T23:45:50Z"
+  "updated_at": "2027-01-01T01:35:02Z"
 }
