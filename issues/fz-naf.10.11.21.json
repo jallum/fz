@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T16:54:14Z",
+  "description": "Source: json finding 1798822425 (Remediation's audit of fz-naf.10.11.11; evidence fz-probes/none-unknown/audit-naf-10-11-11/). On the PARENT and on develop: intersect(a, list(int)) is none for a type variable a, so [int, ...] \u0026 [int | a] is none before anything is substituted, and at a := [] it has lost [1]. THE USER'S RULE: unknown is never treated as bottom (none). Same class as fz-xfu.10 (a callee that is a bare unsolved variable is unknown, not a function with no inhabitants). Board searched (type variable, unknown, intersect): nothing equal. RED FIRST in the kernel (== on ids): intersect(a, list(int)) is not none; at a := [] the result holds [1]. DONE WHEN: red fails on base and passes; the ids that move are NAMED; sweeps unmoved or each move named; gate green. Owner: json (after the current construction work; ask the coordinator to sequence).",
+  "id": "fz-naf.10.11.21",
+  "labels": [],
+  "parent": "fz-naf.10.11",
+  "priority": 1,
+  "status": "open",
+  "title": "An intersection with an unsolved type variable is not none: unknown is not bottom",
+  "type": "bug",
+  "updated_at": "2027-01-01T16:54:14Z"
+}
