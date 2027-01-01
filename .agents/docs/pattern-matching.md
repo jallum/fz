@@ -185,6 +185,7 @@ and drop it (fixtures 02538, 02539).
 | `Equal` an operand whose type is one atom (`:a`, `true`, `false`, `nil`) | that atom | the same |
 | `Equal` an operand of any other type | the operand's type | none |
 | `Equal` an operand the reader holds no type for; `Guard` | none | none |
+| `IntegerIn` | every integer | none |
 | `TupleArity(n)` | the tuples of `n` fields | the same |
 | `List(Empty)`, `List(Cons)` | `[]`, every non-empty list | the same |
 | `MapKind` | every map | the same |
@@ -526,8 +527,17 @@ question over the union of those types (`Alternatives::type_union`, through
 exactly the union, as `complement` does). So `is_integer(x) or is_float(x)` is
 one question whose hit and miss are `int | float`, and `x in [:a, :b]`, which
 expands to `x === :a or x === :b`, is one question over `:a | :b`; `not` of it
-is the complement. Any other disjunction stays one row, and the disjunction is
-the guard expression that row runs. An `or` with one live side, the others
+is the complement. The lattice has no integer singletons, so an `or` of `===`
+tests of one subject against integers is no type; it is one question
+`Region::IntegerIn` over those integers instead (`Alternatives::integer_union`).
+`b === 32 or b === 33 or ...`, a `defguardp` with that body, and `b in [32, 33,
+...]` all ask one `IntegerIn` (fixture 02015). Native lowering asks it as a kind
+test and the windows of `emit_window_membership`
+(`native_codegen/runtime_test.rs`): the set is cut into windows of 64
+consecutive integers, each one unsigned range compare and one bit test, so a
+set of bytes costs at most four windows however many values it names. The
+interpreter looks the integer up in the set. Any other disjunction stays one
+row, and the disjunction is the guard expression that row runs. An `or` with one live side, the others
 refused, is that side's facts. No guard is read as more than one way today: `and` and `not`
 refuse a product past `MAX_ALTERNATIVES`.
 
@@ -560,7 +570,7 @@ the complement of its one type question when it is one, and otherwise
 `not a and not b`, which is read when each of `a` and `b` is one way; `not (a and b)` is
 the alternatives `not a`, `not b`, one way per subject asked; more than
 `MAX_ALTERNATIVES` ways stays the one guard expression. A residual expression, a question with no miss (an
-equality with a number, a binary or a variable, a key test, a size test, a
+equality with a number, a binary or a variable, an integer set, a key test, a size test, a
 bitstring test, a `Guard` question), or anything that may
 raise (the `or` rule above) has no complement, and the whole `not` stays the one guard
 expression the evaluators run.

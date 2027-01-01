@@ -1,0 +1,230 @@
+#---
+# purpose: a guard that is an `or` of `===` tests of one value against integers admits exactly those integers, however it is spelled
+#---
+defmodule Main do
+  defguardp is_plain(byte)
+            when byte === 32 or
+             byte === 33 or
+             byte === 35 or
+             byte === 36 or
+             byte === 37 or
+             byte === 38 or
+             byte === 39 or
+             byte === 40 or
+             byte === 41 or
+             byte === 42 or
+             byte === 43 or
+             byte === 44 or
+             byte === 45 or
+             byte === 46 or
+             byte === 47 or
+             byte === 48 or
+             byte === 49 or
+             byte === 50 or
+             byte === 51 or
+             byte === 52 or
+             byte === 53 or
+             byte === 54 or
+             byte === 55 or
+             byte === 56 or
+             byte === 57 or
+             byte === 58 or
+             byte === 59 or
+             byte === 60 or
+             byte === 61 or
+             byte === 62 or
+             byte === 63 or
+             byte === 64 or
+             byte === 65 or
+             byte === 66 or
+             byte === 67 or
+             byte === 68 or
+             byte === 69 or
+             byte === 70 or
+             byte === 71 or
+             byte === 72 or
+             byte === 73 or
+             byte === 74 or
+             byte === 75 or
+             byte === 76 or
+             byte === 77 or
+             byte === 78 or
+             byte === 79 or
+             byte === 80 or
+             byte === 81 or
+             byte === 82 or
+             byte === 83 or
+             byte === 84 or
+             byte === 85 or
+             byte === 86 or
+             byte === 87 or
+             byte === 88 or
+             byte === 89 or
+             byte === 90 or
+             byte === 91 or
+             byte === 93 or
+             byte === 94 or
+             byte === 95 or
+             byte === 96 or
+             byte === 97 or
+             byte === 98 or
+             byte === 99 or
+             byte === 100 or
+             byte === 101 or
+             byte === 102 or
+             byte === 103 or
+             byte === 104 or
+             byte === 105 or
+             byte === 106 or
+             byte === 107 or
+             byte === 108 or
+             byte === 109 or
+             byte === 110 or
+             byte === 111 or
+             byte === 112 or
+             byte === 113 or
+             byte === 114 or
+             byte === 115 or
+             byte === 116 or
+             byte === 117 or
+             byte === 118 or
+             byte === 119 or
+             byte === 120 or
+             byte === 121 or
+             byte === 122 or
+             byte === 123 or
+             byte === 124 or
+             byte === 125 or
+             byte === 126
+
+  def by_defguard(byte) when is_plain(byte), do: true
+  def by_defguard(_), do: false
+
+  def by_or(byte)
+      when byte === 32 or
+             byte === 33 or
+             byte === 35 or
+             byte === 36 or
+             byte === 37 or
+             byte === 38 or
+             byte === 39 or
+             byte === 40 or
+             byte === 41 or
+             byte === 42 or
+             byte === 43 or
+             byte === 44 or
+             byte === 45 or
+             byte === 46 or
+             byte === 47 or
+             byte === 48 or
+             byte === 49 or
+             byte === 50 or
+             byte === 51 or
+             byte === 52 or
+             byte === 53 or
+             byte === 54 or
+             byte === 55 or
+             byte === 56 or
+             byte === 57 or
+             byte === 58 or
+             byte === 59 or
+             byte === 60 or
+             byte === 61 or
+             byte === 62 or
+             byte === 63 or
+             byte === 64 or
+             byte === 65 or
+             byte === 66 or
+             byte === 67 or
+             byte === 68 or
+             byte === 69 or
+             byte === 70 or
+             byte === 71 or
+             byte === 72 or
+             byte === 73 or
+             byte === 74 or
+             byte === 75 or
+             byte === 76 or
+             byte === 77 or
+             byte === 78 or
+             byte === 79 or
+             byte === 80 or
+             byte === 81 or
+             byte === 82 or
+             byte === 83 or
+             byte === 84 or
+             byte === 85 or
+             byte === 86 or
+             byte === 87 or
+             byte === 88 or
+             byte === 89 or
+             byte === 90 or
+             byte === 91 or
+             byte === 93 or
+             byte === 94 or
+             byte === 95 or
+             byte === 96 or
+             byte === 97 or
+             byte === 98 or
+             byte === 99 or
+             byte === 100 or
+             byte === 101 or
+             byte === 102 or
+             byte === 103 or
+             byte === 104 or
+             byte === 105 or
+             byte === 106 or
+             byte === 107 or
+             byte === 108 or
+             byte === 109 or
+             byte === 110 or
+             byte === 111 or
+             byte === 112 or
+             byte === 113 or
+             byte === 114 or
+             byte === 115 or
+             byte === 116 or
+             byte === 117 or
+             byte === 118 or
+             byte === 119 or
+             byte === 120 or
+             byte === 121 or
+             byte === 122 or
+             byte === 123 or
+             byte === 124 or
+             byte === 125 or
+             byte === 126,
+      do: true
+
+  def by_or(_), do: false
+
+  def by_in(byte) when byte in [32, 33, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126], do: true
+  def by_in(_), do: false
+
+  def wide(x) when x === -5 or x === 0 or x === 63 or x === 64 or x === 127 or x === 128 or x === 1000 or x === 1099511627776, do: true
+  def wide(_), do: false
+
+  def mixed(x) when x === 1 or x === :a or x === 2, do: true
+  def mixed(_), do: false
+
+  def main() do
+    bytes = Enum.to_list(0..255)
+    admitted = Enum.filter(bytes, &by_or/1)
+    IO.inspect(length(admitted))
+    IO.inspect(Enum.filter(bytes, &by_defguard/1) == admitted)
+    IO.inspect(Enum.filter(bytes, &by_in/1) == admitted)
+    IO.puts(Enum.join(Enum.reject(bytes, &by_or/1) |> Enum.filter(&(&1 in 32..126)), " "))
+
+    others = [32.0, 33.0, :a, "a", [32], {32}, -1, 127, 256, nil, 32, 126]
+    IO.puts(Enum.join(Enum.map(others, &by_or/1), " "))
+    IO.puts(Enum.join(Enum.map(others, &by_defguard/1), " "))
+    IO.puts(Enum.join(Enum.map(others, &by_in/1), " "))
+
+    probes = [-6, -5, -4, 0, 1, 62, 63, 64, 65, 126, 127, 128, 129, 999, 1000, 1001,
+              1099511627775, 1099511627776, 1099511627777, 64.0]
+    IO.puts(Enum.join(Enum.filter(probes, &wide/1), " "))
+    IO.puts(Enum.join(Enum.map([1, :a, 2, 1.0, :b, 3], &mixed/1), " "))
+  end
+end
+
+Main.main()

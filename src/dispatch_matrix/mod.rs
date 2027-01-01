@@ -158,6 +158,9 @@ impl<TypeHandle> RegionPredicate<TypeHandle> {
 pub(crate) enum Region<TypeHandle> {
     Type(TypeHandle),
     Equal(ComparisonValue),
+    /// The value is an integer, and one of these: what an `or` of `===` tests
+    /// of one subject against integer constants asks, as one question.
+    IntegerIn(IntegerSet),
     TupleArity(u32),
     List(ListRegion),
     MapKind,
@@ -216,6 +219,32 @@ impl ProjectedProperty {
 }
 
 impl<TypeHandle> Region<TypeHandle> {}
+
+/// Distinct integers, in ascending order.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct IntegerSet(Box<[i64]>);
+
+impl IntegerSet {
+    pub(crate) fn new(values: impl IntoIterator<Item = i64>) -> Self {
+        let mut values: Vec<i64> = values.into_iter().collect();
+        values.sort_unstable();
+        values.dedup();
+        Self(values.into_boxed_slice())
+    }
+
+    pub(crate) fn values(&self) -> &[i64] {
+        &self.0
+    }
+
+    pub(crate) fn contains(&self, value: i64) -> bool {
+        self.0.binary_search(&value).is_ok()
+    }
+
+    /// The integers in either set.
+    pub(crate) fn union(&self, other: &Self) -> Self {
+        Self::new(self.0.iter().chain(other.0.iter()).copied())
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum ComparisonValue {
@@ -1373,6 +1402,7 @@ fn demand_for_region<TypeHandle>(
         Region::TupleArity(_) => DispatchDemand::TupleFields(BTreeMap::new()),
         Region::Type(ty) if literal_blind(ty) => DispatchDemand::Class,
         Region::Equal(ComparisonValue::Const(constant)) if !constant.is_atom() => DispatchDemand::Class,
+        Region::IntegerIn(_) => DispatchDemand::Class,
         Region::Equal(_)
         | Region::Type(_)
         | Region::MapKind

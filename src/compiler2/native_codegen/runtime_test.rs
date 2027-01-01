@@ -47,6 +47,7 @@
 //! [`crate::runtime_type_predicate::RuntimeTypePredicate::tuple_positions`]
 //! depends on: a named struct never answers a tuple's position questions.
 
+use crate::dispatch_matrix::IntegerSet;
 use crate::fast_hash::HashMap;
 use crate::fz_ir::ModuleAtoms;
 
@@ -101,6 +102,7 @@ pub(super) trait RuntimeTestEmitter<'f> {
     /// established the value IS a bitstring.
     fn bitstring_bit_len(&mut self, value: Self::Value) -> Result<ir::Value, CodegenError>;
 
+    fn raw_int(&mut self, value: Self::Value) -> Result<ir::Value, CodegenError>;
     fn raw_atom(&mut self, value: Self::Value) -> Result<ir::Value, CodegenError>;
 
     fn empty_list_flag(&mut self, value: Self::Value) -> Result<ir::Value, CodegenError>;
@@ -183,6 +185,34 @@ fn joined<'f, E: RuntimeTestEmitter<'f>>(
     b.switch_to_block(join);
     b.seal_block(join);
     Ok(b.block_params(join)[0])
+}
+
+/// Whether `value` is an integer and one of `values`, as an `I8` flag.
+pub(super) fn emit_integer_in_flag<'f, E: RuntimeTestEmitter<'f>>(
+    e: &mut E,
+    value: E::Value,
+    values: &IntegerSet,
+) -> Result<ir::Value, CodegenError> {
+    joined(e, |e, admit, reject| {
+        emit_integer_in_branch(e, value, values, admit, reject)
+    })
+}
+
+/// Whether `value` is an integer and one of `values`, ending the current
+/// block by branching to `admit` or `reject`. The kind is asked once; the
+/// membership is [`emit_window_membership`]'s windows, so the test's length
+/// follows the span of the set and not the number of its values.
+pub(super) fn emit_integer_in_branch<'f, E: RuntimeTestEmitter<'f>>(
+    e: &mut E,
+    value: E::Value,
+    values: &IntegerSet,
+    admit: ir::Block,
+    reject: ir::Block,
+) -> Result<(), CodegenError> {
+    kind_guarded(e, value, ValueKind::INT, admit, reject, |e, value| {
+        let raw = e.raw_int(value)?;
+        Ok(emit_window_membership(e.builder(), raw, values.values()))
+    })
 }
 
 /// Whether a value held unboxed in a scalar lane settles `predicate` without
@@ -909,19 +939,54 @@ fn emit_named_struct_axis<'f, E: RuntimeTestEmitter<'f>>(
     Ok(b.ins().band(is_named, not_excluded))
 }
 
-/// Whether `raw` is in `values`: one comparison per value named.
+/// Whether `raw` is in `values`, as an `I8` flag.
 pub(super) fn emit_i64_membership(b: &mut FunctionBuilder<'_>, raw: ir::Value, values: &FiniteSet<i64>) -> ir::Value {
     if values.is_any() {
         return b.ins().iconst(types::I8, 1);
     }
-    let mut eq_any = b.ins().iconst(types::I8, 0);
-    for want in &values.values {
-        let next = b.ins().icmp_imm_s(IntCC::Equal, raw, *want);
-        eq_any = b.ins().bor(eq_any, next);
-    }
+    let listed: Vec<i64> = values.values.iter().copied().collect();
+    let found = emit_window_membership(b, raw, &listed);
     if values.cofinite {
-        b.ins().icmp_imm_s(IntCC::Equal, eq_any, 0)
+        b.ins().icmp_imm_s(IntCC::Equal, found, 0)
     } else {
-        eq_any
+        found
     }
+}
+
+/// Whether `raw` is one of `values` (ascending, distinct), as an `I8` flag.
+///
+/// The values are cut into windows of 64 consecutive integers, each starting
+/// at the least value no earlier window holds. A window is one unsigned
+/// comparison that `raw` falls in it and one test of `raw`'s bit in a 64-bit
+/// mask of the window's values, so the test grows with the span of the set
+/// and not with the number of its values: any set of bytes is at most four
+/// windows.
+pub(super) fn emit_window_membership(b: &mut FunctionBuilder<'_>, raw: ir::Value, values: &[i64]) -> ir::Value {
+    let mut found = b.ins().iconst(types::I8, 0);
+    for (base, mask) in windows(values) {
+        let offset = b.ins().iadd_imm_s(raw, base.wrapping_neg());
+        let in_window = b.ins().icmp_imm_u(IntCC::UnsignedLessThan, offset, 64);
+        let mask = b.ins().iconst(types::I64, mask as i64);
+        let shifted = b.ins().ushr(mask, offset);
+        let bit = b.ins().band_imm_u(shifted, 1);
+        let listed = b.ins().icmp_imm_u(IntCC::NotEqual, bit, 0);
+        let hit = b.ins().band(in_window, listed);
+        found = b.ins().bor(found, hit);
+    }
+    found
+}
+
+/// `values` (ascending, distinct) as windows of 64 consecutive integers: each
+/// window's least integer and the mask of which of its integers are listed.
+pub(super) fn windows(values: &[i64]) -> Vec<(i64, u64)> {
+    let mut windows: Vec<(i64, u64)> = Vec::new();
+    for &value in values {
+        match windows.last_mut() {
+            Some((base, mask)) if i128::from(value) - i128::from(*base) < 64 => {
+                *mask |= 1 << (value - *base);
+            }
+            _ => windows.push((value, 1)),
+        }
+    }
+    windows
 }

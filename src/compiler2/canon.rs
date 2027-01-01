@@ -1671,6 +1671,7 @@ impl ProgramCanon<'_> {
         match region {
             Region::Type(ty) => format!("type({})", self.ty(*ty)),
             Region::Equal(value) => format!("equal({})", comparison(value)),
+            Region::IntegerIn(values) => format!("integer_in({:?})", values.values()),
             Region::TupleArity(arity) => format!("tuple_arity({arity})"),
             Region::List(list) => format!("list({list:?})"),
             Region::MapKind => "map_kind".to_string(),

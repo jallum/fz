@@ -168,6 +168,9 @@ impl Region<Ty> {
                 Some(ty) => RegionProof::holders(ty),
                 None => RegionProof::nothing(),
             },
+            // The lattice has no integer singletons: a value in the set is an
+            // integer, and one outside it may be any value.
+            Region::IntegerIn(_) => RegionProof::holders(types.int()),
             Region::Guard(_) => RegionProof::nothing(),
             Region::TupleArity(arity) => {
                 let fields = types.repeat(any, *arity as usize);

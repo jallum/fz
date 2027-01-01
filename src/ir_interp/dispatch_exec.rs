@@ -729,6 +729,7 @@ impl<'a> Dispatch<'a> {
             }
             Region::Bitstring(shape) => return self.bitstring_region_hit(subject, shape),
             Region::Equal(_)
+            | Region::IntegerIn(_)
             | Region::List(_)
             | Region::MapKind
             | Region::MapKeyPresent { .. }
@@ -774,6 +775,7 @@ impl<'a> Dispatch<'a> {
                 }
                 Ok(true)
             }
+            Region::IntegerIn(values) => Ok(word.as_i64().is_some_and(|int| values.contains(int))),
             Region::MapSize(size) => self.value_property_is(word, *size, fz_map_size_of),
             Region::ByteSize(size) => self.value_property_is(word, *size, fz_bitstring_byte_size_of),
             Region::Type(_) | Region::TupleArity(_) | Region::Arity(_) | Region::Guard(_) | Region::Bitstring(_) => {
