@@ -13,6 +13,7 @@
 
 use fz_runtime::any_value::Stored;
 
+use crate::ast::Var;
 use crate::source::{SourceMap, Span};
 
 use super::drive::JobEffects;
@@ -53,16 +54,16 @@ pub(crate) enum Evaluation<'a> {
     /// `nil`, once the source has run: what the source evaluates to is not
     /// wanted, so it need not be code or anything a quote can hold.
     Run,
-    /// The source is run for the names it binds: the quoted list of the
+    /// The source is run for the variables it binds: the quoted list of the
     /// values it leaves them with, in order.
-    Bind(&'a [String]),
+    Bind(&'a [Var]),
 }
 
 /// A variable the module body has bound, with the quoted code that rebuilds
-/// its value.
+/// its value, or that raises when no code can.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct BodyBinding {
-    pub(crate) name: String,
+    pub(crate) var: Var,
     pub(crate) value: QuotedSourceRoot,
 }
 
@@ -110,16 +111,16 @@ pub(crate) fn evaluator(
             let dropped = builder.call("=", &meta, &[builder.user_variable("_", &meta), expr.root()]);
             builder.call("__block__", &meta, &[dropped, builder.atom("nil")])
         }
-        Evaluation::Bind(names) => {
-            let values: Vec<_> = names.iter().map(|name| builder.user_variable(name, &meta)).collect();
-            let escaped = escape("Macro", "escape", builder.list(&values));
+        Evaluation::Bind(vars) => {
+            let values: Vec<_> = vars.iter().map(|var| builder.variable(var, &meta)).collect();
+            let escaped = escape("Kernel.Utils", "body_values", builder.list(&values));
             builder.call("__block__", &meta, &[expr.root(), escaped])
         }
     };
     let mut statements: Vec<_> = bindings
         .iter()
         .map(|binding| {
-            let variable = builder.user_variable(&binding.name, &meta);
+            let variable = builder.variable(&binding.var, &meta);
             builder.call("=", &meta, &[variable, binding.value.root()])
         })
         .collect();

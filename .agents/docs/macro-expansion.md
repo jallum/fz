@@ -144,23 +144,26 @@ as in Elixir. `apply_statement` reads the names of the statement
 (`definition_time::names_of`, from the scope walk `jobs::block_names`: the
 names it reads and the names it leaves bound) and, when the statement binds
 any, evaluates it with `Evaluation::Bind`, whose macro value is
-`Macro.escape` of the list of those variables. `ScopeSession::body_bindings`
-keeps each name with that quoted value, a later binding of a name replacing
-the earlier. Every later `evaluate_at_definition` (a statement, an attribute
+`Kernel.Utils.body_values` of the list of those variables.
+`ScopeSession::body_bindings` keeps each variable (an `ast::Var`: its name and
+its context) with that quoted value, a later binding of a variable replacing
+the earlier. A variable a macro's `quote` binds is therefore read by the rest of
+that expansion, and by neither the caller nor another expansion. Every later `evaluate_at_definition` (a statement, an attribute
 value, a `defstruct` field list, a documentation attribute, an `unquote`
 fragment) prepends `name = <value>` to its evaluator's body for each body
 variable its expression reads, and only those. A body variable is not a
 variable of a `def` body, which stays `lower/unbound` as in Elixir. A value
-that `Macro.escape` cannot write as code (an anonymous function) cannot be
-carried and refuses the module with `Macro.escape`'s words; a remote capture
-`&Mod.fun/n` can. The value travels as code, not as an argument, because a
+that `Macro.escape` cannot write as code (an anonymous function, a pid) is
+carried as code that raises `Macro.escape`'s error, so it refuses the module
+where an expression reads the variable, and not when nothing does (Elixir
+carries the value itself); a remote capture `&Mod.fun/n` can be carried. The value travels as code, not as an argument, because a
 macro's result is validated and stamped as quoted syntax and a later
 evaluator is another program. The run-once entry of an evaluator is therefore
 keyed on its expression and on the binding values it carries
 (`World::definition_time_evaluator`), so an edited callee of a body variable
 reaches the attributes computed from it.
 A nested `defmodule` does not see the enclosing body's variables (Elixir does): its session starts with no bindings.
-Fixture `02392` holds the carrying.
+Fixtures `02392` and `02577` hold the carrying.
 
 A macro of the module being defined is not callable from a definition-time
 expression (a body statement, an attribute value, an `unquote` fragment): the

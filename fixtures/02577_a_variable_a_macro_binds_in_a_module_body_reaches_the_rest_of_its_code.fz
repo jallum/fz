@@ -1,0 +1,32 @@
+#---
+# purpose: "A variable a macro's quote binds in a module body is a variable of the rest of that quote, never of the caller or of another expansion, and a value no later code reads may be a function or a pid, as in Elixir"
+# oracle: self
+# oracle.stamp: 9236d8b27e870396
+#---
+defmodule Counting do
+  defmacro report(start) do
+    quote do
+      n = unquote(start)
+      n = n + 1
+      {low, high} = {n - 1, n + 1}
+      IO.inspect({low, n, high})
+      if n > 5 do
+        IO.puts("#{n} is large")
+      end
+      _unread = fn -> n end
+      _owner = self()
+    end
+  end
+end
+
+defmodule Counted do
+  require Counting
+  n = 100
+  Counting.report(1)
+  Counting.report(n)
+  IO.inspect(n)
+  @n n
+  def n(), do: @n
+end
+
+IO.inspect(Counted.n())

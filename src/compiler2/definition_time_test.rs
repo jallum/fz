@@ -571,18 +571,61 @@ fn an_edited_callee_of_a_body_variable_changes_the_attribute_computed_from_it() 
     assert_eq!(counting.run_main(root), 11, "`@y` is computed from the new `x`");
 }
 
-/// A body variable is carried as the code that rebuilds its value, so a value
-/// no code can rebuild (an anonymous function) cannot be carried: the module
-/// is refused with the words of `Macro.escape`, and a remote capture, which
-/// can be written as code, is carried.
+/// A body variable is carried as the code that rebuilds its value. A value no
+/// code can rebuild (an anonymous function) is refused where it is read, with
+/// the words of `Macro.escape`. A remote capture can be written as code.
 #[test]
-fn a_body_variable_holding_an_anonymous_function_cannot_be_carried() {
-    let (code, _) = refusal(
-        "defmodule M do\n f = fn x -> x + 1 end\n @x f.(1)\n def get(), do: @x\nend\ndef main(), do: M.get()\n",
-    );
+fn a_body_variable_holding_an_anonymous_function_is_refused_where_it_is_read() {
+    let module = |body: &str| format!("defmodule M do\n{body}\n def get(), do: @x\nend\ndef main(), do: M.get()\n");
+    let (code, message) = refusal(&module(" f = fn x -> x + 1 end\n @x f.(1)"));
     assert_eq!(code, "lower/unsupported");
+    assert!(message.contains("cannot escape #"), "{message}");
+    for held in ["fn x -> x + 1 end", "self()", "make_ref()", "{1, [fn -> 2 end]}"] {
+        let (value, _) = run_counting_evaluations(&module(&format!(" f = {held}\n @x 7")));
+        assert_eq!(value, 7, "nothing reads `f = {held}`");
+    }
     let (value, _) = run_counting_evaluations(
         "defmodule M do\n f = &Integer.to_string/1\n @x f.(7)\n def get(), do: @x\nend\ndef main(), do: byte_size(M.get())\n",
     );
     assert_eq!(value, 1);
+}
+
+fn using_macros(quoted: &str, body: &str) -> String {
+    format!(
+        "defmodule Macros do\n defmacro m() do\n  quote do\n{quoted}\n  end\n end\n\
+         defmacro four(n), do: quote(do: 4 = unquote(n))\n defmacro read(), do: quote(do: 4 = y)\nend\n\
+         defmodule M do\n require Macros\n{body}\n def f(), do: 1\nend\ndef main(), do: M.f()\n"
+    )
+}
+
+/// A variable a macro's `quote` binds in a module body is a variable of the
+/// rest of that quote. Each match fails the module unless it reads 4.
+#[test]
+fn a_macros_variable_reaches_the_body_code_of_the_same_expansion() {
+    for quoted in [
+        "y = 4\n 4 = y",
+        "y = 1\n y = y + 3\n 4 = y",
+        "{y, z} = {1, 3}\n 4 = y + z",
+        "y = 4\n if y do\n 4 = y\n end",
+        "y = 4\n Macros.four(y)",
+        "y = 4\n y",
+    ] {
+        let (value, _) = run_counting_evaluations(&using_macros(quoted, " Macros.m()"));
+        assert_eq!(value, 1, "{quoted}");
+    }
+}
+
+/// A macro's variable is its expansion's own: the caller's variable of the
+/// same name keeps its value, and nothing outside the expansion reads it.
+#[test]
+fn a_macros_variable_is_not_the_callers_nor_another_expansions() {
+    let (value, _) = run_counting_evaluations(&using_macros(
+        "y = 4\n 4 = y",
+        " y = 50\n Macros.m()\n Macros.m()\n 50 = y",
+    ));
+    assert_eq!(value, 1);
+    for reader in ["4 = y", "Macros.read()"] {
+        let (code, message) = refusal(&using_macros("y = 4\n 4 = y", &format!(" Macros.m()\n {reader}")));
+        assert_eq!(code, "lower/unbound", "{reader}: {message}");
+    }
 }
