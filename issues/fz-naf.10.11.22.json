@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T16:54:16Z",
+  "description": "Source: json finding 1798822425: seed 13959 of the generated recursive-systems sweep overflows the stack on both the fz-naf.10.11.11 commit and its parent (so on develop too). A separate earlier note (json 1798821892): the 16,500-system sweep also shows stack overflows and 54 directly solved types too wide on base (T2-BUILD.md not yet read by json). Repro: the sweep harness of fz-probes/none-unknown/audit-naf-10-11-11/ (seed 13959): JSON to record the exact command. Board searched (stack overflow, seed): nothing equal. DONE WHEN: a minimal repro as a kernel test that overflows on base; it no longer does; no hidden depth cap added (a cap would hide the fault: name the recursion instead).",
+  "id": "fz-naf.10.11.22",
+  "labels": [],
+  "parent": "fz-naf.10.11",
+  "priority": 2,
+  "status": "open",
+  "title": "Generated-systems seed 13959 overflows the stack on develop",
+  "type": "bug",
+  "updated_at": "2027-01-01T16:54:16Z"
+}
