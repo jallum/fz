@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T17:37:44Z",
+  "description": "Source: bugs-and-cleanup finding 1798825014 (probes fz-probes/mue182/edge/\u003cname\u003e.{exs,fz}, mue182/more/; Elixir 1.19.5 vs fz; pre-existing; found while building fz-mue.182). Board searched (module body, @a(), __DIR__, interpolation, underscored, parse_attribute_item, quote binds): nothing equal. CASE v14: '@a()' in a function body: Elixir warns that the notation is deprecated and reads the attribute; fz compiles it and fails at run time with {:badfun, ...}. DONE WHEN: a fixture runs as Elixir.",
+  "id": "fz-mue.186",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "@a() in a function body reads the attribute with a deprecation warning",
+  "type": "bug",
+  "updated_at": "2027-01-01T17:37:44Z"
+}
