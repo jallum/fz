@@ -18,11 +18,15 @@
     {
       "text": "USER DECISION 2026-12-31 (relayed by EP 1798705085): option 1: closed struct types (fz-sc8.309) FIRST; .22's saved WIP (e20577297) goes on top. Edge fz-sc8.309 blocks fz-ugf.22 added.",
       "timestamp": "2026-12-31T08:18:38Z"
+    },
+    {
+      "text": "BUILT, NOT PUSHED (elixir-parity, 2027-01-01): 8955e67d1 on fz-ugf.22/land, on develop 656a4d198. fmt, clippy, lib 3210, fz-types 773, fixture_matrix 5912, fz2_cli 59 green. 01151 no longer hits the drive limit (jobs 5166 -\u003e 5171, activations 340 unchanged); 01068 unchanged; distiller reads +30, untraced. HELD on two regressions versus develop: (1) it raises how often fz-9zq.62.94's misroute gives a wrong answer (44 -\u003e 120 of 720 orderings); that is fixed first. (2) 7+ clauses each testing two keys no other clause tests, over an untyped map, hit the drive limit (fz-probes/ugf22/two_key_clauses_7.fz; develop compiles 8): a two-key miss is two map clauses, and they multiply. To be solved by removing the multiplication, not by a cap. Also: no failing case of fz-ugf.28 was found on develop; its fixture, docs and close remain.",
+      "timestamp": "2027-01-01T17:54:46Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A map pattern's atom-keyed value refines its map, as a struct field does",
   "type": "task",
-  "updated_at": "2026-12-31T15:01:26Z"
+  "updated_at": "2027-01-01T17:54:46Z"
 }
