@@ -13,11 +13,15 @@
     {
       "text": "Remediation's audit of fz-9zq.129 (b77357a87, PASS) asks that apply_plan be fixed in the same PR: projections is only inserted/looked up, an IndexMap gives creation order; by reading a parent is always a rebuilt node so today's hash order can only move ids, not fail the expect. Plan (coordinator): second commit in the fz-9zq.129 PR, own message; closes separately after merge + green develop push run.",
       "timestamp": "2026-12-31T23:56:44Z"
+    },
+    {
+      "text": "Remediation READ of 5491f9f07 (1798761978): PASS, by reading only (not built or run): list and table have one insert site (projected_reference), both written after the same early return; the list is in the order the rebuild walk met the uses; git grep shows projections used only for lookup and insert; a parent is always a rebuilt node, never a projection, so the new order cannot hit the expect; the message says no witness: right. CI gate pending on #1733.",
+      "timestamp": "2027-01-01T00:06:24Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "The clash plan visits its projections in an order the program gives",
   "type": "task",
-  "updated_at": "2026-12-31T23:56:44Z"
+  "updated_at": "2027-01-01T00:06:24Z"
 }
