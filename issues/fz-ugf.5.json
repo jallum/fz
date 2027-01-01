@@ -35,11 +35,15 @@
     {
       "text": "From elixir-parity: corpus precision measured (fz-probes/ugf5/PRECISION.md; base d80f6eed8 vs WIP 3b2299299, 1976 fixtures, library included): 23 fixtures return narrower or drop a call; 516 changed activations: 437 more precise, 0 less. One output change: 02513, a base miscompile (%S{a: a} matching a struct without :a; fz-ugf.28's bug) fixed. 01151 297-\u003e366 analysed activations, every return identical to base: the price of that precision. User (2026-12-31): '.5 is on good footing when we get there. noted.' Re-measure on fz-sc8.309 + fz-ugf.29 before landing; then check what remains of fz-ugf.28.",
       "timestamp": "2026-12-31T19:08:37Z"
+    },
+    {
+      "text": "#1740 (stacked on #1739): 01151 jobs 5044 -\u003e 5166 and activations 322 -\u003e 340 over fz-ugf.29, output identical. THE USER'S to accept (tripwire rule: indicator, not the signal; the PR body must explain why necessary and minimal). NOT accepted. Distiller counts at exact commits (req/der/reads): develop fde06321a 12240/19992/127182; .29 12240/19991/127194; .5 12233/19978/127098; ceilings 12434/19992/127385 unmoved.",
+      "timestamp": "2027-01-01T04:08:59Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "A map-key question is exact over the maps it covers; Stated and StatedOfPlainMaps go",
   "type": "task",
-  "updated_at": "2026-12-31T19:08:37Z"
+  "updated_at": "2027-01-01T04:08:59Z"
 }
