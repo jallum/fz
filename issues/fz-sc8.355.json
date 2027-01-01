@@ -18,11 +18,15 @@
     {
       "text": "Additional tiny witness from the recursive-type stack: ../fz-probes/row-equation/tuple-binding/member-reduction/if-literal.fz prints :ok, infers :ok | :wrong. The if-called and if-comparison controls establish that even a settled :false result admits both. This explains why making the strict identity extern return :false alone fails to improve the downstream List.member? return. See List-invalid-native.trace:889–901. No change to .355 proposed scope.",
       "timestamp": "2026-12-04T23:52:56Z"
+    },
+    {
+      "text": "Repro from Remediation (fz-xfu.24 work), VERIFIED by the coordinator on a develop-era build: def f(x) do if is_integer(x), do: x + 1, else: x end; called with 1 and with \"s\": Elixir prints 2 and \"s\"; fz refuses at compile time: error[spec/violation]: call to +/2 violates its @spec for arguments (binary, int). The same test as a guarded clause works. Same ticket: an if does not narrow its branches as a guard does. Board searched (is_integer, if narrows): this is the ticket.",
+      "timestamp": "2027-01-01T04:11:02Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "An if narrows each branch by its condition, as a guard does",
   "type": "bug",
-  "updated_at": "2026-12-04T23:52:56Z"
+  "updated_at": "2027-01-01T04:11:02Z"
 }
