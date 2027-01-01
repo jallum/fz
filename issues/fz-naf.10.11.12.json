@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T16:01:04Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "A cell's copies are addressed by one path, not on their own paths",
   "type": "bug",
-  "updated_at": "2027-01-01T16:01:04Z"
+  "updated_at": "2027-01-01T16:01:13Z"
 }
