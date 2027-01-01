@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fz-i89"
+    "fz-i89",
+    "fz-xxd.19"
   ],
   "blocks": [
     "fz-wrd"
@@ -14,5 +15,5 @@
   "status": "open",
   "title": "A body whose return is wider than its @spec is a compile error (spec/unproven-return, judged at the spec's own parameter types)",
   "type": "bug",
-  "updated_at": "2027-01-01T19:02:56Z"
+  "updated_at": "2027-01-01T19:02:58Z"
 }
