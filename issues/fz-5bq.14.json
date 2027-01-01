@@ -9,9 +9,15 @@
   "id": "fz-5bq.14",
   "labels": [],
   "parent": "fz-5bq",
+  "comments": [
+    {
+      "text": "EP PROPOSAL (not a ruling; 1798830129): same change as fz-i89 step 1: fold into fz-i89. NOTE: the user shelved this on 2026-11-29 to 'reevaluate them with fresh eyes'; the 2027-01-01 decision on fz-i89 is on the same change but EP did not mention the shelving when asking; EP tells the user. Folding needs the user's word; coordinator changed nothing.",
+      "timestamp": "2027-01-01T19:03:45Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Callers see only what a body proves",
   "type": "task",
-  "updated_at": "2026-11-29T23:42:27Z"
+  "updated_at": "2027-01-01T19:03:45Z"
 }
