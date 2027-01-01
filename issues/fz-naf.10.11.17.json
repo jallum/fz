@@ -1,7 +1,9 @@
 {
   "assignee": "json",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fz-naf.10.11.19"
+  ],
   "created": "2027-01-01T16:10:43Z",
   "description": "Source: json finding 1798819819 (2027-01-01). MEASURED on develop 542481ceb (fz-probes/naf-10-11/equals/: NOTES.md, per_test.txt, uses.tsv, laws.txt, edits.patch; throwaway; a subagent's run): the kernel's own tests ask is_equivalent 11,640 times: 11,582 equal ids; 14 truly unequal; 44 EQUIVALENT WITH DIFFERENT IDS (25 distinct pairs in 14 tests). Construction faults: (1) a difference keeps a 'but not X' that removes nothing (32 checks / 14 pairs, 30 of them arrows of different arity: difference(arrow([], any), arrow([any], any)) is stored as (-\u003e any) \u0026 not((any -\u003e any))); (2) function unions keep a contained alternative (4 / 3: union(any less f, f) is not any; 'any | f' is not any by id); (3) list unions by ending (2); (4) list_tail_type of a difference returns overlapping pieces (2); (5) maps (2); (6) recursion (2). LAWS table: union/intersection 0 of 2,944 differ; difference 30 of 1,472 (all arrows). NOT TESTED: a \u0026 any, a - a, a \u0026 (b | c), a tuple of a union, De Morgan for meet, a - b = a \u0026 not b, double negation beyond int. Under the user's direction (verbatim on fz-naf.10.11.1): ids by construction, equality is ==. Board searched (arity-disjoint, function less, is_equivalent, laws): related fz-sc8.130 (all-any arrow and fun intern to one id); nothing equal.\nWHAT: arity-disjoint arrows: difference(arrow([], any), arrow([any], any)) is (-\u003e any), not (-\u003e any) \u0026 not((any -\u003e any)). 30 of the 44 checks. RED FIRST with == on ids. DONE WHEN: red fails on base and passes; the difference table's 30 arrow disagreements go to 0; moved ids named; gate green.",
   "id": "fz-naf.10.11.17",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "A function less a function it cannot overlap is itself",
   "type": "bug",
-  "updated_at": "2027-01-01T16:10:47Z"
+  "updated_at": "2027-01-01T16:10:51Z"
 }

@@ -1,6 +1,8 @@
 {
   "assignee": "json",
-  "blocked_by": [],
+  "blocked_by": [
+    "fz-naf.10.11.17"
+  ],
   "blocks": [],
   "created": "2027-01-01T16:10:46Z",
   "description": "Source: json finding 1798819819 (2027-01-01). MEASURED on develop 542481ceb (fz-probes/naf-10-11/equals/: NOTES.md, per_test.txt, uses.tsv, laws.txt, edits.patch; throwaway; a subagent's run): the kernel's own tests ask is_equivalent 11,640 times: 11,582 equal ids; 14 truly unequal; 44 EQUIVALENT WITH DIFFERENT IDS (25 distinct pairs in 14 tests). Construction faults: (1) a difference keeps a 'but not X' that removes nothing (32 checks / 14 pairs, 30 of them arrows of different arity: difference(arrow([], any), arrow([any], any)) is stored as (-\u003e any) \u0026 not((any -\u003e any))); (2) function unions keep a contained alternative (4 / 3: union(any less f, f) is not any; 'any | f' is not any by id); (3) list unions by ending (2); (4) list_tail_type of a difference returns overlapping pieces (2); (5) maps (2); (6) recursion (2). LAWS table: union/intersection 0 of 2,944 differ; difference 30 of 1,472 (all arrows). NOT TESTED: a \u0026 any, a - a, a \u0026 (b | c), a tuple of a union, De Morgan for meet, a - b = a \u0026 not b, double negation beyond int. Under the user's direction (verbatim on fz-naf.10.11.1): ids by construction, equality is ==. Board searched (arity-disjoint, function less, is_equivalent, laws): related fz-sc8.130 (all-any arrow and fun intern to one id); nothing equal.\nWHAT: THE STANDING SIGNAL: convert the kernel's law and contract tests from is_equivalent to ==, and add the missing laws (a \u0026 any, a - a, a \u0026 (b | c), a tuple of a union, De Morgan for meet, a - b = a \u0026 not b, double negation). It closes LAST. DONE WHEN: every law test asserts ==; the 44 disagreeing checks are 0 or each is a NAMED ticket; production callers of is_equivalent (12; JSON's read: 3 safe as ==, 9 would misbehave: artifact.rs:1086, semantic.rs:2917, region_proof.rs:85/:107, others) are each either converted to == or carry a named reason; the debug guard (later step) is a separate ticket.",
@@ -11,5 +13,5 @@
   "status": "open",
   "title": "The kernel's laws are asserted with == on ids",
   "type": "task",
-  "updated_at": "2027-01-01T16:10:50Z"
+  "updated_at": "2027-01-01T16:10:51Z"
 }
