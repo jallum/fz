@@ -56,7 +56,7 @@ fn a_whole_tuple_of_a_nested_arity_is_never_refused_on_its_shape() {
 #[test]
 fn a_scalar_lane_is_settled_when_its_axis_admits_all_or_none() {
     let mut predicate = RuntimeTypePredicate::none();
-    predicate.ints = FiniteSet::any();
+    predicate.ints = true;
     assert_eq!(predicate.settled_for_scalar_lane(ValueKind::INT), Some(true));
     assert_eq!(predicate.settled_for_scalar_lane(ValueKind::FLOAT), Some(false));
     assert_eq!(predicate.settled_for_scalar_lane(ValueKind::ATOM), Some(false));
@@ -162,8 +162,8 @@ mod tests {
     /// left at `none()` by the fold below, and `any()` would not come out.
     fn widen_to_top_on(predicate: &mut RuntimeTypePredicate, axis: RuntimeTestAxis) {
         match axis {
-            RuntimeTestAxis::Ints => predicate.ints = FiniteSet::any(),
-            RuntimeTestAxis::Floats => predicate.floats = FiniteSet::any(),
+            RuntimeTestAxis::Ints => predicate.ints = true,
+            RuntimeTestAxis::Floats => predicate.floats = true,
             RuntimeTestAxis::Atoms => predicate.atoms = FiniteSet::any(),
             RuntimeTestAxis::Lists => predicate.lists = ListShapes::any(),
             RuntimeTestAxis::Tuples => predicate.tuples = TupleShapes::any(),
@@ -180,7 +180,7 @@ mod tests {
     /// A test that admits exactly the floats, for use as a capture question.
     fn floats() -> RuntimeTypePredicate {
         let mut predicate = RuntimeTypePredicate::none();
-        predicate.floats = FiniteSet::any();
+        predicate.floats = true;
         predicate
     }
 
@@ -276,7 +276,7 @@ mod tests {
     #[test]
     fn a_union_capture_construction_is_listed_outright_only_by_a_test_that_contains_it() {
         let mut int_or_float = ints();
-        int_or_float.floats = FiniteSet::any();
+        int_or_float.floats = true;
         let minted = construction(66, vec![int_or_float.clone()]);
 
         let narrow = CallableShapes::exact(vec![construction(66, vec![ints()])]);
@@ -331,7 +331,7 @@ mod tests {
     #[test]
     fn a_capture_the_annotation_settles_is_not_asked_of_the_held_value() {
         let mut int_or_float = ints();
-        int_or_float.floats = FiniteSet::any();
+        int_or_float.floats = true;
         let minted = construction(66, vec![ints(), int_or_float]);
         let test = CallableShapes::exact(vec![construction(66, vec![ints(), ints()])]);
 
@@ -549,7 +549,7 @@ mod tests {
 
     pub(super) fn ints() -> RuntimeTypePredicate {
         let mut predicate = RuntimeTypePredicate::none();
-        predicate.ints = FiniteSet::any();
+        predicate.ints = true;
         predicate
     }
 

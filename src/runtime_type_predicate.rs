@@ -107,8 +107,8 @@ fn axis_admits(
     scope: PositionScope,
 ) -> bool {
     match axis {
-        RuntimeTestAxis::Ints => matches!(value, RuntimeAnyValue::Int(int) if predicate.ints.contains(&int)),
-        RuntimeTestAxis::Floats => matches!(value, RuntimeAnyValue::Float(bits) if predicate.floats.contains(&bits)),
+        RuntimeTestAxis::Ints => predicate.ints && matches!(value, RuntimeAnyValue::Int(_)),
+        RuntimeTestAxis::Floats => predicate.floats && matches!(value, RuntimeAnyValue::Float(_)),
         RuntimeTestAxis::Atoms => match value {
             RuntimeAnyValue::Atom(atom_id) => mapped_membership(&predicate.atoms, atom_id, |name| {
                 reader

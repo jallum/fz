@@ -414,7 +414,7 @@ fn a_runtime_test_for_the_complement_of_a_kind_refuses_exactly_that_kind() {
     let not_int = t.runtime_complement(int).expect("an integer has an exact complement");
     let test = t.runtime_type_predicate(&not_int);
 
-    assert!(test.ints.is_none(), "no integer passes");
+    assert!(!test.ints, "no integer passes");
     let (float, atom, nil, bits) = (t.float(), t.atom(), t.nil(), t.bitstring());
     let (tuple, list, map, fun) = (t.tuple(&[int]), t.list(int), t.map_top(), t.fun_top());
     let (pid, reference) = (t.pid(), t.reference());

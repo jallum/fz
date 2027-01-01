@@ -1675,15 +1675,6 @@ impl<'fb, M: cranelift_module::Module> RuntimeTestEmitter<'fb> for PrimTestEmitt
         Ok(emit_proven_binary_bit_len(self.body.b, source_ref))
     }
 
-    fn raw_int(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
-        Ok(self.body.value_raw_int(value))
-    }
-
-    fn raw_float_bits(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
-        let raw = self.body.value_raw_float(value);
-        Ok(self.body.b.ins().bitcast(types::I64, MemFlagsData::new(), raw))
-    }
-
     fn raw_atom(&mut self, value: CodegenValue) -> Result<ir::Value, CodegenError> {
         Ok(self.body.value_raw_atom(value))
     }

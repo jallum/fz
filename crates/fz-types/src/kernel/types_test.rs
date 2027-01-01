@@ -779,7 +779,7 @@ fn runtime_type_predicate_projects_integer_kind() {
     assert_eq!(
         predicate,
         RuntimeTypePredicate {
-            ints: FiniteSet::any(),
+            ints: true,
             ..RuntimeTypePredicate::none()
         }
     );
@@ -797,7 +797,7 @@ fn a_c_pointer_reads_at_run_time_as_an_integer_word_and_nothing_wider() {
     assert_eq!(
         t.runtime_type_predicate(&pointer),
         RuntimeTypePredicate {
-            ints: FiniteSet::any(),
+            ints: true,
             opaques: FiniteSet::lit(BuiltinOpaque::CPointer),
             ..RuntimeTypePredicate::none()
         }
@@ -806,7 +806,7 @@ fn a_c_pointer_reads_at_run_time_as_an_integer_word_and_nothing_wider() {
     let pointer_or_atom = t.union(pointer, atom);
     let predicate = t.runtime_type_predicate(&pointer_or_atom);
     assert_eq!(predicate.lists, ListShapes::none(), "a pointer or an atom is no list");
-    assert!(!predicate.maps && predicate.atoms.is_any() && predicate.ints.is_any());
+    assert!(!predicate.maps && predicate.atoms.is_any() && predicate.ints);
     assert_eq!(t.runtime_complement(pointer), None);
 }
 
@@ -921,8 +921,8 @@ fn exact_tuple_arity_agrees_with_the_runtime_predicate() {
         let mut arities = predicate.tuples.arities().finite_elems()?;
         let arity = arities.next()?;
         (arities.next().is_none()
-            && predicate.ints.is_none()
-            && predicate.floats.is_none()
+            && !predicate.ints
+            && !predicate.floats
             && predicate.atoms.is_none()
             && predicate.lists.shapes().is_none()
             && predicate.named_structs.is_none()
