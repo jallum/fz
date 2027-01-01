@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "json",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T16:10:45Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "any or a function is any; a function union drops an alternative another contains",
   "type": "bug",
-  "updated_at": "2027-01-01T16:10:45Z"
+  "updated_at": "2027-01-01T16:10:48Z"
 }
