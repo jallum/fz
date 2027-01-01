@@ -7,9 +7,16 @@
   "id": "fz-xfu.24",
   "labels": [],
   "parent": "fz-xfu",
+  "comments": [
+    {
+      "text": "RULING (user, 2026-12-31), asked \"Should I fix the wrong answers first, in their own PR, and do the crash second?\" (recommended: yes). Answer, verbatim: \"Proceed.\" So fz-xfu.24 ships first in its own PR; fz-xfu.14 keeps the crash and follows. Before a PR: 01951 and 01008 solved; any distiller limit raise is asked of the user separately.",
+      "author": "remediation",
+      "timestamp": "2027-01-01T03:57:35Z"
+    }
+  ],
   "priority": 0,
   "status": "open",
   "title": "A closure called in view with one type and again through a list, map or elem with another runs the version built for the first",
   "type": "bug",
-  "updated_at": "2027-01-01T00:12:27Z"
+  "updated_at": "2027-01-01T03:57:35Z"
 }
