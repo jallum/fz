@@ -319,7 +319,7 @@ impl ScopeWalk {
             // A quote's own text names quoted data, not a reference to
             // anything in the enclosing scope. Its `unquote` splices are
             // ordinary code, already decoded.
-            Expr::Quote(_, splices) => self.exprs(splices),
+            Expr::Quote(_, _, splices) => self.exprs(splices),
             Expr::Capture(body) => self.expr(&body.node),
             Expr::Var(var) => self.reference(var),
             Expr::List(items, tail) => self.exprs(items.iter().chain(tail.as_deref())),

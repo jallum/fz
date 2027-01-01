@@ -2,8 +2,8 @@ use super::identity::TypePredicate;
 use super::type_expr::{TypeExpr, parse_type_expr};
 use crate::ast::{
     AfterClause, Attribute, BinOp, BitField, BitFieldSpec, BitSize, BitType, CallableName, CatchClause, Endian, Expr,
-    FnClause, LambdaClause, MatchClause, Pattern, PatternBitSize, PatternField, RescueClause, Spanned, SpecDecl,
-    TryForm, TypeExprBody, UnOp, Var, VarContext, WithBinding,
+    FnClause, LambdaClause, MatchClause, Pattern, PatternBitSize, PatternField, QuoteForm, RescueClause, Spanned,
+    SpecDecl, TryForm, TypeExprBody, UnOp, Var, VarContext, WithBinding,
 };
 use crate::dispatch_matrix::ProjectedProperty;
 use crate::function_surface::FunctionSurface;
@@ -12,6 +12,7 @@ use crate::parser::lexer::{Tok, Token, function_name, keyword_spelling};
 use crate::source::{SourceMap, Span};
 
 use super::bad_arguments::{DeclaredFailure, failure_clause};
+use super::definition_time::FRAGMENT_HEAD;
 use super::frontdoor::infix_binding_power;
 use super::quoted_concat_pattern::{concat_operands, decode_concat_pattern, refuse_concat_call};
 use super::source::{META_FROM_OPERATOR_KEY, QuotedAstNode, QuotedSourceCursor, QuotedSourceError, QuotedSourceRoot};
@@ -730,6 +731,7 @@ fn decode_named_expr(
         ("quote", 1 | 2) if args.last().is_some_and(|last| quoted_do_entry(last).is_some()) => {
             decode_quote(occurrences, args, span, sources)
         }
+        (FRAGMENT_HEAD, 1) => decode_quoted(occurrences, QuoteForm::Fragment, args[0].clone(), span, sources),
         ("unquote", 1) => {
             let inner = decode_expr(occurrences, &args[0], Some(span), sources)?;
             Ok(Spanned::new(Expr::Unquote(Box::new(inner)), span))
@@ -1492,9 +1494,19 @@ fn decode_quote(
     let Some((_, body)) = entries.into_iter().find(|(key, _)| key == "do") else {
         return Err(QuotedSourceError::new("quoted `quote` is missing `do` body"));
     };
+    decode_quoted(occurrences, QuoteForm::Quote, body, span, sources)
+}
+
+fn decode_quoted(
+    occurrences: &mut LambdaOccurrences,
+    form: QuoteForm,
+    body: QuotedSourceCursor,
+    span: Span,
+    sources: &SourceMap,
+) -> Result<Spanned<Expr>, QuotedSourceError> {
     let mut splices = Vec::new();
     collect_quoted_splices(occurrences, &body, sources, &mut splices)?;
-    Ok(Spanned::new(Expr::Quote(body, splices), span))
+    Ok(Spanned::new(Expr::Quote(form, body, splices), span))
 }
 
 /// Every `unquote(e)` inside a quote's body, each decoded as an ordinary

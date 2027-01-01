@@ -1,0 +1,3 @@
+** (ArgumentError) tried to unquote invalid AST: {1, 2, 3}
+Did you forget to escape term using Macro.escape/1?
+  --> fixtures/02583_a_quote_in_a_module_body_refuses_a_value_that_is_no_code.fz:3:3

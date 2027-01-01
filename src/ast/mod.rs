@@ -394,7 +394,7 @@ pub enum Expr {
     /// eagerly, alongside it. Lowering (compiler2 jobs/body.rs) walks the
     /// cursor directly, taking the next decoded splice at each `unquote` and
     /// binding each call to its callable.
-    Quote(crate::compiler2::QuotedSourceCursor, Vec<Spanned<Expr>>),
+    Quote(QuoteForm, crate::compiler2::QuotedSourceCursor, Vec<Spanned<Expr>>),
     /// `unquote(<e>)`. Only meaningful inside a Quote; outside, evaluation
     /// errors. The macro expansion pass (.10.3) is also responsible for
     /// rejecting any leftover Unquote nodes after expansion completes.
@@ -619,6 +619,17 @@ impl<S> Default for BitFieldSpec<S> {
 }
 
 pub use fz_runtime::bitstr::{BitType, Endian};
+
+/// What builds a piece of quoted code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuoteForm {
+    /// A `quote`. What it builds is a macro's to hand out: a node has no place
+    /// in the source, and each `unquote` is checked to be quoted code.
+    Quote,
+    /// A definition that holds an `unquote`, as the module body reads it. What
+    /// it builds is the definition as written, metadata and all.
+    Fragment,
+}
 
 /// What the program text says about a segment's size, without the value a
 /// run-time size reads.

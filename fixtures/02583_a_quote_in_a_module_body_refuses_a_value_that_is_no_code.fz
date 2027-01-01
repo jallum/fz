@@ -1,0 +1,12 @@
+#---
+# purpose: "A quote written in a module body checks what it unquotes as any other quote does, so a three-element tuple of numbers is refused, as in Elixir"
+# kind: run
+# expect: diagnostic
+#---
+defmodule Body do
+  point = {1, 2, 3}
+  code = quote(do: [unquote(point)])
+  def code(), do: unquote(code)
+end
+
+IO.inspect(Body.code())

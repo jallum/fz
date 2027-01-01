@@ -1,0 +1,28 @@
+warning[lower/unused-variable]: variable "x" is unused (if the variable is not meant to be used, prefix it with an underscore)
+  --> fixtures/02581_a_definition_named_with_unquote_keeps_its_own_variables.fz:19:24
+   |
+19 |   def unquote(:unused)(x), do: 1
+   |                        ^
+   |
+
+warning[lower/repeated-underscored-variable]: the underscored variable "_x" appears more than once in a match. This means the pattern will only match if all "_x" bind to the same value. If this is the intended behaviour, please remove the leading underscore from the variable name, otherwise give the variables different names
+  --> fixtures/02581_a_definition_named_with_unquote_keeps_its_own_variables.fz:21:30
+   |
+21 |   def unquote(:repeated)(_x, _x), do: :same
+   |                              ^^
+   |
+
+warning[lower/unused-variable]: variable "y" is unused (if the variable is not meant to be used, prefix it with an underscore)
+  --> fixtures/02581_a_definition_named_with_unquote_keeps_its_own_variables.fz:24:5
+   |
+24 |     y = x
+   |     ^
+   |
+
+warning[lower/unused-variable]: variable "x" is unused (if the variable is not meant to be used, prefix it with an underscore)
+  --> fixtures/02581_a_definition_named_with_unquote_keeps_its_own_variables.fz:29:14
+   |
+29 |   def answer(x), do: unquote(answer)
+   |              ^
+   |
+

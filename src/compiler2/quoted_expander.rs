@@ -6,7 +6,7 @@ use crate::source::{SourceMap, Span};
 use crate::telemetry::TelemetryExt as _;
 
 use super::canon::function_label;
-use super::definition_time::is_evaluator_name;
+use super::definition_time::{FRAGMENT_HEAD, is_evaluator_name};
 use super::drive::{FactKey, JobEffects, ProductAddress, emit_job_diagnostic};
 use super::env_projection::CallSite;
 use super::identity::{FunctionId, ModuleId};
@@ -629,7 +629,13 @@ pub(crate) trait QuotedExpansionCtx {
             emit_internal_surface_error(self.telemetry(), format!("quoted call head read failed: {error}"))
         })?;
         if head == "quote" {
-            return self.expand_quote(owner, cursor, node, scope, depth).map(Some);
+            let site = QuoteSite::quote(self.quote_context(node, scope)?);
+            return self.expand_quote(owner, cursor, node, scope, &site, depth).map(Some);
+        }
+        if head == FRAGMENT_HEAD {
+            return self
+                .expand_quote(owner, cursor, node, scope, &QuoteSite::fragment(), depth)
+                .map(Some);
         }
         if head == "when" && arity >= 2 {
             let args = self.call_args(&node.tail)?;
@@ -1409,23 +1415,24 @@ pub(crate) trait QuotedExpansionCtx {
     /// the enclosing function runs. That code expands as any other does, for
     /// its `@name` reads and macro calls. The rest of the quote stays as
     /// written, annotated with what this scope imports under each name it
-    /// mentions, as Elixir's `quote` does (see `quote_imports`).
+    /// mentions, as Elixir's `quote` does (see `quote_imports`). An unquote
+    /// fragment is data in the same way, and is not annotated.
     fn expand_quote(
         &mut self,
         owner: &QuotedSourceRoot,
         cursor: &QuotedSourceCursor,
         node: &QuotedAstNode,
         scope: ScopeSnapshot,
+        site: &QuoteSite,
         depth: usize,
     ) -> Result<ExpandedValue, fz_engine::FatalError> {
-        let site = QuoteSite::new(self.quote_context(node, scope)?);
         self.expand_quoted_call(
             owner,
             cursor,
             node,
             (node.meta.root(), node.tail.root()),
             scope,
-            &site,
+            site,
             depth,
         )
     }
