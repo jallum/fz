@@ -15,11 +15,15 @@
     {
       "text": "CORRECTION (B\u0026C, verified by the coordinator): 'fn -\u003e -\u003e 1 end' is REFUSED by Elixir 1.19.5 (after printing a warning): ** (SyntaxError) syntax error before: '-\u003e'; fz refuses too, only its wording ('front door: Arrow') is wrong. The coordinator made the same misread (read only the first output line). DONE WHEN for k: refused with 'syntax error before: -\u003e'. g stands (fn; -\u003e 0 end prints 0 in Elixir). NEW, VERIFIED by the coordinator: 'f = fn end' PANICS fz (exit 101, src/function_surface.rs:33 'functions should have at least one clause'); Elixir: SyntaxError 'syntax error before: end'. 'fn; end' the same. Folded into .180 (fn with an empty head; same few lines of parse_lambda_expr): DONE WHEN adds: fn end and fn; end are syntax errors with Elixir's wording, no panic. Probes fz-probes/mue180/.",
       "timestamp": "2027-01-01T02:38:36Z"
+    },
+    {
+      "text": "Done locally at f245ff494, stacked on fz-mue.179. Local gate green. PR follows once #1737 and fz-mue.179 merge.",
+      "timestamp": "2027-01-01T02:48:39Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "fn with an empty head or a lone '-\u003e': fz refuses with an internal 'front door' message or PANICS where Elixir runs it (fn; -\u003e 0 end) or gives a syntax error",
   "type": "bug",
-  "updated_at": "2027-01-01T02:38:42Z"
+  "updated_at": "2027-01-01T02:48:39Z"
 }
