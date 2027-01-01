@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T17:37:51Z",
+  "description": "Source: bugs-and-cleanup finding 1798825014 (probes fz-probes/mue182/edge/\u003cname\u003e.{exs,fz}, mue182/more/; Elixir 1.19.5 vs fz; pre-existing; found while building fz-mue.182). Board searched (module body, @a(), __DIR__, interpolation, underscored, parse_attribute_item, quote binds): nothing equal. CASE v18: __DIR__ is unresolved in fz. DONE WHEN: a fixture (or a documented known-issue with the user's word) shows it as Elixir does.",
+  "id": "fz-mue.189",
+  "labels": [],
+  "parent": "fz-mue",
+  "priority": 3,
+  "status": "open",
+  "title": "__DIR__ resolves as in Elixir",
+  "type": "bug",
+  "updated_at": "2027-01-01T17:37:51Z"
+}
