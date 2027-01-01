@@ -37,11 +37,15 @@
     {
       "text": "User, 2027-01-01, answered Callables' restated question (admit when checked / keep refusing / precision only), verbatim: \"we're talking about what to do about the _symptom_ here, and not the problem. you know what the problem is. let's talk about that.\" Callables' reading: the refusal is a symptom; discuss the analysis problem (lost pairing between results of calls on one argument) directly, in conversation, before any rule change.",
       "timestamp": "2027-01-01T16:59:09Z"
+    },
+    {
+      "text": "User, 2027-01-01, in conversation with Callables. On the problem: \"so, since 1704 landed, we tie type narrowing into the dispatch matrix itself. we have a number of outcomes. each of those has a _type_ when you look at it. i think the trouble is that we're looking at the union of those outcomes here.\" Callables confirmed in the code: semantic.rs ~819, row_return = join_path_results(row_return, clause_return) joins every outcome one input row reaches; guarded_returns keep one answer per row, not per outcome. On Callables' proposed cap on outcomes per result, verbatim: \"the cap is a crutch, and every time we've put one in, we've ended up covering up bugs. every time we've removed one, we've fixed the underlying problems and found that the cap was unnecessary. i want to make that our general stance.\" Callables' reading: the paper designs a call result kept per callee outcome with NO cap; termination and size must come from the structure (finite outcomes, the fixpoint), and any case that seems to need a cap is a bug to find.",
+      "timestamp": "2027-01-01T17:07:18Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A valid program is refused as a spec rejection where the refused row is possible but never reached (probes/climb2/c13.fz)",
   "type": "bug",
-  "updated_at": "2027-01-01T16:59:09Z"
+  "updated_at": "2027-01-01T17:07:18Z"
 }
