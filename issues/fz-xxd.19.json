@@ -33,11 +33,15 @@
     {
       "text": "User, 2027-01-01, answered Callables' question (admit a C call on overlap where the parameter has a run-time check / keep refusing / precision only), verbatim: \"explain, then ask.\" Callables' reading: the explanation was outside the question dialog and not seen; ask again with the explanation inside the question. Probes rerun on develop 542481ceb (includes #1704): unchanged (c13, c13_list, c13_split, c13_type, t2, float404 refused; c13_type_split prints 5).",
       "timestamp": "2027-01-01T16:48:47Z"
+    },
+    {
+      "text": "User, 2027-01-01, answered Callables' restated question (admit when checked / keep refusing / precision only), verbatim: \"we're talking about what to do about the _symptom_ here, and not the problem. you know what the problem is. let's talk about that.\" Callables' reading: the refusal is a symptom; discuss the analysis problem (lost pairing between results of calls on one argument) directly, in conversation, before any rule change.",
+      "timestamp": "2027-01-01T16:59:09Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "[BUG] A valid program is refused as a spec rejection where the refused row is possible but never reached (probes/climb2/c13.fz)",
   "type": "bug",
-  "updated_at": "2027-01-01T16:48:47Z"
+  "updated_at": "2027-01-01T16:59:09Z"
 }
