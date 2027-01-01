@@ -2,6 +2,7 @@
   "assignee": "Jason Allum",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2027-01-01T18:13:59Z",
   "created": "2027-01-01T02:37:44Z",
   "description": "Source: bugs-and-cleanup note 1798771048 (found during fz-mue.179). VERIFIED by the coordinator in isolation (Elixir 1.19.5 vs fz interp): 'f = fn; -\u003e 0 end; IO.inspect(f.())': Elixir prints 0; fz error[parse/expected-token]: unsupported expression prefix in compiler2 front door: Semi. 'f = fn -\u003e -\u003e 1 end': Elixir accepts with the warning 'an expression is always required on the right side of -\u003e'; fz: '... front door: Arrow'. Loud, rare, generated-source only. Probes: fz-probes/mue179/{g,k}. Board searched (front door): nothing equal. DONE WHEN: g prints 0; k behaves as Elixir (warning, runs); no 'front door' internal wording reaches a user for either.",
   "id": "fz-mue.180",
@@ -34,8 +35,8 @@
     }
   ],
   "priority": 3,
-  "status": "in_progress",
+  "status": "closed",
   "title": "fn with an empty head or a lone '-\u003e': fz refuses with an internal 'front door' message or PANICS where Elixir runs it (fn; -\u003e 0 end) or gives a syntax error",
   "type": "bug",
-  "updated_at": "2027-01-01T16:03:46Z"
+  "updated_at": "2027-01-01T18:13:59Z"
 }
