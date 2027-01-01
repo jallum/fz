@@ -7,9 +7,15 @@
   "id": "fz-ugf.31",
   "labels": [],
   "parent": "fz-ugf",
+  "comments": [
+    {
+      "text": "USER, verbatim, to elixir-parity, 2027-01-01: '1740 is merged; have a subagent work the follow-up that removes the duplicated analysis with a general mechanism, html proposal first'. In progress: research and prototype in fz-parity-u, output fz-probes/ugf5-dup/proposal.html. Nothing is built to land until the user has answered the proposal.",
+      "timestamp": "2027-01-01T17:24:23Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Two analyses of one function that give the same answer are one analysis",
   "type": "task",
-  "updated_at": "2027-01-01T17:24:16Z"
+  "updated_at": "2027-01-01T17:24:23Z"
 }
