@@ -207,7 +207,7 @@ fn backend_member_survives_reachable_sibling_insertion_and_withdrawal() {
             panic!("right has a function body");
         };
         entries
-            .iter()
+            .values()
             .find_map(|entry| match &entry.tail {
                 BackendTail::DirectCall {
                     target: CallEdge::Direct(edge),

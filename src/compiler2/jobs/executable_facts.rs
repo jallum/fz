@@ -1,6 +1,6 @@
 //! Scheduler producer for the World-owned `ExecutableFacts(E)` direct fact.
 
-use super::super::body::{DirectCallee, LoweredBody, LoweredTail};
+use super::super::body::{DirectCallee, LoweredTail};
 use super::super::callsite_dispatch::{CallRoute, call_route};
 use super::super::drive::emit_job_diagnostic;
 use super::super::drive::{FactKey, JobEffects, settled_uses};
@@ -105,8 +105,7 @@ pub(super) fn refuse_calls_reaching_nothing(
     executable: &ExecutableKey,
     facts: &ExecutableFacts,
 ) -> Result<(), FatalError> {
-    let LoweredBody::Clauses { entries, .. } = &facts.pruned_body().body;
-    for entry in entries {
+    for entry in facts.pruned_body().entries.values() {
         let LoweredTail::DirectCall { callsite, callee, .. } = &entry.tail else {
             continue;
         };

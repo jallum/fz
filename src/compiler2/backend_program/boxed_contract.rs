@@ -32,7 +32,7 @@ impl BoxedApplyRequirement {
             return Box::default();
         };
         entries
-            .iter()
+            .values()
             .filter_map(|entry| {
                 let BackendTail::ClosureCall {
                     edge,

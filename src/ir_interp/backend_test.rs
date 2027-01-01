@@ -384,10 +384,11 @@ fn parked_receive_copies_only_winning_subjects_into_receiver_heap() {
     let entries = entries_for_executable(&executable).unwrap();
     let owner = entries
         .iter()
-        .position(|entry| matches!(entry.tail, BackendTail::Receive(_)))
+        .find(|(_, entry)| matches!(entry.tail, BackendTail::Receive(_)))
+        .map(|(id, _)| id)
         .unwrap();
     let source = entries
-        .iter()
+        .values()
         .flat_map(|entry| &entry.steps)
         .find_map(|step| match step {
             ProgramStep::List {
@@ -409,7 +410,7 @@ fn parked_receive_copies_only_winning_subjects_into_receiver_heap() {
         receiver_pid,
         BackendParkRecord {
             executable,
-            entry: crate::compiler2::ControlEntryId::from_u32(owner as u32),
+            entry: owner,
             env: Frame::sized(crate::compiler2::BackendExecutable::TEST_VALUE_COUNT),
             continuations: Vec::new(),
             after_timer: None,
@@ -602,7 +603,7 @@ fn zero_lane_inputs_preserve_tuple_structure_without_inventing_absence() {
     runtime.current_proc = runtime.process_ptr(1).unwrap();
     for structural in [callable, tuple, empty_tuple] {
         Rc::make_mut(&mut executable.abi).return_layout.layout.structural = structural;
-        let entries = [BackendEntry {
+        let entries = EntryMap::numbered([BackendEntry {
             span: crate::source::Span::DUMMY,
             origin: crate::compiler2::BackendEntryOrigin::Branch,
             params: Vec::new(),
@@ -614,7 +615,7 @@ fn zero_lane_inputs_preserve_tuple_structure_without_inventing_absence() {
                 value: ValueId::from_u32(99),
                 dest: ControlDestination::Return,
             },
-        }];
+        }]);
         let result = step_eval_entry(
             &mut runtime,
             world.types_mut(),
@@ -697,7 +698,7 @@ fn entry_dispatch_does_not_materialize_unneeded_structural_inputs() {
             arguments: Box::default(),
             entry: crate::compiler2::ControlEntryId::from_u32(0),
         }],
-        entries: vec![BackendEntry {
+        entries: EntryMap::numbered([BackendEntry {
             span: crate::source::Span::DUMMY,
             origin: crate::compiler2::BackendEntryOrigin::Clause,
             params: Vec::new(),
@@ -712,7 +713,7 @@ fn entry_dispatch_does_not_materialize_unneeded_structural_inputs() {
                 value: result_value,
                 dest: ControlDestination::Return,
             },
-        }],
+        }]),
         generated: Vec::new(),
     };
     let mut runtime = IrInterpRuntime::fresh_with_atoms(Vec::new(), Counting::MEMORY);
@@ -824,7 +825,7 @@ fn entry_dispatch_decides_a_lane_form_tuple_from_its_lanes() {
             arguments: Box::default(),
             entry: crate::compiler2::ControlEntryId::from_u32(0),
         }],
-        entries: vec![BackendEntry {
+        entries: EntryMap::numbered([BackendEntry {
             span: crate::source::Span::DUMMY,
             origin: crate::compiler2::BackendEntryOrigin::Clause,
             params: Vec::new(),
@@ -839,7 +840,7 @@ fn entry_dispatch_decides_a_lane_form_tuple_from_its_lanes() {
                 value: result_value,
                 dest: ControlDestination::Return,
             },
-        }],
+        }]),
         generated: Vec::new(),
     };
     let mut runtime = IrInterpRuntime::fresh_with_atoms(Vec::new(), Counting::MEMORY);
@@ -882,9 +883,8 @@ fn continuations_and_local_resumes_execute_the_retained_body_without_inventory_l
     let last = crate::compiler2::ControlEntryId::from_u32(1);
     executable.body = BackendBody::Clauses {
         clauses: Vec::new(),
-        entries: [ControlDestination::Deliver(last), ControlDestination::Return]
-            .into_iter()
-            .map(|dest| BackendEntry {
+        entries: EntryMap::numbered(
+            [ControlDestination::Deliver(last), ControlDestination::Return].map(|dest| BackendEntry {
                 span: crate::source::Span::DUMMY,
                 origin: crate::compiler2::BackendEntryOrigin::Branch,
                 params: Vec::new(),
@@ -896,8 +896,8 @@ fn continuations_and_local_resumes_execute_the_retained_body_without_inventory_l
                     literal: crate::ground_value::GroundValue::Int(42).into(),
                 }],
                 tail: BackendTail::Value { value, dest },
-            })
-            .collect(),
+            }),
+        ),
         generated: Vec::new(),
     };
     let executable = Rc::new(executable);
@@ -1303,7 +1303,7 @@ struct DirectClosureEdge {
     transport: TransportStore,
     program: BackendProgram,
     executable: Rc<BackendExecutable>,
-    entries: [BackendEntry; 1],
+    entries: EntryMap<BackendEntry>,
     key: ExecutableKey,
     callee: ValueId,
 }
@@ -1349,7 +1349,7 @@ impl DirectClosureEdge {
         program.add_executable(executable.clone(), world.types());
 
         let callee = ValueId::from_u32(0);
-        let entries = [BackendEntry {
+        let entries = EntryMap::numbered([BackendEntry {
             span: Span::DUMMY,
             origin: BackendEntryOrigin::Branch,
             params: Vec::new(),
@@ -1369,7 +1369,7 @@ impl DirectClosureEdge {
                 dest: ControlDestination::Return,
                 return_flow: None,
             },
-        }];
+        }]);
         let mut runtime = IrInterpRuntime::fresh_with_atoms(Vec::new(), Counting::MEMORY);
         runtime.current_proc = runtime.process_ptr(1).unwrap();
         Self {
@@ -1425,7 +1425,7 @@ fn a_value_cannot_be_delivered_to_a_handler_frame() {
     let handler = crate::compiler2::ControlEntryId::from_u32(0);
     executable.body = BackendBody::Clauses {
         clauses: Vec::new(),
-        entries: vec![BackendEntry {
+        entries: EntryMap::numbered([BackendEntry {
             span: crate::source::Span::DUMMY,
             origin: crate::compiler2::BackendEntryOrigin::Handler,
             params: vec![value],
@@ -1437,7 +1437,7 @@ fn a_value_cannot_be_delivered_to_a_handler_frame() {
                 value,
                 dest: ControlDestination::Return,
             },
-        }],
+        }]),
         generated: Vec::new(),
     };
     let executable = Rc::new(executable);
@@ -1467,7 +1467,7 @@ fn a_value_cannot_be_delivered_to_a_handler_frame() {
 /// so a frame parked behind a call holds those and nothing else.
 struct CaptureEntry {
     transport: TransportStore,
-    entry: BackendEntry,
+    entries: EntryMap<BackendEntry>,
 }
 
 impl CaptureEntry {
@@ -1503,25 +1503,18 @@ impl CaptureEntry {
                 dest: ControlDestination::Return,
             },
         };
-        Self { transport, entry }
+        Self {
+            transport,
+            entries: EntryMap::numbered([entry]),
+        }
     }
 
     fn retain(&self, frame: Frame) -> Result<Frame, String> {
-        retain_continuation_captures(
-            &self.transport,
-            std::slice::from_ref(&self.entry),
-            ControlEntryId::from_u32(0),
-            frame,
-        )
+        retain_continuation_captures(&self.transport, &self.entries, ControlEntryId::from_u32(0), frame)
     }
 
     fn handler_frame(&self, body: &Frame) -> Result<Frame, String> {
-        handler_frame_from_captures(
-            &self.transport,
-            std::slice::from_ref(&self.entry),
-            ControlEntryId::from_u32(0),
-            body,
-        )
+        handler_frame_from_captures(&self.transport, &self.entries, ControlEntryId::from_u32(0), body)
     }
 }
 

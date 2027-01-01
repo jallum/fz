@@ -294,7 +294,7 @@ end
         panic!("main has clauses")
     };
     assert!(
-        entries.iter().any(|entry| matches!(&entry.origin,
+        entries.values().any(|entry| matches!(&entry.origin,
         super::artifact::BackendEntryOrigin::DeliveredResume { layout, .. } if layout == resume)),
         "the backend continuation consumes its authoritative ABI endpoint"
     );
@@ -322,7 +322,7 @@ def main(), do: inc(1.0)
         panic!("main has clauses")
     };
     assert!(
-        entries.iter().any(|entry| matches!(&entry.tail,
+        entries.values().any(|entry| matches!(&entry.tail,
         BackendTail::DirectCall { target: super::artifact::CallEdge::Direct(edge), .. }
             if edge.return_flow == super::artifact::BackendReturnFlow::Tail)),
         "the float call must retain direct tail return delivery"
@@ -602,7 +602,7 @@ fn compiler2_transport_flow_names_non_tail_return_payload_position() {
         panic!("the caller has a body")
     };
     let call = entries
-        .iter()
+        .values()
         .find(|entry| match &entry.tail {
             BackendTail::DirectCall { callsite: found, .. } | BackendTail::ClosureCall { callsite: found, .. } => {
                 found == callsite
@@ -867,7 +867,7 @@ end
         panic!("main has clauses")
     };
     assert!(
-        entries.iter().any(|entry| matches!(&entry.origin,
+        entries.values().any(|entry| matches!(&entry.origin,
         super::artifact::BackendEntryOrigin::DeliveredResume { layout, .. } if layout == endpoint)),
         "the tuple continuation consumes the exact endpoint contract"
     );
@@ -963,7 +963,7 @@ end
         panic!("main has clauses")
     };
     assert!(
-        entries.iter().any(|entry| matches!(&entry.origin,
+        entries.values().any(|entry| matches!(&entry.origin,
         super::artifact::BackendEntryOrigin::DeliveredResume { layout, .. } if layout == endpoint)),
         "boxed block input and continuation entry share the exact ABI endpoint"
     );
@@ -1017,7 +1017,7 @@ def main(), do: fz_binary_id("hello")
         panic!("main has clauses")
     };
     assert!(
-        entries.iter().any(|entry| matches!(&entry.tail,
+        entries.values().any(|entry| matches!(&entry.tail,
         BackendTail::DirectCall { target: super::artifact::CallEdge::Direct(edge), .. }
             if edge.return_flow == super::artifact::BackendReturnFlow::Tail)),
         "the boxed extern result retains direct tail delivery"
@@ -1294,7 +1294,7 @@ end
         panic!("main has clauses")
     };
     assert!(
-        entries.iter().any(|entry| matches!(&entry.origin,
+        entries.values().any(|entry| matches!(&entry.origin,
         super::artifact::BackendEntryOrigin::DeliveredResume { layout, .. } if layout == endpoint)),
         "the backend continuation uses the producer endpoint's integer contract"
     );
@@ -1947,7 +1947,7 @@ fn assert_tuple_returned_callable_resume_publishes_its_boundary(source: &str) {
         panic!("main has clauses")
     };
     assert!(
-        entries.iter().any(|entry| matches!(&entry.origin,
+        entries.values().any(|entry| matches!(&entry.origin,
         super::artifact::BackendEntryOrigin::DeliveredResume { layout, .. } if layout == endpoint)),
         "the backend continuation retains the tuple endpoint including its closure word"
     );
@@ -3577,7 +3577,7 @@ fn assert_direct_clause_param_forwards_have_abi_reprs(world: &World, program: &s
             .iter()
             .flat_map(|clause| clause.arguments.iter().map(|argument| argument.parameter))
             .collect::<HashSet<_>>();
-        for entry in entries {
+        for entry in entries.values() {
             let super::artifact::BackendTail::DirectCall { target, args, .. } = &entry.tail else {
                 continue;
             };
@@ -4631,7 +4631,7 @@ fn compiler2_one_recursion_component_publishes_one_return_contract() {
         let super::artifact::BackendBody::Clauses { entries, .. } = &executable.body else {
             continue;
         };
-        for entry in entries {
+        for entry in entries.values() {
             let super::artifact::BackendTail::DirectCall {
                 target, dest, callsite, ..
             } = &entry.tail
@@ -4701,7 +4701,7 @@ fn tail_position_flows(source: &str, caller: &str, callee: &str) -> Vec<super::a
         let super::artifact::BackendBody::Clauses { entries, .. } = &executable.body else {
             continue;
         };
-        for entry in entries {
+        for entry in entries.values() {
             let super::artifact::BackendTail::DirectCall { target, dest, .. } = &entry.tail else {
                 continue;
             };
@@ -4772,7 +4772,7 @@ fn direct_call_reachability(program: &super::artifact::BackendProgram, types: &s
         let super::artifact::BackendBody::Clauses { entries, .. } = &executable.body else {
             continue;
         };
-        for entry in entries {
+        for entry in entries.values() {
             let target = match &entry.tail {
                 super::artifact::BackendTail::DirectCall { target, .. } => target,
                 _ => continue,
@@ -5023,7 +5023,7 @@ fn applying_a_projecting_extern_records_the_property_as_the_parameter_demand() {
         .find(|(key, _)| function_is(&world, key.activation.function, "map_size", 1))
         .expect("reached map_size executable");
     let demand = world.runtime_demand(executable).expect("settled demand authority");
-    let super::body::LoweredBody::Clauses { clauses, .. } = &abi.materialized.body;
+    let clauses = &abi.materialized.body.clauses;
     let map_size_only = ShapeDemand::Projected(crate::dispatch_matrix::ProjectedProperty::MapSize);
     let clause_demands: Vec<_> = clauses
         .iter()
@@ -5065,7 +5065,7 @@ fn a_value_handed_to_a_function_that_counts_it_is_read_whole() {
         .find(|(key, _)| function_is(&world, key.activation.function, "size", 1))
         .expect("reached size executable");
     let demand = world.runtime_demand(executable).expect("settled demand authority");
-    let super::body::LoweredBody::Clauses { clauses, .. } = &abi.materialized.body;
+    let clauses = &abi.materialized.body.clauses;
     let read: Vec<_> = clauses
         .iter()
         .filter_map(|clause| demand.value_demands.get(&clause.params[0]))
@@ -5104,7 +5104,7 @@ fn ignored_forwarded_input_requests_no_positioned_products() {
         demand.input_demands[0].is_ignore(),
         "neither physical nor callable input is demanded"
     );
-    let super::body::LoweredBody::Clauses { clauses, .. } = &abi.materialized.body;
+    let clauses = &abi.materialized.body.clauses;
 
     for clause in clauses {
         assert!(
@@ -6037,7 +6037,7 @@ fn assert_backend_body_has_typed_targets(body: &super::artifact::BackendBody, ca
     let super::artifact::BackendBody::Clauses { entries, .. } = body else {
         return;
     };
-    for entry in entries {
+    for entry in entries.values() {
         match &entry.tail {
             BackendTail::DirectCall { target, .. } => {
                 assert!(

@@ -10,6 +10,7 @@ use super::super::drive::emit_job_diagnostic;
 use super::super::identity::{ExecutableKey, FunctionId};
 use super::super::transport::TransportPosition;
 use super::transport::joined_input_ty;
+use crate::compiler2::EntryMap;
 use crate::literal_term::LiteralTerm;
 
 use crate::fast_hash::{HashMap, HashSet};
@@ -86,7 +87,7 @@ pub(crate) fn produce_native_program(
 
 /// One read of every tail of an executable's entries, to learn which tails
 /// hand control to which entry.
-fn emit_tails_read(tel: &impl crate::telemetry::Telemetry, entries: &[BackendEntry]) {
+fn emit_tails_read(tel: &impl crate::telemetry::Telemetry, entries: &EntryMap<BackendEntry>) {
     tel.dispatch(
         &["fz", "compiler2", "native", "tails_read"],
         &crate::measurements! { entries_read: entries.len() as u64 },
@@ -1138,7 +1139,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         entry_abi: NativeEntryAbi,
         executable: &BackendExecutable,
         clauses: &[BackendClause],
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         entry_fns: &mut EntryFns,
     ) -> Result<(), FatalError> {
         let mut ctx = self.executable_ctx(fn_id, name, entry_abi, executable);
@@ -1186,7 +1187,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         machine: FnId,
         executable: &BackendExecutable,
         clauses: &[BackendClause],
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         entry_fns: &mut EntryFns,
     ) -> Result<(), FatalError> {
         let name = format!("{}__machine", self.executable_fn_name(index, executable));
@@ -1263,7 +1264,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         ctx: &mut NativeFnCtx,
         executable: &BackendExecutable,
         clauses: &[BackendClause],
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         entry_vars: &[Var],
     ) -> Result<(), FatalError> {
         if executable.abi.materialized.entry_dispatch.is_none() {
@@ -1405,11 +1406,11 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         &mut self,
         ctx: &mut NativeFnCtx,
         executable: &BackendExecutable,
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         clause: &BackendClause,
         state: &mut DispatchState,
     ) -> Result<(), FatalError> {
-        let entry = &entries[clause.entry.as_u32() as usize];
+        let entry = &entries[&clause.entry];
         self.check_outcome_arguments_follow_parameters(entry, &clause.arguments)?;
         let plan = executable
             .abi
@@ -1498,7 +1499,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         &mut self,
         ctx: &mut NativeFnCtx,
         executable: &BackendExecutable,
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         entry_fns: &mut EntryFns,
         clause: &BackendClause,
         entry_vars: &[Var],
@@ -1525,7 +1526,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         &mut self,
         mut ctx: NativeFnCtx,
         executable: &BackendExecutable,
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         entry_fns: &mut EntryFns,
     ) -> Result<(), FatalError> {
         self.lower_entry_blocks(&mut ctx, executable, entries, entry_fns)?;
@@ -1539,7 +1540,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         &mut self,
         ctx: &mut NativeFnCtx,
         executable: &BackendExecutable,
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         entry_fns: &mut EntryFns,
     ) -> Result<(), FatalError> {
         while let Some((entry_id, block, entry_vars, shape)) = ctx.pending_entries.pop_front() {
@@ -1582,13 +1583,13 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         &mut self,
         executable_index: usize,
         executable: &BackendExecutable,
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         entry_fns: &mut EntryFns,
         entry_id: ControlEntryId,
         fn_id: FnId,
         outcome: Option<&super::super::body::OutcomeEdge>,
     ) -> Result<(), FatalError> {
-        let entry = &entries[entry_id.as_u32() as usize];
+        let entry = &entries[&entry_id];
         let base_name = format!(
             "{}__e{}",
             self.world
@@ -1741,13 +1742,13 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         &mut self,
         ctx: &mut NativeFnCtx,
         executable: &BackendExecutable,
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         entry_fns: &mut EntryFns,
         entry_id: ControlEntryId,
         entry_vars: &[Var],
         mut env: ValueEnv,
     ) -> Result<usize, FatalError> {
-        let entry = &entries[entry_id.as_u32() as usize];
+        let entry = &entries[&entry_id];
         let input_lanes = self.bind_entry_input(ctx, executable, entry, entry_vars, &mut env)?;
         let mut capture_offset = input_lanes;
         self.bind_entry_captures(ctx, executable, entry, entry_vars, &mut capture_offset, &mut env)?;
@@ -1763,13 +1764,13 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         &mut self,
         ctx: &mut NativeFnCtx,
         executable: &BackendExecutable,
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         entry_fns: &mut EntryFns,
         entry_id: ControlEntryId,
         args: Vec<Var>,
     ) {
         let term = if entry_fns.is_block(entry_id) {
-            let entry = &entries[entry_id.as_u32() as usize];
+            let entry = &entries[&entry_id];
             let (entry_tys, _, _) = self.entry_signature(executable, entry);
             Term::Goto(ctx.entry_block(entry_id, &entry_tys), args)
         } else {
@@ -2310,7 +2311,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         &mut self,
         ctx: &mut NativeFnCtx,
         executable: &BackendExecutable,
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         entry_fns: &mut EntryFns,
         env: &ValueEnv,
         tail: &BackendTail,
@@ -2692,7 +2693,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                             Some(edge),
                         )?;
                         let (roots, projector) = self.lower_receive_projector(ctx.fn_id, dispatch, index, edge)?;
-                        let span = entries[edge.target.as_u32() as usize].span;
+                        let span = entries[&edge.target].span;
                         Ok(ReceiveClause {
                             ident: CallsiteIdent::from_source(span),
                             arguments: edge.arguments.len() as u32,
@@ -2746,7 +2747,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         &mut self,
         ctx: &mut NativeFnCtx,
         executable: &BackendExecutable,
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         entry_fns: &mut EntryFns,
         env: &ValueEnv,
         callee: &CallTarget<ExecutableKey>,
@@ -2845,7 +2846,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         &mut self,
         ctx: &mut NativeFnCtx,
         executable: &BackendExecutable,
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         entry_fns: &mut EntryFns,
         env: &ValueEnv,
         callee: usize,
@@ -2916,7 +2917,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         &mut self,
         ctx: &mut NativeFnCtx,
         executable: &BackendExecutable,
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         entry_fns: &mut EntryFns,
         env: &ValueEnv,
         callee: usize,
@@ -3076,17 +3077,14 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         &mut self,
         ctx: &mut NativeFnCtx,
         executable: &BackendExecutable,
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         entry_fns: &mut EntryFns,
         env: &ValueEnv,
         resume: ControlEntryId,
         layout: &BackendValueLayout,
         returned: &[Var],
     ) -> Result<(), FatalError> {
-        let input = entries[resume.as_u32() as usize]
-            .origin
-            .input_value()
-            .ok_or(FatalError)?;
+        let input = entries[&resume].origin.input_value().ok_or(FatalError)?;
         let delivered = self.decode_runtime_value_for_layout(layout, returned, &mut 0)?;
         let mut resumed = env.clone();
         bind_local_value(ctx, executable, &mut resumed, input, delivered);
@@ -3100,7 +3098,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         &mut self,
         ctx: &mut NativeFnCtx,
         executable: &BackendExecutable,
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         entry_fns: &mut EntryFns,
         env: &ValueEnv,
         dispatch: &DispatchCallEdge<ExecutableKey, BackendReturnFlow>,
@@ -3147,7 +3145,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         &mut self,
         ctx: &mut NativeFnCtx,
         executable: &BackendExecutable,
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         entry_fns: &mut EntryFns,
         env: &ValueEnv,
         dispatch: &DispatchCallEdge<ExecutableKey, BackendReturnFlow>,
@@ -3352,7 +3350,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         &mut self,
         ctx: &mut NativeFnCtx,
         executable: &BackendExecutable,
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         entry_fns: &mut EntryFns,
         env: &ValueEnv,
         callee: DirectCallTarget,
@@ -3426,7 +3424,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         &mut self,
         ctx: &mut NativeFnCtx,
         executable: &BackendExecutable,
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         entry_fns: &mut EntryFns,
         env: &ValueEnv,
         value_id: ValueId,
@@ -3700,7 +3698,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         &mut self,
         ctx: &mut NativeFnCtx,
         executable: &BackendExecutable,
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         entry_fns: &mut EntryFns,
         entry_id: ControlEntryId,
         env: &ValueEnv,
@@ -3727,12 +3725,12 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         &mut self,
         ctx: &mut NativeFnCtx,
         executable: &BackendExecutable,
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         entry_fns: &mut EntryFns,
         entry_id: ControlEntryId,
         env: &ValueEnv,
     ) -> Result<Cont, FatalError> {
-        let entry = &entries[entry_id.as_u32() as usize];
+        let entry = &entries[&entry_id];
         if entry.origin.input_value().is_none() {
             return Err(incomplete_native_program(
                 self.telemetry,
@@ -3826,13 +3824,13 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         &mut self,
         ctx: &mut NativeFnCtx,
         executable: &BackendExecutable,
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         entry_fns: &mut EntryFns,
         entry_id: ControlEntryId,
         env: &ValueEnv,
         source: &BackendValueLayout,
     ) -> Result<Cont, FatalError> {
-        let entry = &entries[entry_id.as_u32() as usize];
+        let entry = &entries[&entry_id];
         let Some(value) = entry.origin.input_value() else {
             return Err(incomplete_native_program(
                 self.telemetry,
@@ -3936,11 +3934,11 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         &mut self,
         ctx: &mut NativeFnCtx,
         executable: &BackendExecutable,
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         entry_id: ControlEntryId,
         env: &ValueEnv,
     ) -> Result<Vec<Var>, FatalError> {
-        let entry = &entries[entry_id.as_u32() as usize];
+        let entry = &entries[&entry_id];
         let mut args = Vec::new();
         for capture in &entry.captures {
             if capture.layout.reprs.is_empty() {
@@ -3966,7 +3964,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         &mut self,
         ctx: &mut NativeFnCtx,
         executable: &BackendExecutable,
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         outcomes: &[super::super::body::OutcomeEdge],
         after: Option<&super::super::body::ReceiveAfter>,
         env: &ValueEnv,
@@ -3978,13 +3976,13 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         let (capture_ids, physical_captures) = iter
             .next()
             .map(|entry_id| {
-                let entry = &entries[entry_id.as_u32() as usize];
+                let entry = &entries[&entry_id];
                 (entry.captures.as_slice(), entry.physical_captures.as_slice())
             })
             .unwrap_or_default();
         for entry_id in iter {
-            let entry_captures = &entries[entry_id.as_u32() as usize].captures;
-            if entries[entry_id.as_u32() as usize].physical_captures != physical_captures
+            let entry_captures = &entries[&entry_id].captures;
+            if entries[&entry_id].physical_captures != physical_captures
                 || entry_captures.len() != capture_ids.len()
                 || entry_captures
                     .iter()
@@ -4025,12 +4023,12 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         &mut self,
         ctx: &mut NativeFnCtx,
         executable: &BackendExecutable,
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         entry_id: ControlEntryId,
         env: &ValueEnv,
         value_id: ValueId,
     ) -> Result<Vec<Var>, FatalError> {
-        let entry = &entries[entry_id.as_u32() as usize];
+        let entry = &entries[&entry_id];
         let mut args = match &entry.origin {
             BackendEntryOrigin::Clause
             | BackendEntryOrigin::Branch
@@ -4359,7 +4357,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         &mut self,
         ctx: &mut NativeFnCtx,
         executable: &BackendExecutable,
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         entry_fns: &mut EntryFns,
         env: &ValueEnv,
         dispatch: &super::super::body::ControlDispatch,
@@ -4378,7 +4376,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             DispatchLeaf::Outcome(outcome) => {
                 let edge = dispatch.outcome(outcome);
                 let arm_entry = edge.target;
-                self.check_outcome_arguments_follow_parameters(&entries[arm_entry.as_u32() as usize], &edge.arguments)?;
+                self.check_outcome_arguments_follow_parameters(&entries[&arm_entry], &edge.arguments)?;
                 let mut args =
                     self.encode_outcome_arguments(ctx, executable, &dispatch.plan, state, &edge.arguments)?;
                 args.extend(self.entry_capture_args(ctx, executable, entries, arm_entry, env)?);
@@ -7011,10 +7009,13 @@ struct EntryHomes {
 }
 
 impl EntryHomes {
-    fn new(entries: &[BackendEntry], clauses: &[BackendClause], continues_here: impl Fn(&BackendTail) -> bool) -> Self {
+    fn new(
+        entries: &EntryMap<BackendEntry>,
+        clauses: &[BackendClause],
+        continues_here: impl Fn(&BackendTail) -> bool,
+    ) -> Self {
         let mut incoming: HashMap<ControlEntryId, Vec<(ControlEntryId, EntryTransfer)>> = HashMap::default();
-        for (source, entry) in entries.iter().enumerate() {
-            let source = ControlEntryId::from_u32(source as u32);
+        for (source, entry) in entries {
             let continues = continues_here(&entry.tail);
             for (target, transfer) in entry.tail.transfers() {
                 let transfer = match transfer {
@@ -7065,13 +7066,13 @@ impl EntryFns {
     /// instead of returning to it: their resume entry is reached by a direct
     /// transfer like any other.
     fn for_executable(
-        entries: &[BackendEntry],
+        entries: &EntryMap<BackendEntry>,
         clauses: &[BackendClause],
         continues_here: impl Fn(&BackendTail) -> bool,
     ) -> Self {
         let mut homes = EntryHomes::new(entries, clauses, continues_here);
-        let blocks = (0..entries.len() as u32)
-            .map(ControlEntryId::from_u32)
+        let blocks = entries
+            .keys()
             .filter(|entry| homes.home(*entry) != Home::Entry(*entry))
             .collect();
         let handed_once = homes
@@ -8203,7 +8204,7 @@ fn collect_extern_marshals(
     let mut out = HashMap::default();
     for executable in program.executables() {
         if let BackendBody::Clauses { entries, .. } = &executable.body {
-            for entry in entries {
+            for entry in entries.values() {
                 collect_extern_marshals_in_tail(world, tel, root_id, program, &entry.tail, &mut out)?;
             }
         }

@@ -413,7 +413,7 @@ Compiler2 lowers one function body as:
   Children finish first so a parent can use their live values. After sharing
   retentions across receive outcomes, installation consumes each plan in
   reverse finish order. Parents now have final rows when children need them.
-  `backend_entry_captures` uses the owner's original entry ID and slot to
+  `backend_entry_captures` uses the owner's entry ID and slot to
   look up transport layout and runtime demand.
 - Ground constants: a constant has no effect, so lowering defines it where it
   is used: ahead of the first step that reads it, or, when a call splits the
@@ -467,8 +467,7 @@ the tables from the steps it is handed, so no body exists whose tables disagree
 with its steps and no later pass rebuilds them. Ownership construction reads
 them instead of searching the body: deciding one tuple field or call argument
 costs a lookup and a position comparison rather than a walk over the clauses and
-entries. Artifact pruning rebuilds its smaller body through the same
-constructor. Later edits to a step change its ownership modes or its list
+entries. Later edits to a step change its ownership modes or its list
 rewrite permission, never the values it defines or names; a list retention is
 the one edit that adds a use, and `LoweredBody::retain_list_source` writes the
 step and the table together. The tables are a function of the steps, so body
@@ -478,7 +477,8 @@ A call site's arguments (`LoweredBody::call_args`), input mode
 (`call_input_mode`) and return origin (`callsite_return_origin`) are read from
 the entry the call table names, and `calls` lists every call. Building the table
 refuses a body in which two entries name one call site. The table is indexed by
-call-site number, so a call site that pruning dropped answers `None`.
+call-site number, so a call site whose call was proved unreachable answers
+`None`.
 
 Value origins (`collect_value_origins`) and delivered-value joins
 (`delivered_value_joins`) are read from the entries the analysis proved
@@ -489,9 +489,22 @@ map joins only the `Access.get/3` call's return. Lowering-time readers have no
 analysis yet and read every entry.
 
 The entries control reaches are the walked entries plus the entry of each
-reached clause (`ActivationAnalysis::reached_entries`). Pruning keeps those and,
-as stubs, the unreached entries they name: the stub keeps its inputs, its steps
-are emptied, and its tail is `Unreachable`. Nothing arrives at an entry control
+reached clause (`ActivationAnalysis::reached_entries`). Pruning
+(`pruned_body::prune_lowered_body`) keeps those and, as stubs, the unreached
+entries they name: the stub keeps its inputs, its steps are emptied, and its
+tail is `Unreachable`.
+
+An entry keeps the id lowering gave it. A tail, a capture's owner, a runtime
+demand, a transport position and a backend dump all name an entry by that one
+id, so nothing translates between two numberings. The kept entries are an
+`EntryMap` (`id_map.rs`), in the `PrunedBody` and in the `BackendBody` lowered
+from it. A dropped entry is absent from the map: a walk over the entries passes
+over it, `len` does not count it, and indexing by its id is a fault, so no later
+step can make a block or a continuation for it. A body whose lowering made
+entries 0, 1, 2 and 3 and whose analysis reached 1 and 3 has the entries `e1`
+and `e3`.
+
+Nothing arrives at an entry control
 never enters, so the analysis types each input of an unreached entry `none`
 (`pruned_body::type_unreached_inputs`) as it publishes `value_types`. An input it
 shares with a reached entry, such as a capture, keeps its type there. A value of

@@ -92,3 +92,20 @@ fn entry_fills_only_a_missing_slot() {
     assert_eq!(map.get(&id(3)), Some(&12));
     assert_eq!(map.len(), 1);
 }
+
+/// An id a body dropped must fail where it is used, not stand for another entry.
+#[test]
+#[should_panic(expected = "ControlEntryId(1) is not in this table")]
+fn reading_a_dropped_entry_by_its_id_is_refused() {
+    let entry = ControlEntryId::from_u32;
+    let kept = EntryMap::from_iter([(entry(0), 'a'), (entry(2), 'c')]);
+    assert_eq!(kept[&entry(2)], 'c');
+    let _ = kept[&entry(1)];
+}
+
+#[test]
+#[should_panic(expected = "ControlEntryId(0) names two entries")]
+fn two_entries_under_one_id_are_refused() {
+    let entry = ControlEntryId::from_u32;
+    EntryMap::from_iter([(entry(0), 'a'), (entry(0), 'b')]);
+}

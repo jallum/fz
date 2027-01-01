@@ -91,7 +91,7 @@ fn compiler2_inline_dispatch_plan_is_shared_from_lowering_to_backend() {
         panic!("backend main/0 should retain clause entries");
     };
     let backend_dispatch = backend_entries
-        .iter()
+        .values()
         .find_map(|entry| match &entry.tail {
             BackendTail::Dispatch { dispatch, .. } => Some(dispatch),
             _ => None,
@@ -1174,7 +1174,7 @@ fn each_activation_of_one_function_keeps_the_arms_its_own_trimmed_plan_can_win()
     arms.sort();
     assert_eq!(
         arms,
-        ["arms [o0 -> e1 []] miss=none", "arms [o1 -> e1 []] miss=none"],
+        ["arms [o0 -> e0 []] miss=none", "arms [o1 -> e1 []] miss=none"],
         "the `nil` activation keeps only the `nil` arm and the integer one only the `n` arm:\n{dump}"
     );
 }
@@ -1667,15 +1667,14 @@ fn compiler2_inline_bitstring_outcomes_reuse_typed_dispatch_reads() {
         let BackendBody::Clauses { entries, .. } = &executable.body else {
             continue;
         };
-        for entry in entries {
+        for entry in entries.values() {
             let BackendTail::Dispatch { dispatch, .. } = &entry.tail else {
                 continue;
             };
             for (outcome_index, outcome) in dispatch.plan.outcomes.iter().enumerate() {
-                let arm = &entries[dispatch
+                let arm = &entries[&dispatch
                     .outcome(crate::dispatch_matrix::OutcomeId(outcome_index as u32))
-                    .target
-                    .as_u32() as usize];
+                    .target];
                 let edge_arguments = &dispatch
                     .outcome(crate::dispatch_matrix::OutcomeId(outcome_index as u32))
                     .arguments;
@@ -2149,12 +2148,12 @@ fn compiler2_inline_map_binding_reads_a_proven_key_once() {
         let BackendBody::Clauses { entries, .. } = &executable.body else {
             continue;
         };
-        for entry in entries {
+        for entry in entries.values() {
             let BackendTail::Dispatch { dispatch, .. } = &entry.tail else {
                 continue;
             };
             for edge in dispatch.edges() {
-                let arm = &entries[edge.target.as_u32() as usize];
+                let arm = &entries[&edge.target];
                 for param in &arm.params {
                     assert!(
                         compiler
@@ -6888,7 +6887,7 @@ fn compiler2_backend_dispatch_preserves_divergent_target_as_no_return() {
         panic!("main/0 should lower as clauses");
     };
     let dispatch = entries
-        .iter()
+        .values()
         .find_map(|entry| match &entry.tail {
             BackendTail::DirectCall {
                 target: CallEdge::Dispatch(dispatch),
@@ -6956,7 +6955,7 @@ fn compiler2_backend_program_carries_return_payload_flow_before_native_lowering(
         let crate::compiler2::BackendBody::Clauses { entries, .. } = &executable.body else {
             continue;
         };
-        for entry in entries {
+        for entry in entries.values() {
             match &entry.tail {
                 BackendTail::DirectCall {
                     target: CallEdge::Direct(target),
@@ -12013,7 +12012,7 @@ fn compiler2_backend_program_keeps_heap_stats_resume_values_as_runtime_lanes() {
     // base test: the entry holding the read takes the stats as a whole-value
     // capture, one runtime lane.
     let reading_entry = entries
-        .iter()
+        .values()
         .find(|entry| {
             entry.steps.iter().any(|step| {
                 matches!(
@@ -12033,7 +12032,7 @@ fn compiler2_backend_program_keeps_heap_stats_resume_values_as_runtime_lanes() {
         });
     assert!(
         entries
-            .iter()
+            .values()
             .any(|entry| matches!(entry.origin, BackendEntryOrigin::DeliveredResume { .. })),
         "the stats arrive through a delivered resume: {reading_entry:?}"
     );
@@ -12098,7 +12097,7 @@ fn compiler2_backend_program_keeps_dbg_resumed_heap_stats_as_runtime_lanes() {
     // then dropped) rather than absent. Reception mirrors the callee's emission;
     // whether the value is used is a separate fact carried by the demand.
     let resume_entry = entries
-        .iter()
+        .values()
         .find(|entry| matches!(&entry.origin, BackendEntryOrigin::DeliveredResume { .. }) && !entry.captures.is_empty())
         .unwrap_or_else(|| {
             panic!(
@@ -12107,7 +12106,7 @@ fn compiler2_backend_program_keeps_dbg_resumed_heap_stats_as_runtime_lanes() {
             )
         });
     let reading_entry = entries
-        .iter()
+        .values()
         .find(|entry| {
             !entry.captures.is_empty()
                 && entry
@@ -13755,7 +13754,7 @@ fn compiler2_native_program_delivers_exact_callee_return_lanes_straight_to_resum
                     .any(|demand| demand == &exact_result)
         })
         .flat_map(|executable| match &executable.body {
-            BackendBody::Clauses { entries, .. } => entries.iter().collect::<Vec<_>>(),
+            BackendBody::Clauses { entries, .. } => entries.values().collect::<Vec<_>>(),
             BackendBody::Extern { .. } => Vec::new(),
         })
         .find_map(|entry| match &entry.origin {
@@ -15182,7 +15181,7 @@ end
         panic!("describe/1 should lower as clauses");
     };
     let (callsite, edge) = entries
-        .iter()
+        .values()
         .find_map(|entry| match &entry.tail {
             BackendTail::DirectCall { callsite, target, .. } => Some((*callsite, target)),
             _ => None,
@@ -15761,7 +15760,7 @@ fn artifact_plans<'a>(world: &crate::compiler2::World, program: &'a BackendProgr
         let BackendBody::Clauses { entries, .. } = &executable.body else {
             continue;
         };
-        for (entry_index, entry) in entries.iter().enumerate() {
+        for (entry_id, entry) in entries {
             match &entry.tail {
                 BackendTail::DirectCall {
                     callsite,
@@ -15778,7 +15777,7 @@ fn artifact_plans<'a>(world: &crate::compiler2::World, program: &'a BackendProgr
                 BackendTail::Dispatch { dispatch, .. } => plans.push(ArtifactPlan {
                     site: PlanSite::Case {
                         executable: index,
-                        entry: entry_index,
+                        entry: entry_id.as_u32() as usize,
                     },
                     plan: &dispatch.plan,
                     bodies: dispatch
@@ -15789,7 +15788,7 @@ fn artifact_plans<'a>(world: &crate::compiler2::World, program: &'a BackendProgr
                 BackendTail::Receive(receive) => plans.push(ArtifactPlan {
                     site: PlanSite::Receive {
                         executable: index,
-                        entry: entry_index,
+                        entry: entry_id.as_u32() as usize,
                     },
                     plan: &receive.dispatch,
                     bodies: reachable_arms(&receive.dispatch, &receive.outcomes, entries),
@@ -15816,7 +15815,11 @@ fn artifact_plans<'a>(world: &crate::compiler2::World, program: &'a BackendProgr
 
 /// The bodies a `receive` arm list offers: an arm whose entry analysis gave an
 /// `unreachable` tail is not offered.
-fn reachable_arms(plan: &PatternDispatchPlan<Ty>, arms: &[OutcomeEdge], entries: &[BackendEntry]) -> Vec<u32> {
+fn reachable_arms(
+    plan: &PatternDispatchPlan<Ty>,
+    arms: &[OutcomeEdge],
+    entries: &crate::compiler2::EntryMap<BackendEntry>,
+) -> Vec<u32> {
     assert_eq!(
         plan.outcomes.len(),
         arms.len(),
@@ -15825,7 +15828,7 @@ fn reachable_arms(plan: &PatternDispatchPlan<Ty>, arms: &[OutcomeEdge], entries:
     plan.outcomes
         .iter()
         .zip(arms)
-        .filter(|(_, arm)| !matches!(entries[arm.target.as_u32() as usize].tail, BackendTail::Unreachable))
+        .filter(|(_, arm)| !matches!(entries[&arm.target].tail, BackendTail::Unreachable))
         .map(|(outcome, _)| outcome.body_id)
         .collect()
 }
@@ -17811,7 +17814,7 @@ fn compiler2_interp_reports_a_fail_with_no_last_resort_as_an_internal_error() {
         else {
             unreachable!("a clause body stays a clause body");
         };
-        for (entry, forged_entry) in entries.iter().zip(forged_entries.iter_mut()) {
+        for (entry, forged_entry) in entries.values().zip(forged_entries.values_mut()) {
             if let BackendTail::Dispatch { dispatch, .. } = &entry.tail
                 && dispatch.plan.last_resort.is_some()
                 && let BackendTail::Dispatch {
@@ -17890,7 +17893,7 @@ fn compiler2_membership_operator_protocol_receivers_settle_to_direct_impls() {
         let crate::compiler2::BackendBody::Clauses { entries, .. } = &executable.body else {
             continue;
         };
-        for entry in entries {
+        for entry in entries.values() {
             let BackendTail::DirectCall { callsite, target, .. } = &entry.tail else {
                 continue;
             };
@@ -20546,7 +20549,7 @@ fn compiler2_never_boxed_discarded_closure_call_delivers_no_lanes() {
         let crate::compiler2::BackendBody::Clauses { entries, .. } = &executable.body else {
             continue;
         };
-        for entry in entries {
+        for entry in entries.values() {
             let crate::compiler2::BackendTail::ClosureCall { return_flow, .. } = &entry.tail else {
                 continue;
             };
@@ -23879,11 +23882,11 @@ fn backend_direct_call(executable: &crate::compiler2::BackendExecutable, callee:
 }
 
 fn backend_direct_call_in_entry(
-    entries: &[BackendEntry],
+    entries: &crate::compiler2::EntryMap<BackendEntry>,
     entry_id: crate::compiler2::ControlEntryId,
     callee: FunctionId,
 ) -> Option<&BackendTail> {
-    let entry = &entries[entry_id.as_u32() as usize];
+    let entry = &entries[&entry_id];
     match &entry.tail {
         BackendTail::DirectCall {
             target: CallEdge::Direct(target),
@@ -26860,7 +26863,7 @@ fn call_tails_of(program: &BackendProgram, world: &crate::compiler2::World, labe
             crate::compiler2::BackendBody::Clauses { entries, .. } => Some(entries),
             _ => None,
         })
-        .flat_map(|entries| entries.iter().map(|entry| entry.tail.clone()))
+        .flat_map(|entries| entries.values().map(|entry| entry.tail.clone()))
         .filter(|tail| matches!(tail, BackendTail::DirectCall { .. }))
         .collect()
 }

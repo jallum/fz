@@ -22,15 +22,15 @@ use super::super::artifact::{
     MaterializedExecutable, PositionedCallableConstructionOwner, TransportLayouts, same_physical_layout,
 };
 use super::super::body::{
-    CallArg, CallSiteId, ControlDestination, ControlEntryId, ControlEntryOrigin, LoweredBody, LoweredExtern,
-    LoweredStep, LoweredTail, ValueId, ValueRole,
+    CallArg, CallSiteId, ControlDestination, ControlEntryOrigin, LoweredExtern, LoweredStep, LoweredTail, ValueId,
+    ValueRole,
 };
 use super::super::callsite_dispatch::{CallRoute, call_destinations};
 use super::super::drive::{FactKey, emit_job_diagnostic};
 use super::super::executable_facts::ExecutableFacts;
 use super::super::identity::{ExecutableKey, ExecutableNeed, RootId};
 use super::super::param_set::ParamSet;
-use super::super::pruned_body::PrunedLoweredBody;
+use super::super::pruned_body::PrunedBody;
 use super::super::pull::{
     ProductKey, ProductReadContext, ProductValue, PullOutcome, PullWait, RecursiveProductRead, TransportLayout,
 };
@@ -76,8 +76,7 @@ pub(crate) fn produce_materialized_executable_product(
     let executable_facts = executable_facts.expect("executable-facts wait should have been satisfied");
     let analysis = executable_facts.analysis();
     let extern_wire = executable_facts.extern_wire().cloned();
-    let pruned = executable_facts.pruned_body();
-    let body = &pruned.body;
+    let body = executable_facts.pruned_body();
     let mut transport_positions = vec![TransportPosition::ExecutableReturn {
         executable: ExecutableSymbol::new(executable),
     }];
@@ -106,12 +105,11 @@ pub(crate) fn produce_materialized_executable_product(
         executable_facts.callsites(),
         executable_facts.callsite_needs(),
         body,
-        &pruned.original_entry_ids,
     ) else {
         return PullOutcome::Failed;
     };
     let call_edges = call_edges.expect("product materialization should have complete call edges after waits");
-    let retained_values = super::body::retained_value_ids(body);
+    let retained_values = body.values();
     let value_types: ValueMap<Ty> = analysis
         .value_types
         .filter_map(|value, ty| retained_values.contains(value).then_some(*ty));
@@ -122,7 +120,6 @@ pub(crate) fn produce_materialized_executable_product(
         return_ty,
         runtime_demand: runtime_demand.expect("runtime-demand fact wait should have been satisfied"),
         position_layouts,
-        original_entry_ids: pruned.original_entry_ids.clone(),
         value_types,
         effects,
         struct_modules,
@@ -373,13 +370,11 @@ struct ExecutableAbiPlan {
     value_layouts: ValueMap<BackendValueLayout>,
 }
 
-/// The pruned body an executable's positions are read from, with what names
-/// them: the executable, the ids its entries had before pruning, and the
-/// demand on its inputs.
+/// The pruned body an executable's positions are read from, with the
+/// executable that names them and the demand on its inputs.
 struct LocalPositions<'a> {
     executable: &'a ExecutableKey,
-    body: &'a LoweredBody,
-    original_entry_ids: &'a [ControlEntryId],
+    body: &'a PrunedBody,
     runtime_demand: &'a ExecutableRuntimeDemand,
 }
 
@@ -388,14 +383,8 @@ impl<'a> LocalPositions<'a> {
         Self {
             executable,
             body: &materialized.body,
-            original_entry_ids: &materialized.original_entry_ids,
             runtime_demand: &materialized.runtime_demand,
         }
-    }
-
-    /// The id transport positions use for the body's entry `entry`.
-    fn original_entry_id(&self, entry: ControlEntryId) -> ControlEntryId {
-        super::super::pruned_body::original_entry_id(self.original_entry_ids, entry)
     }
 }
 
@@ -404,27 +393,22 @@ impl<'a> LocalPositions<'a> {
 /// supply its arguments and return payload.
 pub(super) fn body_transport_positions(
     executable: &ExecutableKey,
-    pruned: &PrunedLoweredBody,
+    body: &PrunedBody,
     runtime_demand: &ExecutableRuntimeDemand,
 ) -> Vec<TransportPosition> {
     let local = LocalPositions {
         executable,
-        body: &pruned.body,
-        original_entry_ids: &pruned.original_entry_ids,
+        body,
         runtime_demand,
     };
     let symbol = ExecutableSymbol::new(executable);
     let mut positions = required_entry_capture_transport_positions(&local);
     positions.extend(required_resume_transport_positions(&local));
     positions.extend(required_local_backend_transport_positions(&local));
-    positions.extend(
-        super::body::retained_value_ids(&pruned.body)
-            .iter()
-            .map(|value| TransportPosition::Value {
-                executable: symbol.clone(),
-                value,
-            }),
-    );
+    positions.extend(body.values().iter().map(|value| TransportPosition::Value {
+        executable: symbol.clone(),
+        value,
+    }));
     let mut seen = HashSet::default();
     positions.retain(|position| seen.insert(position.clone()));
     positions
@@ -462,11 +446,9 @@ fn abi_executable_transport(position_layouts: TransportLayouts, symbol: Executab
 }
 
 fn required_entry_capture_transport_positions(local: &LocalPositions<'_>) -> Vec<TransportPosition> {
-    let LoweredBody::Clauses { entries, .. } = local.body;
     let symbol = ExecutableSymbol::new(local.executable);
     let mut positions = Vec::new();
-    for (entry_index, entry) in entries.iter().enumerate() {
-        let entry_id = ControlEntryId::from_u32(entry_index as u32);
+    for (entry_id, entry) in &local.body.entries {
         let owned = entry.captures.iter().enumerate().filter(|(index, capture)| {
             let owner = capture.owner();
             owner.entry == entry_id && owner.index == *index
@@ -474,7 +456,7 @@ fn required_entry_capture_transport_positions(local: &LocalPositions<'_>) -> Vec
         for (capture_index, _) in owned {
             positions.push(TransportPosition::EntryCapture {
                 executable: symbol.clone(),
-                entry: local.original_entry_id(entry_id),
+                entry: entry_id,
                 capture_index,
             });
         }
@@ -524,24 +506,24 @@ fn required_executable_input_transport_positions(local: &LocalPositions<'_>) -> 
 /// Its layout is the payload value's own: whoever delivers there -- one call,
 /// several calls, local values, or a mix -- the value is their join.
 fn required_resume_transport_positions(local: &LocalPositions<'_>) -> Vec<TransportPosition> {
-    let LoweredBody::Clauses { entries, .. } = local.body;
     let symbol = ExecutableSymbol::new(local.executable);
-    entries
+    local
+        .body
+        .entries
         .iter()
-        .enumerate()
         .filter(|(_, entry)| matches!(entry.origin, ControlEntryOrigin::DeliveredResume { .. }))
         // A resume nothing can reach has no payload to lay out; the backend
         // lowers it as a plain unreachable branch.
         .filter(|(_, entry)| !matches!(&entry.tail, LoweredTail::Unreachable))
-        .map(|(entry_index, _)| TransportPosition::ResumePayload {
+        .map(|(entry, _)| TransportPosition::ResumePayload {
             executable: symbol.clone(),
-            entry: local.original_entry_id(ControlEntryId::from_u32(entry_index as u32)),
+            entry,
         })
         .collect()
 }
 
 fn required_local_backend_transport_positions(local: &LocalPositions<'_>) -> Vec<TransportPosition> {
-    let LoweredBody::Clauses { clauses, entries, .. } = local.body;
+    let PrunedBody { clauses, entries, .. } = local.body;
     let symbol = ExecutableSymbol::new(local.executable);
     let mut positions = Vec::new();
     positions.extend(
@@ -562,7 +544,7 @@ fn required_local_backend_transport_positions(local: &LocalPositions<'_>) -> Vec
             }),
     );
     for value in entries
-        .iter()
+        .values()
         .flat_map(|entry| entry.steps.iter())
         .flat_map(super::super::body::step_defined_values)
     {
@@ -574,7 +556,7 @@ fn required_local_backend_transport_positions(local: &LocalPositions<'_>) -> Vec
     }
     positions.extend(
         entries
-            .iter()
+            .values()
             .flat_map(|entry| entry.tail.dispatch_outcome_edges())
             .flat_map(|edge| edge.arguments.iter())
             .chain(clauses.iter().flat_map(|clause| clause.arguments.iter()))
@@ -584,7 +566,7 @@ fn required_local_backend_transport_positions(local: &LocalPositions<'_>) -> Vec
                 value: argument.parameter,
             }),
     );
-    for entry in entries {
+    for entry in entries.values() {
         let (callsite, args, value) = match &entry.tail {
             LoweredTail::DirectCall {
                 value, callsite, args, ..
@@ -674,14 +656,13 @@ fn read_transport_layouts(
 fn required_call_edge_transport_positions(
     executable: &ExecutableKey,
     facts: &ExecutableFacts,
-    body: &LoweredBody,
+    body: &PrunedBody,
 ) -> Vec<TransportPosition> {
-    let LoweredBody::Clauses { entries, .. } = body;
     let caller_symbol = ExecutableSymbol::new(executable);
     let callsite_needs = facts.callsite_needs();
     let summaries = facts.callsites();
     let mut positions = HashSet::default();
-    for entry in entries {
+    for entry in body.entries.values() {
         match &entry.tail {
             LoweredTail::DirectCall { callsite, dest, .. } => {
                 record_return_flow_transport_positions(
@@ -699,13 +680,17 @@ fn required_call_edge_transport_positions(
                 );
             }
             LoweredTail::ClosureCall {
-                callsite, callee, dest, ..
+                callsite,
+                callee,
+                args,
+                dest,
+                ..
             } => {
                 positions.insert(TransportPosition::Value {
                     executable: caller_symbol.clone(),
                     value: *callee,
                 });
-                for (semantic_index, _) in body.call_args(*callsite).into_iter().flatten().enumerate() {
+                for semantic_index in 0..args.len() {
                     positions.insert(TransportPosition::CallArg {
                         executable: caller_symbol.clone(),
                         callsite: *callsite,
@@ -784,14 +769,14 @@ fn materialize_call_edges(
     analysis: &ActivationAnalysis,
     summaries: &IndexMap<CallSiteId, SettledCallSite>,
     callsite_needs: &HashMap<CallSiteId, ExecutableNeed>,
-    body: &LoweredBody,
-    original_entry_ids: &[ControlEntryId],
+    body: &PrunedBody,
 ) -> Result<Option<HashMap<CallSiteId, MaterializedCallEdge>>, FatalError> {
     let mut call_edges = HashMap::default();
-    let LoweredBody::Clauses { entries, .. } = body;
-    for entry in entries {
+    for entry in body.entries.values() {
         match &entry.tail {
-            LoweredTail::DirectCall { callsite, dest, .. } => {
+            LoweredTail::DirectCall {
+                callsite, args, dest, ..
+            } => {
                 let edge = materialize_direct_call_edge(
                     world,
                     tel,
@@ -803,8 +788,7 @@ fn materialize_call_edges(
                     callsite_needs.get(callsite).copied().unwrap_or(ExecutableNeed::Value),
                     *callsite,
                     dest,
-                    original_entry_ids,
-                    body,
+                    args,
                 )?;
                 call_edges.insert(*callsite, edge);
             }
@@ -835,8 +819,7 @@ fn materialize_call_edges(
                     *callsite,
                     *value,
                     dest,
-                    original_entry_ids,
-                    body,
+                    args,
                 )?;
                 call_edges.insert(*callsite, edge);
             }
@@ -862,8 +845,7 @@ fn materialize_direct_call_edge(
     need: ExecutableNeed,
     callsite: CallSiteId,
     dest: &ControlDestination,
-    original_entry_ids: &[ControlEntryId],
-    body: &LoweredBody,
+    args: &[CallArg],
 ) -> Result<MaterializedCallEdge, FatalError> {
     // Every direct call of a pruned body is reached and routes somewhere: the
     // executable's facts refused the program otherwise
@@ -906,8 +888,7 @@ fn materialize_direct_call_edge(
                 need,
                 callsite,
                 dest,
-                original_entry_ids,
-                body,
+                args,
                 target,
             )?;
             return Ok(MaterializedCallEdge::Named {
@@ -929,8 +910,7 @@ fn materialize_direct_call_edge(
             need,
             callsite,
             dest,
-            original_entry_ids,
-            body,
+            args,
             target,
         )?;
         arms.push(DispatchCallArm {
@@ -971,8 +951,7 @@ fn materialize_closure_call_edge(
     callsite: CallSiteId,
     result_value: ValueId,
     dest: &ControlDestination,
-    original_entry_ids: &[ControlEntryId],
-    body: &LoweredBody,
+    args: &[CallArg],
 ) -> Result<MaterializedCallEdge, FatalError> {
     let summary = summaries.get(&callsite);
     // One question decides the call, and `closure_call_form` is where it is
@@ -1015,7 +994,6 @@ fn materialize_closure_call_edge(
                     None,
                     callsite,
                     dest,
-                    original_entry_ids,
                     true,
                 )?
             };
@@ -1039,8 +1017,7 @@ fn materialize_closure_call_edge(
                 need,
                 callsite,
                 dest,
-                original_entry_ids,
-                body,
+                args,
                 *target,
             )?;
             Ok(MaterializedCallEdge::Closure {
@@ -1102,8 +1079,7 @@ fn lower_materialized_call_target(
     need: ExecutableNeed,
     callsite: CallSiteId,
     dest: &ControlDestination,
-    original_entry_ids: &[ControlEntryId],
-    body: &LoweredBody,
+    args: &[CallArg],
     target: SettledTarget,
 ) -> Result<(DirectCallEdge<ExecutableKey>, Ty), FatalError> {
     let return_ty = target.return_ty;
@@ -1122,16 +1098,6 @@ fn lower_materialized_call_target(
             })?;
             let callee = ExecutableKey { activation, need };
             let extern_marshals = if let Some(signature) = world.extern_wire(function) {
-                let Some(args) = body.call_args(callsite) else {
-                    return Err(incomplete_semantic_plan(
-                        tel,
-                        root_id,
-                        format!(
-                            "missing lowered call arguments for extern callsite {}",
-                            callsite.as_u32()
-                        ),
-                    ));
-                };
                 Some(resolve_extern_marshals(
                     world,
                     tel,
@@ -1161,7 +1127,6 @@ fn lower_materialized_call_target(
             Some(&callee),
             callsite,
             dest,
-            original_entry_ids,
             false,
         )?
     };
@@ -1184,16 +1149,14 @@ fn call_return_flow(
     callee: Option<&CallTarget<ExecutableKey>>,
     callsite: CallSiteId,
     dest: &ControlDestination,
-    original_entry_ids: &[ControlEntryId],
     public_callable: bool,
 ) -> Result<CallReturnFlow, FatalError> {
     let caller_symbol = ExecutableSymbol::new(executable);
     match dest {
         ControlDestination::Deliver(entry) => {
-            let transport_entry = super::super::pruned_body::original_entry_id(original_entry_ids, *entry);
             let resume = TransportPosition::ResumePayload {
                 executable: caller_symbol.clone(),
-                entry: transport_entry,
+                entry: *entry,
             };
             let source = if public_callable {
                 TransportPosition::ReturnPayload {
@@ -1402,7 +1365,7 @@ fn resolve_auto_variadic_marshal(
 }
 
 fn local_effects(
-    body: &LoweredBody,
+    body: &PrunedBody,
     extern_wire: Option<&super::super::body::LoweredExtern>,
     call_edges: &HashMap<CallSiteId, MaterializedCallEdge>,
 ) -> EffectSummary {
@@ -1413,9 +1376,8 @@ fn local_effects(
             ..EffectSummary::default()
         };
     }
-    let LoweredBody::Clauses { entries, .. } = body;
     let mut effects = EffectSummary::default();
-    for entry in entries {
+    for entry in body.entries.values() {
         effects.union_with(step_effects(&entry.steps));
         effects.union_with(tail_effects(&entry.tail, call_edges));
     }
@@ -1537,8 +1499,8 @@ fn build_executable_abi_plan(
             },
         ))
     }));
-    let LoweredBody::Clauses { clauses, entries, .. } = &executable.body;
-    for param in entries.iter().flat_map(|entry| {
+    let PrunedBody { clauses, entries, .. } = &executable.body;
+    for param in entries.values().flat_map(|entry| {
         let handed_whole = entry.origin.is_handed_parameters();
         entry
             .params

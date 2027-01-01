@@ -25,7 +25,7 @@ use super::drive::{FactKey, emit_job_diagnostic};
 use super::identity::{ActivationKey, KeySlot};
 use super::identity::{ExecutableKey, ExecutableNeed, FunctionId};
 use super::into_body::{DerivedTys, derive_into_body};
-use super::pruned_body::{PrunedLoweredBody, prune_executable_body};
+use super::pruned_body::{PrunedBody, prune_executable_body};
 use super::semantic::{
     ActivationAnalysis, CallSiteKey, CallableActivationInput, CallableDemand, CallableSurface, Lanes, RuntimeDemand,
     RuntimeDemandTypeInputs, RuntimeDemandTypeProjection, SettledCallSite, ShapeDemand,
@@ -68,7 +68,7 @@ pub(crate) struct ExecutableFacts {
     pub(super) return_origins: Box<[TransportOrigin]>,
     pub(crate) demand_types: RuntimeDemandTypeInputs,
     pub(crate) callable_activation_inputs: Vec<CallableActivationInput>,
-    pub(super) pruned: DerivedView<PrunedLoweredBody>,
+    pub(super) pruned: DerivedView<PrunedBody>,
     pub(super) value_flow: DerivedView<ValueFlow>,
 }
 
@@ -76,7 +76,7 @@ impl ExecutableFacts {
     /// The body with every clause and entry the analysis proved unreachable
     /// removed. Every transport position an artifact asks for is a position
     /// of this body.
-    pub(crate) fn pruned_body(&self) -> &PrunedLoweredBody {
+    pub(crate) fn pruned_body(&self) -> &PrunedBody {
         self.pruned.get_or_derive(|| prune_executable_body(self))
     }
 

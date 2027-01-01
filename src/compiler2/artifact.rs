@@ -27,11 +27,13 @@ use crate::source::Span;
 use fz_runtime::process::AtomName;
 
 use super::body::{
-    CallSiteId, ControlDestination, ControlDispatch, ControlEntryId, DispatchBindings, LoweredBitField, LoweredBody,
-    LoweredExtern, OutcomeEdge, ReceiveAfter, ValueId,
+    CallSiteId, ControlDestination, ControlDispatch, ControlEntryId, DispatchBindings, LoweredBitField, LoweredExtern,
+    OutcomeEdge, ReceiveAfter, ValueId,
 };
+use super::id_map::EntryMap;
 use super::identity::{ExecutableKey, FieldRecipe, FunctionId};
 use super::param_set::ParamSet;
+use super::pruned_body::PrunedBody;
 use super::semantic::{ExecutableRuntimeDemand, UndefinedFunction};
 use super::transport::{
     BoundaryId, CallableConstructionOwner, CallableId, ExecutableSymbol, LaneId, ShapeDescr, ShapeId, TransportCarrier,
@@ -200,26 +202,17 @@ pub struct MaterializedExecutable {
     pub return_ty: Ty,
     pub runtime_demand: Rc<ExecutableRuntimeDemand>,
     pub position_layouts: TransportLayouts,
-    pub original_entry_ids: Vec<ControlEntryId>,
     pub value_types: ValueMap<Ty>,
     pub effects: EffectSummary,
     /// Struct schemas this pruned executable can construct, test, or name in
     /// its type surface, kept as typed compiler identities until root packaging.
     pub(crate) struct_modules: Box<[fz_runtime::module_name::ModuleName]>,
-    pub body: LoweredBody,
+    pub body: PrunedBody,
     /// The wire ABI this executable's function resolved on its contract,
     /// once it names an extern. `None` for an ordinary function, whose
     /// `body` above carries its clauses instead.
     pub extern_wire: Option<LoweredExtern>,
     pub call_edges: HashMap<CallSiteId, MaterializedCallEdge>,
-}
-
-impl MaterializedExecutable {
-    /// The id transport positions use for the body's entry `entry`: the id it
-    /// had before unreachable entries were pruned and the rest renumbered.
-    pub fn original_entry_id(&self, entry: ControlEntryId) -> ControlEntryId {
-        super::pruned_body::original_entry_id(&self.original_entry_ids, entry)
-    }
 }
 
 /// One callsite's materialized edge, and what kind of callsite it is.
@@ -1307,11 +1300,15 @@ impl BackendExecutable {
             return_ty,
             runtime_demand: Rc::new(ExecutableRuntimeDemand::for_values(0)),
             position_layouts: transport.position_layouts.clone(),
-            original_entry_ids: Vec::new(),
             value_types: ValueMap::for_values(Self::TEST_VALUE_COUNT),
             effects: EffectSummary::default(),
             struct_modules: Box::default(),
-            body: LoweredBody::clauses(Vec::new(), Vec::new(), Vec::new(), Self::TEST_VALUE_COUNT),
+            body: PrunedBody::keeping_all(&super::body::LoweredBody::clauses(
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Self::TEST_VALUE_COUNT,
+            )),
             extern_wire: None,
             call_edges: HashMap::default(),
         });
@@ -1341,7 +1338,7 @@ impl BackendExecutable {
             value_count: Self::TEST_VALUE_COUNT,
             body: BackendBody::Clauses {
                 clauses: Vec::new(),
-                entries: Vec::new(),
+                entries: EntryMap::numbered([]),
                 generated: Vec::new(),
             },
             construction_wrappers: Box::default(),
@@ -1358,7 +1355,7 @@ pub enum BackendBody {
     },
     Clauses {
         clauses: Vec<BackendClause>,
-        entries: Vec<BackendEntry>,
+        entries: EntryMap<BackendEntry>,
         generated: Vec<FunctionId>,
     },
 }

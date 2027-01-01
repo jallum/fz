@@ -254,7 +254,7 @@ fn entry_dispatch_decides_a_lane_form_tuple_from_its_lanes() {
         arguments: Box::default(),
         entry: ControlEntryId::from_u32(0),
     }];
-    let entries = vec![BackendEntry {
+    let entries = EntryMap::numbered([BackendEntry {
         span: Span::DUMMY,
         origin: crate::compiler2::BackendEntryOrigin::Clause,
         params: Vec::new(),
@@ -269,7 +269,7 @@ fn entry_dispatch_decides_a_lane_form_tuple_from_its_lanes() {
             value: result,
             dest: ControlDestination::Return,
         },
-    }];
+    }]);
     executable.body = BackendBody::Clauses {
         clauses: clauses.clone(),
         entries: entries.clone(),

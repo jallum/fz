@@ -1,29 +1,99 @@
 //! An executable's body with every clause and entry its analysis proved
 //! unreachable removed.
 
-use crate::fast_hash::{HashMap, HashSet};
+use crate::compiler2::{EntryMap, FunctionId, ValueSet};
+use crate::dispatch_matrix::SubjectId;
+use crate::fast_hash::HashSet;
 
 use super::body::{
-    ControlDestination, ControlEntryId, LoweredBody, LoweredClause, LoweredEntry, LoweredStep, LoweredTail,
+    ControlEntryId, EntryPlan, LoweredBody, LoweredClause, LoweredEntry, LoweredStep, LoweredTail, SubjectPath,
+    ValueId, plan_input_of, step_defined_values, step_used_values, tail_used_values,
 };
 use super::executable_facts::ExecutableFacts;
 
-pub(crate) struct PrunedLoweredBody {
-    pub(crate) body: LoweredBody,
-    pub(crate) original_entry_ids: Vec<ControlEntryId>,
+/// The body an artifact is made from: the clauses its executable can select
+/// and the entries those run.
+///
+/// An entry keeps the id lowering gave it, so a tail, a capture's owner and a
+/// transport position name an entry by one id before and after pruning. A
+/// dropped entry is not in `entries`: nothing can read it, lower it or count it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PrunedBody {
+    pub(crate) clauses: Vec<LoweredClause>,
+    pub(crate) entries: EntryMap<LoweredEntry>,
+    pub(crate) generated: Vec<FunctionId>,
+    /// One past the largest value id the function's lowering allocated.
+    value_count: usize,
+    entry_plan: Option<EntryPlan>,
 }
 
-/// The id `entry` of a pruned body had before pruning, which is the id
-/// transport positions use. Every entry the pruning kept is in
-/// `original_entry_ids`, so an entry that is not is a fault, not an id.
-pub(crate) fn original_entry_id(original_entry_ids: &[ControlEntryId], entry: ControlEntryId) -> ControlEntryId {
-    original_entry_ids[entry.as_u32() as usize]
+impl PrunedBody {
+    #[cfg(test)]
+    pub(crate) fn keeping_all(body: &LoweredBody) -> Self {
+        let LoweredBody::Clauses { clauses, entries, .. } = body;
+        let clauses = (0..clauses.len() as u32).collect::<Vec<_>>();
+        let entries = (0..entries.len() as u32)
+            .map(ControlEntryId::from_u32)
+            .collect::<Vec<_>>();
+        prune_lowered_body(body, &clauses, &entries)
+    }
+
+    pub(crate) fn value_count(&self) -> usize {
+        self.value_count
+    }
+
+    /// The parameter of `clause` that its head reads `subject` out of, and the
+    /// path to it.
+    pub(crate) fn clause_subject_origin(
+        &self,
+        clause: &LoweredClause,
+        subject: SubjectId,
+    ) -> (ValueId, SubjectPath<'_>) {
+        let plan = self
+            .entry_plan
+            .as_ref()
+            .expect("a clause is fed by its function's entry plan")
+            .plan();
+        let (ordinal, path) = plan_input_of(plan, subject);
+        (clause.params[ordinal], path)
+    }
+
+    /// Every value the body takes, holds, defines or reads.
+    pub(crate) fn values(&self) -> ValueSet {
+        let mut values = ValueSet::for_values(self.value_count);
+        for clause in &self.clauses {
+            values.extend(clause.params.iter().copied());
+        }
+        for entry in self.entries.values() {
+            values.extend(entry.params.iter().copied());
+            values.extend(entry.captures.iter().map(|capture| capture.value()));
+            values.extend(entry.physical_captures.iter().copied());
+            values.extend(entry.origin.input_value());
+            for step in &entry.steps {
+                values.extend(step_defined_values(step));
+                step_used_values(step, |value| {
+                    values.mark(value);
+                });
+                if let LoweredStep::List {
+                    retention: Some(retention),
+                    ..
+                } = step
+                {
+                    values.mark(retention.source);
+                }
+            }
+            let mut read = Vec::new();
+            tail_used_values(&entry.tail, &mut read);
+            values.extend(read);
+        }
+        values
+    }
 }
 
 /// The executable's body with every clause and entry its analysis proved
 /// unreachable removed. Every transport position an artifact asks for is a
 /// position of this body.
-pub(super) fn prune_executable_body(facts: &ExecutableFacts) -> PrunedLoweredBody {
+pub(super) fn prune_executable_body(facts: &ExecutableFacts) -> PrunedBody {
     // An extern has no clauses or entries to prune: `analysis` may still
     // carry reachability evidence keyed to a body this executable does not
     // have, and clause ids from that evidence do not index into an empty body.
@@ -62,102 +132,59 @@ pub(crate) fn type_unreached_inputs(
     }
 }
 
-fn prune_lowered_body(
-    body: &LoweredBody,
-    reachable_clauses: &[u32],
-    reachable_entries: &[ControlEntryId],
-) -> PrunedLoweredBody {
-    let value_count = body.value_count();
+/// Keeps the clauses `reachable_clauses` names, the entries `reached` names,
+/// and every entry one of those still names without control arriving there.
+fn prune_lowered_body(body: &LoweredBody, reachable_clauses: &[u32], reached: &[ControlEntryId]) -> PrunedBody {
     let LoweredBody::Clauses {
         clauses,
         entries,
         generated,
         entry_plan,
+        value_count,
         ..
     } = body;
-    let reachable_entries = reachable_entries.iter().copied().collect::<HashSet<_>>();
-    let mut clauses = reachable_clauses
+    let reached = reached.iter().copied().collect::<HashSet<_>>();
+    let named = reached
         .iter()
-        .map(|clause_id| clauses[*clause_id as usize].clone())
-        .collect::<Vec<_>>();
-    let mut needed = HashMap::default();
-    let mut kept_ids = Vec::new();
-    for clause in &clauses {
-        collect_reachable_entries(entries, clause.entry, &reachable_entries, &mut kept_ids, &mut needed);
-    }
-    let mut kept = kept_ids
-        .iter()
-        .map(|entry_id| {
-            specialize_entry(
-                &entries[entry_id.as_u32() as usize],
-                reachable_entries.contains(entry_id),
-            )
-        })
-        .collect::<Vec<_>>();
-    reindex_entries(&mut clauses, &mut kept, &needed);
-    PrunedLoweredBody {
-        body: LoweredBody::clauses(clauses, kept, generated.clone(), value_count).with_entry_plan_of(entry_plan),
-        original_entry_ids: kept_ids,
+        .flat_map(|id| named_entries(&entries[id.as_u32() as usize].tail, &reached))
+        .collect::<HashSet<_>>();
+    PrunedBody {
+        clauses: reachable_clauses
+            .iter()
+            .map(|clause_id| clauses[*clause_id as usize].clone())
+            .collect(),
+        entries: entries
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| (ControlEntryId::from_u32(index as u32), entry))
+            .filter(|(id, _)| reached.contains(id) || named.contains(id))
+            .map(|(id, entry)| (id, specialize_entry(entry, reached.contains(&id))))
+            .collect(),
+        generated: generated.clone(),
+        value_count: *value_count,
+        entry_plan: entry_plan.clone(),
     }
 }
 
-fn collect_reachable_entries(
-    entries: &[LoweredEntry],
-    entry_id: ControlEntryId,
-    reachable_entries: &HashSet<ControlEntryId>,
-    order: &mut Vec<ControlEntryId>,
-    out: &mut HashMap<ControlEntryId, ControlEntryId>,
-) {
-    if out.contains_key(&entry_id) {
-        return;
-    }
-    let next_id = ControlEntryId::from_u32(order.len() as u32);
-    order.push(entry_id);
-    out.insert(entry_id, next_id);
-    if !reachable_entries.contains(&entry_id) {
-        return;
-    }
-    let entry = &entries[entry_id.as_u32() as usize];
-    match &entry.tail {
+/// The entries `tail` names: those it branches to, and the one it delivers to.
+fn named_entries<'a>(
+    tail: &'a LoweredTail,
+    reached: &'a HashSet<ControlEntryId>,
+) -> impl Iterator<Item = ControlEntryId> + 'a {
+    assert!(
+        !matches!(tail, LoweredTail::Dispatch { dispatch, .. } if dispatch.targets().any(|id| !reached.contains(&id))),
+        "a dispatch names only entries its trimmed plan can reach: {tail:?}"
+    );
+    let delivered = match tail {
         LoweredTail::Value { dest, .. }
         | LoweredTail::DirectCall { dest, .. }
-        | LoweredTail::ClosureCall { dest, .. } => {
-            if let ControlDestination::Deliver(target) = dest {
-                collect_reachable_entries(entries, *target, reachable_entries, order, out);
-            }
+        | LoweredTail::ClosureCall { dest, .. } => dest.delivered(),
+        LoweredTail::Receive(receive) => receive.dest.delivered(),
+        LoweredTail::If { .. } | LoweredTail::Dispatch { .. } | LoweredTail::Try { .. } | LoweredTail::Unreachable => {
+            None
         }
-        LoweredTail::If {
-            then_entry, else_entry, ..
-        } => {
-            collect_reachable_entries(entries, *then_entry, reachable_entries, order, out);
-            collect_reachable_entries(entries, *else_entry, reachable_entries, order, out);
-        }
-        LoweredTail::Dispatch { dispatch, .. } => {
-            for target in dispatch.targets() {
-                assert!(
-                    reachable_entries.contains(&target),
-                    "a dispatch names only entries its trimmed plan can reach: {target:?} is not one"
-                );
-                collect_reachable_entries(entries, target, reachable_entries, order, out);
-            }
-        }
-        LoweredTail::Receive(receive) => {
-            if let ControlDestination::Deliver(target) = &receive.dest {
-                collect_reachable_entries(entries, *target, reachable_entries, order, out);
-            }
-            for clause in &receive.outcomes {
-                collect_reachable_entries(entries, clause.target, reachable_entries, order, out);
-            }
-            if let Some(after) = &receive.after {
-                collect_reachable_entries(entries, after.entry, reachable_entries, order, out);
-            }
-        }
-        LoweredTail::Try { body, handler, .. } => {
-            collect_reachable_entries(entries, *body, reachable_entries, order, out);
-            collect_reachable_entries(entries, *handler, reachable_entries, order, out);
-        }
-        LoweredTail::Unreachable => {}
-    }
+    };
+    (0..).map_while(|index| tail.branch(index)).chain(delivered)
 }
 
 /// The steps and tail `entry` runs: its own when control reaches it, and
@@ -182,57 +209,6 @@ fn specialize_entry(entry: &LoweredEntry, is_reachable: bool) -> LoweredEntry {
         physical_params: entry.physical_params.clone(),
         steps: steps.to_vec(),
         tail: tail.clone(),
-    }
-}
-
-fn reindex_entries(
-    clauses: &mut [LoweredClause],
-    entries: &mut [LoweredEntry],
-    ids: &HashMap<ControlEntryId, ControlEntryId>,
-) {
-    for clause in clauses {
-        clause.entry = ids[&clause.entry];
-    }
-    for entry in entries {
-        for capture in &mut entry.captures {
-            capture.reindex(ids);
-        }
-        match &mut entry.tail {
-            LoweredTail::Value { dest, .. }
-            | LoweredTail::DirectCall { dest, .. }
-            | LoweredTail::ClosureCall { dest, .. } => {
-                if let ControlDestination::Deliver(target) = dest {
-                    *target = ids[target];
-                }
-            }
-            LoweredTail::If {
-                then_entry, else_entry, ..
-            } => {
-                *then_entry = ids[then_entry];
-                *else_entry = ids[else_entry];
-            }
-            LoweredTail::Dispatch { dispatch, .. } => {
-                for target in dispatch.targets_mut() {
-                    *target = ids[target];
-                }
-            }
-            LoweredTail::Receive(receive) => {
-                if let ControlDestination::Deliver(target) = &mut receive.dest {
-                    *target = ids[target];
-                }
-                for clause in &mut receive.outcomes {
-                    clause.target = ids[&clause.target];
-                }
-                if let Some(after) = &mut receive.after {
-                    after.entry = ids[&after.entry];
-                }
-            }
-            LoweredTail::Try { body, handler, .. } => {
-                *body = ids[body];
-                *handler = ids[handler];
-            }
-            LoweredTail::Unreachable => {}
-        }
     }
 }
 

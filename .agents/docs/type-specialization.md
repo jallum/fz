@@ -108,7 +108,7 @@ and the caller re-runs once, when the wait resolves, not once per intermediate
 revision.
 
 A table over the values of one body is a `ValueMap<V>`: a vector indexed by
-`ValueId`, in `compiler2/value_map.rs`. Like a `ValueSet`, it is made once at
+`ValueId`, in `compiler2/id_map.rs`. Like a `ValueSet`, it is made once at
 its body's size (`ValueMap::for_values(value_count)`) and never grows; an id
 past the count panics. It holds a slot for every value of the body, so it
 belongs to work done once per body. What lives per entry, per visit or per

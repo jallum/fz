@@ -27,8 +27,8 @@ use super::super::artifact::{
     BackendValueLayout, CallEdge, CallReturnFlow, CallTarget, ClosureCallEdge, DirectCallEdge, DispatchCallArm,
 };
 use super::super::body::{
-    CallArg, CallSiteId, ControlEntryId, ControlEntryOrigin, LoweredBody, LoweredEntry, LoweredMapKey, LoweredStep,
-    LoweredTail, OpenConstructor, ValueId,
+    CallArg, CallSiteId, ControlEntryId, ControlEntryOrigin, LoweredEntry, LoweredMapKey, LoweredStep, LoweredTail,
+    OpenConstructor, ValueId,
 };
 use super::super::drive::{FactKey, Job, emit_job_diagnostic};
 use super::super::env_projection::macro_env_module_name;
@@ -589,10 +589,9 @@ fn backend_entry_captures(
         .iter()
         .map(|capture| {
             let owner = capture.owner();
-            let original = abi.materialized.original_entry_id(owner.entry);
             let position = TransportPosition::EntryCapture {
                 executable: abi.transport.executable.clone(),
-                entry: original,
+                entry: owner.entry,
                 capture_index: owner.index,
             };
             let layout = abi.transport.position_layouts.layout_at(&position).ok_or(FatalError)?;
@@ -600,7 +599,7 @@ fn backend_entry_captures(
                 .materialized
                 .runtime_demand
                 .entry_capture_demands
-                .get(&original)
+                .get(&owner.entry)
                 .and_then(|demands| demands.get(owner.index))
                 .is_some_and(|demand| demand.is_ignore());
             let contract = world
@@ -843,43 +842,36 @@ fn lower_backend_body(
             signature: signature.clone(),
         });
     }
-    match &abi.materialized.body {
-        LoweredBody::Clauses {
-            clauses,
-            entries,
-            generated,
-            ..
-        } => Ok(BackendBody::Clauses {
-            clauses: clauses
-                .iter()
-                .map(|clause| {
-                    Ok(BackendClause {
-                        span: clause.span,
-                        params: clause.params.clone(),
-                        arguments: clause.arguments.clone(),
-                        entry: clause.entry,
-                    })
-                })
-                .collect::<Result<Vec<_>, _>>()?,
-            entries: entries
-                .iter()
-                .enumerate()
-                .map(|(index, entry)| lower_backend_entry(lowerer, abi, index, entry))
-                .collect::<Result<Vec<_>, _>>()?,
-            generated: generated.clone(),
-        }),
-    }
+    let body = &abi.materialized.body;
+    Ok(BackendBody::Clauses {
+        clauses: body
+            .clauses
+            .iter()
+            .map(|clause| BackendClause {
+                span: clause.span,
+                params: clause.params.clone(),
+                arguments: clause.arguments.clone(),
+                entry: clause.entry,
+            })
+            .collect(),
+        entries: body
+            .entries
+            .iter()
+            .map(|(id, entry)| Ok((id, lower_backend_entry(lowerer, abi, id, entry)?)))
+            .collect::<Result<_, _>>()?,
+        generated: body.generated.clone(),
+    })
 }
 
 fn lower_backend_entry(
     lowerer: &mut BackendLowerer<'_, '_, impl crate::telemetry::Telemetry>,
     abi: &AbiReadyExecutable,
-    entry_index: usize,
+    entry_id: ControlEntryId,
     entry: &LoweredEntry,
 ) -> Result<BackendEntry, FatalError> {
     Ok(BackendEntry {
         span: entry.span,
-        origin: lower_entry_origin(abi, entry_index, entry, &lowerer.return_endpoints),
+        origin: lower_entry_origin(abi, entry_id, entry, &lowerer.return_endpoints),
         params: entry.params.clone(),
         captures: backend_entry_captures(lowerer.world, abi, entry)?,
         physical_captures: entry.physical_captures.clone(),
@@ -889,14 +881,14 @@ fn lower_backend_entry(
             .iter()
             .map(|step| lowerer.lower_step(step))
             .collect::<Result<Vec<_>, _>>()?,
-        tail: lower_backend_tail(lowerer, abi, entry_index, &entry.tail)?,
+        tail: lower_backend_tail(lowerer, abi, entry_id, &entry.tail)?,
     })
 }
 
 fn lower_backend_tail(
     lowerer: &mut BackendLowerer<'_, '_, impl crate::telemetry::Telemetry>,
     abi: &AbiReadyExecutable,
-    entry_index: usize,
+    entry_id: ControlEntryId,
     tail: &LoweredTail,
 ) -> Result<BackendTail, FatalError> {
     Ok(match tail {
@@ -922,7 +914,7 @@ fn lower_backend_tail(
                 value: *value,
                 callsite: *callsite,
                 target: backend_call_edge(edge.target(), &lowerer.return_endpoints)
-                    .map_err(|refusal| lowerer.refuse_tail(entry_index, refusal))?,
+                    .map_err(|refusal| lowerer.refuse_tail(entry_id, refusal))?,
                 selector: callee.module_value(),
                 args: lowerer.lower_call_args(abi, *callsite, None, args)?,
                 dest: dest.clone(),
@@ -954,7 +946,7 @@ fn lower_backend_tail(
                 return_flow: symbolic_call_edge_return_flow(target)
                     .map(|flow| resolve_return_flow(flow, &lowerer.return_endpoints))
                     .transpose()
-                    .map_err(|refusal| lowerer.refuse_tail(entry_index, refusal))?,
+                    .map_err(|refusal| lowerer.refuse_tail(entry_id, refusal))?,
             }
         }
         LoweredTail::If {
@@ -1036,11 +1028,14 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> BackendLowerer<'a, 'tel, T> {
         }
     }
 
-    fn refuse_tail(&self, entry_index: usize, refusal: Box<ReturnFlowRefusal>) -> FatalError {
+    fn refuse_tail(&self, entry_id: ControlEntryId, refusal: Box<ReturnFlowRefusal>) -> FatalError {
         incomplete_backend_program(
             self.telemetry,
             self.root_id,
-            format!("symbolic backend entry {entry_index} tail is incomplete: {refusal}"),
+            format!(
+                "symbolic backend entry {} tail is incomplete: {refusal}",
+                entry_id.as_u32()
+            ),
         )
     }
 
@@ -1393,9 +1388,8 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> BackendLowerer<'a, 'tel, T> {
 /// The callees that receive an argument the body marks shared, which are the
 /// executables whose borrows decide whether the mark stays.
 fn shared_argument_callees(executable: &AbiReadyExecutable) -> Vec<ExecutableKey> {
-    let LoweredBody::Clauses { entries, .. } = &executable.materialized.body;
     let mut callees = Vec::new();
-    for entry in entries {
+    for entry in executable.materialized.body.entries.values() {
         let LoweredTail::DirectCall { callsite, args, .. } = &entry.tail else {
             continue;
         };
@@ -1414,13 +1408,10 @@ fn shared_argument_callees(executable: &AbiReadyExecutable) -> Vec<ExecutableKey
 
 fn lower_entry_origin(
     executable: &AbiReadyExecutable,
-    entry_index: usize,
+    entry_id: ControlEntryId,
     entry: &LoweredEntry,
     endpoints: &ReturnEndpoints<'_>,
 ) -> BackendEntryOrigin {
-    let entry_id = executable
-        .materialized
-        .original_entry_id(ControlEntryId::from_u32(entry_index as u32));
     if let ControlEntryOrigin::DeliveredResume { value } = entry.origin {
         let position = TransportPosition::ResumePayload {
             executable: executable.transport.executable.clone(),
@@ -1432,7 +1423,7 @@ fn lower_entry_origin(
         if matches!(entry.tail, LoweredTail::Unreachable) {
             return BackendEntryOrigin::Branch;
         }
-        panic!("resume entry {entry_index} should have a settled transport position: {entry:?}");
+        panic!("resume {entry_id:?} should have a settled transport position: {entry:?}");
     }
     if matches!(entry.tail, LoweredTail::Unreachable) {
         return BackendEntryOrigin::Branch;
@@ -1487,7 +1478,7 @@ fn collect_executable_atoms(world: &mut World, executable: &BackendExecutable, n
             names.raises(signature.raises.as_deref());
         }
         BackendBody::Clauses { entries, .. } => {
-            for entry in entries {
+            for entry in entries.values() {
                 collect_entry_atoms(world, entry, names);
             }
         }
