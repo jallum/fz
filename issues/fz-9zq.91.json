@@ -28,11 +28,15 @@
     {
       "text": "ONE PIECE OF WORK with fz-naf.10.11.1 (JSON 1798750676, relaying the user's ruling: the old parts are REMOVED before any judgement; the baseline is the commit we are based on, not old + new). Done-when additions: the deletions named on fz-naf.10.11.1 (summary cell, stored elem/last, translations, both merge passes, factor_exact_cell_difference, list_equation, read_cell_over_its_own_list, refold_cells = fz-9zq.128) proven by census; then measured alone against the base commit's observables. Size figures from the real-code count are NOT VALID and are withdrawn.",
       "timestamp": "2026-12-31T20:58:23Z"
+    },
+    {
+      "text": "Relation to the user's new direction (1 Jan, on fz-naf.10.11.1: canonical ids by CONSTRUCTION through one place): the construction tickets fz-naf.10.11.10 (one build place), .11-.14 (the four disagreeing writers), .15 (one region, one cell), .16 (delete the scaffolding entry) change WHERE cells are built, not what is stored. Whether this ticket (one stored FORM, removal-led) is subsumed, narrowed or stands is JSON's to put to the user; nothing is closed or changed here.",
+      "timestamp": "2027-01-01T16:01:41Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "A list is one stored form: maybe [], maybe a cell of head and tail only",
   "type": "feature",
-  "updated_at": "2026-12-31T20:58:23Z"
+  "updated_at": "2027-01-01T16:01:41Z"
 }
