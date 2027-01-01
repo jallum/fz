@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "codex-return-fold",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T17:07:52Z",
@@ -11,5 +11,5 @@
   "status": "open",
   "title": "The cap stance is written in the repo's agent rules: a cap is a crutch; remove it and fix the underlying problem",
   "type": "task",
-  "updated_at": "2027-01-01T17:07:52Z"
+  "updated_at": "2027-01-01T17:07:54Z"
 }
