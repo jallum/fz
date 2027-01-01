@@ -73,30 +73,48 @@ fn a_size_that_is_one_pin_names_the_binding_from_before_the_pattern() {
     assert_eq!(name, super::Var::user("n"));
 }
 
-/// A pin inside a size expression is read as the variable it pins, and the
-/// expression remembers that the name means the binding from before the
-/// pattern, whatever an earlier segment binds.
-#[test]
-fn a_pin_inside_a_size_expression_is_its_variable_named_as_pinned() {
-    let super::PatternBitSize::Expr { expr, pinned } = pattern_size(times(pin("m"), var("k"))) else {
-        panic!("`size(^m * k)` is a size expression");
+/// The two factors of `size(left * right)` in a pattern, and what its pins
+/// read.
+fn pattern_product(
+    left: super::Spanned<super::Expr>,
+    right: super::Spanned<super::Expr>,
+) -> ([super::Var; 2], std::collections::BTreeMap<super::Var, super::Var>) {
+    let super::PatternBitSize::Expr { expr, pins } = pattern_size(times(left, right)) else {
+        panic!("a product is a size expression");
     };
-    assert_eq!(pinned, vec![super::Var::user("m")]);
-    let super::Expr::BinOp(_, left, _) = &expr.node else {
+    let super::Expr::BinOp(_, left, right) = expr.node else {
         panic!("the product stays a product");
     };
-    assert!(
-        matches!(&left.node, super::Expr::Var(name) if name.name == "m"),
-        "the pin is read as its variable: {:?}",
-        left.node
-    );
+    let factors = [left.node, right.node].map(|factor| match factor {
+        super::Expr::Var(name) => name,
+        other => panic!("each factor is read as a variable: {other:?}"),
+    });
+    (factors, pins)
 }
 
-/// A size expression without a pin names nothing pinned.
+/// `^n` and `n` in one size name two bindings: the one from before the pattern
+/// and an earlier segment's. They are two variables, and the pin's says which
+/// name it reads from before the pattern.
+#[test]
+fn a_name_both_pinned_and_bare_in_one_size_is_two_variables() {
+    let ([pinned, bare], pins) = pattern_product(pin("n"), var("n"));
+    assert_eq!(bare, super::Var::user("n"));
+    assert_ne!(pinned, bare);
+    assert_eq!(pins, [(pinned, super::Var::user("n"))].into());
+}
+
+/// Pins of two names stay apart: each variable reads the name it pinned.
+#[test]
+fn two_pins_in_one_size_each_read_the_name_they_pin() {
+    let ([first, second], pins) = pattern_product(pin("m"), pin("n"));
+    assert_eq!(pins.get(&first), Some(&super::Var::user("m")));
+    assert_eq!(pins.get(&second), Some(&super::Var::user("n")));
+}
+
+/// A size expression without a pin is read as it was written.
 #[test]
 fn a_size_expression_without_a_pin_names_nothing_pinned() {
-    let super::PatternBitSize::Expr { pinned, .. } = pattern_size(times(var("m"), var("k"))) else {
-        panic!("`size(m * k)` is a size expression");
-    };
-    assert!(pinned.is_empty());
+    let (factors, pins) = pattern_product(var("m"), var("k"));
+    assert_eq!(factors, [super::Var::user("m"), super::Var::user("k")]);
+    assert!(pins.is_empty());
 }
