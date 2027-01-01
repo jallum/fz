@@ -42,7 +42,7 @@
   ],
   "priority": 2,
   "status": "open",
-  "title": "spawn/1, spawn_monitor/1 and spawn_link/1 given a value that is not a function raise ArgumentError, as in Elixir (a function of the wrong arity keeps fz's caller-side refusal: a deliberate deviation)",
+  "title": "spawn/1 given a value that is not a function raises ArgumentError, as in Elixir",
   "type": "bug",
-  "updated_at": "2026-12-31T23:24:19Z"
+  "updated_at": "2027-01-01T02:47:55Z"
 }
