@@ -2834,6 +2834,16 @@ impl World {
         self.namespaces.bind_required_module(head, module)
     }
 
+    pub(crate) fn bind_quoted_alias(
+        &mut self,
+        head: Namespace,
+        name: &str,
+        expansion: crate::ast::VarCounter,
+        module: ModuleId,
+    ) -> Namespace {
+        self.namespaces.bind_quoted_alias(head, name, expansion, module)
+    }
+
     pub(crate) fn bind_required_macro(&mut self, head: Namespace, function: FunctionId) -> Namespace {
         self.namespaces.bind_required_macro(head, function)
     }
@@ -4117,9 +4127,6 @@ impl World {
     /// root module spelled that way. A path written from `Elixir` asks the
     /// scope nothing.
     pub(crate) fn resolve_module_name(&mut self, head: Namespace, path: &ModuleName) -> ModuleId {
-        if let Some(module) = path.written_from_root() {
-            return self.reference_module(module);
-        }
         match self.bound_module_path(head, path) {
             Some(module) => module,
             None => self.reference_module(path.clone()),
@@ -4129,33 +4136,66 @@ impl World {
     /// The atom a module alias is in value position: the full name of the
     /// module it resolves to, under the `Elixir` root (`B` after
     /// `alias Foo.Bar, as: B` is `Elixir.Foo.Bar`).
-    pub(crate) fn module_alias_atom(&mut self, head: Namespace, alias: &ModuleName) -> String {
-        let module = self.resolve_module_name(head, alias);
+    pub(crate) fn module_alias_atom(&mut self, head: Namespace, alias: &crate::ast::ModuleTarget) -> String {
+        let module = self.resolve_module_target(head, alias);
         self.module_name(module)
             .expect("a resolved module name is a named module")
             .atom_name()
     }
 
     pub(crate) fn resolve_module_target(&mut self, head: Namespace, target: &crate::ast::ModuleTarget) -> ModuleId {
-        match target {
-            crate::ast::ModuleTarget::Unresolved(name) => self.resolve_module_name(head, name),
-            crate::ast::ModuleTarget::Exact(module) => self.reference_module(module.clone()),
+        match self.bound_module_target(head, target) {
+            Some(module) => module,
+            None => self.reference_module(target.name().clone()),
         }
     }
 
-    /// The module `path` names through a binding of its first segment, or
-    /// `None` when nothing in scope binds that segment.
+    /// The module scope `head` gives `target`, or `None` when nothing there
+    /// does, and the name is the root module spelled that way.
+    fn bound_module_target(&mut self, head: Namespace, target: &crate::ast::ModuleTarget) -> Option<ModuleId> {
+        use crate::ast::ModuleTarget;
+        match target {
+            ModuleTarget::Unresolved(name) => self.bound_module_path(head, name),
+            ModuleTarget::Exact(module) => Some(self.reference_module(module.clone())),
+            ModuleTarget::Quoted { name, expansion } => {
+                let (first, rest) = name.segments().split_first()?;
+                let module = self.namespaces.quoted_alias(head, first, expansion.as_ref()?)?;
+                Some(self.descendant_module(module, rest))
+            }
+        }
+    }
+
+    /// What `quote` records about a module name: the module scope `head` gives
+    /// it, or `None` when the name is that module's full name already.
+    pub(crate) fn module_a_quote_means(
+        &mut self,
+        head: Namespace,
+        target: &crate::ast::ModuleTarget,
+    ) -> Option<ModuleName> {
+        let module = self.bound_module_target(head, target)?;
+        let meant = self.module_name(module)?;
+        let outright = matches!(target, crate::ast::ModuleTarget::Exact(_));
+        (outright || meant != target.name()).then(|| meant.clone())
+    }
+
+    /// The module `path` names through a binding of its first segment, or from
+    /// `Elixir` whatever the scope holds, or `None` when nothing in scope binds
+    /// that segment.
     fn bound_module_path(&mut self, head: Namespace, path: &ModuleName) -> Option<ModuleId> {
-        let mut segments = path.segments().iter();
-        let first = segments.next()?;
-        let mut module = match self.namespaces.lookup(head, first) {
+        if let Some(module) = path.written_from_root() {
+            return Some(self.reference_module(module));
+        }
+        let (first, rest) = path.segments().split_first()?;
+        let module = match self.namespaces.lookup(head, first) {
             Some(NamespaceSymbol::Module(module)) => *module,
             _ => return None,
         };
-        for segment in segments {
-            module = self.reference_child_module(module, segment);
-        }
-        Some(module)
+        Some(self.descendant_module(module, rest))
+    }
+
+    fn descendant_module(&mut self, module: ModuleId, path: &[String]) -> ModuleId {
+        path.iter()
+            .fold(module, |module, segment| self.reference_child_module(module, segment))
     }
 
     fn module_impl_target_ty_with(&mut self, module: ModuleId, reads: &mut Vec<FactKey>) -> Ty {

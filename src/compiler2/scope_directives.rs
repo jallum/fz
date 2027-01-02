@@ -4,6 +4,7 @@
 //! its block. One implementation serves both, so the two scopes cannot
 //! disagree about what an import brings in.
 
+use crate::ast::{ModuleTarget, VarCounter};
 use crate::diag::{Diagnostic, codes};
 use crate::modules::identity::ModuleName;
 use crate::source::Span;
@@ -15,7 +16,7 @@ use super::identity::{FunctionId, ModuleId};
 use super::module_interface::{InterfaceCallableKind, InterfaceRequester, ModuleInterfaceCallable};
 use super::namespace::{Namespace, NamespaceSymbol};
 use super::quoted_expander::DirectedScope;
-use super::quoted_surface::{AliasBinding, AliasForm, CallableKind, ImportForm, ImportSelection, ScopeForm};
+use super::quoted_surface::{AliasForm, CallableKind, ImportForm, ImportSelection, ScopeForm};
 use super::scope::ScopeSnapshot;
 use super::world::World;
 use fz_engine::FatalError;
@@ -77,8 +78,7 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
         match form {
             ScopeForm::Alias(alias) => self.apply_alias(alias),
             ScopeForm::Require(import) => {
-                let path = ModuleName::from_segments(import.path.clone());
-                let module = self.world.resolve_module_name(self.namespace, &path);
+                let module = self.world.resolve_module_target(self.namespace, &import.module);
                 self.bind_required_names(import, module)
             }
             ScopeForm::Import(_) => Ok(()),
@@ -90,7 +90,7 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
         self.bind_required_module_path(import, module);
         if let Some(name) = &import.as_name {
             self.refuse_renaming_the_root(name, import.span)?;
-            self.bind_module_name(name, module);
+            self.bind_alias(name, module, import.expansion.as_ref());
         }
         Ok(())
     }
@@ -101,13 +101,39 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
         let modules = alias
             .bindings
             .iter()
-            .map(|binding| aliased_module(self.world, self.namespace, binding))
+            .map(|binding| self.world.resolve_module_target(self.namespace, &binding.module))
             .collect::<Vec<_>>();
         for (binding, module) in alias.bindings.iter().zip(modules) {
-            self.refuse_renaming_the_root(&binding.as_name, alias.span)?;
-            self.bind_module_name(&binding.as_name, module);
+            let name = match &binding.as_name {
+                Some(name) => name.clone(),
+                None => self.last_segment(module),
+            };
+            self.refuse_renaming_the_root(&name, alias.span)?;
+            self.bind_alias(&name, module, alias.expansion.as_ref());
         }
         Ok(())
+    }
+
+    fn last_segment(&self, module: ModuleId) -> String {
+        let name = self
+            .world
+            .module_name(module)
+            .expect("an aliased module is a named module");
+        name.segments()
+            .last()
+            .expect("a module name has at least one segment")
+            .clone()
+    }
+
+    /// Binds `name` for the code below, and, when `expansion` wrote the alias,
+    /// for the names that expansion wrote.
+    fn bind_alias(&mut self, name: &str, module: ModuleId, expansion: Option<&VarCounter>) {
+        self.bind_module_name(name, module);
+        if let Some(expansion) = expansion {
+            self.namespace = self
+                .world
+                .bind_quoted_alias(self.namespace, name, expansion.clone(), module);
+        }
     }
 
     /// `Elixir` is the root every module hangs from, so no scope gives that
@@ -197,12 +223,7 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
             self.telemetry,
             Diagnostic::error(
                 codes::RESOLVE_UNKNOWN_IMPORT,
-                format!(
-                    "module `{}` does not export macro `{}/{}`",
-                    import.path.join("."),
-                    name,
-                    arity
-                ),
+                format!("module `{}` does not export macro `{}/{}`", import.module, name, arity),
                 import.span,
             ),
         )
@@ -211,8 +232,7 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
     /// The first step of `import` and `require`: the module the path names,
     /// which must be one this scope can load.
     fn start(&mut self, import: &ImportForm) -> Result<ModuleId, FatalError> {
-        let path = ModuleName::from_segments(import.path.clone());
-        let module = self.world.resolve_module_name(self.namespace, &path);
+        let module = self.world.resolve_module_target(self.namespace, &import.module);
         self.refuse_module_not_loaded_here(import, module)?;
         let requester = self.interface_requester(import.span);
         self.world.note_module_reference_expectation(module, requester);
@@ -222,13 +242,13 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
     /// Makes the written path reach `module` through its first segment. A path
     /// written from `Elixir` reaches it from any scope already.
     fn bind_required_module_path(&mut self, import: &ImportForm, module: ModuleId) {
-        if ModuleName::from_segments(import.path.clone())
-            .written_from_root()
-            .is_some()
-        {
+        let ModuleTarget::Unresolved(path) = &import.module else {
+            return;
+        };
+        if path.written_from_root().is_some() {
             return;
         }
-        let Some((first, rest)) = import.path.split_first() else {
+        let Some((first, rest)) = path.segments().split_first() else {
             return;
         };
         let bound_module = if rest.is_empty() {
@@ -368,12 +388,7 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
                     self.telemetry,
                     Diagnostic::error(
                         codes::RESOLVE_UNKNOWN_IMPORT,
-                        format!(
-                            "module `{}` does not export `{}/{}`",
-                            import.path.join("."),
-                            name,
-                            arity
-                        ),
+                        format!("module `{}` does not export `{}/{}`", import.module, name, arity),
                         import.span,
                     ),
                 )
@@ -440,20 +455,16 @@ fn is_of_kind(callable: &ModuleInterfaceCallable, kind: CallableKind) -> bool {
     }
 }
 
-fn aliased_module(world: &mut World, namespace: Namespace, binding: &AliasBinding) -> ModuleId {
-    world.resolve_module_name(namespace, &ModuleName::from_segments(binding.path.clone()))
-}
-
 /// The module an `alias`, `import` or `require` names: the one a body's
 /// statement is the value of. An alias group names the last of its members.
 pub(crate) fn directive_module(world: &mut World, namespace: Namespace, form: &ScopeForm) -> ModuleId {
     match form {
         ScopeForm::Alias(alias) => {
             let binding = alias.bindings.last().expect("an alias binds at least one name");
-            aliased_module(world, namespace, binding)
+            world.resolve_module_target(namespace, &binding.module)
         }
         ScopeForm::Import(import) | ScopeForm::Require(import) => {
-            world.resolve_module_name(namespace, &ModuleName::from_segments(import.path.clone()))
+            world.resolve_module_target(namespace, &import.module)
         }
         _ => unreachable!("only alias, import and require are scope directives"),
     }

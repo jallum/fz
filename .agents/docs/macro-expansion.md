@@ -433,7 +433,7 @@ node is looked at:
 
 | root | becomes |
 | --- | --- |
-| `__aliases__` | the module atom, through `env.aliases` (keys are `Elixir.Short` atoms); a head that is itself a node (`__MODULE__`) is expanded first |
+| `__aliases__` | the module atom: the one its `alias:` metadata records, or through `env.aliases` (keys are `Elixir.Short` atoms); a head that is itself a node (`__MODULE__`) is expanded first |
 | `__MODULE__`, `__DIR__` | `env.module`, the directory of `env.file` |
 | `__ENV__`, `{{:., _, [__ENV__, field]}, _, []}` | the env as `{:%{}, [], pairs}`, the field's value; unchanged when `env.context` is `:match` |
 | unary `+` or `-` of an integer | the computed integer |
@@ -579,7 +579,8 @@ one block therefore give one warning, where Elixir gives two.
   (`expand_remote_call`). `&name/arity` and `&Alias.name/arity` captures are
   rewritten to the module likewise (`expand_imported_capture`).
 - A body `alias` is applied by rewriting `__aliases__` to the module atom
-  (`rebound_alias`).
+  (`settled_alias`), and so is a module name a `quote` wrote, which means what
+  the quote's scope says (see [quoted-source.md](quoted-source.md)).
 - `import M` replaces the bindings an earlier `import M` made in the same scope
   (`Entry::ImportsReplaced`), at module level too; `import M, only: ...`
   replaces likewise, and so does `except:` where `M` is not imported yet.
@@ -593,6 +594,13 @@ one block therefore give one warning, where Elixir gives two.
   in back through `ScopeHandoff`, so an `import`, `alias` or `require` the
   macro quotes (a bare directive, a block, or `use`) covers the statements after
   the call. A macro nested in an argument or a branch hands nothing back.
+
+In a module body, a macro call's result is read as items and nothing in it is
+expanded (`expand_item_macro_fragment`). The walk applies the items one after
+another, each in the scope the ones before it left, so an `alias`, `import` or
+`require` the macro writes holds for what it writes below (fixture `02637`). A
+macro call among the items is applied the same way; `item_macro_depth` counts
+the results that hold it, and a macro that keeps returning itself is refused.
 
 ## How Remote Macros Stay Honest
 

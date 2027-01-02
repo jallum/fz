@@ -138,10 +138,7 @@ where
         })
     }
 
-    fn module_alias_atom(
-        &mut self,
-        alias: &crate::modules::identity::ModuleName,
-    ) -> Result<String, SourcePatternError> {
+    fn module_alias_atom(&mut self, alias: &ModuleTarget) -> Result<String, SourcePatternError> {
         Ok(self.world.module_alias_atom(self.namespace, alias))
     }
 

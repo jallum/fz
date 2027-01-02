@@ -252,8 +252,8 @@ fn compiler2_quoted_surface_reads_alias_as_keyword_value() {
     match &surface.forms[0] {
         ScopeForm::Alias(alias) => {
             assert_eq!(alias.bindings.len(), 1);
-            assert_eq!(alias.bindings[0].path, vec!["Utf8"]);
-            assert_eq!(alias.bindings[0].as_name, "U");
+            assert_eq!(alias.bindings[0].module.to_string(), "Utf8");
+            assert_eq!(alias.bindings[0].as_name.as_deref(), Some("U"));
         }
         other => panic!("expected alias form, got {other:?}"),
     }
@@ -742,11 +742,12 @@ fn compiler2_quoted_surface_reads_an_alias_group_and_the_import_options() {
     let bound: Vec<_> = alias
         .bindings
         .iter()
-        .map(|binding| (binding.path.join("."), binding.as_name.as_str()))
+        .map(|binding| (binding.module.to_string(), binding.as_name.as_deref()))
         .collect();
     assert_eq!(
         bound,
-        vec![("Foo.Bar".to_string(), "Bar"), ("Foo.Baz.Qux".to_string(), "Qux")]
+        vec![("Foo.Bar".to_string(), None), ("Foo.Baz.Qux".to_string(), None)],
+        "a member of a group is bound under its own last segment"
     );
     assert!(matches!(
         import.only,

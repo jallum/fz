@@ -216,6 +216,23 @@ double_via_temp(<span class="num">21</span>)  <span class="com"># 42 — both oc
 step(<span class="kw">true</span>)
 step(<span class="kw">false</span>)  <span class="com"># diagnostic: lower/unbound — this call's own t was never bound, even though the FIRST call's t was</span></pre>
 
+<p>Module names are hygienic too. A module name in a quote means what it means
+where the quote is <em>written</em>, whatever the caller's aliases say:</p>
+
+<pre><span class="kw">defmodule</span> Loud <span class="kw">do</span>
+  <span class="kw">alias</span> String, <span class="kw">as</span>: S
+  <span class="kw">defmacro</span> shout(word), <span class="kw">do</span>: <span class="kw">quote</span>(<span class="kw">do</span>: S.upcase(unquote(word)))
+<span class="kw">end</span>
+
+<span class="kw">defmodule</span> Main <span class="kw">do</span>
+  <span class="kw">require</span> Loud
+  <span class="kw">alias</span> List, <span class="kw">as</span>: S
+  <span class="kw">def</span> main(), <span class="kw">do</span>: Loud.shout(<span class="str">"hi"</span>)  <span class="com"># "HI" — S is String in Loud, and List only here</span>
+<span class="kw">end</span></pre>
+
+<p>A module name the caller passes in keeps the caller's meaning, because the
+caller wrote it.</p>
+
 <!-- ─────────────────────────────── 5 ─────────────────────────────── -->
 <h2 id="context">5. How fz tells two same-named variables apart</h2>
 

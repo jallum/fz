@@ -389,8 +389,7 @@ pub(crate) trait PatternResolver<TypeHandle> {
     fn whole_rest_type(&mut self, rest: WholeRest) -> Result<TypeHandle, SourcePatternError>;
 
     /// The atom a module alias written in a guard stands for.
-    fn module_alias_atom(&mut self, alias: &crate::modules::identity::ModuleName)
-    -> Result<String, SourcePatternError>;
+    fn module_alias_atom(&mut self, alias: &crate::ast::ModuleTarget) -> Result<String, SourcePatternError>;
 
     fn guard_call(
         &mut self,
@@ -570,10 +569,7 @@ where
         Err(SourcePatternError::UnresolvedType)
     }
 
-    fn module_alias_atom(
-        &mut self,
-        _alias: &crate::modules::identity::ModuleName,
-    ) -> Result<String, SourcePatternError> {
+    fn module_alias_atom(&mut self, _alias: &crate::ast::ModuleTarget) -> Result<String, SourcePatternError> {
         Err(SourcePatternError::UnsupportedGuardExpr)
     }
 

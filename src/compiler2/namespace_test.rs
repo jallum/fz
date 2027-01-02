@@ -445,3 +445,29 @@ fn scopes_that_differ_only_in_attributes_are_told_from_those_that_bind_another_n
     assert!(!namespaces.differ_only_in_attributes(start, named));
     assert!(!namespaces.differ_only_in_attributes(named, documented));
 }
+
+#[test]
+fn an_alias_an_expansion_wrote_is_read_only_by_that_expansion() {
+    let mut modules = ModuleMap::new();
+    let mut namespaces = NamespaceStore::new();
+    let name = |text: &str| crate::modules::identity::ModuleName::parse_dotted(text).unwrap();
+    let (theirs, ours) = (modules.reference(name("Theirs")), modules.reference(name("Ours")));
+    let expansion = crate::ast::VarCounter::Integer(1);
+    let other = crate::ast::VarCounter::Integer(2);
+
+    let caller = namespaces.bind(BindingId::END, "J", NamespaceSymbol::Module(theirs));
+    assert_eq!(
+        namespaces.quoted_alias(caller, "J", &expansion),
+        None,
+        "the caller's alias means nothing to a name the macro wrote"
+    );
+
+    let head = namespaces.bind_quoted_alias(caller, "J", expansion.clone(), ours);
+    assert_eq!(namespaces.quoted_alias(head, "J", &expansion), Some(ours));
+    assert_eq!(namespaces.quoted_alias(head, "J", &other), None);
+    assert_eq!(
+        namespaces.lookup(head, "J"),
+        Some(&NamespaceSymbol::Module(theirs)),
+        "and the record binds no name the caller wrote"
+    );
+}

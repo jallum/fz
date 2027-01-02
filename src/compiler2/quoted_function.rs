@@ -15,7 +15,9 @@ use super::bad_arguments::{DeclaredFailure, failure_clause};
 use super::definition_time::FRAGMENT_HEAD;
 use super::frontdoor::infix_binding_power;
 use super::quoted_concat_pattern::{concat_operands, decode_concat_pattern, refuse_concat_call};
-use super::source::{META_FROM_OPERATOR_KEY, QuotedAstNode, QuotedSourceCursor, QuotedSourceError, QuotedSourceRoot};
+use super::source::{
+    META_ALIAS_KEY, META_FROM_OPERATOR_KEY, QuotedAstNode, QuotedSourceCursor, QuotedSourceError, QuotedSourceRoot,
+};
 use super::token_payload;
 
 type DecodedFnHead = (String, Vec<Spanned<Pattern>>, Span, Option<Spanned<Expr>>);
@@ -307,7 +309,7 @@ fn decode_extern_fn(
         Some(exception) => {
             let exception = expect_ast_node(&exception, "extern exception", sources)?;
             Some(crate::function_surface::ExternRaises {
-                exception: ModuleName::from_segments(exception.tail.list_atom_names()?),
+                exception: module_target(&exception)?,
                 span: exception.span.unwrap_or(span),
                 message: details
                     .map_value("message")?
@@ -584,7 +586,11 @@ fn decode_expr(
             return Ok(Spanned::new(Expr::Call(Box::new(callee), call_args), span));
         }
 
-        return decode_named_expr(occurrences, node.head.atom_name()?.to_string(), &args, span, sources);
+        let head = node.head.atom_name()?;
+        if head == "__aliases__" {
+            return Ok(Spanned::new(Expr::Alias(module_target(&node)?), span));
+        }
+        return decode_named_expr(occurrences, head.to_string(), &args, span, sources);
     }
 
     let span = fallback_span.unwrap_or(Span::DUMMY);
@@ -684,7 +690,6 @@ fn decode_named_expr(
             let ty = quoted_type_expr_body(&args[1], sources)?;
             Ok(Spanned::new(Expr::Ascribe(Box::new(value), ty), span))
         }
-        ("__aliases__", _) => Ok(Spanned::new(Expr::Alias(alias_from_args(args)?), span)),
         ("__block__", _) => Ok(Spanned::new(
             Expr::Block(decode_exprs(occurrences, args, Some(span), sources)?),
             span,
@@ -1429,7 +1434,7 @@ fn rescue_exception(
     }
     let node = expect_ast_node(cursor, "rescue alias", sources)?;
     Ok(Some(Spanned::new(
-        ModuleTarget::Unresolved(alias_from_args(&node.tail.list_items()?)?),
+        module_target(&node)?,
         node.span.unwrap_or(head_span),
     )))
 }
@@ -2250,9 +2255,26 @@ pub(super) fn decode_module_target(
     if node.head.atom_name()? != "__aliases__" {
         return Err(QuotedSourceError::new("quoted module path expects an __aliases__ node"));
     }
-    Ok(crate::ast::ModuleTarget::Unresolved(ModuleName::from_segments(
-        node.tail.list_atom_names()?,
-    )))
+    module_target(&node)
+}
+
+/// What an `__aliases__` node names: what its `alias:` metadata records, as
+/// Elixir's `elixir_aliases:expand/4` reads it, or the name as written when
+/// no `quote` recorded anything.
+pub(super) fn module_target(node: &QuotedAstNode) -> Result<ModuleTarget, QuotedSourceError> {
+    let name = alias_from_args(&node.tail.list_items()?)?;
+    let Some(recorded) = node.meta.meta_value(META_ALIAS_KEY)? else {
+        return Ok(ModuleTarget::Unresolved(name));
+    };
+    if recorded.atom_name().is_ok_and(|recorded| recorded == "false") {
+        return Ok(ModuleTarget::Quoted {
+            name,
+            expansion: node.meta.var_counter()?,
+        });
+    }
+    module_atom(&recorded)
+        .map(ModuleTarget::Exact)
+        .ok_or_else(|| QuotedSourceError::new("`alias:` metadata is a module or `false`"))
 }
 
 /// The variable a pin names. Only a variable holds a value from before the

@@ -1402,7 +1402,7 @@ impl<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Telemetry>
 
     /// The entries of `node`'s metadata a quote keeps, in the order the
     /// source carries them: `from_interpolation`, `no_parens`, and Elixir's
-    /// `context:` and `imports:`. A quoted node carries no span: it takes the
+    /// `context:`, `imports:` and `alias:`. A quoted node carries no span: it takes the
     /// span of the macro call that expands it. A fragment keeps every entry.
     fn node_meta(&self, node: &QuotedAstNode) -> Result<LiteralTerm, FatalError> {
         let kept = [
@@ -1410,6 +1410,7 @@ impl<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Telemetry>
             super::super::source::META_NO_PARENS_KEY,
             super::super::source::META_CONTEXT_KEY,
             super::super::source::META_IMPORTS_KEY,
+            super::super::source::META_ALIAS_KEY,
         ];
         let entries = node.meta.meta_entries().map_err(|error| self.surface_error(error))?;
         let mut kept_entries = Vec::new();
@@ -2500,8 +2501,8 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         })
     }
 
-    fn lower_alias(&mut self, alias: &ModuleName, steps: &mut Vec<ExprStep>) -> ValueId {
-        let module = self.world.resolve_module_name(self.namespace, alias);
+    fn lower_alias(&mut self, alias: &crate::ast::ModuleTarget, steps: &mut Vec<ExprStep>) -> ValueId {
+        let module = self.world.resolve_module_target(self.namespace, alias);
         let atom = self
             .world
             .module_name(module)

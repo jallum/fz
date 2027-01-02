@@ -26,7 +26,7 @@ use crate::source::Span;
 /// What a definition's `raises:` and `reason:` declare.
 #[derive(Debug, Clone)]
 pub(super) struct DeclaredFailure {
-    pub(super) exception: ModuleName,
+    pub(super) exception: ModuleTarget,
     pub(super) reason: String,
 }
 
@@ -105,7 +105,7 @@ pub(super) fn failure_clause(failure: &DeclaredFailure, clause: &FnClause) -> Re
     let message = failure_message(span, &arguments, &ranges, &blamed);
     let exception = Spanned::new(
         Expr::Struct {
-            module: ModuleTarget::Unresolved(failure.exception.clone()),
+            module: failure.exception.clone(),
             fields: vec![("message".to_string(), message)],
         },
         span,
@@ -402,7 +402,12 @@ fn text(span: Span, words: &str) -> Spanned<Expr> {
 }
 
 fn remote(span: Span, module: &str, function: &str, args: Vec<Spanned<Expr>>) -> Spanned<Expr> {
-    let module = Spanned::new(Expr::Alias(ModuleName::from_segments(vec![module.to_string()])), span);
+    let module = Spanned::new(
+        Expr::Alias(ModuleTarget::Unresolved(ModuleName::from_segments(vec![
+            module.to_string(),
+        ]))),
+        span,
+    );
     let callee = Spanned::new(Expr::Field(Box::new(module), function.to_string()), span);
     Spanned::new(Expr::Call(Box::new(callee), args), span)
 }

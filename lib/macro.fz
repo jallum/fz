@@ -339,9 +339,10 @@ defmodule Macro do
   @doc """
   Expands the root node of `ast` once in `env`, without traversing it.
 
-  Aliases become module atoms through `env.aliases`, `__MODULE__` becomes
-  `env.module`, `__DIR__` the directory of `env.file`, `__ENV__` the env as
-  quoted code (except in a match), and `__ENV__.field` that field's value.
+  Aliases become module atoms: the module a `quote` recorded for the name, or
+  the one `env.aliases` gives it. `__MODULE__` becomes `env.module`, `__DIR__`
+  the directory of `env.file`, `__ENV__` the env as quoted code (except in a
+  match), and `__ENV__.field` that field's value.
   Unary `+` and `-` on an integer literal are computed. A function call, a
   variable, a literal and a `quote` come back unchanged, and so does a remote
   call of a module the env does not require.
@@ -386,8 +387,8 @@ defmodule Macro do
   defp expand_until({ast, false}, _env), do: ast
 
   @spec do_expand_once(any, map) :: {any, boolean}
-  defp do_expand_once({:__aliases__, _, list} = original, env) do
-    case alias_receiver(list, env) do
+  defp do_expand_once({:__aliases__, meta, list} = original, env) do
+    case alias_receiver(meta, list, env) do
       receiver when is_atom(receiver) ->
         {receiver, true}
 
@@ -483,10 +484,21 @@ defmodule Macro do
 
   extern "fz" defp fz_macro_expand(tuple, integer) :: {any, boolean} | :awaiting_compiler | :no_compiler
 
-  @spec alias_receiver([any], map) :: atom | [any]
-  defp alias_receiver([:Elixir | rest], _env), do: concat(rest)
+  @spec alias_receiver([{atom, any}], [any], map) :: atom | [any]
+  defp alias_receiver(_meta, [:Elixir | rest], _env), do: concat(rest)
 
-  defp alias_receiver([head | tail] = list, env) when is_atom(head) do
+  defp alias_receiver(meta, [head | _] = list, env) when is_atom(head) do
+    case Enum.find(meta, fn {key, _value} -> key == :alias end) do
+      {:alias, false} -> concat(list)
+      {:alias, module} -> module
+      nil -> alias_in_scope(list, env)
+    end
+  end
+
+  defp alias_receiver(_meta, list, _env), do: list
+
+  @spec alias_in_scope([atom], map) :: atom
+  defp alias_in_scope([head | tail] = list, env) do
     short = short_atom(head)
 
     case Enum.find(env.aliases, fn {name, _full} -> name == short end) do
@@ -494,8 +506,6 @@ defmodule Macro do
       nil -> concat(list)
     end
   end
-
-  defp alias_receiver(list, _env), do: list
 
   @spec short_atom(atom) :: atom
   defp short_atom(name), do: String.to_atom("Elixir." <> Kernel.to_string(name))

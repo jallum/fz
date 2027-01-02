@@ -74,6 +74,53 @@ fn an_expansion_claims_exactly_its_modules_unclaimed_variables() {
     );
 }
 
+#[test]
+fn an_expansion_claims_every_module_name_and_directive_it_returns() {
+    use crate::ast::{AtomName, VarCounter};
+    let heap = Rc::new(QuotedSourceHeap::new());
+    let builder = heap.builder();
+    let node = |head: &str, meta| {
+        let arguments = builder.list(&[builder.atom("In")]);
+        builder.tuple(&[builder.atom(head), meta, arguments])
+    };
+    let fresh = builder.empty_list();
+    let claimed = builder.keyword_list(&[(builder.atom("counter"), builder.var_counter(&VarCounter::Integer(4)))]);
+    let root = builder.root(builder.list(&[
+        node("__aliases__", fresh),
+        node("alias", fresh),
+        node("import", fresh),
+        node("require", fresh),
+        node("__aliases__", claimed),
+        node("call", fresh),
+    ]));
+    let ours = VarCounter::Integer(9);
+    let claim = ExpansionClaim {
+        receiver: AtomName::from("Elixir.Gen"),
+        counter: ours.clone(),
+    };
+    let sources = SourceMap::new();
+    let stamped = root.subroot(stamp_expansion_counter(&root, &root.cursor(), &claim, &sources).unwrap());
+    let counters = stamped
+        .cursor()
+        .list_items()
+        .unwrap()
+        .iter()
+        .map(|item| item.ast_node(&sources).unwrap().unwrap().meta.var_counter().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        counters,
+        [
+            Some(ours.clone()),
+            Some(ours.clone()),
+            Some(ours.clone()),
+            Some(ours),
+            Some(VarCounter::Integer(4)),
+            None,
+        ],
+        "an alias the macro made is matched to its names by the counter both carry"
+    );
+}
+
 /// What a macro that answers with the context it was expanded in becomes at
 /// each position that binds a pattern, guards, or tests. A match yields
 /// `:match`, a guard `true`, and an expression `nil`; the program returns 1
