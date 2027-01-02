@@ -106,7 +106,7 @@ fn every_way_out_of_the_program_is_found() {
         ),
         (
             "a map an extern built",
-            "send(self(), Map.put(%{}, :run, fn f -> f.(1) end))",
+            "send(self(), :maps.from_list([{:run, fn f -> f.(1) end}]))",
         ),
         (
             "a tuple an extern changed",
@@ -114,7 +114,7 @@ fn every_way_out_of_the_program_is_found() {
         ),
         (
             "a call here that cannot tell which function it has",
-            "g = Map.get(Map.put(%{}, :run, fn f -> f.(1) end), :run)\n  dbg(g.(fn x -> x end))",
+            "g = Map.get(:maps.from_list([{:run, fn f -> f.(1) end}]), :run)\n  dbg(g.(fn x -> x end))",
         ),
         ("an extern that does not say it borrows", "keep(fn f -> f.(1) end)"),
         ("a function named, not written", "send(self(), &post/1)"),

@@ -235,10 +235,8 @@ defmodule :maps do
 
   """
   @spec put(any, any, any) :: map
-  def put(key, value, map) when is_map(map), do: fz_map_put(map, key, value)
+  def put(key, value, map) when is_map(map), do: %{map |+ key => value}
   def put(_key, _value, map), do: __raise__(%BadMapError{term: map}, {:badmap, map})
-
-  extern "fz" defp fz_map_put(map, stored_value, stored_value) :: map, borrows: true
 
   @doc """
   Merges `a` and `b` into one map. Where both have a key, `b`'s value wins.

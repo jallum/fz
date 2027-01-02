@@ -1565,7 +1565,7 @@ fn decode_map_expr(
 ) -> Result<Spanned<Expr>, QuotedSourceError> {
     if args.len() == 1
         && let Some(node) = args[0].ast_node(sources)?
-        && node_head_is_atom_named(&node, "|")?
+        && let Some(adds) = map_write_operator(&node)?
     {
         let parts = node.tail.list_items()?;
         if parts.len() != 2 {
@@ -1575,7 +1575,7 @@ fn decode_map_expr(
         }
         let base = decode_expr(occurrences, &parts[0], Some(span), sources)?;
         let entries = decode_expr_keyword_pairs(occurrences, &parts[1], Some(span), sources)?;
-        return Ok(Spanned::new(Expr::MapUpdate(Box::new(base), entries), span));
+        return Ok(Spanned::new(Expr::MapUpdate(Box::new(base), entries, adds), span));
     }
 
     let entries = args
@@ -1583,6 +1583,14 @@ fn decode_map_expr(
         .map(|entry| decode_expr_pair(occurrences, entry, Some(span), sources))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Spanned::new(Expr::Map(entries), span))
+}
+
+/// Whether `node` is a map write, `|` or `|+`, and whether it adds its keys.
+fn map_write_operator(node: &QuotedAstNode) -> Result<Option<bool>, QuotedSourceError> {
+    if node_head_is_atom_named(node, "|")? {
+        return Ok(Some(false));
+    }
+    Ok(node_head_is_atom_named(node, "|+")?.then_some(true))
 }
 
 fn decode_struct_expr(

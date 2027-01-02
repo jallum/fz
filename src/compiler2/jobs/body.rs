@@ -375,12 +375,14 @@ enum ExprStep {
         entries: Vec<(LoweredMapKey, ValueId)>,
     },
     /// `%{base | k: v, ...}`. `value` is the updated map when `ok`, which is
-    /// false when `base` lacks one of the keys.
+    /// false when `base` lacks one of the keys. With `adds`, `%{base |+ k: v,
+    /// ...}`, a key `base` lacks is added and `ok` is always true.
     MapUpdate {
         value: ValueId,
         ok: ValueId,
         base: ValueId,
         entries: Vec<(LoweredMapKey, ValueId)>,
+        adds: bool,
     },
     Struct {
         value: ValueId,
@@ -769,8 +771,8 @@ fn collect_local_dispatch_requirements(
                 collect_local_guard_requirements(world, tel, namespace, user, &check.test, reads, waits)?;
             }
         }
-        Expr::Map(entries) | Expr::MapUpdate(_, entries) => {
-            if let Expr::MapUpdate(base, _) = &expr.node {
+        Expr::Map(entries) | Expr::MapUpdate(_, entries, _) => {
+            if let Expr::MapUpdate(base, ..) = &expr.node {
                 collect_local_dispatch_requirements(world, tel, namespace, user, owner, base, reads, waits)?;
             }
             for (key, value) in entries {
@@ -1839,7 +1841,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 });
                 Ok(value)
             }
-            Expr::MapUpdate(base_expr, entries) => {
+            Expr::MapUpdate(base_expr, entries, adds) => {
                 let base = self.lower_expr(base_expr, env, steps)?;
                 let mut lowered = Vec::with_capacity(entries.len());
                 for (key, value) in entries {
@@ -1854,7 +1856,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                     base: written_base(base_expr),
                     access: MapAccess::Update,
                 };
-                self.lower_map_update(site, base, lowered, steps)
+                self.lower_map_update(site, base, lowered, *adds, steps)
             }
             Expr::Struct { module, fields } => self.lower_struct_expr(expr.span, module, fields, env, steps),
             Expr::Bitstring(fields) => self.lower_bitstring_expr(expr.span, fields, env, steps),
@@ -2829,6 +2831,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         site: MapBaseSite,
         base: ValueId,
         entries: Vec<(LoweredMapKey, ValueId)>,
+        adds: bool,
         steps: &mut Vec<ExprStep>,
     ) -> Result<ValueId, FatalError> {
         let span = site.span;
@@ -2840,8 +2843,11 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             ok,
             base,
             entries,
+            adds,
         }];
-        self.lower_update_key_check(span, ok, base, keys.clone(), &mut arm_steps)?;
+        if !adds {
+            self.lower_update_key_check(span, ok, base, keys.clone(), &mut arm_steps)?;
+        }
         let miss_block = self.lower_update_failure_block(span, base, keys)?;
         self.push_map_base_dispatch(
             site,
@@ -4069,7 +4075,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                         sources.push((entry, step, head, origin));
                     }
                 }
-                LoweredStep::MapUpdate { .. } => updates.push((entry, step)),
+                LoweredStep::MapUpdate { adds: false, .. } => updates.push((entry, step)),
                 _ => {}
             }
         }
@@ -4542,11 +4548,13 @@ fn lower_straight_step(step: ExprStep) -> LoweredStep {
             ok,
             base,
             entries,
+            adds,
         } => LoweredStep::MapUpdate {
             value,
             ok,
             base,
             entries,
+            adds,
             rewrite: crate::fz_ir::RewritePermission::RetainOnly,
         },
         ExprStep::Struct { value, module, fields } => LoweredStep::Struct { value, module, fields },
@@ -5691,7 +5699,7 @@ fn expr_name(expr: &Expr) -> &'static str {
         Expr::Tuple(_) => "Tuple",
         Expr::Bitstring(_) => "Bitstring",
         Expr::Map(_) => "Map",
-        Expr::MapUpdate(_, _) => "MapUpdate",
+        Expr::MapUpdate(..) => "MapUpdate",
         Expr::Struct { .. } => "Struct",
         Expr::Field(_, _) => "Field",
         Expr::Index(_, _) => "Index",

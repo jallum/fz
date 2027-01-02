@@ -3084,6 +3084,33 @@ impl Types {
         }
     }
 
+    /// `map` with `key` holding `value`, as `%{map | key => value}` writes
+    /// it; only the maps among `map` write at all. An exact key is that field, replaced or, when `adds`, added; where
+    /// the key must already be there, a map that cannot hold it writes
+    /// nothing. A key known only by its type widens every slot it may be
+    /// ([`Types::widen_map_at_key_type`]); one that is no kind of key leaves
+    /// only that the result is a map.
+    pub fn write_map(&mut self, map: &Ty, key: &KeyAt, value: &Ty, adds: bool) -> Ty {
+        let maps = self.map_top();
+        let map = &self.intersect(*map, maps);
+        let field = match key {
+            KeyAt::Exact(field) => field,
+            KeyAt::OfType(key) => {
+                return self
+                    .widen_map_at_key_type(map, key, value)
+                    .unwrap_or_else(|| self.map_top());
+            }
+        };
+        let holding = if adds {
+            *map
+        } else {
+            let any = self.core.any;
+            let holds_the_key = self.map(&[(field.clone(), any)]);
+            self.intersect(*map, holds_the_key)
+        };
+        self.refine_map_field(&holding, field, value)
+    }
+
     /// `a` after an update that writes `value` under a key of type `key`,
     /// when the type names no single key: every slot the key may be gains
     /// `value` beside what it held. An exclusion that limits such a slot no

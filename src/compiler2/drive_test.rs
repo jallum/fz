@@ -16266,7 +16266,7 @@ fn compiler2_no_value_reaches_a_construction_member_that_never_named_it() {
 const SURFACE_MEMBERSHIP_CENSUS: [(&str, usize, usize); 9] = [
     ("fixtures/01429_closure_capture_requirement_projection.fz", 30, 0),
     ("fixtures/00613_enum_over_runtime_typed_values.fz", 5, 0),
-    ("fixtures/01032_mapset_collects_and_answers_in.fz", 11, 0),
+    ("fixtures/01032_mapset_collects_and_answers_in.fz", 13, 0),
     (
         "fixtures/01125_a_never_returning_closure_call_over_decoded_records_asks_nothing_of_the_boxed_return.fz",
         5,
@@ -16274,12 +16274,12 @@ const SURFACE_MEMBERSHIP_CENSUS: [(&str, usize, usize); 9] = [
     ),
     (
         "fixtures/01130_a_reducer_wrapped_in_a_new_closure_on_each_lap_compiles_and_reduces.fz",
-        6,
+        5,
         0,
     ),
     (
         "fixtures/01135_two_reduces_over_one_value_through_a_user_enumerable_each_keep_their_own_accumulator_type.fz",
-        6,
+        5,
         0,
     ),
     ("fixtures/01425_callable_union_capture_containment.fz", 5, 0),
@@ -28432,7 +28432,7 @@ fn compiler2_a_stream_over_any_enumerable_keeps_its_activations_finite() {
     // `int | float` beside a non-number, not once at each.
     assert_eq!(
         activations.values().map(BTreeSet::len).sum::<usize>(),
-        118,
+        123,
         "activations of the whole program"
     );
 }

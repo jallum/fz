@@ -1146,7 +1146,8 @@ value and its kind. An insert writes the kind bytes shifted by one from the
 slot on, then the keys and the values in three runs of words around the new
 key and value.
 
-`fz_map_put` receives the key and the value as stored words and kinds and
+`fz_map_put`, the runtime entry a put (`%{m |+ k => v}`, `Prim::MapPut`)
+calls, receives the key and the value as stored words and kinds and
 hands them to `Heap::flat_put_stored`, which builds the `StoredEntry` without
 decoding either into a value. It takes a flat map with any key and value kind,
 and leaves a trie, a struct and a map already holding
@@ -1189,7 +1190,8 @@ form (`CodegenFn::stored_entry`, which marks a heap value shared as
 `Heap::write_map_entries` does). One question, `literal_fields`, decides both
 read-only and inline: whether every key (and then every value) is an immediate or a
 read-only object. Any other literal fills
-a destination through the runtime. A `Map.put` of a literal key onto a map
+a destination through the runtime. A put (`Map.put`, which is `%{map |+ key
+=> value}`) of a literal key onto a map
 this function built in key order from literal keys (`Provenance` in
 `NativeFnCtx`, which follows a map through block parameters entered once:
 copied-call heads, a single return, a clause entry and an entry one tail hands

@@ -324,6 +324,7 @@ fn lower_update_whose_value_is_absent(ok_absent: bool) -> BackendStep {
                 },
                 item,
             )],
+            adds: false,
             rewrite: crate::fz_ir::RewritePermission::RetainOnly,
         })
         .unwrap()

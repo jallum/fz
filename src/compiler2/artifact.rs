@@ -1595,6 +1595,13 @@ pub enum BackendStep {
         base: ValueId,
         entries: Vec<(ValueId, ValueId)>,
     },
+    /// `%{base |+ k: v, ...}`: `base` with each key put in turn, added when
+    /// `base` lacks it. It cannot miss.
+    MapPut {
+        value: ValueId,
+        base: ValueId,
+        entries: Vec<(ValueId, ValueId)>,
+    },
     /// `%{base | field: v, ...}` where the types say `base` is the `module`
     /// struct, of `arity` fields, and every key names one of them. In the
     /// struct layout each slot is replaced in `base` itself when `rewrite`

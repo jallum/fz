@@ -1,0 +1,23 @@
+#---
+# purpose: "Map.put on a struct answers the struct with the key it put, as Elixir's type checker does: x_of(grown) is keyed at the Pt type gaining :z, and only its Pt clause is reached"
+# root: main/0
+# snapshot.call_edges: call_edges
+# oracle: self
+# oracle.stamp: c9c80bbe5a0c7b26
+#---
+defmodule Pt do
+  defstruct [:x, :y]
+end
+
+defmodule Main do
+  def x_of(%Pt{} = p), do: p.x
+  def x_of(_), do: :not_a_pt
+
+  def main() do
+    grown = Map.put(%Pt{x: 1, y: 2}, :z, 3)
+    IO.inspect(x_of(grown))
+    IO.inspect(grown.z)
+  end
+end
+
+Main.main()

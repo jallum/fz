@@ -325,8 +325,8 @@ raises. `List.to_string/1` is built on it (`01959`).
 `lib/maps.fz` defines `:maps` with `to_list/1`, `keys/1`, `values/1`, `put/3`,
 `merge/2`, `from_list/1`, `iterator/1`, `iterator/2`, `next/1` and `fold/3`. `to_list/1`,
 `keys/1` and `values/1` are each a single runtime walk of the map's entries;
-`put/3` is the extern `fz_map_put`, in OTP's argument order
-(`put(key, value, map)`); `from_list/1` builds through the extern
+`put/3` is the map write that may add its key, `%{map |+ key => value}`, in
+OTP's argument order (`put(key, value, map)`), as `Map.put/3` is; `from_list/1` builds through the extern
 `fz_map_from_list` in one call (`Heap::alloc_map_from_pairs`,
 `runtime/src/heap/map_from_pairs.rs`); and `merge/2` is
 `from_list(to_list(a) ++ to_list(b))`. Each of `to_list/1`, `keys/1`,

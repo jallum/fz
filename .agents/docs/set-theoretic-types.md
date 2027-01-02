@@ -1226,8 +1226,11 @@ and `%{}` match a map or struct that holds more. One
 function types a literal with a constant key and a literal built from
 variables. A key that is no kind of key leaves the literal bare `map`. A
 domain says every key of that kind the map holds is of that type, so
-`Map.put`, `Map.merge`, `Map.update` and the like, which settle to the bare
-`map`, drop it, and a map update `%{m | k => v}` joins `v` into the kind of `k`.
+`Map.merge`, `Map.update` and the like, which settle to the bare `map`, drop
+it. A map write joins `v` into the kind of `k` (`Types::write_map`): the update
+`%{m | k => v}` writes only maps that hold `k`, since any other raises
+`KeyError`, and the put `%{m |+ k => v}`, which `Map.put` and `:maps.put` are,
+adds `k` where `m` lacks it, so a struct stays that struct with one more key.
 
 Runtime test envelopes derive the observable question by clearing positive
 field constraints other than `__struct__`; positional tuple storage is derived

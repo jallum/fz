@@ -38,8 +38,8 @@ use fz_runtime::exit_signal::exit_hook;
 use fz_runtime::heap::{Collected, FieldDestination};
 use fz_runtime::ir_runtime::{
     fz_bs_build, fz_bs_field_spec, fz_list_reuse_or_cons_parts, fz_map_dest_begin, fz_map_dest_freeze,
-    fz_map_dest_publish, fz_map_dest_put, fz_map_update_copy, fz_map_update_store, fz_mark_published_ref_aliased,
-    fz_struct_reuse_or_copy, fz_struct_store_ref, fz_tuple_size, read_as,
+    fz_map_dest_publish, fz_map_dest_put, fz_map_put, fz_map_update_copy, fz_map_update_store,
+    fz_mark_published_ref_aliased, fz_struct_reuse_or_copy, fz_struct_store_ref, fz_tuple_size, read_as,
 };
 use fz_runtime::link::{link_hook, unlink_hook};
 use fz_runtime::module_name::{ModuleName, STRUCT_MODULE_FIELD};
@@ -2023,6 +2023,13 @@ fn eval_steps(
                 );
                 env.insert(*value, BackendBoundValue::Runtime(updated));
             }
+            ProgramStep::MapPut { value, base, entries } => {
+                let proc = runtime.cur_proc();
+                let base = env_get(transport, proc, env, *base)?;
+                let entries = entries.iter().map(|(key, item)| (*key, *item));
+                let put = interp_map_put(transport, proc, env, base, entries)?;
+                env.insert(*value, BackendBoundValue::Runtime(put));
+            }
             ProgramStep::Struct {
                 value,
                 module_name,
@@ -3974,6 +3981,29 @@ fn interp_map_update(
     })?;
     for (key, item) in stores {
         map = fz_map_update_store(proc, map, key.word, key.kind, item.word, item.kind);
+    }
+    interp_value_from_ref_word(map, CONTEXT)
+}
+
+/// `base` with each of `entries` put in turn, added when it lacks the key.
+/// Each put answers a new map.
+fn interp_map_put(
+    transport: &TransportStore,
+    proc: *mut Process,
+    env: &Frame,
+    base: AnyValue,
+    entries: impl Iterator<Item = (ValueId, ValueId)>,
+) -> Result<AnyValue, String> {
+    const CONTEXT: &str = "backend map put";
+    let mut map = with_value_ref(proc, base, "backend map put base", |base_ref| base_ref)?;
+    for (key, item) in entries {
+        let key = stored_in(proc, env_get(transport, proc, env, key)?, CONTEXT)?;
+        let item = stored_in(
+            proc,
+            publish_runtime_value(proc, env_get(transport, proc, env, item)?)?,
+            CONTEXT,
+        )?;
+        map = fz_map_put(proc, map, key.word, key.kind, item.word, item.kind);
     }
     interp_value_from_ref_word(map, CONTEXT)
 }

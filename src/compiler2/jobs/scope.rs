@@ -389,7 +389,7 @@ impl ScopeWalk {
                 }
             }
             Expr::Map(entries) => self.exprs(entries.iter().flat_map(|(key, value)| [key, value])),
-            Expr::MapUpdate(base, entries) => {
+            Expr::MapUpdate(base, entries, _) => {
                 self.expr(base);
                 self.exprs(entries.iter().flat_map(|(key, value)| [key, value]));
             }

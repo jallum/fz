@@ -1,12 +1,14 @@
 #---
-# purpose: "A stream over a Map.put result followed by Enumerable over the same map reaches every Enumerable impl in either order; both lines print what Elixir prints"
+# purpose: "A stream over a map the compiler knows only as any (a value read out of :maps.from_list) followed by Enumerable over the same map reaches every Enumerable impl in either order; both lines print what Elixir prints"
 # oracle: self
-# oracle.stamp: 6665b7d8c6890267
+# oracle.stamp: 37c4173d278f772d
 #---
 defmodule Main do
+  def wide(), do: Map.get(:maps.from_list([{:k, %{1 => 1}}]), :k)
+
   def main() do
-    IO.inspect(Enum.to_list(Stream.map(Map.put(%{}, 1, 1), &(&1))))
-    IO.inspect(Enum.to_list(Map.put(%{}, 1, 1)))
+    IO.inspect(Enum.to_list(Stream.map(wide(), &(&1))))
+    IO.inspect(Enum.to_list(wide()))
   end
 end
 

@@ -314,8 +314,10 @@ pub enum Expr {
     /// (an arbitrary expression) and a type/size/endian/signedness/unit spec.
     Bitstring(Vec<BitField<Spanned<Expr>>>),
     Map(Vec<(Spanned<Expr>, Spanned<Expr>)>),
-    /// %{m | k => v, ...} — functional update; each key must already exist.
-    MapUpdate(Box<Spanned<Expr>>, Vec<(Spanned<Expr>, Spanned<Expr>)>),
+    /// `%{m | k => v, ...}`, a functional update where each key must already
+    /// exist, or, with `adds`, `%{m |+ k => v, ...}`, where a key `m` lacks
+    /// is added.
+    MapUpdate(Box<Spanned<Expr>>, Vec<(Spanned<Expr>, Spanned<Expr>)>, bool),
     /// `%Mod{field: value, ...}` — named struct construction.
     Struct {
         module: ModuleTarget,

@@ -1540,6 +1540,23 @@ fn compiler2_frontdoor_reads_a_map_update_bar_starting_a_line_as_on_one_line() {
     );
 }
 
+/// `%{m |+ k => v}` is the map write that may add its key: the same update
+/// with the `|+` operator, where the plus touches the bar. A plus after a
+/// space is a unary plus on the first key, as before.
+#[test]
+fn compiler2_frontdoor_reads_a_bar_plus_as_the_map_write_that_may_add_its_key() {
+    let tel = ConfiguredTelemetry::new();
+    let shape =
+        |name: &str, map: &str| quoted_shapes(&parse_quoted_program(name, &format!("x = {map}\n"), &tel).expect(name));
+    let update = shape("update.fz", "%{m | a: 1}");
+    let adds = shape("adds.fz", "%{m |+ a: 1}");
+    assert_eq!(adds, vec![update[0].replacen("|($m", "|+($m", 1)]);
+    assert!(
+        shape("unary-key.fz", "%{m | +x => 1}")[0].contains("%{}(|($m"),
+        "a spaced plus is the key's"
+    );
+}
+
 // The four cases below pin the grammar-owned eol/eoe model: newline
 // continuation falls out of which token follows a run of physical
 // newlines (infix-only tokens swallow it at tokenize time; the parser

@@ -1545,13 +1545,16 @@ pub enum LoweredStep {
         entries: Vec<(LoweredMapKey, ValueId)>,
     },
     /// `%{base | k: v, ...}`. `value` is the updated map when `ok`, which is
-    /// false when `base` lacks one of the keys. `rewrite` says whether the
-    /// update may store into `base` itself when nothing else holds it.
+    /// false when `base` lacks one of the keys. With `adds`, `%{base |+ k: v,
+    /// ...}`, a key `base` lacks is added and `ok` is always true. `rewrite`
+    /// says whether the update may store into `base` itself when nothing else
+    /// holds it; a write that adds never does.
     MapUpdate {
         value: ValueId,
         ok: ValueId,
         base: ValueId,
         entries: Vec<(LoweredMapKey, ValueId)>,
+        adds: bool,
         rewrite: crate::fz_ir::RewritePermission,
     },
     Struct {

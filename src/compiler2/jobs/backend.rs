@@ -1088,10 +1088,13 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> BackendLowerer<'a, 'tel, T> {
                 ok,
                 base,
                 entries,
+                adds,
                 rewrite,
-            } => {
-                self.step_or_omitted_when_all_absent(*value, &[*ok], self.update(*value, *ok, *base, entries, *rewrite))
-            }
+            } => self.step_or_omitted_when_all_absent(
+                *value,
+                &[*ok],
+                self.update(*value, *ok, *base, entries, *adds, *rewrite),
+            ),
             LoweredStep::Struct { value, module, fields } => self.step_or_omitted_when_absent(
                 *value,
                 BackendStep::Struct {
@@ -1245,6 +1248,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> BackendLowerer<'a, 'tel, T> {
         ok: ValueId,
         base: ValueId,
         entries: &[(LoweredMapKey, ValueId)],
+        adds: bool,
         rewrite: crate::fz_ir::RewritePermission,
     ) -> BackendStep {
         match self.updated_slots(base, entries) {
@@ -1256,6 +1260,11 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> BackendLowerer<'a, 'tel, T> {
                 arity,
                 stores,
                 rewrite,
+            },
+            None if adds => BackendStep::MapPut {
+                value,
+                base,
+                entries: entries.iter().map(|(key, value)| (key.value, *value)).collect(),
             },
             None => BackendStep::MapUpdate {
                 value,
@@ -1499,6 +1508,7 @@ fn collect_step_atoms(steps: &[BackendStep], names: &mut ExecutableNames) {
             | BackendStep::List { .. }
             | BackendStep::Map { .. }
             | BackendStep::MapUpdate { .. }
+            | BackendStep::MapPut { .. }
             | BackendStep::StructUpdate { .. }
             | BackendStep::Struct { .. }
             | BackendStep::Bitstring { .. }
