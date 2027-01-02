@@ -14,6 +14,7 @@ use crate::function_surface::CallableSurface;
 use crate::fz_ir::{ExternAbi, ExternReturn, ExternTy};
 use crate::source::Span;
 use std::collections::{BTreeMap, BTreeSet};
+use std::hash::Hash;
 use std::rc::Rc;
 
 pub(crate) mod guard_fact;
@@ -747,7 +748,7 @@ pub(crate) fn guard_dispatch_from_rows<F, TypeHandle>(
 ) -> Result<PatternGuardDispatch<TypeHandle>, SourcePatternError>
 where
     F: PatternResolver<TypeHandle>,
-    TypeHandle: Clone + PartialEq + Eq,
+    TypeHandle: Clone + Eq + Hash,
 {
     let arity = surface.arity();
     if surface.clauses().is_empty() || surface.clauses().iter().any(|clause| clause.params.len() != arity) {
@@ -977,7 +978,7 @@ where
     })
 }
 
-pub(crate) fn pattern_dispatch_from_source<TypeHandle: Clone + PartialEq + Eq>(
+pub(crate) fn pattern_dispatch_from_source<TypeHandle: Clone + Eq + Hash>(
     patterns: SourcePatternRows<TypeHandle>,
 ) -> Result<PatternDispatchPlan<TypeHandle>, PatternDispatchError> {
     let mut resolver = |_callee: &crate::ast::CallableName,
@@ -992,7 +993,7 @@ pub(crate) fn pattern_dispatch_from_source_with_resolver<F, TypeHandle>(
 ) -> Result<PatternDispatchPlan<TypeHandle>, PatternDispatchError>
 where
     F: PatternResolver<TypeHandle>,
-    TypeHandle: Clone + PartialEq + Eq,
+    TypeHandle: Clone + Eq + Hash,
 {
     pattern_dispatch_from_rows(
         patterns.input_count,
@@ -1014,7 +1015,7 @@ pub(crate) fn pattern_dispatch_from_rows<'a, F, TypeHandle>(
 ) -> Result<PatternDispatchPlan<TypeHandle>, PatternDispatchError>
 where
     F: PatternResolver<TypeHandle>,
-    TypeHandle: Clone + PartialEq + Eq + 'a,
+    TypeHandle: Clone + Eq + Hash + 'a,
 {
     let mut producer = PatternDispatchProducer::new(input_count, prematch, last_resort, rows.clone(), false)
         .map_err(PatternDispatchError::SourcePattern)?;
@@ -1035,7 +1036,7 @@ fn pattern_dispatch_with_facts<F, TypeHandle>(
 ) -> Result<(PatternDispatchPlan<TypeHandle>, Option<GuardFacts<TypeHandle>>), PatternDispatchError>
 where
     F: PatternResolver<TypeHandle>,
-    TypeHandle: Clone + PartialEq + Eq,
+    TypeHandle: Clone + Eq + Hash,
 {
     let rows = patterns.rows.iter();
     let mut producer = PatternDispatchProducer::new(
@@ -1073,7 +1074,7 @@ struct PatternDispatchProducer<TypeHandle> {
     clause_facts: Option<Vec<ClauseFacts<TypeHandle>>>,
 }
 
-impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
+impl<TypeHandle: Clone + Eq + Hash> PatternDispatchProducer<TypeHandle> {
     fn new<'a>(
         input_count: usize,
         prematch: &source::Prematch,

@@ -474,6 +474,38 @@ fn compile_shares_consecutive_common_prefix_tests() {
     assert_eq!(compiled.stats.test_nodes, 3);
 }
 
+/// An arm that asks everything an earlier arm asks can never win, so its
+/// questions are not asked at run time either.
+#[test]
+fn compile_asks_nothing_for_an_arm_an_earlier_arm_covers() {
+    let (mut builder, subject) = matrix_with_subject();
+    let outcomes = [1, 2, 1].map(|value| {
+        let outcome = builder.add_outcome(OutcomeMultiplicity::Unique);
+        let question = RegionQuestion::equality(subject, ComparisonValue::Const(GroundValue::Int(value)));
+        builder
+            .add_arm_questions(vec![question], EdgeEvidence::empty(), outcome)
+            .expect("a literal arm");
+        outcome
+    });
+    let matrix = builder.build().expect("matrix");
+
+    let compiled = compile_dispatch_matrix(matrix, one_input()).expect("compile");
+
+    assert_eq!(compiled.stats.test_nodes, 2);
+    assert_eq!(
+        outcomes.map(|outcome| compiled.graph.can_win(outcome)),
+        [true, true, false]
+    );
+    assert_eq!(
+        eval_graph(&compiled.graph, subject, TestValue::Int(1)),
+        Some(outcomes[0])
+    );
+    assert_eq!(
+        eval_graph(&compiled.graph, subject, TestValue::Int(2)),
+        Some(outcomes[1])
+    );
+}
+
 #[test]
 fn compile_closed_residual_fails_unmatched_values() {
     let (mut builder, subject) = matrix_with_subject();

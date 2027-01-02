@@ -52,8 +52,10 @@
 //! rediscover it.
 
 use crate::ast::{BitType, Endian};
+use crate::fast_hash::{HashMap, HashSet};
 use crate::fz_ir::{BitMatchField, BitSizeIr};
 use std::collections::{BTreeMap, BTreeSet};
+use std::hash::Hash;
 
 pub(crate) mod demand;
 pub(crate) mod joins;
@@ -132,6 +134,12 @@ pub(crate) struct DispatchArm<TypeHandle> {
     pub(crate) target: ArmTarget,
 }
 
+impl<TypeHandle> DispatchArm<TypeHandle> {
+    fn predicates(&self) -> impl Iterator<Item = &RegionPredicate<TypeHandle>> {
+        self.questions.iter().map(|question| &question.predicate)
+    }
+}
+
 /// Where a winning arm leads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ArmTarget {
@@ -142,7 +150,7 @@ pub(crate) enum ArmTarget {
     Miss,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct RegionPredicate<TypeHandle> {
     pub(crate) subject: SubjectId,
     pub(crate) region: Region<TypeHandle>,
@@ -154,7 +162,7 @@ impl<TypeHandle> RegionPredicate<TypeHandle> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Region<TypeHandle> {
     Type(TypeHandle),
     Equal(ComparisonValue),
@@ -261,7 +269,7 @@ pub(crate) enum ListRegion {
     Cons,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct BitstringShape {
     /// The field whose end is where `fields` begin; none at the start of the
     /// bitstring.
@@ -897,7 +905,7 @@ pub(crate) enum GuardLeaf {
     Pinned(PinnedValueId),
 }
 
-pub(crate) fn compile_dispatch_matrix<TypeHandle: Clone + Eq>(
+pub(crate) fn compile_dispatch_matrix<TypeHandle: Clone + Eq + Hash>(
     matrix: DispatchMatrix<TypeHandle>,
     inputs: PlanInputs<'_, TypeHandle>,
 ) -> Result<CompiledDispatchGraph<TypeHandle>, DispatchCompileError> {
@@ -909,7 +917,7 @@ pub(crate) fn compile_dispatch_matrix<TypeHandle: Clone + Eq>(
     compile_ordered_arms(arms, subjects, inputs)
 }
 
-fn compile_ordered_arms<TypeHandle: Clone + Eq>(
+fn compile_ordered_arms<TypeHandle: Clone + Eq + Hash>(
     ordered_arms: Vec<DispatchArm<TypeHandle>>,
     subjects: Vec<Subject>,
     inputs: PlanInputs<'_, TypeHandle>,
@@ -920,8 +928,8 @@ fn compile_ordered_arms<TypeHandle: Clone + Eq>(
     };
     let mut builder = DispatchGraphBuilder::typed(subjects, inputs);
     let fallback = fallback_node(&mut builder, &mut stats);
-    let states = ordered_arms
-        .iter()
+    let states = winnable_arms(&ordered_arms)
+        .into_iter()
         .map(|arm| ArmCompileState {
             arm,
             questions: &arm.questions,
@@ -930,6 +938,38 @@ fn compile_ordered_arms<TypeHandle: Clone + Eq>(
     let root = compile_arm_sequence(&states, fallback, fallback, &mut builder, &mut stats);
     let graph = builder.build(root).map_err(DispatchCompileError::InvalidGraph)?;
     Ok(CompiledDispatchGraph { graph, stats })
+}
+
+/// The arms a value can win. An arm that asks every question an earlier arm
+/// asks matches only what that arm already took. This is a fact about the
+/// questions, so it holds where no type can say what the earlier arm took: the
+/// type of `1` is every integer.
+fn winnable_arms<TypeHandle: Eq + Hash>(arms: &[DispatchArm<TypeHandle>]) -> Vec<&DispatchArm<TypeHandle>> {
+    let mut askers: HashMap<&RegionPredicate<TypeHandle>, usize> = HashMap::default();
+    for predicate in arms.iter().flat_map(DispatchArm::predicates) {
+        *askers.entry(predicate).or_default() += 1;
+    }
+    let mut winnable = Vec::with_capacity(arms.len());
+    // Each winnable arm, under the question of its own that fewest arms ask:
+    // the arms it covers ask that one too, and few others do.
+    let mut by_rarest: HashMap<_, Vec<&DispatchArm<TypeHandle>>> = HashMap::default();
+    for arm in arms {
+        let asked = arm.predicates().collect::<HashSet<_>>();
+        let covered = asked
+            .iter()
+            .filter_map(|predicate| by_rarest.get(predicate))
+            .flatten()
+            .any(|earlier| earlier.predicates().all(|predicate| asked.contains(predicate)));
+        if covered {
+            continue;
+        }
+        winnable.push(arm);
+        let Some(rarest) = arm.predicates().min_by_key(|predicate| askers[predicate]) else {
+            break;
+        };
+        by_rarest.entry(rarest).or_default().push(arm);
+    }
+    winnable
 }
 
 fn fallback_node<TypeHandle: Clone + Eq>(

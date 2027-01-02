@@ -1,0 +1,29 @@
+#---
+# purpose: "a clause that repeats an earlier one is named as unable to match, even when only a number or a string tells the two from the clause between them"
+# oracle: self
+# oracle.stamp: 59cecefd0cfecd5e
+#---
+defmodule M do
+  def tagged({:a, 1}), do: :first
+  def tagged({:b, 1}), do: :second
+  def tagged({:a, 1}), do: :third
+  def tagged(_), do: :other
+
+  def named("a"), do: :first
+  def named("b"), do: :second
+  def named("a"), do: :third
+  def named(_), do: :other
+
+  def numbered(n) do
+    case n do
+      1 -> :first
+      2 -> :second
+      1 -> :third
+      _ -> :other
+    end
+  end
+end
+
+IO.inspect({M.tagged({:a, 1}), M.tagged({:b, 1}), M.tagged({:a, 2})})
+IO.inspect({M.named("a"), M.named("b"), M.named("c")})
+IO.inspect({M.numbered(1), M.numbered(2), M.numbered(3)})
