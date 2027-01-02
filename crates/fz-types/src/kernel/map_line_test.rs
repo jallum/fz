@@ -293,19 +293,20 @@ const EMPTINESS_STEPS: usize = 3;
 const PROJECTION_STEPS: usize = 5;
 
 /// A map known to hold some keys and to be no struct, as the `%{k: x}` clause
-/// of a function given a plain map sees it: its type excludes every struct, a
-/// negative that names only `__struct__`.
+/// of a function given a plain map sees it: its type excludes every struct in
+/// its `__struct__` field.
 #[test]
-fn reading_a_key_of_an_open_plain_map_walks_nothing_but_reading_its_struct_module_does() {
+fn reading_any_key_of_an_open_plain_map_walks_nothing() {
     let mut t = Types::new();
     let [a, b] = ["a", "b"].map(|name| t.atom_lit(name));
     let ab = t.union(a, b);
     let open = t.map(&[(key("k"), ab), (key("j"), a)]);
     let plain = t.plain_map();
     let record = t.intersect(open, plain);
+    // The type excludes every struct in its `__struct__` field.
     assert_eq!(
         t.descr(&record).maps.iter().map(|c| c.neg.len()).collect::<Vec<_>>(),
-        [1]
+        [0]
     );
 
     let before = t.interning_work_stats();
@@ -318,7 +319,7 @@ fn reading_a_key_of_an_open_plain_map_walks_nothing_but_reading_its_struct_modul
             after.map_projection_steps - before.map_projection_steps,
         ),
         (0, 0),
-        "the struct exclusion limits no key but `__struct__`, so a read of `k` is the line's own entry"
+        "a read of `k` is the line's own entry"
     );
 
     let atom = t.atom();
@@ -333,8 +334,8 @@ fn reading_a_key_of_an_open_plain_map_walks_nothing_but_reading_its_struct_modul
             after.map_emptiness_steps - before.map_emptiness_steps,
             after.map_projection_steps - before.map_projection_steps,
         ),
-        (0, 2),
-        "the exclusion limits `__struct__`: the walk cuts it once and visits the piece"
+        (0, 0),
+        "the exclusion is the `__struct__` field's own type, so reading it is the line's own entry"
     );
 }
 

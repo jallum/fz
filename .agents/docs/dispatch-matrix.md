@@ -985,9 +985,9 @@ slots with `any`, narrows unresolved negative exclusions instead of widening
 them, and preserves callable arrows that the pattern graph cannot inspect.
 Negative finite variable branches are erased while preserving their concrete
 axes; negative cofinite branches with excluded variable IDs become empty. A
-cofinite variable axis with no excluded IDs remains ordinary top. Exact tuple
-and named-struct projections lift to their roots; ambiguous positional list
-projections keep their root type on both edges. The traversal separately
+cofinite variable axis with no excluded IDs remains ordinary top. Tuple
+fields, struct fields and map values under one known atom or integer key lift
+to their roots; ambiguous positional list projections keep their root type on both edges. The traversal separately
 retains the graph's branch-local empty/cons fact for each subject. When the
 projected domain is already a list, proper or not, `not empty` therefore
 proves cons and `not cons` proves empty; contradictory tail-shape paths are rejected

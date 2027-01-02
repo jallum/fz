@@ -12,7 +12,7 @@ use crate::dispatch_matrix::{
 use crate::ground_value::GroundValue;
 
 use super::region_proof::{EqualityOperands, named_map_key};
-use super::types::{KeyAt, MapKey, Ty, Types};
+use super::types::{KeyAt, MapKey, Part, Ty, Types};
 
 /// What one calculation over a dispatch plan found: the outcomes some input
 /// reaches, the input rows each is reached with, the input rows that reach no
@@ -75,7 +75,11 @@ pub(crate) fn calculate_dispatch_reachability(
         tests: BTreeMap::new(),
     };
     let list_shapes = vec![None; plan.graph.subjects.len()];
-    calculator.flow(FlowRow { inputs, list_shapes });
+    calculator.flow(FlowRow {
+        inputs,
+        list_shapes,
+        missed: None,
+    });
     DispatchReachability {
         outcomes: calculator.outcomes.into_iter().collect(),
         outcome_inputs: calculator.outcome_inputs.into_iter().collect(),
@@ -167,6 +171,16 @@ impl ReachedEdges {
 pub(crate) struct FlowRow {
     inputs: Vec<Ty>,
     list_shapes: Vec<Option<ListRegion>>,
+    missed: Option<Missed>,
+}
+
+/// How a row came to hold what it holds of one input: a question asked of
+/// `asked` took `took`, and the row holds exactly the rest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Missed {
+    input: usize,
+    asked: Ty,
+    took: Ty,
 }
 
 impl FlowRow {
@@ -193,11 +207,45 @@ impl ArrivalState for Vec<FlowRow> {
     }
 }
 
+/// Joins the misses of one run of questions. Where a second question was asked
+/// of exactly what the first took, the two misses together are what the first
+/// was asked of less what the second took: `(R \ M) | (M \ N)` is `R \ N`.
+/// So the values a clause of many questions leaves to the next clause are
+/// what reached it less its pattern, however many of its questions can miss.
+fn join_consecutive_misses(types: &mut Types, rows: &mut Vec<FlowRow>) {
+    while let Some((first, second, joined)) = next_consecutive_misses(types, rows) {
+        rows[first] = joined;
+        rows.remove(second);
+    }
+}
+
+fn next_consecutive_misses(types: &mut Types, rows: &[FlowRow]) -> Option<(usize, usize, FlowRow)> {
+    (0..rows.len()).find_map(|first| {
+        let earlier = rows[first].missed?;
+        let second = rows.iter().position(|row| {
+            row.missed
+                .is_some_and(|later| later.input == earlier.input && later.asked == earlier.took)
+                && (0..row.inputs.len())
+                    .all(|input| input == earlier.input || row.inputs[input] == rows[first].inputs[input])
+        })?;
+        let missed = Missed {
+            took: rows[second].missed?.took,
+            ..earlier
+        };
+        let mut joined = rows[first].clone();
+        joined.inputs[missed.input] = types.difference(missed.asked, missed.took);
+        joined.missed = Some(missed);
+        joined.keep_shapes_shared_with(&rows[second]);
+        Some((first, second, joined))
+    })
+}
+
 /// Merges rows that differ in at most one input, into their union there,
 /// until no two do. Rows are taken in order of their inputs, so the merge
 /// does not depend on the order they arrived in. A merged row keeps the list
 /// shapes both rows proved.
 fn merge_rows(types: &mut Types, mut rows: Vec<FlowRow>) -> Vec<FlowRow> {
+    join_consecutive_misses(types, &mut rows);
     rows.sort_by(|a, b| b.inputs.cmp(&a.inputs));
     let mut merged: Vec<FlowRow> = Vec::with_capacity(rows.len());
     while let Some(mut row) = rows.pop() {
@@ -210,6 +258,7 @@ fn merge_rows(types: &mut Types, mut rows: Vec<FlowRow>) -> Vec<FlowRow> {
         let kept = merged.remove(at);
         if let Some(input) = differing {
             row.inputs[input] = types.union(kept.inputs[input], row.inputs[input]);
+            row.missed = None;
         }
         row.keep_shapes_shared_with(&kept);
         rows.push(row);
@@ -351,7 +400,8 @@ impl ReachabilityCalculator<'_> {
         {
             return vec![inputs];
         }
-        let alternatives = self.types.projection_alternatives(subject);
+        let read = self.parts_read(&inputs, bindings);
+        let alternatives = self.types.alternatives_read_at(subject, &read);
         if alternatives.len() < 2 {
             return vec![inputs];
         }
@@ -388,6 +438,32 @@ impl ReachabilityCalculator<'_> {
                 row
             })
             .collect()
+    }
+
+    /// The parts of one value that `bindings` go through.
+    fn parts_read(&mut self, inputs: &[Ty], bindings: &BTreeSet<(SubjectId, SubjectId)>) -> BTreeSet<Part> {
+        let plan = self.plan;
+        bindings
+            .iter()
+            .filter_map(|(field, _)| match plan.subject(*field) {
+                SubjectSource::Projection(projection) => self.part_read(inputs, &projection.kind),
+                SubjectSource::Input { .. } => None,
+            })
+            .collect()
+    }
+
+    fn part_read(&mut self, inputs: &[Ty], kind: &ProjectionKind) -> Option<Part> {
+        match kind {
+            ProjectionKind::TupleField(place) => Some(Part::Place(*place as usize)),
+            ProjectionKind::StructField(field) => Some(Part::Key(MapKey::Atom(field.clone()))),
+            ProjectionKind::MapValue { key, .. } => {
+                match map_value_key(self.types, self.plan, inputs, self.scope_pins, key)? {
+                    KeyAt::Exact(key) => Some(Part::Key(key)),
+                    KeyAt::OfType(_) => None,
+                }
+            }
+            _ => None,
+        }
     }
 
     /// To warrant extra rows, choices must change two distinct binding paths.
@@ -499,6 +575,8 @@ impl ReachabilityCalculator<'_> {
         let alternatives = self.types.projection_alternatives(input);
         let mut matched = None;
         let mut missed = None;
+        // Whether the two edges part the input: no value is on both.
+        let mut parted = true;
         let mut probe = row.inputs.clone();
         for alternative in alternatives {
             probe[ordinal] = alternative;
@@ -511,24 +589,22 @@ impl ReachabilityCalculator<'_> {
                 matched = join_optional(self.types, matched, alternative);
                 continue;
             }
-            let lifted = if exact_projection_path(self.plan, subject) {
-                lift_projection_constraint(
-                    self.types,
-                    self.plan,
-                    &probe,
-                    self.scope_pins,
-                    subject,
-                    hit,
-                    ProjectionLift::LimitToMaximumArity,
-                )
-            } else {
-                None
-            };
-            // A positional or value-only projection is not representable in
-            // the root type. Retain the original alternative on both edges.
+            let lifted = lift_projection_constraint(
+                self.types,
+                self.plan,
+                &probe,
+                self.scope_pins,
+                subject,
+                hit,
+                ProjectionLift::LimitToMaximumArity,
+            );
+            // A projection the root type cannot state, such as a bitstring
+            // field or a map value under a key known only by its type, leaves
+            // the original alternative on both edges.
             let Some((lifted_ordinal, lifted)) = lifted else {
                 matched = join_optional(self.types, matched, alternative);
                 missed = join_optional(self.types, missed, alternative);
+                parted = false;
                 continue;
             };
             debug_assert_eq!(lifted_ordinal, ordinal);
@@ -538,18 +614,27 @@ impl ReachabilityCalculator<'_> {
             }
             let miss_alternative = match proof.miss() {
                 Some(_) => self.types.difference(alternative, lifted),
-                None => alternative,
+                None => {
+                    parted = false;
+                    alternative
+                }
             };
             if !self.types.is_empty(&miss_alternative) {
                 missed = join_optional(self.types, missed, miss_alternative);
             }
         }
-        let selected = match sense {
-            ProofSense::Holds => matched,
-            ProofSense::DoesNotHold => missed,
-        }?;
+        let (selected, cut) = match sense {
+            ProofSense::Holds => (matched?, None),
+            ProofSense::DoesNotHold => (missed?, matched.filter(|_| parted)),
+        };
         if selected != input {
-            row.to_mut().inputs[ordinal] = selected;
+            let row = row.to_mut();
+            row.inputs[ordinal] = selected;
+            row.missed = cut.map(|took| Missed {
+                input: ordinal,
+                asked: input,
+                took,
+            });
         }
         Some(row)
     }
@@ -577,7 +662,9 @@ impl ReachabilityCalculator<'_> {
             return None;
         }
         if selected != input {
-            row.to_mut().inputs[ordinal] = selected;
+            let row = row.to_mut();
+            row.inputs[ordinal] = selected;
+            row.missed = None;
         }
         Some(row)
     }
@@ -594,7 +681,7 @@ impl ReachabilityCalculator<'_> {
             return None;
         };
         let parent = left.source;
-        if right.source != parent || !exact_projection_path(self.plan, parent) {
+        if right.source != parent {
             return None;
         }
         let parent_ty = project_subject(self.types, self.plan, &row.inputs, self.scope_pins, parent);
@@ -710,21 +797,6 @@ fn binding_groups(
         }
     }
     groups
-}
-
-fn exact_projection_path(plan: &PatternDispatchPlan<Ty>, subject: SubjectId) -> bool {
-    match plan.subject(subject) {
-        SubjectSource::Input { .. } => true,
-        SubjectSource::Projection(projection) => {
-            matches!(
-                projection.kind,
-                ProjectionKind::TupleField(_)
-                    | ProjectionKind::StructField(_)
-                    | ProjectionKind::ListHead
-                    | ProjectionKind::ListTail
-            ) && exact_projection_path(plan, projection.source)
-        }
-    }
 }
 
 /// The type of `subject`, projected from the types of the plan's inputs.
@@ -866,8 +938,12 @@ fn lift_projection_constraint(
             let source_ty = project_subject(types, plan, inputs, scope_pins, source);
             let constrained = match &projection.kind {
                 ProjectionKind::StructField(field) => {
-                    types.refine_map_field(&source_ty, &crate::types::MapKey::Atom(field.clone()), &constraint)
+                    types.refine_map_field(&source_ty, &MapKey::Atom(field.clone()), &constraint)
                 }
+                ProjectionKind::MapValue { key } => match map_value_key(types, plan, inputs, scope_pins, key) {
+                    Some(KeyAt::Exact(key)) => types.refine_map_field(&source_ty, &key, &constraint),
+                    _ => return None,
+                },
                 ProjectionKind::TupleField(index) => {
                     let arity = match lift {
                         ProjectionLift::LimitToMaximumArity => types.max_tuple_arity(&source_ty),

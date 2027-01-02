@@ -7099,3 +7099,214 @@ fn a_closure_capture_holds_what_each_literal_it_may_be_holds() {
     let beside = t.union(ints, surface);
     assert_eq!(t.closure_capture(&beside, 0), None, "a surface names no capture");
 }
+
+// What a map type says about one key has one written form, the key's field, so
+// a difference, a union and a direct spelling of one set intern to one
+// identity.
+mod map_axis_normal_form {
+    use super::*;
+
+    fn atom_key(name: &str) -> MapKey {
+        MapKey::Atom(name.into())
+    }
+
+    #[test]
+    fn a_difference_at_one_named_field_is_the_map_of_that_fields_difference() {
+        let mut t = Types::new();
+        let int = t.int();
+        let x = t.atom_lit("x");
+        let int_or_x = t.union(int, x);
+        let held = t.map(&[(atom_key("a"), int_or_x)]);
+        let taken = t.map(&[(atom_key("a"), int)]);
+
+        let through_difference = t.difference(held, taken);
+        let direct = t.map(&[(atom_key("a"), x)]);
+
+        assert_eq!(
+            through_difference,
+            direct,
+            "%{{a: int | :x}} less %{{a: int}} is %{{a: :x}}, got {}",
+            t.display(&through_difference)
+        );
+    }
+
+    #[test]
+    fn a_plain_map_folds_a_field_cut_beside_its_struct_cut() {
+        let mut t = Types::new();
+        let int = t.int();
+        let x = t.atom_lit("x");
+        let int_or_x = t.union(int, x);
+        let held = t.map_literal(&[(atom_key("a"), int_or_x)]);
+        let taken = t.map(&[(atom_key("a"), int)]);
+
+        let through_difference = t.difference(held, taken);
+        let direct = t.map_literal(&[(atom_key("a"), x)]);
+
+        assert_eq!(
+            through_difference,
+            direct,
+            "a plain %{{a: int | :x}} less %{{a: int}} is a plain %{{a: :x}}, got {}",
+            t.display(&through_difference)
+        );
+    }
+
+    /// A key the positive may lack and the negative requires is absent in
+    /// the difference wherever the negative takes every value there.
+    #[test]
+    fn an_optional_field_less_a_required_one_of_its_type_is_absent() {
+        let mut t = Types::new();
+        let int = t.int();
+        let none = t.none();
+        let entry = |optional, value| MapTypeEntry {
+            key: MapTypeKey::Literal(atom_key("a")),
+            optional,
+            value,
+        };
+        let held = t.map_of_entries(&[entry(true, int)]);
+        let taken = t.map(&[(atom_key("a"), int)]);
+
+        let through_difference = t.difference(held, taken);
+        let direct = t.map_of_entries(&[entry(true, none)]);
+
+        assert_eq!(
+            through_difference,
+            direct,
+            "an optional int field less a required one is the field absent, got {}",
+            t.display(&through_difference)
+        );
+    }
+
+    /// Two cut fields are no single map: the negative stays, and the set is
+    /// unchanged.
+    #[test]
+    fn a_difference_at_two_fields_keeps_its_negative() {
+        let mut t = Types::new();
+        let int = t.int();
+        let x = t.atom_lit("x");
+        let y = t.atom_lit("y");
+        let int_or_x = t.union(int, x);
+        let int_or_y = t.union(int, y);
+        let held = t.map(&[(atom_key("a"), int_or_x), (atom_key("b"), int_or_y)]);
+        let taken = t.map(&[(atom_key("a"), int), (atom_key("b"), int)]);
+
+        let difference = t.difference(held, taken);
+
+        assert!(
+            t.descr(&difference).maps.iter().any(|clause| !clause.neg.is_empty()),
+            "a cut at two fields stays a negative, got {}",
+            t.display(&difference)
+        );
+        let a_x = t.map(&[(atom_key("a"), x), (atom_key("b"), int_or_y)]);
+        assert!(t.is_subtype(&a_x, &difference), "the maps whose a is :x remain");
+        assert!(
+            t.is_disjoint(&taken, &difference),
+            "the maps the negative takes are gone"
+        );
+    }
+
+    /// Every map less `%{status: :ok}` is the maps whose `status` is absent
+    /// or holds anything else: one field, and no negative.
+    #[test]
+    fn a_cut_at_a_key_the_positive_does_not_name_is_that_keys_optional_field() {
+        let mut t = Types::new();
+        let any = t.any();
+        let ok = t.atom_lit("ok");
+        let not_ok = t.difference(any, ok);
+        let every_map = t.map_top();
+        let taken = t.map(&[(atom_key("status"), ok)]);
+
+        let through_difference = t.difference(every_map, taken);
+        let direct = t.map_of_entries(&[optional("status", not_ok)]);
+
+        assert_eq!(
+            through_difference,
+            direct,
+            "map less %{{status: :ok}} is one optional field, got {}",
+            t.display(&through_difference)
+        );
+    }
+
+    fn optional(name: &str, value: Ty) -> MapTypeEntry {
+        MapTypeEntry {
+            key: MapTypeKey::Literal(atom_key(name)),
+            optional: true,
+            value,
+        }
+    }
+
+    /// The maps that miss `%{k: :v}` arrive as the maps without `k` and the
+    /// maps whose `k` holds something else. Together they are one clause, so
+    /// misses of different keys do not multiply.
+    #[test]
+    fn misses_of_different_keys_are_one_clause() {
+        let mut t = Types::new();
+        let any = t.any();
+        let mut held = t.map_top();
+        for at in 0..6 {
+            let key = atom_key(&format!("k{at}"));
+            let value = t.atom_lit(&format!("v{at}"));
+            let other_value = t.difference(any, value);
+            let with_key = t.map(&[(key.clone(), any)]);
+            let without = t.difference(held, with_key);
+            let other = t.map(&[(key, other_value)]);
+            let holds_other = t.intersect(held, other);
+            held = t.union(without, holds_other);
+        }
+
+        let clauses = &t.descr(&held).maps;
+        assert_eq!(clauses.len(), 1, "got {}", t.display(&held));
+        assert!(clauses[0].neg.is_empty(), "got {}", t.display(&held));
+    }
+
+    /// An optional field that holds all its key's kind holds says nothing, so
+    /// it is not written.
+    #[test]
+    fn a_field_that_limits_nothing_is_not_written() {
+        let mut t = Types::new();
+        let any = t.any();
+        let with_key = t.map(&[(atom_key("k"), any)]);
+        let every_map = t.map_top();
+        let without = t.difference(every_map, with_key);
+
+        assert_eq!(t.union(without, with_key), every_map);
+        assert_eq!(t.map_of_entries(&[optional("k", any)]), every_map);
+    }
+
+    /// A field that takes something from every map is displayed as what it
+    /// takes, and one that states a type is displayed as that type.
+    #[test]
+    fn a_field_cut_from_every_map_displays_as_the_maps_it_excludes() {
+        let mut t = Types::new();
+        let [any, int, ok] = [t.any(), t.int(), t.atom_lit("ok")];
+        let every_map = t.map_top();
+        let taken = t.map(&[(atom_key("status"), ok)]);
+        let with_key = t.map(&[(atom_key("status"), any)]);
+
+        let without_ok = t.difference(every_map, taken);
+        let without_key = t.difference(every_map, with_key);
+        let open = t.map(&[(atom_key("a"), int)]);
+        let plain_map = t.plain_map();
+        let plain = t.intersect(open, plain_map);
+        let stated = t.map_of_entries(&[optional("a", int)]);
+
+        assert_eq!(t.display(&without_ok), "not(%{:status: :ok})");
+        assert_eq!(t.display(&without_key), "not(%{:status: any})");
+        assert_eq!(t.display(&plain), "%{:a: int} & not(%{:__struct__: atom})");
+        assert_eq!(t.display(&stated), "%{optional(:a) => int}");
+    }
+
+    /// Two maps that hold different values under a key both require stay two
+    /// clauses: a union of structs still lists each struct.
+    #[test]
+    fn maps_that_both_hold_the_key_stay_apart() {
+        let mut t = Types::new();
+        let int = t.int();
+        let [a, b] = ["A", "B"].map(|name| t.struct_map(&module_name(name), &[(atom_key("x"), int)]));
+        let either = t.union(a, b);
+
+        assert_eq!(
+            t.listed_structs(&either),
+            Some(vec![module_name("A"), module_name("B")])
+        );
+    }
+}

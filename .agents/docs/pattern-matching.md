@@ -206,11 +206,22 @@ Four readers use it:
 - Reachability (`ReachabilityCalculator::apply_proof`,
   `src/compiler2/dispatch_reachability.rs`) sends an alternative of the
   subject's type disjoint from `hit` to the miss edge only, and one inside
-  `miss` to the hit edge only. Otherwise, on an exact projection path, the hit
+  `miss` to the hit edge only. Otherwise, where the root's type can state the
+  subject (`lift_projection_constraint`), the hit
   edge takes the alternative met with `hit` lifted to the root, and the miss
   edge takes it less the lifted `miss`, or whole when there is no miss. So
   after `%{a: _}` a `map` subject is `%{a => any}` on the hit edge and a map
-  without `a` on the miss edge. A key known only by type also kills the hit
+  without `a` on the miss edge, and after `%{a: :x}` it is `%{a: :x}` on the hit
+  edge and, on the miss edge, one type: the maps whose `a` is absent or holds
+  anything else. A clause of several questions is missed at any of them, and the
+  misses reach the next clause as one type too: a row remembers what its last
+  missed question was asked of and what the question took (`Missed`), so where
+  the second question was asked of what the first took, the two misses join as
+  what the first was asked of less what the second took
+  (`join_consecutive_misses`). `n` clauses that each test two keys of their own
+  hand the clause after them one type with `n` exclusions, not `2^n` types. A
+  question some value could answer either way leaves no such memory, and its
+  rows join by union. A key known only by type also kills the hit
   edge of a map that can hold nothing at it (`key_present_holds_nothing`). An
   equality with an earlier subject narrows both subjects, each by the other's
   type, as described under "A Repeated Variable Is An Equality Question".
@@ -424,10 +435,11 @@ Equality is symmetric, so reachability (`ReachabilityCalculator::apply_proof`)
 narrows both subjects: the later one by the earlier one's type, then the
 earlier one by the later one's. `def f(x, x)` called with `(int | :c, int)`
 binds `x` as an `int`, although the first occurrence, which binds it, arrived
-as `int | :c`. Each subject is narrowed in its root only along an exact
-projection path (tuple and struct fields, list heads and tails); a map value
-is not one, so `%{a: x, b: x}` drops an alternative whose two values cannot be
-equal but narrows no type. Two fields of one tuple of a known arity are also
+as `int | :c`. Each subject is narrowed in its root where the root's type can
+state it: tuple and struct fields, list heads and tails, and a map value under
+one known atom or integer key, so `%{a: x, b: x}` over `%{a: int | :c, b: int}`
+is reached with `%{a: int, b: int}`. A map value under a key known only by its
+type, and a bitstring field, narrow no root. Two fields of one tuple of a known arity are also
 linked in the tuple's type (`link_equal_siblings`,
 `Types::tuple_with_equal_fields`), the one shape the lattice can state two
 equal positions in: `{x, x}` over `{:a | :b, :a | :b}` keeps the pairs whose

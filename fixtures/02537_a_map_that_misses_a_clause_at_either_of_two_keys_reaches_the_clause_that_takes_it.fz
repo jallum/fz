@@ -1,0 +1,99 @@
+#---
+# purpose: "A map that misses one of twelve clauses at its first key or at its second reaches the clause that takes it, whether or not a key is known by name, and so does a struct"
+# kind: run
+# oracle: self
+# oracle.stamp: 1104acfbc02ea548
+#---
+defmodule S do
+  defstruct a0: nil, b0: nil, a1: nil, b1: nil, a2: nil, b2: nil, a3: nil, b3: nil, a4: nil, b4: nil, a5: nil, b5: nil, a6: nil, b6: nil, a7: nil, b7: nil
+end
+
+defmodule Main do
+  def inbox() do
+    receive do
+      value -> value
+    end
+  end
+
+  def pick(m) do
+    case m do
+      %{a0: :x, b0: :y} -> 0
+      %{a1: :x, b1: :y} -> 1
+      %{a2: :x, b2: :y} -> 2
+      %{a3: :x, b3: :y} -> 3
+      %{a4: :x, b4: :y} -> 4
+      %{a5: :x, b5: :y} -> 5
+      %{a6: :x, b6: :y} -> 6
+      %{a7: :x, b7: :y} -> 7
+      %{a8: :x, b8: :y} -> 8
+      %{a9: :x, b9: :y} -> 9
+      %{a10: :x, b10: :y} -> 10
+      %{a11: :x, b11: :y} -> 11
+      _ -> :none
+    end
+  end
+
+  def pick_struct(s) do
+    case s do
+      %S{a0: :x, b0: :y} -> 0
+      %S{a1: :x, b1: :y} -> 1
+      %S{a2: :x, b2: :y} -> 2
+      %S{a3: :x, b3: :y} -> 3
+      %S{a4: :x, b4: :y} -> 4
+      %S{a5: :x, b5: :y} -> 5
+      %S{a6: :x, b6: :y} -> 6
+      %S{a7: :x, b7: :y} -> 7
+      _ -> :none
+    end
+  end
+
+  def named_late(m) do
+    case m do
+      %{"k" => :x, b: :y} -> :both
+      %{"k" => held, b: :y} -> {:held, held}
+      %{b: b} -> {:b, b}
+      other -> {:other, other}
+    end
+  end
+
+  def main() do
+    maps = [
+      %{a0: :x, b0: :y},
+      %{a0: :x, b0: :n, a11: :x, b11: :y},
+      %{a0: :n, b0: :y, a5: :x, b5: :y},
+      %{a0: :x, a1: :x, b1: :n},
+      %{}
+    ]
+
+    Enum.each(maps, fn m ->
+      send(self(), m)
+      IO.inspect(pick(inbox()))
+    end)
+
+    structs = [
+      %S{a0: :x, b0: :y},
+      %S{a0: :x, b1: :y, a7: :x, b7: :y},
+      %S{a3: :x, b4: :y}
+    ]
+
+    Enum.each(structs, fn s ->
+      send(self(), s)
+      IO.inspect(pick_struct(inbox()))
+    end)
+
+    late = [
+      %{"k" => :x, b: :y},
+      %{"k" => :z, b: :y},
+      %{"k" => :x, b: :n},
+      %{:b => :y, "j" => :x},
+      %{"k" => :x}
+    ]
+
+    Enum.each(late, fn m ->
+      send(self(), m)
+      IO.inspect(named_late(inbox()))
+    end)
+  end
+end
+
+Main.main()

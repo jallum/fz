@@ -130,9 +130,7 @@ when each of its positive and negative literals is also a literal of the
 other: the other only adds conditions, so dropping it changes no denotation
 (`A ∨ (A ∧ B) = A`; equal clauses cover each other, so `A ∨ A = A` is the
 same rule). Because of it, the negation of n clauses that share one negative
-literal is two clauses rather than 2^n; every open map known to be no struct
-carries the struct-exclusion negative, so a union of n of them negates this
-way.
+literal is two clauses rather than 2^n.
 `dnf_union` drops duplicate clauses and `dnf_neg` skips duplicate factors.
 
 The structural difference in `kernel/dnf.rs` intersects the left clauses with the
@@ -147,8 +145,8 @@ entering the interner.
 Its first pass drops IDLE NEGATIVES (`axis::drop_idle_negatives`): a negative
 the rest of its clause is already disjoint from takes nothing away (`A ∧ ¬N =
 A` when `A ∧ N = ∅`), so it is dropped from the clause. "The rest" includes
-the other negatives, so a negative another one already covers goes too: an open
-map known to be no struct carries `¬%{__struct__: atom}`, so that map less
+the other negatives, so a negative another one already covers goes too. An open
+map known to be no struct holds no atom under `__struct__`, so that map less
 `%Range{}` is the map itself, one id, not a second spelling with
 `& not(%Range{...})`. A
 negative is idle when its clause with that negative made positive denotes
@@ -286,6 +284,27 @@ committed even when every immediate child of the coordinate predates it.
 If the coordinate lacks a handle, the original rectangles already express
 the exact union. Outside the commit, the in-flight protocol of "Recursive
 types" handles re-entry while materializing the coordinate.
+
+Then the MAP NORMAL FORM (`Types::normalize_map_axis`): what a clause says about
+one key is said by that key's field, a type and whether the key may be absent. A
+negative that admits everything its clause holds except at one key is folded
+into that key's field, whether or not the clause already named it: `%{a: int |
+:x} \ %{a: int}` is `%{a: :x}`, and `map_top \ %{status: :ok}` is one field,
+`status`, optional and holding every value but `:ok`. A negative that cuts at two
+keys stays a negative, as it does on the tuple axis, and a clause that names a
+type variable keeps its negatives. A field that says what its key's domain
+already says is not written. Then two plain clauses that differ at one key only,
+one of them without it, become one clause in which the key is optional: the maps
+without `k` beside the maps whose `k` holds `T`. Dispatch asks for a key and then
+for its value, so the maps that miss `%{k: :v}` arrive in those two parts; stated
+as one clause, n clauses testing n different keys leave one clause that names n
+fields rather than 2^n clauses. Two clauses that both hold the key stay apart
+(`%{k: :a} ∨ %{k: :b}`), so a union of structs still lists each struct
+(`Types::listed_structs`). A clause that tests two keys misses in two parts that
+differ at both, which no one signature states, so clauses testing pairs of keys no
+other clause tests do multiply, as tuples and structs with that shape do.
+`display` writes a field that takes something from every map as what it takes:
+`not(%{:status: :ok})`.
 
 When deciding which list terminators survive a subtraction, the kernel constructs
 the difference between the allowed and excluded element types. A single positive
@@ -549,9 +568,9 @@ The split falls where it does because a clause carrying a NEGATIVE factor
 carves a set no signature comparison can read. A finite union of positive-only
 TUPLE clauses is never every tuple — a positive `TupleSig` fixes an arity, and
 arity is unbounded — and a finite union of positive-only MAP clauses is never
-every map, because a positive `MapSig` that requires a key excludes the maps
-holding none of them, and no finite union of key requirements covers them.
-The one positive-only clause that is every map is the open map: no field and
+every map while each clause requires some key, because the maps holding none of
+those keys are in no clause. A clause of optional fields only is asked of the
+calculator. The one clause that is every map alone is the open map: no field and
 every domain `any`. But `{any, any} ∨ ¬{any, any}`
 IS every tuple and `%{k: any} ∨ ¬%{k: any}` is every map, so "those axes have no
 top to reach" would be false, and the two carvings would intern apart while the
@@ -1173,7 +1192,8 @@ as the empty list. A type with no map in it reads as `none`: the read raises, so
 it produces no list at all.
 
 A plain map is a map that names no module: `Types::plain_map` is
-`map_top \ %{__struct__: atom}`. `Types::map_literal_of_entries` intersects it
+`map_top \ %{__struct__: atom}`, stored as an optional `__struct__` field that
+holds every value but an atom. `Types::map_literal_of_entries` intersects it
 into the type of any literal that writes no `__struct__` key, so a literal map
 is known not to be a struct. The exclusion shows in the type only of a literal
 with a key that is some unknown atom; any other holds no `__struct__` to begin

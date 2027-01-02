@@ -123,6 +123,14 @@ pub enum KeyAt {
     OfType(Ty),
 }
 
+/// A part of a tuple or a map that is read by name: a tuple's place, or the
+/// value under a map's key.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Part {
+    Place(usize),
+    Key(MapKey),
+}
+
 /// What a map key type reaches: the atoms it names outright, and the kinds of
 /// key it covers.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1023,11 +1031,15 @@ impl Types {
     /// IDLE NEGATIVES go first. A negative the rest of its clause is already
     /// disjoint from takes nothing away (`A ∧ ¬N = A` when `A ∧ N = ∅`), so it
     /// is dropped on the tuple, resource and map axes: an open map known to be
-    /// no struct, less a struct, is that map, since its own negative already
-    /// excludes every struct. It leads so the clauses it leaves plain reach
+    /// no struct, less a struct, is that map, since its `__struct__` field
+    /// holds no atom. It leads so the clauses it leaves plain reach
     /// the tuple carving below.
     ///
-    /// TUPLE NORMALIZATION next, the one rule that reaches a different
+    /// MAP NORMALIZATION states what a clause says of one key in that key's
+    /// field ([`Self::normalize_map_axis`]), so `%{a: int | :x} \ %{a: int}`
+    /// and `%{a: :x}` are one descriptor.
+    ///
+    /// TUPLE NORMALIZATION is the one rule that reaches a different
     /// CARVING of one type. A ground tuple difference whose cover differs in
     /// exactly one coordinate is still one rectangle, and the axis's plain
     /// rectangles are then fused and widened to the one union of products both
@@ -1144,6 +1156,7 @@ impl Types {
         self.interner.normalized();
         self.drop_idle_negatives(&mut d);
         self.normalize_tuple_axis(&mut d);
+        self.normalize_map_axis(&mut d);
         self.normalize_list_clauses(&mut d);
         self.normalize_func_clauses(&mut d);
         self.order_clauses(&mut d);
@@ -1753,9 +1766,6 @@ impl Types {
         let ([positive], [negative]) = (clause.pos.as_slice(), clause.neg.as_slice()) else {
             return clause;
         };
-        if !positive.equal.is_empty() || !negative.equal.is_empty() || positive.elems.len() != negative.elems.len() {
-            return clause;
-        }
         // This changes which side of the enclosing tuple's negative polarity
         // owns a child. Ground coordinates describe the same rectangle either
         // way. A variable does not: `runtime_envelope` deliberately removes a
@@ -1769,20 +1779,96 @@ impl Types {
         {
             return clause;
         }
-        let differing = positive
-            .elems
-            .iter()
-            .zip(&negative.elems)
-            .enumerate()
-            .filter_map(|(index, (positive, negative))| (!self.is_subtype(positive, negative)).then_some(index))
-            .collect::<Vec<_>>();
-        let [index] = differing.as_slice() else {
+        let cut = self.cut_places(positive, negative);
+        let Some([index]) = cut.as_deref() else {
             return clause;
         };
 
         let mut elems = positive.elems.clone();
         elems[*index] = self.difference(elems[*index], negative.elems[*index]);
         Conj::pos_of(TupleSig::rectangle(elems))
+    }
+
+    /// The map axis's normal form: what a clause says about one key is said
+    /// by that key's field, which states a type and whether the key may be
+    /// absent.
+    ///
+    /// 1. A negative that cuts its clause at one key is that key's field:
+    ///    `%{k: P} \ %{k: N}` is `%{k: P \ N}`, and every map less
+    ///    `%{k: any}` is the maps without `k`.
+    /// 2. A field that says what its key's kind already says is not written.
+    /// 3. Maps without `k` beside the same maps holding `T` there are one
+    ///    clause, in which `k` is optional and holds `T`.
+    ///
+    /// So the maps that miss a question about one key are one clause, and a
+    /// run of questions about different keys leaves one clause that names
+    /// each of them.
+    fn normalize_map_axis(&mut self, d: &mut Descr) {
+        for clause in &mut d.maps {
+            self.fold_single_key_cuts(clause);
+            for sig in &mut clause.pos {
+                sig.drop_unlimited_fields();
+            }
+        }
+        fuse_absent_keys(&mut d.maps, MapField::optional(self.core.none));
+    }
+
+    /// Variables stay where they are, for the reason
+    /// [`normalize_tuple_coordinate_difference`](Self::normalize_tuple_coordinate_difference)
+    /// gives.
+    fn fold_single_key_cuts(&mut self, clause: &mut Conj<MapSig>) {
+        if clause.neg.is_empty() || clause.pos.len() > 1 || clause.sigs().any(|sig| self.map_sig_has_vars(sig)) {
+            return;
+        }
+        let mut held = match clause.pos.pop() {
+            Some(positive) => positive,
+            None => MapSig::open(BTreeMap::new(), self.core.any),
+        };
+        for negative in std::mem::take(&mut clause.neg) {
+            let cut = self.cut_keys(&held, &negative);
+            let Some([key]) = cut.as_deref() else {
+                clause.neg.push(negative);
+                continue;
+            };
+            let field = self.field_less(held.field_at(key), negative.field_at(key));
+            held.fields.insert(key.clone(), field);
+        }
+        clause.pos.push(held);
+    }
+
+    fn map_sig_has_vars(&self, sig: &MapSig) -> bool {
+        sig.child_tys().any(|ty| self.has_vars(&ty))
+    }
+
+    /// The keys at which `negative` admits less than `held` holds, when it
+    /// admits all of every domain `held` holds.
+    fn cut_keys(&self, held: &MapSig, negative: &MapSig) -> Option<Vec<MapKey>> {
+        let within_domains = MapDomain::ALL
+            .iter()
+            .all(|domain| self.is_subtype(&held.domains[*domain], &negative.domains[*domain]));
+        if !within_domains {
+            return None;
+        }
+        let keys: BTreeSet<&MapKey> = held.fields.keys().chain(negative.fields.keys()).collect();
+        let cut = keys.into_iter().filter(|key| {
+            let (ours, theirs) = (held.field_at(key), negative.field_at(key));
+            !(self.is_subtype(&ours.ty, &theirs.ty) && (theirs.optional || !ours.optional))
+        });
+        Some(cut.cloned().collect())
+    }
+
+    /// The places at which `negative` admits less than `held` holds, when both
+    /// are rectangles of one arity.
+    fn cut_places(&self, held: &TupleSig, negative: &TupleSig) -> Option<Vec<usize>> {
+        if !held.equal.is_empty() || !negative.equal.is_empty() || held.elems.len() != negative.elems.len() {
+            return None;
+        }
+        let places = held.elems.iter().zip(&negative.elems).enumerate();
+        Some(
+            places
+                .filter_map(|(place, (ours, theirs))| (!self.is_subtype(ours, theirs)).then_some(place))
+                .collect(),
+        )
     }
 
     fn ctx(&self) -> TyCtx<'_> {
@@ -3905,6 +3991,97 @@ impl Types {
             .collect()
     }
 
+    /// The alternatives of `ty`, as a reader of `read` tells them apart: a
+    /// cut that spans several of the parts read is one alternative for each
+    /// way to miss it. `{k, v}` less `{:a, :x}`, read at both places, is the
+    /// pairs whose `k` is not `:a` beside the pairs `{:a, v}` whose `v` is not
+    /// `:x`. A cut that also spans a part not read says nothing about the
+    /// parts that are, since a value may miss it there, so it stays whole.
+    pub fn alternatives_read_at(&mut self, ty: Ty, read: &BTreeSet<Part>) -> Vec<Ty> {
+        self.projection_alternatives(ty)
+            .into_iter()
+            .flat_map(|alternative| self.split_cuts(alternative, read))
+            .collect()
+    }
+
+    fn split_cuts(&mut self, ty: Ty, read: &BTreeSet<Part>) -> Vec<Ty> {
+        let Some(pieces) = self.split_first_cut(ty, read) else {
+            return vec![ty];
+        };
+        let mut split = Vec::with_capacity(pieces.len());
+        for piece in pieces {
+            let piece = self.intern(piece);
+            if !self.is_empty(&piece) {
+                split.extend(self.split_cuts(piece, read));
+            }
+        }
+        split
+    }
+
+    fn split_first_cut(&mut self, ty: Ty, read: &BTreeSet<Part>) -> Option<Vec<Descr>> {
+        if self.has_vars(&ty) {
+            return None;
+        }
+        if let Some((held, cuts)) = self.descr(&ty).cut_tuple() {
+            let (held, cuts) = (held.clone(), cuts.to_vec());
+            let (at, places) = cuts.iter().enumerate().find_map(|(at, cut)| {
+                let places = self.cut_places(&held, cut)?;
+                splits(places.iter().map(|place| Part::Place(*place)), read).then_some((at, places))
+            })?;
+            return Some(self.miss_each_place(held, cuts, at, &places));
+        }
+        let (held, cuts) = self.descr(&ty).cut_map()?;
+        let (held, cuts) = (held.clone(), cuts.to_vec());
+        let (at, keys) = cuts.iter().enumerate().find_map(|(at, cut)| {
+            let keys = self.cut_keys(&held, cut)?;
+            splits(keys.iter().cloned().map(Part::Key), read).then_some((at, keys))
+        })?;
+        Some(self.miss_each_key(held, cuts, at, &keys))
+    }
+
+    fn miss_each_place(
+        &mut self,
+        mut held: TupleSig,
+        mut cuts: Vec<TupleSig>,
+        at: usize,
+        places: &[usize],
+    ) -> Vec<Descr> {
+        let cut = cuts.remove(at);
+        let mut pieces = Vec::with_capacity(places.len());
+        for &place in places {
+            let (ours, theirs) = (held.elems[place], cut.elems[place]);
+            let mut missed = held.clone();
+            missed.elems[place] = self.difference(ours, theirs);
+            pieces.push(Descr::of_tuple(missed, cuts.clone()));
+            held.elems[place] = self.intersect(ours, theirs);
+        }
+        pieces
+    }
+
+    fn miss_each_key(&mut self, mut held: MapSig, mut cuts: Vec<MapSig>, at: usize, keys: &[MapKey]) -> Vec<Descr> {
+        let cut = cuts.remove(at);
+        let mut pieces = Vec::with_capacity(keys.len());
+        for key in keys {
+            let (ours, theirs) = (held.field_at(key), cut.field_at(key));
+            let mut missed = held.clone();
+            missed.fields.insert(key.clone(), self.field_less(ours, theirs));
+            pieces.push(Descr::of_map(missed, cuts.clone()));
+            let shared = MapField {
+                ty: self.intersect(ours.ty, theirs.ty),
+                optional: ours.optional && theirs.optional,
+            };
+            held.fields.insert(key.clone(), shared);
+        }
+        pieces
+    }
+
+    fn field_less(&mut self, ours: MapField, theirs: MapField) -> MapField {
+        MapField {
+            ty: self.difference(ours.ty, theirs.ty),
+            optional: ours.optional && !theirs.optional,
+        }
+    }
+
     /// The functions a union of functions holds, one type each. Any other
     /// type, and a single function, is its own only member.
     pub fn callable_alternatives(&mut self, ty: Ty) -> Vec<Ty> {
@@ -4051,13 +4228,15 @@ impl Types {
         obligations
     }
 
-    /// The modules the types reachable from `roots` name under `__struct__`.
+    /// The modules the types reachable from `roots` name under `__struct__`,
+    /// to admit or to exclude.
     /// Whether one declares a struct is the world's to say.
     pub fn struct_modules(&self, roots: impl IntoIterator<Item = Ty>) -> BTreeSet<ModuleName> {
         let mut modules = BTreeSet::new();
         self.reachable_from(roots, |ty| {
             let records = self.descr(&ty).maps.iter().flat_map(|conj| conj.sigs());
-            modules.extend(records.filter_map(|sig| sig_struct(self.ctx(), sig)));
+            let fields = records.filter_map(|sig| sig.fields.get(&struct_module_key()));
+            modules.extend(fields.flat_map(|module| atom_modules(self.descr(&module.ty))));
         });
         modules
     }
@@ -5785,6 +5964,31 @@ fn struct_module_key() -> MapKey {
     MapKey::Atom(STRUCT_MODULE_FIELD.to_string())
 }
 
+/// Whether a cut at `parts` is missed in more than one way a reader of `read`
+/// sees.
+fn splits(parts: impl ExactSizeIterator<Item = Part>, read: &BTreeSet<Part>) -> bool {
+    parts.len() > 1 && parts.into_iter().all(|part| read.contains(&part))
+}
+
+/// Join each pair of plain clauses that differ at one key only, one of them
+/// without the key: the key is optional in the joined clause.
+fn fuse_absent_keys(clauses: &mut Vec<Conj<MapSig>>, absent: MapField) {
+    while let Some((kept, dropped, joined)) = next_absent_key_pair(clauses, absent) {
+        clauses[kept] = Conj::pos_of(joined);
+        clauses.remove(dropped);
+    }
+}
+
+fn next_absent_key_pair(clauses: &[Conj<MapSig>], absent: MapField) -> Option<(usize, usize, MapSig)> {
+    (0..clauses.len()).find_map(|left| {
+        let ours = axis::plain_sig(&clauses[left])?;
+        (left + 1..clauses.len()).find_map(|right| {
+            let theirs = axis::plain_sig(&clauses[right])?;
+            Some((left, right, ours.joined_at_an_absent_key(theirs, absent)?))
+        })
+    })
+}
+
 fn map_known_keys(d: &Descr) -> Vec<MapKey> {
     let mut keys = BTreeSet::new();
     for conj in &d.maps {
@@ -5872,7 +6076,7 @@ fn runtime_type_predicate_map_modules(cx: TyCtx<'_>, descr: &Descr) -> (bool, Fi
     let mut plain = false;
     let mut structs = FiniteSet::none();
     for clause in &descr.maps {
-        let (mut clause_plain, mut clause_structs) = clause
+        let (clause_plain, clause_structs) = clause
             .pos
             .iter()
             .map(|sig| map_module_axes(cx, sig.field_at(&struct_module_key())))
@@ -5880,32 +6084,6 @@ fn runtime_type_predicate_map_modules(cx: TyCtx<'_>, descr: &Descr) -> (bool, Fi
                 (true, FiniteSet::any()),
                 |(plain, structs), (sig_plain, sig_structs)| (plain && sig_plain, structs.intersect(&sig_structs)),
             );
-        for negative in &clause.neg {
-            // The test observes a map's module, not its fields. A negative
-            // naming any other field removes only part of what it names, so
-            // subtracting its module would under-admit. A limit on a kind of
-            // key is such a naming.
-            let limits_a_kind_of_key = negative.domains.tys().any(|ty| !cx.descr(&ty).is_full(cx));
-            match negative.fields.iter().next() {
-                None if !limits_a_kind_of_key => (clause_plain, clause_structs) = (false, FiniteSet::none()),
-                Some((key, module))
-                    if negative.fields.len() == 1
-                        && is_struct_module_key(key)
-                        && !module.optional
-                        && !limits_a_kind_of_key =>
-                {
-                    let (_, removed) = map_module_axes(cx, *module);
-                    if removed.cofinite && removed.values.is_empty() {
-                        clause_structs = FiniteSet::none();
-                    } else if !removed.cofinite {
-                        for name in &removed.values {
-                            clause_structs = runtime_type_predicate_remove(&clause_structs, name);
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
         plain |= clause_plain;
         structs = structs.union(&clause_structs);
     }
@@ -5914,8 +6092,9 @@ fn runtime_type_predicate_map_modules(cx: TyCtx<'_>, descr: &Descr) -> (bool, Fi
 
 /// For what a map holds under `__struct__`: whether the map may name no
 /// module, as it does when the key is absent or its value is not an atom, and
-/// the modules its atoms name. An atom that names no module, as `Elixir.` with
-/// no path does, widens to all.
+/// the modules its atoms name. An admitted atom that names no module, as
+/// `Elixir.` with no path does, widens to all; an excluded one takes no module
+/// away.
 fn map_module_axes(cx: TyCtx<'_>, field: MapField) -> (bool, FiniteSet<ModuleName>) {
     let module = cx.descr(&field.ty);
     let holds_a_non_atom = *module
@@ -5923,17 +6102,25 @@ fn map_module_axes(cx: TyCtx<'_>, field: MapField) -> (bool, FiniteSet<ModuleNam
             atoms: module.atoms.clone(),
             ..Descr::unbranded()
         };
-    let may_name_none = field.optional || holds_a_non_atom;
-    if module.atoms.cofinite {
-        return (may_name_none, FiniteSet::any());
-    }
-    let names: Option<Vec<ModuleName>> = module
+    let names: BTreeSet<ModuleName> = atom_modules(module).collect();
+    let modules = if module.atoms.cofinite {
+        FiniteSet::cofinite(names)
+    } else if names.len() == module.atoms.values.len() {
+        FiniteSet::finite(names)
+    } else {
+        FiniteSet::any()
+    };
+    (field.optional || holds_a_non_atom, modules)
+}
+
+/// The modules the atoms `descr` lists name, whether it admits or excludes
+/// them.
+fn atom_modules(descr: &Descr) -> impl Iterator<Item = ModuleName> + '_ {
+    descr
         .atoms
         .values
         .iter()
-        .map(|atom| ModuleName::from_atom_name(atom))
-        .collect();
-    (may_name_none, names.map_or_else(FiniteSet::any, FiniteSet::finite))
+        .filter_map(|atom| ModuleName::from_atom_name(atom))
 }
 
 fn runtime_type_predicate_list_shapes(descr: &Descr) -> FiniteSet<ListShape> {

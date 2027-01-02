@@ -1,0 +1,13 @@
+0
+11
+5
+:none
+:none
+0
+7
+:none
+:both
+{:held, :z}
+{:b, :n}
+{:b, :y}
+{:other, %{"k" => :x}}
