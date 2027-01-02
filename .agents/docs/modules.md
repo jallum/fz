@@ -844,8 +844,10 @@ or body reads the value nearest above the definition, as in Elixir. The
 expander rewrites the read `{:@, _, [{name, _, nil}]}` to that splice; a read
 of an attribute never set warns `lower/undefined-attribute` in Elixir's words
 and reads `nil`. A macro's quoted `@name` is read in the module the macro
-expands in. A nested module starts from its own namespace, so it reads only
-its own attributes. Fixtures `01785` and `01786` hold these.
+expands in. A nested module, or a `defimpl`, sees the aliases and imports of
+the module around it but none of its attributes: the read stops at the
+`__MODULE__` its own scope starts with (`NamespaceStore::lookup_attribute`).
+Fixtures `01785`, `01786` and `02588` hold these.
 
 What counts as written is decided by `written_literal` (`quoted_surface.rs`),
 for an attribute value (`is_written_literal`) and a `defstruct` field default

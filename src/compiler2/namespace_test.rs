@@ -1,5 +1,5 @@
-use super::namespace::ImportOf;
-use super::{BindingId, FunctionMap, ModuleId, ModuleMap, NamespaceStore, NamespaceSymbol, TypeName};
+use super::namespace::{ENCLOSING_MODULE, ImportOf};
+use super::{BindingId, FunctionMap, ModuleId, ModuleMap, NamespaceStore, NamespaceSymbol, QuotedSourceRoot, TypeName};
 
 #[test]
 fn compiler2_namespace_type_binding_coexists_with_a_value_of_the_same_name() {
@@ -370,4 +370,33 @@ fn compiler2_namespace_one_pass_shows_a_names_live_bindings_and_answers_for_an_i
         vec![(NamespaceSymbol::Function(kernel_max), Some(kernel))]
     );
     assert!(import.brings_in(2));
+}
+
+#[test]
+fn an_attribute_is_read_in_the_module_that_sets_it_and_not_in_one_inside_it() {
+    let mut modules = ModuleMap::new();
+    let mut functions = FunctionMap::new();
+    let mut namespaces = NamespaceStore::new();
+    let outer = modules.reference(crate::modules::identity::ModuleName::parse_dotted("Outer").unwrap());
+    let inner = modules.reference(crate::modules::identity::ModuleName::parse_dotted("Outer.Inner").unwrap());
+    let helper = functions.reference(outer, None, "helper", 0);
+
+    let in_outer = namespaces.bind(BindingId::END, ENCLOSING_MODULE, NamespaceSymbol::Module(outer));
+    let in_outer = namespaces.bind(in_outer, "helper", NamespaceSymbol::Function(helper));
+    let in_outer = namespaces.bind(in_outer, "@size", NamespaceSymbol::Splice(QuotedSourceRoot::empty()));
+    let in_inner = namespaces.bind(in_outer, ENCLOSING_MODULE, NamespaceSymbol::Module(inner));
+
+    assert!(namespaces.lookup_attribute(in_outer, "@size").is_some());
+    assert!(
+        namespaces.lookup_attribute(in_inner, "@size").is_none(),
+        "the outer module's attribute is not the inner one's"
+    );
+    assert_eq!(
+        namespaces.lookup(in_inner, "helper"),
+        Some(&NamespaceSymbol::Function(helper)),
+        "every other name of the outer module still reaches the inner one"
+    );
+
+    let set_in_inner = namespaces.bind(in_inner, "@size", NamespaceSymbol::Splice(QuotedSourceRoot::empty()));
+    assert!(namespaces.lookup_attribute(set_in_inner, "@size").is_some());
 }

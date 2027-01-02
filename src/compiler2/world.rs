@@ -2808,6 +2808,11 @@ impl World {
         self.namespaces.lookup(head, name).cloned()
     }
 
+    /// The value of the attribute bound as `name` in the module `head` stands in.
+    pub(crate) fn lookup_attribute(&self, head: Namespace, name: &str) -> Option<QuotedSourceRoot> {
+        self.namespaces.lookup_attribute(head, name).cloned()
+    }
+
     /// The named bindings in the chain from `head`, newest first.
     pub(crate) fn namespace_bindings(&self, head: Namespace) -> impl Iterator<Item = (&str, &NamespaceSymbol)> {
         self.namespaces.named(head)

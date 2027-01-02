@@ -1,0 +1,7 @@
+in the nested body: nil
+{1, 2}
+nil
+10
+nil
+{7, nil}
+3
