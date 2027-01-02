@@ -22,6 +22,15 @@
 //! every size the heap once needed. `Footprint` counts the epochs ended and
 //! the pages given back.
 //!
+//! A young tip of a trimmed class prefers resident pages to fresh space
+//! (`pool_alloc_at_least`): its own class when a block of it rests idle, else
+//! the nearest class with a warm idle block, larger first, and only then fresh
+//! space, whose every page faults on first touch. A tip is given back at the
+//! next collection, so a larger block holds nothing for long; old blocks are
+//! held until a major collection and are always their own class. Below the
+//! trimmed classes a block is a page or two, fresh costs no more than warm, and
+//! a tip takes the plain path.
+//!
 //! A region chunk is a pooled block of one more class, whose capacity and span
 //! are exactly `REGION_CHUNK_BYTES`, aligned to it, with no slack: a continuation
 //! region's compiled room test needs the window of a pointer to be the pointer
@@ -344,6 +353,22 @@ impl BlockPool {
         poisoned(p, capacity)
     }
 
+    /// The capacity a block of at least `capacity` bytes is best taken at: its
+    /// own class when a block of it rests idle, else the nearest class, larger
+    /// first, with a warm idle block, else its own (fresh space).
+    fn warm_capacity_at_least(&self, capacity: usize) -> usize {
+        match pooled_class(capacity) {
+            Some(idx) if self.free_lists[idx].is_empty() => {
+                let warm = |j: &usize| self.free_lists[*j].len() > self.cold[*j];
+                (idx + 1..REGION_CLASS)
+                    .find(warm)
+                    .or_else(|| (TRIM_FROM_CLASS..idx).rev().find(warm))
+                    .map_or(capacity, class_capacity)
+            }
+            _ => capacity,
+        }
+    }
+
     /// The block most recently freed to list `idx`, if any.
     fn take_idle(&mut self, idx: usize, capacity: usize) -> Option<*mut u8> {
         let list = &mut self.free_lists[idx];
@@ -623,6 +648,24 @@ thread_local! {
 /// A block of `capacity` bytes that is `age` from the moment it exists.
 pub(super) fn pool_alloc(capacity: usize, age: Age) -> *mut u8 {
     BLOCK_POOL.with(|p| p.borrow_mut().alloc(capacity, age))
+}
+
+/// An empty young tip of at least `capacity` bytes: for a trimmed class, its
+/// own class if a block of it rests idle, else the nearest warm idle block,
+/// larger first, else fresh space; below the trimmed classes, exactly
+/// `pool_alloc` of its own class.
+pub(super) fn pool_alloc_at_least(capacity: usize, age: Age) -> Block {
+    let capacity = if capacity < TRIM_FROM_CAPACITY {
+        capacity
+    } else {
+        BLOCK_POOL.with(|p| p.borrow().warm_capacity_at_least(capacity))
+    };
+    let start = pool_alloc(capacity, age);
+    Block {
+        start,
+        top: start,
+        capacity,
+    }
 }
 
 /// Returns a block to the pool. If the TLS pool has

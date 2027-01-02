@@ -246,7 +246,12 @@ saturating at the last entry, and an object above
 the next step parks alone. A wrong guess leaves at most about the overflow
 unused (`to_space_capacity_bytes` less `copied_bytes`). The blocks the copy filled become old, the
 from-space is released, and allocation continues in a fresh tip sized to the
-old bytes, at most the last table entry. After a minor collection `live_baseline` is the old bytes it had plus
+old bytes, at most the last table entry. A young tip of `TRIM_FROM_CAPACITY`
+(64 KiB) or more is taken by `pool_alloc_at_least`: its own class if a block of
+it rests idle, else the nearest warm idle block, larger first
+(`BlockPool::warm_capacity_at_least`), else fresh space. A smaller tip, and every
+old block, is `pool_alloc` of its own class. The collection budget, not the tip's
+capacity, decides when the next collection is due (`collect_at`). After a minor collection `live_baseline` is the old bytes it had plus
 the bytes copied; after a major collection it is the bytes copied.
 
 Compiled yield telemetry samples the slow path that builds the yield
