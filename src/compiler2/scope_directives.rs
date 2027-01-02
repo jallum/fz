@@ -71,15 +71,12 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
             self.bind_module_name(name, required_module);
         }
         self.namespace = self.world.bind_required_module(self.namespace, required_module);
-        let macros = if self.world.module_interface_revision(required_module).is_some() {
-            self.reads.push(FactKey::ModuleInterface(required_module));
-            let callables = self.world.module_interface(required_module).callables().to_vec();
-            self.selected_macros(import, &callables)?
-        } else if let Some(ImportSelection::Listed(only)) = import.only.as_ref() {
-            self.referenced_macros(import, required_module, only)
-        } else {
+        if self.world.module_interface_revision(required_module).is_none() {
             return Ok(Some(self.wait_for_module_interface(required_module)));
-        };
+        }
+        self.reads.push(FactKey::ModuleInterface(required_module));
+        let callables = self.world.module_interface(required_module).callables().to_vec();
+        let macros = self.selected_macros(import, &callables)?;
         for function in macros {
             self.namespace = self.world.bind_required_macro(self.namespace, function);
         }
@@ -130,27 +127,6 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
         }
     }
 
-    /// The macros an `only:` list names, as references to be resolved when the
-    /// module's interface is published.
-    fn referenced_macros(
-        &mut self,
-        import: &ImportForm,
-        module: ModuleId,
-        only: &[(String, usize)],
-    ) -> Vec<FunctionId> {
-        only.iter()
-            .map(|(name, arity)| {
-                self.world.reference_module_interface_callable(
-                    module,
-                    name.clone(),
-                    *arity,
-                    InterfaceCallableKind::Macro,
-                    Some(self.interface_requester(import.span)),
-                )
-            })
-            .collect()
-    }
-
     fn not_an_exported_macro(&self, import: &ImportForm, name: &str, arity: usize) -> FatalError {
         emit_job_diagnostic(
             self.telemetry,
@@ -198,9 +174,8 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
     /// `import M` brings in what `M` exports, `only:` and `except:` choosing,
     /// and replaces what an earlier import of `M` brought in. `except:` alone,
     /// where the scope already imports `M`, instead takes its names away from
-    /// what is imported. A module whose interface is not published yet can
-    /// still be imported by an `only:` list of names, which bind as references
-    /// to be resolved when it is.
+    /// what is imported. It waits for the interface whatever it selects, so the
+    /// names it binds are the same however often the scope is walked.
     fn apply_import(&mut self, import: &ImportForm) -> Result<Option<JobEffects>, FatalError> {
         let module = self.start(import)?;
         if let (None, Some(except)) = (&import.only, &import.except)
@@ -210,14 +185,24 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
             return Ok(None);
         }
         self.namespace = self.world.replace_imports_of(self.namespace, module);
-        if self.world.module_interface_revision(module).is_some() {
-            self.reads.push(FactKey::ModuleInterface(module));
-            self.bind_interface_imports(import, module)?;
+        if let Some(ImportSelection::Listed(only)) = &import.only
+            && self.world.is_prelude(self.source_owner)
+        {
+            self.bind_expected_imports(import, module, only);
             return Ok(None);
         }
-        let Some(ImportSelection::Listed(only)) = import.only.as_ref() else {
+        if self.world.module_interface_revision(module).is_none() {
             return Ok(Some(self.wait_for_module_interface(module)));
-        };
+        }
+        self.reads.push(FactKey::ModuleInterface(module));
+        self.bind_interface_imports(import, module)?;
+        Ok(None)
+    }
+
+    /// Binds the prelude's import of `Kernel`. Every module is defined on top of
+    /// the prelude, `Kernel` too, so the prelude cannot wait for it: each name
+    /// is a reference `Kernel`'s interface is expected to answer.
+    fn bind_expected_imports(&mut self, import: &ImportForm, module: ModuleId, only: &[(String, usize)]) {
         for (name, arity) in only {
             let function = self.world.reference_module_interface_callable(
                 module,
@@ -226,16 +211,14 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
                 InterfaceCallableKind::Callable,
                 Some(self.interface_requester(import.span)),
             );
-            let reference = self.world.function_ref(function).clone();
             let callable = ModuleInterfaceCallable {
                 function,
-                reference,
+                reference: self.world.function_ref(function).clone(),
                 kind: InterfaceCallableKind::Callable,
                 variadic: false,
             };
             self.bind_imported(module, &callable);
         }
-        Ok(None)
     }
 
     /// Leaves the names of `except` out of the import of `module` the scope

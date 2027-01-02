@@ -6632,6 +6632,8 @@ fn compiler2_lowering_rejects_unbound_local_function_refs_before_artifact_planni
 #[test]
 fn compiler2_import_only_exact_fn_refs_lower_as_function_ids_without_provider_bodies() {
     let tel = ConfiguredTelemetry::new();
+    let outputs = OutputCapture::new();
+    outputs.install(&tel);
     let bodies = LoweredBodyCapture::new();
     bodies.install(&tel);
     let functions = FunctionCapture::new();
@@ -6640,13 +6642,19 @@ fn compiler2_import_only_exact_fn_refs_lower_as_function_ids_without_provider_bo
     let mut compiler = Compiler2::new(tel);
     let source_owner = compiler.submit_code(CodeSubmission {
         name: Some("fixtures/import_only_exact_fn_ref.fz".to_string()),
-        text: "import Math, only: [add: 2]\ndef main(), do: &add/2\n".to_string(),
+        text: "defmodule User do\n  import Math, only: [add: 2]\n  def main(), do: &add/2\nend\ndefmodule Math do\n  def add(a, b), do: a + b\nend\n".to_string(),
     });
 
     assert_resolved(compiler.drive(), "first drive should index the exact fn-ref fixture");
+    let module_ids = module_indexed_ids(
+        &outputs
+            .take(Job::IndexCode(source_owner))
+            .expect("IndexCode job effects"),
+    );
+    let user_module = named_module_id(compiler.world(), &module_ids, "User");
     assert!(
-        compiler.demand(Job::ScopeCode(source_owner)),
-        "fixture scope should be demandable"
+        compiler.demand(Job::DefineModule(user_module)),
+        "the importing module should be demandable"
     );
     assert_resolved(compiler.drive(), "second drive should define the importing module");
 
@@ -22226,21 +22234,18 @@ fn compiler2_nested_modules_are_indexed_once_and_defined_on_demand() {
 }
 
 #[test]
-fn compiler2_import_only_keeps_provider_lazy_until_a_body_needs_it() {
+fn compiler2_import_only_defines_its_provider_and_compiles_none_of_its_bodies_until_one_is_called() {
     let tel = ConfiguredTelemetry::new();
     let outputs = OutputCapture::new();
     outputs.install(&tel);
     let functions = FunctionCapture::new();
     functions.install(&tel);
-    let modules = ModuleCapture::new();
-    modules.install(&tel);
 
     let mut compiler = Compiler2::new(tel);
     let source_owner = compiler.submit_code(CodeSubmission {
         name: Some("fixtures/import_only.fz".to_string()),
         text: include_str!("../../fixtures2/00045_import_only.fz").to_string(),
     });
-
     assert_resolved(compiler.drive(), "first drive should index import-only scope");
     let module_ids = module_indexed_ids(
         &outputs
@@ -22249,39 +22254,20 @@ fn compiler2_import_only_keeps_provider_lazy_until_a_body_needs_it() {
     );
     let user_module = named_module_id(compiler.world(), &module_ids, "User");
     assert!(
-        compiler.demand(Job::ScopeCode(source_owner)),
-        "explicit demand should enqueue root definition for import-only scope"
-    );
-    assert_resolved(compiler.drive(), "second drive should scope import-only modules");
-    assert_eq!(
-        functions
-            .all()
-            .into_iter()
-            .filter(|record| module_ids.contains(&record.module_id))
-            .count(),
-        0,
-        "root definition should not eagerly define project modules before their bodies are demanded"
-    );
-    assert!(
         compiler.demand(Job::DefineModule(user_module)),
-        "demanding User should enqueue the consumer module only"
+        "demanding User should enqueue the consumer module"
     );
-    assert_resolved(
-        compiler.drive(),
-        "third drive should define the consumer module without forcing the provider interface",
-    );
-    let mut names = functions
-        .all()
-        .into_iter()
-        .filter(|record| module_ids.contains(&record.module_id))
-        .filter(|record| !record.function_ref.is_named("__info__"))
-        .map(|record| (function_fq_name(&record, &modules), record.arity))
-        .collect::<Vec<_>>();
-    names.sort();
-    assert_eq!(
-        names,
-        vec![("User.run".to_string(), 0)],
-        "exact import-only publication should keep the provider lazy until a caller actually needs it: {names:?}"
+    assert_resolved(compiler.drive(), "the importing module should be defined");
+
+    let add = |arity| module_function_id(&functions, "Math", "add", arity);
+    let expanded = |function| {
+        !outputs
+            .stops_matching(|job| *job == Job::ExpandFunctionSource(function))
+            .is_empty()
+    };
+    assert!(
+        !expanded(add(1)) && !expanded(add(2)),
+        "an import reads the names its provider exports, not their bodies"
     );
 
     compiler.submit_root(RootSubmission {
@@ -22290,23 +22276,10 @@ fn compiler2_import_only_keeps_provider_lazy_until_a_body_needs_it() {
         arity: 0,
         need: ExecutableNeed::Value,
     });
-    assert_resolved(
-        compiler.drive(),
-        "rooting User.run should pull Math once the imported callable is actually needed",
-    );
-    let mut names = functions
-        .all()
-        .into_iter()
-        .filter(|record| module_ids.contains(&record.module_id))
-        .filter(|record| !record.function_ref.is_named("__info__"))
-        .map(|record| (function_fq_name(&record, &modules), record.arity))
-        .collect::<Vec<_>>();
-    names.sort();
+    assert_resolved(compiler.drive(), "User.run should compile the function it calls");
     assert!(
-        names.contains(&("Math.add".to_string(), 1))
-            && names.contains(&("Math.add".to_string(), 2))
-            && names.contains(&("User.run".to_string(), 0)),
-        "root demand should keep the exact imported callable lazy until use, then resolve it without guessing: {names:?}"
+        expanded(add(2)) && !expanded(add(1)),
+        "only the imported function that is called is compiled"
     );
 }
 
@@ -22975,7 +22948,7 @@ end
 }
 
 #[test]
-fn compiler2_import_only_missing_target_stays_lazy_until_interface_settlement() {
+fn compiler2_import_only_of_a_name_its_provider_does_not_export_is_refused_when_the_module_is_defined() {
     let tel = ConfiguredTelemetry::new();
     let capture = Capture::new();
     capture.install(&tel, &[]);
@@ -23007,13 +22980,13 @@ fn compiler2_import_only_missing_target_stays_lazy_until_interface_settlement() 
         compiler.demand(Job::DefineModule(user_module)),
         "demanding User should enqueue the consumer module only"
     );
-    assert_resolved(
-        compiler.drive(),
-        "missing exact import should stay latent until some later job actually settles the provider interface",
+    assert!(
+        matches!(compiler.drive(), DriveOutcome::Fatal { .. }),
+        "the import is refused whether or not anything has loaded its provider before"
     );
     assert!(
-        !capture.contains(&["fz", "diag", "error"]),
-        "exact import expectations should defer missing-export diagnostics until interface settlement",
+        capture.contains(&["fz", "diag", "error"]),
+        "the refusal is reported where the import is written"
     );
 }
 
