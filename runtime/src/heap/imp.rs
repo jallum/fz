@@ -37,8 +37,8 @@ use std::ptr::{copy, copy_nonoverlapping, read, write, write_bytes};
 use std::rc::Rc;
 use std::slice::{from_raw_parts, from_raw_parts_mut};
 
-/// A major collection runs once the old bytes exceed this multiple of what the
-/// last major collection left. A larger multiple copies the old generation less
+/// A major collection runs once the old bytes, on and off the heap, exceed this
+/// multiple of what the last major collection left. A larger multiple copies the old generation less
 /// often and lets more dead old data stay in memory: up to this multiple minus
 /// one times the live old bytes. Two holds at most as much dead data as live.
 pub(super) const MAJOR_GROWTH_FACTOR: usize = 2;
@@ -246,6 +246,12 @@ impl Heap {
     /// frames the holder keeps outside the heap.
     fn live_total(&self) -> usize {
         self.live_baseline + self.outside_baseline_slots as usize * 16
+    }
+
+    /// The bytes only a major collection can free: the live total, and the
+    /// off-heap binary bytes the heap's old BinRefs hold, live or dead.
+    fn old_bytes(&self) -> usize {
+        self.live_total() + self.binary_budget.held_binary_bytes()
     }
 
     /// Bump-only allocator. Rounds `size` up to 16 and advances `bump_top`.
@@ -1517,13 +1523,14 @@ impl Heap {
         unsafe { self.tip.end.offset_from(self.tip.top) as usize }
     }
 
-    /// The generation the next collection takes: major once the old bytes have
-    /// outgrown what the last major collection left by `MAJOR_GROWTH_FACTOR`,
-    /// minor otherwise. A heap with no major collection yet is measured against
-    /// half the smallest tip, so a heap with nothing old is always minor.
+    /// The generation the next collection takes: major once the old bytes, on
+    /// and off the heap, have outgrown what the last major collection left by
+    /// `MAJOR_GROWTH_FACTOR`, minor otherwise. A heap with no major collection
+    /// yet is measured against half the smallest tip, so a heap with nothing
+    /// old is always minor.
     pub(crate) fn next_generation(&self) -> Generation {
         let reference = self.old_after_last_major.max(SIZE_TABLE[0] / 2);
-        if self.live_total() > MAJOR_GROWTH_FACTOR * reference {
+        if self.old_bytes() > MAJOR_GROWTH_FACTOR * reference {
             Generation::Major
         } else {
             Generation::Minor
@@ -1668,7 +1675,7 @@ impl Heap {
                 self.old_cell_bytes = copied.cells as usize * 16;
                 self.live_baseline = stats.copied_bytes as usize;
                 self.old_objects = copied.kept();
-                self.old_after_last_major = self.live_total();
+                self.old_after_last_major = self.old_bytes();
             }
             Generation::Minor => {
                 self.old_cell_bytes += copied.cells as usize * 16;

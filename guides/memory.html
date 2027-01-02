@@ -678,7 +678,10 @@ collection takes only the young blocks as from-space; old blocks stay where they
 are and are not traced through, because nothing old points at anything young. A
 <strong>major</strong> collection takes every block. A heap goes major when its
 old bytes exceed twice what the last major left (and never while it has nothing
-old); otherwise it is minor. The <code>fz.runtime.gc</code> event reports which
+old); otherwise it is minor. The old bytes include the off-heap bytes of the
+shared binaries the old generation holds, live or dead: only a major collection
+frees a binary that died old, so a process that keeps promoting binaries it
+then drops reaches its major collection by their bytes, though its heap barely grows. The <code>fz.runtime.gc</code> event reports which
 it was in <code>generation</code>.</p>
 
 <pre>
