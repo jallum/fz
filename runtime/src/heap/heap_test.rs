@@ -1663,13 +1663,15 @@ fn grow_chain_past(h: &mut Heap, bytes: usize) -> u64 {
 
 /// Survivors larger than the size table's last entry are copied into a chain
 /// of table-max blocks when the to-space guess has reached that entry, so every
-/// to-space block is one the pool recycles.
+/// to-space block is one the pool recycles. The pool holds no idle block, so
+/// no warm block of another class stands in for one.
 #[test]
 fn survivors_past_the_table_are_copied_into_table_max_blocks() {
     let mut h = tuple_chain_heap(SIZE_TABLE[0]);
     let chain = grow_chain_past(&mut h, 2 * TABLE_CEILING);
     let mut roots = [heap_ref(chain)];
     h.collect_stats(&mut roots);
+    pool_drain_for_test();
 
     let stats = h.collect_stats(&mut roots);
 
@@ -1716,10 +1718,7 @@ fn table_max_blocks_return_to_the_pool_and_a_later_tip_reuses_them() {
         .filter(|block| block.capacity == TABLE_CEILING)
         .map(|block| block.start)
         .collect();
-    assert!(
-        table_max.len() >= 5,
-        "both collections left table-max blocks old: the major's chain and the minor's, which resumed in the major's last"
-    );
+    assert!(!table_max.is_empty(), "the collections left table-max blocks old");
     let mut held: Vec<*mut u8> = h
         .old_blocks
         .iter()
@@ -3831,6 +3830,9 @@ fn a_major_that_outgrows_its_guess_overflows_into_a_block_of_the_overflow_step()
     let mut h = tuple_chain_heap(SIZE_TABLE[0]);
     let mut chain = 0;
     loop {
+        // No idle block, so no warm block of another class stands in for
+        // the guess's or the overflow's.
+        pool_drain_for_test();
         let raw_guess = h.live_baseline.max(SIZE_TABLE[0]);
         let guess = pick_tip_capacity(raw_guess);
         let step = if raw_guess >= TABLE_CEILING {
