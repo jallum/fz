@@ -512,10 +512,16 @@ over quiesced ground; neither starts a need, so a round that settles nothing new
 is a genuine stall, and the drive then reports `DriveOutcome::Resolved` when
 no waiters remain or `DriveOutcome::Unresolved` otherwise. Separately,
 `[fz, compiler2, drive, timed_out]` fires
-when a deadline passed to `drive` elapses mid-agenda, before any stall pass
+when the drive thread has run for the CPU time passed to `drive` (the limit counts
+CPU, not the wall clock; a drive younger than the limit in wall time never reads
+the thread clock) mid-agenda, before any stall pass
 runs. It carries only the independently semantic raw configured timeout;
 `pending_jobs` and `jobs_ran` belong to the drive span's raw `TimedOut`
 outcome. JSON and test handlers derive `timeout_ms` during the callback.
+`[fz, compiler2, drive, cpu]` fires once at the end of every drive, however it
+ended, with `DriveCpu`: the CPU time the drive's thread ran (JSON `cpu_ns`),
+beside the span's wall `elapsed_ns`, so a slow runner reads differently from a
+heavier compile.
 `[fz, compiler2, drive, failed_unsettled]` fires when a product pull, a job or
 a budget fails while jobs are queued or a request is suspended: the standing
 refusals are not reported because they may still be withdrawn. Its raw payload

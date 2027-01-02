@@ -191,6 +191,8 @@ struct CompileSpend {
     drive_stops: Vec<DriveStop>,
     /// The limit a `drive.timed_out` event carried, in milliseconds.
     drive_limit_ms: Option<u64>,
+    /// The CPU time each drive's thread ran, from `[fz, compiler2, drive, cpu]`.
+    drive_cpu_ns: Vec<u64>,
 }
 
 /// A `drive` span's stop: the wall time the drive took and how it ended.
@@ -206,6 +208,7 @@ const REQUESTED_LINE: &str = r#"{"name":["fz","compiler2","pull","product","requ
 const APPLIED_LINE: &str = r#"{"name":["fz","compiler2","work_graph","applied"]"#;
 const DRIVE_FINISHED_LINE: &str = r#"{"name":["fz","compiler2","pull","drive","finished"]"#;
 const DRIVE_TIMED_OUT_LINE: &str = r#"{"name":["fz","compiler2","drive","timed_out"]"#;
+const DRIVE_CPU_LINE: &str = r#"{"name":["fz","compiler2","drive","cpu"]"#;
 const DRIVE_SPAN_STOP_PREFIX: &str = r#"{"name":["fz","compiler2","drive"],"#;
 
 fn read_compile_spend(trace: &Path) -> CompileSpend {
@@ -217,6 +220,7 @@ fn read_compile_spend(trace: &Path) -> CompileSpend {
         reads_handed: 0,
         drive_stops: Vec::new(),
         drive_limit_ms: None,
+        drive_cpu_ns: Vec::new(),
     };
     for line in lines.lines() {
         let line = line.expect("telemetry line is UTF-8");
@@ -242,6 +246,13 @@ fn read_compile_spend(trace: &Path) -> CompileSpend {
                 jobs_ran: outcome["jobs_ran"].as_u64(),
                 pending_jobs: outcome["pending_jobs"].as_u64(),
             });
+        } else if line.starts_with(DRIVE_CPU_LINE) {
+            let event: serde_json::Value = serde_json::from_str(&line).expect("drive cpu event is JSON");
+            spend.drive_cpu_ns.push(
+                event["metadata"]["cpu"]["cpu_ns"]
+                    .as_u64()
+                    .expect("drive.cpu carries cpu_ns"),
+            );
         } else if line.starts_with(DRIVE_TIMED_OUT_LINE) {
             let event: serde_json::Value = serde_json::from_str(&line).expect("timed_out event is JSON");
             spend.drive_limit_ms = event["metadata"]["timeout"]["timeout_ms"].as_u64();
@@ -260,10 +271,11 @@ fn read_compile_spend(trace: &Path) -> CompileSpend {
 /// workflow prints the file after the coverage step, passing or failing.
 const DRIVE_TIME_REPORT: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/distiller_compile_drive_time.md");
 
-/// The line the job summary shows for a compile's drive: the wall time it took,
-/// beside the work it did, so a slow runner and a heavier compile read differently.
-/// A drive that hit its wall-clock limit reports that too, with the limit and the
-/// jobs it had run and left, since that is the run whose time is most wanted.
+/// The line the job summary shows for a compile's drive: the wall time it took
+/// and the CPU its thread ran, beside the work it did, so a slow runner and a
+/// heavier compile read differently. The limit counts the CPU. A drive that hit
+/// it reports that too, with the limit and the jobs it had run and left, since
+/// that is the run whose time is most wanted.
 fn drive_time_report(spend: &CompileSpend) -> String {
     let [stop] = &spend.drive_stops[..] else {
         panic!(
@@ -271,19 +283,28 @@ fn drive_time_report(spend: &CompileSpend) -> String {
             spend.drive_stops.len()
         )
     };
+    let [cpu_ns] = spend.drive_cpu_ns[..] else {
+        panic!(
+            "one drive cpu reading per compile, got {} readings",
+            spend.drive_cpu_ns.len()
+        )
+    };
     let work = format!(
         "{} requests, {} derivations, {} reads handed",
         spend.requests, spend.derivations, spend.reads_handed
     );
     let seconds = stop.elapsed_ns as f64 / 1e9;
+    let cpu = cpu_ns as f64 / 1e9;
     if stop.status != "timed_out" {
-        return format!("- the distiller's compile (`fz2 interp`): drive wall time {seconds:.2} s; {work}\n");
+        return format!(
+            "- the distiller's compile (`fz2 interp`): drive wall time {seconds:.2} s, CPU time {cpu:.2} s; {work}\n"
+        );
     }
     let limit_ms = spend.drive_limit_ms.expect("a timed-out drive records its limit");
     let jobs_ran = stop.jobs_ran.expect("a timed-out drive records the jobs it ran");
     let pending = stop.pending_jobs.expect("a timed-out drive records the jobs it left");
     format!(
-        "- the distiller's compile (`fz2 interp`): drive TIMED OUT at {seconds:.2} s of its {limit_ms} ms limit; {jobs_ran} jobs ran, {pending} pending; {work}\n"
+        "- the distiller's compile (`fz2 interp`): drive TIMED OUT at {cpu:.2} s CPU ({seconds:.2} s wall) of its {limit_ms} ms CPU limit; {jobs_ran} jobs ran, {pending} pending; {work}\n"
     )
 }
 
@@ -465,8 +486,8 @@ fn a_move_cannot_raise_the_number_of_drives_allowed() {
     read_ceiling_moves(&dir);
 }
 
-/// A trace's drive span says how long the drive took; the report puts that beside
-/// the work the same trace counts, so the job summary of a slow runner can be told
+/// A trace's drive span says how long the drive took and its cpu event how much of
+/// that the thread ran; the report puts both beside the work the same trace counts, so the job summary of a slow runner can be told
 /// from that of a heavier compile.
 #[test]
 fn the_drive_time_report_reads_the_drive_span_of_a_trace() {
@@ -476,13 +497,14 @@ fn the_drive_time_report_reads_the_drive_span_of_a_trace() {
         concat!(
             r#"{"name":["fz","compiler2","drive"],"time_ns":10,"kind":"span_start","span_id":1,"parent_span_id":0,"measurements":{},"metadata":{}}"#, "\n",
             r#"{"name":["fz","compiler2","pull","product","requested"],"time_ns":20,"kind":"event","span_id":0,"parent_span_id":0,"measurements":{},"metadata":{}}"#, "\n",
+            r#"{"name":["fz","compiler2","drive","cpu"],"time_ns":12500000025,"kind":"event","span_id":1,"parent_span_id":0,"measurements":{},"metadata":{"cpu":{"opaque_type":"fz::compiler2::product_drive::cpu_spend::DriveCpu","cpu_ns":11250000000}}}"#, "\n",
             r#"{"name":["fz","compiler2","drive"],"time_ns":12500000030,"kind":"span_stop","span_id":1,"parent_span_id":0,"elapsed_ns":12500000020,"measurements":{"elapsed_ns":12500000020},"metadata":{"outcome":{"opaque_type":"fz_engine::scheduler::DriveOutcome","status":"resolved"}}}"#, "\n",
         ),
     )
     .expect("write a trace");
     assert_eq!(
         drive_time_report(&read_compile_spend(&trace)),
-        "- the distiller's compile (`fz2 interp`): drive wall time 12.50 s; 1 requests, 0 derivations, 0 reads handed\n"
+        "- the distiller's compile (`fz2 interp`): drive wall time 12.50 s, CPU time 11.25 s; 1 requests, 0 derivations, 0 reads handed\n"
     );
 }
 
@@ -493,7 +515,7 @@ fn the_drive_time_report_says_when_the_drive_hit_its_limit() {
     let spend = read_compile_spend(Path::new(DRIVE_TIMED_OUT_TRACE));
     let report = drive_time_report(&spend);
     assert!(
-        report.starts_with("- the distiller's compile (`fz2 interp`): drive TIMED OUT at 0.00 s of its 0 ms limit; 0 jobs ran, 2 pending;"),
+        report.starts_with("- the distiller's compile (`fz2 interp`): drive TIMED OUT at 0.00 s CPU (0.00 s wall) of its 0 ms CPU limit; 0 jobs ran, 2 pending;"),
         "the report names the stop, the limit and the jobs: {report}"
     );
 }

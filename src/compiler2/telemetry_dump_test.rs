@@ -194,7 +194,7 @@ fn jsonl_backend_records_compiler2_drive_timeouts() {
         .run_root_interp(root)
         .expect_err("zero drive timeout should abort before compiler work runs");
     assert!(
-        error.to_string().contains("exceeded 0 ms drive limit"),
+        error.to_string().contains("exceeded 0 ms CPU drive limit"),
         "timeout should surface through the compiler entrypoint, got: {error}"
     );
 
@@ -206,5 +206,46 @@ fn jsonl_backend_records_compiler2_drive_timeouts() {
     assert!(
         log.contains("\"timeout_ms\":0"),
         "drive timeout telemetry should record the configured timeout in milliseconds:\n{log}"
+    );
+    assert!(
+        log.contains("\"name\":[\"fz\",\"compiler2\",\"drive\",\"cpu\"]"),
+        "a drive that hit its limit says how much CPU it had spent:\n{log}"
+    );
+}
+
+/// The limit counts CPU time, so every drive says how much it spent: the
+/// job summary of a slow runner can then be read against the limit.
+#[test]
+fn jsonl_backend_records_the_cpu_every_drive_spends() {
+    let (buf, writer) = vec_writer();
+    let tel = ConfiguredTelemetry::new();
+    JsonlBackend::new_writer(writer).install(&tel);
+
+    let mut compiler = Compiler2::new(tel);
+    compiler.submit_code(CodeSubmission {
+        name: Some("cpu_main.fz".to_string()),
+        text: "def main(), do: 0\n".to_string(),
+    });
+    let root = compiler.submit_root(RootSubmission {
+        module_name: None,
+        name: "main".to_string(),
+        arity: 0,
+        need: ExecutableNeed::Value,
+    });
+    compiler.run_root_interp(root).expect("the program runs");
+
+    let log = String::from_utf8(buf.borrow().clone()).expect("jsonl log should stay utf-8");
+    let drives = log
+        .matches("\"name\":[\"fz\",\"compiler2\",\"drive\"],\"time_ns\"")
+        .count()
+        / 2;
+    let cpu_lines: Vec<_> = log
+        .lines()
+        .filter(|line| line.starts_with("{\"name\":[\"fz\",\"compiler2\",\"drive\",\"cpu\"]"))
+        .collect();
+    assert_eq!(cpu_lines.len(), drives, "one cpu reading per drive:\n{log}");
+    assert!(
+        cpu_lines.iter().all(|line| line.contains("\"cpu_ns\":")),
+        "each carries the nanoseconds the drive's thread ran: {cpu_lines:?}"
     );
 }
