@@ -487,8 +487,10 @@ flagged (Elixir stays silent there); a guard that is more than a type test
 (<code>f(x) when x &gt; 0</code>) covers nothing, and a type-test guard that
 actually partitions the input (<code>f(x) when is_integer(x)</code> beside
 <code>f(x) when is_atom(x)</code>) is never mistaken for overlap. The warning is <code>type/redundant-clause</code>,
-worded the way Elixir words the same warning: "this clause cannot match
-because a previous clause at line N always matches".</p>
+in Elixir's words: "this clause for g/1 cannot match because a previous clause
+at line N always matches" after a clause that takes anything, and "this clause
+cannot match because a previous clause at line N matches the same pattern as
+this clause" after one that does not.</p>
 
 <p>Receive is the odd-looking one only because the scheduler has to run
 the dispatch plan against mailbox messages over time. The decision language

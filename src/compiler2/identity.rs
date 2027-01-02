@@ -855,7 +855,7 @@ impl FunctionMap {
     /// is tracked by the rescope that reads the new source — nothing has to
     /// notice that it changed. Two contradicting declarations inside one module
     /// never reach here: grouping the quoted surface refuses them first, as
-    /// `parse/mixed-function-visibility`.
+    /// `resolve/duplicate-function`.
     pub fn declare_kind(&mut self, id: FunctionId, kind: DeclaredCallableKind) {
         self.declared_kinds[id.0 as usize] = Some(kind);
     }

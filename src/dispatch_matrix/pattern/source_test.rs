@@ -103,13 +103,7 @@ fn a_plan_over_a_subset_of_rows_finds_each_body_by_its_id() {
 fn a_redundant_row_with_sparse_body_ids_is_named_by_its_position() {
     let patterns = SourcePatternRows::lexical(1, vec![row(vec![Pattern::Wildcard], 4), row(vec![Pattern::Int(42)], 9)]);
 
-    assert_eq!(
-        redundant_rows(&patterns),
-        vec![RedundantRow {
-            row: 1,
-            always_matches: 0
-        }]
-    );
+    assert_eq!(redundant_rows(&patterns), vec![RedundantRow { row: 1, covered_by: 0 }]);
 }
 
 fn miss_row(pattern: Pattern) -> PatternRow<Ty> {
@@ -190,13 +184,7 @@ fn neither_a_miss_row_nor_the_row_behind_it_is_redundant() {
 fn a_miss_row_may_be_the_row_that_covers_a_redundant_one() {
     let patterns = SourcePatternRows::lexical(1, vec![miss_row(Pattern::Wildcard), row(vec![Pattern::Int(42)], 0)]);
 
-    assert_eq!(
-        redundant_rows(&patterns),
-        vec![RedundantRow {
-            row: 1,
-            always_matches: 0
-        }]
-    );
+    assert_eq!(redundant_rows(&patterns), vec![RedundantRow { row: 1, covered_by: 0 }]);
 }
 
 #[test]
@@ -204,13 +192,7 @@ fn unreachable_row_after_wildcard_detected() {
     let patterns = SourcePatternRows::lexical(1, vec![row(vec![Pattern::Wildcard], 0), row(vec![Pattern::Int(42)], 1)]);
 
     let redundant = redundant_rows(&patterns);
-    assert_eq!(
-        redundant,
-        vec![RedundantRow {
-            row: 1,
-            always_matches: 0
-        }]
-    );
+    assert_eq!(redundant, vec![RedundantRow { row: 1, covered_by: 0 }]);
 }
 
 #[test]
@@ -256,7 +238,7 @@ fn unguarded_wildcard_still_dominates_after_guarded_row() {
     );
 
     assert_eq!(redundant_positions(&patterns), vec![2]);
-    assert_eq!(redundant_rows(&patterns)[0].always_matches, 1);
+    assert_eq!(redundant_rows(&patterns)[0].covered_by, 1);
 }
 
 #[test]
@@ -269,13 +251,7 @@ fn guarded_row_unreachable_under_unguarded_cover() {
         ],
     );
 
-    assert_eq!(
-        redundant_rows(&patterns),
-        vec![RedundantRow {
-            row: 1,
-            always_matches: 0
-        }]
-    );
+    assert_eq!(redundant_rows(&patterns), vec![RedundantRow { row: 1, covered_by: 0 }]);
 }
 
 #[test]

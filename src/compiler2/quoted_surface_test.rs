@@ -94,12 +94,9 @@ fn compiler2_quoted_surface_rejects_mixed_def_and_defp_clauses() {
 
     let error =
         read_scope_surface(&root, &sources).expect_err("one function group cannot mix public and private clauses");
-    assert_eq!(
-        error.user_code(),
-        Some(crate::diag::codes::PARSE_MIXED_FUNCTION_VISIBILITY)
-    );
+    assert_eq!(error.user_code(), Some(crate::diag::codes::RESOLVE_DUPLICATE_FUNCTION));
     assert!(
-        error.to_string().contains("mixes `def` and `defp`"),
+        error.to_string().contains("defp same/1 already defined as def"),
         "diagnostic should name both conflicting heads: {error}"
     );
 }

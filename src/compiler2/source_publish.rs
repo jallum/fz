@@ -1349,7 +1349,9 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             Evaluated::Value(value) => value,
             Evaluated::Blocked(effects) => return Ok(Some(*effects)),
         };
-        self.require_documentation_value(attribute, &value)?;
+        if let Some(effects) = self.refuse_undocumenting_value(attribute, &value)? {
+            return Ok(Some(effects));
+        }
         let kind = value.cursor().root().value_kind();
         if is_documentation_attribute(&attribute.name) && kind == ValueKind::LIST {
             return Ok(None);
@@ -1431,25 +1433,33 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
 
     /// A documentation attribute holds a binary, `false`, `nil` or a keyword
     /// list; any other value is the author's error, reported as Elixir does.
-    fn require_documentation_value(
-        &self,
+    fn refuse_undocumenting_value(
+        &mut self,
         attribute: &AttributeForm,
         value: &QuotedSourceRoot,
-    ) -> Result<(), FatalError> {
+    ) -> Result<Option<JobEffects>, FatalError> {
         if !is_documentation_attribute(&attribute.name) {
-            return Ok(());
+            return Ok(None);
         }
         let valid = is_documentation_value(&value.cursor())
             .map_err(|error| emit_surface_read_error(self.telemetry, "documentation attribute read failed", &error))?;
         if valid {
-            return Ok(());
+            return Ok(None);
         }
+        let inspected = match self.evaluate_at_definition(value, INSPECT, attribute.span)? {
+            Evaluated::Value(inspected) => inspected,
+            Evaluated::Blocked(effects) => return Ok(Some(*effects)),
+        };
+        let inspected = inspected
+            .cursor()
+            .utf8_binary_text()
+            .map_err(|error| emit_surface_read_error(self.telemetry, "inspected value read failed", &error))?;
         Err(emit_job_diagnostic(
             self.telemetry,
             Diagnostic::error(
                 codes::LOWER_INVALID_DOCUMENTATION,
                 format!(
-                    "@{} is a built-in module attribute for documentation. It should be either false, nil, a string, or a keyword list",
+                    "@{} is a built-in module attribute for documentation. It should be either false, nil, a string, or a keyword list, got: {inspected}",
                     attribute.name
                 ),
                 attribute.span,
@@ -2329,6 +2339,9 @@ fn build_script_main(statements: &[StatementForm], span: Span) -> FunctionForm {
 /// as Elixir's `Kernel.Utils.defstruct` does.
 const DEFSTRUCT_FIELDS: Evaluation = Evaluation::Escape("Kernel.Utils", "defstruct_fields");
 const MACRO_ESCAPE: Evaluation = Evaluation::Escape("Macro", "escape");
+/// A string is its own quoted code, so the text `inspect/1` gives is read back
+/// as it is.
+const INSPECT: Evaluation = Evaluation::Escape("Kernel", "inspect");
 
 /// The function a program's first process starts in.
 pub(crate) const PROGRAM_ENTRY: &str = "__entry__";
@@ -2481,10 +2494,7 @@ fn module_info_match_clause(
 fn defined_again(later: &FunctionForm, later_kind: &str, first: &FunctionForm, first_kind: &str) -> Diagnostic {
     Diagnostic::error(
         codes::RESOLVE_DUPLICATE_FUNCTION,
-        format!(
-            "{later_kind} {}/{} already defined as {first_kind}",
-            later.name, later.arity
-        ),
+        super::source_diagnostics::defined_as_another_kind(later_kind, &later.name, later.arity, first_kind),
         later.span,
     )
     .with_secondary(first.span, "first defined here")

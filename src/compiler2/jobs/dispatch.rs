@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use super::super::dispatch_reachability::{pinned_ty, project_subject};
 use super::super::drive::{FactKey, JobEffects, current_uses, emit_job_diagnostic};
-use super::super::identity::{FunctionId, FunctionSource};
+use super::super::identity::{FunctionId, FunctionOrigin, FunctionSource};
 use super::super::namespace::{Namespace, NamespaceSymbol};
 use super::super::types::Ty;
 use super::super::world::{BareUser, World};
@@ -161,7 +161,7 @@ pub(super) fn plan_entry_dispatch(
         });
     }
 
-    let denotation = world.function_ref(function);
+    let denotation = world.function_ref(function).denotation.clone();
     let (module, name) = denotation.elixir_module_and_name();
     let no_clause = LastResort::function_clause(module, name, denotation.arity as u32);
     let source_patterns = entry_source_patterns(world, function, &source, &surface).raising(no_clause);
@@ -185,12 +185,20 @@ pub(super) fn plan_entry_dispatch(
             &plan,
             &mut resolver,
         );
+        let written_name = match &denotation.origin {
+            FunctionOrigin::Named { name, .. } => Some(name.as_str()),
+            FunctionOrigin::Generated { .. } => None,
+        };
         for redundant in redundant_rows {
-            let always_matches_span = surface.clauses[redundant.always_matches].span;
-            let always_matches_line = world.source_map().borrow().locate(always_matches_span).line;
+            let covering_span = surface.clauses[redundant.covered_by].span;
+            let covering = super::super::source_diagnostics::CoveringClause {
+                line: world.source_map().borrow().locate(covering_span).line,
+                always_matches: source_patterns.rows[redundant.covered_by].always_matches(),
+            };
             let diagnostic = super::super::source_diagnostics::redundant_clause_diagnostic(
                 surface.clauses[redundant.row].span,
-                always_matches_line,
+                &covering,
+                written_name.map(|name| (name, surface.arity())),
             );
             super::super::drive::ExecutionContext::new(world, tel).emit_warning_once(diagnostic);
         }

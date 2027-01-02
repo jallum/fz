@@ -1,4 +1,4 @@
-warning[type/redundant-clause]: this clause cannot match because a previous clause at line 7 always matches
+warning[type/redundant-clause]: this clause for __struct__/0 cannot match because a previous clause at line 7 always matches
   --> fixtures/00881_a_struct_modules_own_struct_function_adds_a_clause_that_never_matches.fz:4:3
    |
 4 |   def __struct__(), do: %{x: 1}

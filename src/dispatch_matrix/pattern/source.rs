@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{Expr, Pattern, Spanned, Var};
+use crate::fast_hash::HashSet;
 use crate::source::Span;
 
 use super::{PatternDispatchPlan, PatternPinnedInput, PatternSubjectRef, PinnedKind};
@@ -26,6 +27,28 @@ impl<TypeHandle> PatternRow<TypeHandle> {
             RowTarget::Body(body) => Some(body),
             RowTarget::Miss => None,
         }
+    }
+
+    /// Whether the row matches whatever it is given: it has no guard and asks
+    /// nothing of its inputs.
+    pub(crate) fn always_matches(&self) -> bool {
+        let mut bound = HashSet::default();
+        self.guard.is_none()
+            && self
+                .patterns
+                .iter()
+                .all(|pattern| asks_nothing(&pattern.node, &mut bound))
+    }
+}
+
+/// Whether `pattern` matches every value. A name `bound` already holds asks
+/// that the two values be equal.
+fn asks_nothing<'a>(pattern: &'a Pattern, bound: &mut HashSet<&'a Var>) -> bool {
+    match pattern {
+        Pattern::Wildcard => true,
+        Pattern::Var(var) => bound.insert(var),
+        Pattern::Both(left, right) => asks_nothing(&left.node, bound) && asks_nothing(&right.node, bound),
+        _ => false,
     }
 }
 
@@ -323,7 +346,7 @@ pub(crate) fn direct_bitfield_bindings(pattern: &Pattern) -> Vec<Var> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct RedundantRow {
     pub(crate) row: usize,
-    pub(crate) always_matches: usize,
+    pub(crate) covered_by: usize,
 }
 
 /// Rows whose bodies `plan` proves no path reaches because earlier rows
@@ -350,7 +373,7 @@ pub(crate) fn find_redundant_rows_with_resolver<TypeHandle: Clone + PartialEq + 
         .filter(|(_, body)| !reached.contains(body))
         .filter_map(|(row, body)| {
             earliest_row_that_already_matches(patterns, row, body, resolver)
-                .map(|always_matches| RedundantRow { row, always_matches })
+                .map(|covered_by| RedundantRow { row, covered_by })
         })
         .collect()
 }

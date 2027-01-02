@@ -1,32 +1,32 @@
-warning[type/redundant-clause]: this clause cannot match because a previous clause at line 6 always matches
+warning[type/redundant-clause]: this clause cannot match because a previous clause at line 6 matches the same pattern as this clause
   --> fixtures/02558_a_semicolon_may_be_followed_by_a_clause_that_takes_no_arguments.fz:1:14
    |
 1 | f = fn -> 0; -> 1 end
    |              ^^^^ unreachable
    |
 
-warning[type/redundant-clause]: this clause cannot match because a previous clause at line 9 always matches
+warning[type/redundant-clause]: this clause cannot match because a previous clause at line 9 matches the same pattern as this clause
   --> fixtures/02558_a_semicolon_may_be_followed_by_a_clause_that_takes_no_arguments.fz:5:3
    |
 5 |   -> :second end
    |   ^^^^^^^^^^ unreachable
    |
 
-warning[type/redundant-clause]: this clause cannot match because a previous clause at line 13 always matches
+warning[type/redundant-clause]: this clause cannot match because a previous clause at line 13 matches the same pattern as this clause
   --> fixtures/02558_a_semicolon_may_be_followed_by_a_clause_that_takes_no_arguments.fz:9:5
    |
 9 |   ; -> :second end
    |     ^^^^^^^^^^ unreachable
    |
 
-warning[type/redundant-clause]: this clause cannot match because a previous clause at line 17 always matches
+warning[type/redundant-clause]: this clause cannot match because a previous clause at line 17 matches the same pattern as this clause
   --> fixtures/02558_a_semicolon_may_be_followed_by_a_clause_that_takes_no_arguments.fz:12:25
    |
 12 | three = fn -> a = 3; a; -> 1; -> 2 end
    |                         ^^^^ unreachable
    |
 
-warning[type/redundant-clause]: this clause cannot match because a previous clause at line 17 always matches
+warning[type/redundant-clause]: this clause cannot match because a previous clause at line 17 matches the same pattern as this clause
   --> fixtures/02558_a_semicolon_may_be_followed_by_a_clause_that_takes_no_arguments.fz:12:31
    |
 12 | three = fn -> a = 3; a; -> 1; -> 2 end

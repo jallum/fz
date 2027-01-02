@@ -1467,12 +1467,8 @@ fn compiler_reports_mixed_def_visibility_at_the_conflicting_clause() {
         .iter()
         .find_map(|event| event.diagnostic.as_ref())
         .expect("mixed def visibility should emit a diagnostic");
-    assert_eq!(diagnostic.code.0, "parse/mixed-function-visibility");
-    assert!(
-        diagnostic.message.contains("mixes `def` and `defp`"),
-        "{}",
-        diagnostic.message
-    );
+    assert_eq!(diagnostic.code.0, "resolve/duplicate-function");
+    assert_eq!(diagnostic.message, "defp same/1 already defined as def");
     assert_eq!(
         diagnostic.primary.span.source_version,
         compiler.world().source_version(code).expect("submitted source version")

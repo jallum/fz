@@ -1,0 +1,35 @@
+warning[type/redundant-clause]: this clause for g/1 cannot match because a previous clause at line 7 always matches
+  --> fixtures/02667_a_clause_that_cannot_match_says_what_the_earlier_one_matches.fz:3:3
+   |
+3 |   def g(1), do: :never
+   |   ^^^^^^^^^^^^^^^^^^^^ unreachable
+   |
+
+warning[type/redundant-clause]: this clause cannot match because a previous clause at line 10 matches the same pattern as this clause
+  --> fixtures/02667_a_clause_that_cannot_match_says_what_the_earlier_one_matches.fz:6:3
+   |
+6 |   def h({:a, y}), do: y
+   |   ^^^^^^^^^^^^^^^^^^^^^ unreachable
+   |
+
+warning[type/redundant-clause]: this clause cannot match because a previous clause at line 13 matches the same pattern as this clause
+  --> fixtures/02667_a_clause_that_cannot_match_says_what_the_earlier_one_matches.fz:9:3
+   |
+9 |   def same(y, y), do: y
+   |   ^^^^^^^^^^^^^^^^^^^^^ unreachable
+   |
+
+warning[type/redundant-clause]: this clause cannot match because a previous clause at line 18 always matches
+  --> fixtures/02667_a_clause_that_cannot_match_says_what_the_earlier_one_matches.fz:14:7
+   |
+14 |       1 -> :never
+   |       ^^^^^^^^^^^ unreachable
+   |
+
+warning[type/redundant-clause]: this clause cannot match because a previous clause at line 25 matches the same pattern as this clause
+  --> fixtures/02667_a_clause_that_cannot_match_says_what_the_earlier_one_matches.fz:21:7
+   |
+21 |       1 -> :never
+   |       ^^^^^^^^^^^ unreachable
+   |
+

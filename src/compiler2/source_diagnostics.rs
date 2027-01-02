@@ -5,16 +5,38 @@ use crate::source::Span;
 use super::quoted_surface::UngroupedClause;
 use super::source::{QuotedSourceCursor, QuotedSourceError};
 
+/// A definition of a name and arity already defined as `first_kind`. Elixir
+/// refuses it in these words, wherever in the module the two stand.
+pub(crate) fn defined_as_another_kind(later_kind: &str, name: &str, arity: usize, first_kind: &str) -> String {
+    format!("{later_kind} {name}/{arity} already defined as {first_kind}")
+}
+
+/// The earlier clause that leaves a later one nothing to match.
+pub(crate) struct CoveringClause {
+    pub(crate) line: u32,
+    /// It matches whatever it is given, and not only what the later one would.
+    pub(crate) always_matches: bool,
+}
+
 /// A clause the compiler proves can never run, because an earlier clause
-/// already matches everything that could reach it. Elixir raises the same
-/// warning in the same words (module/types/pattern.ex:1594).
-pub(crate) fn redundant_clause_diagnostic(clause_span: Span, always_matches_line: u32) -> Diagnostic {
-    Diagnostic::warning(
-        codes::TYPE_REDUNDANT_CLAUSE,
-        format!("this clause cannot match because a previous clause at line {always_matches_line} always matches"),
-        clause_span,
-    )
-    .with_label("unreachable")
+/// already matches everything that could reach it. Elixir has two warnings
+/// for it, and names `function`, the one the clause belongs to, only in the
+/// first.
+pub(crate) fn redundant_clause_diagnostic(
+    clause_span: Span,
+    covering: &CoveringClause,
+    function: Option<(&str, usize)>,
+) -> Diagnostic {
+    let line = covering.line;
+    let message = if covering.always_matches {
+        let owner = function.map_or_else(String::new, |(name, arity)| format!(" for {name}/{arity}"));
+        format!("this clause{owner} cannot match because a previous clause at line {line} always matches")
+    } else {
+        format!(
+            "this clause cannot match because a previous clause at line {line} matches the same pattern as this clause"
+        )
+    };
+    Diagnostic::warning(codes::TYPE_REDUNDANT_CLAUSE, message, clause_span).with_label("unreachable")
 }
 
 /// A module name defined a second time. Elixir warns in these words at the

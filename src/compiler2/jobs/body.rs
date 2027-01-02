@@ -3664,11 +3664,15 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 &mut resolver,
             );
             for redundant in redundant_rows {
-                let always_matches_span = source.rows[redundant.always_matches].patterns[0].span;
-                let always_matches_line = self.world.source_map().borrow().locate(always_matches_span).line;
+                let covering = &source.rows[redundant.covered_by];
+                let covering = super::super::source_diagnostics::CoveringClause {
+                    line: self.world.source_map().borrow().locate(covering.patterns[0].span).line,
+                    always_matches: covering.always_matches(),
+                };
                 let diagnostic = super::super::source_diagnostics::redundant_clause_diagnostic(
                     source.rows[redundant.row].patterns[0].span,
-                    always_matches_line,
+                    &covering,
+                    None,
                 );
                 super::super::drive::ExecutionContext::new(self.world, self.telemetry).emit_warning_once(diagnostic);
             }
