@@ -1,0 +1,11 @@
+# The walk of a source answers for each implementation (fz-rw4) and each
+# `defstruct` (fz-znq) on its own, as it already does for each function, so
+# code further down the same body can use one before the whole body is
+# defined. The distiller's sources hold 11 implementations, answered 12 times
+# because one file waits and is read again, and 18 structs, answered once
+# each. Each finished implementation answer reads its file's scope; each of
+# the 15 structs `defexception` makes reads that macro's product and
+# definition. Measured on develop 754d786b4: derivations 21178 -> 21208, reads
+# 131884 -> 131925.
+derivations +30
+reads handed +41
