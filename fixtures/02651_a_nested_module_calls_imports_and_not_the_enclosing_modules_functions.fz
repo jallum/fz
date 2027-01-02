@@ -1,0 +1,47 @@
+#---
+# purpose: "a bare call in a nested module, protocol implementation or module body means what is imported or defined at the top level, even when the module around it defines the same name"
+# oracle: self
+# oracle.stamp: 14fbb5f8f0302d9a
+#---
+defmodule Outer do
+  import Enum, only: [count: 1]
+  alias String, as: Text
+
+  @type id() :: atom()
+  @size :outer
+  def length(_), do: :outer
+  defmacro max(_, _), do: :outer
+
+  defmodule Inner do
+    @type id() :: integer()
+    @size length([1, 2, 3])
+    def size(), do: @size
+    def called(), do: {length([1]), max(1, 2), &length/1}
+    def inherited(), do: {count([1, 2]), Text.upcase("up")}
+    def qualified(), do: Outer.length([1])
+
+    defmodule Innermost do
+      def called(), do: {length([1]), max(1, 2)}
+    end
+
+    @spec same(id()) :: id()
+    def same(x), do: x
+  end
+
+  defprotocol Sized do
+    def size(x)
+  end
+
+  defimpl Sized, for: List do
+    def size(list), do: length(list)
+  end
+end
+
+{one, two, captured} = Outer.Inner.called()
+IO.inspect({one, two, captured.([1, 2, 3, 4])})
+IO.inspect(Outer.Inner.size())
+IO.inspect(Outer.Inner.inherited())
+IO.inspect(Outer.Inner.qualified())
+IO.inspect(Outer.Inner.Innermost.called())
+IO.inspect(Outer.Inner.same(7))
+IO.inspect(Outer.Sized.size([1, 2, 3, 4, 5]))
