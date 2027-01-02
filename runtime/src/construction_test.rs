@@ -321,6 +321,11 @@ fn constants_encode_to_what_a_running_construction_builds() {
             word(INTEGER, Some(64), BIG, u64::MAX - 1),
             word(INTEGER, Some(5), BIG, 9),
         ],
+        vec![
+            word(INTEGER, Some(3), BIG, 5),
+            word(INTEGER, Some(72), BIG, 1),
+            word(INTEGER, Some(133), LITTLE, u64::MAX - 1),
+        ],
         vec![float(16, BIG, 0.1), float(32, LITTLE, -2.5), float(64, BIG, 1.0e300)],
         vec![
             word(UTF8, None, BIG, 0x1f600),
@@ -364,7 +369,6 @@ fn a_constant_the_runtime_refuses_does_not_encode() {
         word(UTF8, None, 0xd800),
         word(UTF16, None, 0x11_0000),
         word(UTF32, None, u64::MAX),
-        word(INTEGER, Some(65), 1),
         constant(FLOAT, Some(8), 1, BIG, ConstantValue::Float(1.0)),
         constant(BINARY, Some(6), 8, BIG, ConstantValue::Bytes(b"hello")),
     ] {

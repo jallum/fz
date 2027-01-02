@@ -1,0 +1,25 @@
+#---
+# purpose: "constant folding encodes wide integer fields in both byte orders and the writer preserves partial fields"
+# oracle: self
+# oracle.stamp: 02f09d881634b611
+#---
+defmodule Fields do
+  def show(bits) do
+    byte_count = div(bit_size(bits), 8)
+    tail_width = rem(bit_size(bits), 8)
+    <<bytes::binary-size(byte_count), tail::size(tail_width)>> = bits
+    show_bytes(bytes)
+    IO.inspect({tail_width, tail})
+  end
+
+  defp show_bytes(<<>>), do: :ok
+  defp show_bytes(<<byte, rest::binary>>) do
+    IO.write(Integer.to_string(byte) <> " ")
+    show_bytes(rest)
+  end
+end
+
+Fields.show(<<0x0102030405060708::128>>)
+Fields.show(<<-2::little-signed-128>>)
+Fields.show(<<-2::unsigned-65>>)
+Fields.show(<<5::3, 0x1234::little-69, 3::2>>)

@@ -174,6 +174,20 @@ impl<'a> BitSink<'a> {
         }
     }
 
+    /// Write a run of equal bits, filling its complete bytes directly.
+    pub(crate) fn write_repeated_bit(&mut self, bit: bool, n: u64) {
+        let word = if bit { u64::MAX } else { 0 };
+        let prefix = n.min(((8 - self.pos % 8) % 8) as u64);
+        self.write_bits(word, prefix as u32);
+
+        let rest = n - prefix;
+        let at = self.pos / 8;
+        let whole = (rest / 8) as usize;
+        self.dest[at..at + whole].fill(MaybeUninit::new(word as u8));
+        self.pos += whole * 8;
+        self.write_bits(word, (rest % 8) as u32);
+    }
+
     pub fn write_bytes(&mut self, bytes: &[u8]) {
         if self.pos.is_multiple_of(8) {
             let at = self.pos / 8;

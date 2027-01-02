@@ -348,6 +348,11 @@ bytes that hold a bitstring, so <code>byte_size(&lt;&lt;1::3&gt;&gt;)</code>
 is <code>1</code>, and <code>bit_size</code> counts its bits, so
 <code>bit_size(&lt;&lt;1::3&gt;&gt;)</code> is <code>3</code>.</p>
 
+<p>In construction, a field wider than 64 bits extends the existing
+integer with zero bits for a non-negative value or one bits for a negative
+value. Big-endian fields place those bits first, and little-endian fields
+place them after the low word.</p>
+
 <p>An integer field matches when its decoded value fits Fz's signed
 64-bit range, including fields wider than 64 bits. For example,
 <code>&lt;&lt;x::unsigned-64&gt;&gt;</code> does not match a word with its
