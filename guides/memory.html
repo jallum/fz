@@ -503,17 +503,20 @@ faults them in again when it is next used. An object larger than the last
 entry is copied like any other when the collection that reaches it releases the
 block.</p>
 
-<p>A young tip of 64 KiB or more prefers memory whose pages are already
-resident. When its own class has no idle block, it takes the smallest idle
-block of a larger class that is still warm, or else the largest smaller one
-that still holds the object the tip is taken for, before it claims fresh space, whose every page would fault on first touch. A
-tip is released at the next collection, so a larger block costs nothing that
-lasts, and a smaller one only means the young generation climbs through one
-more block, as it already does when it outgrows its tip. Old blocks (to-space,
-the cell region, overflow) are always their own class: they are held until a
-major collection, and a few survivors in a large block would hold it all that
-time. Below 64 KiB a tip is always its own class: a block of a page or two
-costs no more fresh than warm.</p>
+<p>A block that data climbs through as it fills (a young tip, or a
+collection's to-space) of 64 KiB or more prefers memory whose pages are already
+resident. When its own class has no idle block, it takes the nearest idle
+block of another class that is still warm, and that holds the object it is
+taken for, before it claims fresh space, whose every page would fault on first
+touch. A smaller block only means the data
+climbs through one more block, as it already does when it outgrows the first.
+A young tip may also take a larger block, and looks there first: it is
+released at the next collection, so the room it leaves unfilled costs nothing
+that lasts. An old block is held until a major collection, so it never takes a
+larger one. The two share the pool: a young tip that took to-space's warm
+blocks would only send to-space to fresh space instead. The cell region is
+always its own class. Below 64 KiB a block is always its own class: a page or
+two costs no more fresh than warm.</p>
 
 <h3 id="the-gift-window">The gift window</h3>
 
