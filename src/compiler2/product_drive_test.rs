@@ -4629,6 +4629,36 @@ fn a_field_an_edit_removed_is_refused_where_the_unedited_code_names_it() {
     assert_eq!(refused, vec!["struct `Point` has no field `x`".to_string()]);
 }
 
+/// What a module's body computed is not among what its definitions stand on.
+/// An edit that changes the value must still reach every definition that holds
+/// it: a function through an attribute, and another module's body that called
+/// that function.
+#[test]
+fn an_edit_that_changes_a_computed_value_reaches_every_definition_that_holds_it() {
+    let seed = |value: &str| CodeSubmission {
+        name: Some("seed.fz".into()),
+        text: format!("defmodule Seed do\n  def value(), do: {value}\nend\n"),
+    };
+    let mut compiler = Compiler2::new(ConfiguredTelemetry::new());
+    let root = main_root(&mut compiler);
+    compiler.submit_code(CodeSubmission {
+        name: Some("holders.fz".into()),
+        text: "defmodule Held do\n  @held Seed.value()\n  def held(), do: @held\nend\n\
+               defmodule Again do\n  @again Held.held() * 10\n  def again(), do: @again\nend\n\
+               defmodule Main do\n  def sum(), do: Again.again() + Held.held()\nend\n\
+               def main(), do: Main.sum()\n"
+            .into(),
+    });
+    for (value, expected) in [("7", 77), ("8", 88), ("7", 77)] {
+        compiler.submit_code(seed(value));
+        assert_eq!(
+            compiler.run_root_interp(root),
+            Ok(expected),
+            "Seed.value() returns {value}"
+        );
+    }
+}
+
 fn helpers_module(seven: &str, twice: &str) -> CodeSubmission {
     CodeSubmission {
         name: Some("helpers.fz".into()),

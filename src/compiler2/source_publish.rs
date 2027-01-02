@@ -52,19 +52,22 @@ use super::drive::ProductAddress;
 use super::pull::ProductSessions;
 
 pub(crate) enum ScopePublication {
-    Complete {
-        namespace: Namespace,
-        revision_floor: u64,
-        reads: Vec<FactKey>,
-        product_reads: Vec<ProductAddress>,
-        /// One answer per function the walk reached, each standing on the
-        /// ground above it.
-        derivations: Vec<JobDerivation>,
-        outputs: Outputs,
-        changed: Changed,
-        interface: ModuleInterface,
-    },
+    Complete(Box<CompletedWalk>),
     Blocked(Box<JobEffects>),
+}
+
+/// What a walk that reached the end of its scope leaves its job to conclude.
+pub(crate) struct CompletedWalk {
+    pub(crate) namespace: Namespace,
+    pub(crate) reads: Vec<FactKey>,
+    pub(crate) product_reads: Vec<ProductAddress>,
+    pub(crate) computed: ComputedReads,
+    /// One answer per function the walk reached, each standing on the
+    /// ground above it.
+    pub(crate) derivations: Vec<JobDerivation>,
+    pub(crate) outputs: Outputs,
+    pub(crate) changed: Changed,
+    pub(crate) interface: ModuleInterface,
 }
 
 struct PendingType {
@@ -116,13 +119,21 @@ struct PendingDocs {
     code: Vec<QuotedSourceRoot>,
 }
 
-/// What the values a module body has computed so far came from. A function can
-/// hold such a value, through an attribute or an `unquote`, and so can a
-/// struct's field list. No module or implementation is named or written by one.
+/// Where a walk opens: its scope, and the ground it stands on there, the
+/// preludes a file's scope layers on. They are the walk's first reads, so every
+/// answer it reaches stands on them, whether it finishes or waits.
+pub(crate) struct WalkStart {
+    pub(crate) scope: ScopeSnapshot,
+    pub(crate) ground: Vec<FactKey>,
+}
+
+/// What the values a module body has computed so far came from. The job that
+/// runs the walk stands on them; what the walk defines does not
+/// (`ScopeSession::answer`).
 #[derive(Default)]
-struct ComputedReads {
-    facts: Vec<FactKey>,
-    products: Vec<ProductAddress>,
+pub(crate) struct ComputedReads {
+    pub(crate) facts: Vec<FactKey>,
+    pub(crate) products: Vec<ProductAddress>,
 }
 
 struct PendingDoc {
@@ -232,7 +243,6 @@ struct ScopeSession<'world, 'tel, T: crate::telemetry::Telemetry> {
     outputs: Outputs,
     changed: Changed,
     callables: Vec<ModuleInterfaceCallable>,
-    revision_floor: u64,
     struct_form_seen: bool,
     callbacks: Vec<NotedCallback>,
     docs: PendingDocs,
@@ -347,10 +357,10 @@ pub(crate) fn publish_scope(
     tel: &impl crate::telemetry::Telemetry,
     products: Option<&ProductSessions>,
     source_owner: SourceOwner,
-    current_scope: ScopeSnapshot,
+    start: WalkStart,
     surface: &ScopeSurface,
 ) -> Result<ScopePublication, FatalError> {
-    ScopeSession::new(world, tel, products, source_owner, current_scope).publish(surface)
+    ScopeSession::new(world, tel, products, source_owner, start).publish(surface)
 }
 
 pub(crate) fn publish_protocol_surface(
@@ -358,21 +368,21 @@ pub(crate) fn publish_protocol_surface(
     tel: &impl crate::telemetry::Telemetry,
     products: Option<&ProductSessions>,
     source_owner: SourceOwner,
-    scope: ScopeSnapshot,
+    start: WalkStart,
     surface: &ScopeSurface,
 ) -> Result<ScopePublication, FatalError> {
-    ScopeSession::new(world, tel, products, source_owner, scope).publish_protocol(surface)
+    ScopeSession::new(world, tel, products, source_owner, start).publish_protocol(surface)
 }
 
 pub(crate) fn publish_protocol_impl_surface(
     world: &mut World,
     tel: &impl crate::telemetry::Telemetry,
     products: Option<&ProductSessions>,
-    scope: ScopeSnapshot,
+    start: WalkStart,
     definition: &ModuleSource,
     source: &ProtocolImplSource,
 ) -> Result<ScopePublication, FatalError> {
-    ScopeSession::new(world, tel, products, definition.owner, scope).publish_protocol_impl(definition, source)
+    ScopeSession::new(world, tel, products, definition.owner, start).publish_protocol_impl(definition, source)
 }
 
 /// One module a source indexed: the facts that say so, and which of them are
@@ -568,7 +578,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         telemetry: &'tel T,
         products: Option<&'world ProductSessions>,
         source_owner: SourceOwner,
-        current_scope: ScopeSnapshot,
+        start: WalkStart,
     ) -> Self {
         Self {
             world,
@@ -577,16 +587,15 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             product_reads: Vec::new(),
             computed: ComputedReads::default(),
             source_owner,
-            current_module: current_scope.module_id(),
-            namespace: current_scope.namespace(),
+            current_module: start.scope.module_id(),
+            namespace: start.scope.namespace(),
             local_callables: HashMap::default(),
             pending_types: Vec::new(),
-            reads: Vec::new(),
+            reads: start.ground,
             derivations: Vec::new(),
             outputs: Vec::new(),
             changed: Vec::new(),
             callables: Vec::new(),
-            revision_floor: 0,
             struct_form_seen: false,
             callbacks: Vec::new(),
             docs: PendingDocs::default(),
@@ -855,7 +864,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                     self.reserve_local_callable(STRUCT_FUNCTION, 0, false, true);
                     self.refuse_structs_not_yet_defined(&form.fields, form.span)?;
                     if let StructFields::Written(def) = self.read_struct_fields(form, &form.fields)? {
-                        self.publish_struct_def(&def, Self::answer_as_written)?;
+                        self.publish_struct_def(&def)?;
                     }
                 }
                 // A fragment's head names what it defines when its name is
@@ -1052,43 +1061,24 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     /// indexed whatever the rest of the scope turns out to need, so code that
     /// runs further down can use it.
     fn answer_indexed(&mut self, indexed: IndexedModule) {
-        self.answer_as_written(DerivationKey::Module(indexed.module), indexed.outputs, indexed.changed);
+        self.answer(DerivationKey::Module(indexed.module), indexed.outputs, indexed.changed);
     }
 
-    /// Publishes one answer of the walk, standing on everything read so far,
-    /// what the body's values came from included. It stands in place of an
-    /// earlier answer to the same question.
+    /// Publishes one answer of the walk, standing on everything read so far.
+    /// It stands in place of an earlier answer to the same question.
+    ///
+    /// The values the body computed are left out. The walk reads such a value
+    /// only when it is final, so an answer that holds one holds the value and
+    /// not the computation; another value would run the walk again, which
+    /// stands on both. A value computed by calling a protocol stands on every
+    /// implementation there is, and so on whatever those stand on: an answer
+    /// that stood on the values above it could wait on itself.
     fn answer(&mut self, key: DerivationKey, outputs: Outputs, changed: Changed) {
-        let mut reads = self.reads.clone();
-        let mut product_reads = self.product_reads.clone();
-        reads.extend(self.computed.facts.iter().cloned());
-        product_reads.extend(self.computed.products.iter().cloned());
-        self.record_answer(key, reads, product_reads, outputs, changed);
-    }
-
-    /// Publishes an answer without what the values the body computed came
-    /// from, for a module, a struct or an implementation. A value computed by
-    /// calling a protocol stands on which implementations there are, on the
-    /// functions they define and on which of their targets are structs, so an
-    /// implementation or a struct that stood on the values above it would wait
-    /// on itself.
-    fn answer_as_written(&mut self, key: DerivationKey, outputs: Outputs, changed: Changed) {
-        self.record_answer(key, self.reads.clone(), self.product_reads.clone(), outputs, changed);
-    }
-
-    fn record_answer(
-        &mut self,
-        key: DerivationKey,
-        reads: Vec<FactKey>,
-        product_reads: Vec<ProductAddress>,
-        outputs: Outputs,
-        changed: Changed,
-    ) {
         self.derivations.retain(|derivation| derivation.key != key);
         self.derivations.push(JobDerivation {
             key,
-            reads: current_uses(reads),
-            product_reads,
+            reads: current_uses(self.reads.clone()),
+            product_reads: self.product_reads.clone(),
             outputs,
             changed,
         });
@@ -1613,7 +1603,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                     "an evaluated defstruct field list is a list of names and escaped defaults".to_string(),
                 ));
             };
-            self.publish_struct_def(&def, Self::answer)?;
+            self.publish_struct_def(&def)?;
         }
         self.apply_function(&build_struct_function(&form.source, form.span))
     }
@@ -1882,11 +1872,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     /// reaches in the same body, written there or made by a macro, is an error
     /// at its own span, whether or not it repeats the first one's fields. What
     /// an earlier run stored is no second `defstruct`: this run's replaces it.
-    fn publish_struct_def(
-        &mut self,
-        def: &StructDef,
-        answer: fn(&mut Self, DerivationKey, Outputs, Changed),
-    ) -> Result<(), FatalError> {
+    fn publish_struct_def(&mut self, def: &StructDef) -> Result<(), FatalError> {
         let module = self.current_module;
         if module.is_global() {
             return Err(self.struct_outside_module_diagnostic(def.span));
@@ -1899,7 +1885,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             super::drive::ExecutionContext::new(self.world, self.telemetry).define_struct_def(module, def.clone());
         let defined = vec![FactKey::StructDefined(module)];
         let news = if changed { defined.clone() } else { Vec::new() };
-        answer(self, DerivationKey::Struct(module), defined, news);
+        self.answer(DerivationKey::Struct(module), defined, news);
         Ok(())
     }
 
@@ -2372,12 +2358,10 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
 
     /// Publishes `functions` as what the protocol's callbacks reach in this
     /// implementation. A value the body computes can name one of them, but the
-    /// walk reads that value only when it is final, so the answer leaves out
-    /// what the value came from: one computed by calling the protocol would
-    /// have the implementation wait on itself.
+    /// walk reads that value only when it is final.
     fn publish_callbacks(&mut self, source: &ProtocolImplSource, functions: &[(String, usize)]) {
         let (outputs, changed) = self.define_protocol_callbacks(source, functions);
-        self.answer_as_written(DerivationKey::Implementation(self.current_module), outputs, changed);
+        self.answer(DerivationKey::Implementation(self.current_module), outputs, changed);
     }
 
     /// Keys each public function by the protocol's callback identity, the
@@ -2403,21 +2387,19 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         self.refresh_protocol_dispatch(source.protocol)
     }
 
-    fn complete(mut self) -> ScopePublication {
-        self.reads.append(&mut self.computed.facts);
-        self.product_reads.append(&mut self.computed.products);
+    fn complete(self) -> ScopePublication {
         self.world
             .define_callbacks(self.source_owner, self.current_module, self.callbacks);
-        ScopePublication::Complete {
+        ScopePublication::Complete(Box::new(CompletedWalk {
             namespace: self.namespace,
-            revision_floor: self.revision_floor,
             reads: self.reads,
             product_reads: self.product_reads,
+            computed: self.computed,
             derivations: self.derivations,
             outputs: self.outputs,
             changed: self.changed,
             interface: ModuleInterface::new(self.callables),
-        }
+        }))
     }
 }
 

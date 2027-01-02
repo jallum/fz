@@ -1380,11 +1380,12 @@ where
 
         // Answers this job owned and this run did not reach. A conclusion
         // walked the whole job, so what it does not list is refuted and
-        // retracted; a run that is still waiting has simply not got there, so
-        // those claims stand, dirty, until it does.
-        let unreached = previously_owned
+        // retracted. A run that is still waiting has simply not got there: each
+        // answer stands as it did, reopened by a movement of what it read and
+        // by nothing else.
+        let refuted = previously_owned
             .iter()
-            .filter(|publisher| !listed.contains(publisher))
+            .filter(|publisher| !waiting && !listed.contains(publisher))
             .cloned()
             .collect::<Vec<_>>();
 
@@ -1393,7 +1394,7 @@ where
             touched.extend(derivation.outputs.iter().cloned());
             touched.extend(self.deps.output_keys(&derivation.publisher).iter().cloned());
         }
-        for publisher in &unreached {
+        for publisher in &refuted {
             touched.extend(self.deps.output_keys(publisher).iter().cloned());
         }
         let quiet_before = self.quiet_snapshot(&touched);
@@ -1435,12 +1436,8 @@ where
             }
         }
 
-        for publisher in &unreached {
+        for publisher in &refuted {
             let previous_keys = self.deps.output_keys(publisher);
-            if waiting {
-                pending_changes.extend(self.facts.mark_dirty(publisher, previous_keys));
-                continue;
-            }
             let retracted =
                 self.facts
                     .replace_outputs_after_run(publisher, previous_keys, Vec::new(), Vec::new(), false, true);

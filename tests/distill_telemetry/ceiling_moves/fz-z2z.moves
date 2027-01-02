@@ -1,0 +1,8 @@
+# What a module defines is an answer apart from its job, which alone stands on
+# what the values its body computed came from: one for each of the 55 modules
+# the distiller's compile defines, reading what was read above it and the
+# module's index. The rest of the reads are the preludes, which an answer of a
+# waiting file walk now names too. Measured above fz-jg2: derivations
+# 21218 -> 21273, reads 131931 -> 132157.
+derivations +55
+reads handed +226

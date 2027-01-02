@@ -419,10 +419,12 @@ it yields several answers.
 The scope walk (`source_publish.rs`) is one publisher that reaches more than
 its own answer: `ScopeSession::define_source_function` records a
 `Function(f)` derivation as soon as it defines each function, carrying the
-reads accumulated up to that point (`ground_derivations` in `jobs/source.rs`
-splices in the reads the scope walk's own job had before the walk began, so an
-answer that read nothing downstream still stands on real ground rather than
-looking quiet by omission). Each module the walk itself indexes is a
+reads accumulated up to that point. A file's walk opens on its ground, the
+preludes it layers on, so every answer stands on those too, whether the run
+finishes or waits. An answer never
+stands on a read further down: an implementation would then stand on a module
+called below it, whose body may call through that implementation (fixture
+`02653`). Each module the walk itself indexes is a
 `Module(m)` answer in the same way (`ScopeSession::answer_indexed`): an
 implementation it registers, and a module written in a protocol or an
 implementation or made by a macro, which no file's indexing reaches. The
@@ -430,22 +432,28 @@ answer holds `ModuleIndexed(m)`, `NameableModules` and, for an implementation,
 `ProtocolImplProviders(protocol)`. Code that runs further down the same body
 reads those facts settled, so it can call the module or go through the
 implementation while the body around it is still being defined (fixtures
-`02628`, `02629`). A module's answer leaves out what the values the body has
-computed came from (`ScopeSession::answer_as_written`): no module or implementation is
-named or written by such a value, and a value computed by calling a protocol
-reads `ProtocolImplProviders`, so an implementation standing on the values
-above it would wait on itself (fixture `02632`). A function's answer keeps
-them, since an attribute or an `unquote` can put one in it. A module's
-`defstruct` is its `Struct(m)` answer, holding `StructDefined(m)`. When the
+`02628`, `02629`). An implementation's `Implementation(m)` answer holds
+`ProtocolDispatch(protocol)`. What a module's finished walk defines
+(`ModuleDefined(m)` and `ModuleInterface(m)`) is the `Module(m)` answer of its
+`DefineModule` job. Its `defstruct` is an answer of its own, `Struct(m)`,
+holding `StructDefined(m)`. When the
 field list is written out, the walk publishes it with the names the body
 reserves, before any code runs, so a call of a protocol can use an
 implementation for the module's own struct (fixture `02633`). A field list that
-computes is published where the walk reaches it, on the values it read.
-An implementation's `Implementation(m)` answer holds `ProtocolDispatch(protocol)`
-and leaves them out too. An `unquote` can name a callback by a value, but the
-walk reads that value only when it is final, and one computed by calling the
-protocol stands on `ProtocolDispatch(protocol)` itself (fixture `02639`). When the walk later blocks on something further
-down — an item-macro expansion, say — `blocked_effects` carries every
+computes is published where the walk reaches it.
+
+No answer of the walk stands on what the values the body computed came from
+(`ScopeSession::answer`). The walk reads such a value only when it is final, so
+a definition that holds one holds the value, not the computation. The job's own
+answer stands on the computation, so another value runs the walk again and
+moves every definition that held the old one. A value computed by calling a
+protocol reads `ProtocolImplProviders`, which stands on whatever the
+implementations stand on. A definition that stood on such a value could
+therefore wait on itself: an implementation below the call, the module a later
+implementation is for, or a macro that module offers (fixtures `02632`, `02639`,
+`02654`).
+
+When the walk later blocks on something further down — an item-macro expansion, say — `blocked_effects` carries every
 derivation reached so far out with the job's wait.
 `World::complete_job_with_external` always
 appends the job's own `DerivationKey::Job` derivation last, carrying the
@@ -461,10 +469,12 @@ to the one derivation that wait belongs to. A run also retracts by complete
 re-listing at derivation grain: `Scheduler::complete_ordered_with_external`
 compares what the job owned before this run (`DependencyIndex::derivations_of`)
 against what it lists this time, and any derivation it owned but did not
-re-emit is unreached — retracted outright if the job concluded, or left
-standing and dirty if the job is still waiting on something else. While dirty,
-the omitted answer retains its revision and input subscriptions. Withdrawing it
-on conclusion releases those subscriptions. The scope
+re-emit is retracted outright if the job concluded, which releases its
+subscriptions. If the job is still waiting, the run has not got that far and
+says nothing about the answer: it stands as it did, with its revision and
+subscriptions, and only a movement of something it read reopens it. A walk
+that waits again near its top would otherwise hold open the implementations
+below, and the value it waits for may need them. The scope
 walk's re-derivation of a shorter function list (a definition dropped by a
 rebase upstream) retracts exactly the `Function(f)` derivations it no longer
 reaches, the same way an ordinary job's shrinking output list retracts a fact.

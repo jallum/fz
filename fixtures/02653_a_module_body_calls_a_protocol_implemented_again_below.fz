@@ -1,0 +1,24 @@
+#---
+# purpose: "a module's body may call a protocol that a later implementation extends, and a call of that module below both of them still runs"
+# oracle: self
+# oracle.stamp: 9bc5baf9c7eeae3c
+#---
+defprotocol P do
+  def go(x)
+end
+
+defimpl P, for: Integer do
+  def go(x), do: x + 1
+end
+
+defmodule M do
+  IO.inspect(P.go(1))
+  def s(), do: 1
+end
+
+defimpl P, for: Map do
+  def go(_), do: 3
+end
+
+M.s()
+IO.inspect(P.go(%{}))

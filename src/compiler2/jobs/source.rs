@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use super::super::code::SourceOwner;
-use super::super::drive::{FactKey, JobEffects, current_uses, emit_job_diagnostic};
+use super::super::drive::{DerivationKey, FactKey, JobDerivation, JobEffects, current_uses, emit_job_diagnostic};
 use super::super::env_projection::CallSite;
 use super::super::identity::{FunctionBody, FunctionId, FunctionSource, ModuleId, ModuleSourceKind};
 use super::super::namespace::{Namespace, NamespaceSymbol};
@@ -16,7 +16,7 @@ use super::super::quoted_surface::{
 use super::super::scope::ScopeSnapshot;
 use super::super::scope_directives::{DirectivePlace, ScopeDirective, advance_scope};
 use super::super::source::{QuotedAstNode, QuotedSourceCursor, QuotedSourceRoot};
-use super::super::source_publish::{self, ScopePublication};
+use super::super::source_publish::{self, CompletedWalk, ScopePublication, WalkStart};
 use super::super::world::World;
 use super::super::{QuotedCodeSource, parse_quoted_program};
 use crate::source::Span;
@@ -112,7 +112,7 @@ pub(super) fn scope_code(
             .expect("scope_code_gates confirmed CodeIndexed is present")
             .surface,
     );
-    let mut reads = Vec::new();
+    let mut ground = Vec::new();
     let base_namespace = if world.is_runtime_prelude(source_owner) {
         Namespace::default()
     } else {
@@ -122,7 +122,7 @@ pub(super) fn scope_code(
         // present by `scope_code_gates` above; read it here to publish the
         // subscription.
         for prelude in world.preludes_to_await(source_owner) {
-            reads.push(FactKey::CodeScoped(prelude));
+            ground.push(FactKey::CodeScoped(prelude));
         }
         world.prelude_head()
     };
@@ -131,31 +131,37 @@ pub(super) fn scope_code(
         tel,
         products,
         source_owner,
-        ScopeSnapshot::module(ModuleId::GLOBAL, base_namespace),
+        WalkStart {
+            scope: ScopeSnapshot::module(ModuleId::GLOBAL, base_namespace),
+            ground,
+        },
         &surface,
     )? {
-        ScopePublication::Complete {
-            namespace,
-            reads: scope_reads,
-            product_reads,
-            derivations,
-            mut outputs,
-            mut changed,
-            ..
-        } => {
+        ScopePublication::Complete(walk) => {
+            let CompletedWalk {
+                namespace,
+                mut reads,
+                mut product_reads,
+                computed,
+                derivations,
+                mut outputs,
+                mut changed,
+                ..
+            } = *walk;
             if world.is_prelude(source_owner) {
                 world.set_prelude_head(namespace);
             }
-            reads.extend(scope_reads);
             let scoped_changed = world.finish_code_scope(source_owner, namespace);
+            reads.extend(computed.facts);
+            product_reads.extend(computed.products);
             outputs.push(FactKey::CodeScoped(source_owner));
             if scoped_changed {
                 changed.push(FactKey::CodeScoped(source_owner));
             }
             Ok(JobEffects {
-                reads: current_uses(reads.clone()),
+                reads: current_uses(reads),
                 product_reads,
-                derivations: ground_derivations(derivations, &reads),
+                derivations,
                 outputs,
                 changed,
                 ..JobEffects::default()
@@ -163,24 +169,6 @@ pub(super) fn scope_code(
         }
         ScopePublication::Blocked(effects) => Ok(*effects),
     }
-}
-
-/// Every answer a walk reached also stands on the ground the JOB read before
-/// the walk began -- the preludes it layered in, the parent scope it opened
-/// under. Without them an answer would look like it read nothing, and a
-/// publisher whose reads are all absent is quiet: the claim would settle on
-/// amnesia rather than on ground.
-fn ground_derivations(
-    derivations: Vec<super::super::drive::JobDerivation>,
-    base: &[FactKey],
-) -> Vec<super::super::drive::JobDerivation> {
-    derivations
-        .into_iter()
-        .map(|mut derivation| {
-            derivation.reads.splice(0..0, current_uses(base.to_vec()));
-            derivation
-        })
-        .collect()
 }
 
 /// The scope an indexed module is defined in. A module nothing has indexed
@@ -208,28 +196,33 @@ pub(super) fn define_module(
         .module_scope(module_id)
         .map(|(source, scope)| (source.clone(), scope))
     {
+        let start = WalkStart {
+            scope,
+            ground: Vec::new(),
+        };
         let result = match &source.kind {
             ModuleSourceKind::Body(surface) => {
-                source_publish::publish_scope(world, tel, products, source.owner, scope, surface)?
+                source_publish::publish_scope(world, tel, products, source.owner, start, surface)?
             }
             ModuleSourceKind::Protocol(surface) => {
-                source_publish::publish_protocol_surface(world, tel, products, source.owner, scope, surface)?
+                source_publish::publish_protocol_surface(world, tel, products, source.owner, start, surface)?
             }
             ModuleSourceKind::ProtocolImpl(impl_source) => {
-                source_publish::publish_protocol_impl_surface(world, tel, products, scope, &source, impl_source)?
+                source_publish::publish_protocol_impl_surface(world, tel, products, start, &source, impl_source)?
             }
         };
         return match result {
-            ScopePublication::Complete {
-                namespace,
-                revision_floor: _revision_floor,
-                reads,
-                product_reads,
-                derivations,
-                mut outputs,
-                mut changed,
-                interface,
-            } => {
+            ScopePublication::Complete(walk) => {
+                let CompletedWalk {
+                    namespace,
+                    mut reads,
+                    mut product_reads,
+                    computed,
+                    mut derivations,
+                    mut outputs,
+                    mut changed,
+                    interface,
+                } = *walk;
                 let interface = world.merge_module_interface_expectations(module_id, interface);
                 super::super::drive::ExecutionContext::new(world, tel)
                     .validate_module_interface_expectations(module_id, &interface)?;
@@ -241,12 +234,20 @@ pub(super) fn define_module(
                     changed.push(FactKey::ModuleDefined(module_id));
                     changed.push(FactKey::ModuleInterface(module_id));
                 }
-                Ok(JobEffects {
-                    reads: current_uses(reads.into_iter().chain([FactKey::ModuleIndexed(module_id)])),
-                    product_reads,
-                    derivations,
+                reads.push(FactKey::ModuleIndexed(module_id));
+                derivations.push(JobDerivation {
+                    key: DerivationKey::Module(module_id),
+                    reads: current_uses(reads.clone()),
+                    product_reads: product_reads.clone(),
                     outputs,
                     changed,
+                });
+                reads.extend(computed.facts);
+                product_reads.extend(computed.products);
+                Ok(JobEffects {
+                    reads: current_uses(reads),
+                    product_reads,
+                    derivations,
                     ..JobEffects::default()
                 })
             }
