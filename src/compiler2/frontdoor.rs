@@ -306,25 +306,6 @@ impl<'t> FrontDoorParser<'t> {
         Ok(self.builder.call("defmacro", &meta, &[head, kw]))
     }
 
-    fn parse_protocol_body_item(&mut self, module_path: &[String]) -> Result<Stored, FrontDoorError> {
-        match self.peek() {
-            Tok::At => self.parse_attribute_item(module_path),
-            Tok::Ident(name) if name == "def" => self.parse_item_macro_call(module_path),
-            other => self.err(format!(
-                "compiler2 quoted front door expected protocol callback or attribute, got {:?}",
-                other
-            )),
-        }
-    }
-
-    fn parse_item_macro_call(&mut self, module_path: &[String]) -> Result<Stored, FrontDoorError> {
-        let expr = self.parse_expr(module_path, &[])?;
-        if !self.builder.root(expr.root).cursor().trusted_builder_ast_call()? {
-            return self.err("expected an item-level macro call");
-        }
-        Ok(expr.root)
-    }
-
     /// `alias`, `import`, `require` and `defmacro` where an expression stands,
     /// as in a function body or a `quote`: the same call node a module's item
     /// list holds, read by the same item parsers.
@@ -545,12 +526,7 @@ impl<'t> FrontDoorParser<'t> {
         let meta = self.meta(start)?;
         let alias = self.builder.alias(&meta, &segments_ref(&name_path));
         self.expect(&Tok::Do, "`do`")?;
-        self.skip_newlines();
-        let mut items = Vec::new();
-        while !self.peek_is(&Tok::End) {
-            items.push(self.parse_protocol_body_item(module_path)?);
-            self.require_newline_or_terminator(&[Tok::End], "unexpected protocol item without a newline")?;
-        }
+        let items = self.parse_items_until(&[Tok::End], module_path, Self::parse_item)?;
         self.expect(&Tok::End, "`end`")?;
         let span = start.merge(self.prev_span());
         let body_meta = self.meta(span)?;

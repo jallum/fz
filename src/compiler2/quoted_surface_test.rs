@@ -105,46 +105,46 @@ fn compiler2_quoted_surface_rejects_mixed_def_and_defp_clauses() {
 }
 
 #[test]
-fn compiler2_protocol_surface_rejects_a_bodyless_defp_fragment() {
-    let tel = ConfiguredTelemetry::new();
-    let source = "defprotocol Fold do\n  def reduce(value)\nend\n";
-    let mut code = CodeMap::new();
-    let source_owner = code.define(Some("protocol_private_callback.fz".to_string()), source.to_string());
-    let root = parse_code(&code, source_owner, &tel);
-    let source_map = code.source_map();
-    let sources = source_map.borrow();
-    let protocol = root.cursor().list_items().expect("top-level items")[0]
-        .ast_node(&sources)
-        .expect("protocol cursor")
-        .expect("protocol node");
-    let protocol_args = protocol.tail.list_items().expect("protocol args");
-    let body_entry = protocol_args[1].list_items().expect("protocol keywords")[0]
-        .tuple_items()
-        .expect("do tuple");
-    let callback = body_entry[1].list_items().expect("protocol body")[0]
-        .ast_node(&sources)
-        .expect("callback cursor")
-        .expect("callback node");
-    let callback_head = callback.tail.list_items().expect("callback args")[0].root();
-    let builder = root.builder();
-    let private_callback_args = builder.list(&[callback_head]);
-    let private_callback = builder.tuple(&[builder.atom("defp"), callback.meta.root(), private_callback_args]);
-    let private_body = builder.list(&[private_callback]);
-    let private_keywords = builder.list(&[builder.keyword("do", private_body)]);
-    let private_protocol_args = builder.list(&[protocol_args[0].root(), private_keywords]);
-    let private_protocol = builder.tuple(&[builder.atom("defprotocol"), protocol.meta.root(), private_protocol_args]);
-    let form = ProtocolForm {
-        source: root.subroot(private_protocol),
-        name: crate::modules::identity::ModuleName::parse_dotted("Fold").expect("module name"),
-        span: crate::source::Span::DUMMY,
-    };
+fn compiler2_protocol_surface_reads_def_as_a_callback_and_every_other_item_as_a_module_does() {
+    let forms = protocol_body_forms("  def reduce(value)\n  defp helper(x), do: x\n  IO.puts(\"here\")\n")
+        .expect("a protocol body is a module body");
+    assert!(
+        matches!(
+            forms.as_slice(),
+            [ScopeForm::Callback(callback), ScopeForm::Function(helper), ScopeForm::MacroCall(_)]
+                if callback.name == "reduce" && helper.name == "helper" && helper.is_private
+        ),
+        "{forms:?}"
+    );
+}
 
-    let error = read_protocol_body_surface(&form, &sources).expect_err("defp cannot become a protocol callback");
+#[test]
+fn compiler2_protocol_surface_rejects_a_bodyless_defp() {
+    let error = protocol_body_forms("  defp reduce(value)\n").expect_err("a private function has a body");
     assert_eq!(
         error.user_code(),
         Some(crate::diag::codes::PARSE_INVALID_FUNCTION_DEFINITION)
     );
-    assert!(error.to_string().contains("must use `def`, got `defp`"), "{error}");
+}
+
+/// The forms of a protocol whose body is `body`.
+fn protocol_body_forms(body: &str) -> Result<Vec<ScopeForm>, crate::compiler2::source::QuotedSourceError> {
+    let tel = ConfiguredTelemetry::new();
+    let mut code = CodeMap::new();
+    let source_owner = code.define(
+        Some("protocol_body.fz".to_string()),
+        format!("defprotocol Fold do\n{body}end\n"),
+    );
+    let root = parse_code(&code, source_owner, &tel);
+    let source_map = code.source_map();
+    let sources = source_map.borrow();
+    let protocol = root.cursor().list_items().expect("top-level items")[0].root();
+    let form = ProtocolForm {
+        source: root.subroot(protocol),
+        name: crate::modules::identity::ModuleName::parse_dotted("Fold").expect("module name"),
+        span: crate::source::Span::DUMMY,
+    };
+    Ok(read_protocol_body_surface(&form, &sources)?.forms)
 }
 
 #[test]

@@ -1,0 +1,53 @@
+#---
+# purpose: "a defprotocol body is a module body: an attribute's value, an alias, an import, a statement, a type, a struct, a private function and a macro each mean there what they mean in a module, and a def without a body declares a callback"
+# oracle: self
+# oracle.stamp: 84ec3b953d00a227
+#---
+defprotocol Measure do
+  alias String, as: Text
+  import String, only: [reverse: 1]
+
+  @type amount :: integer
+  @unit Text.upcase("cm")
+  IO.inspect({__MODULE__, @unit, reverse("ab")})
+
+  defstruct unit: @unit
+
+  defp double(x), do: x * 2
+  defmacro twice(x), do: double(x)
+
+  @doc "How long " <> "a value is."
+  IO.puts(@doc)
+  @spec size(t) :: amount
+  def size(value)
+
+  @doc false
+  @spec scale(t, amount) :: amount
+  def scale(value, by)
+end
+
+defimpl Measure, for: Integer do
+  def size(value), do: value
+  def scale(value, by), do: value * by
+end
+
+defimpl Measure, for: BitString do
+  def size(value), do: String.length(value)
+  def scale(value, by), do: size(value) * by
+end
+
+defmodule Main do
+  require Measure
+
+  @spec total(Measure.t(), Measure.amount()) :: Measure.amount()
+  def total(value, by), do: Measure.size(value) + Measure.scale(value, by)
+
+  def main() do
+    IO.inspect(total(4, 2))
+    IO.inspect(total("abc", 3))
+    IO.inspect(Measure.twice(21))
+    IO.inspect(%Measure{}.unit)
+  end
+end
+
+Main.main()

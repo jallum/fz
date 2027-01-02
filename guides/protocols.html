@@ -52,6 +52,10 @@ to have an implementation.
 <p>The callback name and arity are required. Specs are part of the public
 contract and are checked through module interfaces.</p>
 
+<p>A protocol is a module too, so its body may also hold attributes, types,
+aliases, private functions and macros. A <code>def</code> there is always a
+callback: it has no body, because each implementation supplies one.</p>
+
 <h2 id="impl">3. Implementing a protocol</h2>
 
 <p>Use <code>defimpl</code> for a target:</p>

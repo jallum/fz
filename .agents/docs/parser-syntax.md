@@ -32,7 +32,7 @@ import filter).
 ## An item is any expression
 
 `parse_item` reads every item list: a file's top level (`parse_program`), a
-`defmodule` body and a protocol body. An item is one of the definition forms
+`defmodule` body, a `defprotocol` body and a `defimpl` body. An item is one of the definition forms
 (`@`-attributes, `alias`, `import`, `require`, `defmodule`, `defstruct`,
 `defprotocol`, `defimpl`, `extern`, `defmacro`) or else any expression, as in
 Elixir, so `Distill.main(argv)`, `x = 1`, `{a, b} = pair`, `42` and

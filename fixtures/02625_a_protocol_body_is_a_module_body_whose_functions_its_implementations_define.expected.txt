@@ -1,0 +1,6 @@
+{Measure, "CM", "ba"}
+How long a value is.
+12
+12
+42
+"CM"

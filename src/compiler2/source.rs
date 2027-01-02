@@ -927,16 +927,6 @@ impl QuotedSourceCursor {
         Ok(Some(QuotedAstNode { head, meta, tail, span }))
     }
 
-    /// The front door has just built this value from typed lexer data, before
-    /// it crosses the quoted-source reader boundary. It needs only to confirm
-    /// that an item-position expression is call-shaped.
-    pub(super) fn trusted_builder_ast_call(&self) -> Result<bool, QuotedSourceError> {
-        let Some([_, _, tail]) = self.ast_node_parts()? else {
-            return Ok(false);
-        };
-        Ok(tail.list_len().is_ok())
-    }
-
     /// Structural inspection for tests that own the builder input. Production
     /// quoted-source readers must use [`Self::ast_node`].
     #[cfg(test)]
