@@ -775,6 +775,8 @@ pub enum DerivationKey {
     #[default]
     Job,
     Module(ModuleId),
+    /// The `defstruct` of the module.
+    Struct(ModuleId),
     Function(FunctionId),
     Activation(ActivationKey),
     Executable(ExecutableKey),
@@ -823,7 +825,8 @@ impl SemanticOrd<Types> for DerivationKey {
         derivation_key_rank(self)
             .cmp(&derivation_key_rank(other))
             .then_with(|| match (self, other) {
-                (DerivationKey::Module(left), DerivationKey::Module(right)) => left.cmp(right),
+                (DerivationKey::Module(left), DerivationKey::Module(right))
+                | (DerivationKey::Struct(left), DerivationKey::Struct(right)) => left.cmp(right),
                 (DerivationKey::Function(left), DerivationKey::Function(right)) => left.cmp(right),
                 (DerivationKey::Activation(left), DerivationKey::Activation(right)) => left.semantic_cmp(right, types),
                 (DerivationKey::Executable(left), DerivationKey::Executable(right)) => left.semantic_cmp(right, types),
@@ -836,9 +839,10 @@ fn derivation_key_rank(key: &DerivationKey) -> u8 {
     match key {
         DerivationKey::Job => 0,
         DerivationKey::Module(_) => 1,
-        DerivationKey::Function(_) => 2,
-        DerivationKey::Activation(_) => 3,
-        DerivationKey::Executable(_) => 4,
+        DerivationKey::Struct(_) => 2,
+        DerivationKey::Function(_) => 3,
+        DerivationKey::Activation(_) => 4,
+        DerivationKey::Executable(_) => 5,
     }
 }
 

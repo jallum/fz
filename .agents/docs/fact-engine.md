@@ -407,7 +407,7 @@ that actually derived it.
 A job run may conclude more than one derivation. A `Derivation` is
 `(Job, DerivationKey)`: the job that ran, and which answer of that run this
 is. `DerivationKey::Job` is the run's own answer — the one its standing waits
-leave unfinished. Other keys (`Module(ModuleId)`, `Function(FunctionId)`, and,
+leave unfinished. Other keys (`Module(ModuleId)`, `Struct(ModuleId)`, `Function(FunctionId)`, and,
 reserved for future publishers of the same shape, `Activation`/`Executable`) name an
 answer the run reached on the way to its own conclusion. Reads, claims,
 dirtiness, rebase flag, and finality are all per derivation, not per job: two
@@ -434,7 +434,12 @@ computed came from (`ScopeSession::ground_of`): no module or implementation is
 named or written by such a value, and a value computed by calling a protocol
 reads `ProtocolImplProviders`, so an implementation standing on the values
 above it would wait on itself (fixture `02632`). A function's answer keeps
-them, since an attribute or an `unquote` can put one in it. When the walk later blocks on something further
+them, since an attribute or an `unquote` can put one in it. A module's
+`defstruct` is its `Struct(m)` answer, holding `StructDefined(m)`. When the
+field list is written out, the walk publishes it with the names the body
+reserves, before any code runs, so a call of a protocol can use an
+implementation for the module's own struct (fixture `02633`). A field list that
+computes is published where the walk reaches it, on the values it read. When the walk later blocks on something further
 down — an item-macro expansion, say — `blocked_effects` carries every
 derivation reached so far out with the job's wait.
 `World::complete_job_with_external` always
@@ -1910,9 +1915,10 @@ an atom from text (`fz_binary_to_atom`, behind `String.to_atom`), every module
 a value can name (`FactKey::NameableModules`). A macro root adds neither: it
 runs while its source is still being defined.
 Producing a `BackendExecutable` waits on `ModuleDefined` for each module in that set that can be defined, meaning one that has source or is
-a runtime module (`undefined_modules`). `StructDefined` is published
-together with `ModuleDefined`, so after that wait whether the module declares
-a struct is decided. A name nothing defines is not a struct and is never
+a runtime module (`undefined_modules`). `StructDefined` is published no later
+than `ModuleDefined`, so after that wait whether the module declares
+a struct is decided. A module whose `StructDefined` has settled is decided
+already and is not waited on, so code its own body runs can hold its struct. A name nothing defines is not a struct and is never
 waited on. Waiting on `StructDefined` itself would never end for a module
 without a struct. `RootBackendProduct` unions those sets across its exact
 reachable executable closure, reads each `StructDefined(module)` through

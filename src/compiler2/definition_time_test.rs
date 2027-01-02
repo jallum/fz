@@ -235,6 +235,11 @@ fn a_body_that_builds_a_struct_of_its_own_module_is_refused_however_it_names_it(
         ("alias M.In, as: Inner\n @attr %Inner{}", "M.In"),
         ("defstruct a: %In{}", "M.In"),
         ("defstruct a: %M.In{}", "M.In"),
+        ("alias M.In, as: Inner\n defstruct a: %Inner{}", "M.In"),
+        ("IO.inspect(%M{})", "M"),
+        ("made = %__MODULE__{}", "M"),
+        ("case 1 do\n %M{} -> 1\n _ -> 2\n end", "M"),
+        ("IO.inspect(%In{})", "M.In"),
     ] {
         for used in [false, true] {
             let reads = if used { "\n def g(), do: @attr" } else { "" };

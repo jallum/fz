@@ -455,8 +455,9 @@ fn makes_an_atom_from_text(executable: &BackendExecutable) -> bool {
 
 /// The definitions still to wait for before the schemas of `candidates` can
 /// be decided. A module is a struct exactly when its definition declares one,
-/// so each module that can be defined is waited on until it is. A name
-/// nothing defines is not a struct, and nothing waits on it.
+/// so each module that can be defined is waited on until it has defined its
+/// struct, or all of itself when it declares none. A name nothing defines is
+/// not a struct, and nothing waits on it.
 fn undefined_modules(
     world: &mut World,
     context: &mut ProductReadContext<'_>,
@@ -464,7 +465,7 @@ fn undefined_modules(
 ) -> Vec<PullWait> {
     let mut waits = Vec::new();
     for &module in candidates {
-        if !world.can_be_defined(module) {
+        if !world.can_be_defined(module) || context.read_fact(world, FactUse::settled(FactKey::StructDefined(module))) {
             continue;
         }
         let defined = FactUse::settled(FactKey::ModuleDefined(module));

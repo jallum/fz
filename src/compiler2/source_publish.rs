@@ -117,8 +117,8 @@ struct PendingDocs {
 }
 
 /// What the values a module body has computed so far came from. A function can
-/// hold such a value, through an attribute or an `unquote`. No module or
-/// implementation is named or written by one.
+/// hold such a value, through an attribute or an `unquote`, and so can a
+/// struct's field list. No module or implementation is named or written by one.
 #[derive(Default)]
 struct ComputedReads {
     facts: Vec<FactKey>,
@@ -843,9 +843,17 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                         self.reserve_local_callable(&name, arity, is_macro, true);
                     }
                 }
-                // A `defstruct` defines the module's `__struct__/0`.
-                ScopeForm::Struct(_) => {
+                // A `defstruct` defines the module's `__struct__/0`, and the
+                // struct itself when its field list is written out. A list that
+                // builds the module's own struct is refused before it is read;
+                // one that names it through an alias is refused where the walk
+                // has bound the alias (`apply_struct`).
+                ScopeForm::Struct(form) => {
                     self.reserve_local_callable(STRUCT_FUNCTION, 0, false, true);
+                    self.refuse_structs_not_yet_defined(&form.fields, form.span)?;
+                    if let StructFields::Written(def) = self.read_struct_fields(form, &form.fields)? {
+                        self.publish_struct_def(&def, Self::answer_as_written)?;
+                    }
                 }
                 // A fragment's head names what it defines when its name is
                 // written; a name that computes is bound once it has run.
@@ -1041,13 +1049,37 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     /// indexed whatever the rest of the scope turns out to need, so code that
     /// runs further down can use it.
     fn answer_indexed(&mut self, indexed: IndexedModule) {
-        self.answer(DerivationKey::Module(indexed.module), indexed.outputs, indexed.changed);
+        self.answer_as_written(DerivationKey::Module(indexed.module), indexed.outputs, indexed.changed);
     }
 
-    /// Publishes one answer of the walk, standing on the ground read so far.
-    /// It stands in place of an earlier answer to the same question.
+    /// Publishes one answer of the walk, standing on everything read so far,
+    /// what the body's values came from included. It stands in place of an
+    /// earlier answer to the same question.
     fn answer(&mut self, key: DerivationKey, outputs: Outputs, changed: Changed) {
-        let (reads, product_reads) = self.ground_of(&key);
+        let mut reads = self.reads.clone();
+        let mut product_reads = self.product_reads.clone();
+        reads.extend(self.computed.facts.iter().cloned());
+        product_reads.extend(self.computed.products.iter().cloned());
+        self.record_answer(key, reads, product_reads, outputs, changed);
+    }
+
+    /// Publishes an answer that no value the body computes can change, and
+    /// leaves out what those values came from. A value computed by calling a
+    /// protocol stands on which implementations there are and on which of
+    /// their targets are structs, so an implementation or a struct that stood
+    /// on the values above it would wait on itself.
+    fn answer_as_written(&mut self, key: DerivationKey, outputs: Outputs, changed: Changed) {
+        self.record_answer(key, self.reads.clone(), self.product_reads.clone(), outputs, changed);
+    }
+
+    fn record_answer(
+        &mut self,
+        key: DerivationKey,
+        reads: Vec<FactKey>,
+        product_reads: Vec<ProductAddress>,
+        outputs: Outputs,
+        changed: Changed,
+    ) {
         self.derivations.retain(|derivation| derivation.key != key);
         self.derivations.push(JobDerivation {
             key,
@@ -1056,20 +1088,6 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             outputs,
             changed,
         });
-    }
-
-    /// The reads an answer stands on. A module's answer leaves out what the
-    /// body's values came from: a value computed by calling a protocol stands
-    /// on which implementations there are, so an implementation that stood on
-    /// the values above it would wait on itself.
-    fn ground_of(&self, key: &DerivationKey) -> (Vec<FactKey>, Vec<ProductAddress>) {
-        let mut reads = self.reads.clone();
-        let mut product_reads = self.product_reads.clone();
-        if !matches!(key, DerivationKey::Module(_)) {
-            reads.extend(self.computed.facts.iter().cloned());
-            product_reads.extend(self.computed.products.iter().cloned());
-        }
-        (reads, product_reads)
     }
 
     fn define_source_function(&mut self, namespace: Namespace, function: &FunctionForm) -> FunctionPublication {
@@ -1196,6 +1214,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             self.statements.push(statement.clone());
             return Ok(None);
         }
+        self.refuse_structs_not_yet_defined(&statement.source, statement.span)?;
         let source_map = self.world.source_map();
         let names = names_of(&statement.source, &source_map.borrow())
             .map_err(|error| emit_surface_read_error(self.telemetry, "module body statement read failed", &error))?;
@@ -1366,15 +1385,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                 self.take_pending(Documentation::Doc);
                 Ok(None)
             }
-            ScopeForm::Struct(form) => {
-                let def = match self.struct_def(form)? {
-                    Evaluated::Value(def) => def,
-                    Evaluated::Blocked(effects) => return Ok(Some(*effects)),
-                };
-                self.publish_struct_def(&def)?;
-                let function = build_struct_function(&form.source, def.span);
-                self.apply_function(&function)
-            }
+            ScopeForm::Struct(form) => self.apply_struct(form),
         }
     }
 
@@ -1543,8 +1554,8 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         self.evaluate_at_definition(&attribute.value, MACRO_ESCAPE, attribute.span)
     }
 
-    /// Code the module body runs -- an attribute's value, a `defstruct`'s
-    /// fields -- cannot build a struct of that module or of one defined inside
+    /// Code the module body runs -- an expression, an attribute's value, a
+    /// `defstruct`'s fields -- cannot build a struct of that module or of one defined inside
     /// it: neither is loaded until the body is done. Whether the value is ever
     /// used does not matter; the refusal is Elixir's.
     fn refuse_structs_not_yet_defined(&mut self, code: &QuotedSourceRoot, span: Span) -> Result<(), FatalError> {
@@ -1578,29 +1589,31 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         Ok(())
     }
 
-    /// The definition a `defstruct` makes. A field list that computes is
-    /// evaluated now, and its value read as a written list.
-    fn struct_def(&mut self, form: &StructForm) -> Result<Evaluated<StructDef>, FatalError> {
+    /// Defines the module's struct function and, when its field list computes,
+    /// the struct: the list is evaluated now and its value read as a written
+    /// one. `reserve_local_forms` has published a struct whose list is written.
+    fn apply_struct(&mut self, form: &StructForm) -> Result<Option<JobEffects>, FatalError> {
         self.refuse_structs_not_yet_defined(&form.fields, form.span)?;
+        if let StructFields::Computed = self.read_struct_fields(form, &form.fields)? {
+            let fields = match self.evaluate_at_definition(&form.fields, DEFSTRUCT_FIELDS, form.span)? {
+                Evaluated::Value(fields) => fields,
+                Evaluated::Blocked(effects) => return Ok(Some(*effects)),
+            };
+            let StructFields::Written(def) = self.read_struct_fields(form, &fields)? else {
+                return Err(emit_internal_surface_error(
+                    self.telemetry,
+                    "an evaluated defstruct field list is a list of names and escaped defaults".to_string(),
+                ));
+            };
+            self.publish_struct_def(&def, Self::answer)?;
+        }
+        self.apply_function(&build_struct_function(&form.source, form.span))
+    }
+
+    fn read_struct_fields(&self, form: &StructForm, fields: &QuotedSourceRoot) -> Result<StructFields, FatalError> {
         let source_map = self.world.source_map();
-        let read = |fields: &QuotedSourceRoot| {
-            read_struct_fields(fields, form.span, &source_map.borrow())
-                .map_err(|error| emit_surface_read_error(self.telemetry, "defstruct read failed", &error))
-        };
-        if let StructFields::Written(def) = read(&form.fields)? {
-            return Ok(Evaluated::Value(def));
-        }
-        let fields = match self.evaluate_at_definition(&form.fields, DEFSTRUCT_FIELDS, form.span)? {
-            Evaluated::Value(fields) => fields,
-            Evaluated::Blocked(effects) => return Ok(Evaluated::Blocked(effects)),
-        };
-        match read(&fields)? {
-            StructFields::Written(def) => Ok(Evaluated::Value(def)),
-            StructFields::Computed => Err(emit_internal_surface_error(
-                self.telemetry,
-                "an evaluated defstruct field list is a list of names and escaped defaults".to_string(),
-            )),
-        }
+        read_struct_fields(fields, form.span, &source_map.borrow())
+            .map_err(|error| emit_surface_read_error(self.telemetry, "defstruct read failed", &error))
     }
 
     /// Runs `expr` in the module as the walk has defined it so far, and gives
@@ -1851,17 +1864,20 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         Ok(())
     }
 
-    /// Publishes `def`'s ordered fields under the enclosing module and emits
-    /// `FactKey::StructDefined` alongside `ModuleDefined`/`ModuleInterface`
-    /// when this module body settles — the same co-output timing those two
-    /// facts already use (`define_module`'s `ScopePublication::Complete`
-    /// branch). Mirrors `TypeDefined`'s store shape.
+    /// Publishes `def`'s ordered fields under the enclosing module, and
+    /// `FactKey::StructDefined` as an answer of its own, so code the module
+    /// body runs can use the struct's implementations while the module is
+    /// still being defined. Mirrors `TypeDefined`'s store shape.
     ///
     /// A module defines one struct, as in Elixir. A second `defstruct` the walk
     /// reaches in the same body, written there or made by a macro, is an error
     /// at its own span, whether or not it repeats the first one's fields. What
     /// an earlier run stored is no second `defstruct`: this run's replaces it.
-    fn publish_struct_def(&mut self, def: &StructDef) -> Result<(), FatalError> {
+    fn publish_struct_def(
+        &mut self,
+        def: &StructDef,
+        answer: fn(&mut Self, DerivationKey, Outputs, Changed),
+    ) -> Result<(), FatalError> {
         let module = self.current_module;
         if module.is_global() {
             return Err(self.struct_outside_module_diagnostic(def.span));
@@ -1872,10 +1888,9 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         self.struct_form_seen = true;
         let changed =
             super::drive::ExecutionContext::new(self.world, self.telemetry).define_struct_def(module, def.clone());
-        self.outputs.push(FactKey::StructDefined(module));
-        if changed {
-            self.changed.push(FactKey::StructDefined(module));
-        }
+        let defined = vec![FactKey::StructDefined(module)];
+        let news = if changed { defined.clone() } else { Vec::new() };
+        answer(self, DerivationKey::Struct(module), defined, news);
         Ok(())
     }
 
