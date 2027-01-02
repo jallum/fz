@@ -307,85 +307,12 @@ pub(crate) fn publish_scope(
 pub(crate) fn publish_protocol_surface(
     world: &mut World,
     tel: &impl crate::telemetry::Telemetry,
+    products: Option<&ProductSessions>,
     source_owner: SourceOwner,
-    module_id: ModuleId,
-    namespace: Namespace,
+    scope: ScopeSnapshot,
     surface: &ScopeSurface,
 ) -> Result<ScopePublication, FatalError> {
-    let mut scope = namespace;
-    let protocol_t = TypeName {
-        module: module_id,
-        name: "t".to_string(),
-        arity: 0,
-    };
-    scope = world.bind_namespace(scope, "t".to_string(), NamespaceSymbol::Type(protocol_t.clone()));
-    note_protocol_domain_type(world, tel, protocol_t, scope, Vec::new());
-    note_protocol_domain_type(
-        world,
-        tel,
-        TypeName {
-            module: module_id,
-            name: "t".to_string(),
-            arity: 1,
-        },
-        scope,
-        vec!["a".to_string()],
-    );
-
-    let mut outputs = Vec::new();
-    let mut changed = Vec::new();
-    let mut callables = Vec::new();
-    for form in &surface.forms {
-        let ScopeForm::Function(callback) = form else {
-            continue;
-        };
-        let function = world.reference_function(module_id, callback.name.clone(), callback.arity);
-        super::drive::ExecutionContext::new(world, tel).define_protocol_callback(&function, &module_id);
-        let symbol = NamespaceSymbol::Function(function);
-        scope = world.bind_namespace(scope, callback.name.clone(), symbol.clone());
-        callables.push(ModuleInterfaceCallable {
-            function,
-            reference: world.function_ref(function).clone(),
-            kind: InterfaceCallableKind::PublicFunction,
-            variadic: false,
-        });
-    }
-
-    let module_name = world
-        .module_name(module_id)
-        .ok_or_else(|| {
-            emit_internal_surface_error(
-                tel,
-                "protocol modules should have reverse names before publication".to_string(),
-            )
-        })?
-        .to_string();
-    let function = build_module_info_function(&callables, &module_name);
-    let function_id = world.reference_function(module_id, function.name.clone(), function.arity);
-    scope = world.bind_namespace(scope, function.name.clone(), NamespaceSymbol::Function(function_id));
-    let publication = publish_function_source(world, tel, source_owner, module_id, scope.into(), &function);
-    outputs.push(FactKey::FunctionSource(publication.function));
-    if publication.source_changed {
-        changed.push(FactKey::FunctionSource(publication.function));
-    }
-    if let Some(callable) = publication.callable {
-        callables.push(callable);
-    }
-
-    outputs.push(FactKey::ProtocolDispatch(module_id));
-    if super::drive::ExecutionContext::new(world, tel).refresh_protocol_dispatch(module_id) {
-        changed.push(FactKey::ProtocolDispatch(module_id));
-    }
-    Ok(ScopePublication::Complete {
-        namespace: scope,
-        revision_floor: 0,
-        reads: Vec::new(),
-        product_reads: Vec::new(),
-        derivations: Vec::new(),
-        outputs,
-        changed,
-        interface: ModuleInterface::new(callables),
-    })
+    ScopeSession::new(world, tel, products, source_owner, scope).publish_protocol(surface)
 }
 
 pub(crate) fn publish_protocol_impl_surface(
@@ -817,6 +744,16 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                         function.arity,
                         function.is_macro,
                         context.functions_are_new,
+                    );
+                }
+                ScopeForm::Callback(callback) => {
+                    let function =
+                        self.world
+                            .reference_function(self.current_module, callback.name.clone(), callback.arity);
+                    self.namespace = self.world.bind_namespace(
+                        self.namespace,
+                        callback.name.clone(),
+                        NamespaceSymbol::Function(function),
                     );
                 }
                 ScopeForm::Module(module) => {
@@ -1310,6 +1247,10 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                 Ok(None)
             }
             ScopeForm::Function(function) => self.apply_function(function),
+            ScopeForm::Callback(callback) => {
+                self.apply_callback(callback)?;
+                Ok(None)
+            }
             ScopeForm::Module(module) => {
                 let module_id = reference_declared_module(self.world, self.current_module, &module.name);
                 self.world.scope_module(module_id, self.namespace);
@@ -2129,7 +2070,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                 self.telemetry,
                 super::source_diagnostics::not_a_protocol_diagnostic(span, &self.module_display(protocol)),
             )),
-            ProtocolCallbackSurface::Declared(surface) => Ok(Evaluated::Value(public_functions_written_in(surface))),
+            ProtocolCallbackSurface::Declared(surface) => Ok(Evaluated::Value(callbacks_written_in(surface))),
         }
     }
 
@@ -2169,6 +2110,71 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             .module_name(module)
             .expect("a referenced module has a name")
             .to_string()
+    }
+
+    /// Publishes a protocol as the module it is. What it adds to one is the
+    /// type `t` of the values it is implemented for, its callbacks, and the
+    /// dispatch they go through. A `@doc` no callback follows is no warning in
+    /// one, as in Elixir.
+    fn publish_protocol(mut self, surface: &ScopeSurface) -> Result<ScopePublication, FatalError> {
+        self.declare_protocol_domain(&surface.attrs);
+        // No file's discovery reaches into a protocol, so the walk indexes the
+        // modules written in this one.
+        let context = FragmentPublicationContext::expanded_fragment();
+        if let Some(blocked) = self.apply_surface_fragment(surface, &context)? {
+            return Ok(ScopePublication::Blocked(Box::new(blocked)));
+        }
+        if let Some(blocked) = self.publish_module_info()? {
+            return Ok(ScopePublication::Blocked(Box::new(self.blocked_effects(blocked))));
+        }
+        self.refresh_protocol_dispatch(self.current_module);
+        Ok(self.complete())
+    }
+
+    /// Declares the protocol's `t` and `t(a)`, each unless the protocol
+    /// declares its own.
+    fn declare_protocol_domain(&mut self, attrs: &[Attribute]) {
+        for params in [Vec::new(), vec!["a".to_string()]] {
+            let is_declared = attrs.iter().any(|attr| {
+                matches!(attr, Attribute::TypeAlias(decl) if decl.name == "t" && decl.params.len() == params.len())
+            });
+            if is_declared {
+                continue;
+            }
+            let name = TypeName {
+                module: self.current_module,
+                name: "t".to_string(),
+                arity: params.len(),
+            };
+            self.namespace =
+                self.world
+                    .bind_namespace(self.namespace, "t".to_string(), NamespaceSymbol::Type(name.clone()));
+            note_protocol_domain_type(self.world, self.telemetry, name, self.namespace, params);
+        }
+    }
+
+    fn apply_callback(&mut self, callback: &FunctionForm) -> Result<(), FatalError> {
+        self.take_doc(callback)?;
+        let function = self
+            .world
+            .reference_function(self.current_module, callback.name.clone(), callback.arity);
+        super::drive::ExecutionContext::new(self.world, self.telemetry)
+            .define_protocol_callback(&function, &self.current_module);
+        self.callables.retain(|callable| callable.function != function);
+        self.callables.push(ModuleInterfaceCallable {
+            function,
+            reference: self.world.function_ref(function).clone(),
+            kind: InterfaceCallableKind::PublicFunction,
+            variadic: false,
+        });
+        Ok(())
+    }
+
+    fn refresh_protocol_dispatch(&mut self, protocol: ModuleId) {
+        self.outputs.push(FactKey::ProtocolDispatch(protocol));
+        if super::drive::ExecutionContext::new(self.world, self.telemetry).refresh_protocol_dispatch(protocol) {
+            self.changed.push(FactKey::ProtocolDispatch(protocol));
+        }
     }
 
     /// Publishes an implementation as the module it is, run by
@@ -2248,10 +2254,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             &source.target,
             callbacks,
         );
-        self.outputs.push(FactKey::ProtocolDispatch(source.protocol));
-        if super::drive::ExecutionContext::new(self.world, self.telemetry).refresh_protocol_dispatch(source.protocol) {
-            self.changed.push(FactKey::ProtocolDispatch(source.protocol));
-        }
+        self.refresh_protocol_dispatch(source.protocol);
     }
 
     fn complete(self) -> ScopePublication {
@@ -2277,6 +2280,18 @@ fn writes_every_definition(body: &ScopeSurface) -> bool {
             ScopeForm::MacroCall(_) | ScopeForm::CompilerService(_) | ScopeForm::Fragment(_)
         )
     })
+}
+
+/// The `(name, arity)` of each callback a protocol's `surface` declares.
+fn callbacks_written_in(surface: &ScopeSurface) -> Vec<(String, usize)> {
+    surface
+        .forms
+        .iter()
+        .filter_map(|form| match form {
+            ScopeForm::Callback(callback) => Some((callback.name.clone(), callback.arity)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The `(name, arity)` of each public function written in `surface`.

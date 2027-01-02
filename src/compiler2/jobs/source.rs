@@ -215,14 +215,9 @@ pub(super) fn define_module(
             ModuleSourceKind::Body(surface) => {
                 source_publish::publish_scope(world, tel, products, source.owner, scope, surface)?
             }
-            ModuleSourceKind::Protocol(surface) => source_publish::publish_protocol_surface(
-                world,
-                tel,
-                source.owner,
-                module_id,
-                scope.namespace(),
-                surface,
-            )?,
+            ModuleSourceKind::Protocol(surface) => {
+                source_publish::publish_protocol_surface(world, tel, products, source.owner, scope, surface)?
+            }
             ModuleSourceKind::ProtocolImpl(impl_source) => {
                 source_publish::publish_protocol_impl_surface(world, tel, products, scope, &source, impl_source)?
             }

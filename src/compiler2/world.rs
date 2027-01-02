@@ -2903,7 +2903,8 @@ impl World {
         declares_type
             || surface.forms.iter().any(|form| {
                 let root = match form {
-                    super::quoted_surface::ScopeForm::Function(function) => &function.source,
+                    super::quoted_surface::ScopeForm::Function(function)
+                    | super::quoted_surface::ScopeForm::Callback(function) => &function.source,
                     super::quoted_surface::ScopeForm::MacroCall(call) => &call.source,
                     _ => return false,
                 };
@@ -3833,7 +3834,7 @@ impl World {
     }
 
     /// A protocol's own declared callback surface, read from its indexed
-    /// `defprotocol` body -- the same forms `publish_protocol_surface` walks
+    /// `defprotocol` body -- the same forms `ScopeSession::publish_protocol` walks
     /// to build the protocol's callables. Indexing runs for a whole source
     /// submission before any of it scopes, so this answers as soon as the
     /// protocol's file has been submitted, independent of where the
@@ -4845,6 +4846,7 @@ fn code_surface_function_match(
             | ScopeForm::Alias(_)
             | ScopeForm::Import(_)
             | ScopeForm::Require(_)
+            | ScopeForm::Callback(_)
             | ScopeForm::Module(_)
             | ScopeForm::Protocol(_)
             | ScopeForm::ProtocolImpl(_)

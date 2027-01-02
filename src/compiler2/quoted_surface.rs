@@ -60,6 +60,8 @@ pub enum ScopeForm {
     Require(ImportForm),
     CompilerService(CompilerServiceForm),
     Function(FunctionForm),
+    /// A protocol's `def name(args)`: a function its implementations define.
+    Callback(FunctionForm),
     Module(ModuleForm),
     Protocol(ProtocolForm),
     ProtocolImpl(ProtocolImplForm),
@@ -642,8 +644,11 @@ fn build_definition_form(
     sources: &SourceMap,
 ) -> Result<ScopeForm, QuotedSourceError> {
     Ok(match head {
+        "def" if matches!(function_context, FunctionFormContext::ProtocolCallback) => {
+            ScopeForm::Callback(parse_function_form(source, function_context, sources)?)
+        }
         head if is_function_definition_head(head) => {
-            ScopeForm::Function(parse_function_form(source, function_context, sources)?)
+            ScopeForm::Function(parse_function_form(source, FunctionFormContext::Definition, sources)?)
         }
         "defmodule" => ScopeForm::Module(parse_module_form(source, sources)?),
         "defprotocol" => ScopeForm::Protocol(parse_protocol_form(source, sources)?),
@@ -1468,11 +1473,6 @@ pub(crate) fn validate_protocol_callback_clause(
     sources: &SourceMap,
 ) -> Result<(AtomName, usize), QuotedSourceError> {
     let definition_head = node.head.atom_name()?;
-    if definition_head != "def" {
-        return Err(QuotedSourceError::new(format!(
-            "protocol callback must use `def`, got `{definition_head}`"
-        )));
-    }
     let mut args = node.tail.list_iter();
     let (Some(head), None) = (args.next(), args.next()) else {
         return Err(QuotedSourceError::new(format!(
