@@ -3280,6 +3280,65 @@ fn alternate_pushes_in_one_recursive_step_close_over_the_same_tail() {
     );
 }
 
+#[test]
+fn an_exact_cell_reopen_reuses_the_widened_recursive_evidence() {
+    let mut world = World::new();
+    let root = world.submit_root(None, "scan".to_string(), 1, super::ExecutableNeed::Value);
+    let function = world.root_function(root);
+    world.define_body_keying(
+        function,
+        BodyKeying {
+            recursive: true,
+            cycle_inputs_bounded: false,
+            consumes_callable_identity: true,
+            cycle_supplied: crate::compiler2::ParamSet::default(),
+        },
+    );
+    world.define_input_demand(function, unforwarded_demand(vec![DispatchDemand::Whole]));
+    let types = world.types_mut();
+    let int = types.int();
+    let binary = types.str_t();
+    let int_or_binary = types.union(int, binary);
+    let family = |types: &mut Types, leaf| {
+        types.recursive(2, |types, binders| {
+            let cell = types.cons_cell(binders[1], binders[0]);
+            let tuple = types.tuple(&[binders[0]]);
+            let empty = types.empty_list();
+            vec![types.union(leaf, cell), types.union(empty, tuple)]
+        })[0]
+    };
+    let narrow = family(types, int);
+    let wide = family(types, int_or_binary);
+    let without_root_int = types.difference(wide, int);
+    let old = types.tuple(&[narrow]);
+    let expected = types.tuple(&[wide]);
+    let offer = types.tuple(&[without_root_int]);
+    assert!(!types.is_subtype(&old, &offer));
+    assert_eq!(types.union(old, offer), expected);
+    let key = world.activation_key(root, function, &[old]);
+    let publish = |world: &mut World, job, input| {
+        world.complete_job(
+            job,
+            JobEffects {
+                activation_input_contributions: vec![(key.clone(), vec![input].into())],
+                ..JobEffects::default()
+            },
+        );
+    };
+    publish(&mut world, Job::SeedRoot(root), old);
+    publish(&mut world, Job::AnalyzeActivation(key.clone()), offer);
+
+    let rows = world.activation_input_alternatives(&key).unwrap().rows();
+    assert_eq!(rows.len(), 1, "the reopened offer covers the standing evidence");
+    let published = rows[0].columns()[0];
+    assert!(world.types().is_subtype(&old, &published));
+    assert!(world.types().is_subtype(&offer, &published));
+    assert_eq!(published, expected, "the reopened family keeps its canonical ID");
+    let folds = world.take_clash_folds();
+    assert_eq!(folds.len(), 1);
+    assert_eq!(folds[0].fold.path, vec![0]);
+}
+
 /// A scope as a module body sees it: `Kernel`'s `max/2` imported, as the
 /// prelude imports it, and nothing else bound.
 fn scope_importing_kernel_max(world: &mut World) -> (ModuleId, Namespace) {

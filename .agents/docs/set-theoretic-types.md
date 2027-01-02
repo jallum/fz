@@ -342,6 +342,21 @@ so a cell still carrying the replaced member's elements and `[]` would be
 dropped from a union that does not hold it. A positive exact prefix can be summarized by
 `Types::forget_list_heads`.
 
+Clash folding compares tuple alternatives by head and field. A field that
+retains a closed member can also gain a direct use of the previous root.
+When the same tuple wraps that root in another field, widening can close the
+two uses together. For example, in `{:x, {r, :v}, r}` the last field returns
+to the same equation as the value under `{r, :v}`. A separate tuple with
+the same head and a different payload supplies its own evidence. Summary
+lists share one element position across alternatives. Joint input folding
+still requires the whole preceding input.
+
+When a tuple family is only referenced, the walk can check its fields before
+reopening the family. This preserves growth alongside a retained field and
+keeps a partner's scalar leaves under their constructor when a local return
+is available. It reads the old equations but stops at closed members on
+the offered side. A family outgrown at its own position reopens directly.
+
 When reopening a single-equation member with no exact tail, projection or
 extra alternative, the kernel compares its original equation with the proposed
 one using the same binder. Identical right-hand sides reuse the existing member.
@@ -1286,7 +1301,10 @@ has to stop where it started.
   equations (`solve_normal_forms`): a member off the cycle is an ordinary type,
   and a system already solved gives the types it gave before
   (`Recursion::by_key` holds a system under its normal forms and under the
-  spelling it arrived in). The ids of members that merged, or of a system that
+  spelling it arrived in). When the key is new, refinement compares its
+  equations with the published recursive descriptors they reach. If every
+  equation shares a class with a finished type, the key names those types.
+  The ids of members that merged, or of a system that
   turns out to be another one, are never indexed.
   Members are indexed like any other descriptor, so one written-out unfolding
   (`:nil | {int, T, T}`) interns to `T`.

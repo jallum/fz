@@ -438,6 +438,17 @@ impl Descr {
         !(self.tuples.is_empty() && self.lists.is_empty() && self.resources.is_empty() && self.maps.is_empty())
     }
 
+    pub(super) fn scalar_part(&self) -> Self {
+        Self {
+            basic: self.basic,
+            atoms: self.atoms.clone(),
+            opaques: self.opaques.clone(),
+            brands: self.brands.clone(),
+            vars: self.vars.clone(),
+            ..Self::none()
+        }
+    }
+
     pub(super) fn projection_alternatives(&self) -> Option<Vec<Descr>> {
         if !self.axis_free() {
             return None;
