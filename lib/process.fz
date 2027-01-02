@@ -15,6 +15,8 @@ defmodule Process do
   """
   @spec alive?(pid) :: boolean
   def alive?(pid) when is_pid(pid), do: fz_process_alive(pid)
+
+  @spec alive?(any) :: no_return()
   def alive?(_),
     do: __raise__(%ArgumentError{message: "errors were found at the given arguments:\n\n  * 1st argument: not a pid\n"}, :badarg)
 
@@ -40,6 +42,8 @@ defmodule Process do
   """
   @spec monitor(pid) :: reference()
   def monitor(pid) when is_pid(pid), do: fz_process_monitor(pid)
+
+  @spec monitor(any) :: no_return()
   def monitor(_),
     do: __raise__(%ArgumentError{message: "errors were found at the given arguments:\n\n  * 1st argument: not a pid\n"}, :badarg)
 
@@ -194,6 +198,8 @@ defmodule Process do
   """
   @spec flag(:trap_exit, boolean) :: boolean
   def flag(:trap_exit, value) when is_boolean(value), do: fz_process_flag_trap_exit(value)
+
+  @spec flag(any, any) :: no_return()
   def flag(:trap_exit, _value), do: bad_flag_argument("2nd argument: invalid value for this process flag")
   def flag(_flag, _value), do: bad_flag_argument("1st argument: invalid process flag")
 

@@ -236,6 +236,7 @@ defmodule :erlang do
 
   """
   @spec integer_to_binary(integer) :: binary
+  @spec integer_to_binary(any) :: no_return()
   def integer_to_binary(n), do: integer_to_binary(n, 10)
 
   @doc """
@@ -324,6 +325,8 @@ defmodule :erlang do
   def binary_to_atom(binary, :latin1) when is_binary(binary), do: String.to_atom(latin1_text(binary, ""))
   def binary_to_atom(binary, encoding) when is_binary(binary) and (encoding == :utf8 or encoding == :unicode),
     do: String.to_atom(binary)
+
+  @spec binary_to_atom(any, any) :: no_return()
   def binary_to_atom(binary, encoding),
     do: __raise__(%ArgumentError{message: "errors were found at the given arguments:\n\n" <> not_a_binary(binary) <> not_an_atom_encoding(encoding)}, :badarg)
 
@@ -412,6 +415,8 @@ defmodule :erlang do
   """
   @spec bnot(integer) :: integer
   def bnot(expr) when is_integer(expr), do: fz_op_bnot_i(expr)
+
+  @spec bnot(any) :: no_return()
   def bnot(_), do: arithmetic_error()
 
   extern "C" defp fz_op_bnot_i(integer) :: integer
@@ -429,6 +434,8 @@ defmodule :erlang do
   """
   @spec band(integer, integer) :: integer
   def band(left, right) when is_integer(left) and is_integer(right), do: fz_op_band_ii(left, right)
+
+  @spec band(any, any) :: no_return()
   def band(_, _), do: arithmetic_error()
 
   extern "C" defp fz_op_band_ii(integer, integer) :: integer
@@ -446,6 +453,8 @@ defmodule :erlang do
   """
   @spec bor(integer, integer) :: integer
   def bor(left, right) when is_integer(left) and is_integer(right), do: fz_op_bor_ii(left, right)
+
+  @spec bor(any, any) :: no_return()
   def bor(_, _), do: arithmetic_error()
 
   extern "C" defp fz_op_bor_ii(integer, integer) :: integer
@@ -463,6 +472,8 @@ defmodule :erlang do
   """
   @spec bxor(integer, integer) :: integer
   def bxor(left, right) when is_integer(left) and is_integer(right), do: fz_op_bxor_ii(left, right)
+
+  @spec bxor(any, any) :: no_return()
   def bxor(_, _), do: arithmetic_error()
 
   extern "C" defp fz_op_bxor_ii(integer, integer) :: integer
@@ -483,6 +494,8 @@ defmodule :erlang do
   """
   @spec bsl(integer, integer) :: integer
   def bsl(left, right) when is_integer(left) and is_integer(right), do: fz_op_bsl_ii(left, right)
+
+  @spec bsl(any, any) :: no_return()
   def bsl(_, _), do: arithmetic_error()
 
   extern "C" defp fz_op_bsl_ii(integer, integer) :: integer,
@@ -506,6 +519,8 @@ defmodule :erlang do
   """
   @spec bsr(integer, integer) :: integer
   def bsr(left, right) when is_integer(left) and is_integer(right), do: fz_op_bsr_ii(left, right)
+
+  @spec bsr(any, any) :: no_return()
   def bsr(_, _), do: arithmetic_error()
 
   extern "C" defp fz_op_bsr_ii(integer, integer) :: integer,

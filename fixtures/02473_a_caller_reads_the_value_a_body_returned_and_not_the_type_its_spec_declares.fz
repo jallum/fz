@@ -1,9 +1,8 @@
 #---
-# purpose: "A body hands back a value of unknown type that its spec says is of another type, and the caller reads the value that came"
+# purpose: "A spec tests incoming mailbox values across clauses, while the caller still observes the actual return value"
 # kind: run
-# oracle: self
-# oracle.stamp: fb76351e0fd89d1e
 #---
+# Fz tests spec inputs at dispatch. Elixir ignores specs at runtime.
 defmodule Main do
   @spec trim(binary) :: binary
   def trim(<<" ", rest :: binary>>), do: trim(rest)
@@ -27,14 +26,22 @@ defmodule Main do
 
   def main() do
     send(self(), 1)
-    trimmed = trim(inbox())
-    IO.inspect({trimmed, is_binary(trimmed), is_integer(trimmed)})
+    try do
+      IO.inspect(trim(inbox()))
+    rescue
+      FunctionClauseError -> IO.puts("trim rejected the integer")
+    end
+    send(self(), "  ok")
+    IO.inspect(trim(inbox()))
     send(self(), :oops)
     arrived = arrive()
     IO.inspect({arrived, is_integer(arrived), is_atom(arrived)})
     send(self(), "s")
-    passed = two(inbox())
-    IO.inspect({passed, is_integer(passed), is_binary(passed)})
+    try do
+      IO.inspect(two(inbox()))
+    rescue
+      FunctionClauseError -> IO.puts("two rejected the binary")
+    end
   end
 end
 Main.main()

@@ -1076,6 +1076,8 @@ defmodule Kernel do
   @spec -(float) :: float
   def -(x) when is_integer(x), do: fz_op_neg_i(x)
   def -(x) when is_float(x), do: fz_op_neg_f(x)
+
+  @spec -(any) :: no_return()
   def -(_), do: arithmetic_error()
 
   extern "C" defp fz_op_neg_i(integer) :: integer,
@@ -1311,6 +1313,8 @@ defmodule Kernel do
   @spec +(float) :: float
   def +(x) when is_integer(x), do: x
   def +(x) when is_float(x), do: x
+
+  @spec +(any) :: no_return()
   def +(_), do: arithmetic_error()
 
   @doc """
@@ -1337,6 +1341,8 @@ defmodule Kernel do
   def left + right when is_integer(left) and is_float(right), do: fz_op_add_if(left, right)
   def left + right when is_float(left) and is_integer(right), do: fz_op_add_if(right, left)
   def left + right when is_float(left) and is_float(right), do: fz_op_add_ff(left, right)
+
+  @spec any + any :: no_return()
   def _left + _right, do: arithmetic_error()
 
   extern "C" defp fz_op_add_ii(integer, integer) :: integer,
@@ -1376,6 +1382,8 @@ defmodule Kernel do
   def left - right when is_integer(left) and is_float(right), do: fz_op_sub_if(left, right)
   def left - right when is_float(left) and is_integer(right), do: fz_op_sub_fi(left, right)
   def left - right when is_float(left) and is_float(right), do: fz_op_sub_ff(left, right)
+
+  @spec any - any :: no_return()
   def _left - _right, do: arithmetic_error()
 
   extern "C" defp fz_op_sub_ii(integer, integer) :: integer,
@@ -1419,6 +1427,8 @@ defmodule Kernel do
   def left * right when is_integer(left) and is_float(right), do: fz_op_mul_if(left, right)
   def left * right when is_float(left) and is_integer(right), do: fz_op_mul_if(right, left)
   def left * right when is_float(left) and is_float(right), do: fz_op_mul_ff(left, right)
+
+  @spec any * any :: no_return()
   def _left * _right, do: arithmetic_error()
 
   extern "C" defp fz_op_mul_ii(integer, integer) :: integer,
@@ -1462,6 +1472,8 @@ defmodule Kernel do
   def left / right when is_integer(left) and is_float(right), do: fz_op_div_if(left, right)
   def left / right when is_float(left) and is_integer(right), do: fz_op_div_fi(left, right)
   def left / right when is_float(left) and is_float(right), do: fz_op_div_ff(left, right)
+
+  @spec any / any :: no_return()
   def _left / _right, do: arithmetic_error()
 
   extern "C" defp fz_op_div_ii_to_float(integer, integer) :: float,
@@ -1496,6 +1508,8 @@ defmodule Kernel do
   """
   @spec div(integer, integer) :: integer
   def div(left, right) when is_integer(left) and is_integer(right), do: fz_op_div_ii(left, right)
+
+  @spec div(any, any) :: no_return()
   def div(_, _), do: arithmetic_error()
 
   extern "C" defp fz_op_div_ii(integer, integer) :: integer,
@@ -1520,6 +1534,8 @@ defmodule Kernel do
   """
   @spec rem(integer, integer) :: integer
   def rem(left, right) when is_integer(left) and is_integer(right), do: fz_op_rem_ii(left, right)
+
+  @spec rem(any, any) :: no_return()
   def rem(_, _), do: arithmetic_error()
 
   @doc """
@@ -1545,6 +1561,8 @@ defmodule Kernel do
   def left % right when is_integer(left) and is_float(right), do: fz_op_rem_if(left, right)
   def left % right when is_float(left) and is_integer(right), do: fz_op_rem_fi(left, right)
   def left % right when is_float(left) and is_float(right), do: fz_op_rem_ff(left, right)
+
+  @spec any % any :: no_return()
   def _left % _right, do: arithmetic_error()
 
   extern "C" defp fz_op_rem_ii(integer, integer) :: integer,
@@ -1794,6 +1812,8 @@ defmodule Kernel do
   """
   @spec map_size(map) :: non_neg_integer
   def map_size(map) when is_map(map), do: fz_map_count(map)
+
+  @spec map_size(any) :: no_return()
   def map_size(map), do: __raise__(%BadMapError{term: map}, {:badmap, map})
 
   extern "fz" defp fz_map_count(map) :: integer, projects: :map_size
@@ -1839,6 +1859,7 @@ defmodule Kernel do
   def elem(tuple, index) when is_tuple(tuple) and is_integer(index),
     do: __raise__(%ArgumentError{message: "errors were found at the given arguments:\n\n  * 1st argument: out of range\n"}, :badarg)
 
+  @spec elem(any, any) :: no_return()
   def elem(_, index) when is_integer(index) and index < 0,
     do: __raise__(%ArgumentError{message: "errors were found at the given arguments:\n\n  * 1st argument: out of range\n  * 2nd argument: not a tuple\n"}, :badarg)
 
@@ -1866,6 +1887,7 @@ defmodule Kernel do
 
   """
   @spec put_elem(tuple, non_neg_integer, term) :: tuple
+  @spec put_elem(any, any, any) :: no_return()
   def put_elem(tuple, index, value), do: :erlang.setelement(index + 1, tuple, value)
 
   @doc """
