@@ -45,17 +45,14 @@ pub(super) fn index_code(
     };
     let surface = read_surface(&quoted_root, &source_map.borrow())
         .map_err(|error| emit_surface_read_error(tel, "quoted surface read failed", &error))?;
+    let mut indexed = Vec::new();
+    source_publish::discover_modules(world, tel, source_owner, ModuleId::GLOBAL, &surface, &mut indexed)?;
     let mut outputs = Vec::new();
     let mut changed = Vec::new();
-    source_publish::discover_modules(
-        world,
-        tel,
-        source_owner,
-        ModuleId::GLOBAL,
-        &surface,
-        &mut outputs,
-        &mut changed,
-    )?;
+    for module in indexed {
+        outputs.extend(module.outputs);
+        changed.extend(module.changed);
+    }
 
     let quoted = QuotedCodeSource {
         quoted: quoted_root,
