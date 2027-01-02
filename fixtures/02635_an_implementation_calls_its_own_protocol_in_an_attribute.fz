@@ -1,0 +1,39 @@
+#---
+# purpose: "an attribute of an implementation calls the protocol it implements, for values other implementations take"
+# oracle: self
+# oracle.stamp: 3ad205e4717ea8a1
+#---
+defprotocol Label do
+  def label(x)
+end
+
+defimpl Label, for: Atom do
+  def label(x), do: {:atom, x}
+end
+
+defimpl Label, for: Float do
+  def label(x), do: {:float, x}
+end
+
+defimpl Label, for: Integer do
+  @known Label.label(:known)
+  @both {@known, Label.label(1.5)}
+  @either Label.label(hd([:first, 2]))
+
+  def label(x), do: {:integer, x, @both, @either}
+end
+
+defmodule Shelf do
+  @label Label.label(:shelf)
+
+  defimpl Label, for: List do
+    @empty Label.label(:empty)
+    def label([]), do: @empty
+    def label([first | _]), do: Label.label(first)
+  end
+
+  def labels(), do: {@label, Label.label([]), Label.label([:third])}
+end
+
+IO.inspect(Label.label(7))
+IO.inspect(Shelf.labels())

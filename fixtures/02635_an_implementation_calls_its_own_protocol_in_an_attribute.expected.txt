@@ -1,0 +1,2 @@
+{:integer, 7, {{:atom, :known}, {:float, 1.5}}, {:atom, :first}}
+{{:atom, :shelf}, {:atom, :empty}, {:atom, :third}}

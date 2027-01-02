@@ -99,7 +99,12 @@ comprehension expands to the same form.
   it while indexing a `defimpl`.
 - **`ProtocolDispatchMap`** — `protocol -> ProtocolDispatch { arms }`, derived
   from the impl registry. Protocol definition publishes the empty dispatch fact;
-  each `defimpl` revises this dispatch fact and only this dispatch fact.
+  each `defimpl` revises this dispatch fact and only this dispatch fact. An
+  implementation that writes out every function it defines revises it before its
+  body runs (`publish_written_callbacks`), so an attribute in it can call the
+  protocol for a value another implementation takes (fixture `02635`). One whose
+  body holds a macro call or an `unquote` fragment, either of which can define a
+  callback, revises it once the body has run (`publish_defined_callbacks`).
 - **`ProtocolImplProviders`** — the scope-tier discovery surface:
   `protocol -> [(target, impl_module)]`. `register_protocol_impl` records an
   entry per `defimpl` while scoping (no body defined yet). It is the *only* way

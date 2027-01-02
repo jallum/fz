@@ -407,7 +407,8 @@ that actually derived it.
 A job run may conclude more than one derivation. A `Derivation` is
 `(Job, DerivationKey)`: the job that ran, and which answer of that run this
 is. `DerivationKey::Job` is the run's own answer — the one its standing waits
-leave unfinished. Other keys (`Module(ModuleId)`, `Struct(ModuleId)`, `Function(FunctionId)`, and,
+leave unfinished. Other keys (`Module(ModuleId)`, `Struct(ModuleId)`, `Implementation(ModuleId)`,
+`Function(FunctionId)`, and,
 reserved for future publishers of the same shape, `Activation`/`Executable`) name an
 answer the run reached on the way to its own conclusion. Reads, claims,
 dirtiness, rebase flag, and finality are all per derivation, not per job: two
@@ -430,7 +431,7 @@ answer holds `ModuleIndexed(m)`, `NameableModules` and, for an implementation,
 reads those facts settled, so it can call the module or go through the
 implementation while the body around it is still being defined (fixtures
 `02628`, `02629`). A module's answer leaves out what the values the body has
-computed came from (`ScopeSession::ground_of`): no module or implementation is
+computed came from (`ScopeSession::answer_as_written`): no module or implementation is
 named or written by such a value, and a value computed by calling a protocol
 reads `ProtocolImplProviders`, so an implementation standing on the values
 above it would wait on itself (fixture `02632`). A function's answer keeps
@@ -439,7 +440,10 @@ them, since an attribute or an `unquote` can put one in it. A module's
 field list is written out, the walk publishes it with the names the body
 reserves, before any code runs, so a call of a protocol can use an
 implementation for the module's own struct (fixture `02633`). A field list that
-computes is published where the walk reaches it, on the values it read. When the walk later blocks on something further
+computes is published where the walk reaches it, on the values it read.
+An implementation's `Implementation(m)` answer holds `ProtocolDispatch(protocol)`
+and leaves them out too when the implementation writes out every function it
+defines. When the walk later blocks on something further
 down — an item-macro expansion, say — `blocked_effects` carries every
 derivation reached so far out with the job's wait.
 `World::complete_job_with_external` always

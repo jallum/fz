@@ -1065,9 +1065,10 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
 
     /// Publishes an answer that no value the body computes can change, and
     /// leaves out what those values came from. A value computed by calling a
-    /// protocol stands on which implementations there are and on which of
-    /// their targets are structs, so an implementation or a struct that stood
-    /// on the values above it would wait on itself.
+    /// protocol stands on which implementations there are, on the functions
+    /// they define and on which of their targets are structs, so an
+    /// implementation or a struct that stood on the values above it would wait
+    /// on itself.
     fn answer_as_written(&mut self, key: DerivationKey, outputs: Outputs, changed: Changed) {
         self.record_answer(key, self.reads.clone(), self.product_reads.clone(), outputs, changed);
     }
@@ -2253,7 +2254,9 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         if let Some(blocked) = self.publish_module_info()? {
             return Ok(ScopePublication::Blocked(Box::new(self.blocked_effects(blocked))));
         }
-        self.refresh_protocol_dispatch(self.current_module);
+        let (mut outputs, mut changed) = self.refresh_protocol_dispatch(self.current_module);
+        self.outputs.append(&mut outputs);
+        self.changed.append(&mut changed);
         Ok(self.complete())
     }
 
@@ -2296,11 +2299,12 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         Ok(())
     }
 
-    fn refresh_protocol_dispatch(&mut self, protocol: ModuleId) {
-        self.outputs.push(FactKey::ProtocolDispatch(protocol));
-        if super::drive::ExecutionContext::new(self.world, self.telemetry).refresh_protocol_dispatch(protocol) {
-            self.changed.push(FactKey::ProtocolDispatch(protocol));
-        }
+    fn refresh_protocol_dispatch(&mut self, protocol: ModuleId) -> (Outputs, Changed) {
+        let refreshed =
+            super::drive::ExecutionContext::new(self.world, self.telemetry).refresh_protocol_dispatch(protocol);
+        let dispatch = vec![FactKey::ProtocolDispatch(protocol)];
+        let changed = if refreshed { dispatch.clone() } else { Vec::new() };
+        (dispatch, changed)
     }
 
     /// Publishes an implementation as the module it is, run by
@@ -2318,11 +2322,15 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         // No file's discovery reaches into an implementation, so the walk
         // indexes the modules written in this one.
         let context = FragmentPublicationContext::expanded_fragment();
+        let written_out = writes_every_definition(&source.body);
+        if written_out {
+            self.publish_written_callbacks(source);
+        }
         if let Some(blocked) = self.apply_surface_fragment(&source.body, &context)? {
             return Ok(ScopePublication::Blocked(Box::new(blocked)));
         }
         self.warn_unattached_docs()?;
-        if !writes_every_definition(&source.body) {
+        if !written_out {
             let declared = match self.declared_callbacks(source.protocol, definition.span)? {
                 Evaluated::Value(declared) => declared,
                 Evaluated::Blocked(effects) => {
@@ -2340,8 +2348,8 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                 &declared,
                 &defined,
             );
+            self.publish_defined_callbacks(source, &defined);
         }
-        self.define_protocol_callbacks(source);
         if let Some(blocked) = self.publish_module_info()? {
             return Ok(ScopePublication::Blocked(Box::new(self.blocked_effects(blocked))));
         }
@@ -2354,33 +2362,43 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             .filter(|callable| callable.kind == InterfaceCallableKind::PublicFunction)
     }
 
+    /// Publishes the callbacks of an implementation that writes every function
+    /// it defines, before its body runs: nothing the body computes changes
+    /// them, and code the body runs can call the protocol.
+    fn publish_written_callbacks(&mut self, source: &ProtocolImplSource) {
+        let written = public_functions_written_in(&source.body);
+        let (outputs, changed) = self.define_protocol_callbacks(source, &written);
+        self.answer_as_written(DerivationKey::Implementation(self.current_module), outputs, changed);
+    }
+
+    /// Publishes the callbacks of an implementation once its body has run,
+    /// when a macro or an `unquote` in it can define one.
+    fn publish_defined_callbacks(&mut self, source: &ProtocolImplSource, defined: &[(String, usize)]) {
+        let (outputs, changed) = self.define_protocol_callbacks(source, defined);
+        self.answer(DerivationKey::Implementation(self.current_module), outputs, changed);
+    }
+
     /// Keys each public function by the protocol's callback identity, the
     /// interned `FunctionId` a callsite resolves to, and refreshes the
     /// protocol's dispatch.
-    fn define_protocol_callbacks(&mut self, source: &ProtocolImplSource) {
+    fn define_protocol_callbacks(
+        &mut self,
+        source: &ProtocolImplSource,
+        functions: &[(String, usize)],
+    ) -> (Outputs, Changed) {
+        let owner_module = self.current_module;
         let mut callbacks = HashMap::default();
-        let defined: Vec<_> = self
-            .public_functions()
-            .map(|callable| (callable.reference.clone(), callable.function))
-            .collect();
-        for (reference, function) in defined {
-            let callback =
-                self.world
-                    .reference_function(source.protocol, reference.name().to_string(), reference.arity);
-            callbacks.insert(
-                callback,
-                ProtocolCallbackImpl {
-                    function,
-                    owner_module: self.current_module,
-                },
-            );
+        for (name, arity) in functions {
+            let callback = self.world.reference_function(source.protocol, name.clone(), *arity);
+            let function = self.world.reference_function(owner_module, name.clone(), *arity);
+            callbacks.insert(callback, ProtocolCallbackImpl { function, owner_module });
         }
         super::drive::ExecutionContext::new(self.world, self.telemetry).define_protocol_impl(
             &source.protocol,
             &source.target,
             callbacks,
         );
-        self.refresh_protocol_dispatch(source.protocol);
+        self.refresh_protocol_dispatch(source.protocol)
     }
 
     fn complete(mut self) -> ScopePublication {
