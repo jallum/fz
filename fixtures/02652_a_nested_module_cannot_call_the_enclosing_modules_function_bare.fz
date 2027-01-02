@@ -1,0 +1,14 @@
+#---
+# purpose: "a bare call in a nested module of a function only the module around it defines is refused"
+# expect: diagnostic
+# diagnostic.code: lower/unbound
+#---
+defmodule Outer do
+  def helper(x), do: x
+
+  defmodule Inner do
+    def run(), do: helper(1)
+  end
+end
+
+IO.inspect(Outer.Inner.run())

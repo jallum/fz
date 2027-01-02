@@ -189,6 +189,19 @@ names its module. Inside a `defimpl` the enclosing module is the impl module
 Outside any module nothing binds it, so the name is the unknown root module
 `__MODULE__`.
 
+### What a nested module sees
+
+A `defmodule`, `defprotocol` or `defimpl` written inside a module sees what
+that module imports, aliases and requires, and what is defined outside any
+module. It does not see what the module keeps to itself: its functions, macros,
+types and attributes, as in Elixir. `World::scope_module` is the one place a
+module's scope is opened, and it opens it on the enclosing scope without those
+(`NamespaceStore::without_definitions`), so no lookup has to tell them apart.
+A bare `length(x)` in the nested module is therefore `Kernel`'s even when the
+outer one defines `length/1` (fixture `02651`), and a bare call of a function
+only the outer module defines is refused (fixture `02652`); `Outer.helper(x)`
+names it.
+
 The module a name is written inside adds nothing else: inside `defmodule Geo.Pt`,
 `Pt` alone is the root module `Pt`, as in Elixir. A qualifier is therefore
 always a module, defined or not. One nothing defines is reported when the wait
@@ -933,8 +946,8 @@ expander rewrites the read `{:@, _, [{name, _, nil}]}` to that splice; a read
 of an attribute never set warns `lower/undefined-attribute` in Elixir's words
 and reads `nil`. A macro's quoted `@name` is read in the module the macro
 expands in. A nested module, or a `defimpl`, sees the aliases and imports of
-the module around it but none of its attributes: the read stops at the
-`__MODULE__` its own scope starts with (`NamespaceStore::lookup_attribute`).
+the module around it but none of its attributes: its scope starts without them
+(see *What a nested module sees*).
 Fixtures `01785`, `01786` and `02588` hold these.
 
 What counts as written is decided by `written_literal` (`quoted_surface.rs`),

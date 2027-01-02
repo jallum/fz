@@ -455,16 +455,12 @@ impl NamespaceStore {
             .find_map(|(bound, symbol)| (bound == name).then_some(symbol))
     }
 
-    /// The value the module `head` stands in last set for the attribute bound
-    /// as `name`. An attribute is its module's own, so the search ends where
-    /// the module's scope starts, at its own name.
+    /// The value last set for the attribute bound as `name`.
     pub(crate) fn lookup_attribute(&self, head: Namespace, name: &str) -> Option<&QuotedSourceRoot> {
-        self.named(head)
-            .take_while(|(bound, symbol)| *bound != ENCLOSING_MODULE || !matches!(symbol, NamespaceSymbol::Module(_)))
-            .find_map(|(bound, symbol)| match symbol {
-                NamespaceSymbol::Splice(value) if bound == name => Some(value),
-                _ => None,
-            })
+        self.named(head).find_map(|(bound, symbol)| match symbol {
+            NamespaceSymbol::Splice(value) if bound == name => Some(value),
+            _ => None,
+        })
     }
 
     /// `head` as it would be had the nearest `name` never been bound.
@@ -483,6 +479,43 @@ impl NamespaceStore {
             above.push(binding.entry);
         }
         head
+    }
+
+    /// `head` without what a module keeps to itself: its attributes, and each
+    /// name it defines, which `is_a_modules` tells from one defined outside any
+    /// module. What an `import` brought in stays.
+    pub(crate) fn without_definitions(
+        &mut self,
+        head: Namespace,
+        is_a_modules: impl Fn(&NamespaceSymbol) -> bool,
+    ) -> Namespace {
+        let is_kept = |entry: &Entry| match entry {
+            Entry::Named {
+                name,
+                symbol,
+                imported_from: None,
+            } => !name.starts_with('@') && !is_a_modules(symbol),
+            _ => true,
+        };
+        let mut read = Vec::new();
+        let mut left_out = None;
+        let mut link = head;
+        while !link.is_end() {
+            let binding = self.binding(link);
+            link = binding.prev;
+            if is_kept(&binding.entry) {
+                read.push(binding.entry.clone());
+            } else {
+                left_out = Some((link, read.len()));
+            }
+        }
+        let Some((below, above)) = left_out else {
+            return head;
+        };
+        read.truncate(above);
+        read.into_iter()
+            .rev()
+            .fold(below, |head, entry| self.rebind(head, entry))
     }
 
     fn rebind(&mut self, head: Namespace, entry: Entry) -> Namespace {

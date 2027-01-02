@@ -77,6 +77,11 @@ qualified as <code>Math.double(21)</code>.</p>
 
 <p>The full name of that function is <code>App.Clock.tick/0</code>.</p>
 
+<p>A nested module can use what the module around it imports and aliases, but
+not that module's own functions, types or attributes. If <code>App</code>
+defined <code>now/0</code>, <code>App.Clock</code> would call it as
+<code>App.now()</code>.</p>
+
 <p>The clauses of a function are tried in the order the module defines them,
 and they need not sit together. An attribute, an alias or an expression may
 stand between two clauses, and each clause reads the attributes, aliases and

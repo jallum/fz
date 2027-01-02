@@ -1,4 +1,4 @@
-use super::namespace::{ENCLOSING_MODULE, ImportOf};
+use super::namespace::ImportOf;
 use super::{BindingId, FunctionMap, ModuleId, ModuleMap, NamespaceStore, NamespaceSymbol, QuotedSourceRoot, TypeName};
 
 #[test]
@@ -375,32 +375,35 @@ fn compiler2_namespace_one_pass_shows_a_names_live_bindings_and_answers_for_an_i
 }
 
 #[test]
-fn an_attribute_is_read_in_the_module_that_sets_it_and_not_in_one_inside_it() {
+fn a_scope_without_definitions_keeps_what_was_imported_aliased_and_defined_outside_a_module() {
     let mut modules = ModuleMap::new();
     let mut functions = FunctionMap::new();
     let mut namespaces = NamespaceStore::new();
     let outer = modules.reference(crate::modules::identity::ModuleName::parse_dotted("Outer").unwrap());
-    let inner = modules.reference(crate::modules::identity::ModuleName::parse_dotted("Outer.Inner").unwrap());
-    let helper = functions.reference(outer, None, "helper", 0);
+    let other = modules.reference(crate::modules::identity::ModuleName::parse_dotted("Other").unwrap());
+    let top_level = NamespaceSymbol::Function(functions.reference(ModuleId::GLOBAL, None, "top_level", 0));
+    let imported = NamespaceSymbol::Function(functions.reference(other, None, "imported", 0));
+    let own = NamespaceSymbol::Function(functions.reference(outer, None, "own", 0));
 
-    let in_outer = namespaces.bind(BindingId::END, ENCLOSING_MODULE, NamespaceSymbol::Module(outer));
-    let in_outer = namespaces.bind(in_outer, "helper", NamespaceSymbol::Function(helper));
-    let in_outer = namespaces.bind(in_outer, "@size", NamespaceSymbol::Splice(QuotedSourceRoot::empty()));
-    let in_inner = namespaces.bind(in_outer, ENCLOSING_MODULE, NamespaceSymbol::Module(inner));
+    let scope = namespaces.bind(BindingId::END, "top_level", top_level);
+    let without_either = namespaces.bind_import(scope, "imported", imported.clone(), other, 0);
+    let without_either = namespaces.bind(without_either, "Short", NamespaceSymbol::Module(other));
 
-    assert!(namespaces.lookup_attribute(in_outer, "@size").is_some());
-    assert!(
-        namespaces.lookup_attribute(in_inner, "@size").is_none(),
-        "the outer module's attribute is not the inner one's"
+    let scope = namespaces.bind(scope, "own", own.clone());
+    let scope = namespaces.bind_import(scope, "imported", imported, other, 0);
+    let scope = namespaces.bind(scope, "@size", NamespaceSymbol::Splice(QuotedSourceRoot::empty()));
+    let scope = namespaces.bind(scope, "Short", NamespaceSymbol::Module(other));
+
+    assert_eq!(
+        namespaces.without_definitions(scope, |symbol| *symbol == own),
+        without_either,
+        "the scope is the one in which the definition and the attribute were never written"
     );
     assert_eq!(
-        namespaces.lookup(in_inner, "helper"),
-        Some(&NamespaceSymbol::Function(helper)),
-        "every other name of the outer module still reaches the inner one"
+        namespaces.without_definitions(without_either, |symbol| *symbol == own),
+        without_either,
+        "a scope with nothing to leave out is itself"
     );
-
-    let set_in_inner = namespaces.bind(in_inner, "@size", NamespaceSymbol::Splice(QuotedSourceRoot::empty()));
-    assert!(namespaces.lookup_attribute(set_in_inner, "@size").is_some());
 }
 
 #[test]
