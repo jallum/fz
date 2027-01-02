@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use crate::ast::{Expr, Pattern, Spanned, Var};
 use crate::fast_hash::HashSet;
 use crate::source::Span;
+use std::hash::Hash;
 
 use super::{PatternDispatchPlan, PatternPinnedInput, PatternSubjectRef, PinnedKind};
 
@@ -359,7 +360,7 @@ pub(crate) struct RedundantRow {
 /// preconditions, nothing normalized away — so a guarded row is never
 /// mistaken for redundant, and an annotation that actually partitions the
 /// input is never mistaken for overlap.
-pub(crate) fn find_redundant_rows_with_resolver<TypeHandle: Clone + PartialEq + Eq>(
+pub(crate) fn find_redundant_rows_with_resolver<TypeHandle: Clone + Eq + Hash>(
     patterns: &SourcePatternRows<TypeHandle>,
     plan: &PatternDispatchPlan<TypeHandle>,
     resolver: &mut impl super::PatternResolver<TypeHandle>,
@@ -381,22 +382,24 @@ pub(crate) fn find_redundant_rows_with_resolver<TypeHandle: Clone + PartialEq + 
 /// The earliest row before `row` whose coverage, added to whatever precedes
 /// it, already matches everything `row` could reach. Coverage only grows as
 /// earlier rows are added — each one can only intercept values, never
-/// release them back — so the first prefix that already renders `body`
-/// unreachable names the row that completes its coverage. None when no
-/// prefix does: the row can never match on its own.
-fn earliest_row_that_already_matches<TypeHandle: Clone + PartialEq + Eq>(
+/// release them back — so the prefixes that leave `body` reachable come before
+/// those that do not, and the first of the rest names the row that completes
+/// its coverage. None when no prefix does: the row can never match on its own.
+fn earliest_row_that_already_matches<TypeHandle: Clone + Eq + Hash>(
     patterns: &SourcePatternRows<TypeHandle>,
     row: usize,
     body: PatternBodyId,
     resolver: &mut impl super::PatternResolver<TypeHandle>,
 ) -> Option<usize> {
-    (0..row).find(|&prefix_end| {
+    let prefix_ends = (0..row).collect::<Vec<_>>();
+    let completes_coverage = prefix_ends.partition_point(|&prefix_end| {
         let candidate = patterns.rows[..=prefix_end].iter().chain([&patterns.rows[row]]);
         let plan =
             super::pattern_dispatch_from_rows(patterns.input_count, &patterns.prematch, None, candidate, resolver)
                 .expect("a prefix of already-compiled rows must still compile");
-        !resolver.reachable_bodies(&plan).contains(&body)
-    })
+        resolver.reachable_bodies(&plan).contains(&body)
+    });
+    prefix_ends.get(completes_coverage).copied()
 }
 
 #[cfg(test)]

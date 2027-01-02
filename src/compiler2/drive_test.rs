@@ -15710,7 +15710,7 @@ fn outcome_match_questions(
 /// they do.
 ///
 /// They agree BY CONSTRUCTION: `compile_dispatch_matrix` compiles the arms
-/// first-match in list order and emits one arm per row, so the graph's
+/// first-match in list order, leaving out only arms no value can win, so the graph's
 /// first-match walk is the list restricted to the bodies the site offers. An
 /// entry site offers only its reachable clause ids, and a `case` or `receive`
 /// site only the arms whose target analysis did not prove unreachable; each is

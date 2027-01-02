@@ -213,6 +213,84 @@ fn duplicate_literal_rows_are_unreachable() {
     assert_eq!(redundant_positions(&binaries), vec![1]);
 }
 
+/// A literal's type does not say which literal it is, so only the questions
+/// themselves tell that the third clause asks what the first one asked.
+#[test]
+fn a_repeated_clause_is_redundant_past_a_clause_between() {
+    let tagged = |tag: &str, value| Pattern::Tuple(vec![sp(Pattern::Atom(tag.to_string())), sp(value)]);
+    let clauses: [[Pattern; 3]; 4] = [
+        [Pattern::Int(1), Pattern::Int(2), Pattern::Int(1)],
+        [
+            Pattern::Binary(b"a".to_vec()),
+            Pattern::Binary(b"b".to_vec()),
+            Pattern::Binary(b"a".to_vec()),
+        ],
+        [
+            tagged("a", Pattern::Int(1)),
+            tagged("b", Pattern::Int(1)),
+            tagged("a", Pattern::Int(1)),
+        ],
+        [
+            tagged("a", Pattern::Int(1)),
+            tagged("b", Pattern::Wildcard),
+            tagged("a", Pattern::Int(1)),
+        ],
+    ];
+    for patterns in clauses {
+        let shown = format!("{patterns:?}");
+        let rows = patterns
+            .into_iter()
+            .zip(0..)
+            .map(|(pattern, body)| row(vec![pattern], body))
+            .collect();
+        let found = redundant_rows(&SourcePatternRows::lexical(1, rows));
+        assert_eq!(
+            found,
+            vec![RedundantRow {
+                row: 2,
+                always_matches: 0
+            }],
+            "{shown}"
+        );
+    }
+}
+
+/// `{_, 1}` takes every value `{:a, 1}` would, though the two are written
+/// differently and a clause stands between them.
+#[test]
+fn a_clause_that_asks_more_than_an_earlier_one_is_redundant() {
+    let pair = |left, right| Pattern::Tuple(vec![sp(left), sp(right)]);
+    let patterns = SourcePatternRows::lexical(
+        1,
+        vec![
+            row(vec![pair(Pattern::Wildcard, Pattern::Int(1))], 0),
+            row(vec![pair(Pattern::Atom("b".to_string()), Pattern::Int(2))], 1),
+            row(vec![pair(Pattern::Atom("a".to_string()), Pattern::Int(1))], 2),
+        ],
+    );
+
+    assert_eq!(redundant_positions(&patterns), vec![2]);
+}
+
+/// Each later clause leaves out or changes one question of the first, so a
+/// value the first refused can still reach it.
+#[test]
+fn a_clause_that_asks_less_or_other_than_an_earlier_one_is_reached() {
+    let pair = |left, right| Pattern::Tuple(vec![sp(left), sp(right)]);
+    let patterns = SourcePatternRows::lexical(
+        1,
+        vec![
+            row(vec![pair(Pattern::Int(1), Pattern::Int(1))], 0),
+            row(vec![pair(Pattern::Int(1), Pattern::Int(2))], 1),
+            row(vec![pair(Pattern::Int(2), Pattern::Int(1))], 2),
+            row(vec![pair(Pattern::Int(1), Pattern::Wildcard)], 3),
+            row(vec![pair(Pattern::Wildcard, Pattern::Int(1))], 4),
+        ],
+    );
+
+    assert!(redundant_rows(&patterns).is_empty());
+}
+
 #[test]
 fn guarded_row_does_not_dominate_later_row() {
     let patterns = SourcePatternRows::lexical(

@@ -33,6 +33,7 @@ use crate::dispatch_matrix::{
     RegionQuestion, Subject, SubjectId, SubjectSource,
 };
 use crate::fast_hash::HashMap;
+use std::hash::Hash;
 
 /// Why a conjunction can never hold, which matters only to a caller that
 /// negates the answer: `not` of a clause that answered false holds, and `not`
@@ -526,7 +527,7 @@ enum Evaluated {
 
 type Bound = HashMap<Var, SubjectId>;
 
-impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
+impl<TypeHandle: Clone + Eq + Hash> PatternDispatchProducer<TypeHandle> {
     /// The facts of a guard: each conjunct unfolded, asked,
     /// or kept as a run-time expression.
     pub(super) fn admit_guard<F: PatternResolver<TypeHandle>>(

@@ -1224,7 +1224,18 @@ redundant row, already renders it unreachable on its own. A row that leads to
 the miss has no body to lose and is never reported, but it can be the row that
 covers a later one.
 Coverage only grows as earlier rows are added, so the first prefix that
-reproduces the miss is the row responsible for it.
+reproduces the miss is the row responsible for it, and the search halves the
+prefixes to find it.
+
+A clause that repeats an earlier one never reaches the calculator.
+`winnable_arms` (`src/dispatch_matrix/mod.rs`) leaves an arm out of the graph
+when it asks every question an earlier arm asks, since that arm took whatever
+it would match: the third clause of `k(1)`, `k(2)`, `k(1)`, and `k({:a, 1})`
+behind `k({_, 1})` whatever stands between. The questions say so where types
+cannot: the type of `1` is every integer, so failing `1` narrows no type
+(fixture 02670). The arm's tests are not in the plan either, so none of them
+runs. Two guards kept as expressions are two questions even when written
+alike.
 
 Because the check runs on the real compiled plan, a guard that is more than a
 type test is never mistaken for covering: `x > 0` stays a `Region::Guard`,
@@ -1233,8 +1244,7 @@ and the clause behind it is not redundant. A guard that is a type test
 (`is_integer(x)`, `is_atom(x)`) is a type fact, and a guard that
 actually partitions the input (`f(x) when is_integer(x)` beside
 `f(x) when is_atom(x)`) is never mistaken for overlap; each clause's own
-type question is what the plan branches on. Integer and float literals are
-type facts too (`int` and `float`).
+type question is what the plan branches on.
 
 `plan_entry_dispatch` (function clauses) and `compile_match_dispatch` (`case`
 and `with` arms) each run this check once, right after their own plan

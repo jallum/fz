@@ -20,6 +20,9 @@ subsystem-specific cascades:
   stay outside the region model.
 - `DispatchGraph` is the executable decision shape: tests route to nodes, and
   successful edges carry branch-local proofs and projections.
+  `compile_dispatch_matrix` builds it from the arms a value can win
+  (`winnable_arms`): an arm that asks every question an earlier arm asks is
+  left out, and its outcome can win only by another arm.
   Nodes are shared: every question of a clause leads its miss edge to the one
   node that tries the next clause. `DispatchGraphBuilder::build` records the
   graph's join set (`DispatchGraph::is_join`): the nodes two or more edges of
