@@ -415,15 +415,11 @@ impl WalkClaims {
 }
 
 type ValueTypes = ValueMap<Ty>;
-/// A callee's refined argument surface, its contract verdict and the
-/// diagnostic of a rejection. `None` means the callee declares no contract at
-/// all, so there is nothing to verify. `Some` carries the verdict
-/// `FunctionContract::apply` reached — answered, underconstrained, or rejected
-/// — so a caller reads the verdict it needs instead of a type that already
-/// lost which one happened. The diagnostic is present when the call is
-/// proven to fault in this callee, and becomes a claim only when the call
-/// reaches the callee ([`CallResolution::reach`]).
-type RefinedCallSurface = (Vec<Ty>, Option<Ty>, Option<Refused>);
+/// A callee's refined argument surface and the diagnostic of its contract
+/// rejecting the call. The diagnostic is present when the call is proven to
+/// fault in this callee, and becomes a claim only when the call reaches the
+/// callee ([`CallResolution::reach`]).
+type RefinedCallSurface = (Vec<Ty>, Option<Refused>);
 /// One reached call: what it resolved to, the activation demand it
 /// contributes, and its return.
 type ResolvedCall = (CallSiteAnswer, Vec<ActivationContribution>, PathResult);
@@ -925,19 +921,11 @@ fn walk_activation(
             &mut warnings,
         );
     }
-    for (index, columns) in input_rows.iter().enumerate() {
-        if is_extern {
+    if is_extern {
+        for columns in &input_rows {
             let row_return = extern_row_return(world, function, columns, walk.uses);
             return_evidence = join_path_results(world.types_mut(), return_evidence, row_return);
-            continue;
         }
-        let contract = activation_contract_return(world, function, columns, walk.uses);
-        let answer = if guarded {
-            &mut guarded_returns[index].1
-        } else {
-            &mut return_evidence
-        };
-        *answer = refine_call_return(world, *answer, contract);
     }
 
     #[cfg(test)]
@@ -2430,7 +2418,6 @@ fn resolve_function_call(
 struct KeyedCall {
     function: FunctionId,
     input_types: Vec<Ty>,
-    contract_return_ty: Option<Ty>,
     /// The diagnostic of the callee's contract rejecting this call.
     rejection: Option<Refused>,
 }
@@ -2492,7 +2479,7 @@ fn plan_direct_call(
     };
     let input_types = input_types.into_owned();
     let caller_owner = world.function_definition(caller.function).0.owner;
-    let (input_types, contract_return_ty, rejection) =
+    let (input_types, rejection) =
         refine_function_call_surface(world, function, input_types, caller_owner, caller.function, call.site);
     if !world.require_call_key_facts(caller.root, function, &input_types, call.uses) {
         return Ok(DirectCallPlan::Done(unresolved_callee(awaited(call.uses))));
@@ -2500,7 +2487,6 @@ fn plan_direct_call(
     Ok(DirectCallPlan::Keyed(KeyedCall {
         function,
         input_types,
-        contract_return_ty,
         rejection,
     }))
 }
@@ -2514,12 +2500,10 @@ fn prepare_keyed_call(
     let KeyedCall {
         function,
         input_types,
-        contract_return_ty,
         rejection,
     } = keyed;
-    let (activation, observed_return) = prepare_function_call(world, call, caller, function, &input_types);
+    let (activation, call_return) = prepare_function_call(world, call, caller, function, &input_types);
     call.reach(&SelectedCallee::Function(function), Some(&activation), rejection);
-    let call_return = refine_call_return(world, observed_return, contract_return_ty);
     (
         CallSiteAnswer::Resolved(CallSiteSummary {
             targets: vec![CallTargetSummary {
@@ -2596,7 +2580,6 @@ fn protocol_miss(world: &mut World, protocol: ModuleId, receiver_ty: Ty, covered
 struct PlannedTarget {
     function: FunctionId,
     refined: Vec<Ty>,
-    contract_return_ty: Option<Ty>,
     narrowed: bool,
     rejection: Option<Refused>,
 }
@@ -2716,7 +2699,7 @@ fn resolve_protocol_call(
             continue;
         };
         let refined = narrow_input(world, &sent, 0, overlap);
-        let (refined, contract_return_ty, rejection) = refine_function_call_surface(
+        let (refined, rejection) = refine_function_call_surface(
             world,
             selected.function,
             refined,
@@ -2729,7 +2712,6 @@ fn resolve_protocol_call(
         planned.push(PlannedTarget {
             function: selected.function,
             refined,
-            contract_return_ty,
             narrowed,
             rejection,
         });
@@ -2746,14 +2728,12 @@ fn resolve_protocol_call(
     for PlannedTarget {
         function,
         refined: refined_inputs,
-        contract_return_ty,
         narrowed,
         rejection,
     } in planned
     {
-        let (activation, observed_return) = prepare_function_call(world, call, caller, function, &refined_inputs);
+        let (activation, target_return) = prepare_function_call(world, call, caller, function, &refined_inputs);
         call.reach(&SelectedCallee::Function(function), Some(&activation), rejection);
-        let target_return = refine_call_return(world, observed_return, contract_return_ty);
         call_return = join_path_results(world.types_mut(), call_return, target_return);
         targets.push(CallTargetSummary {
             narrowed,
@@ -2957,19 +2937,18 @@ fn resolve_closure_call(
         // onto the initial specialization -- so the ascent stopped one rung
         // short, the grown accumulator got no specialization at all, and the
         // construction wrapper's members did not cover the value the fold
-        // actually produced. `refine_observed_return` already refuses the
-        // mirror of this narrowing on the return side; the argument side owes
-        // the same. Declared `@spec` contracts still refine, in
+        // actually produced. The clause's return is evidence of the same kind
+        // and narrows nothing either: the target answers with what its own
+        // body returns. Declared `@spec` contracts still refine the inputs, in
         // `refine_function_call_surface`, where the surface is enforced.
         let mut inputs = closure.captures;
         inputs.extend(arg_types.iter().copied());
         let reached_before = call.reached.len();
-        let (resolution, clause_activations, observed_return) =
+        let (resolution, clause_activations, clause_return) =
             resolve_function_call(world, tel, caller, function, inputs, callsite.span(), call)?;
         if resolution.is_unresolved() {
             call.reached.truncate(reached_before);
         }
-        let clause_return = refine_call_return(world, observed_return, Some(clause.ret));
         call_return = join_path_results(world.types_mut(), call_return, clause_return);
 
         if let CallSiteAnswer::Resolved(summary) = resolution {
@@ -3115,9 +3094,10 @@ fn require_callee(world: &mut World, function: FunctionId, uses: &mut UseCollect
 /// Pure contract APPLICATION. Readiness was asked for and proven by
 /// `require_function_contract`, so nothing here waits or reads.
 ///
-/// Gives back the inputs narrowed to the clauses that matched, what the
-/// contract says the call returns (nothing where it declares none, or no clause
-/// admitted the row), and the diagnostic of a rejection.
+/// Gives back the inputs narrowed to the clauses that matched, and the
+/// diagnostic of a rejection. What the contract says the call returns is a
+/// claim nothing here proved, so no caller is handed it: the callee's body
+/// answers.
 ///
 /// A call is rejected when the columns the caller knows fit no clause. A
 /// column of unknown type is evidence neither for nor against, so the
@@ -3133,7 +3113,7 @@ fn refine_function_call_surface(
     site: CallSiteId,
 ) -> RefinedCallSurface {
     if !world.function_declares_contract(function) {
-        return (input_types, None, None);
+        return (input_types, None);
     }
     let enforced = function_contract_is_enforced(world, function, caller_owner);
     let declared = declared_row(world, function, &input_types, enforced);
@@ -3146,7 +3126,7 @@ fn refine_function_call_surface(
         input_types,
         declared.matched_arrows.iter().map(|params| params.as_slice()),
     );
-    (refined_inputs, declared.returns, rejection)
+    (refined_inputs, rejection)
 }
 
 /// A spec violation is enforced (fatal) unconditionally for an extern: its
@@ -3175,10 +3155,8 @@ fn function_contract_is_enforced(world: &World, function: FunctionId, caller_own
 struct DeclaredRow {
     /// The instantiated parameters of each clause that admitted the row.
     matched_arrows: Vec<Vec<Ty>>,
-    /// What a call with the row returns by the clauses that answer for it,
-    /// nothing where none does. Every clause that takes some of the row answers
-    /// for an extern, which has only its declaration. A function with a body
-    /// answers for itself where its clauses do not admit the whole row.
+    /// What the clauses that take some of the row declare it returns, nothing
+    /// where none does. Only an extern is believed: it has no body to ask.
     returns: Option<Ty>,
     /// No clause takes the row, however its unknown columns turn out. Only
     /// asked of an enforced contract.
@@ -3203,18 +3181,14 @@ fn declared_row(world: &mut World, function: FunctionId, input_types: &[Ty], enf
         .expect("a declared contract is present once it is required");
     let applied = contract.apply(types, input_types);
     let refused = enforced && !applied.enforceable_satisfied;
-    let unanswered = is_extern && applied.overlap_result.is_none();
+    let unanswered = is_extern && applied.result.is_none();
     let widened = (refused || unanswered)
         .then(|| widen_unknown_columns(types, input_types))
         .flatten()
         .map(|known| contract.apply(types, &known));
     let judged = widened.as_ref().unwrap_or(&applied);
     DeclaredRow {
-        returns: if is_extern {
-            applied.overlap_result.or(judged.overlap_result)
-        } else {
-            applied.result
-        },
+        returns: applied.result.or(judged.result),
         refused: refused && !judged.enforceable_satisfied,
         takes_some: judged.overlapped,
         is_extern,
@@ -3242,18 +3216,6 @@ fn widen_unknown_columns(types: &mut Types, input_types: &[Ty]) -> Option<Vec<Ty
 /// argument.
 fn column_is_judgeable(types: &Types, column: &Ty, any: &Ty) -> bool {
     !types.is_equivalent(column, any) && (types.is_pure_callable(column) || !types.has_open_vars(column))
-}
-
-fn activation_contract_return(
-    world: &mut World,
-    function: FunctionId,
-    input_types: &[Ty],
-    uses: &mut UseCollector,
-) -> Option<Ty> {
-    if !require_function_contract(world, function, uses) || !world.function_declares_contract(function) {
-        return None;
-    }
-    declared_row(world, function, input_types, false).returns
 }
 
 /// What an extern returns for one row of input types. An extern has no body to
@@ -3504,41 +3466,6 @@ fn instantiated_or_kept(types: &mut Types, member: Ty, surface: Ty) -> Ty {
         member
     } else {
         instantiated
-    }
-}
-
-/// Apply a declared contract on top of the callee's observed return. A
-/// contract only ever narrows a return that evidence already witnessed: an
-/// answer without a value observed none, so the contract does not get to
-/// manufacture one in evidence's place, and it closes no path that is open.
-fn refine_call_return(world: &mut World, observed: PathResult, contract: Option<Ty>) -> PathResult {
-    observed.map_value(|observed| refine_observed_return(world, observed, contract))
-}
-
-fn refine_observed_return(world: &mut World, observed: Ty, contract: Option<Ty>) -> Ty {
-    let Some(contract) = contract else {
-        return observed;
-    };
-    if world.types().is_empty(&observed) {
-        return observed;
-    }
-    // a contract that still carries a variable doesn't know its result yet, so it doesn't refine.
-    if world.types().has_vars(&contract) {
-        return observed;
-    }
-    let any = world.types_mut().any();
-    let observed_is_unconstrained = world.types().is_equivalent(&observed, &any);
-    if !observed_is_unconstrained
-        && world.types().is_subtype(&contract, &observed)
-        && !world.types().is_subtype(&observed, &contract)
-    {
-        return observed;
-    }
-    let refined = world.types_mut().intersect(observed, contract);
-    if world.types().is_empty(&refined) {
-        observed
-    } else {
-        refined
     }
 }
 

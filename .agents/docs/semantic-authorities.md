@@ -517,14 +517,12 @@ belongs in fz once a table can be data rather than clauses (fz-5xp.68).
 
 **What does an activation return** — owner `ActivationMap::define_return`
 (`compiler2/semantic.rs`), joined monotonically within an epoch. A CLAUSED
-function's return evidence comes from observing its clauses and refining that
-observation against `FunctionContract::apply`'s answer for the row
-(`refine_call_return`). An EXTERN has no body to observe, so its return
-evidence is its `FunctionContract` applied to its own row, set directly: the
+function's return evidence is what walking its clauses observed, and nothing
+else: its `@spec`'s return is a claim no walk proved, so it never narrows the
+observation. An EXTERN has no body to observe, so its return
+evidence is its `FunctionContract` applied to its own row: the
 joined result of every clause the row overlaps
-(`AppliedFunctionContract::overlap_result`; `result` joins only the clauses that
-admitted the row) —
-never refined against an observation that does not exist (`extern_row_return`;
+(`AppliedFunctionContract::result`, read by `extern_row_return`;
 see [`specs`](specs.md)). A return without a value is stored as a `PathResult`
 that says why: `Unknown` where nobody knows it, `NeverReturns` where it is
 proven never to come. A value beside a path that is open, or from a callee that

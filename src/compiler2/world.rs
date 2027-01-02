@@ -2459,12 +2459,23 @@ impl World {
             super::identity::FunctionState::Defined { surface, .. } => {
                 surface.extern_abi.is_some() || !surface.specs.is_empty()
             }
-            super::identity::FunctionState::Noted { source } => source.declared_root().is_some_and(|root| {
+            super::identity::FunctionState::Noted { .. } | super::identity::FunctionState::Placeholder => {
+                self.function_source_declares_contract(function)
+            }
+        }
+    }
+
+    /// Whether the source last noted for `function` writes a `@spec` or an
+    /// extern. After an edit this can differ from
+    /// [`Self::function_declares_contract`], which reads the definition until
+    /// the edited source is defined.
+    pub(crate) fn function_source_declares_contract(&self, function: FunctionId) -> bool {
+        self.function_source(function)
+            .and_then(FunctionSource::declared_root)
+            .is_some_and(|root| {
                 let heads = self.noted_source_heads(root);
                 heads.is_extern || heads.declares_spec
-            }),
-            super::identity::FunctionState::Placeholder => false,
-        }
+            })
     }
 
     fn noted_source_heads(&self, root: &super::source::QuotedSourceRoot) -> super::quoted_function::SourceHeads {
