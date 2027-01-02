@@ -1522,7 +1522,7 @@ impl Heap {
     /// outgrown what the last major collection left by `MAJOR_GROWTH_FACTOR`,
     /// minor otherwise. A heap with no major collection yet is measured against
     /// half the smallest tip, so a heap with nothing old is always minor.
-    pub(super) fn next_generation(&self) -> Generation {
+    pub(crate) fn next_generation(&self) -> Generation {
         let reference = self.old_after_last_major.max(SIZE_TABLE[0] / 2);
         if self.live_total() > MAJOR_GROWTH_FACTOR * reference {
             Generation::Major
@@ -1583,6 +1583,17 @@ impl Heap {
     /// one, and inlined into its caller it would make every quantum pay for
     /// the collector's frame and saved registers.
     pub fn collect<'h>(&'h mut self, roots: &mut (impl Roots + ?Sized)) -> Collected<'h> {
+        let generation = self.next_generation();
+        self.collect_generation(generation, roots)
+    }
+
+    /// Collect `generation`, whatever `next_generation` would choose: the
+    /// collection `collect` runs once it has chosen.
+    pub(crate) fn collect_generation<'h>(
+        &'h mut self,
+        generation: Generation,
+        roots: &mut (impl Roots + ?Sized),
+    ) -> Collected<'h> {
         assert!(
             self.gift.is_none(),
             "a gift window is open; the heap collects only between end_gift and the next begin_gift"
@@ -1596,7 +1607,6 @@ impl Heap {
             self.old_blocks.iter().map(Block::fill).sum::<usize>(),
             "the old bytes are the fill of the old blocks"
         );
-        let generation = self.next_generation();
         let outside_bytes = roots.live_bytes_outside_heap();
         let from_space = FromSpace::of(generation);
         let (guess, cell_share) = match generation {

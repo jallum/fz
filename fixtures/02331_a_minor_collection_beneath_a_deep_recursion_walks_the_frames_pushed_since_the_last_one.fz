@@ -2,9 +2,10 @@
 # purpose: a recursion twenty thousand frames deep that allocates in every frame is collected many times on the way down and its frames still hold the lists they were given
 #---
 #
-# Every call holds `mine`, a young list, in its frame across the recursive
-# call, and `churn` allocates garbage between the frames so that the young
-# budget is spent and collections run on the way down. The program prints
+# Every call allocates `mine`, a young list, before its recursive call and
+# holds it in its frame across that call: the descent allocates about 640 KB,
+# so the young budget is spent and collections run on the way down. `churn`
+# allocates garbage after the recursive call, on the way back up. The program prints
 # the sum the frames add on the way back; the test
 # `a_minor_collection_beneath_a_deep_stack_walks_only_the_frames_pushed_since_the_last_collection`
 # reads the collections' telemetry for how many frames each walked.

@@ -651,7 +651,8 @@ holds. Its bytes do count in the live bytes a collection leaves
 (`Heap::live_total`), which the next young budget and the choice of a major
 collection read, so every collection asks the region for its live bytes
 (`Region::live_bytes`). Each chunk's header keeps the live bytes of the chunks
-older than it. A push into a chunk marks that count stale, because the older
+older than it. A push that enters a chunk (`Region::push_slow`) marks that
+count stale, because the older
 frames may have changed while `top` was below it; `live_bytes` counts up from
 the newest chunk whose count still stands, recording each count on the way. So
 the count costs the chunks entered since the last one, not the depth of the
