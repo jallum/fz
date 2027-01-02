@@ -803,28 +803,11 @@ pub struct FnClause {
     pub guard: Option<Spanned<Expr>>,
     pub body: Spanned<Expr>,
     /// The `@spec`s written directly above this clause: the contract of this
-    /// clause alone. The function-wide set is `FunctionSurface::attrs`.
+    /// clause alone. The function-wide set is `FunctionSurface::specs`.
     pub specs: Vec<SpecDecl>,
     /// Span of the whole clause: from the `fn`/`defmacro` keyword through
     /// the body's last token.
     pub span: Span,
-}
-
-/// fz-ul4.31.2 — uniform attribute carrier on parsed function/module surfaces.
-#[derive(Debug, Clone)]
-pub enum Attribute {
-    /// `@type Name :: <type-expr>`. The body is stored as raw tokens and
-    /// resolved by compiler2 after the declaration namespace is known.
-    TypeAlias(TypeAliasDecl),
-    /// fz-ul4.31.4 — `@spec name(T1, T2) :: R` declaration attached
-    /// above a fn/defmacro. Per-parameter and result type-expression
-    /// bodies are stored as raw tokens and resolved by compiler2 against the
-    /// captured namespace.
-    Spec(SpecDecl),
-    /// `@callback name(T1) :: R` and `@macrocallback`: a signature the module
-    /// declares for its implementers, written as a `@spec` is and attached to
-    /// no function.
-    Callback(SpecDecl),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -862,6 +845,8 @@ impl TypeExprBody {
 pub struct TypeAliasDecl {
     pub name: String,
     pub name_span: Span,
+    /// Whether `@typep` declares it.
+    pub is_private: bool,
     /// Formal type parameters from `@type name(t, u) :: ...`.
     /// Empty for monomorphic aliases.
     pub params: Vec<String>,

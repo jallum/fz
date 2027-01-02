@@ -109,7 +109,7 @@ fn function_surface_with_int(name: &str, value: i64) -> FunctionSurface {
         extern_projects: None,
         extern_reads: None,
         variadic: false,
-        attrs: vec![],
+        specs: vec![],
         span: crate::source::Span::DUMMY,
     }
 }
@@ -120,7 +120,6 @@ fn function_surface(name: &str) -> FunctionSurface {
 
 fn empty_scope_surface() -> ScopeSurface {
     ScopeSurface {
-        attrs: Vec::new(),
         forms: Vec::new(),
         ungrouped: Vec::new(),
     }

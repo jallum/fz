@@ -229,7 +229,6 @@ fn an_env_lists_no_alias_for_the_enclosing_modules_own_binding() {
         crate::compiler2::QuotedSourceRoot::empty(),
         Span::DUMMY,
         crate::compiler2::quoted_surface::ScopeSurface {
-            attrs: Vec::new(),
             forms: Vec::new(),
             ungrouped: Vec::new(),
         },

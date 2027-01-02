@@ -879,7 +879,8 @@ argument (`at_attribute_value` in `frontdoor.rs`): `@a -1` and `@a [:k]` set
 `@a[:k]`, `@a.k`. Such an item is an expression, and never takes the next line
 as its value. Fixture `02579` holds this.
 `@spec` attaches to the next function, past whatever code stands between them,
-`@type` is a scope attribute, and any other name is a value attribute, `@doc`,
+`@type` is a `ScopeForm::Type` and `@callback` a `ScopeForm::CallbackSpec`, in order
+among the module's forms, and any other name is a value attribute, `@doc`,
 `@moduledoc` and `@typedoc` among them. The documentation attributes take any expression: a heredoc, a sigil, a
 `<>` concatenation, another attribute, a bracketless keyword list
 (`@doc since: "1.0"`), `false` and `nil` all work. The value must be a binary,
@@ -888,13 +889,16 @@ as its value. Fixture `02579` holds this.
 (fixture `02669`); the compiler keeps no documentation text. A
 keyword list adds metadata and is not what the attribute reads as.
 
-`@doc` belongs to the next definition of any kind: `ScopeSession::take_doc`
-unbinds it once the definition is reached, so the definition's first clause
-reads it and nothing after that clause does (`ScopeSession::leave_doc_behind`).
-The walk warns in Elixir's words when a `@doc` replaces one nothing read
-(`lower/redefined-doc`), when a private definition takes one
-(`lower/private-doc`), and when a module ends with one nothing took or read
-(`lower/unattached-doc`). Fixtures `02623` and `02624` hold this.
+`@doc` belongs to the next definition of any kind or the next `@callback`, and
+`@typedoc` to the next type: `ScopeSession::take_pending` unbinds it once what
+takes it is reached. So a definition's first clause reads its `@doc` and nothing
+after that clause does (`ScopeSession::leave_doc_behind`). Nothing takes
+`@moduledoc`. The walk warns in Elixir's words when one of the three replaces one
+nothing read (`lower/redefined-doc`), when a private definition or type takes
+one (`lower/private-doc`), and when a module ends with a `@doc` or `@typedoc`
+nothing took or read (`lower/unattached-doc`). `PendingDocs` keeps the code that
+could have read one, and searches it only when a warning depends on the answer.
+Fixtures `02623`, `02624` and `02676` hold this.
 
 `ScopeSession::apply_attribute` binds
 `"@name"` as a `Splice` to the value's quoted code: a written literal is its own

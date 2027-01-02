@@ -2457,11 +2457,7 @@ impl World {
     pub(crate) fn function_declares_contract(&self, function: FunctionId) -> bool {
         match self.functions.get(function) {
             super::identity::FunctionState::Defined { surface, .. } => {
-                surface.extern_abi.is_some()
-                    || surface
-                        .attrs
-                        .iter()
-                        .any(|attr| matches!(attr, crate::ast::Attribute::Spec(_)))
+                surface.extern_abi.is_some() || !surface.specs.is_empty()
             }
             super::identity::FunctionState::Noted { source } => source.declared_root().is_some_and(|root| {
                 let heads = self.noted_source_heads(root);
@@ -2911,25 +2907,21 @@ impl World {
     /// A `@type` or `@callback`, or a function with a `@spec` or an extern
     /// signature.
     fn surface_writes_declarations(&self, surface: &super::quoted_surface::ScopeSurface) -> bool {
-        let declares_type = surface.attrs.iter().any(|attr| {
-            matches!(
-                attr,
-                crate::ast::Attribute::TypeAlias(_) | crate::ast::Attribute::Callback(_)
-            )
-        });
-        declares_type
-            || surface.forms.iter().any(|form| {
-                let root = match form {
-                    super::quoted_surface::ScopeForm::Function(function)
-                    | super::quoted_surface::ScopeForm::Callback(function) => &function.source,
-                    super::quoted_surface::ScopeForm::MacroCall(call) => &call.source,
-                    _ => return false,
-                };
-                let sources = self.source_map();
-                let sources = sources.borrow();
-                super::quoted_function::source_declares_contract(root, &sources)
-                    .expect("an indexed surface form names its heads")
-            })
+        surface.forms.iter().any(|form| {
+            let root = match form {
+                super::quoted_surface::ScopeForm::Type(_) | super::quoted_surface::ScopeForm::CallbackSpec(_) => {
+                    return true;
+                }
+                super::quoted_surface::ScopeForm::Function(function)
+                | super::quoted_surface::ScopeForm::Callback(function) => &function.source,
+                super::quoted_surface::ScopeForm::MacroCall(call) => &call.source,
+                _ => return false,
+            };
+            let sources = self.source_map();
+            let sources = sources.borrow();
+            super::quoted_function::source_declares_contract(root, &sources)
+                .expect("an indexed surface form names its heads")
+        })
     }
 
     pub(crate) fn module_has_source_state(&self, module: ModuleId) -> bool {
@@ -4881,6 +4873,8 @@ fn code_surface_function_match(
             | ScopeForm::ProtocolImpl(_)
             | ScopeForm::Struct(_)
             | ScopeForm::Overridable(_)
+            | ScopeForm::Type(_)
+            | ScopeForm::CallbackSpec(_)
             | ScopeForm::Attribute(_) => FunctionSurfaceMatch::None,
         };
         // `Certain` beats `Opaque` beats `None`: one certain form is enough to

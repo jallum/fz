@@ -90,7 +90,7 @@ Compiler2 owns the active contract path:
   a type variable. A type Elixir lacks (`Atom.t`, `Integer.t`) stays unknown.
 - `@callback` and `@macrocallback` are read as a `@spec` is (`is_type_attribute_name`
   in `frontdoor.rs` keeps their payload as type tokens; `decode_spec_decl` reads
-  them into `Attribute::Callback`), and attach to no function: a callback `run/1`
+  them into `ScopeForm::CallbackSpec`), and attach to no function: a callback `run/1`
   and a `def run/1` in the same module are different things. Scoping a module body or a `defimpl` body
   notes each callback in its source's `SourceDeclarations::callbacks` with the
   namespace it was written in and the types and structs its positions name

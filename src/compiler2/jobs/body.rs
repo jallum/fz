@@ -3858,7 +3858,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             extern_projects: None,
             extern_reads: None,
             variadic: false,
-            attrs: Vec::new(),
+            specs: Vec::new(),
             span,
         };
         let mut capture_params = super::scope::lambda_free_names(clauses)

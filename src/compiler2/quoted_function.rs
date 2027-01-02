@@ -1,9 +1,9 @@
 use super::identity::TypePredicate;
 use super::type_expr::{TypeExpr, parse_type_expr};
 use crate::ast::{
-    AfterClause, Attribute, BinOp, BitField, BitFieldSpec, BitSize, BitType, CallableName, CatchClause, Endian, Expr,
-    FnClause, LambdaClause, MatchClause, ModuleTarget, Pattern, PatternBitSize, PatternField, QuoteForm, RescueClause,
-    Spanned, SpecDecl, TryForm, TypeExprBody, UnOp, Var, VarContext, WithBinding,
+    AfterClause, BinOp, BitField, BitFieldSpec, BitSize, BitType, CallableName, CatchClause, Endian, Expr, FnClause,
+    LambdaClause, MatchClause, ModuleTarget, Pattern, PatternBitSize, PatternField, QuoteForm, RescueClause, Spanned,
+    SpecDecl, TryForm, TypeExprBody, UnOp, Var, VarContext, WithBinding,
 };
 use crate::dispatch_matrix::ProjectedProperty;
 use crate::function_surface::FunctionSurface;
@@ -91,10 +91,7 @@ pub(crate) fn type_predicate(
     let mut answered = Vec::new();
     for (item, head) in &heads {
         if head == "@spec" {
-            let Attribute::Spec(spec) = decode_attribute(item, sources)? else {
-                return Ok(None);
-            };
-            if pending.replace(spec).is_some() {
+            if pending.replace(decode_spec(item, sources)?).is_some() {
                 return Ok(None);
             }
         } else if is_clause(head) {
@@ -147,8 +144,8 @@ pub(crate) fn derive_function_surface(
     sources: &SourceMap,
 ) -> Result<FunctionSurface, QuotedSourceError> {
     let occurrences = &mut LambdaOccurrences::default();
-    let mut attrs = Vec::new();
-    let mut attr_spans = Vec::new();
+    let mut specs = Vec::new();
+    let mut spec_spans = Vec::new();
     let mut forms = Vec::new();
     let mut clause_specs: Vec<Vec<SpecDecl>> = Vec::new();
     let mut pending_specs = Vec::new();
@@ -157,15 +154,11 @@ pub(crate) fn derive_function_surface(
         let node = expect_ast_node(&item, "grouped function item", sources)?;
         let head = node.head.atom_name()?;
         if head.starts_with('@') {
-            attr_spans.push(node.span.unwrap_or(Span::DUMMY));
-            let mut attr = decode_attribute(&item, sources)?;
-            let Attribute::Spec(spec) = &mut attr else {
-                attrs.push(attr);
-                continue;
-            };
+            spec_spans.push(node.span.unwrap_or(Span::DUMMY));
+            let mut spec = decode_spec(&item, sources)?;
             spec.item = index;
             pending_specs.push(spec.clone());
-            attrs.push(attr);
+            specs.push(spec);
         } else {
             forms.push(item);
             clause_specs.push(std::mem::take(&mut pending_specs));
@@ -184,7 +177,7 @@ pub(crate) fn derive_function_surface(
                 "grouped quoted extern source cannot contain multiple non-attribute forms",
             ));
         }
-        return decode_extern_fn(&first, attrs, sources);
+        return decode_extern_fn(&first, specs, sources);
     }
 
     let is_macro = super::quoted_surface::is_macro_definition_head(&form_head);
@@ -235,27 +228,25 @@ pub(crate) fn derive_function_surface(
         clauses.push(failure_clause(failure, domain)?);
     }
 
-    for (attr, attr_span) in attrs.iter().zip(&attr_spans) {
-        if let Attribute::Spec(spec) = attr {
-            let expected_name = group_name.as_deref().unwrap_or_default();
-            let expected_arity = clauses.first().map(|clause| clause.params.len()).unwrap_or_default();
-            if spec.name != expected_name {
-                return Err(QuotedSourceError::user(
-                    crate::diag::codes::PARSE_SPEC_NAME_MISMATCH,
-                    Some(*attr_span),
-                    format!("@spec name `{}` doesn't match function `{expected_name}`", spec.name),
-                ));
-            }
-            if spec.param_body_tokens.len() != expected_arity {
-                return Err(QuotedSourceError::user(
-                    crate::diag::codes::PARSE_SPEC_ARITY_MISMATCH,
-                    Some(*attr_span),
-                    format!(
-                        "@spec arity {} doesn't match function `{expected_name}/{expected_arity}`",
-                        spec.param_body_tokens.len()
-                    ),
-                ));
-            }
+    for (spec, spec_span) in specs.iter().zip(&spec_spans) {
+        let expected_name = group_name.as_deref().unwrap_or_default();
+        let expected_arity = clauses.first().map(|clause| clause.params.len()).unwrap_or_default();
+        if spec.name != expected_name {
+            return Err(QuotedSourceError::user(
+                crate::diag::codes::PARSE_SPEC_NAME_MISMATCH,
+                Some(*spec_span),
+                format!("@spec name `{}` doesn't match function `{expected_name}`", spec.name),
+            ));
+        }
+        if spec.param_body_tokens.len() != expected_arity {
+            return Err(QuotedSourceError::user(
+                crate::diag::codes::PARSE_SPEC_ARITY_MISMATCH,
+                Some(*spec_span),
+                format!(
+                    "@spec arity {} doesn't match function `{expected_name}/{expected_arity}`",
+                    spec.param_body_tokens.len()
+                ),
+            ));
         }
     }
 
@@ -275,12 +266,12 @@ pub(crate) fn derive_function_surface(
         extern_borrows: false,
         extern_projects: None,
         extern_reads: None,
-        attrs,
+        specs,
         span: group_span,
     })
 }
 
-fn decode_attribute(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<Attribute, QuotedSourceError> {
+fn decode_spec(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<SpecDecl, QuotedSourceError> {
     let node = expect_ast_node(cursor, "function attribute", sources)?;
     let head = node.head.atom_name()?;
     let Some(value) = node.tail.list_iter().next().transpose()? else {
@@ -289,7 +280,7 @@ fn decode_attribute(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<
         )));
     };
     match head.as_str() {
-        "@spec" => decode_spec_decl(&value, sources).map(Attribute::Spec),
+        "@spec" => decode_spec_decl(&value, sources),
         other => Err(QuotedSourceError::new(format!(
             "unsupported quoted function attribute `{other}`"
         ))),
@@ -298,7 +289,7 @@ fn decode_attribute(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<
 
 fn decode_extern_fn(
     node: &QuotedAstNode,
-    attrs: Vec<Attribute>,
+    specs: Vec<SpecDecl>,
     sources: &SourceMap,
 ) -> Result<FunctionSurface, QuotedSourceError> {
     let Some((abi, details)) = node.tail.list_pair()? else {
@@ -381,7 +372,7 @@ fn decode_extern_fn(
         extern_borrows,
         extern_projects,
         extern_reads,
-        attrs,
+        specs,
         span,
     })
 }

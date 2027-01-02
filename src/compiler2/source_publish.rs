@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use fz_runtime::any_value::{Stored, ValueKind};
 
-use crate::ast::{Attribute, SpecDecl, TypeExprBody, Var};
+use crate::ast::{SpecDecl, TypeAliasDecl, TypeExprBody, Var};
 use crate::diag::{Diagnostic, codes};
 use crate::function_surface::FunctionSurface;
 use crate::modules::identity::ModuleName;
@@ -32,15 +32,15 @@ use super::quoted_expander::{
     read_expanded_items,
 };
 use super::quoted_surface::{
-    AttributeForm, BareForm, BareValue, CompilerService, CompilerServiceForm, FragmentForm, FunctionForm,
-    MacroCallForm, OverridableForm, ProtocolImplForm, ReservedSourceDefinition, ScopeForm, ScopeSurface, StatementForm,
-    StructFields, StructForm, attribute_symbol, defines_a_function, is_documentation_attribute, is_documentation_value,
+    AttributeForm, BareForm, BareValue, CompilerService, CompilerServiceForm, Documentation, FragmentForm,
+    FunctionForm, MacroCallForm, OverridableForm, ProtocolImplForm, ReservedSourceDefinition, ScopeForm, ScopeSurface,
+    StatementForm, StructFields, StructForm, attribute_symbol, defines_a_function, is_documentation_value,
     is_written_literal, read_module_body_surface, read_protocol_body_surface, read_protocol_impl_body_surface,
     read_struct_fields, reads_attribute, reserved_source_definition, written_structs,
 };
 use super::scope::ScopeSnapshot;
 use super::scope_directives::{DirectivePlace, ScopeDirective, advance_scope};
-use super::source::{QuotedSourceHeap, QuotedSourceMetadata, QuotedSourceRoot};
+use super::source::{QuotedSourceError, QuotedSourceHeap, QuotedSourceMetadata, QuotedSourceRoot};
 use super::structdef::StructDef;
 use super::type_expr::{NominalKind, TypeDefBody, TypeExpr, parse_type_def_body, parse_type_expr};
 use super::world::{ProtocolCallbackSurface, World};
@@ -105,16 +105,49 @@ impl FragmentPublicationContext {
     }
 }
 
-/// The attribute a definition takes: it documents the next one alone.
-const DOC: &str = "doc";
+/// The documentation attributes the walk has reached and nothing has taken. A
+/// definition or callback takes the `@doc` above it, a type takes the
+/// `@typedoc`, and nothing takes the `@moduledoc`.
+#[derive(Default)]
+struct PendingDocs {
+    waiting: Vec<PendingDoc>,
+    /// The code of the module reached so far, in order: what it ran, and its
+    /// functions.
+    code: Vec<QuotedSourceRoot>,
+}
 
-/// A `@doc` the walk has reached, and no definition after it yet.
 struct PendingDoc {
+    attribute: Documentation,
     span: Span,
     /// Whether it holds text, rather than `false` or `nil`.
     has_text: bool,
-    /// Whether code the module body ran has read it.
-    read: bool,
+    /// Where in `PendingDocs::code` the code that can read it starts.
+    read_from: usize,
+}
+
+impl PendingDocs {
+    fn set(&mut self, attribute: Documentation, span: Span, has_text: bool) {
+        self.waiting.push(PendingDoc {
+            attribute,
+            span,
+            has_text,
+            read_from: self.code.len(),
+        });
+    }
+
+    fn take(&mut self, attribute: Documentation) -> Option<PendingDoc> {
+        let index = self.waiting.iter().position(|doc| doc.attribute == attribute)?;
+        Some(self.waiting.remove(index))
+    }
+
+    fn was_read(&self, doc: &PendingDoc, sources: &SourceMap) -> Result<bool, QuotedSourceError> {
+        for code in &self.code[doc.read_from..] {
+            if reads_attribute(&code.cursor(), doc.attribute.name(), sources)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
 }
 
 /// What the walk knows about one function of the module it is walking.
@@ -190,7 +223,7 @@ struct ScopeSession<'world, 'tel, T: crate::telemetry::Telemetry> {
     revision_floor: u64,
     struct_form_seen: bool,
     callbacks: Vec<NotedCallback>,
-    pending_doc: Option<PendingDoc>,
+    docs: PendingDocs,
     /// How many definition-time expressions this walk has evaluated.
     definition_time_evaluations: usize,
     /// The variables the module body has bound so far, each with the code
@@ -482,10 +515,8 @@ pub(crate) fn record_function_type_refs(
         (source.scopes.clone(), source.owner, source.owner_module)
     };
     let mut refs = TypeReferences::default();
-    for attr in &surface.attrs {
-        if let Attribute::Spec(spec) = attr {
-            collect_spec_references(world, tel, scopes.at(spec.item), spec, owner, module, &mut refs)?;
-        }
+    for spec in &surface.specs {
+        collect_spec_references(world, tel, scopes.at(spec.item), spec, owner, module, &mut refs)?;
     }
     if let Some(extern_spec) = surface.extern_contract_decl() {
         collect_spec_references(
@@ -533,7 +564,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             revision_floor: 0,
             struct_form_seen: false,
             callbacks: Vec::new(),
-            pending_doc: None,
+            docs: PendingDocs::default(),
             definition_time_evaluations: 0,
             body_bindings: Vec::new(),
             statements: Vec::new(),
@@ -550,7 +581,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         if let Some(blocked) = self.apply_surface_fragment(surface, &context)? {
             return Ok(ScopePublication::Blocked(Box::new(blocked)));
         }
-        self.warn_unattached_doc();
+        self.warn_unattached_docs()?;
         self.publish_script_main()?;
         self.publish_program_entry()?;
         if let Some(blocked) = self.publish_module_info()? {
@@ -670,9 +701,9 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         Ok(None)
     }
 
-    fn reserve_types(&mut self, attrs: &[Attribute]) -> Result<(), FatalError> {
-        for attr in attrs {
-            let Attribute::TypeAlias(decl) = attr else {
+    fn reserve_types(&mut self, forms: &[ScopeForm]) -> Result<(), FatalError> {
+        for form in forms {
+            let ScopeForm::Type(decl) = form else {
                 continue;
             };
             let body = parse_type_def_body(&decl.body_tokens.0).map_err(|error| {
@@ -808,6 +839,8 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                 | ScopeForm::Statement(_)
                 | ScopeForm::Bare(_)
                 | ScopeForm::ProtocolImpl(_)
+                | ScopeForm::Type(_)
+                | ScopeForm::CallbackSpec(_)
                 | ScopeForm::Attribute(_) => {}
                 ScopeForm::MacroCall(macro_call) => {
                     let source_map = self.world.source_map();
@@ -852,9 +885,9 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
 
     /// Notes each `@callback` of the scope as a declaration to check, with the
     /// types and structs its positions name.
-    fn note_callbacks(&mut self, attrs: &[Attribute]) -> Result<(), FatalError> {
-        for attr in attrs {
-            let Attribute::Callback(spec) = attr else {
+    fn note_callbacks(&mut self, forms: &[ScopeForm]) -> Result<(), FatalError> {
+        for form in forms {
+            let ScopeForm::CallbackSpec(spec) = form else {
                 continue;
             };
             let mut refs = TypeReferences::default();
@@ -940,7 +973,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             "Fz.Compiler.define source",
             &source_map.borrow(),
         )?;
-        if !surface.attrs.is_empty() || surface.forms.len() != 1 {
+        if surface.forms.len() != 1 {
             return Err(emit_job_diagnostic(
                 self.telemetry,
                 Diagnostic::error(
@@ -960,7 +993,10 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                 ),
             ));
         };
-        if matches!(form, ScopeForm::CompilerService(_) | ScopeForm::MacroCall(_)) {
+        if matches!(
+            form,
+            ScopeForm::CompilerService(_) | ScopeForm::MacroCall(_) | ScopeForm::Type(_) | ScopeForm::CallbackSpec(_)
+        ) {
             return Err(emit_job_diagnostic(
                 self.telemetry,
                 Diagnostic::error(
@@ -1104,7 +1140,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     /// bound for what the body runs after it.
     fn apply_statement(&mut self, statement: &StatementForm) -> Result<Option<JobEffects>, FatalError> {
         if self.is_script_scope() {
-            self.note_doc_read(&statement.source)?;
+            self.docs.code.push(statement.source.clone());
             self.statements.push(statement.clone());
             return Ok(None);
         }
@@ -1205,10 +1241,10 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                 &mut self.changed,
             )?;
         }
-        self.reserve_types(&surface.attrs)?;
+        self.reserve_types(&surface.forms)?;
         self.reserve_local_forms(&surface.forms, context)?;
         self.note_pending_types();
-        self.note_callbacks(&surface.attrs)?;
+        self.note_callbacks(&surface.forms)?;
         self.apply_ordered_forms(&surface.forms, context)
     }
 
@@ -1263,6 +1299,14 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             ScopeForm::Statement(statement) => self.apply_statement(statement),
             ScopeForm::Bare(bare) => self.apply_bare(bare),
             ScopeForm::Attribute(attribute) => self.apply_attribute(attribute),
+            ScopeForm::Type(declared) => {
+                self.take_typedoc(declared);
+                Ok(None)
+            }
+            ScopeForm::CallbackSpec(_) => {
+                self.take_pending(Documentation::Doc);
+                Ok(None)
+            }
             ScopeForm::Struct(form) => {
                 let def = match self.struct_def(form)? {
                     Evaluated::Value(def) => def,
@@ -1286,43 +1330,50 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         if let Some(effects) = self.refuse_undocumenting_value(attribute, &value)? {
             return Ok(Some(effects));
         }
-        let kind = value.cursor().root().value_kind();
-        if is_documentation_attribute(&attribute.name) && kind == ValueKind::LIST {
-            return Ok(None);
-        }
-        if attribute.name == DOC {
-            self.set_doc(PendingDoc {
-                span: attribute.span,
-                has_text: matches!(kind, ValueKind::BITSTRING | ValueKind::BINVIEW),
-                read: false,
-            });
+        if let Some(documentation) = Documentation::of(&attribute.name) {
+            let kind = value.cursor().root().value_kind();
+            if kind == ValueKind::LIST {
+                return Ok(None);
+            }
+            let has_text = matches!(kind, ValueKind::BITSTRING | ValueKind::BINVIEW);
+            self.set_doc(documentation, attribute.span, has_text)?;
         }
         self.bind_attribute(&attribute.name, value);
         Ok(None)
     }
 
-    /// Makes `doc` the one the next definition takes, in place of one that
-    /// waits for it.
-    fn set_doc(&mut self, doc: PendingDoc) {
-        let span = doc.span;
-        let Some(replaced) = self.pending_doc.replace(doc) else {
-            return;
-        };
-        self.namespace = self.world.unbind_attribute(self.namespace, &attribute_symbol(DOC));
-        if !replaced.read {
+    /// Makes the `attribute` at `span` the one that waits, in place of an
+    /// earlier one.
+    fn set_doc(&mut self, attribute: Documentation, span: Span, has_text: bool) -> Result<(), FatalError> {
+        if let Some(replaced) = self.take_pending(attribute)
+            && !self.was_read(&replaced)?
+        {
             let first_line = self.world.source_map().borrow().locate(replaced.span).line;
-            let warning = super::source_diagnostics::redefined_doc_diagnostic(span, first_line);
-            self.warn(warning);
+            self.warn(super::source_diagnostics::redefined_doc_diagnostic(
+                span,
+                attribute.name(),
+                first_line,
+            ));
         }
+        self.docs.set(attribute, span, has_text);
+        Ok(())
     }
 
-    /// Hands the `@doc` above `function` to it: the walk's scope goes on as if
-    /// the attribute had never been set.
+    /// Hands over the `attribute` that waits: the walk's scope goes on as if
+    /// it had never been set.
+    fn take_pending(&mut self, attribute: Documentation) -> Option<PendingDoc> {
+        let doc = self.docs.take(attribute)?;
+        self.namespace = self
+            .world
+            .unbind_attribute(self.namespace, &attribute_symbol(attribute.name()));
+        Some(doc)
+    }
+
+    /// Hands the `@doc` above `function` to it.
     fn take_doc(&mut self, function: &FunctionForm) -> Result<(), FatalError> {
-        let Some(doc) = self.pending_doc.take() else {
+        let Some(doc) = self.take_pending(Documentation::Doc) else {
             return Ok(());
         };
-        self.namespace = self.world.unbind_attribute(self.namespace, &attribute_symbol(DOC));
         if doc.has_text && function.is_private {
             let source_map = self.world.source_map();
             let kind = function
@@ -1338,21 +1389,39 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         Ok(())
     }
 
-    /// Notes that the module body runs `code`, which may read the `@doc` that
-    /// waits for its definition.
-    fn note_doc_read(&mut self, code: &QuotedSourceRoot) -> Result<(), FatalError> {
-        let Some(doc) = self.pending_doc.as_mut().filter(|doc| !doc.read) else {
-            return Ok(());
-        };
-        doc.read = reads_attribute(&code.cursor(), DOC, &self.world.source_map().borrow())
-            .map_err(|error| emit_surface_read_error(self.telemetry, "module body read failed", &error))?;
-        Ok(())
+    /// Hands the `@typedoc` above `declared` to it.
+    fn take_typedoc(&mut self, declared: &TypeAliasDecl) {
+        if let Some(doc) = self.take_pending(Documentation::Typedoc)
+            && doc.has_text
+            && declared.is_private
+        {
+            self.warn(super::source_diagnostics::private_typedoc_diagnostic(
+                doc.span,
+                &declared.name,
+                declared.params.len(),
+            ));
+        }
     }
 
-    fn warn_unattached_doc(&mut self) {
-        if let Some(doc) = self.pending_doc.take().filter(|doc| !doc.read) {
-            self.warn(super::source_diagnostics::unattached_doc_diagnostic(doc.span));
+    fn was_read(&self, doc: &PendingDoc) -> Result<bool, FatalError> {
+        self.docs
+            .was_read(doc, &self.world.source_map().borrow())
+            .map_err(|error| emit_surface_read_error(self.telemetry, "module body read failed", &error))
+    }
+
+    fn warn_unattached_docs(&mut self) -> Result<(), FatalError> {
+        for (attribute, taker) in [(Documentation::Doc, "definition"), (Documentation::Typedoc, "type")] {
+            if let Some(doc) = self.docs.take(attribute)
+                && !self.was_read(&doc)?
+            {
+                self.warn(super::source_diagnostics::unattached_doc_diagnostic(
+                    doc.span,
+                    attribute.name(),
+                    taker,
+                ));
+            }
         }
+        Ok(())
     }
 
     fn warn(&mut self, warning: Diagnostic) {
@@ -1372,7 +1441,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         attribute: &AttributeForm,
         value: &QuotedSourceRoot,
     ) -> Result<Option<JobEffects>, FatalError> {
-        if !is_documentation_attribute(&attribute.name) {
+        if Documentation::of(&attribute.name).is_none() {
             return Ok(None);
         }
         let valid = is_documentation_value(&value.cursor())
@@ -1506,7 +1575,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         bindings: &[BodyBinding],
         span: Span,
     ) -> Result<Evaluated<QuotedSourceRoot>, FatalError> {
-        self.note_doc_read(expr)?;
+        self.docs.code.push(expr.clone());
         let name = definition_time::evaluator_name(self.definition_time_evaluations);
         self.definition_time_evaluations += 1;
         let function_id =
@@ -1537,6 +1606,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     fn apply_function(&mut self, function: &FunctionForm) -> Result<Option<JobEffects>, FatalError> {
         let documented = self.namespace;
         self.take_doc(function)?;
+        self.docs.code.push(function.source.clone());
         let Some(reached) = self.reach_definition(function, documented)? else {
             return Ok(None);
         };
@@ -2082,7 +2152,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     /// dispatch they go through. A `@doc` no callback follows is no warning in
     /// one, as in Elixir.
     fn publish_protocol(mut self, surface: &ScopeSurface) -> Result<ScopePublication, FatalError> {
-        self.declare_protocol_domain(&surface.attrs);
+        self.declare_protocol_domain(&surface.forms);
         // No file's discovery reaches into a protocol, so the walk indexes the
         // modules written in this one.
         let context = FragmentPublicationContext::expanded_fragment();
@@ -2098,11 +2168,11 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
 
     /// Declares the protocol's `t` and `t(a)`, each unless the protocol
     /// declares its own.
-    fn declare_protocol_domain(&mut self, attrs: &[Attribute]) {
+    fn declare_protocol_domain(&mut self, forms: &[ScopeForm]) {
         for params in [Vec::new(), vec!["a".to_string()]] {
-            let is_declared = attrs.iter().any(|attr| {
-                matches!(attr, Attribute::TypeAlias(decl) if decl.name == "t" && decl.params.len() == params.len())
-            });
+            let is_declared = forms.iter().any(
+                |form| matches!(form, ScopeForm::Type(decl) if decl.name == "t" && decl.params.len() == params.len()),
+            );
             if is_declared {
                 continue;
             }
@@ -2160,7 +2230,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         if let Some(blocked) = self.apply_surface_fragment(&source.body, &context)? {
             return Ok(ScopePublication::Blocked(Box::new(blocked)));
         }
-        self.warn_unattached_doc();
+        self.warn_unattached_docs()?;
         if !writes_every_definition(&source.body) {
             let declared = match self.declared_callbacks(source.protocol, definition.span)? {
                 Evaluated::Value(declared) => declared,

@@ -11,7 +11,6 @@ use super::{
     FactKey, FunctionBody, FunctionSource, Job, ModuleId, ModuleInterface, Namespace, NamespaceSymbol, RootId,
     TypeName, Types, World, parse_quoted_program,
 };
-use crate::ast::Attribute;
 use crate::compiler2::drive::{DependencyKey, JobEffects};
 use crate::compiler2::identity::FunctionId;
 use crate::modules::identity::ModuleName;
@@ -548,14 +547,7 @@ fn compiler2_resolve_spec_resolves_types_shapes_and_constraints_against_the_capt
         "demanding the function should derive its function surface on demand",
     );
     let (source, surface) = world.function_definition(function);
-    let spec = surface
-        .attrs
-        .iter()
-        .find_map(|attr| match attr {
-            Attribute::Spec(spec) => Some(spec.clone()),
-            _ => None,
-        })
-        .expect("tkf_f declares an @spec");
+    let spec = surface.specs.first().expect("tkf_f declares an @spec").clone();
     let resolved = world
         .resolve_spec(source.namespace(), &spec)
         .expect("the spec resolves against the function's captured namespace");

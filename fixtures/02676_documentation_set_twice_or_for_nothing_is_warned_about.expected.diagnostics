@@ -1,0 +1,28 @@
+warning[lower/redefined-doc]: redefining @moduledoc attribute previously set at line 7
+  --> fixtures/02676_documentation_set_twice_or_for_nothing_is_warned_about.fz:3:3
+   |
+3 |   @moduledoc "kept"
+   |   ^^^^^^^^^^^^^^^^^
+   |
+
+warning[lower/redefined-doc]: redefining @typedoc attribute previously set at line 11
+  --> fixtures/02676_documentation_set_twice_or_for_nothing_is_warned_about.fz:7:3
+   |
+7 |   @typedoc false
+   |   ^^^^^^^^^^^^^^
+   |
+
+warning[lower/private-doc]: type hidden/0 is private, @typedoc's are always discarded for private types
+  --> fixtures/02676_documentation_set_twice_or_for_nothing_is_warned_about.fz:9:3
+   |
+9 |   @typedoc "nobody sees it"
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+
+warning[lower/unattached-doc]: module attribute @typedoc was set but no type follows it
+  --> fixtures/02676_documentation_set_twice_or_for_nothing_is_warned_about.fz:14:3
+   |
+14 |   @typedoc "nothing follows"
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+

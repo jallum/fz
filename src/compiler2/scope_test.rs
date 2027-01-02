@@ -92,7 +92,6 @@ fn compiler2_module_scope_returns_a_scope_snapshot_not_just_a_namespace() {
         super::QuotedSourceRoot::empty(),
         crate::source::Span::DUMMY,
         ScopeSurface {
-            attrs: Vec::new(),
             forms: Vec::new(),
             ungrouped: Vec::new(),
         },

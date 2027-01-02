@@ -1,4 +1,4 @@
-use crate::ast::{Attribute, BinOp, BitSize, BitType, Expr, Pattern, PatternBitSize, Var, WithBinding};
+use crate::ast::{BinOp, BitSize, BitType, Expr, Pattern, PatternBitSize, Var, WithBinding};
 use crate::parser::lexer::Tok;
 use crate::telemetry::ConfiguredTelemetry;
 
@@ -118,9 +118,7 @@ def pack(x) when is_integer(x), do: <<x::integer-size(16), rest::binary-size(len
     let (root, sources) = grouped_function_root("pack.fz", source);
     let surface = derive_function_surface(&root, &sources).expect("derive function surface");
 
-    let Attribute::Spec(spec) = &surface.attrs[0] else {
-        panic!("expected @spec attr");
-    };
+    let spec = &surface.specs[0];
     assert_eq!(spec.name, "pack");
     assert_eq!(spec.param_body_tokens.len(), 1);
     assert!(
@@ -182,9 +180,7 @@ def left + right, do: left + right
     let surface = derive_function_surface(&root, &sources).expect("derive function surface");
 
     assert_eq!(surface.name, "+");
-    let Attribute::Spec(spec) = &surface.attrs[0] else {
-        panic!("expected @spec attr");
-    };
+    let spec = &surface.specs[0];
     assert_eq!(spec.name, "+");
     assert_eq!(spec.param_body_tokens.len(), 2);
     assert!(spec.param_body_tokens.iter().all(
@@ -205,9 +201,7 @@ def +(x) when is_integer(x), do: x
     let surface = derive_function_surface(&root, &sources).expect("derive function surface");
 
     assert_eq!(surface.name, "+");
-    let Attribute::Spec(spec) = &surface.attrs[0] else {
-        panic!("expected @spec attr");
-    };
+    let spec = &surface.specs[0];
     assert_eq!(spec.name, "+");
     assert_eq!(
         spec.param_body_tokens.len(),
@@ -1139,7 +1133,7 @@ fn a_spec_above_a_clause_is_that_clauses_spec_and_stays_in_the_functions_set() {
         .map(|clause| matches!(clause.specs[0].result_body_tokens.0.as_slice(), [token] if matches!(token.tok, Tok::True)))
         .collect::<Vec<_>>();
     assert_eq!(answers, [true, true, false]);
-    assert_eq!(surface.attrs.len(), 3, "the function-wide set still lists every spec");
+    assert_eq!(surface.specs.len(), 3, "the function-wide set still lists every spec");
 }
 
 #[test]
@@ -1211,9 +1205,7 @@ fn spec_head(spec_line: &str, def_line: &str) -> Result<(String, Vec<String>, St
     let item_roots = items.into_iter().map(|item| item.root()).collect::<Vec<_>>();
     let grouped = root.interned_list_subroot(&item_roots);
     let surface = derive_function_surface(&grouped, &sources).map_err(|error| format!("{error:?}"))?;
-    let Attribute::Spec(spec) = &surface.attrs[0] else {
-        panic!("expected @spec attr");
-    };
+    let spec = &surface.specs[0];
     Ok((
         spec.name.clone(),
         spec.param_body_tokens.iter().map(|body| spell(&body.0)).collect(),
