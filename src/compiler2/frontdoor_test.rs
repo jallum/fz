@@ -1027,13 +1027,33 @@ fn compiler2_frontdoor_an_attribute_item_is_set_only_by_a_value_beside_it() {
         ("@a %Point{}", "@a(%Point{})"),
         ("@a %__MODULE__.In{}", "@a(%__MODULE__.In{})"),
         ("f %__MODULE__{}", "f(%__MODULE__{})"),
+        ("f %unquote(m){x: 1}", "f(%unquote(m){x: 1})"),
         ("f @a", "f(@a)"),
     ] {
         assert_eq!(items(beside), items(in_parentheses), "{beside:?}");
     }
     assert_eq!(items("a %b"), items("a % b"), "the modulus");
+    assert_eq!(items("a %b(1)"), items("a % b(1)"), "the modulus by a call");
     for beside in ["@a\nb", "@a; b", "@a\n\n# note\nb"] {
         assert_eq!(items(beside), ["@($a)", "$b"], "{beside:?}");
+    }
+}
+
+/// The `{` after a struct's name is the struct's, never an argument of the name.
+#[test]
+fn a_space_before_a_structs_braces_changes_nothing() {
+    let shapes = |body: &str| {
+        let tel = ConfiguredTelemetry::new();
+        let root = parse_quoted_program("struct.fz", body, &tel).unwrap_or_else(|error| panic!("{body:?}: {error}"));
+        quoted_shapes(&root)
+    };
+    for (spaced, joined) in [
+        ("%m {x: 1}", "%m{x: 1}"),
+        ("%^m {x: 1}", "%^m{x: 1}"),
+        ("%unquote(m) {x: 1}", "%unquote(m){x: 1}"),
+        ("%A.b() {x: 1}", "%A.b(){x: 1}"),
+    ] {
+        assert_eq!(shapes(spaced), shapes(joined), "{spaced:?}");
     }
 }
 
@@ -2069,7 +2089,7 @@ fn compiler2_frontdoor_a_percent_is_not_an_operator_capture() {
     let (error, _) = parse_quoted_error("percent_capture.fz", "def main(), do: &%/2\n", &tel);
 
     assert!(
-        error.msg.contains("expected uppercase struct path"),
+        error.msg.contains("got Slash"),
         "a captured `%` should be read as a map opener, not a function name; got `{}`",
         error.msg
     );

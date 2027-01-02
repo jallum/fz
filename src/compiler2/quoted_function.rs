@@ -643,14 +643,12 @@ fn decode_named_expr(
         return decode_struct_expr(occurrences, args, span, sources);
     }
     if name == "%" && args.len() == 2 && is_struct_payload(&args[1], sources)? {
-        return Err(QuotedSourceError::user(
-            crate::diag::codes::PARSE_STRUCT_NAME,
-            Some(span),
-            format!(
-                "expected struct name to be a compile time atom or alias, got: {}",
-                struct_name_written(&args[0], sources)?
-            ),
-        ));
+        return Err(struct_name_refusal(
+            "expected struct name to be a compile time atom or alias",
+            &args[0],
+            span,
+            sources,
+        )?);
     }
     if let Some(op) = binop_from_name(&name)
         && args.len() == 2
@@ -796,6 +794,14 @@ pub(super) fn decode_pattern(
             "%{}" => decode_map_pattern(&args, span, sources),
             "%" if names_a_module(&args[0], sources)? => decode_struct_pattern(&args, span, sources),
             "%" if args.len() == 2 && is_struct_payload(&args[1], sources)? => {
+                if !binds_struct_name(&args[0], sources)? {
+                    return Err(struct_name_refusal(
+                        "expected struct name in a match to be a compile time atom, alias or a variable",
+                        &args[0],
+                        span,
+                        sources,
+                    )?);
+                }
                 decode_struct_binder_pattern(&args, span, sources)
             }
             "{}" => Ok(Spanned::new(
@@ -1869,21 +1875,38 @@ fn decode_struct_binder_pattern(
     Ok(Spanned::new(Pattern::Map(entries), span))
 }
 
-/// The variable a refused `%name{}` expression wrote, as Elixir prints it.
-fn struct_name_written(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<String, QuotedSourceError> {
-    let Some(node) = cursor.ast_node(sources)? else {
-        return Ok("_".to_string());
+/// Whether a pattern's struct name stands for whatever module the value has: a
+/// variable, `_` or a pin.
+fn binds_struct_name(name: &QuotedSourceCursor, sources: &SourceMap) -> Result<bool, QuotedSourceError> {
+    let Some(node) = name.ast_node(sources)? else {
+        return Ok(false);
     };
-    if node_head_is_atom_named(&node, "^")? {
-        let pinned = node.tail.list_items()?;
-        if let [pinned] = pinned.as_slice() {
-            return Ok(format!("^{}", struct_name_written(pinned, sources)?));
-        }
+    Ok(!node.tail.is_list_like() || node_head_is_atom_named(&node, "^")?)
+}
+
+fn struct_name_refusal(
+    expected: &str,
+    name: &QuotedSourceCursor,
+    span: Span,
+    sources: &SourceMap,
+) -> Result<QuotedSourceError, QuotedSourceError> {
+    Ok(QuotedSourceError::user(
+        crate::diag::codes::PARSE_STRUCT_NAME,
+        Some(span),
+        format!("{expected}, got: {}", struct_name_written(name, sources)?),
+    ))
+}
+
+/// What a refused `%name{}` put in the name's place: a variable's name, a call
+/// as the source wrote it, or a literal as `inspect` prints it.
+fn struct_name_written(name: &QuotedSourceCursor, sources: &SourceMap) -> Result<String, QuotedSourceError> {
+    let Some(node) = name.ast_node(sources)? else {
+        return name.inspect();
+    };
+    if !node.tail.is_list_like() {
+        return Ok(node.head.atom_name()?.to_string());
     }
-    if node.tail.is_list_like() {
-        return Ok("_".to_string());
-    }
-    Ok(node.head.atom_name()?.to_string())
+    Ok(source_text(sources, node.span.unwrap_or(Span::DUMMY)))
 }
 
 /// The entries of a struct's `%{}` payload.
