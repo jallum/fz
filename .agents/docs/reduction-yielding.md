@@ -248,8 +248,10 @@ unused (`to_space_capacity_bytes` less `copied_bytes`). The blocks the copy fill
 from-space is released, and allocation continues in a fresh tip sized to the
 old bytes, at most the last table entry. A young tip of `TRIM_FROM_CAPACITY`
 (64 KiB) or more is taken by `pool_alloc_at_least`: its own class if a block of
-it rests idle, else the nearest warm idle block, larger first
-(`BlockPool::warm_capacity_at_least`), else fresh space. A smaller tip, and every
+it rests idle, else the nearest warm idle block, larger first, then smaller
+down to the class that holds the object the tip is climbed for
+(`BlockPool::warm_capacity_at_least`; `climb_tip` passes its size, a fresh tip 0),
+else fresh space. A smaller tip, and every
 old block, is `pool_alloc` of its own class. The collection budget, not the tip's
 capacity, decides when the next collection is due (`collect_at`). After a minor collection `live_baseline` is the old bytes it had plus
 the bytes copied; after a major collection it is the bytes copied.

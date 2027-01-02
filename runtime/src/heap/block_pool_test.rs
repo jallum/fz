@@ -956,7 +956,7 @@ fn a_page_worthy_young_tip_takes_a_warm_idle_block_of_a_larger_class_before_fres
     let p = pool_alloc(warm, Age::Young);
     pool_free(p, warm);
 
-    let tip = pool_alloc_at_least(table_entry_at_least(256 << 10), Age::Young);
+    let tip = pool_alloc_at_least(table_entry_at_least(256 << 10), 0, Age::Young);
 
     assert_eq!((tip.start, tip.capacity), (p, warm), "the tip is the warm idle block");
     assert_eq!(
@@ -978,7 +978,7 @@ fn a_page_worthy_young_tip_takes_a_smaller_warm_block_when_no_larger_one_rests_i
     let p = pool_alloc(warm, Age::Young);
     pool_free(p, warm);
 
-    let tip = pool_alloc_at_least(table_entry_at_least(1 << 20), Age::Young);
+    let tip = pool_alloc_at_least(table_entry_at_least(1 << 20), 0, Age::Young);
 
     assert_eq!((tip.start, tip.capacity), (p, warm));
     tip.release();
@@ -997,9 +997,27 @@ fn a_small_young_tip_is_its_own_class_however_warm_a_larger_block_rests() {
     let small = table_entry_at_least(16 << 10);
     assert!(small < TRIM_FROM_CAPACITY);
 
-    let tip = pool_alloc_at_least(small, Age::Young);
+    let tip = pool_alloc_at_least(small, 0, Age::Young);
 
     assert_eq!(tip.capacity, small);
+    assert_ne!(tip.start, p);
+    tip.release();
+    pool_drain_for_test();
+}
+
+/// A smaller warm block stands in for a tip only if it holds what the tip is
+/// taken for: one that does not is passed by for fresh space of the asked class.
+#[test]
+fn a_smaller_warm_block_that_cannot_hold_the_object_is_passed_by() {
+    start();
+    let warm = table_entry_at_least(256 << 10);
+    let p = pool_alloc(warm, Age::Young);
+    pool_free(p, warm);
+    let asked = table_entry_at_least(1 << 20);
+
+    let tip = pool_alloc_at_least(asked, warm + 16, Age::Young);
+
+    assert_eq!(tip.capacity, asked);
     assert_ne!(tip.start, p);
     tip.release();
     pool_drain_for_test();

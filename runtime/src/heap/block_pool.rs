@@ -24,8 +24,9 @@
 //!
 //! A young tip of a trimmed class prefers resident pages to fresh space
 //! (`pool_alloc_at_least`): its own class when a block of it rests idle, else
-//! the nearest class with a warm idle block, larger first, and only then fresh
-//! space, whose every page faults on first touch. A tip is given back at the
+//! the nearest class with a warm idle block, larger first, then smaller down
+//! to the class that still holds the object the tip is taken for, and only
+//! then fresh space, whose every page faults on first touch. A tip is given back at the
 //! next collection, so a larger block holds nothing for long; old blocks are
 //! held until a major collection and are always their own class. Below the
 //! trimmed classes a block is a page or two, fresh costs no more than warm, and
@@ -353,16 +354,20 @@ impl BlockPool {
         poisoned(p, capacity)
     }
 
-    /// The capacity a block of at least `capacity` bytes is best taken at: its
-    /// own class when a block of it rests idle, else the nearest class, larger
-    /// first, with a warm idle block, else its own (fresh space).
-    fn warm_capacity_at_least(&self, capacity: usize) -> usize {
+    /// The capacity a block asked at `capacity`, which must hold `holds`
+    /// bytes, is best taken at: its own class when a block of it rests idle,
+    /// else the nearest class with a warm idle block, larger first, then
+    /// smaller down to the class that still holds `holds`, else its own (fresh
+    /// space).
+    fn warm_capacity_at_least(&self, capacity: usize, holds: usize) -> usize {
+        debug_assert!(holds <= capacity, "the block asked for holds what it is taken for");
         match pooled_class(capacity) {
             Some(idx) if self.free_lists[idx].is_empty() => {
                 let warm = |j: &usize| self.free_lists[*j].len() > self.cold[*j];
+                let holding = |j: &usize| class_capacity(*j) >= holds;
                 (idx + 1..REGION_CLASS)
                     .find(warm)
-                    .or_else(|| (TRIM_FROM_CLASS..idx).rev().find(warm))
+                    .or_else(|| (TRIM_FROM_CLASS..idx).rev().take_while(holding).find(warm))
                     .map_or(capacity, class_capacity)
             }
             _ => capacity,
@@ -650,15 +655,16 @@ pub(super) fn pool_alloc(capacity: usize, age: Age) -> *mut u8 {
     BLOCK_POOL.with(|p| p.borrow_mut().alloc(capacity, age))
 }
 
-/// An empty young tip of at least `capacity` bytes: for a trimmed class, its
-/// own class if a block of it rests idle, else the nearest warm idle block,
+/// An empty young tip asked at `capacity` that holds at least `holds` bytes,
+/// the object it is taken for: for a trimmed class, its own class if a block
+/// of it rests idle, else the nearest warm idle block that holds `holds`,
 /// larger first, else fresh space; below the trimmed classes, exactly
 /// `pool_alloc` of its own class.
-pub(super) fn pool_alloc_at_least(capacity: usize, age: Age) -> Block {
+pub(super) fn pool_alloc_at_least(capacity: usize, holds: usize, age: Age) -> Block {
     let capacity = if capacity < TRIM_FROM_CAPACITY {
         capacity
     } else {
-        BLOCK_POOL.with(|p| p.borrow().warm_capacity_at_least(capacity))
+        BLOCK_POOL.with(|p| p.borrow().warm_capacity_at_least(capacity, holds))
     };
     let start = pool_alloc(capacity, age);
     Block {
