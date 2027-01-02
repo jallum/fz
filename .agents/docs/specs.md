@@ -433,3 +433,30 @@ the handler, else, after, and separately lowered functions. The proof reads
 the exception and reason at the reached raise, following unique
 non-returning calls. A bare rescue, a rescue naming the exception, or an
 unguarded catch matching the error and its atom reason can handle it.
+
+### When a mixed argument warrants a warning
+
+`type/possible-argument-error` points to an operand that can reach a call
+with both an accepted and an incompatible type. For example, in
+`@spec increment(integer() | atom()) :: integer()` followed by
+`def increment(x), do: x + 1`, an unknown input that passes the spec
+still includes atoms. The warning points to `x` and names the excluded
+alternative. A narrower caller or a test can remove it. An unknown
+`any()` from a mailbox provides no specific bad alternative. Checking a
+message after receipt preserves mailbox order. Moving a test into a
+receive head can leave the message queued.
+
+The check reads executable facts after settlement. A type difference by
+itself can be an artifact of lost precision. Require a declared parameter
+that includes the alternative, a reached incoming value at a join, or an
+independently selectable returning clause. For the last case the producer's
+entry dispatch must distinguish the inputs at this call. A shared return
+that includes `:short` for other calls is insufficient. A non-returning
+row covering the returning domain describes the catch-all, while a distinct
+error variant remains an intentional input.
+
+The check currently diagnoses source calls with one callee identity.
+Protocol obligations, variadic arrows and unresolved alternatives require
+other evidence. The existing source-owner restriction for joined runtime
+library bodies applies. The warning does not alter entry dispatch, exception
+delivery or inferred returns.

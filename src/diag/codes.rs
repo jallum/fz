@@ -98,6 +98,7 @@ pub const TYPE_REDUNDANT_CLAUSE: DiagCode = DiagCode("type/redundant-clause");
 pub const MODULE_VALUE_CALL: DiagCode = DiagCode("type/module-value-call");
 pub const TYPE_NUMERIC_LITERAL_WIDENED: DiagCode = DiagCode("type/numeric-literal-widened");
 pub const SPEC_VIOLATION: DiagCode = DiagCode("spec/violation");
+pub const TYPE_POSSIBLE_ARGUMENT_ERROR: DiagCode = DiagCode("type/possible-argument-error");
 pub const TYPE_ALWAYS_RAISES: DiagCode = DiagCode("type/always-raises");
 pub const SPEC_GUARD_CONFLICT: DiagCode = DiagCode("spec/guard-conflict");
 pub const SPEC_TYPE_PREDICATE_CLAUSE: DiagCode = DiagCode("spec/type-predicate-clause");
