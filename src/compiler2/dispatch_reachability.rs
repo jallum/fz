@@ -51,7 +51,13 @@ pub(crate) fn calculate_dispatch_reachability_knowing(
     scope_pins: &[Option<Ty>],
     facts: &[GuardFact],
 ) -> DispatchReachability {
-    let any = types.any();
+    assert_eq!(
+        inputs.len(),
+        plan.input_count,
+        "a dispatch over {} inputs was given the types of {}",
+        plan.input_count,
+        inputs.len()
+    );
     // Every value a test reads -- a subject's input, a pin -- enters at its
     // runtime envelope, which answers "what could this be at runtime": `any`
     // for a type variable, since no runtime test can test a variable. A pin
@@ -63,9 +69,10 @@ pub(crate) fn calculate_dispatch_reachability_knowing(
     // at: a slot no test names cannot change any outcome, so passing it
     // through unchanged keeps the fixpoint's pending bindings intact
     // (fz-f98.14.11). A pin types no parameter, so every pin is enveloped.
-    let inputs = (0..plan.input_count)
-        .map(|ordinal| {
-            let input = inputs.get(ordinal).copied().unwrap_or(any);
+    let inputs = inputs
+        .iter()
+        .enumerate()
+        .map(|(ordinal, &input)| {
             if plan.required_input(ordinal) {
                 types.runtime_envelope(input)
             } else {

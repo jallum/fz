@@ -185,6 +185,11 @@ arrived in a message) is any value there, so it proves nothing:
 arm, where the typing relation would call `int` disjoint from the variable
 and drop it (fixtures 02538, 02539).
 
+The caller gives one type for every input of the plan. A different number of
+them stops the compile: an input nobody typed is a fault, not a value that could
+be anything. A call of a variadic extern passes more arguments than its dispatch
+tests, so activation analysis hands over the types of the declared parameters.
+
 | Question | hit | miss |
 | --- | --- | --- |
 | `Type(T)` | `T` | `T` |
