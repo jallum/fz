@@ -1066,10 +1066,10 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         self.record_answer(key, reads, product_reads, outputs, changed);
     }
 
-    /// Publishes an answer that no value the body computes can change, and
-    /// leaves out what those values came from. A value computed by calling a
-    /// protocol stands on which implementations there are, on the functions
-    /// they define and on which of their targets are structs, so an
+    /// Publishes an answer without what the values the body computed came
+    /// from, for a module, a struct or an implementation. A value computed by
+    /// calling a protocol stands on which implementations there are, on the
+    /// functions they define and on which of their targets are structs, so an
     /// implementation or a struct that stood on the values above it would wait
     /// on itself.
     fn answer_as_written(&mut self, key: DerivationKey, outputs: Outputs, changed: Changed) {
@@ -2332,7 +2332,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         let context = FragmentPublicationContext::expanded_fragment();
         let written_out = writes_every_definition(&source.body);
         if written_out {
-            self.publish_written_callbacks(source);
+            self.publish_callbacks(source, &public_functions_written_in(&source.body));
         }
         if let Some(blocked) = self.apply_surface_fragment(&source.body, &context)? {
             return Ok(ScopePublication::Blocked(Box::new(blocked)));
@@ -2356,7 +2356,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                 &declared,
                 &defined,
             );
-            self.publish_defined_callbacks(source, &defined);
+            self.publish_callbacks(source, &defined);
         }
         if let Some(blocked) = self.publish_module_info()? {
             return Ok(ScopePublication::Blocked(Box::new(self.blocked_effects(blocked))));
@@ -2370,20 +2370,14 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             .filter(|callable| callable.kind == InterfaceCallableKind::PublicFunction)
     }
 
-    /// Publishes the callbacks of an implementation that writes every function
-    /// it defines, before its body runs: nothing the body computes changes
-    /// them, and code the body runs can call the protocol.
-    fn publish_written_callbacks(&mut self, source: &ProtocolImplSource) {
-        let written = public_functions_written_in(&source.body);
-        let (outputs, changed) = self.define_protocol_callbacks(source, &written);
+    /// Publishes `functions` as what the protocol's callbacks reach in this
+    /// implementation. A value the body computes can name one of them, but the
+    /// walk reads that value only when it is final, so the answer leaves out
+    /// what the value came from: one computed by calling the protocol would
+    /// have the implementation wait on itself.
+    fn publish_callbacks(&mut self, source: &ProtocolImplSource, functions: &[(String, usize)]) {
+        let (outputs, changed) = self.define_protocol_callbacks(source, functions);
         self.answer_as_written(DerivationKey::Implementation(self.current_module), outputs, changed);
-    }
-
-    /// Publishes the callbacks of an implementation once its body has run,
-    /// when a macro or an `unquote` in it can define one.
-    fn publish_defined_callbacks(&mut self, source: &ProtocolImplSource, defined: &[(String, usize)]) {
-        let (outputs, changed) = self.define_protocol_callbacks(source, defined);
-        self.answer(DerivationKey::Implementation(self.current_module), outputs, changed);
     }
 
     /// Keys each public function by the protocol's callback identity, the
