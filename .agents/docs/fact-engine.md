@@ -407,8 +407,8 @@ that actually derived it.
 A job run may conclude more than one derivation. A `Derivation` is
 `(Job, DerivationKey)`: the job that ran, and which answer of that run this
 is. `DerivationKey::Job` is the run's own answer — the one its standing waits
-leave unfinished. Other keys (`Function(FunctionId)`, and, reserved for future
-publishers of the same shape, `Activation`/`Executable`) name an
+leave unfinished. Other keys (`Module(ModuleId)`, `Function(FunctionId)`, and,
+reserved for future publishers of the same shape, `Activation`/`Executable`) name an
 answer the run reached on the way to its own conclusion. Reads, claims,
 dirtiness, rebase flag, and finality are all per derivation, not per job: two
 derivations of the same run can be clean and dirty at once. The agenda and
@@ -421,7 +421,15 @@ its own answer: `ScopeSession::define_source_function` records a
 reads accumulated up to that point (`ground_derivations` in `jobs/source.rs`
 splices in the reads the scope walk's own job had before the walk began, so an
 answer that read nothing downstream still stands on real ground rather than
-looking quiet by omission). When the walk later blocks on something further
+looking quiet by omission). Each module the walk itself indexes is a
+`Module(m)` answer in the same way (`ScopeSession::answer_indexed`): an
+implementation it registers, and a module written in a protocol or an
+implementation or made by a macro, which no file's indexing reaches. The
+answer holds `ModuleIndexed(m)`, `NameableModules` and, for an implementation,
+`ProtocolImplProviders(protocol)`. Code that runs further down the same body
+reads those facts settled, so it can call the module or go through the
+implementation while the body around it is still being defined (fixtures
+`02628`, `02629`). When the walk later blocks on something further
 down — an item-macro expansion, say — `blocked_effects` carries every
 derivation reached so far out with the job's wait.
 `World::complete_job_with_external` always

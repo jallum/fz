@@ -361,22 +361,33 @@ pub(crate) fn publish_protocol_impl_surface(
     ScopeSession::new(world, tel, products, definition.owner, scope).publish_protocol_impl(definition, source)
 }
 
-/// Publishes that `module` is indexed. A module with source is one a value
-/// can name, so the set of those is published beside it.
-fn publish_module_indexed(
-    world: &mut World,
+/// One module a source indexed: the facts that say so, and which of them are
+/// news.
+pub(crate) struct IndexedModule {
     module: ModuleId,
-    revision: bool,
-    outputs: &mut Outputs,
-    changed: &mut Changed,
-) {
-    outputs.push(FactKey::ModuleIndexed(module));
-    if revision {
-        changed.push(FactKey::ModuleIndexed(module));
+    pub(crate) outputs: Outputs,
+    pub(crate) changed: Changed,
+}
+
+impl IndexedModule {
+    /// A module with source is one a value can name, so the set of those is
+    /// published beside it.
+    fn new(world: &mut World, module: ModuleId, revision: bool) -> Self {
+        let mut indexed = Self {
+            module,
+            outputs: Vec::new(),
+            changed: Vec::new(),
+        };
+        indexed.publish(FactKey::ModuleIndexed(module), revision);
+        indexed.publish(FactKey::NameableModules, world.note_nameable_module(module));
+        indexed
     }
-    outputs.push(FactKey::NameableModules);
-    if world.note_nameable_module(module) {
-        changed.push(FactKey::NameableModules);
+
+    fn publish(&mut self, fact: FactKey, changed: bool) {
+        if changed {
+            self.changed.push(fact.clone());
+        }
+        self.outputs.push(fact);
     }
 }
 
@@ -407,8 +418,7 @@ pub(crate) fn discover_modules(
     source_owner: SourceOwner,
     parent_module: ModuleId,
     surface: &ScopeSurface,
-    outputs: &mut Outputs,
-    changed: &mut Changed,
+    indexed: &mut Vec<IndexedModule>,
 ) -> Result<(), FatalError> {
     warn_ungrouped_clauses(world, tel, surface);
     for form in &surface.forms {
@@ -426,8 +436,8 @@ pub(crate) fn discover_modules(
                     module.span,
                     nested.clone(),
                 );
-                publish_module_indexed(world, module_id, revision, outputs, changed);
-                discover_modules(world, tel, source_owner, module_id, &nested, outputs, changed)?;
+                indexed.push(IndexedModule::new(world, module_id, revision));
+                discover_modules(world, tel, source_owner, module_id, &nested, indexed)?;
             }
             ScopeForm::Protocol(protocol) => {
                 let module_id = reference_declared_module(world, parent_module, &protocol.name);
@@ -442,7 +452,7 @@ pub(crate) fn discover_modules(
                     protocol.span,
                     protocol_surface,
                 );
-                publish_module_indexed(world, module_id, revision, outputs, changed);
+                indexed.push(IndexedModule::new(world, module_id, revision));
             }
             ScopeForm::MacroCall(macro_call) => {
                 let source_map = world.source_map();
@@ -474,8 +484,8 @@ pub(crate) fn discover_modules(
                             module.span,
                             nested.clone(),
                         );
-                        publish_module_indexed(world, module_id, revision, outputs, changed);
-                        discover_modules(world, tel, source_owner, module_id, &nested, outputs, changed)?;
+                        indexed.push(IndexedModule::new(world, module_id, revision));
+                        discover_modules(world, tel, source_owner, module_id, &nested, indexed)?;
                     }
                     (ReservedSourceDefinition::Protocol { .. }, ScopeForm::Protocol(protocol)) => {
                         let module_id = reference_declared_module(world, parent_module, &protocol.name);
@@ -491,7 +501,7 @@ pub(crate) fn discover_modules(
                             protocol.span,
                             protocol_surface,
                         );
-                        publish_module_indexed(world, module_id, revision, outputs, changed);
+                        indexed.push(IndexedModule::new(world, module_id, revision));
                     }
                     _ => {}
                 }
@@ -1013,6 +1023,27 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         self.apply_surface_fragment(&surface, &context)
     }
 
+    /// Publishes a module the walk indexed as one answer of the walk, as
+    /// `define_source_function_superseding` does a function: the module is
+    /// indexed whatever the rest of the scope turns out to need, so code that
+    /// runs further down can use it.
+    fn answer_indexed(&mut self, indexed: IndexedModule) {
+        self.answer(DerivationKey::Module(indexed.module), indexed.outputs, indexed.changed);
+    }
+
+    /// Publishes one answer of the walk, standing on the ground read so far.
+    /// It stands in place of an earlier answer to the same question.
+    fn answer(&mut self, key: DerivationKey, outputs: Outputs, changed: Changed) {
+        self.derivations.retain(|derivation| derivation.key != key);
+        self.derivations.push(JobDerivation {
+            key,
+            reads: current_uses(self.reads.clone()),
+            product_reads: self.product_reads.clone(),
+            outputs,
+            changed,
+        });
+    }
+
     fn define_source_function(&mut self, namespace: Namespace, function: &FunctionForm) -> FunctionPublication {
         self.define_source_function_superseding(namespace.into(), function, Vec::new())
     }
@@ -1039,22 +1070,15 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         // from the ground the walk has read so far and nothing below it.
         // A function that gains clauses is published again, and this answer
         // stands in place of the one it supersedes.
-        self.derivations
-            .retain(|derivation| derivation.key != DerivationKey::Function(publication.function));
-        self.derivations.push(JobDerivation {
-            key: DerivationKey::Function(publication.function),
-            reads: current_uses(self.reads.clone()),
-            product_reads: self.product_reads.clone(),
-            outputs: std::iter::once(&publication)
-                .chain(&superseded)
-                .map(|published| FactKey::FunctionSource(published.function))
-                .collect(),
-            changed: std::iter::once(&publication)
-                .chain(&superseded)
-                .filter(|published| published.source_changed)
-                .map(|published| FactKey::FunctionSource(published.function))
-                .collect(),
-        });
+        let published = || std::iter::once(&publication).chain(&superseded);
+        let outputs = published()
+            .map(|published| FactKey::FunctionSource(published.function))
+            .collect();
+        let changed = published()
+            .filter(|published| published.source_changed)
+            .map(|published| FactKey::FunctionSource(published.function))
+            .collect();
+        self.answer(DerivationKey::Function(publication.function), outputs, changed);
         publication
     }
 
@@ -1231,15 +1255,18 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         context: &FragmentPublicationContext,
     ) -> Result<Option<JobEffects>, FatalError> {
         if matches!(context.discovery, FragmentDiscovery::DiscoverNestedModules) {
+            let mut indexed = Vec::new();
             discover_modules(
                 self.world,
                 self.telemetry,
                 self.source_owner,
                 self.current_module,
                 surface,
-                &mut self.outputs,
-                &mut self.changed,
+                &mut indexed,
             )?;
+            for module in indexed {
+                self.answer_indexed(module);
+            }
         }
         self.reserve_types(&surface.forms)?;
         self.reserve_local_forms(&surface.forms, context)?;
@@ -2058,14 +2085,12 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             },
         );
         self.world.scope_module(impl_module, self.namespace);
-        publish_module_indexed(self.world, impl_module, revision, &mut self.outputs, &mut self.changed);
+        let mut indexed = IndexedModule::new(self.world, impl_module, revision);
         let grew = self
             .world
             .register_protocol_impl_provider(protocol, target, impl_module);
-        self.outputs.push(FactKey::ProtocolImplProviders(protocol));
-        if grew {
-            self.changed.push(FactKey::ProtocolImplProviders(protocol));
-        }
+        indexed.publish(FactKey::ProtocolImplProviders(protocol), grew);
+        self.answer_indexed(indexed);
         // An implementation that defines through macros answers for its
         // callbacks once it is defined (`publish_protocol_impl`).
         let declared = match self.declared_callbacks(protocol, form.span)? {
