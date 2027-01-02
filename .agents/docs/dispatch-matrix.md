@@ -645,14 +645,14 @@ still asks for pairs. An arity leaves the test only when no tuple of it is left
 `callee_bodies` is the one authority. It is asked where a body is about to be
 keyed, before any body exists:
 
-- **A call to a named callee.** `analyze_activation` walks the body, then
-  `CallJoins::of` asks it of each callsite's rows, callee by callee. Where rows
-  join, the body is walked again with those rows keyed by the joined inputs. A
-  call's rows turn on the calls before it and never on its own result, so each
-  walk settles at least the next call in order, and the walks end without a
-  bound. A walk that is given up leaves nothing: its reads, waits and partners
-  go with its `UseCollector`. A joined arm whose own key stands on a fact that
-  is not ready ends the run with its reads and waits alone.
+- **A call to a named callee.** `EntryWalker::calls_at` plans the targets
+  for all scopes that reach the site. `SiteInputs::join` groups the rows
+  by function and asks `callee_bodies` which rows need a shared key.
+  This works for named targets reached through modules, protocols and
+  closures too. The joined inputs choose the activation. The original rows
+  supply its evidence. If a joined key needs a missing fact, the job
+  returns its reads and waits alone.
+
 - **A callable value.** `DeriveCallableConstructionTargets(owner, value,
   surfaces)` asks it of every surface the callable is entered at, together,
   since which of them are one body turns on them all. A callable entered at one

@@ -1127,24 +1127,23 @@ fn violation() -> Diagnostic {
     Diagnostic::error(codes::SPEC_VIOLATION, "spec".to_string(), crate::source::Span::DUMMY)
 }
 
-/// Runs `analyze_paths` over one path per entry of `verdicts`: `true` is a path
+/// Each verdict describes one path. `true` is a path
 /// the callee's spec refuses and so claims a fault, `false` one it admits.
 /// Answers how many claims the clause stands behind.
 fn claims_over_paths(verdicts: &[bool]) -> usize {
     let mut world = World::new();
     let function = world.reference_function(ModuleId::GLOBAL, "f", 0);
     let mut uses = UseCollector::new(Job::DeriveStaticReach(function));
-    let joins = CallJoins::default();
-    let mut walk = SemanticWalk::new(&mut uses, &joins);
-    let paths = vec![Vec::new(); verdicts.len()];
-    let mut verdicts = verdicts.iter().copied();
-    analyze_paths(&mut world, &mut walk, paths, |_, walk, _| {
-        if verdicts.next() == Some(true) {
+    let mut walk = SemanticWalk::new(&mut uses);
+    let mut paths = Paths::judging(verdicts.len());
+    for &refused in verdicts {
+        paths.mark = walk.claims.selected.len();
+        if refused {
             walk.claims.reject();
         }
-        Ok(PathResult::NO_PATH)
-    })
-    .expect("a claim does not stop the walk");
+        paths.absorb(&mut world, &mut walk, PathResult::NO_PATH);
+    }
+    paths.finish(&mut walk);
     walk.claims.selected.len()
 }
 
@@ -1170,22 +1169,34 @@ fn a_call_refused_on_every_path_into_a_clause_is_claimed() {
 
 #[test]
 fn a_failure_that_is_not_a_spec_refusal_stops_the_walk_whatever_the_other_paths_say() {
+    let tel = ConfiguredTelemetry::new();
+    let diagnostics = crate::telemetry::Capture::new();
+    diagnostics.install(&tel, &["fz", "diag"]);
     let mut world = World::new();
-    let function = world.reference_function(ModuleId::GLOBAL, "f", 0);
-    let mut uses = UseCollector::new(Job::DeriveStaticReach(function));
-    let joins = CallJoins::default();
-    let mut walk = SemanticWalk::new(&mut uses, &joins);
-    let paths = vec![Vec::new(), Vec::new()];
-    let mut seen = 0;
-    let verdict = analyze_paths(&mut world, &mut walk, paths, |_, _, _| {
-        seen += 1;
-        if seen == 1 {
-            Ok(PathResult::NO_PATH)
-        } else {
-            Err(WalkStop::failed(violation()))
-        }
-    });
-    assert!(matches!(verdict, Err(WalkStop::Failed(_))));
+    world.submit_code(
+        Some("invalid_receiver.fz".to_string()),
+        r#"
+def main() do
+  receiver = if System.argv() == [], do: Enum, else: 42
+  receiver.at([1], 0)
+end
+"#
+        .to_string(),
+    );
+    world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
+    assert!(matches!(
+        ExecutionContext::new(&mut world, &tel).drive(),
+        DriveOutcome::Fatal { .. }
+    ));
+    assert!(
+        diagnostics.events().iter().any(|event| {
+            event
+                .diagnostic
+                .as_ref()
+                .is_some_and(|d| d.code == codes::MODULE_VALUE_CALL)
+        }),
+        "the valid Enum path cannot excuse a call on an integer"
+    );
 }
 
 fn reaching(target: &ActivationKey, verdict: Verdict) -> Alternative {
@@ -2603,4 +2614,52 @@ fn successive_walks_keep_every_site_they_reached_on_these_programs() {
             "{fixture}"
         );
     }
+}
+
+#[test]
+fn linked_calls_join_their_inputs_without_restarting_the_caller() {
+    use crate::compiler2::dispatch_reachability::DispatchReachability;
+    use std::cell::Cell;
+
+    let tel = ConfiguredTelemetry::new();
+    let mut world = World::new();
+    world.submit_code(
+        Some("linked_calls.fz".to_string()),
+        r#"
+def next(_, %{a: x}), do: x
+def main() do
+  x = if System.argv() == [], do: %{a: :on}, else: %{a: 2}
+  first = next(:on, x)
+  second = next(first, x)
+  {first, second}
+end
+"#
+        .to_string(),
+    );
+    let root = world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
+    assert!(matches!(
+        ExecutionContext::new(&mut world, &tel).drive(),
+        DriveOutcome::Resolved
+    ));
+
+    // Isolate one settled job. A scheduler wake can legitimately start another.
+    let main = world.reference_function(ModuleId::GLOBAL, "main", 0);
+    let key = world.activation_key(root, main, &[]);
+    let entry = world.entry_dispatch(main);
+    let starts = Rc::new(Cell::new(0));
+    let seen = Rc::clone(&starts);
+    tel.attach_raw_event3::<PatternDispatchPlan<Ty>, Rc<[Ty]>, DispatchReachability, _>(
+        DISPATCH_REACHED,
+        move |_, _, _, plan, _, _| {
+            if std::ptr::eq(plan, &*entry) {
+                seen.set(seen.get() + 1);
+            }
+        },
+    );
+    analyze_activation(&mut world, &tel, &key).expect("settled caller");
+    assert_eq!(
+        starts.get(),
+        1,
+        "each call must see both paths before reading its return"
+    );
 }

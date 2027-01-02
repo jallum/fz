@@ -240,16 +240,11 @@ impl ProjectedScope {
     }
 }
 
-/// A shared entry reached with a given incoming scope answers with
-/// the same return evidence every time, because that evidence is derived from
-/// nothing else. The first arrival walks and records the answer. A later
-/// arrival with an equal scope reuses it and walks nothing below it. The
-/// table lives for one [`analyze_activation`] call. Its keys give
-/// `ActivationAnalysis.reachable_entries`, including the entries reached
-/// exactly once whose answer maps stay empty.
+/// Evidence collected across all scopes of one activation. Each entry is
+/// taken from the pending arrivals once, with all its distinct scopes.
 #[derive(Default)]
-struct EntryWalkTable {
-    answers: HashMap<super::super::body::ControlEntryId, HashMap<ProjectedScope, EntryAnswer>>,
+struct WalkEvidence {
+    entries: Vec<super::super::body::ControlEntryId>,
     scope_bindings: u64,
     /// The edges of each `case` this walk reached that some scope could take.
     cases: BTreeMap<super::super::body::ControlEntryId, ReachedEdges>,
@@ -266,7 +261,7 @@ struct EntryWalkTable {
     map_bases: Vec<BaseObservation>,
 }
 
-impl EntryWalkTable {
+impl WalkEvidence {
     fn new() -> Self {
         Self::default()
     }
@@ -286,32 +281,6 @@ impl EntryWalkTable {
             (Some(left), Some(right)) => Some(world.types_mut().union(left, right)),
             (left, right) => left.or(right),
         };
-    }
-
-    fn get(&self, entry: super::super::body::ControlEntryId, values: &ProjectedScope) -> Option<&EntryAnswer> {
-        self.answers.get(&entry)?.get(values)
-    }
-
-    fn record(
-        &mut self,
-        entry: super::super::body::ControlEntryId,
-        memo: Option<(ProjectedScope, usize)>,
-        ty: PathResult,
-        selected: &[usize],
-    ) {
-        let answers = self.answers.entry(entry).or_default();
-        if let Some((scope, mark)) = memo {
-            let mut claims = selected[mark..].to_vec();
-            claims.sort_unstable();
-            claims.dedup();
-            answers.insert(
-                scope,
-                EntryAnswer {
-                    ty,
-                    claims: claims.into_boxed_slice(),
-                },
-            );
-        }
     }
 }
 
@@ -675,91 +644,78 @@ pub(super) fn analyze_activation(
     tel: &impl crate::telemetry::Telemetry,
     activation: &ActivationKey,
 ) -> Result<JobEffects, FatalError> {
-    // Which rows of a call are one arm is known only once every path to the
-    // call has been walked, and a joined arm answers with its own return. A
-    // call's rows turn on the calls before it and never on its own, so each
-    // walk settles at least the next call in order.
-    let mut joins = CallJoins::default();
-    loop {
-        match walk_activation(world, tel, activation, &joins).map_err(|stop| stop.into_fatal(tel))? {
-            Walked::Concluded(effects) => return Ok(*effects),
-            Walked::Rejoined(next) => joins = next,
-        }
-    }
+    walk_activation(world, tel, activation).map_err(|stop| stop.into_fatal(tel))
 }
 
-/// The inputs a call's rows are keyed by where several rows are one arm.
-#[derive(Debug, Default, PartialEq, Eq)]
-struct CallJoins(HashMap<(CallSiteId, FunctionId, Vec<Ty>), Vec<Ty>>);
+/// A joined arm chooses one activation. Its individual rows still select
+/// their own return evidence and supply the callee's input contributions.
+struct JoinedArm {
+    function: FunctionId,
+    rows: Vec<Vec<Ty>>,
+    inputs: Vec<Ty>,
+}
 
-impl CallJoins {
-    fn key_inputs<'a>(&'a self, site: CallSiteId, function: FunctionId, row: &'a [Ty]) -> &'a [Ty] {
-        if self.0.is_empty() {
-            return row;
-        }
-        self.0.get(&(site, function, row.to_vec())).map_or(row, Vec::as_slice)
+#[derive(Default)]
+struct SiteInputs {
+    groups: Vec<JoinedArm>,
+}
+impl SiteInputs {
+    fn key_inputs<'a>(&'a self, function: FunctionId, row: &'a [Ty]) -> &'a [Ty] {
+        self.groups
+            .iter()
+            .find(|arm| arm.function == function && arm.rows.iter().any(|r| r == row))
+            .map_or(row, |arm| &arm.inputs)
     }
 
-    /// The joins the rows of `calls` need. They are read off the rows alone,
-    /// so the order the rows were walked in and the joins that stood while
-    /// they were walked take no part. `None` while a joined arm's key stands
-    /// on a fact the run has to wait for.
-    fn of(world: &mut World, caller: &ActivationKey, calls: &[CallEmission], uses: &mut UseCollector) -> Option<Self> {
+    fn join<'a>(
+        world: &mut World,
+        caller: &ActivationKey,
+        plans: impl Iterator<Item = &'a CallPlan>,
+        uses: &mut UseCollector,
+    ) -> Option<Self> {
+        let mut by_function = smallvec::SmallVec::<[(FunctionId, smallvec::SmallVec<[&[Ty]; 1]>); 1]>::new();
+        for plan in plans {
+            plan.inputs(&mut |function, row| {
+                let i = by_function.iter().position(|(f, _)| *f == function).unwrap_or_else(|| {
+                    by_function.push((function, smallvec::SmallVec::new()));
+                    by_function.len() - 1
+                });
+                let rows = &mut by_function[i].1;
+                if !rows.contains(&row) {
+                    rows.push(row)
+                }
+            });
+        }
+        let mut result = Self::default();
         let mut ready = true;
-        let mut joins = HashMap::default();
-        for call in calls.iter().filter(|call| call.activations.len() > 1) {
-            let mut by_function = Vec::<(FunctionId, Vec<&[Ty]>)>::new();
-            for sent in &call.activations {
-                let function = sent.key.function;
-                let at = by_function
-                    .iter()
-                    .position(|(callee, _)| *callee == function)
-                    .unwrap_or_else(|| {
-                        by_function.push((function, Vec::new()));
-                        by_function.len() - 1
-                    });
-                let rows = &mut by_function[at].1;
-                if !rows.contains(&sent.inputs.as_slice()) {
-                    rows.push(&sent.inputs);
+        for (function, rows) in by_function.into_iter().filter(|(_, r)| r.len() > 1) {
+            for body in callee_bodies(world, &rows, |world, row| call_key(world, caller, function, row)) {
+                if body.key.is_some() {
+                    continue;
                 }
-            }
-            for (function, rows) in by_function.into_iter().filter(|(_, rows)| rows.len() > 1) {
-                let bodies = callee_bodies(world, &rows, |world, row| call_key(world, caller, function, row));
-                for arm in bodies
-                    .into_iter()
-                    .filter(|body| body.key.is_none())
-                    .map(|body| body.arm)
-                {
-                    ready &= world.require_call_key_facts(caller.root, function, &arm.inputs, uses);
-                    for row in arm.rows {
-                        joins.insert((call.key.callsite, function, rows[row].to_vec()), arm.inputs.clone());
-                    }
-                }
+                let arm = body.arm;
+                ready &= world.require_call_key_facts(caller.root, function, &arm.inputs, uses);
+                result.groups.push(JoinedArm {
+                    function,
+                    rows: arm.rows.into_iter().map(|i| rows[i].to_vec()).collect(),
+                    inputs: arm.inputs,
+                });
             }
         }
-        ready.then_some(Self(joins))
+        ready.then_some(result)
     }
-}
-
-enum Walked {
-    Concluded(Box<JobEffects>),
-    /// The calls' rows need other joins than the walk was given.
-    Rejoined(CallJoins),
 }
 
 fn walk_activation(
     world: &mut World,
     tel: &impl crate::telemetry::Telemetry,
     activation: &ActivationKey,
-    joins: &CallJoins,
-) -> Result<Walked, WalkStop> {
+) -> Result<JobEffects, WalkStop> {
     let activation_inputs_fact = FactKey::ActivationInputs(activation.clone());
     let Some(alternatives) = world.activation_input_alternatives(activation) else {
         world.replace_map_warnings(activation, Vec::new());
         world.release_refusals(tel, &Job::AnalyzeActivation(activation.clone()));
-        return Ok(Walked::Concluded(Box::new(JobEffects::wait_on_current(
-            activation_inputs_fact,
-        ))));
+        return Ok(JobEffects::wait_on_current(activation_inputs_fact));
     };
     let input_rows: Vec<Rc<[Ty]>> = alternatives.rows().iter().map(|row| row.columns().into()).collect();
     let row_origins: Vec<Rc<[Ty]>> = alternatives.rows().iter().map(ActivationInputRow::origin).collect();
@@ -793,7 +749,7 @@ fn walk_activation(
     if !is_extern {
         uses.read(lowered_fact);
     }
-    let mut walk = SemanticWalk::new(&mut uses, joins);
+    let mut walk = SemanticWalk::new(&mut uses);
     let mut warnings = Vec::new();
     let mut outputs = Vec::new();
     let mut changed = Vec::new();
@@ -827,8 +783,8 @@ fn walk_activation(
     let mut analysis_calls = Vec::new();
     let mut clause_outcomes = BTreeMap::new();
     let mut guarded_returns = Vec::new();
-    let mut walks = EntryWalkTable::new();
-    let mut entries_walked = EntriesWalked::default();
+    let mut walks = WalkEvidence::new();
+    let mut entries_walked = 0;
     // The activation's return evidence. A path with no value yet is
     // `Unknown` or `NeverReturns`, never the type `none`, which
     // remains a provable fact (a body all of whose paths halt).
@@ -847,23 +803,17 @@ fn walk_activation(
     }) = lowered_body.as_deref()
     {
         let path_count = row_clause_inputs.iter().flatten().map(|(_, paths)| paths.len()).sum();
-        for (((row_entry, row_clauses), inputs), origin) in row_entries
-            .iter()
-            .zip(row_clause_inputs)
-            .zip(&input_rows)
-            .zip(&row_origins)
-        {
-            let first_call = analysis_calls.len();
-            let mut row_return = PathResult::NO_PATH;
+        let mut graph = semantic_entry_walk::Arrivals::default();
+        let mut roots = Vec::new();
+        for (row_entry, row_clauses) in row_entries.iter().zip(row_clause_inputs) {
+            let mut row = Vec::new();
             for (clause_id, paths) in row_clauses {
                 let clause = &clauses[clause_id as usize];
-                let clause_return = analyze_paths(world, &mut walk, paths, |world, walk, clause_inputs| {
-                    // Input evidence that has not caught up to the clause's
-                    // arity cannot bind its params. Like an absent capture,
-                    // incomplete evidence yields no evidence — the analysis
-                    // re-runs when the joined inputs grow. Never `any`.
+                let mut starts = Vec::new();
+                for clause_inputs in paths {
                     if clause.params.len() > clause_inputs.len() {
-                        return Ok(PathResult::Unknown(UnknownWhy::ClauseInputShort));
+                        starts.push(None);
+                        continue;
                     }
                     let mut values = EntryScope::start(path_count, value_count, row_entry.clone());
                     for ((value, ty), entered) in clause
@@ -887,22 +837,40 @@ fn walk_activation(
                         values.insert(argument.parameter, ty);
                         merge_value_type(world, &mut value_types, argument.parameter, ty);
                     }
-                    walk_entries(
-                        &mut EntryWalker {
-                            world,
-                            tel,
-                            entries: entries.as_slice(),
-                            tables,
-                            walks: &mut walks,
-                            value_types: &mut value_types,
-                            calls: &mut analysis_calls,
-                            activation,
-                            walk,
-                        },
-                        (clause.entry, values),
-                        &mut entries_walked,
-                    )
-                })?;
+                    starts.push(Some(graph.send((clause.entry, values))));
+                }
+                row.push((clause_id, starts));
+            }
+            roots.push(row);
+        }
+        let ready = EntryWalker {
+            world,
+            tel,
+            entries: entries.as_slice(),
+            tables,
+            walks: &mut walks,
+            value_types: &mut value_types,
+            calls: &mut analysis_calls,
+            activation,
+            walk: &mut walk,
+        }
+        .evaluate(&mut graph)?;
+        if !ready {
+            let (reads, waits) = uses.into_reads_waits(world);
+            return Ok(JobEffects {
+                reads,
+                waits: waits.into_iter().collect(),
+                ..JobEffects::default()
+            });
+        }
+        entries_walked = graph.visits;
+        let mut ordered = Vec::with_capacity(analysis_calls.len());
+        let mut calls = analysis_calls.into_iter().map(Some).collect::<Vec<_>>();
+        for ((row, inputs), origin) in roots.into_iter().zip(&input_rows).zip(&row_origins) {
+            let first_call = ordered.len();
+            let mut row_return = PathResult::NO_PATH;
+            for (clause_id, starts) in row {
+                let clause_return = graph.clause(world, &mut walk, starts, &mut calls, &mut ordered);
                 let outcome = ClauseOutcome::of(clause_return, world.types());
                 clause_outcomes
                     .entry(clause_id)
@@ -915,13 +883,14 @@ fn walk_activation(
             } else {
                 return_evidence = join_path_results(world.types_mut(), return_evidence, row_return);
             }
-            for contribution in analysis_calls[first_call..]
+            for contribution in ordered[first_call..]
                 .iter_mut()
                 .flat_map(|call: &mut CallEmission| &mut call.activations)
             {
                 contribution.origin.get_or_insert_with(|| Rc::clone(origin));
             }
         }
+        analysis_calls = ordered;
         judge_map_bases(
             world,
             std::mem::take(&mut walks.map_bases),
@@ -939,18 +908,6 @@ fn walk_activation(
     #[cfg(test)]
     find_rows_in_another_order(&mut analysis_calls);
     analysis_calls = coalesce_call_emissions(world, analysis_calls)?;
-    let Some(needed) = CallJoins::of(world, activation, &analysis_calls, walk.uses) else {
-        let (reads, waits) = uses.into_reads_waits(world);
-        return Ok(Walked::Concluded(Box::new(JobEffects {
-            reads,
-            waits: waits.into_iter().collect(),
-            ..JobEffects::default()
-        })));
-    };
-    if needed != *joins {
-        return Ok(Walked::Rejoined(needed));
-    }
-
     tel.raw_event2(
         &["fz", "compiler2", "semantic", "reached_calls"],
         activation,
@@ -1063,7 +1020,7 @@ fn walk_activation(
     };
     let withheld = walk.withholds_return();
     let walked = WalkOutcome {
-        entries_walked: entries_walked.count(),
+        entries_walked,
         scope_bindings: walks.scope_bindings,
         withheld,
     };
@@ -1099,7 +1056,7 @@ fn walk_activation(
     )) {
         world.note_raisable(activation.root, kind, raised, &mut changed);
     }
-    let mut reachable_entries = walks.answers.keys().copied().collect::<Vec<_>>();
+    let mut reachable_entries = walks.entries;
     reachable_entries.sort_by_key(|entry| entry.as_u32());
     if let Some(LoweredBody::Clauses { clauses, entries, .. }) = lowered_body.as_deref() {
         let reached = super::super::semantic::reached_entries(&reachable_entries, &entry_reachability, clauses);
@@ -1137,7 +1094,7 @@ fn walk_activation(
     }
 
     let (reads, waits) = uses.into_reads_waits(world);
-    Ok(Walked::Concluded(Box::new(JobEffects {
+    Ok(JobEffects {
         reads,
         waits: waits.into_iter().collect(),
         outputs: dedupe_facts(outputs),
@@ -1145,7 +1102,7 @@ fn walk_activation(
         activation_input_contributions,
         withdrawn_activations,
         ..JobEffects::default()
-    })))
+    })
 }
 
 /// The activations this analysis's callsites used to name and a resolved
@@ -1251,13 +1208,9 @@ fn raises_of(
 /// What one walk of an activation did, beside the answer it came to. The event
 /// `fz.compiler2.semantic.walk` lends it to its handlers.
 pub struct WalkOutcome {
-    /// How many distinct (entry, scope) pairs it visited. A join reached again
-    /// with a scope the walk table already answered costs nothing further, so
-    /// this grows with the entries the body contains rather than with the number
-    /// of paths that reach them.
+    /// Distinct (entry, scope) pairs evaluated after merging equal arrivals.
     pub entries_walked: u64,
-    /// Type bindings copied for incoming scope keys or examined for the
-    /// per-entry contribution to the activation's type summary.
+    /// Binding positions examined for the activation's type summary.
     pub scope_bindings: u64,
     /// Whether it reached something it has to wait for, so that its answer is
     /// not published.
@@ -1270,7 +1223,6 @@ pub struct WalkOutcome {
 /// for the rest of this activation's analysis.
 struct SemanticWalk<'a> {
     uses: &'a mut UseCollector,
-    joins: &'a CallJoins,
     reached_unknown: bool,
     claims: WalkClaims,
 }
@@ -1279,7 +1231,7 @@ struct CallResolution<'a> {
     values: &'a SemanticValues,
     site: CallSiteId,
     uses: &'a mut UseCollector,
-    joins: &'a CallJoins,
+    joins: &'a SiteInputs,
     claims: &'a mut WalkClaims,
     reached: Vec<Alternative>,
 }
@@ -1318,21 +1270,25 @@ impl CallResolution<'_> {
 }
 
 impl<'a> SemanticWalk<'a> {
-    fn new(uses: &'a mut UseCollector, joins: &'a CallJoins) -> Self {
+    fn new(uses: &'a mut UseCollector) -> Self {
         Self {
             uses,
-            joins,
             reached_unknown: false,
             claims: WalkClaims::default(),
         }
     }
 
-    fn call<'b>(&'b mut self, site: CallSiteId, values: &'b SemanticValues) -> CallResolution<'b> {
+    fn call<'b>(
+        &'b mut self,
+        site: CallSiteId,
+        values: &'b SemanticValues,
+        joins: &'b SiteInputs,
+    ) -> CallResolution<'b> {
         CallResolution {
             values,
             site,
             uses: self.uses,
-            joins: self.joins,
+            joins,
             claims: &mut self.claims,
             reached: Vec::new(),
         }
@@ -1798,21 +1754,6 @@ fn outcome_paths(outcome_inputs: Vec<(OutcomeId, Vec<Ty>)>) -> Vec<(OutcomeId, V
     grouped
 }
 
-/// Walks each path into one clause, judged together as [`Paths`] judges them.
-fn analyze_paths(
-    world: &mut World,
-    walk: &mut SemanticWalk,
-    paths: Vec<Vec<Ty>>,
-    mut analyze: impl FnMut(&mut World, &mut SemanticWalk, Vec<Ty>) -> Result<PathResult, WalkStop>,
-) -> Result<PathResult, WalkStop> {
-    let mut each = Paths::new(paths);
-    while let Some(path) = each.next(walk) {
-        let answer = analyze(world, walk, path)?;
-        each.absorb(world, walk, answer);
-    }
-    Ok(each.finish(walk))
-}
-
 /// Whether a call's callee or any of its arguments is unknown on this walk,
 /// so the call has nothing to resolve against.
 fn call_inputs_unknown(values: &SemanticValues, callee: Option<ValueId>, args: &[CallArg]) -> bool {
@@ -1847,19 +1788,6 @@ fn entry_scope(
     scope
 }
 
-/// The walk reached this callsite and could not even build its call: an
-/// operand on the path has no evidence yet. The edge still publishes — that
-/// is the law that lets an omitted edge mean "no longer reached".
-fn reached_but_unresolved(activation: &ActivationKey, callsite: CallSiteId, answer: PathResult) -> CallEmission {
-    unresolved_call(
-        CallSiteKey {
-            activation: activation.clone(),
-            callsite,
-        },
-        answer,
-    )
-}
-
 /// A reached call that names no target, beside what it answers.
 fn unresolved_call(key: CallSiteKey, answer: PathResult) -> CallEmission {
     CallEmission {
@@ -1876,42 +1804,91 @@ fn unresolved_callee(call_return: PathResult) -> ResolvedCall {
     (CallSiteAnswer::Unresolved(call_return), Vec::new(), call_return)
 }
 
-fn resolve_direct_call(
-    world: &mut World,
-    tel: &impl crate::telemetry::Telemetry,
-    caller: &ActivationKey,
-    callsite: CallSiteId,
-    function: FunctionId,
-    arg_types: Vec<Ty>,
-    call: &mut CallResolution,
-) -> Result<(Option<CallEmission>, PathResult), WalkStop> {
-    // A proven-empty argument type is a real fact: no value can reach this
-    // call, the path is dead. (Absence cannot arrive here — an unresolved
-    // upstream call already short-circuited the path.) A call that never
-    // happens is no edge, so it publishes nothing: that is the one thing the
-    // fact's absence still says (fz-kdt.69.2).
-    if world.types().has_empty_argument(&arg_types) {
-        return Ok((None, PathResult::Value(none_ty(world))));
-    }
-
-    let (resolution, activations, call_return) =
-        resolve_function_call(world, tel, caller, function, arg_types, callsite.span(), call)?;
-    let reached = call.take_reached(&resolution);
-    Ok((
-        Some(CallEmission {
-            key: CallSiteKey {
-                activation: caller.clone(),
-                callsite,
-            },
-            resolution,
-            activations,
-            answers_unnamed: false,
-            reached,
-        }),
-        call_return,
-    ))
+enum CallPlan {
+    Empty(PathResult),
+    /// A dynamic call can supply a value even when no target names it.
+    Unnamed(PathResult),
+    Missing(UnknownWhy),
+    Direct(DirectCallPlan),
+    Module {
+        choices: Vec<(Ty, bool, DirectCallPlan)>,
+        miss: Option<(Ty, UndefinedFunction)>,
+        args: Vec<Ty>,
+        index: Option<usize>,
+    },
+    Closure {
+        callee: Ty,
+        args: Vec<Ty>,
+        named: Vec<DirectCallPlan>,
+        unnamed: Vec<Ty>,
+    },
 }
-
+impl CallPlan {
+    fn inputs<'a>(&'a self, add: &mut impl FnMut(FunctionId, &'a [Ty])) {
+        match self {
+            Self::Empty(_) | Self::Unnamed(_) | Self::Missing(_) => (),
+            Self::Direct(plan) => plan.inputs(add),
+            Self::Module { choices, .. } => {
+                for (_, _, plan) in choices {
+                    plan.inputs(add)
+                }
+            }
+            Self::Closure { named, .. } => {
+                for plan in named {
+                    plan.inputs(add)
+                }
+            }
+        }
+    }
+    fn read(
+        self,
+        world: &mut World,
+        caller: &ActivationKey,
+        call: &mut CallResolution,
+    ) -> (Option<CallEmission>, PathResult) {
+        let key = CallSiteKey {
+            activation: caller.clone(),
+            callsite: call.site,
+        };
+        match self {
+            Self::Empty(ty) => (None, ty),
+            Self::Unnamed(ty) => (Some(unresolved_call(key, ty)), ty),
+            Self::Missing(why) => {
+                let ty = match why {
+                    UnknownWhy::Awaited => awaited(call.uses),
+                    _ => PathResult::Unknown(why),
+                };
+                (Some(unresolved_call(key, ty)), ty)
+            }
+            Self::Direct(plan) => {
+                let (resolution, activations, answer) = plan.read(world, call, caller);
+                let reached = call.take_reached(&resolution);
+                (
+                    Some(CallEmission {
+                        key,
+                        resolution,
+                        activations,
+                        answers_unnamed: false,
+                        reached,
+                    }),
+                    answer,
+                )
+            }
+            Self::Module {
+                choices,
+                miss,
+                args,
+                index,
+            } => read_module(world, caller, call, key, choices, miss, args, index),
+            Self::Closure {
+                callee,
+                args,
+                named,
+                unnamed,
+            } => read_closure(world, caller, call, key, callee, args, named, unnamed),
+        }
+    }
+}
 /// Resolves `m.f(a)` from the type of `m`: one target per module the type
 /// names, each selected by its module's atom.
 ///
@@ -1936,15 +1913,12 @@ fn resolve_module_value_call(
     arg_types: Vec<Ty>,
     struct_argument: Option<usize>,
     call: &mut CallResolution,
-) -> Result<(Option<CallEmission>, PathResult), WalkStop> {
+) -> Result<CallPlan, WalkStop> {
     if callee_has_no_inhabitants(world.types(), module_ty) || arg_types.iter().any(|arg| world.types().is_empty(arg)) {
-        return Ok((None, PathResult::Value(none_ty(world))));
+        return Ok(CallPlan::Empty(PathResult::Value(none_ty(world))));
     }
-    let key = CallSiteKey {
-        activation: caller.clone(),
-        callsite,
-    };
-    let unresolved = |call_return: PathResult| Ok((Some(unresolved_call(key.clone(), call_return)), call_return));
+
+    let unresolved = |answer| Ok(CallPlan::Unnamed(answer));
     if world.types().has_vars(&module_ty) {
         return unresolved(PathResult::Unknown(UnknownWhy::CalleeTypeOpen));
     }
@@ -1982,40 +1956,41 @@ fn resolve_module_value_call(
         if world.types().has_empty_argument(&inputs) {
             continue;
         }
-        let plan = if world.protocol_callback(callee).is_some() {
-            None
-        } else {
-            Some(plan_direct_call(
-                world,
-                caller,
-                callee,
-                inputs.clone(),
-                callsite.span(),
-                call,
-            )?)
-        };
-        planned.push((selector, callee, inputs, plan));
+
+        let direct = world.protocol_callback(callee).is_none();
+        let plan = plan_function_call(world, tel, caller, callee, inputs, callsite.span(), call)?;
+        planned.push((selector, direct, plan));
     }
-    if let Some(unready) = planned.iter().find_map(|(_, _, _, plan)| match plan {
-        Some(DirectCallPlan::Done((CallSiteAnswer::Unresolved(_), _, awaited))) => Some(*awaited),
+    if let Some(unready) = planned.iter().find_map(|(_, direct, plan)| match plan {
+        DirectCallPlan::Done((CallSiteAnswer::Unresolved(_), _, awaited)) if *direct => Some(*awaited),
         _ => None,
     }) {
         return unresolved(unready);
     }
+    Ok(CallPlan::Module {
+        choices: planned,
+        miss: receiver.miss,
+        args: arg_types,
+        index: struct_argument,
+    })
+}
+fn read_module(
+    world: &mut World,
+    caller: &ActivationKey,
+    call: &mut CallResolution,
+    key: CallSiteKey,
+    planned: Vec<(Ty, bool, DirectCallPlan)>,
+    miss: Option<(Ty, UndefinedFunction)>,
+    arg_types: Vec<Ty>,
+    struct_argument: Option<usize>,
+) -> (Option<CallEmission>, PathResult) {
+    let unresolved = |ty| (Some(unresolved_call(key.clone(), ty)), ty);
     let mut targets = Vec::new();
     let mut activations = Vec::new();
     let mut call_return = PathResult::NeverReturns(NoReturnWhy::NoTargets);
-    for (selector, callee, inputs, plan) in planned {
-        // A direct callee is chosen by the module value alone, so its surface
-        // keeps the struct argument as the call holds it. A protocol
-        // callback's impls are chosen among by that argument, so theirs keep
-        // what each impl takes.
-        let chosen_by_module_alone = struct_argument.filter(|_| plan.is_some());
-        let (resolution, callee_activations, callee_return) = match plan {
-            None => resolve_function_call(world, tel, caller, callee, inputs, callsite.span(), call)?,
-            Some(DirectCallPlan::Done(resolved)) => resolved,
-            Some(DirectCallPlan::Keyed(keyed)) => prepare_keyed_call(world, call, caller, keyed),
-        };
+    for (selector, direct, plan) in planned {
+        let chosen_by_module_alone = struct_argument.filter(|_| direct);
+        let (resolution, callee_activations, callee_return) = plan.read(world, call, caller);
         let CallSiteAnswer::Resolved(summary) = resolution else {
             return unresolved(callee_return);
         };
@@ -2031,7 +2006,7 @@ fn resolve_module_value_call(
         activations.extend(callee_activations);
         call_return = join_path_results(world.types_mut(), call_return, callee_return);
     }
-    if let Some((selector, undefined)) = receiver.miss {
+    if let Some((selector, undefined)) = miss {
         let never = none_ty(world);
         if targets.is_empty() {
             call_return = PathResult::Value(never);
@@ -2054,7 +2029,7 @@ fn resolve_module_value_call(
         last_resort: None,
     });
     let reached = call.take_reached(&resolution);
-    Ok((
+    (
         Some(CallEmission {
             key,
             resolution,
@@ -2063,7 +2038,7 @@ fn resolve_module_value_call(
             reached,
         }),
         call_return,
-    ))
+    )
 }
 
 /// What the receiver of `m.f(a)` can be: the modules that have `f`, each
@@ -2394,7 +2369,7 @@ fn merge_reached(current: &mut Vec<Alternative>, observed: Vec<Alternative>) {
     }
 }
 
-fn resolve_function_call(
+fn plan_function_call(
     world: &mut World,
     tel: &impl crate::telemetry::Telemetry,
     caller: &ActivationKey,
@@ -2402,7 +2377,7 @@ fn resolve_function_call(
     input_types: Vec<Ty>,
     call_span: Span,
     call: &mut CallResolution,
-) -> Result<ResolvedCall, WalkStop> {
+) -> Result<DirectCallPlan, WalkStop> {
     if let Some(callback) = world.protocol_callback(function) {
         return resolve_protocol_call(
             world,
@@ -2415,9 +2390,34 @@ fn resolve_function_call(
             call,
         );
     }
-    match plan_direct_call(world, caller, function, input_types, call_span, call)? {
-        DirectCallPlan::Done(resolved) => Ok(resolved),
-        DirectCallPlan::Keyed(keyed) => Ok(prepare_keyed_call(world, call, caller, keyed)),
+    plan_direct_call(world, caller, function, input_types, call_span, call)
+}
+
+impl DirectCallPlan {
+    fn inputs<'a>(&'a self, add: &mut impl FnMut(FunctionId, &'a [Ty])) {
+        match self {
+            Self::Done(_) => (),
+            Self::Keyed(k) => add(k.function, &k.input_types),
+            Self::Protocol(targets, _) => {
+                for t in targets {
+                    add(t.function, &t.refined)
+                }
+            }
+        }
+    }
+    fn read(self, world: &mut World, call: &mut CallResolution, caller: &ActivationKey) -> ResolvedCall {
+        match self {
+            Self::Done(done) => {
+                if let CallSiteAnswer::Resolved(summary) = &done.0 {
+                    for target in &summary.targets {
+                        call.reach(&target.callee, None, None);
+                    }
+                }
+                done
+            }
+            Self::Keyed(k) => prepare_keyed_call(world, call, caller, k),
+            Self::Protocol(planned, last_resort) => read_protocol(world, call, caller, planned, last_resort),
+        }
     }
 }
 
@@ -2434,6 +2434,7 @@ enum DirectCallPlan {
     /// The call answered without minting an activation.
     Done(ResolvedCall),
     Keyed(KeyedCall),
+    Protocol(Vec<PlannedTarget>, Option<LastResort>),
 }
 
 /// Everything a direct call needs before its activation is minted. Minting
@@ -2470,7 +2471,7 @@ fn plan_direct_call(
         // earned here (and only here and at unresolvable callable values).
         let return_ty = PathResult::Value(any_ty(world));
         let callee = SelectedCallee::ProviderBoundary(function);
-        call.reach(&callee, None, None);
+
         return Ok(DirectCallPlan::Done((
             CallSiteAnswer::Resolved(CallSiteSummary {
                 targets: vec![call_target_summary(world, callee, input_types, None, None, return_ty)],
@@ -2601,7 +2602,7 @@ fn resolve_protocol_call(
     input_types: Vec<Ty>,
     call_span: Span,
     call: &mut CallResolution,
-) -> Result<ResolvedCall, WalkStop> {
+) -> Result<DirectCallPlan, WalkStop> {
     // VERDICT (fz-rh2.17.5.9): body readiness, not interface visibility.
     // Defining the protocol module is what registers its callbacks and
     // publishes ProtocolDispatch — the precise fact read just below. This
@@ -2610,7 +2611,7 @@ fn resolve_protocol_call(
     let protocol_fact = FactKey::ModuleDefined(protocol);
     if world.module_defined_revision(protocol).is_none() {
         wait_for_protocol_module(world, tel, protocol, call.uses);
-        return Ok(unresolved_callee(awaited(call.uses)));
+        return Ok(DirectCallPlan::Done(unresolved_callee(awaited(call.uses))));
     }
     call.uses.read(protocol_fact);
     let dispatch_fact = FactKey::ProtocolDispatch(protocol);
@@ -2626,7 +2627,7 @@ fn resolve_protocol_call(
         // (unreachable in practice) rather than provably dead by construction,
         // so it stays a bare wait instead of an assert/panic.
         call.uses.wait(dispatch_fact);
-        return Ok(unresolved_callee(awaited(call.uses)));
+        return Ok(DirectCallPlan::Done(unresolved_callee(awaited(call.uses))));
     }
     call.uses.read(dispatch_fact);
 
@@ -2635,7 +2636,7 @@ fn resolve_protocol_call(
         .expect("a protocol callback is declared with at least one parameter");
 
     if demand_overlapping_impl_providers(world, protocol, receiver_ty, call.uses) {
-        return Ok(unresolved_callee(awaited(call.uses)));
+        return Ok(DirectCallPlan::Done(unresolved_callee(awaited(call.uses))));
     }
 
     let mut matches = Vec::new();
@@ -2667,14 +2668,14 @@ fn resolve_protocol_call(
         let last_resort = protocol_miss(world, protocol, receiver_ty, covered);
         let call_return = PathResult::NeverReturns(NoReturnWhy::NoImpl);
         let Some(last_resort) = last_resort else {
-            return Ok(unresolved_callee(call_return));
+            return Ok(DirectCallPlan::Done(unresolved_callee(call_return)));
         };
         let resolution = CallSiteAnswer::Resolved(CallSiteSummary {
             targets: Vec::new(),
             return_ty: call_return,
             last_resort: Some(last_resort),
         });
-        return Ok((resolution, Vec::new(), call_return));
+        return Ok(DirectCallPlan::Done((resolution, Vec::new(), call_return)));
     }
 
     let matches = merge_protocol_matches_by_function(world, matches);
@@ -2685,14 +2686,14 @@ fn resolve_protocol_call(
         span: call_span,
     };
     if !every_target_ready(world, &matches, origin, call.uses) {
-        // Mirrors the same-pass ask in `resolve_function_call`: a target not
+        // As in `plan_function_call`: a target not
         // yet ready may still have its keying facts settled for the row this
         // call holds, asked here rather than waited for a second run.
         for (selected, overlap) in &matches {
             let held = narrow_input(world, &input_types, 0, *overlap);
             let _ = world.require_call_key_facts(caller.root, selected.function, &held, call.uses);
         }
-        return Ok(unresolved_callee(awaited(call.uses)));
+        return Ok(DirectCallPlan::Done(unresolved_callee(awaited(call.uses))));
     }
 
     // Every target's keying facts are checked BEFORE any target is resolved:
@@ -2727,9 +2728,18 @@ fn resolve_protocol_call(
         });
     }
     if !keyed {
-        return Ok(unresolved_callee(awaited(call.uses)));
+        return Ok(DirectCallPlan::Done(unresolved_callee(awaited(call.uses))));
     }
 
+    Ok(DirectCallPlan::Protocol(planned, last_resort))
+}
+fn read_protocol(
+    world: &mut World,
+    call: &mut CallResolution,
+    caller: &ActivationKey,
+    planned: Vec<PlannedTarget>,
+    last_resort: Option<LastResort>,
+) -> ResolvedCall {
     // Every target is ready, so resolving one here cannot strand another's
     // side effects (seeding its activation, demanding its body).
     let mut targets = Vec::new();
@@ -2758,7 +2768,7 @@ fn resolve_protocol_call(
         });
         activations.push(ActivationContribution::new(activation, refined_inputs));
     }
-    Ok((
+    (
         CallSiteAnswer::Resolved(CallSiteSummary {
             targets,
             return_ty: call_return,
@@ -2766,7 +2776,7 @@ fn resolve_protocol_call(
         }),
         activations,
         call_return,
-    ))
+    )
 }
 
 /// A protocol call asks every matching target for its return, or none of
@@ -2884,20 +2894,16 @@ fn resolve_closure_call(
     callee_ty: Ty,
     arg_types: Vec<Ty>,
     call: &mut CallResolution,
-) -> Result<(Option<CallEmission>, PathResult), WalkStop> {
-    let key = CallSiteKey {
-        activation: caller.clone(),
-        callsite,
-    };
+) -> Result<CallPlan, WalkStop> {
     if callee_has_no_inhabitants(world.types(), callee_ty) || world.types().has_empty_argument(&arg_types) {
         // Uninhabitable callee or proven-empty argument: the call site is dead.
         // This is evidence (the empty type), not absence — absence
         // short-circuits upstream before any argument reaches a call. A call
         // that never happens is no edge, so it publishes nothing: that is the
         // one thing the fact's absence still says (fz-kdt.69.2).
-        return Ok((None, PathResult::Value(none_ty(world))));
+        return Ok(CallPlan::Empty(PathResult::Value(none_ty(world))));
     }
-    let unresolved = |call_return: PathResult| Ok((Some(unresolved_call(key.clone(), call_return)), call_return));
+    let unresolved = |answer| Ok(CallPlan::Unnamed(answer));
     let answers_without_target = |returned: Ty| unresolved(PathResult::Value(returned));
     if callee_takes_no_call_of_arity(world.types(), callee_ty, arg_types.len()) {
         return answers_without_target(none_ty(world));
@@ -2911,16 +2917,8 @@ fn resolve_closure_call(
     if clauses.len() > 1 && wait_for_callback_prerequisites(world, caller.root, &clauses, &arg_types, call.uses) {
         return unresolved(awaited(call.uses));
     }
-    let mut selected_targets = Vec::new();
-    let mut activations = Vec::new();
-    let mut call_return = PathResult::NeverReturns(NoReturnWhy::NoTargets);
 
-    // A closure-shaped clause whose arity matches names a concrete target. Its
-    // analysis may still be pending this round (no summary yet), which is
-    // *absence of evidence*, not proof of a dynamic edge. We must not manufacture
-    // `any` from that absence: the cumulative `ReturnType` join would union the
-    // stale `any` and never retract it once the target settles to its real type.
-    let mut named_concrete_target = false;
+    let mut named = Vec::new();
     // A clause with no closure is a function no clause names: the call may
     // reach it whatever targets the literals name, and its return is the one
     // thing it says about the call.
@@ -2933,7 +2931,7 @@ fn resolve_closure_call(
             unnamed_returns.push(clause.ret);
             continue;
         };
-        named_concrete_target = true;
+
         let function = FunctionId::from_closure_target(closure.target);
 
         // The ARGUMENT the callsite sends decides the target, and nothing
@@ -2953,9 +2951,43 @@ fn resolve_closure_call(
         // `refine_function_call_surface`, where the surface is enforced.
         let mut inputs = closure.captures;
         inputs.extend(arg_types.iter().copied());
+
+        named.push(plan_function_call(
+            world,
+            tel,
+            caller,
+            function,
+            inputs,
+            callsite.span(),
+            call,
+        )?);
+    }
+    Ok(CallPlan::Closure {
+        callee: callee_ty,
+        args: arg_types,
+        named,
+        unnamed: unnamed_returns,
+    })
+}
+fn read_closure(
+    world: &mut World,
+    caller: &ActivationKey,
+    call: &mut CallResolution,
+    key: CallSiteKey,
+    callee_ty: Ty,
+    arg_types: Vec<Ty>,
+    named: Vec<DirectCallPlan>,
+    unnamed_returns: Vec<Ty>,
+) -> (Option<CallEmission>, PathResult) {
+    let unresolved = |ty| (Some(unresolved_call(key.clone(), ty)), ty);
+    let answers_without_target = |ty| unresolved(PathResult::Value(ty));
+    let mut selected_targets = Vec::new();
+    let mut activations = Vec::new();
+    let mut call_return = PathResult::NeverReturns(NoReturnWhy::NoTargets);
+    let named_concrete_target = !named.is_empty();
+    for plan in named {
         let reached_before = call.reached.len();
-        let (resolution, clause_activations, clause_return) =
-            resolve_function_call(world, tel, caller, function, inputs, callsite.span(), call)?;
+        let (resolution, clause_activations, clause_return) = plan.read(world, call, caller);
         if resolution.is_unresolved() {
             call.reached.truncate(reached_before);
         }
@@ -3004,7 +3036,7 @@ fn resolve_closure_call(
         last_resort: None,
     });
     let reached = call.take_reached(&resolution);
-    Ok((
+    (
         Some(CallEmission {
             key,
             resolution,
@@ -3013,7 +3045,7 @@ fn resolve_closure_call(
             reached,
         }),
         call_return,
-    ))
+    )
 }
 
 /// What a call answers through the functions no clause names, from their
@@ -3492,9 +3524,10 @@ fn prepare_function_call(
     function: FunctionId,
     arg_types: &[Ty],
 ) -> (ActivationKey, PathResult) {
-    let keyed_by = call.joins.key_inputs(call.site, function, arg_types);
+    let keyed_by = call.joins.key_inputs(function, arg_types);
     let uses = &mut *call.uses;
     let activation = call_key(world, caller, function, keyed_by);
+
     let row = world.call_return_row(&activation, arg_types);
     let fact = match &row {
         Some((fact, _)) => fact.clone(),
@@ -4156,5 +4189,7 @@ mod semantic_test;
 
 #[path = "semantic_entry_walk.rs"]
 mod semantic_entry_walk;
-use super::super::entry_walk::{EntriesWalked, walk_entries};
-use semantic_entry_walk::{EntryScope, EntryWalker, Paths};
+
+#[cfg(test)]
+use semantic_entry_walk::Paths;
+use semantic_entry_walk::{EntryScope, EntryWalker};

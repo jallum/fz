@@ -443,20 +443,17 @@ destination, and only then does the block's own entry get its id. So entry ids
 run from a chain's end to its start, and the planner's stack grows with how
 deeply blocks nest, never with how many calls a body makes in a row.
 
-A walk that answers an entry from the answers of the entries it enters runs on
-`walk_entries` (`entry_walk.rs`): the walk says how to start an entry
-(`EntryWalk::enter`, which answers at once from the walk's memo or starts a
-visit) and how to go on once an entry it entered has answered
-(`EntryWalk::resume`), and `walk_entries` keeps the visits part-way through on
-a stack of its own. It also counts, in `EntriesWalked`, every entry a visit
-answers, the clause's own entry among them: the one definition behind each
-walk's `entries_walked` telemetry. The semantic entry walk (`jobs/semantic_entry_walk.rs`),
-the callsite needs walk (`callsite_needs.rs`) and the runtime demand walk
-(`DemandWalk` in `jobs/runtime_demand.rs`) run on it; the last two visit a
-branching tail's entries in `LoweredTail::branch` order, and the semantic walk
-visits only the arms a decision can reach. A body's
-chain of calls, and a chain of `if`s whose joins continue the body, cost that
-stack heap, never the compiler's own stack.
+Semantic analysis uses this numbering to gather all incoming scopes before
+choosing a call's targets. `Arrivals` in `jobs/semantic_entry_walk.rs` takes
+the largest pending entry first. It shares equal scopes and carries a single
+scope directly along an exclusive chain. Children supply their answers to
+parents in reverse visit order (see [semantic fixpoint](semantic-fixpoint.md)).
+
+The callsite needs walk (`callsite_needs.rs`) and runtime demand walk
+(`DemandWalk` in `jobs/runtime_demand.rs`) use `walk_entries` in `entry_walk.rs`.
+It keeps unfinished visits on a heap stack, visiting a branching tail's
+entries in `LoweredTail::branch` order. Both approaches keep long chains
+of calls and joins off the compiler's own stack.
 
 In the runtime demand walk, a value or call has one destination.
 `DemandWalk::delivery` takes the successor's live map, removes the demand
