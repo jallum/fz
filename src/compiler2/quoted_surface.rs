@@ -13,6 +13,7 @@ use super::namespace::ENCLOSING_MODULE;
 use super::quoted_expander::{attribute_read_name, variable_name};
 use super::quoted_function::{decode_module_target, decode_spec_decl, decode_standalone_expr, module_atom};
 use super::source::{QuotedAstNode, QuotedSourceCursor, QuotedSourceError, QuotedSourceMetadata, QuotedSourceRoot};
+use super::source_diagnostics::defined_as_another_kind;
 use super::structdef::StructDef;
 use super::token_payload;
 use crate::literal_term::LiteralTerm;
@@ -515,16 +516,11 @@ fn read_surface(
                 let entry = match groups.entry(key) {
                     Entry::Occupied(group) => {
                         if group.get().kind != head_name.as_str() {
+                            let FunctionGroupKey { name, arity } = group.key();
                             return Err(QuotedSourceError::user(
-                                crate::diag::codes::PARSE_MIXED_FUNCTION_VISIBILITY,
+                                crate::diag::codes::RESOLVE_DUPLICATE_FUNCTION,
                                 node.span,
-                                format!(
-                                    "quoted function group `{}/{}` mixes `{}` and `{}` heads",
-                                    group.key().name,
-                                    group.key().arity,
-                                    group.get().kind,
-                                    head_name
-                                ),
+                                defined_as_another_kind(&head_name, name, *arity, &group.get().kind),
                             ));
                         }
                         group.into_mut()

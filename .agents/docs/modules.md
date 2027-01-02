@@ -884,7 +884,8 @@ as its value. Fixture `02579` holds this.
 `<>` concatenation, another attribute, a bracketless keyword list
 (`@doc since: "1.0"`), `false` and `nil` all work. The value must be a binary,
 `false`, `nil` or a list, or the definition is refused with
-`lower/invalid-documentation`; the compiler keeps no documentation text. A
+`lower/invalid-documentation`, which shows the value as `inspect/1` gives it
+(fixture `02669`); the compiler keeps no documentation text. A
 keyword list adds metadata and is not what the attribute reads as.
 
 `@doc` belongs to the next definition of any kind: `ScopeSession::take_doc`

@@ -1,0 +1,11 @@
+#---
+# purpose: "The refusal of a @doc shows the value it was given, as inspect gives it."
+# expect: diagnostic
+#---
+defmodule M do
+  @size 1 + 2
+  @doc {:size, @size, "three"}
+  def f(), do: 1
+end
+
+IO.inspect(M.f())

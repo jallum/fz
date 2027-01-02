@@ -6,8 +6,36 @@ fn span(start: u32, end: u32) -> Span {
 }
 
 #[test]
+fn a_redundant_clause_names_its_function_only_when_an_earlier_clause_matches_everything() {
+    let message = |always_matches, function| {
+        redundant_clause_diagnostic(
+            span(10, 20),
+            &CoveringClause {
+                line: 3,
+                always_matches,
+            },
+            function,
+        )
+        .message
+    };
+
+    assert_eq!(
+        message(true, Some(("g", 1))),
+        "this clause for g/1 cannot match because a previous clause at line 3 always matches"
+    );
+    let same_pattern =
+        "this clause cannot match because a previous clause at line 3 matches the same pattern as this clause";
+    assert_eq!(message(false, Some(("g", 1))), same_pattern);
+    assert_eq!(message(false, None), same_pattern);
+}
+
+#[test]
 fn redundant_clause_diagnostic_names_the_matching_clause_by_line() {
-    let diagnostic = redundant_clause_diagnostic(span(10, 20), 3);
+    let covering = CoveringClause {
+        line: 3,
+        always_matches: true,
+    };
+    let diagnostic = redundant_clause_diagnostic(span(10, 20), &covering, None);
 
     assert_eq!(diagnostic.code, codes::TYPE_REDUNDANT_CLAUSE);
     assert_eq!(
