@@ -1,0 +1,4 @@
+{2, Size.Box}
+{:box, 2, Name.Box}
+{3, Size.Shop.Crate}
+{5, Shop.Price.Integer}

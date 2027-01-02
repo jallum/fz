@@ -269,8 +269,10 @@ pub struct ProtocolForm {
 #[derive(Debug, Clone)]
 pub struct ProtocolImplForm {
     pub source: QuotedSourceRoot,
-    pub protocol: ModuleName,
-    pub target: ModuleName,
+    pub protocol: ModuleTarget,
+    /// What `for:` names. Without it, an implementation is for the module it
+    /// is written in.
+    pub target: Option<ModuleTarget>,
     pub span: Span,
 }
 
@@ -959,7 +961,7 @@ pub(crate) fn attribute_symbol(name: &str) -> String {
 
 /// A struct literal or pattern that code runs, and where it is written.
 pub(crate) struct WrittenStruct {
-    pub(crate) module: crate::ast::ModuleTarget,
+    pub(crate) module: ModuleTarget,
     pub(crate) span: Option<Span>,
 }
 
@@ -1000,8 +1002,7 @@ fn struct_module_written(
     name: &QuotedSourceCursor,
     enclosing: Option<&ModuleName>,
     sources: &SourceMap,
-) -> Result<Option<crate::ast::ModuleTarget>, QuotedSourceError> {
-    use crate::ast::ModuleTarget;
+) -> Result<Option<ModuleTarget>, QuotedSourceError> {
     if let Some(module) = module_atom(name) {
         return Ok(Some(ModuleTarget::Exact(module)));
     }
@@ -1556,30 +1557,54 @@ fn parse_protocol_impl_form(
             "defimpl expects a protocol alias and keyword args",
         ));
     };
-    let protocol = ModuleName::from_segments(parse_alias_segments(&protocol, sources)?);
-    let mut target = None;
-    for entry in options.list_iter() {
-        let entry = entry?;
-        if entry.tuple_arity() != Some(2) {
-            continue;
-        }
-        let key = entry.tuple_item(0)?;
-        if key.root().value_kind() != fz_runtime::any_value::ValueKind::ATOM || key.atom_name()? != "for" {
-            continue;
-        }
-        target = Some(ModuleName::from_segments(parse_alias_segments(
-            &entry.tuple_item(1)?,
-            sources,
-        )?));
-        break;
-    }
-    let target = target.ok_or_else(|| QuotedSourceError::new("defimpl is missing `for:` target"))?;
     Ok(ProtocolImplForm {
+        protocol: item_module(&protocol, sources)?,
+        target: implementation_target(&options, sources)?,
         source,
-        protocol,
-        target,
         span,
     })
+}
+
+/// What `for:` names, or `None` when the implementation has no `for:`.
+fn implementation_target(
+    options: &QuotedSourceCursor,
+    sources: &SourceMap,
+) -> Result<Option<ModuleTarget>, QuotedSourceError> {
+    for entry in options.list_iter() {
+        let entry = entry?;
+        if entry.tuple_arity() == Some(2) && entry.tuple_item(0)?.atom_name()? == "for" {
+            return item_module(&entry.tuple_item(1)?, sources).map(Some);
+        }
+    }
+    Ok(None)
+}
+
+/// The module an item names: an atom is that module, and a path resolves in
+/// scope, where `__MODULE__` is a first segment like any other.
+fn item_module(name: &QuotedSourceCursor, sources: &SourceMap) -> Result<ModuleTarget, QuotedSourceError> {
+    if let Some(module) = module_atom(name) {
+        return Ok(ModuleTarget::Exact(module));
+    }
+    if names_enclosing_module(name, sources)? {
+        return Ok(ModuleTarget::Unresolved(enclosing_module()));
+    }
+    let segments = expect_ast_cursor_node(name, "module name", sources)?
+        .tail
+        .list_items()?;
+    match segments.split_first() {
+        Some((first, rest)) if names_enclosing_module(first, sources)? => rest
+            .iter()
+            .try_fold(enclosing_module(), |module, segment| {
+                Ok(module.child(segment.atom_name()?.to_string()))
+            })
+            .map(ModuleTarget::Unresolved),
+        _ => decode_module_target(name, sources),
+    }
+}
+
+/// `__MODULE__` as a name to resolve: every module's scope binds it.
+fn enclosing_module() -> ModuleName {
+    ModuleName::from_segments(vec![ENCLOSING_MODULE.to_string()])
 }
 
 fn parse_struct_form(source: QuotedSourceRoot, sources: &SourceMap) -> Result<StructForm, QuotedSourceError> {

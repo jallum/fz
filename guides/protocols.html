@@ -87,6 +87,20 @@ it: <code>@protocol</code> and <code>@for</code>, the modules it connects.</p>
 <span class="ty">Sized</span>.<span class="fn">count</span>(<span class="num">7</span>)    <span class="com"># {:ok, 7}</span>
 <span class="ty">Sized</span>.<span class="fn">count</span>(<span class="num">700</span>)  <span class="com"># {:error, {Integer, :over, 100}}</span></pre>
 
+<p>Inside a struct's own module you can leave <code>for:</code> out: the
+implementation is for the module around it. <code>for: __MODULE__</code> says
+the same. Outside any module, <code>for:</code> is required.</p>
+
+<pre><span class="kw">defmodule</span> <span class="ty">Box</span> <span class="kw">do</span>
+  <span class="kw">defstruct</span> items: []
+
+  <span class="kw">defimpl</span> <span class="ty">Sized</span> <span class="kw">do</span>
+    <span class="kw">def</span> <span class="fn">count</span>(box), <span class="kw">do:</span> {:ok, <span class="fn">length</span>(box.items)}
+  <span class="kw">end</span>
+<span class="kw">end</span>
+
+<span class="ty">Sized</span>.<span class="fn">count</span>(%<span class="ty">Box</span>{items: [<span class="num">1</span>, <span class="num">2</span>]})  <span class="com"># {:ok, 2}</span></pre>
+
 <h2 id="domain">4. <code>Protocol.t(...)</code> specs</h2>
 
 <p><code>Protocol.t(...)</code> is not a prettier spelling for

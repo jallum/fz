@@ -24,7 +24,7 @@ use super::identity::{
     NotedCallback, NotedTypeDecl, ProtocolImplSource, TypeName, TypePredicate,
 };
 use super::module_interface::{InterfaceCallableKind, InterfaceRequester, ModuleInterface, ModuleInterfaceCallable};
-use super::namespace::{Namespace, NamespaceSymbol};
+use super::namespace::{ENCLOSING_MODULE, Namespace, NamespaceSymbol};
 use super::protocol::ProtocolCallbackImpl;
 use super::quoted_expander::{
     DirectedScope, ExpandedScopeFragment, ExpandedValue, ExpansionContext, QuotedExpansionCtx, ScopeHandoff,
@@ -1926,8 +1926,9 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         module: ModuleId,
         body: &ScopeSurface,
     ) -> Result<Option<JobEffects>, FatalError> {
+        let scope = self.world.body_scope(module, self.namespace);
         let outer_namespace = self.namespace;
-        let bound = self.bind_sibling_module_names(module, self.namespace, &body.forms);
+        let bound = self.bind_sibling_module_names(module, scope, &body.forms);
         let result = match bound {
             Ok((namespace, definitions)) => {
                 self.namespace = namespace;
@@ -2105,6 +2106,23 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         }
     }
 
+    fn implementation_target(&mut self, form: &ProtocolImplForm) -> Result<ModuleId, FatalError> {
+        if let Some(target) = &form.target {
+            return Ok(self.world.resolve_module_target(self.namespace, target));
+        }
+        match self.world.lookup_namespace(self.namespace, ENCLOSING_MODULE) {
+            Some(NamespaceSymbol::Module(module)) => Ok(module),
+            _ => Err(emit_job_diagnostic(
+                self.telemetry,
+                Diagnostic::error(
+                    codes::RESOLVE_IMPLEMENTATION_TARGET,
+                    "defimpl/3 expects a :for option when declared outside a module",
+                    form.span,
+                ),
+            )),
+        }
+    }
+
     /// Hoist a `defimpl Protocol, for: Target` to its own independently-
     /// demandable module identified by the typed `(protocol, target)` pair. Discovery
     /// records the impl as a `ProtocolImpl` module source resolved
@@ -2121,10 +2139,10 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     /// The implementations written in this one's body are registered with it:
     /// a call can need one of them when nothing needs this one.
     fn register_protocol_impl(&mut self, form: &ProtocolImplForm) -> Result<Option<JobEffects>, FatalError> {
-        let protocol = self.world.resolve_module_name(self.namespace, &form.protocol);
+        let protocol = self.world.resolve_module_target(self.namespace, &form.protocol);
         self.world
             .note_module_reference_expectation(protocol, self.interface_requester(form.span));
-        let target = self.world.resolve_module_name(self.namespace, &form.target);
+        let target = self.implementation_target(form)?;
         let impl_module = self.world.reference_protocol_impl_module(protocol, target);
         let source_map = self.world.source_map();
         let body = Rc::new(

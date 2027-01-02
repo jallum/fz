@@ -523,27 +523,57 @@ impl<'t> FrontDoorParser<'t> {
     fn parse_protocol_impl_item(&mut self, module_path: &[String]) -> Result<Stored, FrontDoorError> {
         let start = self.cur_span();
         self.expect(&Tok::Defimpl, "`defimpl`")?;
-        let protocol_path = self.parse_upper_path("protocol")?;
-        self.expect(&Tok::Comma, "`,`")?;
-        match self.bump() {
-            Tok::KwKey(key) if key == "for" => {}
-            other => return Err(self.error(format!("expected `for:` in defimpl, got {:?}", other))),
-        }
-        let target_path = self.parse_upper_path("implementation target")?;
         let meta = self.meta(start)?;
-        let protocol_alias = self.builder.alias(&meta, &segments_ref(&protocol_path));
-        let target_alias = self.builder.alias(&meta, &segments_ref(&target_path));
+        let protocol = self.parse_module_reference("protocol", &meta)?;
+        let mut options = Vec::new();
+        if self.eat(&Tok::Comma) {
+            match self.bump() {
+                Tok::KwKey(key) if key == "for" => {}
+                other => return Err(self.error(format!("expected `for:` in defimpl, got {:?}", other))),
+            }
+            let target = self.parse_module_reference("implementation target", &meta)?;
+            options.push(self.builder.keyword("for", target));
+        }
         self.expect(&Tok::Do, "`do`")?;
         self.skip_newlines();
         let items = self.parse_items_until(&[Tok::End], module_path, Self::parse_item)?;
         self.expect(&Tok::End, "`end`")?;
         let span = start.merge(self.prev_span());
         let body_meta = self.meta(span)?;
-        let kw = self.builder.list(&[
-            self.builder.keyword("for", target_alias),
-            self.builder.keyword("do", self.builder.list(&items)),
-        ]);
-        Ok(self.builder.call("defimpl", &body_meta, &[protocol_alias, kw]))
+        options.push(self.builder.keyword("do", self.builder.list(&items)));
+        let kw = self.builder.list(&options);
+        Ok(self.builder.call("defimpl", &body_meta, &[protocol, kw]))
+    }
+
+    /// A module as an item names one: an uppercase path, `__MODULE__` with any
+    /// `.Upper` after it, or an atom.
+    fn parse_module_reference(&mut self, context: &str, meta: &QuotedSourceMetadata) -> Result<Stored, FrontDoorError> {
+        match self.peek() {
+            Tok::Atom(name) => {
+                let module = self.builder.atom(name);
+                self.advance();
+                Ok(module)
+            }
+            Tok::Ident(name) if name == ENCLOSING_MODULE => {
+                self.advance();
+                let rest = self.parse_dotted_upper_segments()?;
+                Ok(self.enclosing_module_node(meta, &rest))
+            }
+            _ => {
+                let path = self.parse_upper_path(context)?;
+                Ok(self.builder.alias(meta, &segments_ref(&path)))
+            }
+        }
+    }
+
+    /// `__MODULE__`, or the alias `__MODULE__.Rest`.
+    fn enclosing_module_node(&self, meta: &QuotedSourceMetadata, rest: &[String]) -> Stored {
+        let module = self.builder.user_variable(ENCLOSING_MODULE, meta);
+        if rest.is_empty() {
+            module
+        } else {
+            self.enclosing_module_alias(meta, module, rest)
+        }
     }
 
     fn parse_extern_item(&mut self) -> Result<Stored, FrontDoorError> {

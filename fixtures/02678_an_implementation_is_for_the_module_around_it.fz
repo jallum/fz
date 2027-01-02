@@ -1,0 +1,57 @@
+#---
+# purpose: "defimpl for: takes __MODULE__, a module inside it or an atom, and without for: an implementation is for the module it is written in"
+# oracle: self
+# oracle.stamp: 368e8a9491690bd7
+#---
+defprotocol Size do
+  def size(x)
+end
+
+defprotocol Name do
+  def name(x)
+end
+
+defmodule Box do
+  defstruct side: 2
+
+  defimpl Size do
+    def size(box), do: {box.side, __MODULE__}
+  end
+
+  defimpl Name, for: __MODULE__ do
+    def name(box), do: {:box, box.side, __MODULE__}
+  end
+end
+
+defmodule Shop do
+  defmodule Crate do
+    defstruct side: 3
+  end
+
+  defprotocol Price do
+    def price(x)
+  end
+
+  defimpl Size, for: __MODULE__.Crate do
+    def size(crate), do: {crate.side, __MODULE__}
+  end
+
+  defimpl __MODULE__.Price, for: :"Elixir.Integer" do
+    def price(n), do: {n, __MODULE__}
+  end
+
+  def crate(), do: %Crate{}
+  def price(n), do: Price.price(n)
+end
+
+defmodule Show do
+  def run() do
+    box = %Box{}
+    IO.inspect(Size.size(box))
+    IO.inspect(Name.name(box))
+    IO.inspect(Size.size(Shop.crate()))
+    IO.inspect(Shop.price(5))
+  end
+end
+
+Show.run()
