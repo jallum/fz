@@ -1,0 +1,5 @@
+# `var!/1` is defined in `Kernel`, as in Elixir, and not in the prelude. As every
+# function of `Kernel` does, it reads the product and the definition of each of
+# the three macros above it that define functions. Measured above fz-bxf:
+# 131925 -> 131931.
+reads handed +6

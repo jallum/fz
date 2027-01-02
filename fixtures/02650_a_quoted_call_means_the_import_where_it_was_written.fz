@@ -1,0 +1,53 @@
+#---
+# purpose: "a call in a quote means the function its module imports, even when that module and the calling one each define the same name and arity"
+# oracle: self
+# oracle.stamp: d0ec3c3329eb2dc9
+#---
+defmodule Near do
+  defmacro call(), do: quote(do: length([1]))
+  defmacro capture(), do: quote(do: Enum.map([[1, 2]], &length/1))
+  defmacro form(), do: quote(do: if(true, do: :kernel))
+  defmacro unimported(), do: quote(do: size([1]))
+  defmacro bind(value), do: quote(do: var!(bound) = unquote(value))
+  defmacro bind_remotely(value), do: quote(do: Kernel.var!(bound) = unquote(value))
+
+  def length(_), do: :near
+  def if(_, _), do: :near
+  def size(_), do: :near
+  def var!(_), do: :near
+
+  def own(), do: call()
+  def quoted(), do: quote(do: length(1))
+end
+
+defmodule Excepting do
+  import Kernel, except: [length: 1]
+  defmacro call(), do: quote(do: length([1]))
+  def length(_), do: :excepting
+end
+
+defmodule Caller do
+  import Kernel, except: [length: 1, if: 2]
+  require Near
+  require Excepting
+
+  def length(_), do: :caller
+  def if(_, _), do: :caller
+  def size(_), do: :caller
+
+  def imported(), do: {Near.call(), Near.capture(), Near.form()}
+  def unimported(), do: {Near.unimported(), Excepting.call()}
+
+  def bound() do
+    Near.bind(1)
+    first = bound
+    Near.bind_remotely(2)
+    {first, bound}
+  end
+end
+
+IO.inspect(Caller.imported())
+IO.inspect(Caller.unimported())
+IO.inspect(Caller.bound())
+IO.inspect(Near.own())
+IO.inspect(Near.quoted())

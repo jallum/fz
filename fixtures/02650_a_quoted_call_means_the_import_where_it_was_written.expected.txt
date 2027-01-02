@@ -1,0 +1,5 @@
+{1, [2], :kernel}
+{:caller, :caller}
+{1, 2}
+1
+{:length, [context: Near, imports: [{1, Kernel}]], [1]}

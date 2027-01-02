@@ -5106,7 +5106,7 @@ fn compiler2_index_code_defines_owned_functions_without_lowering_or_activating_b
         .filter(|record| {
             !matches!(
                 record.function_ref.name(),
-                "def" | "defp" | "defmacro" | "defmacrop" | "defmodule" | "defprotocol" | "defimpl" | "var!"
+                "def" | "defp" | "defmacro" | "defmacrop" | "defmodule" | "defprotocol" | "defimpl"
             )
         })
         .map(|record| {

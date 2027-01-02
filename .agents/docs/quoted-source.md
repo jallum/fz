@@ -335,8 +335,11 @@ old entry goes and the new one is put first).
   adds nothing when the node already lists imports. A variable's tail is the
   quote's context. `&name/arity` of an imported function lists that one
   import, and `import`/`alias`/`require` calls and `quote` itself carry
-  `context:`. A call to a function the scope defines locally carries neither,
-  and means what it names where it is inserted. Wherever the code lands, an
+  `context:`. A definition of the module takes nothing away: in a module that
+  defines `length/1`, a quoted `length(x)` still lists `Kernel`, unless the
+  module's `import Kernel, except: [length: 1]` leaves it out (fixture
+  `02650`). A call of a name the scope does not import carries neither, and
+  means what it names where it is inserted. Wherever the code lands, an
   unqualified call whose meta holds `context:` and an `imports:` entry for its
   arity calls that module's function (`QuotedSourceCursor::imported_from`,
   Elixir's `is_import`). Nothing else in the node says where a call goes, and
