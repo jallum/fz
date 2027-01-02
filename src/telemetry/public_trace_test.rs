@@ -2461,3 +2461,69 @@ fn a_product_moved_between_drives_of_its_session_replays() {
     );
     CausalReport::derive(trace.events());
 }
+
+/// What a function's body asks of its inputs decides how its activations are
+/// keyed, so a reader of `fz2 --log-telemetry` needs it to explain why two
+/// calls got two bodies. The public trace carries every demand the compiler
+/// derives, each naming its function and what it asks, axis by axis.
+#[test]
+fn every_derived_input_demand_reaches_the_public_trace() {
+    let telemetry = ConfiguredTelemetry::new();
+    let (buf, writer) = vec_writer();
+    JsonlBackend::new_public_writer(writer).install(&telemetry);
+    let derived = std::rc::Rc::new(std::cell::Cell::new(0_usize));
+    let counted = std::rc::Rc::clone(&derived);
+    telemetry.attach_raw_event2::<crate::compiler2::FunctionId, crate::compiler2::InputDemand, _>(
+        &["fz", "compiler2", "input_demand", "derived"],
+        move |_, _, _, _, _| counted.set(counted.get() + 1),
+    );
+    {
+        let mut compiler = Compiler2::new(telemetry);
+        compiler.submit_code(CodeSubmission {
+            name: Some("input_demand.fz".to_string()),
+            text: "def pick({:a, x}), do: x + 1\ndef pick(_), do: 0\ndef main(), do: pick({:a, 41}) + pick(:b)\n"
+                .to_string(),
+        });
+        compiler.submit_root(RootSubmission {
+            module_name: None,
+            name: "main".to_string(),
+            arity: 0,
+            need: ExecutableNeed::Value,
+        });
+        assert!(matches!(compiler.drive(), DriveOutcome::Resolved));
+    }
+
+    let events = parse_public_trace(&buf.borrow());
+    let named = |name: &[&str]| {
+        let name = name.iter().map(|part| (*part).to_string()).collect::<Vec<_>>();
+        events.iter().filter(move |event| event.name == name)
+    };
+    let pick = named(&["fz", "compiler2", "canon", "function"])
+        .find(|event| event.metadata["canon"] == "pick/1")
+        .map(|event| event.metadata["function_id"].clone())
+        .expect("the stream defines `pick/1`");
+    let demands = named(&["fz", "compiler2", "input_demand", "derived"]).collect::<Vec<_>>();
+    assert_eq!(
+        demands.len(),
+        derived.get(),
+        "every derived demand is in the public trace"
+    );
+    let asks = &demands
+        .iter()
+        .find(|event| event.metadata["function"]["function_id"] == pick)
+        .expect("`pick/1`'s demand is derived")
+        .metadata["demand"];
+    // Its clauses test the tag; `x + 1` reads the second field without telling
+    // one literal from another; neither field is what it returns.
+    assert_eq!(
+        asks["local_dispatch"],
+        serde_json::json!([{"tuple_fields": {"0": "whole"}}]),
+        "{asks}"
+    );
+    assert_eq!(
+        asks["forwarded_dispatch"],
+        serde_json::json!([{"tuple_fields": {"0": "whole", "1": "class"}}]),
+        "{asks}"
+    );
+    assert_eq!(asks["returned"], serde_json::json!(["ignore"]), "{asks}");
+}

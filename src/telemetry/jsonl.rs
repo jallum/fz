@@ -1437,6 +1437,9 @@ fn is_public_compiler2_trace_event(ev: &Event<'_, '_, '_>) -> bool {
             | ["fz", "compiler2", "work_graph", "applied"]
             | ["fz", "compiler2", "activation_inputs", "withdrawal_refused"]
             | ["fz", "compiler2", "type", "clash_folded"]
+            // What a body asks of its inputs: the reason two calls of one
+            // function are keyed as two activations, or as one.
+            | ["fz", "compiler2", "input_demand", "derived"]
             | ["fz", "compiler2", "work_graph", "quiesced"]
             | ["fz", "compiler2", "work_graph", "dependencies_moved"]
             | ["fz", "compiler2", "native_program", "list_retention"]
@@ -2035,6 +2038,10 @@ fn write_opaque(out: &mut String, opaque: super::value::OpaqueRef<'_>) {
         write_applied_step_body(out, step);
         out.push_str(",\"publishers_checked\":");
         push_u64(out, step.publishers_checked as u64);
+    } else if let Some(function) = opaque.downcast_ref::<crate::compiler2::FunctionId>() {
+        write_function_id(out, *function);
+    } else if let Some(demand) = opaque.downcast_ref::<crate::compiler2::InputDemand>() {
+        write_input_demand(out, demand);
     } else if let Some(key) = opaque.downcast_ref::<crate::compiler2::ActivationKey>() {
         write_activation_key(out, key);
     } else if let Some(key) = opaque.downcast_ref::<crate::compiler2::CallSiteKey>() {
@@ -2387,6 +2394,59 @@ fn write_id_field(out: &mut String, key: &'static str, id: u32) {
 
 fn write_source_owner(out: &mut String, code: crate::compiler2::SourceOwner) {
     write_id_field(out, "source_owner", code.as_u32());
+}
+
+/// A function's demand, axis by axis, one entry per semantic input.
+fn write_input_demand(out: &mut String, demand: &crate::compiler2::InputDemand) {
+    for (axis, slots) in [
+        ("local_dispatch", &demand.local_dispatch),
+        ("forwarded_dispatch", &demand.forwarded_dispatch),
+        ("returned", &demand.returned),
+    ] {
+        out.push(',');
+        write_str_lit(out, axis);
+        out.push_str(":[");
+        for (index, slot) in slots.iter().enumerate() {
+            if index > 0 {
+                out.push(',');
+            }
+            write_dispatch_demand(out, slot);
+        }
+        out.push(']');
+    }
+}
+
+/// `"ignore"`, `"class"` and `"whole"` as words; a demand that descends as an
+/// object naming the descent.
+fn write_dispatch_demand(out: &mut String, demand: &crate::dispatch_matrix::demand::DispatchDemand) {
+    use crate::dispatch_matrix::demand::DispatchDemand;
+    let inner = |out: &mut String, descent: &'static str, demand: &DispatchDemand| {
+        out.push('{');
+        write_str_lit(out, descent);
+        out.push(':');
+        write_dispatch_demand(out, demand);
+        out.push('}');
+    };
+    match demand {
+        DispatchDemand::Ignore => write_str_lit(out, "ignore"),
+        DispatchDemand::Class => write_str_lit(out, "class"),
+        DispatchDemand::Whole => write_str_lit(out, "whole"),
+        DispatchDemand::ListShape(element) => inner(out, "list_shape", element),
+        DispatchDemand::ListCells(element) => inner(out, "list_cells", element),
+        DispatchDemand::MapValues(value) => inner(out, "map_values", value),
+        DispatchDemand::TupleFields(fields) => {
+            out.push_str("{\"tuple_fields\":{");
+            for (index, (field, demand)) in fields.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                write_str_lit(out, &field.to_string());
+                out.push(':');
+                write_dispatch_demand(out, demand);
+            }
+            out.push_str("}}");
+        }
+    }
 }
 
 fn write_module_id(out: &mut String, module: crate::compiler2::ModuleId) {
