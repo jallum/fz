@@ -1,0 +1,6 @@
+#---
+# purpose: "strict OptionParser leaves the argument following an undeclared negated switch positional"
+#---
+# Elixir 1.19.5 can consume "x" when the atom for "--no-top" is absent.
+# Fz resolves switch names against strict: and leaves "x" positional.
+IO.inspect(OptionParser.parse(["--no-top", "x"], strict: [top: :integer]))
