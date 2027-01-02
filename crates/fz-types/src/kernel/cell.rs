@@ -66,7 +66,7 @@ impl ConsSig {
     pub(super) fn refresh_exact(types: &mut Types, cell: Self) -> Self {
         let tail = cell.tail.expect("only exact cells have summaries derived from a tail");
         let prior = Some((cell.elem, cell.last));
-        let (elem, last) = types.fold_tail_read_by(cell.head, tail, prior, &mut |_, tail| tail);
+        let (elem, last) = types.fold_tail_read_by(cell.head, tail, prior, &mut |_, _| None);
         Self { elem, last, ..cell }
     }
 

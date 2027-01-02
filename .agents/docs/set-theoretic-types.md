@@ -1360,7 +1360,8 @@ has to stop where it started.
   `possibly_empty_cons` and the list normal form call it on an ordinary tail;
   the solver calls it on each positive list cell of the equation graph before
   the graph is searched for cycles (`unfold_folded`), reading a binder in a
-  tail as its right-hand side (`fold_tail_read_by`). A terminator that is the
+  tail as its right-hand side (`fold_tail_read_by`). This reads the unfolded
+  descriptor directly and interns its projections. A terminator that is the
   clause's own binder therefore leaves no cycle: `[] | cons(int, X)` is
   `[int]`, `binary | [int | X]` is `binary | [int | binary | []]`, and
   `μt. int | binary | [t | t]` is `μt. int | binary | [t | int | binary | []]`.

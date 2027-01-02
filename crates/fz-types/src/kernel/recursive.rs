@@ -893,15 +893,11 @@ impl Types {
     }
 
     /// `tail` with the binders that stand alone in it replaced by their
-    /// right-hand sides, so its lists can be read; a tail that names no
-    /// binder is itself.
-    fn read_binder_tail(&mut self, tail: Ty, binders: &[TypeVarId], bodies: &[Ty]) -> Ty {
+    /// right-hand sides, so its lists can be read without interning the
+    /// unfolded tail. An ordinary tail can be read by its existing ID.
+    fn read_binder_tail(&self, tail: Ty, binders: &[TypeVarId], bodies: &[Ty]) -> Option<Descr> {
         let names_binder = self.has_vars(&tail) && self.free_var_ids(&tail).iter().any(|id| binders.contains(id));
-        if !names_binder {
-            return tail;
-        }
-        let unfolded = self.unfold(&tail, binders, bodies);
-        self.intern(unfolded)
+        names_binder.then(|| self.unfold(&tail, binders, bodies))
     }
 
     /// `ty`'s descriptor with every binder that stands alone in it replaced by
