@@ -231,8 +231,8 @@ impl<'t> FrontDoorParser<'t> {
         match self.peek() {
             Tok::At if self.at_attribute_value(2) => self.parse_attribute_item(module_path),
             Tok::Alias => self.parse_alias(),
-            Tok::Import => self.parse_import_like("import", Tok::Import),
-            Tok::Require => self.parse_import_like("require", Tok::Require),
+            Tok::Import => self.parse_directive("import", &Tok::Import, &["only", "except", "warn"]),
+            Tok::Require => self.parse_directive("require", &Tok::Require, &["as", "only", "except", "warn"]),
             Tok::Defmodule => self.parse_module(module_path),
             Tok::Defstruct => self.parse_struct_item(module_path),
             Tok::Defprotocol => self.parse_protocol_item(module_path),
@@ -298,33 +298,39 @@ impl<'t> FrontDoorParser<'t> {
         Ok(ParsedExpr::plain(root, start.merge(self.prev_span())))
     }
 
-    /// `alias Foo.Bar`, `alias Foo.Bar, as: B` and `alias Foo.{Bar, Baz.Qux}`,
-    /// each with the options `alias` takes.
+    /// `alias target`, with the options `alias` takes.
     fn parse_alias(&mut self) -> Result<Stored, FrontDoorError> {
-        let start = self.cur_span();
-        self.expect(&Tok::Alias, "`alias`")?;
-        let path = self.parse_upper_path_before_group("alias")?;
-        let meta = self.meta(start)?;
-        let target = if self.peek_is(&Tok::Dot) {
-            self.parse_alias_group(&path, &meta)?
-        } else {
-            self.builder.alias(&meta, &segments_ref(&path))
-        };
-        let mut args = vec![target];
-        args.extend(self.parse_directive_options("alias", &["as", "warn"], &meta)?);
-        Ok(self.builder.call("alias", &meta, &args))
+        self.parse_directive("alias", &Tok::Alias, &["as", "warn"])
     }
 
-    /// The `.{Bar, Baz.Qux}` after `Foo`: Elixir's call of `Foo.{}` on the
-    /// aliases the group names.
-    fn parse_alias_group(&mut self, prefix: &[String], meta: &QuotedSourceMetadata) -> Result<Stored, FrontDoorError> {
+    /// An `alias`, `import` or `require`: its target, and its options. The
+    /// target is any expression, since which ones name a module is known only
+    /// where the directive stands.
+    fn parse_directive(&mut self, head: &str, head_tok: &Tok, options: &[&str]) -> Result<Stored, FrontDoorError> {
+        let start = self.cur_span();
+        self.expect(head_tok, &format!("`{head}`"))?;
+        let target = self.with_comma_bound(|parser| parser.parse_expr(&[], &[]))?;
+        let meta = self.meta(start)?;
+        let mut args = vec![target.root];
+        args.extend(self.parse_directive_options(head, options, &meta)?);
+        Ok(self.builder.call(head, &meta, &args))
+    }
+
+    /// The `.{Bar, Baz.Qux}` after `Foo`: Elixir's call of `Foo.{}` on what the
+    /// group holds.
+    fn finish_alias_group(
+        &mut self,
+        prefix: ParsedExpr<'t>,
+        module_path: &[String],
+        scope: &[String],
+    ) -> Result<ParsedExpr<'t>, FrontDoorError> {
         self.expect(&Tok::Dot, "`.`")?;
         self.expect(&Tok::LBrace, "`{`")?;
         let mut members = Vec::new();
         self.skip_newlines();
         while !self.peek_is(&Tok::RBrace) {
-            let member = self.parse_upper_path("alias group")?;
-            members.push(self.builder.alias(meta, &segments_ref(&member)));
+            let member = self.with_comma_bound(|parser| parser.parse_expr(module_path, scope))?;
+            members.push(member.root);
             self.skip_newlines();
             if !self.eat(&Tok::Comma) {
                 break;
@@ -332,29 +338,17 @@ impl<'t> FrontDoorParser<'t> {
             self.skip_newlines();
         }
         self.expect(&Tok::RBrace, "`}`")?;
-        let prefix = self.builder.alias(meta, &segments_ref(prefix));
+        let span = prefix.span.merge(self.prev_span());
+        let meta = self.meta(span)?;
         let callee = self.builder.ast_node(
             self.builder.atom("."),
-            meta,
-            self.builder.list(&[prefix, self.builder.atom("{}")]),
+            &meta,
+            self.builder.list(&[prefix.root, self.builder.atom("{}")]),
         );
-        Ok(self.builder.call_callee(callee, meta, &members))
-    }
-
-    fn parse_import_like(&mut self, head: &str, head_tok: Tok) -> Result<Stored, FrontDoorError> {
-        let start = self.cur_span();
-        self.expect(&head_tok, &format!("`{head}`"))?;
-        let path = self.parse_upper_path(head)?;
-        let meta = self.meta(start)?;
-        let alias = self.builder.alias(&meta, &segments_ref(&path));
-        let mut args = vec![alias];
-        let allowed: &[&str] = if head == "import" {
-            &["only", "except", "warn"]
-        } else {
-            &["as", "only", "except", "warn"]
-        };
-        args.extend(self.parse_directive_options(head, allowed, &meta)?);
-        Ok(self.builder.call(head, &meta, &args))
+        Ok(ParsedExpr::plain(
+            self.builder.call_callee(callee, &meta, &members),
+            span,
+        ))
     }
 
     /// The `, key: value` options of an `alias`, `import` or `require`, as the
@@ -1065,6 +1059,7 @@ impl<'t> FrontDoorParser<'t> {
             Tok::LBrack => self.finish_bracket_access(lhs, module_path, scope),
             _ if self.peek_is_at(1, &Tok::LParen) => self.finish_closure_call(lhs, module_path, scope),
             _ if self.names_enclosing_module(&lhs) && self.dot_then_upper() => self.finish_enclosing_module_alias(lhs),
+            _ if self.peek_is_at(1, &Tok::LBrace) => self.finish_alias_group(lhs, module_path, scope),
             _ => self.finish_remote_target(lhs),
         }
     }
@@ -2470,7 +2465,7 @@ impl<'t> FrontDoorParser<'t> {
     }
 
     /// An alias path that stops before a `.{` group.
-    fn parse_upper_path_before_group(&mut self, context: &str) -> Result<Vec<String>, FrontDoorError> {
+    fn parse_upper_path(&mut self, context: &str) -> Result<Vec<String>, FrontDoorError> {
         let mut path = Vec::new();
         match self.bump() {
             Tok::Upper(name) => path.push(name.clone()),
@@ -2478,8 +2473,7 @@ impl<'t> FrontDoorParser<'t> {
                 return Err(self.error(format!("expected uppercase {context} path, got {:?}", other)));
             }
         }
-        while self.peek_is(&Tok::Dot) && !self.peek_is_at(1, &Tok::LBrace) {
-            self.advance();
+        while self.eat(&Tok::Dot) {
             self.skip_newlines();
             match self.bump() {
                 Tok::Upper(name) => path.push(name.clone()),
@@ -2490,15 +2484,6 @@ impl<'t> FrontDoorParser<'t> {
                     )));
                 }
             }
-        }
-        Ok(path)
-    }
-
-    fn parse_upper_path(&mut self, context: &str) -> Result<Vec<String>, FrontDoorError> {
-        let path = self.parse_upper_path_before_group(context)?;
-        if self.peek_is(&Tok::Dot) {
-            self.advance();
-            return self.err(format!("expected uppercase segment after `.` in {context} path"));
         }
         Ok(path)
     }

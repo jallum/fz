@@ -17562,6 +17562,66 @@ fn compiler2_submit_root_before_code_reports_unresolved_until_entry_is_defined()
     );
 }
 
+/// A directive's target is code, so a wrong one parses; where it stands it
+/// must name a module, and the refusal is Elixir's.
+#[test]
+fn a_directive_that_names_no_module_is_refused_in_elixirs_words() {
+    const TARGET: &str = "resolve/directive-target";
+    const NAME: &str = "resolve/alias-name";
+    let no_module = |head: &str, got: &str| {
+        format!("invalid argument for {head}, expected a compile time atom or alias, got: {got}")
+    };
+    let no_name = |module: &str| {
+        format!(
+            "alias cannot be inferred automatically for module: {module}, please use the :as option. Implicit aliasing is only supported with Elixir modules"
+        )
+    };
+    for (directive, code, message) in [
+        ("import foo", TARGET, no_module("import", "foo")),
+        ("require foo", TARGET, no_module("require", "foo")),
+        ("alias \"a\"", TARGET, no_module("alias", "\"a\"")),
+        ("alias 1", TARGET, no_module("alias", "1")),
+        ("import {1, 2}", TARGET, no_module("import", "{1, 2}")),
+        ("alias O.{p}", TARGET, no_module("alias", "p")),
+        ("alias :lists", NAME, no_name(":lists")),
+        ("alias nil", NAME, no_name("nil")),
+        ("alias :lists.{A}", NAME, no_name(":\"Elixir.lists.A\"")),
+        (
+            "alias O.{P}, as: Q",
+            NAME,
+            ":as option is not supported by multi-alias call".to_string(),
+        ),
+    ] {
+        let program =
+            format!("defmodule O do\n  def f() do\n    {directive}\n    1\n  end\nend\ndef main(), do: O.f()\n");
+        let diagnostics = diagnostics_of_a_failed_compile(&program);
+        let reported: Vec<_> = diagnostics
+            .iter()
+            .map(|(code, text, _)| (*code, text.as_str()))
+            .collect();
+        assert_eq!(reported, [(code, message.as_str())], "{directive}");
+    }
+}
+
+/// An attribute has its value only once the module's body has run, so a
+/// function can import through one and the body itself cannot.
+#[test]
+fn a_module_body_cannot_import_through_an_attribute() {
+    let program = "defmodule P do\n  def a(), do: 1\nend\ndefmodule O do\n  @p P\n  import @p\n  def f(), do: 1\nend\ndef main(), do: O.f()\n";
+    let diagnostics = diagnostics_of_a_failed_compile(program);
+    let reported: Vec<_> = diagnostics
+        .iter()
+        .map(|(code, text, _)| (*code, text.as_str()))
+        .collect();
+    assert_eq!(
+        reported,
+        [(
+            "resolve/directive-target",
+            "invalid argument for import, expected a compile time atom or alias, got: @p"
+        )]
+    );
+}
+
 /// Every diagnostic a failed compile of `text` reports: its code, its
 /// message, and the source text its span underlines.
 fn diagnostics_of_a_failed_compile(text: &str) -> Vec<(&'static str, String, String)> {

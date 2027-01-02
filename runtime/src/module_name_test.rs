@@ -37,6 +37,20 @@ fn every_module_name_atom_prints_back_as_its_alias() {
 }
 
 #[test]
+fn a_module_name_displays_as_inspect_writes_its_atom() {
+    let shown = |atom: &str| ModuleName::from_atom_name(atom).expect("a module").to_string();
+    for (atom, text) in [
+        ("Elixir.Foo.Bar", "Foo.Bar"),
+        ("lists", ":lists"),
+        ("nil", "nil"),
+        ("true", "true"),
+        ("Elixir.lists.A", ":\"Elixir.lists.A\""),
+    ] {
+        assert_eq!(shown(atom), text);
+    }
+}
+
+#[test]
 fn only_capitalised_ascii_segments_under_the_root_have_an_alias() {
     assert_eq!(alias_spelling("Elixir"), Some("Elixir"));
     assert_eq!(alias_spelling("Elixir.F"), Some("F"));

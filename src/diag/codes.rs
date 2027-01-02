@@ -50,8 +50,11 @@ pub const RESOLVE_MODULE_NOT_LOADED: DiagCode = DiagCode("resolve/module-not-loa
 pub const RESOLVE_MODULE_REDEFINED: DiagCode = DiagCode("resolve/module-redefined");
 /// A clause written apart from the other clauses of its name and arity.
 pub const RESOLVE_UNGROUPED_CLAUSES: DiagCode = DiagCode("resolve/ungrouped-clauses");
-/// An `alias` or `as:` that would rename `Elixir`, the root of every module.
+/// An `alias` or `as:` that would rename `Elixir`, the root of every module,
+/// or one that gives no name where none can be read off the module.
 pub const RESOLVE_ALIAS_NAME: DiagCode = DiagCode("resolve/alias-name");
+/// An `alias`, `import` or `require` of something that names no module.
+pub const RESOLVE_DIRECTIVE_TARGET: DiagCode = DiagCode("resolve/directive-target");
 pub const RESOLVE_TYPE_ALIAS: DiagCode = DiagCode("resolve/type-alias");
 pub const RESOLVE_UNKNOWN_STRUCT_FIELD: DiagCode = DiagCode("resolve/unknown-struct-field");
 pub const RESOLVE_NOT_A_STRUCT: DiagCode = DiagCode("resolve/not-a-struct");

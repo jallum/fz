@@ -2232,7 +2232,7 @@ pub mod debug {
     }
 
     /// An atom as source writes it: `Macro.inspect_atom(:literal, atom)`.
-    fn atom_literal(name: &str) -> String {
+    pub(crate) fn atom_literal(name: &str) -> String {
         if matches!(name, "nil" | "true" | "false") {
             return name.to_string();
         }

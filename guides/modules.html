@@ -375,6 +375,13 @@ function: inside <code>def</code>, <code>defp</code> or <code>defmacro</code>,
 <code>import In</code> works for a module nested above the function. No module
 can import or require itself or a module around it.</p>
 
+<p>A directive takes whatever names a module where it stands: a path,
+<code>__MODULE__</code> or <code>__MODULE__.Inner</code>, an atom such as
+<code>:lists</code> (an <code>alias</code> of one needs <code>as:</code>), or
+several modules at once, <code>import Math.{Trig, Stats}</code>. Anything else
+is refused with <code>expected a compile time atom or alias</code>, as in
+Elixir.</p>
+
 <p>The directives also work inside a function body, where they cover the rest
 of the enclosing block and no further:</p>
 

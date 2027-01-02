@@ -177,6 +177,28 @@ An `alias` is read in the scope above it, so after `alias Inner, as: I`,
 `alias I.Deep` names `Inner.Deep`, and every member of `alias Foo.{Foo, Bar}`
 is read before any is bound (fixture `02630`).
 
+### A directive's target is code
+
+The front door parses the target of `alias`, `import` and `require` as any
+expression (`parse_directive`), and `ScopeForm::Directive` keeps it as written,
+because what it names is known only in the scope it stands in.
+`QuotedExpansionCtx::directive_in` expands it there and `read_directive` then
+reads a `Directive`, whose modules are `ModuleTarget`s. A module body and a
+function body take the same step. So a target can be:
+
+- an alias path, which is not expanded but read in the scope above the
+  directive;
+- `__MODULE__`, or `__MODULE__.Inner`;
+- an atom, `:lists` or `:"Elixir.M"`. `alias` then needs `as:` when no alias
+  spells the atom (`resolve/alias-name`);
+- a group, `Prefix.{A, B}`, which is one directive for each member;
+- whatever a macro spliced there;
+- in a function, `@attribute`. A module body has no value for it yet.
+
+Anything else is `resolve/directive-target`, in Elixir's words. Fixture `02677`
+holds the accepted forms, and
+`a_directive_that_names_no_module_is_refused_in_elixirs_words` the refusals.
+
 `__MODULE__` is the one exception to "adds nothing", and it is a binding like
 any other: `World::scope_module` scopes a module (a `defmodule`, a
 `defprotocol` or the module a `defimpl` defines) with `__MODULE__` bound to

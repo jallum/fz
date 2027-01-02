@@ -27,16 +27,16 @@ use super::module_interface::{InterfaceCallableKind, InterfaceRequester, ModuleI
 use super::namespace::{Namespace, NamespaceSymbol};
 use super::protocol::ProtocolCallbackImpl;
 use super::quoted_expander::{
-    DirectedScope, ExpandedScopeFragment, ExpandedValue, ExpansionContext, QuotedExpansionCtx, ScopeHandoff,
-    emit_internal_surface_error, emit_surface_read_error, expand_item_macro_fragment, read_compiler_fragment_root,
-    read_expanded_items,
+    DirectedScope, DirectiveRead, ExpandedScopeFragment, ExpandedValue, ExpansionContext, QuotedExpansionCtx,
+    ScopeHandoff, emit_internal_surface_error, emit_surface_read_error, expand_item_macro_fragment,
+    read_compiler_fragment_root, read_expanded_items,
 };
 use super::quoted_surface::{
-    AttributeForm, BareForm, BareValue, CompilerService, CompilerServiceForm, Documentation, FragmentForm,
-    FunctionForm, MacroCallForm, OverridableForm, ProtocolImplForm, ReservedSourceDefinition, ScopeForm, ScopeSurface,
-    StatementForm, StructFields, StructForm, attribute_symbol, defines_a_function, is_documentation_value,
-    is_written_literal, read_module_body_surface, read_protocol_body_surface, read_protocol_impl_body_surface,
-    read_struct_fields, reads_attribute, reserved_source_definition, written_structs,
+    AttributeForm, BareForm, BareValue, CompilerService, CompilerServiceForm, Directive, DirectiveForm, Documentation,
+    FragmentForm, FunctionForm, MacroCallForm, OverridableForm, ProtocolImplForm, ReservedSourceDefinition, ScopeForm,
+    ScopeSurface, StatementForm, StructFields, StructForm, attribute_symbol, defines_a_function,
+    is_documentation_value, is_written_literal, read_module_body_surface, read_protocol_body_surface,
+    read_protocol_impl_body_surface, read_struct_fields, reads_attribute, reserved_source_definition, written_structs,
 };
 use super::scope::ScopeSnapshot;
 use super::scope_directives::{DirectivePlace, ScopeDirective, advance_scope};
@@ -310,24 +310,16 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> QuotedExpansionCtx for ScopeS
         }
     }
 
+    fn directive_place(&mut self) -> DirectivePlace {
+        DirectivePlace::ModuleBody
+    }
+
     fn apply_scope_directive(
         &mut self,
         scope: ScopeSnapshot,
-        directive: &ScopeForm,
+        directive: &Directive,
     ) -> Result<DirectedScope, FatalError> {
-        advance_scope(
-            ScopeDirective {
-                world: &mut *self.world,
-                telemetry: self.telemetry,
-                current_module: self.current_module,
-                source_owner: self.source_owner,
-                place: DirectivePlace::ModuleBody,
-                reads: &mut self.reads,
-                namespace: scope.namespace(),
-            },
-            scope,
-            directive,
-        )
+        advance_scope(self.scope_directive(scope.namespace()), scope, directive)
     }
 
     fn expansion_context(&mut self) -> &mut ExpansionContext {
@@ -874,9 +866,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
                         self.reserve_local_callable(&head.name, head.arity, head.is_macro, true);
                     }
                 }
-                ScopeForm::Alias(_)
-                | ScopeForm::Import(_)
-                | ScopeForm::Require(_)
+                ScopeForm::Directive(_)
                 | ScopeForm::CompilerService(_)
                 | ScopeForm::Overridable(_)
                 | ScopeForm::Statement(_)
@@ -1320,23 +1310,44 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         self.apply_ordered_forms(&surface.forms, context)
     }
 
-    fn apply_directive(&mut self, form: &ScopeForm) -> Result<Option<JobEffects>, FatalError> {
-        self.direct_scope(|directive| directive.apply(form))
-    }
-
-    fn direct_scope<R>(&mut self, direct: impl FnOnce(&mut ScopeDirective<'_, T>) -> R) -> R {
-        let mut directive = ScopeDirective {
+    fn scope_directive(&mut self, namespace: Namespace) -> ScopeDirective<'_, T> {
+        ScopeDirective {
             world: &mut *self.world,
             telemetry: self.telemetry,
             current_module: self.current_module,
             source_owner: self.source_owner,
             place: DirectivePlace::ModuleBody,
             reads: &mut self.reads,
-            namespace: self.namespace,
+            namespace,
+        }
+    }
+
+    /// Binds the names `written` brings in for the `defimpl`s below it, which
+    /// are found before the module they stand in is defined. A target that only
+    /// running code can name brings in none here, as a `use` does not.
+    fn bind_names_of_directive(&mut self, written: &DirectiveForm) -> Result<(), FatalError> {
+        let scope = ScopeSnapshot::module(self.current_module, self.namespace);
+        if let DirectiveRead::Ready(directive) = self.directive_in(&written.source, scope, 0)? {
+            let mut application = self.scope_directive(self.namespace);
+            application.bind_module_names(&directive)?;
+            self.namespace = application.namespace;
+        }
+        Ok(())
+    }
+
+    fn apply_directive(&mut self, written: &DirectiveForm) -> Result<Option<JobEffects>, FatalError> {
+        let scope = ScopeSnapshot::module(self.current_module, self.namespace);
+        let directive = match self.directive_in(&written.source, scope, 0)? {
+            DirectiveRead::Ready(directive) => directive,
+            DirectiveRead::Blocked(effects) => return Ok(Some(*effects)),
         };
-        let result = direct(&mut directive);
-        self.namespace = directive.namespace;
-        result
+        match self.apply_scope_directive(scope, &directive)? {
+            DirectedScope::Moved(scope) => {
+                self.namespace = scope.namespace();
+                Ok(None)
+            }
+            DirectedScope::Blocked(effects) => Ok(Some(*effects)),
+        }
     }
 
     fn apply_scope_form(
@@ -1345,7 +1356,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         context: &FragmentPublicationContext,
     ) -> Result<Option<JobEffects>, FatalError> {
         match form {
-            ScopeForm::Alias(_) | ScopeForm::Import(_) | ScopeForm::Require(_) => self.apply_directive(form),
+            ScopeForm::Directive(directive) => self.apply_directive(directive),
             ScopeForm::CompilerService(service) => self.apply_compiler_service(service, context),
             ScopeForm::Overridable(overridable) => {
                 self.mark_overridable(overridable)?;
@@ -1927,6 +1938,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         body: &ScopeSurface,
     ) -> Result<Option<JobEffects>, FatalError> {
         let outer_namespace = self.namespace;
+        let outer_module = std::mem::replace(&mut self.current_module, module);
         let bound = self.bind_sibling_module_names(module, self.namespace, &body.forms);
         let result = match bound {
             Ok((namespace, definitions)) => {
@@ -1936,6 +1948,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             Err(error) => Err(error),
         };
         self.namespace = outer_namespace;
+        self.current_module = outer_module;
         result
     }
 
@@ -2009,9 +2022,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     ) -> Result<Option<JobEffects>, FatalError> {
         for (form, definition) in body.forms.iter().zip(definitions) {
             match form {
-                ScopeForm::Alias(_) | ScopeForm::Require(_) => {
-                    self.direct_scope(|directive| directive.bind_module_names(form))?;
-                }
+                ScopeForm::Directive(directive) => self.bind_names_of_directive(directive)?,
                 ScopeForm::ProtocolImpl(impl_form) => {
                     if let Some(blocked) = self.register_protocol_impl(impl_form)? {
                         return Ok(Some(blocked));

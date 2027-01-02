@@ -317,9 +317,8 @@ differently because one is constant and one varies per call.
 scope at that position and the place the name is written (`env_at`, cached per
 `Namespace` and `CallSite`), so an `alias` earlier in the body shows in
 `__ENV__.aliases`, `__ENV__.line` is the line of the name and
-`__ENV__.function` is the definition itself. `__MODULE__` is the module's atom
-the same way, and `__DIR__` is the directory of the file the name is written in
-(`CallSite::directory`). Fixture `02578` holds `__DIR__`. The env is a `%Macro.Env{}` (below). (`decode_expr` decodes a raw
+`__ENV__.function` is the definition itself. `__DIR__` is the directory of the
+file the name is written in (`CallSite::directory`). Fixture `02578` holds `__DIR__`. The env is a `%Macro.Env{}` (below). (`decode_expr` decodes a raw
 map value as a map literal, so the spliced env map decodes as source.) Neither
 is bound in the namespace.
 
@@ -334,8 +333,9 @@ A module attribute is a splice too, bound as `"@name"` when the module sets it
 so the expander recognizes its `{:@, _, [{name, _, nil}]}` shape and splices
 the binding in force, or warns and reads `nil` when there is none.
 
-`__MODULE__` is the atom the definition's module is in value position (`World::module_atom_value`), and nil
-in a definition outside any module. Code a macro quotes is expanded in the
+`__MODULE__` is the atom the enclosing module is in value position
+(`World::module_atom_value`), and nil outside any module. `expand_cursor`
+answers it for every expansion, a module body's as well as a definition's. Code a macro quotes is expanded in the
 function it lands in, so a quoted `__MODULE__` names the module that called the
 macro. The atom stands wherever a module can:
 
@@ -346,8 +346,9 @@ macro. The atom stands wherever a module can:
   `decode_module_target` reads a module atom there as that exact module.
 - as the first segment of an alias, `__MODULE__.Inner` or `%__MODULE__.Inner{}`:
   the alias expands to the atom of the nested module
-  (`fold_module_atom_alias`). `alias __MODULE__.Inner` as a directive is not
-  read yet.
+  (`fold_module_atom_alias`);
+- as the target of `alias`, `import` or `require`, alone, before `.Inner` or
+  before a group (modules.md, "A directive's target is code").
 
 A clause head's parameters are patterns and expand as the patterns of a `case`
 clause do (`FunctionSourceExpander::expand_signature`), so a splice in a head
