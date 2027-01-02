@@ -12,7 +12,7 @@ use crate::source::{SourceMap, Span};
 use super::namespace::ENCLOSING_MODULE;
 use super::quoted_expander::{attribute_read_name, variable_name};
 use super::quoted_function::{
-    decode_module_target, decode_spec_decl, decode_standalone_expr, module_atom, module_target,
+    decode_module_target, decode_spec_decl, decode_standalone_expr, is_alias, module_atom, names_a_module, source_text,
 };
 use super::source::{QuotedAstNode, QuotedSourceCursor, QuotedSourceError, QuotedSourceMetadata, QuotedSourceRoot};
 use super::source_diagnostics::defined_as_another_kind;
@@ -57,9 +57,7 @@ pub(crate) fn is_scope_definition_head(head: &str) -> bool {
 
 #[derive(Debug, Clone)]
 pub enum ScopeForm {
-    Alias(AliasForm),
-    Import(ImportForm),
-    Require(ImportForm),
+    Directive(DirectiveForm),
     CompilerService(CompilerServiceForm),
     Function(FunctionForm),
     /// A protocol's `def name(args)`: a function its implementations define.
@@ -123,6 +121,24 @@ pub enum BareValue {
     Literal,
     Variable(AtomName),
     Attribute(String),
+}
+
+/// An `alias`, `import` or `require` as written. What its target names is
+/// known only in the scope it stands in, so it is read there, once the target
+/// has been expanded (`read_directive`).
+#[derive(Debug, Clone)]
+pub struct DirectiveForm {
+    pub source: QuotedSourceRoot,
+    pub span: Span,
+}
+
+/// What a directive says once its target is expanded. `import Foo.{A, B}` is
+/// one import per member, and `require` reads the same way.
+#[derive(Debug, Clone)]
+pub enum Directive {
+    Alias(AliasForm),
+    Import(Vec<ImportForm>),
+    Require(Vec<ImportForm>),
 }
 
 /// One `alias`: the module a name stands for. `alias Foo.{A, B}` binds one
@@ -856,9 +872,10 @@ fn build_form(source: QuotedSourceRoot, sources: &SourceMap) -> Result<ScopeForm
         None => return Err(QuotedSourceError::new("expected quoted item AST node")),
     };
     match head.as_str() {
-        "alias" | "import" | "require" => {
-            Ok(read_scope_directive(&source, sources)?.expect("a directive head reads as a directive"))
-        }
+        head if is_scope_directive_head(head) => Ok(ScopeForm::Directive(DirectiveForm {
+            span: surface_span(&source, sources)?,
+            source,
+        })),
         head if is_scope_definition_head(head) => Ok(ScopeForm::MacroCall(MacroCallForm {
             span: surface_span(&source, sources)?,
             source,
@@ -959,7 +976,7 @@ pub(crate) fn attribute_symbol(name: &str) -> String {
 
 /// A struct literal or pattern that code runs, and where it is written.
 pub(crate) struct WrittenStruct {
-    pub(crate) module: crate::ast::ModuleTarget,
+    pub(crate) module: ModuleTarget,
     pub(crate) span: Option<Span>,
 }
 
@@ -1000,8 +1017,7 @@ fn struct_module_written(
     name: &QuotedSourceCursor,
     enclosing: Option<&ModuleName>,
     sources: &SourceMap,
-) -> Result<Option<crate::ast::ModuleTarget>, QuotedSourceError> {
-    use crate::ast::ModuleTarget;
+) -> Result<Option<ModuleTarget>, QuotedSourceError> {
     if let Some(module) = module_atom(name) {
         return Ok(Some(ModuleTarget::Exact(module)));
     }
@@ -1231,97 +1247,210 @@ fn decode_type_alias(
     })
 }
 
-/// The `alias`, `import` or `require` a quoted node is, or `None` for any
-/// other node.
-pub(crate) fn read_scope_directive(
+/// The heads of the three forms that move a scope forward.
+pub(crate) fn is_scope_directive_head(head: &str) -> bool {
+    matches!(head, "alias" | "import" | "require")
+}
+
+/// The target of the directive `source`: the code that names its module.
+pub(crate) fn directive_target(
     source: &QuotedSourceRoot,
     sources: &SourceMap,
-) -> Result<Option<ScopeForm>, QuotedSourceError> {
-    let Some(head) = surface_head_name(source, sources)? else {
-        return Ok(None);
+) -> Result<QuotedSourceCursor, QuotedSourceError> {
+    expect_surface_node(source, sources)?
+        .tail
+        .list_iter()
+        .next()
+        .transpose()?
+        .ok_or_else(|| QuotedSourceError::new("a directive has a target"))
+}
+
+/// Reads the directive `written`, whose target expanded to `target`.
+pub(crate) fn read_directive(
+    written: &QuotedSourceRoot,
+    target: &QuotedSourceCursor,
+    sources: &SourceMap,
+) -> Result<Directive, QuotedSourceError> {
+    let node = expect_surface_node(written, sources)?;
+    let head = node.head.atom_name()?;
+    let target = DirectiveTarget {
+        head: &head,
+        written: directive_target(written, sources)?,
+        expanded: target.clone(),
+        expansion: node.meta.var_counter()?,
+        span: node.span.unwrap_or(Span::DUMMY),
     };
+    let options = node.tail.list_iter().nth(1).transpose()?;
     match head.as_str() {
-        "alias" => parse_alias_form(source.clone(), sources).map(|form| Some(ScopeForm::Alias(form))),
-        "import" => parse_import_form(source.clone(), sources).map(|form| Some(ScopeForm::Import(form))),
-        "require" => parse_import_form(source.clone(), sources).map(|form| Some(ScopeForm::Require(form))),
-        _ => Ok(None),
+        "alias" => read_alias(&target, options.as_ref(), sources).map(Directive::Alias),
+        "import" => read_imports(&target, options.as_ref(), sources).map(Directive::Import),
+        "require" => read_imports(&target, options.as_ref(), sources).map(Directive::Require),
+        other => unreachable!("`{other}` is no directive"),
     }
 }
 
-fn parse_alias_form(source: QuotedSourceRoot, sources: &SourceMap) -> Result<AliasForm, QuotedSourceError> {
-    let node = expect_surface_node(&source, sources)?;
-    let span = node.span.unwrap_or(Span::DUMMY);
-    let mut args = node.tail.list_iter();
-    let Some(target) = args.next().transpose()? else {
-        return Err(QuotedSourceError::new("alias expects a target path"));
-    };
-    let as_name = match args.next().transpose()? {
-        Some(options) => parse_alias_keyword_args(&options, sources)?,
+/// A directive's target, with what an error about it has to say.
+struct DirectiveTarget<'a> {
+    head: &'a str,
+    written: QuotedSourceCursor,
+    expanded: QuotedSourceCursor,
+    /// The macro expansion that wrote the directive, if one did.
+    expansion: Option<VarCounter>,
+    span: Span,
+}
+
+impl DirectiveTarget<'_> {
+    /// The modules the target names: one, or a group's members. The flag says
+    /// that it is a group.
+    fn modules(&self, sources: &SourceMap) -> Result<(Vec<ModuleTarget>, bool), QuotedSourceError> {
+        let Some((prefix, members)) = alias_group(&self.expanded, sources)? else {
+            return Ok((vec![self.module(&self.expanded, &self.written, sources)?], false));
+        };
+        let prefix = self.module(&prefix, &prefix, sources)?;
+        let modules = members
+            .iter()
+            .map(|member| {
+                if !is_alias(member, sources)? {
+                    return Err(self.names_no_module(member, sources)?);
+                }
+                Ok(member_of(&prefix, parse_alias_segments(member, sources)?))
+            })
+            .collect::<Result<_, _>>()?;
+        Ok((modules, true))
+    }
+
+    fn module(
+        &self,
+        code: &QuotedSourceCursor,
+        written: &QuotedSourceCursor,
+        sources: &SourceMap,
+    ) -> Result<ModuleTarget, QuotedSourceError> {
+        if names_a_module(code, sources)? {
+            decode_module_target(code, sources)
+        } else {
+            Err(self.names_no_module(written, sources)?)
+        }
+    }
+
+    fn names_no_module(
+        &self,
+        written: &QuotedSourceCursor,
+        sources: &SourceMap,
+    ) -> Result<QuotedSourceError, QuotedSourceError> {
+        let got = written_text(written, sources)?;
+        Ok(QuotedSourceError::user(
+            crate::diag::codes::RESOLVE_DIRECTIVE_TARGET,
+            Some(self.span),
+            format!(
+                "invalid argument for {}, expected a compile time atom or alias, got: {got}",
+                self.head
+            ),
+        ))
+    }
+}
+
+/// The module `member` is under `prefix`. A `nil` prefix, which `__MODULE__`
+/// is outside any module, adds nothing, as in Elixir's `Module.concat/2`.
+fn member_of(prefix: &ModuleTarget, member: Vec<String>) -> ModuleTarget {
+    match prefix {
+        ModuleTarget::Exact(module) if module.atom_name() == "nil" => {
+            ModuleTarget::Exact(ModuleName::from_segments(member))
+        }
+        _ => prefix.clone().descendant(member),
+    }
+}
+
+/// `code` as the source has it, or the value itself when it is a literal,
+/// which carries no position.
+fn written_text(code: &QuotedSourceCursor, sources: &SourceMap) -> Result<String, QuotedSourceError> {
+    match code.ast_node(sources)?.and_then(|node| node.span) {
+        Some(span) if !span.is_dummy() => Ok(source_text(sources, span)),
+        _ => code.inspect(),
+    }
+}
+
+fn read_alias(
+    target: &DirectiveTarget<'_>,
+    options: Option<&QuotedSourceCursor>,
+    sources: &SourceMap,
+) -> Result<AliasForm, QuotedSourceError> {
+    let as_name = match options {
+        Some(options) => parse_alias_keyword_args(options, sources)?,
         None => None,
     };
-    let bindings = match alias_group(&target, sources)? {
-        Some((prefix, members)) => members
-            .into_iter()
-            .map(|member| AliasBinding {
-                module: prefix.clone().descendant(member),
-                as_name: None,
-            })
-            .collect(),
-        None => vec![AliasBinding {
-            module: written_module(&target, sources)?,
-            as_name,
-        }],
-    };
+    let (modules, is_group) = target.modules(sources)?;
+    if is_group && as_name.is_some() {
+        return Err(QuotedSourceError::user(
+            crate::diag::codes::RESOLVE_ALIAS_NAME,
+            Some(target.span),
+            ":as option is not supported by multi-alias call",
+        ));
+    }
+    let bindings = modules
+        .into_iter()
+        .map(|module| AliasBinding {
+            module,
+            as_name: as_name.clone(),
+        })
+        .collect();
     Ok(AliasForm {
         bindings,
-        expansion: node.meta.var_counter()?,
-        span,
+        expansion: target.expansion.clone(),
+        span: target.span,
     })
 }
 
-/// The prefix and members of `alias Prefix.{Member, ...}`, when `target` is
-/// that group.
-#[allow(clippy::type_complexity)]
-fn alias_group(
+/// The prefix and members of `Prefix.{Member, ...}`, when `target` is that
+/// group.
+pub(crate) fn alias_group(
     target: &QuotedSourceCursor,
     sources: &SourceMap,
-) -> Result<Option<(ModuleTarget, Vec<Vec<String>>)>, QuotedSourceError> {
+) -> Result<Option<(QuotedSourceCursor, Vec<QuotedSourceCursor>)>, QuotedSourceError> {
     let Some(node) = target.ast_node(sources)? else {
         return Ok(None);
     };
     let Some(callee) = node.head.ast_node(sources)? else {
         return Ok(None);
     };
-    if callee.head.atom_name()? != "." {
+    if callee.head.root().value_kind() != fz_runtime::any_value::ValueKind::ATOM || callee.head.atom_name()? != "." {
         return Ok(None);
     }
-    let Some((prefix, _group)) = callee.tail.list_pair()? else {
-        return Err(QuotedSourceError::new("alias group expects a prefix"));
+    let Some((prefix, name)) = callee.tail.list_pair()? else {
+        return Ok(None);
     };
-    let members = node
-        .tail
-        .list_iter()
-        .map(|member| parse_alias_segments(&member?, sources))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(Some((written_module(&prefix, sources)?, members)))
+    if name.root().value_kind() != fz_runtime::any_value::ValueKind::ATOM || name.atom_name()? != "{}" {
+        return Ok(None);
+    }
+    Ok(Some((prefix, node.tail.list_items()?)))
 }
 
-fn parse_import_form(source: QuotedSourceRoot, sources: &SourceMap) -> Result<ImportForm, QuotedSourceError> {
-    let node = expect_surface_node(&source, sources)?;
-    let span = node.span.unwrap_or(Span::DUMMY);
-    let mut args = node.tail.list_iter();
-    let Some(target) = args.next().transpose()? else {
-        return Err(QuotedSourceError::new("import/require expects a target path"));
-    };
+fn read_imports(
+    target: &DirectiveTarget<'_>,
+    options: Option<&QuotedSourceCursor>,
+    sources: &SourceMap,
+) -> Result<Vec<ImportForm>, QuotedSourceError> {
+    let (modules, _) = target.modules(sources)?;
+    modules
+        .into_iter()
+        .map(|module| read_import(module, target, options, sources))
+        .collect()
+}
+
+fn read_import(
+    module: ModuleTarget,
+    target: &DirectiveTarget<'_>,
+    options: Option<&QuotedSourceCursor>,
+    sources: &SourceMap,
+) -> Result<ImportForm, QuotedSourceError> {
     let mut form = ImportForm {
-        module: written_module(&target, sources)?,
-        expansion: node.meta.var_counter()?,
+        module,
+        expansion: target.expansion.clone(),
         only: None,
         except: None,
         as_name: None,
-        span,
+        span: target.span,
     };
-    if let Some(options) = args.next().transpose()? {
+    if let Some(options) = options {
         for entry in options.list_iter() {
             let entry = entry?;
             if entry.tuple_arity() != Some(2) {
@@ -1846,15 +1975,6 @@ fn parse_module_name(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result
             .ok_or_else(|| QuotedSourceError::new("defmodule expects a module alias or a bare atom"));
     }
     Ok(ModuleName::from_segments(parse_alias_segments(cursor, sources)?))
-}
-
-/// The module an `__aliases__` node names in a directive.
-fn written_module(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<ModuleTarget, QuotedSourceError> {
-    match cursor.ast_node(sources)? {
-        Some(node) if node.head.atom_name()? == "__aliases__" => module_target(&node),
-        Some(_) => Err(QuotedSourceError::new("expected __aliases__ node")),
-        None => Err(QuotedSourceError::new("expected alias AST node")),
-    }
 }
 
 fn parse_alias_segments(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<Vec<String>, QuotedSourceError> {

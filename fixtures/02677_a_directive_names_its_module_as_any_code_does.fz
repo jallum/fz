@@ -1,0 +1,90 @@
+#---
+# purpose: "alias, import and require take whatever names a module where they stand: __MODULE__, a module inside it, an atom, a group, and in a function an attribute"
+# oracle: self
+# oracle.stamp: 478b158afa2ef2cc
+#---
+defmodule Quoted do
+  defmacro import_in(module) do
+    quote do
+      import unquote(module), only: [a: 0]
+      a()
+    end
+  end
+
+  defmacro import_callers() do
+    quote do
+      import __MODULE__.In, only: [a: 0]
+      a()
+    end
+  end
+end
+
+defmodule M do
+  defmodule In do
+    def a(), do: :a
+    defmacro m(), do: :m
+  end
+
+  defmodule Other do
+    def b(), do: :b
+  end
+
+  alias __MODULE__, as: Me
+  alias __MODULE__.Later
+  alias :lists, as: L
+  require Quoted
+
+  @held M.In
+
+  def enclosing() do
+    import __MODULE__.In
+    require __MODULE__.In, as: Short
+    {a(), m(), Short.m()}
+  end
+
+  def grouped() do
+    import __MODULE__.{In, Other}
+    {a(), b()}
+  end
+
+  def renamed() do
+    alias __MODULE__.{In, Other}
+    alias __MODULE__.In, as: Z
+    {In.a(), Other.b(), Z.a(), Me.Other.b()}
+  end
+
+  def atoms() do
+    import :"Elixir.M.In", only: [a: 0]
+    require :lists
+    {a(), L.reverse([1, 2])}
+  end
+
+  def held() do
+    import @held
+    alias @held, as: H
+    {a(), H.a()}
+  end
+
+  def from_a_quote(), do: {Quoted.import_in(M.In), Quoted.import_callers()}
+
+  def later(), do: Later.l()
+
+  defmodule Later do
+    def l(), do: :l
+  end
+end
+
+defmodule Top do
+  def t(), do: :top
+end
+
+# Outside any module __MODULE__ is nil, which adds nothing to a name.
+alias __MODULE__.{Top, M}
+IO.inspect(Top.t())
+IO.inspect(M.enclosing())
+IO.inspect(M.grouped())
+IO.inspect(M.renamed())
+IO.inspect(M.atoms())
+IO.inspect(M.held())
+IO.inspect(M.from_a_quote())
+IO.inspect(M.later())

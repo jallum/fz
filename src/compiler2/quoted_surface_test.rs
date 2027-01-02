@@ -1,9 +1,10 @@
 use super::quoted_surface::{
-    ProtocolForm, ScopeForm, definition_name_span, read_compiler_fragment_surface, read_protocol_body_surface,
-    read_protocol_impl_body_surface, read_scope_surface,
+    Directive, ProtocolForm, ScopeForm, definition_name_span, directive_target, read_compiler_fragment_surface,
+    read_directive, read_protocol_body_surface, read_protocol_impl_body_surface, read_scope_surface,
 };
 use super::{CodeMap, parse_quoted_program};
 use crate::compiler2::quoted_function::derive_function_surface;
+use crate::source::SourceMap;
 use crate::telemetry::ConfiguredTelemetry;
 
 fn parse_code(code: &CodeMap, owner: super::SourceOwner, tel: &ConfiguredTelemetry) -> super::QuotedSourceRoot {
@@ -239,6 +240,16 @@ fn compiler2_quoted_surface_rejects_nested_when_definition_heads() {
     assert!(error.to_string().contains("nested `when` guards"), "{error}");
 }
 
+/// The directive `form` holds, whose target is an alias path and so names its
+/// module without being expanded.
+fn directive_as_written(form: &ScopeForm, sources: &SourceMap) -> Directive {
+    let ScopeForm::Directive(written) = form else {
+        panic!("expected a directive, got {form:?}");
+    };
+    let target = directive_target(&written.source, sources).expect("a directive has a target");
+    read_directive(&written.source, &target, sources).expect("an alias path names a module")
+}
+
 #[test]
 fn compiler2_quoted_surface_reads_alias_as_keyword_value() {
     let tel = ConfiguredTelemetry::new();
@@ -249,13 +260,13 @@ fn compiler2_quoted_surface_reads_alias_as_keyword_value() {
 
     let surface = read_scope_surface(&root, &code.source_map().borrow()).expect("surface read");
 
-    match &surface.forms[0] {
-        ScopeForm::Alias(alias) => {
+    match directive_as_written(&surface.forms[0], &code.source_map().borrow()) {
+        Directive::Alias(alias) => {
             assert_eq!(alias.bindings.len(), 1);
             assert_eq!(alias.bindings[0].module.to_string(), "Utf8");
             assert_eq!(alias.bindings[0].as_name.as_deref(), Some("U"));
         }
-        other => panic!("expected alias form, got {other:?}"),
+        other => panic!("expected an alias, got {other:?}"),
     }
 }
 
@@ -731,13 +742,21 @@ fn compiler2_quoted_surface_reads_an_alias_group_and_the_import_options() {
 
     let surface = read_scope_surface(&root, &code.source_map().borrow()).expect("surface read");
 
+    let directives: Vec<_> = surface
+        .forms
+        .iter()
+        .map(|form| directive_as_written(form, &code.source_map().borrow()))
+        .collect();
     let [
-        ScopeForm::Alias(alias),
-        ScopeForm::Import(import),
-        ScopeForm::Require(require),
-    ] = surface.forms.as_slice()
+        Directive::Alias(alias),
+        Directive::Import(imports),
+        Directive::Require(requires),
+    ] = directives.as_slice()
     else {
-        panic!("expected alias, import and require forms, got {:?}", surface.forms);
+        panic!("expected an alias, an import and a require, got {directives:?}");
+    };
+    let ([import], [require]) = (imports.as_slice(), requires.as_slice()) else {
+        panic!("each names one module, got {imports:?} and {requires:?}");
     };
     let bound: Vec<_> = alias
         .bindings

@@ -1439,7 +1439,7 @@ fn rescue_exception(
     )))
 }
 
-fn source_text(sources: &SourceMap, span: Span) -> String {
+pub(super) fn source_text(sources: &SourceMap, span: Span) -> String {
     if span == Span::DUMMY {
         return String::new();
     }
@@ -2987,11 +2987,11 @@ pub(crate) fn module_atom(cursor: &QuotedSourceCursor) -> Option<ModuleName> {
 
 /// Whether the name position of a `%Name{}` holds a module: an alias as
 /// written, or the atom of one.
-fn names_a_module(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<bool, QuotedSourceError> {
+pub(super) fn names_a_module(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<bool, QuotedSourceError> {
     Ok(module_atom(cursor).is_some() || is_alias(cursor, sources)?)
 }
 
-fn is_alias(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<bool, QuotedSourceError> {
+pub(super) fn is_alias(cursor: &QuotedSourceCursor, sources: &SourceMap) -> Result<bool, QuotedSourceError> {
     let Some(node) = cursor.ast_node(sources)? else {
         return Ok(false);
     };

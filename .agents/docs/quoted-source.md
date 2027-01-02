@@ -134,6 +134,8 @@ authority. See [`canonical-form`](canonical-form.md#canonbackendprogram).
   name like any other expression, and decoding then takes an alias or a
   module's atom, or in a pattern a variable, `_` or a pin; anything else is a
   `parse/struct-name` error. `fixtures/02679_*` checks these against Elixir.
+- `Prefix.{A, B}`, the group a directive takes, quotes as Elixir does: a call
+  of `{:., meta, [Prefix, :{}]}` on the members (`finish_alias_group`).
 - Keyword items are ordinary 2-tuples inside lists.
 - FZ `extern` items are quoted as `{:extern, meta, [abi_binary, options_map]}`.
   `options_map` carries the symbol `name`, `variadic`, and token payloads for

@@ -223,7 +223,9 @@ must be compiled for the runtime dispatch to find it. The impl is the unit of
 demand, not the arbitrarily-named module it sits inside, and its lexical host is
 never pulled. The scan that records it reads the protocol's and target's names
 through the `alias`es and `require`s written above the `defimpl`, in order
-(`ScopeDirective::bind_module_names`). The index is read unconditionally, so a `defimpl` scoped later
+(`ScopeDirective::bind_module_names`), each expanded in the module it stands in
+(fixture `02680`). A name that only running code can give, from a `use` or a
+macro in the directive's target, is not read there. The index is read unconditionally, so a `defimpl` scoped later
 re-wakes the callsite. There is **no** receiver-type module-name scan: a protocol
 call always names the protocol, and that reference scopes its co-located
 `defimpl`s, so built-in impls ride in on the protocol. A

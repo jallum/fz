@@ -14,15 +14,16 @@ use super::identity::{FunctionId, ModuleId};
 use super::jobs::is_guard_expr;
 use super::macro_run::{ExpansionAnswer, ExpansionRequest, MacroExpansion, MacroRun, MacroWarning};
 use super::module_interface::{InterfaceRequester, ReferencingCall};
-use super::namespace::{BareCallable, NamespaceSymbol};
+use super::namespace::{BareCallable, ENCLOSING_MODULE, NamespaceSymbol};
 use super::pull::{ProductKey, ProductSessions, ProductValue};
 use super::quote_imports::{QuoteSite, annotated_definition_head, annotated_parts, is_definition_head};
-use super::quoted_function::{decode_standalone_expr, module_target};
+use super::quoted_function::{decode_standalone_expr, is_alias, module_target};
 use super::quoted_surface::{
-    MacroCallForm, ScopeForm, ScopeSurface, is_scope_definition_head, read_compiler_fragment_surface,
-    read_scope_directive,
+    Directive, MacroCallForm, ScopeSurface, alias_group, directive_target, is_scope_definition_head,
+    is_scope_directive_head, read_compiler_fragment_surface, read_directive,
 };
 use super::scope::ScopeSnapshot;
+use super::scope_directives::DirectivePlace;
 use super::source::{
     ListItems, QuotedAstNode, QuotedSourceCursor, QuotedSourceError, QuotedSourceMetadata, QuotedSourceRoot,
 };
@@ -101,6 +102,12 @@ pub(crate) enum BodyWalk {
         expanded: Vec<Stored>,
         scope: ScopeSnapshot,
     },
+}
+
+/// What reading a directive in its scope came to.
+pub(crate) enum DirectiveRead {
+    Ready(Directive),
+    Blocked(Box<JobEffects>),
 }
 
 pub(crate) enum DirectedScope {
@@ -269,8 +276,11 @@ pub(crate) trait QuotedExpansionCtx {
     fn apply_scope_directive(
         &mut self,
         scope: ScopeSnapshot,
-        directive: &ScopeForm,
+        directive: &Directive,
     ) -> Result<DirectedScope, fz_engine::FatalError>;
+
+    /// What the code being expanded stands in, for the directives it holds.
+    fn directive_place(&mut self) -> DirectivePlace;
 
     fn lookup_current_module_macro(&mut self, scope: ScopeSnapshot, name: &str, arity: usize) -> Option<FunctionId>;
     /// A remote call that waits on `module` remembers who made it, so a stall
@@ -380,6 +390,12 @@ pub(crate) trait QuotedExpansionCtx {
                 if let Some(NamespaceSymbol::Splice(snippet)) = self.world().lookup_namespace(scope.namespace(), &name)
                 {
                     return Ok(ExpandedValue::Complete(snippet.root()));
+                }
+                if &*name == ENCLOSING_MODULE {
+                    let module = self.current_module();
+                    return Ok(ExpandedValue::Complete(
+                        self.world().module_atom_value(&owner.builder(), module),
+                    ));
                 }
                 if let Some(snippet) = self.environment_splice(&name, scope, node.span) {
                     return Ok(ExpandedValue::Complete(snippet.root()));
@@ -645,7 +661,7 @@ pub(crate) trait QuotedExpansionCtx {
             return self.expand_body_block(owner, cursor, node, scope, depth).map(Some);
         }
         if scope.is_body() && is_scope_directive_head(&head) {
-            return self.expand_lone_directive(owner, cursor, scope).map(Some);
+            return self.expand_lone_directive(owner, cursor, scope, depth).map(Some);
         }
         // What a definition holds is expanded with the function or the module it
         // defines, in the scope that has then been reached.
@@ -1078,7 +1094,7 @@ pub(crate) trait QuotedExpansionCtx {
         let mut expanded = Vec::with_capacity(statements.len());
         for (index, statement) in statements.iter().enumerate() {
             let is_last = index + 1 == statements.len();
-            let Some(directive) = self.read_directive(owner, statement)? else {
+            if !self.is_directive(statement)? {
                 *self.scope_handoff() = ScopeHandoff {
                     statement: Some(statement.root()),
                     scope: None,
@@ -1098,6 +1114,10 @@ pub(crate) trait QuotedExpansionCtx {
                     scope = handed;
                 }
                 continue;
+            }
+            let directive = match self.directive_in(&owner.subroot(statement.root()), scope, depth)? {
+                DirectiveRead::Ready(directive) => directive,
+                DirectiveRead::Blocked(effects) => return Ok(BodyWalk::Blocked(effects)),
             };
             let module = self.directive_module(scope, &directive);
             match self.apply_scope_directive(scope, &directive)? {
@@ -1191,10 +1211,12 @@ pub(crate) trait QuotedExpansionCtx {
         owner: &QuotedSourceRoot,
         cursor: &QuotedSourceCursor,
         scope: ScopeSnapshot,
+        depth: usize,
     ) -> Result<ExpandedValue, fz_engine::FatalError> {
-        let directive = self
-            .read_directive(owner, cursor)?
-            .expect("the head says this is a directive");
+        let directive = match self.directive_in(&owner.subroot(cursor.root()), scope, depth)? {
+            DirectiveRead::Ready(directive) => directive,
+            DirectiveRead::Blocked(effects) => return Ok(ExpandedValue::Blocked(effects)),
+        };
         let module = self.directive_module(scope, &directive);
         match self.apply_scope_directive(scope, &directive)? {
             DirectedScope::Moved(_) => {}
@@ -1206,31 +1228,105 @@ pub(crate) trait QuotedExpansionCtx {
         ))
     }
 
-    fn read_directive(
+    fn is_directive(&mut self, statement: &QuotedSourceCursor) -> Result<bool, fz_engine::FatalError> {
+        let source_map = self.world().source_map();
+        let node = statement.ast_node(&source_map.borrow()).map_err(|error| {
+            emit_internal_surface_error(self.telemetry(), format!("body statement read failed: {error}"))
+        })?;
+        Ok(node.is_some_and(|node| {
+            node.head.root().value_kind() == ValueKind::ATOM
+                && is_list_like(&node.tail)
+                && node.head.atom_name().is_ok_and(|name| is_scope_directive_head(&name))
+        }))
+    }
+
+    /// Reads the directive `written` in the scope it stands in. Its target is
+    /// expanded there first, so that code such as `__MODULE__.In` has become
+    /// the module it names.
+    fn directive_in(
+        &mut self,
+        written: &QuotedSourceRoot,
+        scope: ScopeSnapshot,
+        depth: usize,
+    ) -> Result<DirectiveRead, fz_engine::FatalError> {
+        let source_map = self.world().source_map();
+        let target = directive_target(written, &source_map.borrow())
+            .map_err(|error| emit_surface_read_error(self.telemetry(), "directive read failed", &error))?;
+        let target = match self.expand_directive_target(written, &target, scope, depth)? {
+            ExpandedValue::Complete(target) => written.subroot(target),
+            ExpandedValue::Blocked(effects) => return Ok(DirectiveRead::Blocked(effects)),
+        };
+        read_directive(written, &target.cursor(), &source_map.borrow())
+            .map(DirectiveRead::Ready)
+            .map_err(|error| emit_surface_read_error(self.telemetry(), "directive read failed", &error))
+    }
+
+    /// An alias path stays as it is written, since each directive resolves one
+    /// by its own rule. Of a group, the prefix is the code to expand. An
+    /// attribute in a module's body has no value until the body runs, so it
+    /// names nothing there.
+    fn expand_directive_target(
         &mut self,
         owner: &QuotedSourceRoot,
-        statement: &QuotedSourceCursor,
-    ) -> Result<Option<ScopeForm>, fz_engine::FatalError> {
+        target: &QuotedSourceCursor,
+        scope: ScopeSnapshot,
+        depth: usize,
+    ) -> Result<ExpandedValue, fz_engine::FatalError> {
         let source_map = self.world().source_map();
-        let Some(node) = statement.ast_node(&source_map.borrow()).map_err(|error| {
-            emit_internal_surface_error(self.telemetry(), format!("body statement read failed: {error}"))
-        })?
-        else {
-            return Ok(None);
+        let read_error = |error: QuotedSourceError| {
+            emit_surface_read_error(self.telemetry(), "directive target read failed", &error)
         };
-        let is_directive = node.head.root().value_kind() == ValueKind::ATOM
-            && is_list_like(&node.tail)
-            && node.head.atom_name().is_ok_and(|name| is_scope_directive_head(&name));
-        if !is_directive {
-            return Ok(None);
+        let Some(node) = target.ast_node(&source_map.borrow()).map_err(read_error)? else {
+            return Ok(ExpandedValue::Complete(target.root()));
+        };
+        if let Some((prefix, _)) = alias_group(target, &source_map.borrow()).map_err(read_error)? {
+            return self.expand_group_prefix(owner, &node, &prefix, scope, depth);
         }
-        let root = owner.subroot(statement.root());
-        read_scope_directive(&root, &source_map.borrow())
-            .map_err(|error| emit_surface_read_error(self.telemetry(), "body directive read failed", &error))
+        let is_attribute = attribute_read_name(&node, &source_map.borrow())
+            .map_err(read_error)?
+            .is_some();
+        let is_path =
+            is_alias(target, &source_map.borrow()).map_err(read_error)? && !self.starts_with_a_node(&node.tail)?;
+        if is_path || (is_attribute && self.directive_place() == DirectivePlace::ModuleBody) {
+            return Ok(ExpandedValue::Complete(target.root()));
+        }
+        self.expand_cursor(owner, target, scope, depth)
+    }
+
+    fn expand_group_prefix(
+        &mut self,
+        owner: &QuotedSourceRoot,
+        group: &QuotedAstNode,
+        prefix: &QuotedSourceCursor,
+        scope: ScopeSnapshot,
+        depth: usize,
+    ) -> Result<ExpandedValue, fz_engine::FatalError> {
+        let prefix = match self.expand_directive_target(owner, prefix, scope, depth)? {
+            ExpandedValue::Complete(prefix) => prefix,
+            blocked @ ExpandedValue::Blocked(_) => return Ok(blocked),
+        };
+        let source_map = self.world().source_map();
+        let callee = group
+            .head
+            .ast_node(&source_map.borrow())
+            .ok()
+            .flatten()
+            .expect("a group is a call of `.{}`");
+        let builder = owner.builder();
+        let callee = builder.tuple(&[
+            callee.head.root(),
+            callee.meta.root(),
+            builder.list(&[prefix, builder.atom("{}")]),
+        ]);
+        Ok(ExpandedValue::Complete(builder.tuple(&[
+            callee,
+            group.meta.root(),
+            group.tail.root(),
+        ])))
     }
 
     /// The module the directive names, which is the value of the statement.
-    fn directive_module(&mut self, scope: ScopeSnapshot, directive: &ScopeForm) -> ModuleId {
+    fn directive_module(&mut self, scope: ScopeSnapshot, directive: &Directive) -> ModuleId {
         super::scope_directives::directive_module(self.world(), scope.namespace(), directive)
     }
 
@@ -2408,11 +2504,6 @@ fn stamp_span_fallback(
 /// Whether `node` is a `quote(...)` call, the same shape `expand_ast_call`
 /// recognizes as its own boundary: a call node (its tail is an argument
 /// list, not a variable context) whose head atom is literally `quote`.
-/// The heads of the three forms that move a scope forward.
-fn is_scope_directive_head(head: &str) -> bool {
-    matches!(head, "alias" | "import" | "require")
-}
-
 fn is_quote_call(node: &QuotedAstNode) -> Result<bool, QuotedSourceError> {
     if node.head.root().value_kind() != ValueKind::ATOM {
         return Ok(false);

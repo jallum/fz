@@ -78,13 +78,11 @@ impl ModuleName {
         self.segments.last().expect("ModuleName invariant: non-empty")
     }
 
-    /// Display spelling used by current IR/debug output. Do not use this as
-    /// the source of truth when a typed `ModuleName` is available.
+    /// Display spelling used by current IR/debug output: what `inspect` gives
+    /// for the module's atom. Do not use this as the source of truth when a
+    /// typed `ModuleName` is available.
     pub fn dotted(&self) -> String {
-        match self.root {
-            Root::Elixir => self.segments.join("."),
-            Root::Bare => format!(":{}", self.segments[0]),
-        }
+        crate::any_value::debug::atom_literal(&self.atom_name())
     }
 
     /// The atom this module name is in value position: `Foo.Bar` is the atom

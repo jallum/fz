@@ -4985,9 +4985,7 @@ fn code_surface_function_match(
             }
             ScopeForm::Statement(_)
             | ScopeForm::Bare(_)
-            | ScopeForm::Alias(_)
-            | ScopeForm::Import(_)
-            | ScopeForm::Require(_)
+            | ScopeForm::Directive(_)
             | ScopeForm::Callback(_)
             | ScopeForm::Module(_)
             | ScopeForm::Protocol(_)

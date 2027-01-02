@@ -10,7 +10,7 @@ use super::super::quoted_expander::{
     emit_internal_surface_error, emit_surface_read_error,
 };
 use super::super::quoted_surface::{
-    ScopeForm, is_function_body_section, is_function_definition_head, read_compiler_fragment_surface,
+    Directive, is_function_body_section, is_function_definition_head, read_compiler_fragment_surface,
     read_scope_surface,
 };
 use super::super::scope::ScopeSnapshot;
@@ -500,8 +500,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> QuotedExpansionCtx for Functi
 
     /// `__ENV__` is the env at the position the name is read, so it is
     /// projected from the scope the expansion has reached and from where the
-    /// name is written. `__DIR__` is the directory of that file, and
-    /// `__MODULE__` is the module's atom.
+    /// name is written. `__DIR__` is the directory of that file.
     fn environment_splice(&mut self, name: &str, scope: ScopeSnapshot, span: Option<Span>) -> Option<QuotedSourceRoot> {
         match name {
             "__ENV__" => Some(self.env_at(scope, self.site_of(span))),
@@ -509,27 +508,25 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> QuotedExpansionCtx for Functi
                 let directory = self.declared.builder().utf8_binary(self.site_of(span).directory());
                 Some(self.declared.subroot(directory))
             }
-            "__MODULE__" => Some(
-                self.declared.subroot(
-                    self.world
-                        .module_atom_value(&self.declared.builder(), self.current_module),
-                ),
-            ),
             _ => None,
         }
+    }
+
+    fn directive_place(&mut self) -> DirectivePlace {
+        DirectivePlace::of_body(self.world, self.function)
     }
 
     fn apply_scope_directive(
         &mut self,
         scope: ScopeSnapshot,
-        directive: &ScopeForm,
+        directive: &Directive,
     ) -> Result<DirectedScope, FatalError> {
         let source_owner = self
             .world
             .function_source(self.function)
             .expect("a function being expanded has its source")
             .owner;
-        let place = DirectivePlace::of_body(self.world, self.function);
+        let place = self.directive_place();
         advance_scope(
             ScopeDirective {
                 world: &mut *self.world,

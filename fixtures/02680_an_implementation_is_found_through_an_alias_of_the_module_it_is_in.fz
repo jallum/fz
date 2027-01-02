@@ -1,0 +1,31 @@
+#---
+# purpose: "a defimpl is found before the module it is in is defined, through aliases that name it by __MODULE__, a path inside it, or a group"
+# oracle: self
+# oracle.stamp: 9c90e060c1c2c699
+#---
+defmodule Box do
+  defprotocol Size do
+    def size(x)
+  end
+
+  defmodule In do
+    alias __MODULE__, as: Me
+    alias Box.{Size}
+    defstruct [:n]
+
+    defimpl Size, for: Me do
+      def size(b), do: b.n
+    end
+  end
+
+  alias __MODULE__.Size, as: S
+
+  defimpl S, for: Integer do
+    def size(n), do: n
+  end
+
+  def make(), do: %In{n: 7}
+end
+
+IO.inspect(Box.Size.size(5))
+IO.inspect(Box.Size.size(Box.make()))

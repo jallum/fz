@@ -16,13 +16,14 @@ use super::identity::{FunctionId, ModuleId};
 use super::module_interface::{InterfaceCallableKind, InterfaceRequester, ModuleInterfaceCallable};
 use super::namespace::{Namespace, NamespaceSymbol};
 use super::quoted_expander::DirectedScope;
-use super::quoted_surface::{AliasForm, CallableKind, ImportForm, ImportSelection, ScopeForm};
+use super::quoted_surface::{AliasForm, CallableKind, Directive, ImportForm, ImportSelection};
 use super::scope::ScopeSnapshot;
 use super::world::World;
 use fz_engine::FatalError;
 use fz_runtime::module_name::ALIAS_ATOM_ROOT;
+use fz_runtime::module_name::alias_spelling;
 
-/// What a scope form stands in, which says what is loaded when it applies.
+/// What a directive stands in, which says what is loaded when it applies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DirectivePlace {
     /// Code a module's body runs while the module is being defined. Nothing the
@@ -44,7 +45,7 @@ impl DirectivePlace {
     }
 }
 
-/// A scope form being applied to a namespace, with the world it reads and the
+/// A directive being applied to a namespace, with the world it reads and the
 /// place it stands: the module whose scope it is, and the source it came from.
 pub(crate) struct ScopeDirective<'a, T: crate::telemetry::Telemetry> {
     pub world: &'a mut World,
@@ -54,7 +55,7 @@ pub(crate) struct ScopeDirective<'a, T: crate::telemetry::Telemetry> {
     pub place: DirectivePlace,
     /// The facts the application depends on.
     pub reads: &'a mut Vec<FactKey>,
-    /// The namespace the form applies to, and after `apply` the namespace it
+    /// The namespace the directive applies to, and after `apply` the namespace it
     /// leaves.
     pub namespace: Namespace,
 }
@@ -63,26 +64,27 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
     /// Applies an `alias`, `import` or `require`. A module whose interface is
     /// not yet published blocks the application, and the effects say what to
     /// wait on.
-    pub(crate) fn apply(&mut self, form: &ScopeForm) -> Result<Option<JobEffects>, FatalError> {
-        match form {
-            ScopeForm::Alias(alias) => self.apply_alias(alias).map(|()| None),
-            ScopeForm::Import(import) => self.apply_import(import),
-            ScopeForm::Require(import) => self.apply_require(import),
-            _ => unreachable!("only alias, import and require are scope directives"),
+    pub(crate) fn apply(&mut self, directive: &Directive) -> Result<Option<JobEffects>, FatalError> {
+        match directive {
+            Directive::Alias(alias) => self.apply_alias(alias).map(|()| None),
+            Directive::Import(imports) => self.apply_each(imports, Self::apply_import),
+            Directive::Require(requires) => self.apply_each(requires, Self::apply_require),
         }
     }
 
     /// Binds the module names an `alias` or `require` brings in, and nothing
     /// that waits for the module itself. An `import` binds no module name.
-    pub(crate) fn bind_module_names(&mut self, form: &ScopeForm) -> Result<(), FatalError> {
-        match form {
-            ScopeForm::Alias(alias) => self.apply_alias(alias),
-            ScopeForm::Require(import) => {
-                let module = self.world.resolve_module_target(self.namespace, &import.module);
-                self.bind_required_names(import, module)
+    pub(crate) fn bind_module_names(&mut self, directive: &Directive) -> Result<(), FatalError> {
+        match directive {
+            Directive::Alias(alias) => self.apply_alias(alias),
+            Directive::Require(requires) => {
+                for require in requires {
+                    let module = self.world.resolve_module_target(self.namespace, &require.module);
+                    self.bind_required_names(require, module)?;
+                }
+                Ok(())
             }
-            ScopeForm::Import(_) => Ok(()),
-            _ => unreachable!("only alias, import and require are scope directives"),
+            Directive::Import(_) => Ok(()),
         }
     }
 
@@ -93,6 +95,19 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
             self.bind_alias(name, module, import.expansion.as_ref());
         }
         Ok(())
+    }
+
+    fn apply_each(
+        &mut self,
+        forms: &[ImportForm],
+        apply: fn(&mut Self, &ImportForm) -> Result<Option<JobEffects>, FatalError>,
+    ) -> Result<Option<JobEffects>, FatalError> {
+        for form in forms {
+            if let Some(blocked) = apply(self, form)? {
+                return Ok(Some(blocked));
+            }
+        }
+        Ok(None)
     }
 
     /// Every path of a group is resolved before any is bound: the group is
@@ -106,7 +121,7 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
         for (binding, module) in alias.bindings.iter().zip(modules) {
             let name = match &binding.as_name {
                 Some(name) => name.clone(),
-                None => self.last_segment(module),
+                None => self.inferred_alias(module, alias.span)?,
             };
             self.refuse_renaming_the_root(&name, alias.span)?;
             self.bind_alias(&name, module, alias.expansion.as_ref());
@@ -114,15 +129,27 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
         Ok(())
     }
 
-    fn last_segment(&self, module: ModuleId) -> String {
+    /// The name `alias` gives `module` when `as:` gives none: its last segment.
+    /// A module whose atom no alias spells, as Erlang's are, has none to give.
+    fn inferred_alias(&self, module: ModuleId, span: Span) -> Result<String, FatalError> {
         let name = self
             .world
             .module_name(module)
             .expect("an aliased module is a named module");
-        name.segments()
-            .last()
-            .expect("a module name has at least one segment")
-            .clone()
+        alias_spelling(&name.atom_name())
+            .and_then(|_| name.segments().last().cloned())
+            .ok_or_else(|| {
+                emit_job_diagnostic(
+                    self.telemetry,
+                    Diagnostic::error(
+                        codes::RESOLVE_ALIAS_NAME,
+                        format!(
+                            "alias cannot be inferred automatically for module: {name}, please use the :as option. Implicit aliasing is only supported with Elixir modules"
+                        ),
+                        span,
+                    ),
+                )
+            })
     }
 
     /// Binds `name` for the code below, and, when `expansion` wrote the alias,
@@ -239,8 +266,8 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
         Ok(module)
     }
 
-    /// Makes the written path reach `module` through its first segment. A path
-    /// written from `Elixir` reaches it from any scope already.
+    /// Makes the written path reach `module` through its first segment. An atom
+    /// or a path written from `Elixir` reaches it from any scope already.
     fn bind_required_module_path(&mut self, import: &ImportForm, module: ModuleId) {
         let ModuleTarget::Unresolved(path) = &import.module else {
             return;
@@ -455,30 +482,30 @@ fn is_of_kind(callable: &ModuleInterfaceCallable, kind: CallableKind) -> bool {
     }
 }
 
-/// The module an `alias`, `import` or `require` names: the one a body's
-/// statement is the value of. An alias group names the last of its members.
-pub(crate) fn directive_module(world: &mut World, namespace: Namespace, form: &ScopeForm) -> ModuleId {
-    match form {
-        ScopeForm::Alias(alias) => {
+/// The module a directive names: the one a body's statement is the value of. A
+/// group names the last of its members.
+pub(crate) fn directive_module(world: &mut World, namespace: Namespace, directive: &Directive) -> ModuleId {
+    match directive {
+        Directive::Alias(alias) => {
             let binding = alias.bindings.last().expect("an alias binds at least one name");
             world.resolve_module_target(namespace, &binding.module)
         }
-        ScopeForm::Import(import) | ScopeForm::Require(import) => {
-            world.resolve_module_target(namespace, &import.module)
+        Directive::Import(forms) | Directive::Require(forms) => {
+            let form = forms.last().expect("a directive names at least one module");
+            world.resolve_module_target(namespace, &form.module)
         }
-        _ => unreachable!("only alias, import and require are scope directives"),
     }
 }
 
-/// What a body's scope becomes after `form`.
+/// What a body's scope becomes after `directive`.
 pub(crate) fn advance_scope<T: crate::telemetry::Telemetry>(
-    mut directive: ScopeDirective<'_, T>,
+    mut application: ScopeDirective<'_, T>,
     scope: ScopeSnapshot,
-    form: &ScopeForm,
+    directive: &Directive,
 ) -> Result<DirectedScope, FatalError> {
-    directive.namespace = scope.namespace();
-    Ok(match directive.apply(form)? {
+    application.namespace = scope.namespace();
+    Ok(match application.apply(directive)? {
         Some(effects) => DirectedScope::Blocked(Box::new(effects)),
-        None => DirectedScope::Moved(scope.with_namespace(directive.namespace)),
+        None => DirectedScope::Moved(scope.with_namespace(application.namespace)),
     })
 }
