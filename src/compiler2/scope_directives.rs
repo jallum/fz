@@ -9,6 +9,7 @@ use crate::modules::identity::ModuleName;
 use crate::source::Span;
 
 use super::code::SourceOwner;
+use super::definition_time::is_evaluator_name;
 use super::drive::{FactKey, JobEffects, emit_job_diagnostic};
 use super::identity::{FunctionId, ModuleId};
 use super::module_interface::{InterfaceCallableKind, InterfaceRequester, ModuleInterfaceCallable};
@@ -20,6 +21,28 @@ use super::world::World;
 use fz_engine::FatalError;
 use fz_runtime::module_name::ALIAS_ATOM_ROOT;
 
+/// What a scope form stands in, which says what is loaded when it applies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DirectivePlace {
+    /// Code a module's body runs while the module is being defined. Nothing the
+    /// module defines is loaded until it ends.
+    ModuleBody,
+    /// A function's or macro's body. A module nested above it is loaded.
+    FunctionBody,
+}
+
+impl DirectivePlace {
+    /// Where the body of `function` stands. An evaluator's body is code the
+    /// module's body runs.
+    pub(crate) fn of_body(world: &World, function: FunctionId) -> Self {
+        if is_evaluator_name(world.function_ref(function).name()) {
+            Self::ModuleBody
+        } else {
+            Self::FunctionBody
+        }
+    }
+}
+
 /// A scope form being applied to a namespace, with the world it reads and the
 /// place it stands: the module whose scope it is, and the source it came from.
 pub(crate) struct ScopeDirective<'a, T: crate::telemetry::Telemetry> {
@@ -27,6 +50,7 @@ pub(crate) struct ScopeDirective<'a, T: crate::telemetry::Telemetry> {
     pub telemetry: &'a T,
     pub current_module: ModuleId,
     pub source_owner: SourceOwner,
+    pub place: DirectivePlace,
     /// The facts the application depends on.
     pub reads: &'a mut Vec<FactKey>,
     /// The namespace the form applies to, and after `apply` the namespace it
@@ -163,7 +187,7 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
     fn start(&mut self, import: &ImportForm) -> Result<ModuleId, FatalError> {
         let path = ModuleName::from_segments(import.path.clone());
         let module = self.world.resolve_module_name(self.namespace, &path);
-        self.refuse_module_defined_in_this_scope(import, module)?;
+        self.refuse_module_not_loaded_here(import, module)?;
         let requester = self.interface_requester(import.span);
         self.world.note_module_reference_expectation(module, requester);
         Ok(module)
@@ -332,11 +356,15 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
 
     /// A module is not loaded until the scope that defines it has finished,
     /// so that scope cannot require or import it.
-    fn refuse_module_defined_in_this_scope(&self, import: &ImportForm, module: ModuleId) -> Result<(), FatalError> {
-        if !self
+    fn refuse_module_not_loaded_here(&self, import: &ImportForm, module: ModuleId) -> Result<(), FatalError> {
+        let nested = self
             .world
-            .module_defined_within(module, self.current_module, self.source_owner)
-        {
+            .module_defined_within(module, self.current_module, self.source_owner);
+        let loaded = match self.place {
+            DirectivePlace::ModuleBody => false,
+            DirectivePlace::FunctionBody => !self.world.module_is_written_after(module, import.span),
+        };
+        if !nested || loaded {
             return Ok(());
         }
         Err(emit_job_diagnostic(

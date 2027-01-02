@@ -80,6 +80,14 @@ defines it has finished. The diagnostic is `resolve/module-not-loaded` at the
 `require`/`import` span. A module defined earlier outside the requiring
 `defmodule` is required normally.
 
+The body of a `def`, `defp` or `defmacro` is not the module's body
+(`DirectivePlace`): a module nested above the function is loaded by then, so it
+can be imported and required there. One nested below it is refused
+(`World::module_is_written_after`), and so is one named in an attribute's value,
+which the module's body runs. A definition a macro or an `unquote` wrote
+follows the same rule: expansion leaves its inside as written, and the function
+it defines expands its own body. Fixtures `02660` to `02663`.
+
 A struct of a module that is still being defined is refused the same way, with
 Elixir's text (`cannot access struct M, the struct was not yet defined or the
 struct is being accessed in the same context that defines it`) at the struct

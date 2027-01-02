@@ -1,0 +1,39 @@
+#---
+# purpose: "The body of a def that a macro or an unquote wrote is the function's, not the module's."
+# oracle: self
+# oracle.stamp: 8f286f06c27452a6
+#---
+defmodule Gen do
+  defmacro make() do
+    quote do
+      def made() do
+        import M.In
+        {a(), m()}
+      end
+    end
+  end
+end
+
+defmodule M do
+  require Gen
+
+  defmodule In do
+    def a(), do: 1
+    defmacro m(), do: 2
+  end
+
+  Gen.make()
+
+  def same(x), do: x
+
+  name = :named
+
+  def unquote(name)(y) do
+    import In, only: [a: 0]
+    require In
+    z = unquote(3)
+    {a(), In.m(), same(y), z}
+  end
+end
+
+IO.inspect({M.made(), M.named(5)})

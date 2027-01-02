@@ -39,7 +39,7 @@ use super::quoted_surface::{
     read_struct_fields, reads_attribute, reserved_source_definition, written_structs,
 };
 use super::scope::ScopeSnapshot;
-use super::scope_directives::{ScopeDirective, advance_scope};
+use super::scope_directives::{DirectivePlace, ScopeDirective, advance_scope};
 use super::source::{QuotedSourceHeap, QuotedSourceMetadata, QuotedSourceRoot};
 use super::structdef::StructDef;
 use super::type_expr::{NominalKind, TypeDefBody, TypeExpr, parse_type_def_body, parse_type_expr};
@@ -264,6 +264,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> QuotedExpansionCtx for ScopeS
                 telemetry: self.telemetry,
                 current_module: self.current_module,
                 source_owner: self.source_owner,
+                place: DirectivePlace::ModuleBody,
                 reads: &mut self.reads,
                 namespace: scope.namespace(),
             },
@@ -1217,6 +1218,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             telemetry: self.telemetry,
             current_module: self.current_module,
             source_owner: self.source_owner,
+            place: DirectivePlace::ModuleBody,
             reads: &mut self.reads,
             namespace: self.namespace,
         };
