@@ -47,8 +47,7 @@ fn a_chain_of_ten_thousand_calls_walks_on_a_small_stack() {
 
 /// Each `if` enters its arms, and both arms enter the join that continues the
 /// body, so every later statement is reached inside the arms of every
-/// earlier `if`. The join, entered again with the scope it was walked with,
-/// answers from the walk table.
+/// earlier `if`. Equal scopes reaching the join share one visit.
 #[test]
 fn a_chain_of_two_thousand_ifs_walks_on_a_small_stack() {
     let steps = (1..=2_000)
@@ -109,6 +108,7 @@ struct WalkSeen {
     why: String,
     withheld: bool,
     entries: u64,
+    bindings: u64,
 }
 
 /// Every semantic walk of `name/arity`, in order, while `text` is driven to
@@ -147,6 +147,10 @@ fn walks_of(text: &str, name: &str, arity: u64) -> Vec<WalkSeen> {
             kind: text_of(event.metadata.get("return_kind")),
             why: text_of(event.metadata.get("return_why")),
             withheld: matches!(event.metadata.get("return_withheld"), Some(Value::Bool(true))),
+            bindings: match event.measurements.get("scope_bindings") {
+                Some(Value::U64(n)) => *n,
+                other => panic!("a walk counts its scope bindings {other:?}"),
+            },
             entries: match event.measurements.get("entries_walked") {
                 Some(Value::U64(entries)) => *entries,
                 other => panic!("a walk counts its entries: {other:?}"),
@@ -275,7 +279,7 @@ fn delivery_forgets_literals_but_keeps_narrowing_evidence() {
 }
 
 #[test]
-fn the_order_of_inheriting_captures_does_not_change_the_memo_key() {
+fn the_order_of_inheriting_captures_does_not_change_the_incoming_scope() {
     let mut world = World::new();
     let ty = world.types_mut().int();
     let mut parent = EntryScope::start(1, 2, Default::default());
@@ -292,4 +296,21 @@ fn the_order_of_inheriting_captures_does_not_change_the_memo_key() {
     assert!(left == right);
     right.insert(b, ty);
     assert!(left != right);
+}
+
+#[test]
+fn a_projected_binding_is_counted_once_when_its_scope_moves_into_the_arm() {
+    let cost = |operand: &str| {
+        let text =
+            format!("def f(flag, x), do: if flag, do: {operand}, else: 2\ndef main(), do: f(System.argv() == [], 1)\n");
+        let walks = walks_of(&text, "f", 2);
+        let settled = walks.last().expect("f was analyzed");
+        assert!(settled.entries >= 3, "both arms are reached {settled:?}");
+        settled.bindings
+    };
+    assert_eq!(
+        cost("x"),
+        cost("1"),
+        "the arm examines one binding whether captured or defined here"
+    );
 }

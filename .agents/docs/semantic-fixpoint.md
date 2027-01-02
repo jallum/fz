@@ -271,11 +271,12 @@ sees `x` as `int` and `y` as `:e`, and the third `x` as `int` and `y` as
 types, and publishes semantic outputs. Each path answers a `PathResult`: a
 value, a value so far, or the reason it has none (see *What a path through the walk answers*).
 
-One analysis may walk its body more than once. After a walk, `CallJoins::of`
-asks which of the rows each call gives a callee are one arm
-(`dispatch-matrix.md`, "The arms of a call"). Where rows join, the body is
-walked again with them keyed by the joined inputs, and only the walk that joins
-nothing new publishes.
+A call needs all its incoming rows to choose a callee body. For example,
+two arms of an `if` can hand different maps to the same call. If the runtime
+cannot tell those rows apart, `SiteInputs::join` chooses one activation for
+both (see *The arms of a call* in `dispatch-matrix.md`). Each row still reads
+its own return evidence. A second call that takes the first result can now
+choose its body without restarting the caller.
 
 A pending callee is different: `prepare_function_call` asks `World::answer_use`
 how to read the callee's `ReturnType`. A partner — the caller itself, or a
@@ -301,7 +302,7 @@ with an absent operand defines nothing), not per entry: an entry's capture
 list is the transitive free-value closure of its children, so gating a whole
 entry on it would suppress siblings of the one starved path. The empty type
 `none` only ever arrives as a proven fact, so the dead-call checks
-(`resolve_direct_call`'s empty-argument drop) are true statements, and `any`
+(`EntryWalker::plan_call`'s empty-argument drop) are true statements, and `any`
 appears only where it is earned: provider boundaries, unresolvable callable
 values, mailbox binds, and the root's public inputs.
 
@@ -338,7 +339,10 @@ GROUNDNESS. Collapsing any pair of them is a known defect class.
   A callee with both kinds resolves to the literals' targets AND an unnamed
   answer (`answers_unnamed`) that joins the call's return, and lowering calls
   it through the seam, since `callee_check` is not `Proven` while an unnamed
-  alternative stands.
+  alternative stands. The alternatives can also arrive on different paths.
+  In fixtures 02364 and 02370, a closure received from a mailbox can return
+  even though the named function on the other path faults. `CallPlan::Unnamed`
+  preserves that evidence until the call combines both paths.
 - **A dynamic edge — earned `any`.** The narrow case: a callee type that is
   GROUND and carries *no* matching closure-shaped clause and no declared arrow
   with a ground return, so at runtime it really could be anything.
@@ -855,13 +859,16 @@ claims it, so it can never settle.
 
 ## What a path through the walk answers
 
-The entry walk (`EntryWalker` in `jobs/semantic_entry_walk.rs`) answers each
-path with a `PathResult` (`semantic.rs`), not an `Option<Ty>`. It runs on
-`walk_entries` (`entry_walk.rs`): entering an entry applies its steps, and the
-visit then waits on what its tail enters -- the entry a value or call delivers
-to, an `if`'s arms, a decision's or a receive's arms one path at a time, a
-`try`'s body and handlers. The walk table records every entry reached.
-A body's length and nesting cost heap space on the walk's own stack.
+`EntryWalker` in `jobs/semantic_entry_walk.rs` gathers scopes in `Arrivals`.
+Lowering gives every destination a smaller entry number than its sources.
+Taking the largest pending number therefore brings all of an entry's inputs
+together. Equal scopes share one visit. Each visit records its own calls,
+claims and the groups of children that can answer it.
+
+The walk judges those groups in reverse visit order so a child's `PathResult`
+is available when its parent needs it. A clause then collects calls in the
+original arm order, taking a shared continuation's calls only once. This
+keeps publication order independent of the order used to gather inputs.
 
 When exactly one dispatched path starts the walk, the first entry owns
 a `LinearScope`. Lowering numbers the body's values from zero, so
@@ -883,8 +890,8 @@ holds only the input, parameters and captures in a sorted map. A dispatch
 arm narrows the inputs it inherited, and the values a `case` built its
 subject from (`narrow_built`), in this scope. An arm therefore
 needs space for its own names even when the body has thousands of values.
-The walk checks the whole local scope after applying the steps. Only a
-projected scope can key an answer and its claims in the walk table.
+The walk checks the whole local scope after applying the steps. The pending set owns each
+projected scope until the entry takes it to apply its steps.
 
 | Answer | Meaning |
 | --- | --- |

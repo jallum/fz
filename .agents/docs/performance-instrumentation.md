@@ -225,15 +225,10 @@ value about every other again.
 and `fz.compiler2.executable_facts.walk`, one per activation/executable per
 walker, each carrying its `function_id` and `entries_walked`: how many
 `(entry, input)` pairs that walker answered by walking them, each clause's own
-entry among them and none answered from the walk's memo. The three walkers
-count on one definition, `EntriesWalked` in `entry_walk.rs`, which
-`walk_entries` counts as each visit answers, so the three counts of one body
-read against each other. Type analysis keys a
-shared entry by the scope delivered to it, runtime demand by the outgoing demand,
-and executable facts by the outgoing need; a walk table local to the run
-answers each key once and returns the cached answer on a repeat, so
-`entries_walked` stays proportional to the entry graph and the distinct
-scopes reaching it, not to how many branches arrive at a shared join. A
+entry among them. Semantic analysis counts each distinct incoming scope when
+it takes the entry from `Arrivals`. Runtime demand and executable facts count
+visits in `walk_entries`, reusing answers keyed by outgoing demand or need.
+Several paths delivering the same input to a shared join count once. A
 shared scope holds only the values that enter the entry (its input,
 parameters and captures), each with its type and whether its content is still
 unknown, so arms that differ only in a value already consumed deliver the same
@@ -259,8 +254,7 @@ so publishes no `ReturnType` claim. The event is not in the public
 `--log-telemetry` stream. A test reads it with `capture_semantic_walks`, which
 names the kind and the reason of the answer.
 
-`scope_bindings` counts the bindings copied for memo keys and the
-binding positions checked for the type summary at entry. On a straight
+`scope_bindings` counts the binding positions checked for the type summary at entry. On a straight
 chain with one starting path, each visit checks only its delivered input
 and its own definitions. Keeping every earlier call result alive until a
 final sum therefore adds no repeated scans of those results.

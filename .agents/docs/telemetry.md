@@ -957,11 +957,9 @@ so a site that disappears and returns cannot hide in a final count.
 
 The three entry walks, `fz.compiler2.semantic.walk`,
 `fz.compiler2.executable_facts.walk` and `fz.compiler2.runtime_demand.walk`,
-each report `entries_walked` on one definition: the entries the walk answered
-by walking them, each clause's own entry among them, and none it answered from
-its memo. `walk_entries` (`entry_walk.rs`) counts them in `EntriesWalked`, so
-no walker counts its own way. Where the walks reach the same entries of one
-activation they report the same number (see
+count distinct visits in `entries_walked`, including each clause entry.
+Semantic analysis combines equal incoming scopes before evaluating an entry.
+The other two walks reuse answers in `walk_entries` (see
 [performance instrumentation](performance-instrumentation.md)).
 
 ## Telemetry In Tests

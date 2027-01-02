@@ -1,14 +1,15 @@
-//! The walk of an activation's entries, on [`walk_entries`]: a body's chain
-//! of continuations and its nested branches cost heap, not the compiler's own
-//! stack.
+//! Gather the scopes that reach each entry before choosing its call targets.
+//! Exclusive deliveries carry one scope until the path branches or joins.
 
 use super::*;
 use crate::compiler2::body::{
     BodyTables, BuiltItem, ControlDispatch, ControlEntryId, LoweredReceive, OutcomeEdge, WaysIn,
 };
 use crate::compiler2::dispatch_reachability::project_subject;
-use crate::compiler2::entry_walk::{EnterResult, Entered, EntryWalk, ResumeResult, Resumed};
+use crate::compiler2::entry_walk::Resumed;
 use crate::dispatch_matrix::pattern::PatternDispatchPlan;
+use crate::fast_hash::IndexMap;
+use smallvec::SmallVec;
 
 /// One incoming edge can carry several rows. Only a unique starting
 /// path followed by exclusive deliveries proves the entry is visited once.
@@ -65,100 +66,279 @@ pub(super) struct EntryWalker<'a, 'u, T> {
     pub(super) tel: &'a T,
     pub(super) entries: &'a [LoweredEntry],
     pub(super) tables: &'a BodyTables,
-    pub(super) walks: &'a mut EntryWalkTable,
+    pub(super) walks: &'a mut WalkEvidence,
     pub(super) value_types: &'a mut ValueTypes,
     pub(super) calls: &'a mut Vec<CallEmission>,
     pub(super) activation: &'a ActivationKey,
     pub(super) walk: &'a mut SemanticWalk<'u>,
 }
 
-/// An entry part-way through the walk: what the walk table records of it,
-/// and what its tail waits on.
-pub(super) struct EntryVisit<'a> {
-    entry: ControlEntryId,
-    /// Only another arrival can ask for the answer and replay its claims.
-    memo: Option<(ProjectedScope, usize)>,
-    stage: Stage<'a>,
+#[derive(Default)]
+struct Node {
+    own: Vec<usize>,
+    calls: std::ops::Range<usize>,
+    children: Children,
+    result: Option<EntryAnswer>,
+    emitted: bool,
 }
 
-enum Stage<'a> {
-    /// Its steps are applied; its tail has not started. It holds the values
-    /// they leave.
-    Start(EntryScope),
-    Waiting(Waiting<'a>),
+struct Visit {
+    id: usize,
+    scope: EntryScope,
+    first_call: Option<usize>,
+}
+type Visits = SmallVec<[Visit; 1]>;
+#[derive(Clone, Copy)]
+enum Target<'a> {
+    Direct(&'a DirectCallee),
+    Closure(ValueId),
 }
 
-/// What an entry's tail waits on.
-enum Waiting<'a> {
-    /// The entry a value or a call delivers to, whose answer is the entry's.
-    Delivered,
-    /// The last entry of a branching tail: its answer joins `with`, the
-    /// answer of everything walked before it.
-    Join {
-        with: PathResult,
-    },
-    Arms(Arms<'a>),
-    Try(TryArms<'a>),
+#[derive(Default)]
+pub(super) struct Arrivals {
+    linear: Option<(ControlEntryId, Visit)>,
+    pending: BTreeMap<ControlEntryId, IndexMap<ProjectedScope, usize>>,
+    nodes: Vec<Node>,
+    order: Vec<usize>,
+    pub(super) visits: u64,
 }
-
-/// What a tail does next: wait on an entry it enters with a scope, or answer.
-type Next<'a> = Resumed<Waiting<'a>, Incoming, PathResult>;
-
-impl<'a, T: crate::telemetry::Telemetry> EntryWalk for EntryWalker<'a, '_, T> {
-    type Arg = Incoming;
-    type Answer = PathResult;
-    type Visit = EntryVisit<'a>;
-    type Stop = WalkStop;
-
-    fn enter(&mut self, (entry_id, scope): Incoming) -> EnterResult<Self> {
-        let entry = &self.entries[entry_id.as_u32() as usize];
-        let memo = match &scope {
-            EntryScope::Linear(_) => None,
-            EntryScope::Projected(scope) => {
-                if let Some(answer) = self.walks.get(entry_id, scope) {
-                    self.walk.claims.selected.extend_from_slice(&answer.claims);
-                    return Ok(Entered::Answered(answer.ty));
+impl Arrivals {
+    pub(super) fn send(&mut self, (entry, scope): Incoming) -> usize {
+        let id = self.nodes.len();
+        match scope {
+            EntryScope::Linear(_) => {
+                debug_assert!(self.linear.is_none());
+                self.linear = Some((
+                    entry,
+                    Visit {
+                        id,
+                        scope,
+                        first_call: None,
+                    },
+                ));
+            }
+            EntryScope::Projected(values) => match self.pending.entry(entry).or_default().entry(values) {
+                indexmap::map::Entry::Occupied(e) => return *e.get(),
+                indexmap::map::Entry::Vacant(e) => {
+                    e.insert(id);
                 }
-                self.walks.scope_bindings += scope.held.len() as u64;
-                Some((scope.clone(), self.walk.claims.selected.len()))
-            }
-        };
-        let mut local = scope;
-        apply_steps(self.world, &entry.steps, &mut local, self.activation, self.walk)?;
-        self.publish_entry_types(entry, &local);
-        Ok(Entered::Walking(EntryVisit {
-            entry: entry_id,
-            memo,
-            stage: Stage::Start(local),
-        }))
+            },
+        }
+        self.nodes.push(Node::default());
+        id
     }
 
-    fn resume(&mut self, mut visit: EntryVisit<'a>, answered: Option<PathResult>) -> ResumeResult<Self> {
-        let next = match visit.stage {
-            Stage::Start(local) => {
-                let entries = self.entries;
-                self.start_tail(visit.entry, &entries[visit.entry.as_u32() as usize].tail, local)?
+    fn next(&mut self) -> Option<(ControlEntryId, Visits)> {
+        if let Some((entry, visit)) = self.linear.take() {
+            return Some((entry, smallvec::smallvec![visit]));
+        }
+        // Lowering creates every successor before the entry pointing to it.
+        let (entry, scopes) = self.pending.pop_last()?;
+        Some((
+            entry,
+            scopes
+                .into_iter()
+                .map(|(s, id)| Visit {
+                    id,
+                    scope: EntryScope::Projected(s),
+                    first_call: None,
+                })
+                .collect(),
+        ))
+    }
+    // Children are evaluated after their parents. Judge them first so each
+    // parent can select the claims supported by its returning paths.
+    fn finish(&mut self, world: &mut World, walk: &mut SemanticWalk) {
+        for &id in self.order.iter().rev() {
+            walk.claims.selected = std::mem::take(&mut self.nodes[id].own);
+            let mut ty = self.nodes[id].result.take().expect("entered").ty;
+            for group in &self.nodes[id].children {
+                let next = self.group(world, group.iter().copied().map(Some), walk);
+                ty = join_path_results(world.types_mut(), ty, next);
             }
-            Stage::Waiting(waiting) => self.go_on(
-                waiting,
-                answered.expect("a visit waiting on an entry is handed its answer"),
-            ),
-        };
-        Ok(match next {
-            Resumed::Enter(waiting, arg) => {
-                visit.stage = Stage::Waiting(waiting);
-                Resumed::Enter(visit, arg)
+            let mut claims = std::mem::take(&mut walk.claims.selected);
+            claims.sort_unstable();
+            claims.dedup();
+            self.nodes[id].result = Some(EntryAnswer {
+                ty,
+                claims: claims.into_boxed_slice(),
+            });
+        }
+    }
+    fn group(
+        &self,
+        world: &mut World,
+        ids: impl ExactSizeIterator<Item = Option<usize>>,
+        walk: &mut SemanticWalk,
+    ) -> PathResult {
+        let mut paths = Paths::judging(ids.len());
+        for id in ids {
+            paths.mark = walk.claims.selected.len();
+            let ty = if let Some(id) = id {
+                let a = self.nodes[id].result.as_ref().expect("child");
+                walk.claims.selected.extend_from_slice(&a.claims);
+                a.ty
+            } else {
+                PathResult::Unknown(UnknownWhy::ClauseInputShort)
+            };
+            paths.absorb(world, walk, ty);
+        }
+        paths.finish(walk)
+    }
+    // Publish calls in source traversal order even when two arms shared a
+    // continuation. The first path to reach it owns its emissions.
+    pub(super) fn clause(
+        &mut self,
+        world: &mut World,
+        walk: &mut SemanticWalk,
+        roots: Vec<Option<usize>>,
+        calls: &mut [Option<CallEmission>],
+        ordered: &mut Vec<CallEmission>,
+    ) -> PathResult {
+        let mut todo = roots.iter().rev().flatten().copied().collect::<Vec<_>>();
+        while let Some(id) = todo.pop() {
+            let node = &mut self.nodes[id];
+            if node.emitted {
+                continue;
             }
-            Resumed::Answered(answer) => {
-                self.walks
-                    .record(visit.entry, visit.memo, answer, &self.walk.claims.selected);
-                Resumed::Answered(answer)
+            node.emitted = true;
+            for i in node.calls.clone() {
+                ordered.push(calls[i].take().expect("one owner"))
             }
-        })
+            todo.extend(node.children.iter().rev().flat_map(|g| g.iter().rev().copied()));
+        }
+        self.group(world, roots.into_iter(), walk)
     }
 }
+
+type Children = SmallVec<[SmallVec<[usize; 1]>; 1]>;
+type Next = Resumed<Option<PathResult>, Incoming, PathResult>;
 
 impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
+    pub(super) fn evaluate(&mut self, graph: &mut Arrivals) -> Result<bool, WalkStop> {
+        let mut ready = true;
+        while let Some((entry_id, mut visits)) = graph.next() {
+            let entry = &self.entries[entry_id.as_u32() as usize];
+            self.walks.entries.push(entry_id);
+            graph.visits += visits.len() as u64;
+            for Visit { id, scope, .. } in &mut visits {
+                self.walk.claims.selected = std::mem::take(&mut graph.nodes[*id].own);
+                apply_steps(self.world, &entry.steps, scope, self.activation, self.walk)?;
+                self.publish_entry_types(entry, scope);
+                graph.nodes[*id].own = std::mem::take(&mut self.walk.claims.selected);
+            }
+            match &entry.tail {
+                LoweredTail::DirectCall {
+                    value,
+                    callsite,
+                    callee,
+                    args,
+                    dest,
+                } => {
+                    ready &= self.calls_at(graph, visits, Target::Direct(callee), *callsite, args, *value, dest)?;
+                }
+                LoweredTail::ClosureCall {
+                    value,
+                    callsite,
+                    callee,
+                    args,
+                    dest,
+                } => {
+                    ready &= self.calls_at(graph, visits, Target::Closure(*callee), *callsite, args, *value, dest)?;
+                }
+
+                LoweredTail::Value { value, dest } => {
+                    for visit in visits {
+                        self.resume(graph, visit, |this, scope, _, _| {
+                            this.deliver_value(dest, *value, scope)
+                        });
+                    }
+                }
+                LoweredTail::Dispatch {
+                    inputs,
+                    dispatch,
+                    bindings,
+                    ..
+                } => self.branch(graph, visits, |this, values, graph, children| {
+                    match this.start_dispatch(entry_id, inputs, dispatch, &bindings.pinned, values) {
+                        Ok(arms) => this.send_arms(graph, children, arms),
+                        Err(answer) => answer,
+                    }
+                }),
+                LoweredTail::Receive(receive) => self.branch(graph, visits, |this, values, graph, children| {
+                    let arms = this.start_receive(receive, values);
+                    this.send_arms(graph, children, arms)
+                }),
+                LoweredTail::Try {
+                    body, handler, binds, ..
+                } => self.branch(graph, visits, |this, values, graph, children| {
+                    let scope = entry_scope(this.entries, *body, &values, None, &[]);
+                    children.push(smallvec::smallvec![graph.send((*body, EntryScope::Projected(scope)))]);
+                    this.send_handlers(graph, children, *handler, binds, &values)
+                }),
+                LoweredTail::Unreachable => self.branch(graph, visits, |_, _, _, _| {
+                    PathResult::NeverReturns(NoReturnWhy::Unreachable)
+                }),
+            }
+        }
+        if ready {
+            graph.finish(self.world, self.walk);
+        }
+        Ok(ready)
+    }
+    fn branch(
+        &mut self,
+        graph: &mut Arrivals,
+        visits: Visits,
+        mut send: impl FnMut(&mut Self, EntryScope, &mut Arrivals, &mut Children) -> PathResult,
+    ) {
+        for visit in visits {
+            self.resume(graph, visit, |this, scope, graph, children| {
+                Resumed::Answered(send(this, scope, graph, children))
+            });
+        }
+    }
+    fn resume(
+        &mut self,
+        graph: &mut Arrivals,
+        visit: Visit,
+        advance: impl FnOnce(&mut Self, EntryScope, &mut Arrivals, &mut Children) -> Next,
+    ) {
+        let Visit { id, scope, first_call } = visit;
+        self.walk.claims.selected = std::mem::take(&mut graph.nodes[id].own);
+        let start = first_call.unwrap_or(self.calls.len());
+        let mut children = Children::new();
+        let ty = match advance(self, scope, graph, &mut children) {
+            Resumed::Answered(ty) => ty,
+            Resumed::Enter(None, (entry, scope @ EntryScope::Linear(_))) => {
+                graph.nodes[id].own = std::mem::take(&mut self.walk.claims.selected);
+                graph.linear = Some((
+                    entry,
+                    Visit {
+                        id,
+                        scope,
+                        first_call: Some(start),
+                    },
+                ));
+                return;
+            }
+            Resumed::Enter(with, arg) => {
+                children.push(smallvec::smallvec![graph.send(arg)]);
+                with.unwrap_or(PathResult::NO_PATH)
+            }
+        };
+        graph.order.push(id);
+        graph.nodes[id] = Node {
+            own: std::mem::take(&mut self.walk.claims.selected),
+            calls: start..self.calls.len(),
+            children,
+            result: Some(EntryAnswer {
+                ty,
+                claims: Box::default(),
+            }),
+            emitted: false,
+        };
+    }
     fn publish_entry_types(&mut self, entry: &LoweredEntry, local: &EntryScope) {
         match local {
             EntryScope::Projected(scope) => {
@@ -177,216 +357,152 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         }
     }
 
-    /// What a tail waiting on an entry does once that entry has answered.
-    fn go_on(&mut self, waiting: Waiting<'a>, answer: PathResult) -> Next<'a> {
-        match waiting {
-            Waiting::Delivered => Resumed::Answered(answer),
-            Waiting::Join { with } => Resumed::Answered(join_path_results(self.world.types_mut(), with, answer)),
-            Waiting::Arms(mut arms) => {
-                arms.absorb(self.world, self.walk, answer);
-                self.advance_arms(arms)
-            }
-            Waiting::Try(mut handlers) => {
-                handlers.absorb(self.world, self.walk, self.activation, answer);
-                self.advance_handlers(handlers)
-            }
+    #[allow(clippy::too_many_arguments)]
+    fn calls_at(
+        &mut self,
+        graph: &mut Arrivals,
+        visits: Visits,
+        target: Target,
+        site: CallSiteId,
+        args: &[CallArg],
+        value: ValueId,
+        dest: &ControlDestination,
+    ) -> Result<bool, WalkStop> {
+        let mut planned = SmallVec::<[(Visit, CallPlan); 1]>::with_capacity(visits.len());
+        for visit in visits {
+            let plan = self.plan_call(target, site, args, &visit.scope)?;
+            planned.push((visit, plan));
         }
+        let Some(inputs) = SiteInputs::join(
+            self.world,
+            self.activation,
+            planned.iter().map(|(_, plan)| plan),
+            self.walk.uses,
+        ) else {
+            return Ok(false);
+        };
+        for (visit, plan) in planned {
+            self.resume(graph, visit, |this, scope, _, _| {
+                let answer = this.read_call(target, site, args, &scope, plan, &inputs);
+                this.deliver_call_return(dest, value, answer, scope)
+            });
+        }
+        Ok(true)
     }
 
-    fn start_tail(
+    fn plan_call(
         &mut self,
-        entry_id: ControlEntryId,
-        tail: &'a LoweredTail,
-        values: EntryScope,
-    ) -> Result<Next<'a>, WalkStop> {
-        match tail {
-            LoweredTail::Value { value, dest } => Ok(self.deliver_value(dest, *value, values)),
-            LoweredTail::DirectCall {
-                value,
-                callsite,
-                callee,
-                args,
-                dest,
-            } => {
-                let result = self.direct_call(*callsite, callee, args, &values)?;
-                Ok(self.deliver_call_return(dest, *value, result, values))
-            }
-            LoweredTail::ClosureCall {
-                value,
-                callsite,
-                callee,
-                args,
-                dest,
-            } => {
-                let result = self.closure_call(*callsite, *callee, args, &values)?;
-                Ok(self.deliver_call_return(dest, *value, result, values))
-            }
-            LoweredTail::Dispatch {
-                inputs,
-                dispatch,
-                bindings,
-                ..
-            } => Ok(
-                match self.start_dispatch(entry_id, inputs, dispatch, &bindings.pinned, values) {
-                    Ok(arms) => self.advance_arms(arms),
-                    Err(answer) => Resumed::Answered(answer),
-                },
-            ),
-            LoweredTail::Receive(receive) => {
-                let arms = self.start_receive(receive, values);
-                Ok(self.advance_arms(arms))
-            }
-            LoweredTail::Try {
-                body, handler, binds, ..
-            } => {
-                let scope = entry_scope(self.entries, *body, &values, None, &[]);
-                let waiting = Waiting::Try(TryArms {
-                    handler: *handler,
-                    binds,
-                    values,
-                    raised: None,
-                });
-                Ok(Resumed::Enter(waiting, (*body, EntryScope::Projected(scope))))
-            }
-            // Control no execution reaches contributes no value: the join
-            // identity, not a type.
-            LoweredTail::Unreachable => Ok(Resumed::Answered(PathResult::NeverReturns(NoReturnWhy::Unreachable))),
-        }
-    }
-
-    fn direct_call(
-        &mut self,
-        callsite: CallSiteId,
-        callee: &DirectCallee,
+        target: Target,
+        site: CallSiteId,
         args: &[CallArg],
         values: &SemanticValues,
-    ) -> Result<PathResult, WalkStop> {
-        if call_inputs_unknown(values, callee.module_value(), args) {
-            return Ok(self.call_awaits_an_input(callsite));
+    ) -> Result<CallPlan, WalkStop> {
+        let (receiver, missing) = match target {
+            Target::Direct(callee) => (callee.module_value(), UnknownWhy::DirectCallOperand),
+            Target::Closure(callee) => (Some(callee), UnknownWhy::ClosureCallOperand),
+        };
+        if call_inputs_unknown(values, receiver, args) {
+            return Ok(CallPlan::Missing(UnknownWhy::Awaited));
         }
-        let Some(arg_types) = args
+        let Some(inputs) = args
             .iter()
-            .map(|arg| value_ty(values, arg.value))
+            .map(|a| value_ty(values, a.value))
             .collect::<Option<Vec<_>>>()
         else {
-            return Ok(self.reached_without(callsite, UnknownWhy::DirectCallOperand));
+            return Ok(CallPlan::Missing(missing));
         };
-        let (emission, call_return) = match callee {
-            DirectCallee::Function(callee) => resolve_direct_call(
-                self.world,
-                self.tel,
-                self.activation,
-                callsite,
-                *callee,
-                arg_types,
-                &mut self.walk.call(callsite, values),
-            )?,
-            DirectCallee::ModuleValue {
+        let empty = SiteInputs::default();
+        let call = &mut self.walk.call(site, values, &empty);
+        match target {
+            Target::Direct(DirectCallee::Function(f)) => {
+                if self.world.types().has_empty_argument(&inputs) {
+                    return Ok(CallPlan::Empty(PathResult::Value(none_ty(self.world))));
+                }
+                plan_function_call(self.world, self.tel, self.activation, *f, inputs, site.span(), call)
+                    .map(CallPlan::Direct)
+            }
+            Target::Direct(DirectCallee::ModuleValue {
                 module,
                 function,
                 struct_argument,
-            } => {
-                let Some(module_ty) = value_ty(values, *module) else {
-                    return Ok(self.reached_without(callsite, UnknownWhy::ModuleValueOperand));
+            }) => {
+                let Some(ty) = value_ty(values, *module) else {
+                    return Ok(CallPlan::Missing(UnknownWhy::ModuleValueOperand));
                 };
                 resolve_module_value_call(
                     self.world,
                     self.tel,
                     self.activation,
-                    callsite,
-                    module_ty,
+                    site,
+                    ty,
                     function,
-                    arg_types,
+                    inputs,
                     *struct_argument,
-                    &mut self.walk.call(callsite, values),
-                )?
+                    call,
+                )
             }
-        };
-        let call_return = narrow_forwarded_read(
-            self.world,
-            self.tel,
-            self.activation,
-            callsite,
-            emission.as_ref(),
-            callee,
-            args,
-            values,
-            call_return,
-            self.walk,
-        );
-        if let Some(mut emission) = emission {
-            let passed = args
-                .iter()
-                .map(|arg| values.entered(self.world.types(), arg.value))
-                .collect::<Vec<_>>();
-            emission.passed_as(&passed);
-            self.calls.push(emission);
+            Target::Closure(callee) => {
+                let Some(ty) = value_ty(values, callee) else {
+                    return Ok(CallPlan::Missing(missing));
+                };
+                resolve_closure_call(self.world, self.tel, self.activation, site, ty, inputs, call)
+            }
         }
-        Ok(call_return)
     }
 
-    fn closure_call(
+    fn read_call(
         &mut self,
-        callsite: CallSiteId,
-        callee: ValueId,
+        target: Target,
+        site: CallSiteId,
         args: &[CallArg],
         values: &SemanticValues,
-    ) -> Result<PathResult, WalkStop> {
-        if call_inputs_unknown(values, Some(callee), args) {
-            return Ok(self.call_awaits_an_input(callsite));
-        }
-        let (Some(callee_ty), Some(arg_types)) = (
-            value_ty(values, callee),
-            args.iter()
-                .map(|arg| value_ty(values, arg.value))
-                .collect::<Option<Vec<_>>>(),
-        ) else {
-            return Ok(self.reached_without(callsite, UnknownWhy::ClosureCallOperand));
-        };
-        let (emission, call_return) = resolve_closure_call(
-            self.world,
-            self.tel,
-            self.activation,
-            callsite,
-            callee_ty,
-            arg_types,
-            &mut self.walk.call(callsite, values),
-        )?;
-        if let Some(mut emission) = emission {
-            let settled = matches!(emission.resolution, CallSiteAnswer::Resolved(_))
-                || callee_is_a_dynamic_edge(self.world, callee_ty)
-                || callee_takes_no_call_of_arity(self.world.types(), callee_ty, args.len());
-            if settled {
-                let check = callee_check(self.world.types(), callee_ty, args.len());
-                self.walks.calls_a_value_that_can_fail |= check.can_fail();
+        plan: CallPlan,
+        inputs: &SiteInputs,
+    ) -> PathResult {
+        let missing = matches!(plan, CallPlan::Missing(_));
+        let (emission, mut answer) = plan.read(self.world, self.activation, &mut self.walk.call(site, values, inputs));
+        if !missing {
+            match target {
+                Target::Direct(callee) => {
+                    answer = narrow_forwarded_read(
+                        self.world,
+                        self.tel,
+                        self.activation,
+                        site,
+                        emission.as_ref(),
+                        callee,
+                        args,
+                        values,
+                        answer,
+                        self.walk,
+                    )
+                }
+                Target::Closure(callee) => {
+                    if let Some(sent) = &emission {
+                        let ty = value_ty(values, callee).expect("planned closure");
+                        if matches!(sent.resolution, CallSiteAnswer::Resolved(_))
+                            || callee_is_a_dynamic_edge(self.world, ty)
+                            || callee_takes_no_call_of_arity(self.world.types(), ty, args.len())
+                        {
+                            self.walks.calls_a_value_that_can_fail |=
+                                callee_check(self.world.types(), ty, args.len()).can_fail();
+                        }
+                    }
+                }
             }
-            let passed = args
-                .iter()
-                .map(|arg| values.entered(self.world.types(), arg.value))
-                .collect::<Vec<_>>();
-            emission.passed_as(&passed);
-            self.calls.push(emission);
         }
-        Ok(call_return)
-    }
-
-    /// A call one of whose inputs nobody knows yet cannot be resolved: it is
-    /// reached and answers that it waits, and the walk goes on past it.
-    fn call_awaits_an_input(&mut self, callsite: CallSiteId) -> PathResult {
-        let call_return = awaited(self.walk.uses);
-        self.calls
-            .push(reached_but_unresolved(self.activation, callsite, call_return));
-        call_return
-    }
-
-    /// What a call answers when one of its operands has no type in scope.
-    fn reached_without(&mut self, callsite: CallSiteId, why: UnknownWhy) -> PathResult {
-        let answer = PathResult::Unknown(why);
-        self.calls
-            .push(reached_but_unresolved(self.activation, callsite, answer));
+        if let Some(mut sent) = emission {
+            if !missing {
+                let passed = args
+                    .iter()
+                    .map(|arg| values.entered(self.world.types(), arg.value))
+                    .collect::<Vec<_>>();
+                sent.passed_as(&passed);
+            }
+            self.calls.push(sent);
+        }
         answer
     }
-
     /// Hands what a call answers to the walk that reached it. A value goes on
     /// to the rest of the path. Where the call may also answer something nobody
     /// knows, what the path answers from that value is open for the same reason.
@@ -398,7 +514,7 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         value: ValueId,
         call_return: PathResult,
         mut values: EntryScope,
-    ) -> Next<'a> {
+    ) -> Next {
         if call_return.open() == Some(UnknownWhy::Awaited) {
             values.insert_unknown(value);
             return self.deliver_value(dest, value, values);
@@ -415,11 +531,11 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         let with = PathResult::Unknown(why);
         match next {
             Resumed::Answered(answer) => Resumed::Answered(join_path_results(self.world.types_mut(), with, answer)),
-            Resumed::Enter(_, arg) => Resumed::Enter(Waiting::Join { with }, arg),
+            Resumed::Enter(_, arg) => Resumed::Enter(Some(with), arg),
         }
     }
 
-    fn deliver_value(&mut self, dest: &ControlDestination, value: ValueId, values: EntryScope) -> Next<'a> {
+    fn deliver_value(&mut self, dest: &ControlDestination, value: ValueId, values: EntryScope) -> Next {
         // An unknown value goes on into the entry that continues the body, so
         // a later call that does not read it is still reached on this walk.
         // Returned, it is what the path answers: nobody knows it yet.
@@ -447,19 +563,18 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
 
     /// Enters `entry_id` with `value` delivered to its input. An entry this is
     /// the only way into takes the walk's own scope with the input bound; an
-    /// entry shared with other arrivals starts from a fresh scope keyed for
-    /// its memo.
-    fn enter_delivered(&mut self, entry_id: ControlEntryId, value: ValueId, mut values: EntryScope) -> Next<'a> {
+    /// shared entry receives just the bindings that enter it.
+    fn enter_delivered(&mut self, entry_id: ControlEntryId, value: ValueId, mut values: EntryScope) -> Next {
         let target = &self.entries[entry_id.as_u32() as usize];
         if values.transfers(self.tables.ways_in(entry_id))
             && let Some(input) = target.origin.input_value()
             && let Some(held) = values.held.get(&value).copied()
         {
             values.bind_delivery(input, held);
-            return Resumed::Enter(Waiting::Delivered, (entry_id, values));
+            return Resumed::Enter(None, (entry_id, values));
         }
         let scope = entry_scope(self.entries, entry_id, &values, Some(value), &[]);
-        Resumed::Enter(Waiting::Delivered, (entry_id, EntryScope::Projected(scope)))
+        Resumed::Enter(None, (entry_id, EntryScope::Projected(scope)))
     }
 
     /// The arms of a dispatch, or the answer when the walk cannot choose
@@ -541,50 +656,42 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
         )
     }
 
-    /// Enters the next path of the arms, or answers their join once every
-    /// path of every arm has answered.
-    fn advance_arms(&mut self, mut arms: Arms<'a>) -> Next<'a> {
-        loop {
-            let Some((arm, paths)) = arms.arm.as_mut() else {
-                match arms.pending.next() {
-                    Some((arm, paths)) => {
-                        arms.arm = Some((arm, Paths::new(paths)));
-                        continue;
-                    }
-                    None => return Resumed::Answered(arms.merged),
-                }
-            };
-            let arm = *arm;
-            match paths.next(self.walk) {
-                Some(path) => {
-                    let scope = arms.arm_scope(self.world, self.entries, arm, path);
-                    return Resumed::Enter(Waiting::Arms(arms), (arm.target(), EntryScope::Projected(scope)));
-                }
-                None => {
-                    let (_, paths) = arms.arm.take().expect("the arm being walked");
-                    arms.merged = join_path_results(self.world.types_mut(), arms.merged, paths.finish(self.walk));
-                }
-            }
+    fn send_arms(&mut self, graph: &mut Arrivals, children: &mut Children, mut arms: Arms) -> PathResult {
+        while let Some((arm, paths)) = arms.pending.next() {
+            let group = paths
+                .into_iter()
+                .map(|path| {
+                    let values = arms.arm_scope(self.world, self.entries, arm, path);
+                    graph.send((arm.target(), EntryScope::Projected(values)))
+                })
+                .collect();
+            children.push(group);
         }
+        PathResult::NO_PATH
     }
-
-    /// Enters the handler for the next kind of raise the program can make, or
-    /// answers the join of the body and every handler.
-    fn advance_handlers(&mut self, mut handlers: TryArms<'a>) -> Next<'a> {
-        let raised = handlers.raised.as_mut().expect("the body of the try has answered");
-        while let Some(&kind) = RaiseKind::ALL.get(raised.next_kind) {
-            raised.next_kind += 1;
-            if !self.bound_declarations_defined(kind, handlers.binds) {
-                raised.joined = join_path_results(self.world.types_mut(), raised.joined, awaited(self.walk.uses));
+    fn send_handlers(
+        &mut self,
+        graph: &mut Arrivals,
+        children: &mut Children,
+        handler: ControlEntryId,
+        binds: &HandlerBinds,
+        values: &EntryScope,
+    ) -> PathResult {
+        let any = self.world.types_mut().any();
+        self.walk.uses.read(FactKey::Raisable(self.activation.root));
+        let mut joined = PathResult::NO_PATH;
+        for &kind in RaiseKind::ALL.iter() {
+            if !self.bound_declarations_defined(kind, binds) {
+                joined = join_path_results(self.world.types_mut(), joined, awaited(self.walk.uses));
                 continue;
             }
-            let Some(raised_ty) = self.world.raisable_ty(self.activation.root, kind, handlers.binds) else {
+            let Some(raised_ty) = self.world.raisable_ty(self.activation.root, kind, binds) else {
                 continue;
             };
             let kind_is_error = kind == RaiseKind::Error;
             let kind = self.world.types_mut().atom_lit(kind.name());
-            let any = raised.any;
-            let params = self.entries[handlers.handler.as_u32() as usize]
+
+            let params = self.entries[handler.as_u32() as usize]
                 .params
                 .iter()
                 .enumerate()
@@ -601,13 +708,13 @@ impl<'a, T: crate::telemetry::Telemetry> EntryWalker<'a, '_, T> {
                     )
                 })
                 .collect::<Vec<_>>();
-            let handler = handlers.handler;
-            let scope = entry_scope(self.entries, handler, &handlers.values, None, &params);
-            return Resumed::Enter(Waiting::Try(handlers), (handler, EntryScope::Projected(scope)));
-        }
-        Resumed::Answered(raised.joined)
-    }
 
+            let scope = entry_scope(self.entries, handler, values, None, &params);
+
+            children.push(smallvec::smallvec![graph.send((handler, EntryScope::Projected(scope)))]);
+        }
+        joined
+    }
     /// Whether every exception module whose declared exception a raise of
     /// `kind` can hand the handler, and a clause of the handler binds, has
     /// published its `defexception`: the clause is handed the exception as
@@ -679,9 +786,6 @@ struct Arms<'a> {
     values: EntryScope,
     pins: Vec<Option<Ty>>,
     pending: std::vec::IntoIter<(Arm<'a>, Vec<Vec<Ty>>)>,
-    /// The arm being walked, with the paths into it still to walk.
-    arm: Option<(Arm<'a>, Paths)>,
-    merged: PathResult,
 }
 
 impl<'a> Arms<'a> {
@@ -702,14 +806,7 @@ impl<'a> Arms<'a> {
             source,
             values,
             pins,
-            arm: None,
-            merged: PathResult::NO_PATH,
         }
-    }
-
-    fn absorb(&mut self, world: &mut World, walk: &mut SemanticWalk, answer: PathResult) {
-        let (_, paths) = self.arm.as_mut().expect("the arm being walked");
-        paths.absorb(world, walk, answer);
     }
 
     /// The scope `arm`'s entry is entered with on the path `refined_inputs`:
@@ -763,52 +860,15 @@ fn narrow_built(types: &mut Types, values: &mut ProjectedScope, value: ValueId, 
     values.narrow(types, value, ty);
 }
 
-/// A `try`: its body, then a handler for each kind of raise its program can
-/// make, on what that kind hands over.
-struct TryArms<'a> {
-    handler: ControlEntryId,
-    /// The exceptions whose value a clause of the handler binds.
-    binds: &'a HandlerBinds,
-    values: EntryScope,
-    /// Present once the body has answered.
-    raised: Option<Handlers>,
-}
-
-struct Handlers {
-    /// The reason of an error and the exception name beside it are `any`;
-    /// the reason of a throw or an exit is its value.
-    any: Ty,
-    next_kind: usize,
-    joined: PathResult,
-}
-
-impl TryArms<'_> {
-    fn absorb(&mut self, world: &mut World, walk: &mut SemanticWalk, activation: &ActivationKey, answer: PathResult) {
-        match &mut self.raised {
-            None => {
-                let any = world.types_mut().any();
-                walk.uses.read(FactKey::Raisable(activation.root));
-                self.raised = Some(Handlers {
-                    any,
-                    next_kind: 0,
-                    joined: answer,
-                });
-            }
-            Some(raised) => raised.joined = join_path_results(world.types_mut(), raised.joined, answer),
-        }
-    }
-}
-
-/// The paths into one outcome's arm, walked one at a time. One path answers
+/// The paths into one outcome's arm. One path answers
 /// as the arm. Several are judged together: a spec violation is refused only
 /// when every path refuses it, because the arm's body sees all of its paths
 /// at once. A surviving path supplies the return evidence; when every path
 /// faults, the call keeps its real targets.
 pub(super) struct Paths {
-    remaining: std::vec::IntoIter<Vec<Ty>>,
     judged: bool,
     /// Where the path being walked began its claims.
-    mark: usize,
+    pub(super) mark: usize,
     joined: PathResult,
     refused_joined: PathResult,
     survivors: usize,
@@ -816,22 +876,15 @@ pub(super) struct Paths {
 }
 
 impl Paths {
-    pub(super) fn new(paths: Vec<Vec<Ty>>) -> Self {
+    pub(super) fn judging(n: usize) -> Self {
         Self {
-            judged: paths.len() != 1,
-            remaining: paths.into_iter(),
+            judged: n != 1,
             mark: 0,
             joined: PathResult::NO_PATH,
             refused_joined: PathResult::NO_PATH,
             survivors: 0,
             refusals: Vec::new(),
         }
-    }
-
-    pub(super) fn next(&mut self, walk: &SemanticWalk) -> Option<Vec<Ty>> {
-        let path = self.remaining.next()?;
-        self.mark = walk.claims.selected.len();
-        Some(path)
     }
 
     pub(super) fn absorb(&mut self, world: &mut World, walk: &mut SemanticWalk, answer: PathResult) {

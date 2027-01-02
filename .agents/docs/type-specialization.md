@@ -171,11 +171,12 @@ subjects.
 
 ### Cross-activation flow
 
-A call does not recurse into the callee's body. `resolve_function_call` computes
-the callee activation key (reading `Recursive`/`InputDemand`, see
-[`semantic-fixpoint`](semantic-fixpoint.md)), contributes the callee's input
-types to its `Activation` fact, and asks `World::answer_use` how to read its
-`ReturnType`. The key is built from the argument types the caller observed.
+`plan_function_call` finds each target and the inputs it receives.
+`SiteInputs::join` groups rows that need a shared body.
+`prepare_function_call` keys the activation using that arm's inputs
+(see [semantic fixpoint](semantic-fixpoint.md)) and asks `World::answer_use`
+how to read its return. The original argument row selects the return
+evidence and contributes to the callee's inputs.
 A ground argument is keyed as observed, `any` included, so a callee called with
 `any` keeps its dispatch plan's arm of last resort; only an argument still
 carrying type variables is instantiated from the callee's `@spec`

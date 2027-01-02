@@ -157,7 +157,7 @@ the intersection with the target.
 ## Dispatch is receiver/target overlap selection
 
 A protocol callsite is an ordinary call whose callee is a protocol callback
-function. When `resolve_function_call` sees `protocol_callback(fn)`, it hands off
+function. When `plan_function_call` sees `protocol_callback(fn)`, it hands off
 to `resolve_protocol_call`, which selects an implementation from the receiver
 type — the first argument:
 

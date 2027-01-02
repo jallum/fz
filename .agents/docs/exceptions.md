@@ -866,7 +866,7 @@ The verdict is the walk's last word. The semantic walk reaches a site (an update
 or a field read) once per scope, and a base that is a map on one scope and an
 integer on another is neither, so each visit joins into one observation per site
 and input row
-(`EntryWalkTable::observe_map_base`), and `judge_map_bases` decides them when the
+(`WalkEvidence::observe_map_base`), and `judge_map_bases` decides them when the
 activation's walk ends. A definitely invalid base becomes a refusal claim. A
 possibly invalid base becomes a warning owned by that activation. Its next
 analysis replaces the warnings, and retirement withdraws them. Interpreter,
