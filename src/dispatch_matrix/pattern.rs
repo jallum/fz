@@ -16,6 +16,7 @@ use crate::source::Span;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
+pub(crate) mod guard_fact;
 pub(crate) mod last_resort;
 mod literal_cuts;
 pub(crate) mod roots;
@@ -712,12 +713,12 @@ pub(crate) fn guard_body_subjects<TypeHandle>(bodies: &[PatternGuardExpr<TypeHan
 
 impl<TypeHandle> PatternGuardDispatch<TypeHandle> {}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum PatternGuardUnaryOp {
     Not,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum PatternGuardBinOp {
     Eq,
     Neq,
