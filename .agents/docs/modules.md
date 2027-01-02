@@ -428,6 +428,11 @@ defined, reads its `ModuleInterface`, and keeps the ones that have a public
 `f/n`. It asks for no function body, so a module that lacks `f/n` is defined
 for the call and none of its functions is compiled for it.
 
+So every function such a call can enter is one of its targets, analysed with
+what the call passes, as a direct call's callee is. A module that arrives in a
+message needs nothing like the `UnseenCaller` rule a function value does (see
+[semantic fixpoint](semantic-fixpoint.md)).
+
 Each function is then resolved as any direct call is, and its targets carry
 the atom that selects them in `CallTargetSummary.selector`. Every direct
 callee is planned (`plan_direct_call`) before any is prepared
@@ -516,8 +521,9 @@ it raises in the macro, and a macro's raise is a compile error at the call
 (`lower/unsupported`).
 
 Fixtures `00864` (one module), `00865` (several), `00867` (an atom made at
-run time), `01851` (every miss) and `00870` (`apply/3`) agree with Elixir on
-interp, run and build; `00866` and `00871` are the refusals.
+run time), `02596` (a module received in a message), `01851` (every miss) and
+`00870` (`apply/3`) agree with Elixir on interp, run and build; `00866` and
+`00871` are the refusals.
 
 ## Scoping a body
 

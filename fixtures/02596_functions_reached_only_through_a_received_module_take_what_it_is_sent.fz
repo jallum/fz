@@ -1,0 +1,58 @@
+#---
+# purpose: "functions reached only through a module received in a message: one called elsewhere with integers alone takes an atom and a text, one returns a closure that holds what it was sent, and one calls a closure this process also calls itself"
+# oracle: self
+# oracle.stamp: faa8a3b5a5781392
+#---
+#
+# A received module can be any module, so the call chooses among every module
+# that has the function. Each of those calls is in the compiler's view: what
+# it passes and what it returns are the types the functions are compiled for.
+defmodule Shop do
+  def label(n) when is_integer(n), do: n + 1
+  def label(other), do: {:other, other}
+
+  def keep(held), do: fn x -> {x, held} end
+
+  def ask(f), do: f.(:an_atom)
+end
+
+defmodule Depot do
+  def label(x), do: {:depot, x}
+end
+
+defmodule Main do
+  def received(message) do
+    send(self(), message)
+
+    receive do
+      got -> got
+    end
+  end
+
+  def labelled(module, value) do
+    {m, v} = received({module, value})
+    m.label(v)
+  end
+
+  def main() do
+    IO.inspect(Shop.label(1))
+    IO.inspect(labelled(Shop, 1))
+    IO.inspect(labelled(Shop, :an_atom))
+    IO.inspect(labelled(Shop, "text"))
+    IO.inspect(labelled(Depot, [1, 2]))
+
+    {m, held} = received({Shop, [1, 2]})
+    IO.inspect(m.keep(held).(:z))
+
+    f = fn
+      n when is_integer(n) -> n + 1
+      other -> {:other, other}
+    end
+
+    IO.inspect(f.(1))
+    asked = received(Shop)
+    IO.inspect(asked.ask(f))
+  end
+end
+
+Main.main()

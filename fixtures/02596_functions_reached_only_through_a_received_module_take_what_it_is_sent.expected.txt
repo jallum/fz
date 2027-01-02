@@ -1,0 +1,8 @@
+2
+2
+{:other, :an_atom}
+{:other, "text"}
+{:depot, [1, 2]}
+{:z, [1, 2]}
+2
+{:other, :an_atom}
