@@ -141,9 +141,10 @@ const SEAM_FACTS: &[(&str, &str)] = &[];
 // and each one that takes inputs its inputs: 21 return and 20 inputs jobs.
 // Each of the 21 executables is materialized once.
 // The tuple in main needs no second run to learn how reduce returns.
-// An `if` waits for the answer it tests, as a `case` does, before it enters either branch:
-// two more runs of `Range.reduce_cont/6`.
-const EXPECTED_OPERATOR_REF_NO_DUMP_JOB_STARTS: usize = 443;
+// Entry planning waits for declared contracts. Three contract reads save
+// a second plan for Enum.reduce/3 and one analysis each of its lambda,
+// Range.done?/3 and Range.reduce_cont/6.
+const EXPECTED_OPERATOR_REF_NO_DUMP_JOB_STARTS: usize = 442;
 const ENUM_REDUCE_OPERATOR_REF_SOURCE: &str = r#"
 def main() do
   {

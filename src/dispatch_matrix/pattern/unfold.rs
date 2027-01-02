@@ -277,6 +277,15 @@ impl<TypeHandle: Clone + PartialEq> Alternatives<TypeHandle> {
         if let [only] = prefixes {
             return self.after(only);
         }
+        // Every prefix contains the pattern questions. If the guard itself
+        // proves one spec alternative, the others add no matches.
+        if let Some(proven) = prefixes.iter().find(|prefix| {
+            prefix.iter().all(|q| {
+                prefixes.iter().all(|other| other.contains(q)) || self.ways.iter().all(|way| way.questions.contains(q))
+            })
+        }) {
+            return self.after(proven);
+        }
         Self::normalized(
             prefixes
                 .iter()

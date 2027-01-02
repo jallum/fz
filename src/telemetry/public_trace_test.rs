@@ -2092,28 +2092,28 @@ const ANALYSIS_CLAIM_RATCHET: [AnalysisClaimRatchet; 3] = [
         shifts: shifts(2, 7),
         // An `if` waits for the answer it tests, as a `case` does, before it enters either branch.
         // `Range.count/3` tests one.
-        analyze_evaluations: 159,
+        analyze_evaluations: 148,
         analyze_zero_change: 5,
         // Macro readiness is a retained content dependency. Each of the seven
         // executables lays out its inputs and its return as two facts, and is
         // materialized once.
-        total_evaluations: 740,
+        total_evaluations: 735,
     },
     AnalysisClaimRatchet {
         fixture: "fixtures/00571_enum_predicate_search.fz",
         activations: lifecycle(195, 195, 0),
         shifts: shifts(25, 74),
-        analyze_evaluations: 573,
+        analyze_evaluations: 562,
         analyze_zero_change: 24,
-        total_evaluations: 1181,
+        total_evaluations: 1162,
     },
     AnalysisClaimRatchet {
         fixture: "fixtures/00420_enum_take_drop_split.fz",
         activations: lifecycle(220, 220, 0),
         shifts: shifts(40, 65),
-        analyze_evaluations: 615,
+        analyze_evaluations: 605,
         analyze_zero_change: 21,
-        total_evaluations: 1595,
+        total_evaluations: 1582,
     },
 ];
 

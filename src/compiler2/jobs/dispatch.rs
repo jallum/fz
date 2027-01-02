@@ -96,9 +96,20 @@ pub(super) fn reify_guard_dispatch(
     })
 }
 
+fn entry_facts(world: &World, function: FunctionId) -> impl Iterator<Item = FactKey> {
+    let contract = world
+        .function_declares_contract(function)
+        .then_some(FactKey::FunctionContract(function));
+    std::iter::once(FactKey::FunctionDefined(function)).chain(contract)
+}
+
+pub(super) fn entry_gate(world: &World, function: FunctionId) -> Option<FactKey> {
+    entry_facts(world, function).find(|fact| !world.has_fact(fact))
+}
+
 /// Plans ordered function entry selection from clause heads and guards.
 ///
-/// The job asks for exactly what it reads: `FunctionDefined(function)`, the
+/// The job reads the function definition, its contract when declared, the
 /// `TypeDefined` and `StructDefined` facts its clause heads name, and the
 /// `GuardDispatch` of each helper its guards call. It does not wait on
 /// `ModuleDefined(owner_module)`, whose value it never consumes. When every
@@ -110,9 +121,9 @@ pub(super) fn plan_entry_dispatch(
     tel: &impl crate::telemetry::Telemetry,
     function: FunctionId,
 ) -> Result<JobEffects, FatalError> {
-    let Some(_) = world.function_defined_revision(function) else {
-        return Ok(world.wait_for_function_definition(function));
-    };
+    if let Some(gate) = entry_gate(world, function) {
+        return Ok(JobEffects::wait_on_current(gate));
+    }
 
     let (source, surface) = world.function_definition(function);
     let (source, surface) = (Rc::clone(source), Rc::clone(surface));
@@ -120,10 +131,9 @@ pub(super) fn plan_entry_dispatch(
         module: source.owner_module,
         function,
     };
-    let mut reads = vec![FactKey::FunctionDefined(function)];
+    let mut reads = Vec::new();
     let mut waits = HashSet::default();
-    collect_declared_type_requirements(world, function, &mut reads, &mut waits);
-    collect_entry_contract_requirement(world, function, &mut reads, &mut waits);
+    collect_entry_requirements(world, function, &mut reads, &mut waits);
     for clause in &surface.clauses {
         for pattern in &clause.params {
             super::body::collect_local_pattern_requirements(
@@ -212,28 +222,9 @@ pub(super) fn plan_entry_dispatch(
     })
 }
 
-fn collect_entry_contract_requirement(
-    world: &World,
-    function: FunctionId,
-    reads: &mut Vec<FactKey>,
-    waits: &mut HashSet<FactUse<FactKey>>,
-) {
-    if !world.function_declares_contract(function) {
-        return;
-    }
-    let contract = FactKey::FunctionContract(function);
-    if world.has_fact(&contract) {
-        reads.push(contract);
-    } else {
-        waits.insert(FactUse::current(contract));
-    }
-}
-
-/// The facts a function's declared types are resolved against: the type
-/// aliases its `@spec`s and extern signature name and the structs behind any
-/// `%Mod{}` they spell. An entry and a reified helper read them the same way,
-/// so both wait here.
-fn collect_declared_type_requirements(
+/// Entry planning and reified guard helpers both need the function definition,
+/// its declared contract, and the aliases and structs its signature names.
+fn collect_entry_requirements(
     world: &World,
     function: FunctionId,
     reads: &mut Vec<FactKey>,
@@ -249,7 +240,7 @@ fn collect_declared_type_requirements(
         .iter()
         .copied()
         .map(FactKey::StructDefined);
-    for fact in type_facts.chain(struct_facts) {
+    for fact in entry_facts(world, function).chain(type_facts).chain(struct_facts) {
         if world.has_fact(&fact) {
             reads.push(fact);
         } else {
@@ -276,13 +267,12 @@ fn collect_requirements(
     if is_type_predicate(world, function) || world.function_source(function).is_none() {
         return require_guard_callee(world, tel, function, reads, waits);
     }
-    let Some(_) = world.function_defined_revision(function) else {
+    if world.function_defined_revision(function).is_none() {
         waits.insert(FactUse::current(FactKey::FunctionDefined(function)));
         return Ok(());
-    };
-    reads.push(FactKey::FunctionDefined(function));
+    }
     let (source, surface) = world.function_definition(function);
-    collect_entry_contract_requirement(world, function, reads, waits);
+    collect_entry_requirements(world, function, reads, waits);
     // An extern has no clauses to reify. Its contract settles its wire.
     if surface.extern_abi.is_some() {
         return Ok(());
@@ -294,7 +284,6 @@ fn collect_requirements(
     };
     let owner = source.owner;
     let surface = surface.clone();
-    collect_declared_type_requirements(world, function, reads, waits);
     stack.push(function);
     for clause in &surface.clauses {
         for pattern in &clause.params {

@@ -1,0 +1,5 @@
+# Spec guards narrow the inputs reaching helpers. Entry planning waits
+# for declared contracts, saving retries and their repeated reads.
+total requests -51
+derivations -280
+reads handed -980
