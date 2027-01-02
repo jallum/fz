@@ -358,7 +358,8 @@ impl JsonlBackend {
                         function: crate::telemetry::opaque(function),
                         owner: crate::telemetry::opaque(owner),
                     },
-                    crate::compiler2::RetirementGround::UnclaimedActivation => crate::metadata! {
+                    crate::compiler2::RetirementGround::UnclaimedActivation
+                    | crate::compiler2::RetirementGround::ReplacedSource => crate::metadata! {
                         world: crate::telemetry::opaque(world),
                         job: crate::telemetry::opaque(&retirement.job),
                         reason: retirement.ground.name(),
@@ -2675,6 +2676,7 @@ fn write_job_identity(out: &mut String, job: &crate::compiler2::Job) {
     use crate::compiler2::Job;
     match job {
         Job::IndexCode(code) | Job::ScopeCode(code) | Job::CheckDeclarations(code) => write_source_owner(out, *code),
+        Job::CheckSubmissions => {}
         Job::DefineModule(module) | Job::DefineModuleInterface(module) => write_module_id(out, *module),
         Job::ExpandFunctionSource(function)
         | Job::DefineFunction(function)
@@ -2726,7 +2728,7 @@ fn write_fact_identity(out: &mut String, fact: &crate::compiler2::FactKey) {
         | FactKey::StaticReach(function)
         | FactKey::InputDemand(function) => write_function_id(out, *function),
         FactKey::TypeDefined(type_name) => write_type_name(out, type_name),
-        FactKey::NameableModules => {}
+        FactKey::NameableModules | FactKey::SubmissionsChecked => {}
         FactKey::RootEntry(root) | FactKey::Raisable(root) => write_root_id(out, *root),
         FactKey::Activation(key)
         | FactKey::ActivationInputs(key)
@@ -2979,6 +2981,7 @@ fn fact_kind(fact: &crate::compiler2::FactKey) -> &'static str {
         FactKey::CodeIndexed(_) => "CodeIndexed",
         FactKey::CodeScoped(_) => "CodeScoped",
         FactKey::DeclarationsChecked(_) => "DeclarationsChecked",
+        FactKey::SubmissionsChecked => "SubmissionsChecked",
         FactKey::ModuleIndexed(_) => "ModuleIndexed",
         FactKey::ModuleDefined(_) => "ModuleDefined",
         FactKey::ModuleInterface(_) => "ModuleInterface",
@@ -3030,6 +3033,7 @@ pub(crate) fn job_kind(job: &crate::compiler2::Job) -> &'static str {
         Job::IndexCode(_) => "IndexCode",
         Job::ScopeCode(_) => "ScopeCode",
         Job::CheckDeclarations(_) => "CheckDeclarations",
+        Job::CheckSubmissions => "CheckSubmissions",
         Job::DefineModule(_) => "DefineModule",
         Job::DefineModuleInterface(_) => "DefineModuleInterface",
         Job::ExpandFunctionSource(_) => "ExpandFunctionSource",

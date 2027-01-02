@@ -269,6 +269,23 @@ fn product_dependency_movement_attributes_only_its_exact_consumer() {
     }
 }
 
+/// A submission asks for some jobs itself. Such a run names the submission as
+/// its cause instead of standing unexplained; a later run that nothing asked
+/// for is still a gap.
+#[test]
+fn a_run_a_submission_asked_for_names_the_submission() {
+    let job = serde_json::json!({"kind": "CheckSubmissions"});
+    let mut events = ReplayEvents::default();
+    for reason in ["gate_expansion", "ignition", "gate_expansion"] {
+        let start = serde_json::json!({"job": job, "cause": {"reason": reason}});
+        events.push(&["job"], start);
+        events.0.last_mut().expect("the job's start").kind = EventKind::SpanStart;
+        events.applied(job.clone());
+    }
+    let work = CausalReport::derive(&events.0).formula_totals();
+    assert_eq!((work.initial, work.submission_caused, work.uncaused), (1, 1, 1));
+}
+
 #[test]
 fn failed_backend_request_is_a_balanced_public_lifecycle() {
     let telemetry = ConfiguredTelemetry::new();

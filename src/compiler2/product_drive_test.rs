@@ -337,15 +337,16 @@ fn native_root_product_is_lowered_once_and_reused_by_exact_identity() {
             // body; the macro, which takes an input, its inputs too. The
             // macro's body waits behind its own inputs and wakes when they land.
             // Each is materialized once, woken when its last layout lands.
-            (WorkStart::ChangedRevisionWake, 16),
-            // The product waits until the source's own declarations are
-            // checked; `main/0` declares nothing, so that check is one
-            // `CheckDeclarations` run, woken once the source is indexed.
+            // `CheckSubmissions` wakes once every source is checked.
+            (WorkStart::ChangedRevisionWake, 17),
+            // The product waits until every source's own declarations are
+            // checked; `main/0` declares nothing, so its source's check is one
+            // `CheckDeclarations` run, demanded as the gate of that wait.
             // A materialization names the layouts it needs as gates, so two
             // of them start as gate expansions rather than as the product's
             // blocked waits.
-            (WorkStartReason::GateExpansion.into(), 10),
-            (WorkStartReason::BlockedWaiterExpansion.into(), 3),
+            (WorkStartReason::GateExpansion.into(), 11),
+            (WorkStartReason::BlockedWaiterExpansion.into(), 2),
         ]),
         "cold native production must preserve its exact sanctioned work-start census without an artifact bridge job",
     );
@@ -410,8 +411,15 @@ fn native_root_product_is_lowered_once_and_reused_by_exact_identity() {
     let unreachable_work = compiler.world().work_start_tally().delta_since(before_unreachable_work);
     assert_eq!(
         unreachable_work,
-        WorkStartTally::of(&[(WorkStartReason::Ignition.into(), 2)]),
-        "an unreachable edit starts only its two source-ingestion jobs",
+        // The new file's index and scope, and the two checks of what it
+        // declares: its own, and `CheckSubmissions` before and after that one
+        // lands.
+        WorkStartTally::of(&[
+            (WorkStartReason::Ignition.into(), 3),
+            (WorkStartReason::BlockedWaiterExpansion.into(), 1),
+            (WorkStart::ChangedRevisionWake, 1),
+        ]),
+        "an unreachable edit starts only its own reading and check",
     );
     assert!(evaluations.borrow().is_empty());
     assert_eq!(lowerings.get(), 0);
@@ -430,7 +438,7 @@ fn native_root_product_is_lowered_once_and_reused_by_exact_identity() {
     assert_eq!(
         reached_backend_work,
         WorkStartTally::of(&[
-            (WorkStartReason::Ignition.into(), 2),
+            (WorkStartReason::Ignition.into(), 3),
             // The re-scope publishes the replaced source itself, so the edit no
             // longer wakes a separate copy job on its way to the body.
             // `Scheduler::record_run_start` charges each reason once, at the
@@ -439,12 +447,12 @@ fn native_root_product_is_lowered_once_and_reused_by_exact_identity() {
             // pays for the same eventual run twice. `main/0` is self-keyed
             // (R1), so this re-run never wakes its `StaticCallees`,
             // `Recursive` or `InputDemand` either.
-            (WorkStart::ChangedRevisionWake, 13),
-            // The re-evaluated product waits until every submitted source's
-            // declarations are checked: the edited source's, and the
-            // unreachable source's, which nothing asked for while the retained
-            // product stood.
-            (WorkStartReason::BlockedWaiterExpansion.into(), 2),
+            // Three of these are checks: the replaced text's, which retires;
+            // the new text's again, now that `main/0` is defined from it; and
+            // `CheckSubmissions`, once that lands.
+            (WorkStart::ChangedRevisionWake, 16),
+            // `CheckSubmissions` demands the new text's check.
+            (WorkStartReason::BlockedWaiterExpansion.into(), 1),
         ]),
         "a reached edit starts source ingestion and only exact changed-revision readers",
     );
@@ -656,12 +664,18 @@ fn compiler_retains_exact_root_products_across_requests_and_releases_them_on_ret
             .work_start_tally()
             .delta_since(work_after_irrelevant_submit),
         // `main` is already settled, so this drive's only runnable work is
-        // the new file's own two source-ingestion jobs, charged under
-        // `Ignition` the moment they are popped to run -- the submission
-        // that enqueued them is real, external work, it is only attributed
-        // here, at the run, rather than at the earlier `submit_code` call.
-        WorkStartTally::of(&[(WorkStartReason::Ignition.into(), 2)]),
-        "re-running an unaffected retained request starts only the queued edit's own ingestion"
+        // reading the new file and checking what it declares. The submission
+        // enqueues the file's two source-ingestion jobs and
+        // `CheckSubmissions`, each charged under `Ignition` the moment it is
+        // popped to run. That check demands the new file's own, and wakes
+        // once it lands. The functions every global-module file shares have
+        // moved, so the first file's check wakes too.
+        WorkStartTally::of(&[
+            (WorkStartReason::Ignition.into(), 3),
+            (WorkStartReason::BlockedWaiterExpansion.into(), 1),
+            (WorkStart::ChangedRevisionWake, 2),
+        ]),
+        "re-running an unaffected retained request starts only the queued edit's own reading and check"
     );
 
     assert_eq!(compiler.run_root_interp(other), Ok(1));
@@ -1138,11 +1152,12 @@ fn reconciliation_failure_retries_pending_work_attributed_to_each_request_alone(
     assert_eq!(finished.borrow()[cold_events], (Some(root), 0, failed_delta));
     assert_ne!(failed_delta, WorkStartTally::default());
 
-    // The failed `IndexCode` went back on the agenda under the cause that
-    // first queued it, the file's submission: the third request runs it
-    // again, under that same cause, and it fails again. A failing job never
-    // completes, so its run is only visible through the job span itself, not
-    // through `work_graph applied` (which fires on completion).
+    // The failed `IndexCode` was set aside with the cause that first queued
+    // it, the file's submission. The third request still stands on that file's
+    // check, so it runs the job again, under that same cause, and it fails
+    // again. A failing job never completes, so its run is only visible through
+    // the job span itself, not through `work_graph applied` (which fires on
+    // completion).
     let started = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Job>::new()));
     let observed_started = std::rc::Rc::clone(&started);
     compiler
@@ -1155,23 +1170,34 @@ fn reconciliation_failure_retries_pending_work_attributed_to_each_request_alone(
         );
     let third_failure = compiler.run_root_interp(root);
     assert_eq!(
-        third_failure, second_failure,
-        "a later request errs with the exact same diagnostic, because its pending need is unchanged"
+        third_failure,
+        Err(RunFailure::Error(format!(
+            "compiler2 root {} product path failed while producing {:?}: {:?}",
+            root.as_u32(),
+            FactUse::settled(FactKey::SubmissionsChecked),
+            Job::IndexCode(broken_owner),
+        ))),
+        "a later request still stands on the broken file"
     );
+    let started = started.borrow();
     assert_eq!(
-        *started.borrow(),
-        vec![Job::IndexCode(broken_owner)],
-        "the third request's only work is the retried IndexCode"
+        started
+            .iter()
+            .filter(|job| matches!(job, Job::IndexCode(_)))
+            .collect::<Vec<_>>(),
+        [&Job::IndexCode(broken_owner)],
+        "the third request runs the failed IndexCode again"
     );
+    assert_eq!(started.last(), Some(&Job::IndexCode(broken_owner)), "and stops on it");
     assert_eq!(finished.borrow().len(), after_failure_events + 1);
     assert_eq!(
         finished.borrow()[after_failure_events],
         (
             Some(root),
             0,
-            WorkStartTally::of(&[(WorkStartReason::Ignition.into(), 1)])
+            WorkStartTally::of(&[(WorkStartReason::Ignition.into(), started.len() as u64)])
         ),
-        "the third request's only run is the failed IndexCode, still under its submission's cause"
+        "the third request's runs keep their submissions' cause"
     );
 }
 
@@ -1226,7 +1252,7 @@ fn zero_timeout_is_a_balanced_retained_activation_and_does_not_leak_work() {
     assert_ne!(success.2, failed_delta);
     assert_eq!(
         success.2[WorkStartReason::Ignition.into()],
-        2,
+        3,
         "the edit's ignition belongs to the retry: the failed drive popped nothing to charge it to",
     );
 }

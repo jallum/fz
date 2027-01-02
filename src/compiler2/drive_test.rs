@@ -17548,8 +17548,8 @@ fn compiler2_submit_root_before_code_reports_unresolved_until_entry_is_defined()
     }
     assert_eq!(
         capture.count(&["fz", "diag", "error"]),
-        1,
-        "the same unresolved root should not re-emit duplicate diagnostics"
+        2,
+        "each drive that stops on the missing root says so once"
     );
 
     compiler.submit_code(CodeSubmission {
@@ -18078,8 +18078,8 @@ fn compiler2_submit_module_root_without_code_reports_one_unknown_module_diag() {
     }
     assert_eq!(
         capture.count(&["fz", "diag", "error"]),
-        1,
-        "the same unresolved module should not re-emit duplicate diagnostics"
+        2,
+        "each drive that stops on the missing module says so once"
     );
 }
 

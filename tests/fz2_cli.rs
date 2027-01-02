@@ -2489,6 +2489,7 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
         executable_fact_readiness, formula_totals.readiness_caused,
         "all readiness-caused work in this fixture comes from the direct executable-fact boundary"
     );
+    // `CheckSubmissions` is one formula, evaluated once.
     // main can decide how to build the tuple from reduce's analysis.
     // It never blocks on reduce's executable facts or wakes to read them.
     // Each of the 32 executables is materialized once, a first evaluation that
@@ -2496,14 +2497,15 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     assert_eq!(
         formula_totals,
         FormulaWork {
-            evaluations: 659,
+            evaluations: 660,
             runtime_demand_evaluations: 59,
-            initial: 526,
+            initial: 527,
             content_caused: 131,
             readiness_caused: 0,
             concluded_caused: 2,
+            submission_caused: 0,
             uncaused: 0,
-            changed_outputs: 609,
+            changed_outputs: 610,
             unchanged_outputs: 50,
             already_pending: 3,
             blocked_completions: 123,
@@ -2524,12 +2526,14 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
     // Runtime demand asks for reduce's facts through its gate. The facts
     // wake demand, so neither job needs a blocked-waiter expansion.
     // The entry's facts start on the wake from its settled analysis.
+    // The program waits for `CheckSubmissions`, whose gate asks for the
+    // source's own check and whose start is that check's wake.
     assert_eq!(
         by_reason(ledger.ran),
         BTreeMap::from([
-            ("blocked_waiter_expansion", 75),
-            ("changed_revision_wake", 399),
-            ("gate_expansion", 184),
+            ("blocked_waiter_expansion", 74),
+            ("changed_revision_wake", 400),
+            ("gate_expansion", 185),
             ("ignition", 1),
         ]),
         "{fixture}: the jobs run, by the reason that queued each"
@@ -2583,12 +2587,12 @@ fn the_drain_arbiter_publishes_readiness_only_movement_and_attributes_every_eval
             wake_records("applied", &["completion"]),
             wake_records("dependencies_moved", &["step"])
         ),
-        (438, 4),
+        (439, 4),
         "{fixture}: wake records of the completions, and of the external changes between them"
     );
     assert_eq!(
         ledger.requested(fz_engine::WorkStart::ChangedRevisionWake),
-        446,
+        447,
         "{fixture}: every wake record is one request at the door"
     );
     let products = report.product_totals();

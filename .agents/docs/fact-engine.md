@@ -896,27 +896,42 @@ An answer whose producer retired without it will never be published while the
 producer's ground stays gone, so it does not hold a reader back
 (`World::is_retired_without`, asking `Scheduler::retired_without_for`): the
 reader runs and finds it gone.
-A job whose run fails changed nothing, so it goes back on the agenda under the
-cause that queued it (`Scheduler::return_failed_run`): the drive stops with the
-failure, and the next drive runs the job again. It never stays blocked on waits
-an earlier run left, which may be met by the time anything looks.
+A job whose run fails changed nothing. The drive stops with the failure, and
+the job is set aside with the cause that queued it
+(`Scheduler::set_aside_failed`). It runs again in one of two ways. Something
+its last completed run read or waits for moves, and it is woken like any other
+job. Or a later drive has nothing left to do and its question still stands on
+the job (`World::retry_failed`, asking `Scheduler::retry_failed_beneath`), and
+the job fails again under the same diagnostic if nothing was corrected. The
+walk starts at the facts the drive's products wait for and follows each job's
+waits, and its reads that are not quiet, down to the failed jobs. A drive with
+no request (`Compiler2::drive`) asks about everything, so it retries them all.
+Nothing else starts a failed job: a demand for its answer leaves it set aside
+(`World::demand_producer_if_needed`). So a correction that stops reaching the
+failed job is enough, and a job the program no longer needs never stops it.
+
+A run that stops to wait reads the text it was walking as well as waiting
+(`JobEffects::standing_on`): `ScopeCode` its prelude, `DefineModule` its
+`ModuleIndexed`, `ExpandFunctionSource` its `FunctionSource`. The wait may name
+something that will never exist, and only an edit to that text takes it away.
 
 **Retirement.** A job whose ground is gone concludes without running its body
-(`jobs::run`, `retire_ungrounded`). There are two grounds: a job on an orphaned
-generated lambda, and an activation no caller claims (its `Activation` fact is
-absent). The unclaimed activation's `AnalyzeActivation` retires. A job about
-one of its executables (`DeriveExecutableFacts`, `DeriveRuntimeDemand`,
-`DeriveTransportInputs`, `DeriveTransportReturn`, `DeriveTransportBody`, a callee's
-`DeriveExecutableReach`) retires when the activation also needs a claim
+(`jobs::run`, `retire_ungrounded`). There are three grounds: a job about a
+source text another has replaced (`Job::source_was_replaced`), a job on an
+orphaned generated lambda, and an activation no caller claims (its `Activation`
+fact is absent). The unclaimed activation's `AnalyzeActivation` retires. A job
+about one of its executables (`DeriveExecutableFacts`, `DeriveRuntimeDemand`,
+`DeriveTransportInputs`, `DeriveTransportReturn`, `DeriveTransportBody`, a
+callee's `DeriveExecutableReach`) retires when the activation also needs a claim
 (`Job::lacks_its_claim`, `World::needs_a_claim`): it has no input types of its
 own, because its key leaves a slot to its cycle and no caller's evidence
 supplies it. A key that names its inputs is the truth by itself, and its
 executables stand without a caller. Whoever needs the executable facts of an
 activation that waits for its claim asks for the claim before the analysis
 (`derive_executable_facts_gates`, `World::awaits_its_seed`), so a stale reader
-waits on the claim and does not ask the retired analysis to run again.
-The completion goes through
-`World::complete_job` like any other, with `JobEffects::retired` set.
+waits on the claim and does not ask the retired analysis to run again. The
+completion goes through `World::complete_job` like any other, with
+`JobEffects::retired` set.
 
 A retirement is a known answer, not a silence. The engine records it
 (`CompletionEffects::retired`, `DependencyIndex::is_retired`), and every fact
@@ -940,7 +955,7 @@ analysis re-lists its standing claims and reads. A claim on a callee it no longe
 retired when its wake arrives. A retirement is neither a derivation nor a read
 served to a body: `JobCompletion::derivations` and `reads_handed` are 0 and
 `retired` is true. Each one is reported once as `fz.compiler2.job.retired`,
-carrying the job and its `reason` (`orphaned_lambda` or
+carrying the job and its `reason` (`replaced_source`, `orphaned_lambda` or
 `unclaimed_activation`).
 
 ### One drive per build
@@ -1092,9 +1107,8 @@ exit (work remains) none is reported and the exit emits
 `fz.compiler2.drive.failed_unsettled`. While queued source edits are
 reconciled before a request (`AnotherPrograms`) the request's own drive
 reports. A failed job leaves its own answer unknown, so a job failure is never
-a final exit: the job goes back on the agenda before the exit asks, and the
-answer it last published, with any refusal that answer holds, is not the
-program's last word. An old activation
+a final exit (`Exit::job_failed`): the answer it last published, with any
+refusal that answer holds, is not the program's last word. An old activation
 may still hold a claim after its caller selects a wider activation. A held
 claim is a fault of the activation's own body (`Refusal::Body`) or the verdicts
 of one callsite (`Refusal::Call`, one verdict per target the callsite reached).
@@ -1105,6 +1119,9 @@ call's argument (`CallTargetSummary.narrowed`) are never faults (see
 semantic-fixpoint.md).
 Closure never masks an error, and
 there is no diagnostics fact family to reconcile.
+
+Every drive that stops says why. Asking again without a correction reports the
+same error again.
 
 ## Gates: starting only once a job's inputs exist
 
@@ -1125,8 +1142,9 @@ under `GateExpansion` rather than the calling demand's own reason. Both call
 sites consult the one `missing_gates` answer; neither keeps its own notion of
 readiness.
 
-Nineteen trace kinds declare gates — `SeedRoot`, `DefineFunction`,
+Twenty trace kinds declare gates — `SeedRoot`, `DefineFunction`,
 `ExpandFunctionSource`, `ScopeCode`, `DefineModule`, `CheckDeclarations`,
+`CheckSubmissions`,
 `DeriveInputDemand`, `DeriveRecursive`, `DeriveStaticReach`,
 `DeriveExecutableReach`,
 `DeriveRuntimeDemand`, `LowerFunction`, `DeriveFunctionContract`,
@@ -1315,21 +1333,26 @@ depend on which queued job pops first. The work ledger counts the removal as `re
 `started = ran + reparked + retracted` once the agenda is drained.
 
 **Deadness is decided once, at the drain.** A wait is dead when its answerer is
-`Nobody`, or is a job that is not queued and is itself blocked on a dead wait
-or on a cycle of waits (`is_dead_edge`); `External` is never dead, because its
-owner may still publish. While any producer is queued an edge can come alive
-again, so deadness is final only when the agenda is empty and arbitration moved
-nothing. Then `Scheduler::start_dead_waiters_ordered_with_external` starts every
-job that is blocked, not queued, stands on a dead wait and whose ground moved
-since it last ran, in semantic order, naming the dead wait as the cause. Ground
-moves when a read the job holds moves (ascent or shift) or a wait it stands on
-becomes met; the `moved` index records both, and a pop or a completion clears it, so one movement starts a job at most once. A met
-wait matters because the job may take, on re-running, a path that no longer
-needs the dead wait. Every candidate is judged before any starts, so one start
-never makes another's edge live. During that judgment all candidates share
-the dead/live result for each blocked producer they reach. A new drain judges
-its current graph afresh. The candidates are the
-`moved` jobs, filtered by `blocked` and not queued.
+`Nobody`, or is a job that ended without publishing the fact
+(`finished_without`), or is a job whose last run failed, or is a job that is not
+queued and is itself blocked on a dead wait or on a cycle of waits
+(`is_dead_edge`). An `External` wait is dead when its owner says it has stopped
+too (`ExternalDependencyStates::answers_after_drain`). `ProductSessions` says
+so: the drive drains only once every product request has stopped on a fact, so a
+product moves again only after a job does. While any producer is queued an edge
+can come alive again, so deadness is final only when the agenda is empty and
+arbitration moved nothing. Then
+`Scheduler::start_dead_waiters_ordered_with_external` starts every job that is
+blocked, not queued, stands on a dead wait and whose ground moved since it last
+ran, in semantic order, naming the dead wait as the cause. Ground moves when a
+read the job holds moves (ascent or shift) or a wait it stands on becomes met;
+the `moved` index records both, and a pop or a completion clears it, so one
+movement starts a job at most once. A met wait matters because the job may take,
+on re-running, a path that no longer needs the dead wait. Every candidate is
+judged before any starts, so one start never makes another's edge live. During
+that judgment all candidates share the dead/live result for each blocked
+producer they reach. A new drain judges its current graph afresh. The candidates
+are the `moved` jobs, filtered by `blocked` and not queued.
 
 A standing wait can also give an outside reader a path back from its producer,
 making them partners while the fact and group membership stay put. When a group
@@ -1777,10 +1800,12 @@ the root or its native and source consumers.
 ### The root artifact
 
 A runtime root's producer first reads, at settled readiness, its `RootEntry`,
-its entry's keying facts, and `DeclarationsChecked` for every submitted
-source (`World::submissions_checked`). So no program is produced from a
-submission with a declaration that cannot be checked, whether or not the
-program reaches it. A macro root reads no `DeclarationsChecked`: it is
+its entry's keying facts, and `SubmissionsChecked`. `CheckSubmissions`
+publishes that fact once `DeclarationsChecked` holds of every submitted source
+that no later one replaced. So no program is produced from a submission with a
+declaration that cannot be checked, whether or not the program reaches it.
+Once the check has run, every submission queues it again, so a retained product
+answers for source submitted since. A macro root does not read it: it is
 compiled while the submission that uses it is still scoping.
 
 The root producer consumes changed member keys and owns one shared
@@ -1853,8 +1878,11 @@ readers.
 
 Root requests reconcile queued source work before reading retained products. An
 empty agenda costs O(1); queued work follows ordinary FIFO execution and exact
-wakes. A request does not expand unrelated standing activation demand. Fatal or
-timed-out reconciliation rejects the request because edit visibility is incomplete.
+wakes. A root first asked for after another root was built reconciles too. A
+suspended product request no job asks for any more, because the source that used
+it changed, ends there (`Requests::drop_unasked`). A request does not expand
+unrelated standing activation demand. Fatal or timed-out reconciliation rejects
+the request because edit visibility is incomplete.
 
 Scheduler dependencies have two typed identities: World facts and root-owned
 products. The dependency index owns reads, waits, and finality for both. Fact

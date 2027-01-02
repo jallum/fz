@@ -122,6 +122,22 @@ impl Exit {
         let tel = context.telemetry;
         leave(context, tel, self.scope, settled, Some(failure))
     }
+
+    /// Leaves on a failed job. Its own answer is unknown, so the refusals
+    /// standing now are never the program's last word.
+    fn job_failed<T: RawSpanTelemetry, E>(
+        self,
+        context: &mut ExecutionContext<'_, T>,
+        failure: Failure<E>,
+    ) -> Result<(), Stop<E>> {
+        let settled = if self.reconciling_before_request {
+            Settled::AnotherPrograms
+        } else {
+            Settled::Unsettled
+        };
+        let tel = context.telemetry;
+        leave(context, tel, self.scope, settled, Some(failure))
+    }
 }
 
 pub(super) use exit::leave;
@@ -240,18 +256,40 @@ impl<'t, T: RawSpanTelemetry> Requests<'t, T> {
         }
     }
 
+    /// Ends the suspended requests for a root's product that no job asks for
+    /// any more: the source that used it changed. A program product is also
+    /// asked for by other requests, so it stays.
+    fn drop_unasked(&mut self, context: &mut ExecutionContext<'_, T>) {
+        let Some(sessions) = context.product_sessions.as_deref() else {
+            return;
+        };
+        let (asked, unasked): (Vec<_>, Vec<_>) = std::mem::take(&mut self.suspended)
+            .into_iter()
+            .partition(|task| task.scope == ProductScope::Program || sessions.is_requested(&task.address()));
+        self.suspended = asked;
+        for task in unasked {
+            Self::close(context, task);
+        }
+    }
+
     fn cancel(&mut self, context: &mut ExecutionContext<'_, T>) {
         if self.active.is_some() {
             self.release(context, false);
         }
-        for mut task in self.suspended.drain(..) {
+        for task in std::mem::take(&mut self.suspended) {
+            let address = Self::close(context, task);
             let sessions = context.product_sessions.as_deref_mut().expect("retained product");
-            let (session, _) = sessions.take(task.scope);
-            let mut active = ProductDriver::with_shared_session(context.telemetry, session);
-            task.finish(&mut active, context.world, context.telemetry);
-            sessions.restore(active.into_session());
-            sessions.retry_request(ProductAddress::in_session(task.scope, task.key));
+            sessions.retry_request(address);
         }
+    }
+
+    fn close(context: &mut ExecutionContext<'_, T>, mut task: Traversal) -> ProductAddress {
+        let sessions = context.product_sessions.as_deref_mut().expect("retained product");
+        let (session, _) = sessions.take(task.scope);
+        let mut active = ProductDriver::with_shared_session(context.telemetry, session);
+        task.finish(&mut active, context.world, context.telemetry);
+        sessions.restore(active.into_session());
+        task.address()
     }
 }
 
@@ -339,17 +377,17 @@ fn run_job<T: RawSpanTelemetry, E: ProductDriveError>(
         Ok(effects) => effects,
         Err(error) => {
             span.exception();
-            context.world.work_graph.return_failed_run((job.clone(), cause));
+            context.world.work_graph.set_aside_failed((job.clone(), cause));
             if let Some((task, _)) = selection.as_ref() {
                 if child {
                     return Err(Stop::Dependency(task.address(), error));
                 }
                 if let Some(fact) = task.waiting_on() {
                     let failure = E::job_failed(context.world, tel, task.scope, fact, &job, error);
-                    return exit.failed(context, Failure::Product(failure));
+                    return exit.job_failed(context, Failure::Product(failure));
                 }
             }
-            return exit.failed(context, Failure::Fatal(job));
+            return exit.job_failed(context, Failure::Fatal(job));
         }
     };
     let completion = context.complete_job(job, effects);
@@ -468,6 +506,7 @@ pub(super) fn run<'t, T: RawSpanTelemetry, E: ProductDriveError>(
         {
             continue;
         }
+        pending.drop_unasked(context);
         let task = target.as_ref().filter(|_| primary).map(|(task, _)| task);
         if standalone || task.is_some() || !pending.suspended.is_empty() {
             let questions = pending
@@ -478,6 +517,17 @@ pub(super) fn run<'t, T: RawSpanTelemetry, E: ProductDriveError>(
                 .cloned()
                 .collect::<Vec<_>>();
             if context.settle_waits(&questions) {
+                continue;
+            }
+            let asked = pending
+                .suspended
+                .iter()
+                .chain(task)
+                .flat_map(Traversal::fact_questions)
+                .map(FactUse::fact)
+                .cloned()
+                .collect::<Vec<_>>();
+            if context.world.retry_failed(standalone, asked) > 0 {
                 continue;
             }
         }
@@ -552,9 +602,6 @@ pub(super) fn run<'t, T: RawSpanTelemetry, E: ProductDriveError>(
             }
         },
     };
-    if !matches!(outcome, Outcome::Unresolved { .. }) {
-        context.world.clear_unresolved_diagnostics();
-    }
     tel.raw_event1(
         &["fz", "compiler2", "drive", "cpu"],
         &super::cpu_spend::DriveCpu(spend.cpu()),

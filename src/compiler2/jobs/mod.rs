@@ -68,6 +68,7 @@ pub(crate) fn run<T: crate::telemetry::RawSpanTelemetry>(
         Job::IndexCode(source_owner) => source::index_code(world, tel, *source_owner),
         Job::ScopeCode(source_owner) => source::scope_code(world, tel, product_sessions.as_deref(), *source_owner),
         Job::CheckDeclarations(source_owner) => declarations::check_declarations(world, tel, *source_owner),
+        Job::CheckSubmissions => Ok(declarations::check_submissions(world)),
         Job::DefineModule(module_id) => source::define_module(world, tel, product_sessions.as_deref(), *module_id),
         Job::DefineModuleInterface(module_id) => source::define_module_interface(world, tel, *module_id),
         Job::ExpandFunctionSource(function_id) => {
@@ -103,7 +104,9 @@ fn retire_ungrounded<T: crate::telemetry::RawSpanTelemetry>(
     context: &mut ExecutionContext<'_, T>,
     job: &Job,
 ) -> Option<JobEffects> {
-    let (ground, effects) = retire_orphan(context.world, job).or_else(|| retire_unclaimed(context.world, job))?;
+    let (ground, effects) = retire_replaced(context.world, job)
+        .or_else(|| retire_orphan(context.world, job))
+        .or_else(|| retire_unclaimed(context.world, job))?;
     context.emit_job_retired(&JobRetirement {
         job: job.clone(),
         ground,
@@ -112,6 +115,12 @@ fn retire_ungrounded<T: crate::telemetry::RawSpanTelemetry>(
         retired: true,
         ..effects
     })
+}
+
+/// A job on a source text another has replaced (`Job::source_was_replaced`).
+fn retire_replaced(world: &World, job: &Job) -> Option<(RetirementGround, JobEffects)> {
+    job.source_was_replaced(world)
+        .then(|| (RetirementGround::ReplacedSource, JobEffects::default()))
 }
 
 /// A job on an orphaned generated function: the read of the owner's lowering
@@ -148,16 +157,29 @@ fn retire_unclaimed(world: &mut World, job: &Job) -> Option<(RetirementGround, J
 }
 
 /// Whether `job`'s ground is gone, so it retires whatever it waits on: its
-/// function is a generated lambda its owner no longer mints, or nothing
-/// claims its activation.
+/// source was replaced, its function is a generated lambda its owner no longer
+/// mints, or nothing claims its activation.
 pub(crate) fn has_lost_its_ground(world: &World, job: &Job) -> bool {
     let orphaned = job
         .subject_function(world)
         .is_some_and(|function| world.is_orphaned(function) && world.generated_owner(function).is_some());
-    orphaned || job.lacks_its_claim(world).is_some()
+    orphaned || job.source_was_replaced(world) || job.lacks_its_claim(world).is_some()
 }
 
 impl Job {
+    /// Whether a later text replaced the source this job is about and the job
+    /// has nothing left to say of it: a replaced source's declarations no
+    /// longer count, and a text that was never scoped defines nothing.
+    fn source_was_replaced(&self, world: &World) -> bool {
+        match self {
+            Job::CheckDeclarations(owner) => world.source_is_replaced(*owner),
+            Job::IndexCode(owner) | Job::ScopeCode(owner) => {
+                world.source_is_replaced(*owner) && !world.code_is_scoped(*owner)
+            }
+            _ => false,
+        }
+    }
+
     /// The activation this job is about: its analysis, or a job about one of
     /// its executables.
     pub(crate) fn subject_activation(&self) -> Option<&super::ActivationKey> {
@@ -265,6 +287,7 @@ impl Job {
             }
             Job::AnalyzeActivation(activation) => current_uses(semantic::analyze_activation_gates(world, activation)),
             Job::DefineModule(module_id) => current_uses(source::define_module_gates(world, *module_id)),
+            Job::CheckSubmissions => current_uses(declarations::check_submissions_gates(world)),
             Job::IndexCode(_)
             | Job::DefineModuleInterface(_)
             | Job::DeriveTypeDef(_)

@@ -1,0 +1,8 @@
+# An error is forgotten once its source is corrected. One `CheckSubmissions` job
+# checks that every source's declarations hold. The reads let a correction reach
+# what it unblocks: 29 for the functions the program writes, whose text says
+# whether they declare a contract; 23 for runs that stop to wait, which now read
+# the text they stopped in; 1 for the program's own check. Measured on develop
+# 6cd680692, whose spend is 21393 and 131072: 21394 and 131125.
+derivations +1
+reads handed +53

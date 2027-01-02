@@ -161,7 +161,7 @@ pub(super) fn scope_code(
                 ..JobEffects::default()
             })
         }
-        ScopePublication::Blocked(effects) => Ok(*effects),
+        ScopePublication::Blocked(effects) => Ok(effects.standing_on(reads)),
     }
 }
 
@@ -250,7 +250,7 @@ pub(super) fn define_module(
                     ..JobEffects::default()
                 })
             }
-            ScopePublication::Blocked(effects) => Ok(*effects),
+            ScopePublication::Blocked(effects) => Ok(effects.standing_on([FactKey::ModuleIndexed(module_id)])),
         };
     }
 
@@ -430,7 +430,7 @@ pub(super) fn expand_function_source(
                 ..JobEffects::default()
             })
         }
-        FunctionSourceExpansion::Blocked(effects) => Ok(*effects),
+        FunctionSourceExpansion::Blocked(effects) => Ok(effects.standing_on([FactKey::FunctionSource(function_id)])),
     }
 }
 

@@ -143,7 +143,8 @@ const SEAM_FACTS: &[(&str, &str)] = &[];
 // The tuple in main needs no second run to learn how reduce returns.
 // An `if` waits for the answer it tests, as a `case` does, before it enters either branch:
 // two more runs of `Range.reduce_cont/6`.
-const EXPECTED_OPERATOR_REF_NO_DUMP_JOB_STARTS: usize = 443;
+// `CheckSubmissions` runs once, for the whole program.
+const EXPECTED_OPERATOR_REF_NO_DUMP_JOB_STARTS: usize = 444;
 const ENUM_REDUCE_OPERATOR_REF_SOURCE: &str = r#"
 def main() do
   {
