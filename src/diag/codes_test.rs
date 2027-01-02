@@ -22,6 +22,7 @@ fn all_codes_follow_stage_slash_kind_format() {
         RESOLVE_MODULE_NOT_LOADED,
         RESOLVE_MODULE_REDEFINED,
         RESOLVE_UNGROUPED_CLAUSES,
+        RESOLVE_ALIAS_NAME,
         RESOLVE_TYPE_ALIAS,
         RESOLVE_DUPLICATE_STRUCT,
         RESOLVE_STRUCT_OUTSIDE_MODULE,

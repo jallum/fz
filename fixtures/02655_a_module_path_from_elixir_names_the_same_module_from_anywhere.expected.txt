@@ -1,0 +1,8 @@
+{:mine, "A", {"X", String}}
+{Shadowed.String, String, List, Foo, Elixir}
+{:list, :root}
+{Top, Top.In, In, Nesting}
+{Geo.Pt, 2, 2, "Q", 0, %Geo.Pt{x: 0}}
+{1, Size.Integer}
+{true, Elixir.Elixir.String}
+"boo"

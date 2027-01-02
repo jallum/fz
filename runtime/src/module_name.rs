@@ -104,6 +104,17 @@ impl ModuleName {
 }
 
 impl ModuleName {
+    /// The module a path written from the root names: `Elixir.Foo.Bar` is
+    /// `Foo.Bar` wherever it is written, and `Elixir` alone is the atom
+    /// `Elixir`. `None` for a path that starts anywhere else, whose first
+    /// segment means what the scope around it says.
+    pub fn written_from_root(&self) -> Option<Self> {
+        if self.is_bare_atom() || self.segments[0] != ALIAS_ATOM_ROOT {
+            return None;
+        }
+        Self::from_atom_name(&self.segments.join("."))
+    }
+
     /// The module an atom names in value position, the inverse of
     /// `atom_name`: `Elixir.Foo.Bar` is `Foo.Bar` and any other atom is the
     /// bare-atom module of that name. An empty atom, or one that opens the
@@ -129,7 +140,7 @@ pub const STRUCT_MODULE_FIELD: &str = "__struct__";
 pub const RESOURCE_PAYLOAD_FIELD: &str = "value";
 
 /// The root every module-name atom hangs from.
-const ALIAS_ATOM_ROOT: &str = "Elixir";
+pub const ALIAS_ATOM_ROOT: &str = "Elixir";
 
 /// Whether an atom lives in the module-name namespace: its name starts with
 /// `Elixir.`. Elixir never prints such an atom as a keyword key.

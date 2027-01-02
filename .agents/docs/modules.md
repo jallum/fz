@@ -149,7 +149,15 @@ the prefix of a dotted type (`Geo.Pt.t`). The rule is Elixir's:
   `Foo.Bar.Baz`; a nested `defmodule Inner` binds `Inner` in its parent);
 - a first segment nothing binds means the name is the root module spelled
   that way. `Enum.count(x)` needs no alias, and a root `defmodule Geo.Pt` is
-  reached by `Geo.Pt.f()` though nothing binds `Geo`.
+  reached by `Geo.Pt.f()` though nothing binds `Geo`;
+- a path written from `Elixir` spells the module's atom, so it asks the scope
+  nothing (`ModuleName::written_from_root`). Inside a module that binds
+  `String`, `Elixir.String` is still the root `String`, and `Elixir` alone is
+  the atom `Elixir`. `alias`, `import` and `require` read such a path the same
+  way, and `require Elixir.A.B` binds no name. A declaration does too:
+  `defmodule Elixir.Top` inside `M` defines `Top`, not `M.Top`, and binds
+  nothing in `M`. No `alias` or `as:` can take the name `Elixir`
+  (`resolve/alias-name`). Fixtures `02655` and `02656` pin these.
 
 `__MODULE__` is the one exception to "adds nothing", and it is a binding like
 any other: `World::scope_module` scopes a module (a `defmodule`, a
