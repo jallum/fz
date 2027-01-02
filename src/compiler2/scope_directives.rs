@@ -354,32 +354,40 @@ impl<T: crate::telemetry::Telemetry> ScopeDirective<'_, T> {
             })
     }
 
-    /// A module is not loaded until the scope that defines it has finished,
-    /// so that scope cannot require or import it.
+    /// A module is not loaded until its definition has ended, so neither the
+    /// module nor one defined inside it can require or import it, and the
+    /// scope that defines it cannot until then.
     fn refuse_module_not_loaded_here(&self, import: &ImportForm, module: ModuleId) -> Result<(), FatalError> {
-        let nested = self
-            .world
-            .module_defined_within(module, self.current_module, self.source_owner);
-        let loaded = match self.place {
-            DirectivePlace::ModuleBody => false,
-            DirectivePlace::FunctionBody => !self.world.module_is_written_after(module, import.span),
-        };
-        if !nested || loaded {
+        let name = self.world.diagnosed_module_name(module);
+        let refusal = if module == self.current_module {
+            format!("you are trying to use/import/require the module {name} which is currently being defined.")
+        } else if self.encloses_this_module(module) || self.defines_but_has_not_loaded(module, import.span) {
+            format!(
+                "module {name} is not loaded but was defined. This happens when you depend on a module in the same context in which it is defined. Try defining the module outside the context that uses it."
+            )
+        } else {
             return Ok(());
-        }
+        };
         Err(emit_job_diagnostic(
             self.telemetry,
-            Diagnostic::error(
-                codes::RESOLVE_MODULE_NOT_LOADED,
-                format!(
-                    "module {} is not loaded but was defined. This happens when you depend on a module in the same context in which it is defined. Try defining the module outside the context that uses it.",
-                    self.world
-                        .module_name(module)
-                        .expect("a module with a recorded source has a name")
-                ),
-                import.span,
-            ),
+            Diagnostic::error(codes::RESOLVE_MODULE_NOT_LOADED, refusal, import.span),
         ))
+    }
+
+    fn encloses_this_module(&self, module: ModuleId) -> bool {
+        self.world
+            .module_defined_within(self.current_module, module, self.source_owner)
+    }
+
+    fn defines_but_has_not_loaded(&self, module: ModuleId, position: Span) -> bool {
+        let loaded = match self.place {
+            DirectivePlace::ModuleBody => false,
+            DirectivePlace::FunctionBody => !self.world.module_is_written_after(module, position),
+        };
+        !loaded
+            && self
+                .world
+                .module_defined_within(module, self.current_module, self.source_owner)
     }
 
     fn interface_requester(&self, span: Span) -> InterfaceRequester {

@@ -1,0 +1,17 @@
+#---
+# purpose: "The module around a nested one ends after it, so the nested one cannot import it."
+# expect: diagnostic
+# diagnostic.code: resolve/module-not-loaded
+#---
+defmodule M do
+  defmodule In do
+    def g() do
+      import M
+      h()
+    end
+  end
+
+  def h(), do: 1
+end
+
+IO.inspect(M.In.g())

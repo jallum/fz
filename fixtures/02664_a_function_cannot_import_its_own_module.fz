@@ -1,0 +1,15 @@
+#---
+# purpose: "A module is still being defined while its functions are, so none of them can import it."
+# expect: diagnostic
+# diagnostic.code: resolve/module-not-loaded
+#---
+defmodule M do
+  def f() do
+    import M
+    g()
+  end
+
+  def g(), do: 1
+end
+
+IO.inspect(M.f())

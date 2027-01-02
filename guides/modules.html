@@ -367,7 +367,8 @@ requires a module nested inside itself, is refused with
 <code>M.f()</code> or aliasing <code>M</code> needs neither, and a separate
 <code>defmodule</code> may require a module defined before it. So may a
 function: inside <code>def</code>, <code>defp</code> or <code>defmacro</code>,
-<code>import In</code> works for a module nested above the function.</p>
+<code>import In</code> works for a module nested above the function. No module
+can import or require itself or a module around it.</p>
 
 <p>The directives also work inside a function body, where they cover the rest
 of the enclosing block and no further:</p>
