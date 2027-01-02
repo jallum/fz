@@ -250,17 +250,16 @@ fn compiler_service_define_groups_single_function_source_before_define_function(
 }
 
 #[test]
-fn compiler_service_define_preserves_long_doc_binview_payloads() {
+fn compiler_service_define_preserves_long_binview_strings() {
     let source = r#"
-@doc "Removes the first matching left-side item for each item in the right list."
-@spec subtract([a], [a]) :: [a]
-def subtract(left, []), do: left
-def subtract(left, [item | rest]), do: subtract(delete_first(left, item), rest)
+@spec describe([a]) :: binary
+def describe([]), do: "Removes the first matching left-side item for each item in the right list."
+def describe([_ | rest]), do: describe(rest)
 "#;
     let tel = ConfiguredTelemetry::new();
 
     let mut direct_world = World::new();
-    let direct_code = direct_world.submit_code(Some("direct-long-doc.fz".to_string()), source.to_string());
+    let direct_code = direct_world.submit_code(Some("direct-long-text.fz".to_string()), source.to_string());
     let grouped = grouped_function_root(&direct_world, direct_code, &tel);
     let grouped_items = grouped.cursor().list_items().expect("grouped items");
     let grouped_item_roots = grouped_items.iter().map(|item| item.root()).collect::<Vec<_>>();
@@ -271,18 +270,18 @@ def subtract(left, [item | rest]), do: subtract(delete_first(left, item), rest)
         &grouped.interned_list_subroot(&grouped_item_roots),
     );
     assert!(matches!(direct_publication, ScopePublication::Complete { .. }));
-    let direct_id = direct_world.reference_function(ModuleId::GLOBAL, "subtract", 2);
+    let direct_id = direct_world.reference_function(ModuleId::GLOBAL, "describe", 1);
     assert!(direct_world.demand(Job::DefineFunction(direct_id)));
     assert!(
         matches!(
             super::super::drive::ExecutionContext::new(&mut direct_world, &tel).drive(),
             DriveOutcome::Resolved
         ),
-        "raw grouped compiler fragments should decode long binview-backed @doc payloads"
+        "raw grouped compiler fragments should decode long binview-backed strings"
     );
 
     let mut service_world = World::new();
-    let service_code = service_world.submit_code(Some("service-long-doc.fz".to_string()), source.to_string());
+    let service_code = service_world.submit_code(Some("service-long-text.fz".to_string()), source.to_string());
     let service_grouped = grouped_function_root(&service_world, service_code, &tel);
     let builder = service_grouped.builder();
     let site = crate::compiler2::env_projection::CallSite::locate(None, &service_world.source_map().borrow());
@@ -295,14 +294,14 @@ def subtract(left, [item | rest]), do: subtract(delete_first(left, item), rest)
     let service_root = builder.root(builder.list(&[compiler_define_form(&builder, service_grouped.root(), env)]));
     let service_publication = publish_compiler_fragment_scope(&mut service_world, &tel, service_code, &service_root);
     assert!(matches!(service_publication, ScopePublication::Complete { .. }));
-    let service_id = service_world.reference_function(ModuleId::GLOBAL, "subtract", 2);
+    let service_id = service_world.reference_function(ModuleId::GLOBAL, "describe", 1);
     assert!(service_world.demand(Job::DefineFunction(service_id)));
     assert!(
         matches!(
             super::super::drive::ExecutionContext::new(&mut service_world, &tel).drive(),
             DriveOutcome::Resolved
         ),
-        "Fz.Compiler.define should preserve long binview-backed @doc payloads across the compiler-service boundary"
+        "Fz.Compiler.define should preserve long binview-backed strings across the compiler-service boundary"
     );
 }
 

@@ -59,6 +59,38 @@ pub(crate) fn undefined_attribute_diagnostic(span: Span, name: &str) -> Diagnost
     )
 }
 
+/// A `@doc` the module ends without a definition to take it, or code that
+/// read it. Elixir warns in these words.
+pub(crate) fn unattached_doc_diagnostic(span: Span) -> Diagnostic {
+    Diagnostic::warning(
+        codes::LOWER_UNATTACHED_DOC,
+        "module attribute @doc was set but no definition follows it",
+        span,
+    )
+}
+
+/// A `@doc` written over one that nothing took or read. Elixir warns in these
+/// words.
+pub(crate) fn redefined_doc_diagnostic(span: Span, first_line: u32) -> Diagnostic {
+    Diagnostic::warning(
+        codes::LOWER_REDEFINED_DOC,
+        format!("redefining @doc attribute previously set at line {first_line}"),
+        span,
+    )
+}
+
+/// A `@doc` whose text a private definition takes. Elixir warns in these
+/// words.
+pub(crate) fn private_doc_diagnostic(span: Span, kind: &str, name: &str, arity: usize) -> Diagnostic {
+    Diagnostic::warning(
+        codes::LOWER_PRIVATE_DOC,
+        format!(
+            "{kind} {name}/{arity} is private, @doc attribute is always discarded for private functions/macros/types"
+        ),
+        span,
+    )
+}
+
 /// A variable on a line of a block that is not its last, where nothing can
 /// read it. Elixir warns in these words.
 pub(crate) fn variable_without_effect_diagnostic(span: Span, name: &str) -> Diagnostic {

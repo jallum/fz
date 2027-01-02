@@ -1,0 +1,30 @@
+#---
+# purpose: "a bare @doc, a @doc written over one nothing read, one a private function takes, one read after its definition took it and one no definition follows are warnings in Elixir's words, and the module runs"
+# oracle: self
+# oracle.stamp: 29fe31196bd6693c
+#---
+defmodule Main do
+  @doc "read for nothing"
+  @doc
+  def bare(), do: 1
+
+  @doc "lost"
+  @doc "kept"
+  def replaced(), do: @doc
+  IO.inspect(@doc)
+
+  @doc "nobody sees it"
+  defp private(), do: 2
+
+  @doc "only the first clause"
+  def clauses(0), do: @doc
+  def clauses(_), do: @doc
+
+  def main() do
+    IO.inspect({bare(), replaced(), private(), clauses(0), clauses(1)})
+  end
+
+  @doc "nothing follows"
+end
+
+Main.main()

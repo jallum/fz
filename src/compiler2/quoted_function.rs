@@ -83,9 +83,7 @@ pub(crate) fn type_predicate(
     let is_clause = |head: &str| head == "def" || head == "defp";
     let clauses = heads.iter().filter(|(_, head)| is_clause(head)).count();
     let specs = heads.iter().filter(|(_, head)| head == "@spec").count();
-    let only_specs_and_clauses = heads
-        .iter()
-        .all(|(_, head)| head == "@doc" || head == "@spec" || is_clause(head));
+    let only_specs_and_clauses = heads.iter().all(|(_, head)| head == "@spec" || is_clause(head));
     if clauses < 2 || specs != clauses || !only_specs_and_clauses {
         return Ok(None);
     }
@@ -158,11 +156,6 @@ pub(crate) fn derive_function_surface(
         let item = item?;
         let node = expect_ast_node(&item, "grouped function item", sources)?;
         let head = node.head.atom_name()?;
-        if head == "@doc" {
-            // The publisher evaluates a function's documentation; it is not
-            // part of the surface.
-            continue;
-        }
         if head.starts_with('@') {
             attr_spans.push(node.span.unwrap_or(Span::DUMMY));
             let mut attr = decode_attribute(&item, sources)?;

@@ -158,6 +158,12 @@ list, <code>nil</code> or <code>false</code>, which leaves a function, module
 or type undocumented, and <code>@compile</code> is an attribute
 like any other.</p>
 
+<p><code>@doc</code> is for the next definition, and is gone after it. Until
+then it reads like any attribute, so <code>@doc @doc &lt;&gt; " and more"</code>
+adds to it. A <code>@doc</code> that documents nothing is a warning: one that a
+second <code>@doc</code> replaces, one above a <code>defp</code>, and one at
+the end of a module.</p>
+
 <p>A file can also be a script. Expressions written at the top level run in
 order as the program's <code>main/0</code>, after every definition in the file
 is available, so a statement can call a function or module defined further

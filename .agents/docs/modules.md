@@ -732,14 +732,16 @@ on the definition is in another one:
 
 Lowering reads one namespace for the whole function. A clause whose scope has
 moved past it is the case a body already is after its own `alias` or `import`
-(`ScopeSnapshot::is_rebound`): expansion writes each module it names as the
+(`World::is_rebound`; a module attribute does not count, because expansion has
+already put its value where the read was): expansion writes each module it names as the
 module's atom and each call lowering would miss as a remote call. A rescue head
 takes such an atom as it takes an alias (`rescue_exception`).
 
 A clause that joins a definition which replaced an overridable one sees the
 same `super` as the clauses before it. A function whose clauses were written in
-several scopes is not read as a type predicate, which is read from the source
-as written in one namespace; calls reach it as they reach any function.
+scopes that differ in more than attributes (`World::read_as_one`) is not read as
+a type predicate, which is read from the source as written in one namespace;
+calls reach it as they reach any function.
 
 A definition is published when the walk has reached every one it reserved, so
 written clauses are published once. One a macro adds after that publishes the
@@ -850,16 +852,24 @@ argument (`at_attribute_value` in `frontdoor.rs`): `@a -1` and `@a [:k]` set
 `@a`. Anything else reads it, as in Elixir: `@a` alone on its line, `@a - 1`,
 `@a[:k]`, `@a.k`. Such an item is an expression, and never takes the next line
 as its value. Fixture `02579` holds this.
-`@doc` and `@spec` attach to the next function, `@type` is a scope attribute,
-and any other name is a value attribute, `@moduledoc` and `@typedoc` among
-them. The documentation attributes take any expression: a heredoc, a sigil, a
+`@spec` attaches to the next function, past whatever code stands between them,
+`@type` is a scope attribute, and any other name is a value attribute, `@doc`,
+`@moduledoc` and `@typedoc` among them. The documentation attributes take any expression: a heredoc, a sigil, a
 `<>` concatenation, another attribute, a bracketless keyword list
 (`@doc since: "1.0"`), `false` and `nil` all work. The value must be a binary,
 `false`, `nil` or a list, or the definition is refused with
 `lower/invalid-documentation`; the compiler keeps no documentation text. A
-function's `@doc` is evaluated, through the same evaluator, when the walk
-reaches the function (`ScopePublisher::evaluate_function_docs`).
-`ScopePublisher::apply_attribute` binds
+keyword list adds metadata and is not what the attribute reads as.
+
+`@doc` belongs to the next definition of any kind: `ScopeSession::take_doc`
+unbinds it once the definition is reached, so the definition's first clause
+reads it and nothing after that clause does (`ScopeSession::leave_doc_behind`).
+The walk warns in Elixir's words when a `@doc` replaces one nothing read
+(`lower/redefined-doc`), when a private definition takes one
+(`lower/private-doc`), and when a module ends with one nothing took or read
+(`lower/unattached-doc`). Fixtures `02623` and `02624` hold this.
+
+`ScopeSession::apply_attribute` binds
 `"@name"` as a `Splice` to the value's quoted code: a written literal is its own
 code, and an expression that computes runs once, while the module is defined,
 through the definition-time evaluator with `Macro.escape/1`

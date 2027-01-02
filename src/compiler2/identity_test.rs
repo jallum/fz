@@ -935,11 +935,14 @@ fn a_definitions_item_reads_the_namespace_it_was_written_in() {
 
     let mut scopes = ClauseScopes::from(first);
     scopes.move_to(1, first);
-    assert!(scopes.is_one(), "a clause joining from the same scope moves nothing");
+    assert!(
+        scopes.later().next().is_none(),
+        "a clause joining from the same scope moves nothing"
+    );
 
     scopes.move_to(2, second);
     scopes.move_to(5, third);
-    assert!(!scopes.is_one());
+    assert!(scopes.later().next().is_some());
     let read = (0..7).map(|item| scopes.at(item)).collect::<Vec<_>>();
     assert_eq!(read, [first, first, second, second, second, third, third]);
 }

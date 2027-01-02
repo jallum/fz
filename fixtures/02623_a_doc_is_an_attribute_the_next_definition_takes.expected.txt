@@ -1,0 +1,7 @@
+first
+second
+"a"
+between a spec and its function
+"the second clause"
+{"first", "ab", "first clause", 1}
+{0, "the second clause", "text", 1}

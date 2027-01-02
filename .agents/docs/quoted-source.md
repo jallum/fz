@@ -229,8 +229,8 @@ authority. See [`canonical-form`](canonical-form.md#canonbackendprogram).
 - Raw quoted source still preserves one top-level form per source clause.
 - Compiler2 function surfaces are then composed back into first-class grouped
   quoted roots on that same heap:
-  a logical function surface is a quoted list carrying attached `@doc` /
-  `@spec` items plus every grouped `def` / `defp` / `defmacro` / `defmacrop`
+  a logical function surface is a quoted list carrying attached `@spec`
+  items plus every grouped `def` / `defp` / `defmacro` / `defmacrop`
   clause, or a single `extern` item surface. Definition extraction recognizes
   only `def`, `defp`, `defmacro` and `defmacrop` function heads.
 - Grouping is by `{name, arity}` and flushes at the same non-function
