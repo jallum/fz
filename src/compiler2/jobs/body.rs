@@ -1001,6 +1001,7 @@ struct Lowerer<'w, 'tel, 'f, T: crate::telemetry::Telemetry> {
     surface: &'f FunctionSurface,
     next_value: u32,
     next_callsite: u32,
+    handlers: Vec<super::super::body::LocalHandler>,
     generated: Vec<Output>,
     generated_changed: Vec<Changed>,
     generated_ids: Vec<FunctionId>,
@@ -1567,6 +1568,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             surface,
             next_value: 0,
             next_callsite: 0,
+            handlers: Vec::new(),
             generated: Vec::new(),
             generated_changed: Vec::new(),
             generated_ids: Vec::new(),
@@ -3468,10 +3470,35 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         env: &mut HashMap<Var, ValueId>,
         steps: &mut Vec<ExprStep>,
     ) -> Result<ValueId, FatalError> {
+        let start = self.next_callsite;
         let mut body = self.lower_expr_as_block(body, env.clone())?;
         if rescue.is_empty() && catch.is_empty() {
             steps.extend(body.steps);
             return self.push_try_else(span, body.result, else_clauses, env, steps);
+        }
+        if start != self.next_callsite && !self.world.is_program_entry(self.owner) {
+            let reasons = catch
+                .iter()
+                .filter_map(|arm| {
+                    if arm.guard.is_some()
+                        || !matches!(&arm.kind.node, Pattern::Atom(k) if k == "error")
+                            && !matches!(arm.kind.node, Pattern::Wildcard | Pattern::Var(_))
+                    {
+                        return None;
+                    }
+                    match &arm.value.node {
+                        Pattern::Atom(reason) => Some(Some(reason.clone())),
+                        Pattern::Wildcard | Pattern::Var(_) => Some(None),
+                        _ => None,
+                    }
+                })
+                .collect();
+            let rescue = self.rescued_modules(rescue.iter());
+            self.handlers.push(super::super::body::LocalHandler {
+                sites: start..self.next_callsite,
+                rescue,
+                reasons,
+            });
         }
         let params = self.fresh_handler_params();
         body.steps.push(ExprStep::PopHandler);
@@ -3588,8 +3615,12 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
     /// The exceptions whose value a rescue clause binds. A catch clause binds
     /// the reason, so it adds none.
     fn handler_binds(&mut self, rescue: &[RescueClause]) -> HandlerBinds {
+        self.rescued_modules(rescue.iter().filter(|clause| clause.binding.is_some()))
+    }
+
+    fn rescued_modules<'a>(&mut self, clauses: impl Iterator<Item = &'a RescueClause>) -> HandlerBinds {
         let mut modules = Vec::new();
-        for rescue in rescue.iter().filter(|rescue| rescue.binding.is_some()) {
+        for rescue in clauses {
             if rescue.exceptions.is_empty() {
                 return HandlerBinds::Every;
             }
@@ -4046,6 +4077,8 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             self.next_value as usize,
         )
         .with_entry_plan(entry_plan);
+        let LoweredBody::Clauses { handlers, .. } = &mut body;
+        *handlers = std::mem::take(&mut self.handlers);
         drop_unread_outcome_arguments(&mut body);
         self.construct_entry_captures(&mut body);
         record_struct_arguments(&mut body);

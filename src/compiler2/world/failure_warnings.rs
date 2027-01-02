@@ -1,9 +1,7 @@
 //! Explain calls whose only reachable clause is a declared argument failure.
 use super::super::body::{CallSiteId, ControlDestination, LoweredBody, LoweredStep, LoweredTail, plan_input_of};
 use super::super::semantic::CallSiteSummary;
-use super::{
-    ActivationKey, BackendProgram, CallSiteKey, Diagnostic, FunctionId, HashMap, HashSet, Span, Ty, World, codes,
-};
+use super::{ActivationKey, CallSiteKey, Diagnostic, FunctionId, HashSet, Span, Ty, World, codes};
 use crate::ast::{Expr, Pattern};
 
 #[derive(PartialEq, Eq)]
@@ -16,40 +14,80 @@ struct Failure {
 }
 
 impl World {
-    pub(super) fn collect_failure_warnings(&mut self, program: &BackendProgram, warnings: &mut Vec<Diagnostic>) {
-        let any = self.types_mut().any();
-        let mut candidates: HashMap<Span, Option<(Span, Failure)>> = HashMap::default();
-        for executable in program.executables().iter() {
-            let caller = &executable.key.activation;
-            let Some(analysis) = self.activation_analysis(caller) else {
-                continue;
-            };
-            if self.is_bootstrap(self.function_definition(caller.function).0.owner) {
-                continue;
-            }
-            for site in &analysis.unanswered_callsites {
-                candidates.insert(site.span(), None);
-            }
-            for &site in &analysis.callsites {
-                let span = site.span();
-                if span == Span::DUMMY {
-                    continue;
+    pub(super) fn handled_failure(
+        &self,
+        key: &CallSiteKey,
+        target: &ActivationKey,
+        diagnostic: &Diagnostic,
+        any: Ty,
+    ) -> Option<Diagnostic> {
+        let body = self.lowered_body_if_defined(key.activation.function)?;
+        let LoweredBody::Clauses { handlers, .. } = body.as_ref();
+        let mut local = handlers
+            .iter()
+            .filter(|h| h.sites.contains(&key.callsite.as_u32()))
+            .peekable();
+        local.peek()?;
+        let (exception, reason) = self.argument_exception(target)?;
+        let module = self.module_named(&exception)?;
+        if !local.any(|h| h.rescue.binds(module) || h.reasons.iter().any(|r| r.is_none() || *r == reason)) {
+            return None;
+        }
+        if let Some((span, failure)) = self.failure_at_call(&key.activation, key.callsite, any) {
+            return Some(self.failure_diagnostic(span, failure));
+        }
+        let mut warning = diagnostic.clone();
+        warning.code = codes::TYPE_ALWAYS_RAISES;
+        warning.severity = super::Severity::Warning;
+        warning.message = format!("this call will always raise {exception}");
+        Some(warning)
+    }
+
+    /// Follow only a unique non-returning edge to a single explicit raise.
+    fn argument_exception<'a>(
+        &'a self,
+        mut target: &'a ActivationKey,
+    ) -> Option<(crate::modules::identity::ModuleName, Option<String>)> {
+        use super::super::semantic::PathResult;
+        use crate::dispatch_matrix::pattern::LastResort;
+        let mut seen = HashSet::default();
+        while seen.insert(target) {
+            let analysis = self.activation_analysis(target)?;
+            let body = self.lowered_body_if_defined(target.function)?;
+            let LoweredBody::Clauses { entries, .. } = body.as_ref();
+            let mut raises = analysis
+                .trimmed
+                .cases
+                .iter()
+                .filter(|(_, plan)| plan.last_resort == Some(LastResort::Raise));
+            let mut next = analysis.callsites.iter().filter_map(|site| {
+                let summary = self.callsite_summary(&CallSiteKey {
+                    activation: target.clone(),
+                    callsite: *site,
+                })?;
+                matches!(summary.return_ty, PathResult::NeverReturns(_)).then_some(summary)
+            });
+            if let Some((entry, _)) = raises.next() {
+                if raises.next().is_some() || next.next().is_some() {
+                    return None;
                 }
-                let proof = self.failure_at_call(caller, site, any);
-                // Every specialization of the source call must agree.
-                candidates
-                    .entry(span)
-                    .and_modify(|existing| {
-                        if *existing != proof {
-                            *existing = None;
-                        }
-                    })
-                    .or_insert(proof);
+                let LoweredTail::Dispatch { inputs, .. } = &entries.get(entry.as_u32() as usize)?.tail else {
+                    return None;
+                };
+                let exception = self.types().sole_struct(analysis.value_types.get(inputs.first()?)?)?;
+                let reason = inputs
+                    .get(1)
+                    .and_then(|v| analysis.value_types.get(v))
+                    .and_then(|ty| self.types().as_atom_singleton(ty));
+                return Some((exception, reason));
             }
+            let summary = next.next()?;
+            if next.next().is_some() || summary.targets.len() != 1 || summary.last_resort.is_some() {
+                return None;
+            }
+            target = summary.single_owned_target()?.1;
         }
-        for (span, failure) in candidates.into_values().flatten() {
-            warnings.push(self.failure_diagnostic(span, failure));
-        }
+        None
     }
 
     fn failure_at_call(&self, caller: &ActivationKey, site: CallSiteId, any: Ty) -> Option<(Span, Failure)> {
@@ -196,7 +234,6 @@ impl World {
             return None;
         };
         if only.guard.is_some()
-            || !only.specs.is_empty()
             || !matches!(only.body.node, Expr::Call(..))
             || !only
                 .params

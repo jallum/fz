@@ -1204,9 +1204,9 @@ types).
 ### A call that can only reach a declared argument failure
 
 `type/always-raises` is a warning. For example, a call to the two-clause
-`copy/2` above through `def copy(b), do: copy(b, 1)` with the argument
+`copy/2` above through the library wrapper `def copy(b), do: copy(b, 1)` with the argument
 `:oops` points at that atom. It shows the successful guard, the fallback
-and the forwarding step. The exception remains rescuable.
+and the forwarding step. This warning applies inside a matching local handler. An unhandled proven failure is a compile error.
 
 `world/failure_warnings.rs` checks the executable activations of each source
 call. They must agree on a single reachable declared failure and an argument

@@ -2499,6 +2499,109 @@ fn plan_direct_call(
     }))
 }
 
+/// A no_return annotation alone proves nothing about the body. Only a
+/// non-returning call outside every returning row can be an argument fault.
+fn failure_only_call(
+    world: &mut World,
+    caller: &ActivationKey,
+    function: FunctionId,
+    site: CallSiteId,
+    inputs: &[Ty],
+    result: PathResult,
+) -> Option<Refused> {
+    if !matches!(result, PathResult::NeverReturns(_)) {
+        return None;
+    }
+    let owner = world.function_definition(caller.function).0.owner;
+    let surface = world.function_surface(function);
+    if world.is_bootstrap(owner) || surface.extern_abi.is_some() || surface.clauses.iter().any(|c| c.specs.is_empty()) {
+        return None;
+    }
+    let (contract, types) = world.function_contract_and_types_mut(function)?;
+    let any = types.any();
+    if types.has_empty_argument(inputs) {
+        return None;
+    }
+    let mut failures = Vec::new();
+    let mut returning = Vec::new();
+    let mut excluded = Vec::new();
+    for arrow in &contract.arrows {
+        let result = types.arrow_result(&arrow.arrow)?;
+        if types.is_empty(&result) {
+            let domain = arrow.entry_domain(types);
+            if inputs.iter().zip(&domain).all(|(x, y)| !types.is_disjoint(x, y)) {
+                failures.push(domain);
+            }
+            continue;
+        }
+        let domain = arrow.entry_domain(types);
+        let index = inputs.iter().zip(&domain).position(|(actual, expected)| {
+            column_is_judgeable(types, actual, &any) && types.is_disjoint(actual, expected)
+        })?;
+        excluded.push((index, domain[index]));
+        returning.push(domain);
+    }
+    if failures.is_empty()
+        || failures.iter().any(|fallback| {
+            returning
+                .iter()
+                .any(|row| !row.iter().zip(fallback).all(|(ty, bound)| types.is_subtype(ty, bound)))
+        })
+    {
+        return None;
+    }
+    let &(index, first) = excluded.first()?;
+    let same_argument = excluded.iter().all(|(other, _)| *other == index);
+    let required = excluded
+        .iter()
+        .skip(1)
+        .fold(first, |acc, &(_, ty)| types.union(acc, ty));
+    let name = world.function_ref(function);
+    let (span, label) = if same_argument {
+        let body = world.lowered_body(caller.function);
+        let span = body
+            .call_args(site)
+            .and_then(|args| args.get(index))
+            .map_or(site.span(), |arg| arg.span);
+        (
+            span,
+            format!(
+                "argument {} needs {}, got {}",
+                index + 1,
+                world.display_type(&required),
+                world.display_type(&inputs[index])
+            ),
+        )
+    } else {
+        (
+            site.span(),
+            "no returning @spec accepts this combination of arguments".to_owned(),
+        )
+    };
+    let mut diagnostic = Diagnostic::error(
+        codes::SPEC_VIOLATION,
+        format!(
+            "only a non-returning clause of `{}/{}` accepts these arguments",
+            name.display_name(),
+            name.arity
+        ),
+        span,
+    )
+    .with_label(label);
+    if let Some(guard) = world
+        .function_surface(function)
+        .clauses
+        .first()
+        .and_then(|c| c.guard.as_ref())
+    {
+        diagnostic = diagnostic.with_secondary(guard.span, "the first guarded clause is here");
+    }
+    Some(Refused {
+        partial: false,
+        diagnostic,
+    })
+}
+
 fn prepare_keyed_call(
     world: &mut World,
     call: &mut CallResolution,
@@ -2511,6 +2614,8 @@ fn prepare_keyed_call(
         rejection,
     } = keyed;
     let (activation, call_return) = prepare_function_call(world, call, caller, function, &input_types);
+    let rejection =
+        rejection.or_else(|| failure_only_call(world, caller, function, call.site, &input_types, call_return));
     call.reach(&SelectedCallee::Function(function), Some(&activation), rejection);
     (
         CallSiteAnswer::Resolved(CallSiteSummary {
@@ -2743,6 +2848,8 @@ fn resolve_protocol_call(
     } in planned
     {
         let (activation, target_return) = prepare_function_call(world, call, caller, function, &refined_inputs);
+        let rejection =
+            rejection.or_else(|| failure_only_call(world, caller, function, call.site, &refined_inputs, target_return));
         call.reach(&SelectedCallee::Function(function), Some(&activation), rejection);
         call_return = join_path_results(world.types_mut(), call_return, target_return);
         targets.push(CallTargetSummary {
