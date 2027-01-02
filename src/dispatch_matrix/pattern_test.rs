@@ -66,6 +66,7 @@ fn clause(arity: usize, guard: Option<Expr>, body: Expr) -> FnClause {
         guard: guard.map(sp),
         body: sp(body),
         specs: Default::default(),
+        declared_failure: None,
         span: crate::source::Span::DUMMY,
     }
 }

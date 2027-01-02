@@ -806,6 +806,8 @@ pub struct FnClause {
     /// The spec group in force for this clause, shared by its successive
     /// clauses. Each spec keeps the item that declares it.
     pub specs: Arc<[SpecDecl]>,
+    /// Exception constructed by a declared argument failure clause.
+    pub declared_failure: Option<ModuleName>,
     /// Span of the whole clause: from the `fn`/`defmacro` keyword through
     /// the body's last token.
     pub span: Span,
