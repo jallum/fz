@@ -57,7 +57,7 @@ fn run_time_size() -> BitField<Spanned<Expr>> {
     field(
         Expr::Var(Var::user("x")),
         BitType::Integer,
-        Some(BitSize::Var(Var::user("n"))),
+        Some(BitSize::Var(Spanned::dummy(Var::user("n")))),
     )
 }
 

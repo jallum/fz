@@ -1,0 +1,9 @@
+{1, {:ok, :i}}
+{:a, :error}
+{"b", :error}
+{1, :error}
+{:a, :error}
+{"b", {:ok, 2}}
+{1, {:ok, [3]}}
+{:a, {:ok, 2}}
+{"b", :error}

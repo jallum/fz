@@ -21,7 +21,7 @@ pub(super) fn seed_root_gates(world: &mut World, root_id: RootId) -> Vec<FactKey
     }
     let mut uses = UseCollector::new(Job::SeedRoot(root_id));
     world.require_activation_key_facts(root_id, function, &root.input, &mut uses);
-    let (_, waits) = uses.into_reads_waits();
+    let (_, waits) = uses.into_reads_waits(world);
     waits.into_iter().map(|wait| wait.into_fact()).collect()
 }
 
@@ -74,7 +74,7 @@ pub(super) fn seed_root(
     }
     let mut key_uses = UseCollector::new(Job::SeedRoot(root_id));
     world.require_activation_key_facts(root_id, root.function, &root.input, &mut key_uses);
-    let (key_reads, _) = key_uses.into_reads_waits();
+    let (key_reads, _) = key_uses.into_reads_waits(world);
     reads.extend(key_reads.into_iter().map(|read| read.into_fact()));
 
     let entry_activation = world.activation_key(root_id, root.function, &root.input);

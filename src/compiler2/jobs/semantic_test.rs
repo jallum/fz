@@ -1136,7 +1136,8 @@ fn claims_over_paths(verdicts: &[bool]) -> usize {
     let mut world = World::new();
     let function = world.reference_function(ModuleId::GLOBAL, "f", 0);
     let mut uses = UseCollector::new(Job::DeriveStaticReach(function));
-    let mut walk = SemanticWalk::new(&mut uses);
+    let joins = CallJoins::default();
+    let mut walk = SemanticWalk::new(&mut uses, &joins);
     let paths = vec![Vec::new(); verdicts.len()];
     let mut verdicts = verdicts.iter().copied();
     analyze_paths(&mut world, &mut walk, paths, |_, walk, _| {
@@ -1174,7 +1175,8 @@ fn a_failure_that_is_not_a_spec_refusal_stops_the_walk_whatever_the_other_paths_
     let mut world = World::new();
     let function = world.reference_function(ModuleId::GLOBAL, "f", 0);
     let mut uses = UseCollector::new(Job::DeriveStaticReach(function));
-    let mut walk = SemanticWalk::new(&mut uses);
+    let joins = CallJoins::default();
+    let mut walk = SemanticWalk::new(&mut uses, &joins);
     let paths = vec![Vec::new(), Vec::new()];
     let mut seen = 0;
     let verdict = analyze_paths(&mut world, &mut walk, paths, |_, _, _| {
@@ -1523,6 +1525,18 @@ def main(), do: top()
         !world.has_fact(&FactKey::ActivationInputs(leaf_activation.clone()))
             && !world.has_fact(&FactKey::Activation(leaf_activation.clone())),
         "the row middle fed leaf leaves with middle, and with it the claim on leaf",
+    );
+    let gates = crate::compiler2::jobs::executable_facts::derive_executable_facts_gates(
+        &world,
+        &ExecutableKey {
+            activation: leaf_activation.clone(),
+            need: ExecutableNeed::Value,
+        },
+    );
+    assert_eq!(
+        gates.first(),
+        Some(&FactKey::Activation(leaf_activation.clone())),
+        "whoever needs leaf's body now asks for its claim before its analysis",
     );
     let leaf_completion = retire(&mut world, &leaf_activation);
     assert_eq!((leaf_completion.derivations, leaf_completion.reads_handed), (0, 0));

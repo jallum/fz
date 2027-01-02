@@ -51,7 +51,7 @@ pub(super) fn derive(
     });
     let answer = walk.run();
     let places = walk.seen.len() as u64;
-    let (reads, waits) = walk.uses.into_reads_waits();
+    let (reads, waits) = walk.uses.into_reads_waits(world);
     if answer != UnseenCaller::MayEnter && !waits.is_empty() {
         return Ok(JobEffects {
             reads,

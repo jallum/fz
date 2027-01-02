@@ -38,12 +38,12 @@ defmodule Process do
       #=> :bye
 
   """
-  @spec monitor(pid) :: ref
+  @spec monitor(pid) :: reference()
   def monitor(pid) when is_pid(pid), do: fz_process_monitor(pid)
   def monitor(_),
     do: __raise__(%ArgumentError{message: "errors were found at the given arguments:\n\n  * 1st argument: not a pid\n"}, :badarg)
 
-  extern "fz" defp fz_process_monitor(pid) :: ref
+  extern "fz" defp fz_process_monitor(pid) :: reference()
 
   @doc """
   Gives up the monitor `reference` and returns `true`. No `:DOWN` for it
@@ -57,7 +57,7 @@ defmodule Process do
       #=> true
 
   """
-  @spec demonitor(ref) :: true
+  @spec demonitor(reference()) :: true
   def demonitor(reference), do: demonitor(reference, [])
 
   @doc """
@@ -71,7 +71,7 @@ defmodule Process do
       #=> true
 
   """
-  @spec demonitor(ref, [:flush]) :: true
+  @spec demonitor(reference(), [:flush]) :: true
   def demonitor(reference, options) when is_list(options) do
     flush = flush?(options)
     fz_process_demonitor(reference)
@@ -91,8 +91,8 @@ defmodule Process do
     raise ArgumentError, "unsupported option #{inspect(option)}: demonitor takes :flush"
   end
 
-  extern "fz" defp fz_process_demonitor(ref) :: unit
-  extern "fz" defp fz_process_flush_down(ref) :: unit
+  extern "fz" defp fz_process_demonitor(reference()) :: unit
+  extern "fz" defp fz_process_flush_down(reference()) :: unit
 
   @doc """
   Links the caller to the process `pid` and returns `true`. Linked processes

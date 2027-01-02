@@ -536,6 +536,12 @@ following the Castagna line that Elixir's own typer is built on. Keep
 the source language small and pleasant; teach the compiler to learn as
 much as it can from it.
 
+In `@type` and `@spec` declarations, `empty_list()` means `[]` and
+`reference()` names the type of values returned by `make_ref()`. Use
+`non_empty_list(integer(), [])` for a non-empty proper list of integers or
+`non_empty_list(integer(), :end)` for a non-empty list of integers ending
+in `:end`.
+
 ### Looking inside the compiler
 
 The rule in this repo: **do not guess.** Make the compiler leave

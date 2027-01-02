@@ -441,6 +441,14 @@ once per later occurrence, in Elixir's words ("the underscored variable
 `compiler2/jobs/scope.rs` sees it. `fixtures/01954_*` checks every pattern
 site against Elixir on all three paths.
 
+Reading an underscored name warns too: `lower/underscored-variable-read`, once
+per place it is read, in Elixir's words ("the underscored variable \"_x\" is used
+after being set ..."). `ScopeWalk::read` in `compiler2/jobs/scope.rs` sees every
+read, a pin and a bit size among them. Only a name the source wrote warns, read
+at a place in the source: a name a macro wrote does not, and neither does the
+read the definition-time evaluator makes of what a module-body line binds, which
+it writes without a span. `fixtures/02580_*` holds this.
+
 ## Pins Resolve Against The Prematch
 
 A pin names a binding that existed BEFORE the pattern began. Three spellings
@@ -490,7 +498,7 @@ and a guard ask the same question.
 An extern's entry row takes the same shape: wildcard patterns and one
 precondition per fixed parameter, from the contract's entry domain
 (`extern_entry_preconditions`). An unproven argument that fails one raises the
-same `FunctionClauseError`. The test for a `pid`, `ref` or `c_pointer`
+same `FunctionClauseError`. The test for a `pid`, `reference` or `c_pointer`
 parameter admits every value.
 
 A guard helper's clauses are kept as facts over the helper's own parameters

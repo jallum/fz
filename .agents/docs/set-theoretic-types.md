@@ -416,9 +416,11 @@ explicit cell tails. A nullable exact frame therefore recovers its original
 interned type when the empty alternative is removed. Two ground exact cells
 with the same head or tail share that coordinate through subtraction. For
 example, removing `[:a]` from the two singleton lists `[:a] | [:b]` leaves
-`[:b]`, whose element type is just `:b`. The remaining cell supplies its own
-element and terminator summaries. The empty alternative survives precisely
-when the positive clause admits it and the cut excludes it.
+`[:b]`, whose element type is just `:b`. When the coordinates being subtracted
+are disjoint, the positive pair survives. An existing element or terminator
+summary can be reused after comparing it with the projection of the current
+pair. The empty alternative survives precisely when the positive clause admits
+it and the cut excludes it.
 
 Element ARITHMETIC — meeting two positives' elements, or meeting a subtraction
 with the fragment — is skipped when a clause's elements carry type variables.
@@ -494,7 +496,12 @@ sibling holds it alone. Exact duplicates are its degenerate case — once the
 first is dropped it stops covering its twin, so one survives. The containment
 question goes to the shared calculator, by installing the clauses on an
 otherwise contentless descriptor and asking `is_subtype`; there is no per-axis
-subsumption rule left. Absorption has to run AFTER the sort: it visits in index
+subsumption rule left. Coverage measured with free variables can change after
+substitution, so absorption uses set comparisons on closed parts. Factor
+containment and structural equality still prove coverage for open clauses.
+Variables in a closure literal's own surface belong to that closure.
+Recursive union shortcuts that return an existing operand also require closed
+operands. Absorption has to run AFTER the sort: it visits in index
 order and drops the FIRST of a mutually-covering pair, so without a canonical
 order the schedule would still choose which clause lives.
 
@@ -806,7 +813,7 @@ The `opaques` axis is reserved for the one shape a brand cannot express: a
 nominal tag with NO inner, disjoint from every structural value including its
 own bare representation. The compiler mints exactly one of these from source —
 `Protocol.t(...)`'s domain marker, `OpaqueTag::ProtocolDomain(ModuleName)` — plus
-the closed `BuiltinOpaque` identities (`pid`, `ref`, `c_pointer`) and
+the closed `BuiltinOpaque` identities (`pid`, `reference`, `c_pointer`) and
 `OpaqueTag::ProtocolTarget(ModuleName)`, a nominal protocol-impl receiver. No
 expression in the language can produce a value on the `opaques` axis directly;
 only a resolved `Protocol.t` reference, a builtin constructor, or a protocol
@@ -1010,7 +1017,7 @@ list is.
 
 A `MapSig` has named `fields` and one `domains` entry per kind of key
 (`MapDomain::ALL`: atom, binary, bitstring that is no binary, int, float, pid,
-ref, c_pointer, fun, tuple, map, list, resource). A key a field names holds that
+reference, c_pointer, fun, tuple, map, list, resource). A key a field names holds that
 field's type and is required unless the field is `optional`. Any other key
 holds the domain of its kind, when present; a domain is never required, so the
 empty map belongs to every domain. A domain of `any` constrains nothing, so the

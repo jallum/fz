@@ -1826,7 +1826,12 @@ fn unchanged_local_effect_reproduces_once_without_waking_its_caller() {
     evaluations.borrow_mut().clear();
 
     let mut changed_materialized = callee_materialized;
-    changed_materialized.original_entry_ids = vec![ControlEntryId::from_u32(17)];
+    changed_materialized.body = super::super::PrunedBody::keeping_all(&super::super::LoweredBody::clauses(
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        2,
+    ));
     record_materialized_product(&mut driver.session_mut(), callee.clone(), changed_materialized);
 
     assert_eq!(
@@ -2342,11 +2347,10 @@ fn fake_effect_materialized(
         return_ty: effect_test_ty(),
         runtime_demand: Rc::new(ExecutableRuntimeDemand::for_values(1)),
         position_layouts: TransportLayouts::default(),
-        original_entry_ids: Vec::new(),
         value_types: ValueMap::for_values(1),
         effects,
         struct_modules: Box::default(),
-        body: super::super::LoweredBody::clauses(
+        body: super::super::PrunedBody::keeping_all(&super::super::LoweredBody::clauses(
             vec![LoweredClause {
                 span: crate::source::Span::DUMMY,
                 params: Vec::new(),
@@ -2365,7 +2369,7 @@ fn fake_effect_materialized(
             }],
             Vec::new(),
             1,
-        ),
+        )),
         extern_wire: None,
         call_edges: callees
             .iter()

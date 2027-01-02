@@ -18,7 +18,7 @@ use crate::compiler2::transport::{ShapeDescr, ShapeId, TransportLayout, Transpor
 use crate::compiler2::{
     BackendBody, BackendConstructionMemberAdapter, BackendConstructionWrapper, BackendEntry, BackendExecutable,
     BackendOpen, BackendProgram, BackendReceive, BackendStep as ProgramStep, BackendTail, CallEdge, CallTarget,
-    ClosureCallEdge, ControlDestination, ExecutableDispatch, UndefinedFunction, ValueId,
+    ClosureCallEdge, ControlDestination, EntryMap, ExecutableDispatch, UndefinedFunction, ValueId,
 };
 use crate::compiler2::{ExecutableKey, FunctionId, RunFailure};
 use crate::dispatch_matrix::pattern::{FieldTerm, LastResort, RaisedField, ReasonTerm};
@@ -511,7 +511,7 @@ impl IrInterpRuntime {
 /// The receive tail a parked process waits in.
 fn parked_receive(park: &BackendParkRecord) -> Result<&BackendReceive, String> {
     let entry = entries_for_executable(&park.executable)?
-        .get(park.entry.as_u32() as usize)
+        .get(&park.entry)
         .ok_or_else(|| format!("backend parked entry {} is out of bounds", park.entry.as_u32()))?;
     let BackendTail::Receive(receive) = &entry.tail else {
         return Err(format!("backend parked entry {} is not a receive", park.entry.as_u32()));
@@ -1291,15 +1291,15 @@ fn step_eval_entry(
     program: &BackendProgram,
     module: &Module,
     executable: &Rc<BackendExecutable>,
-    entries: &[BackendEntry],
+    entries: &EntryMap<BackendEntry>,
     entry_id: crate::compiler2::ControlEntryId,
     mut env: Frame,
     mut continuations: Vec<BackendContinuation>,
 ) -> Result<BackendEvalTransition, String> {
     runtime.counts.entries += 1;
     let entry = entries
-        .get(entry_id.as_u32() as usize)
-        .ok_or_else(|| format!("backend entry {} is out of bounds", entry_id.as_u32()))?;
+        .get(&entry_id)
+        .ok_or_else(|| format!("backend entry {} is not in its body", entry_id.as_u32()))?;
     eval_steps(
         runtime,
         types,
@@ -1817,7 +1817,7 @@ fn step_eval_entry(
 fn register_bottom_handler(
     runtime: &mut IrInterpRuntime,
     transport: &TransportStore,
-    entries: &[BackendEntry],
+    entries: &EntryMap<BackendEntry>,
     executable: &Rc<BackendExecutable>,
     handler: crate::compiler2::ControlEntryId,
 ) -> Result<(), String> {
@@ -2335,8 +2335,8 @@ fn enter_entry(
 ) -> Result<(), String> {
     let entries = entries_for_executable(executable)?;
     let entry = entries
-        .get(entry_id.as_u32() as usize)
-        .ok_or_else(|| format!("backend entry {} is out of bounds", entry_id.as_u32()))?;
+        .get(&entry_id)
+        .ok_or_else(|| format!("backend entry {} is not in its body", entry_id.as_u32()))?;
     if !params.iter().map(|(param, _)| *param).eq(entry.params.iter().copied()) {
         return Err(format!(
             "internal error: backend entry {} takes parameters {:?}, was handed {:?}",
@@ -2772,7 +2772,7 @@ fn after_panic(
             frame.executable.key
         ));
     };
-    let entry = &entries[frame.entry.as_u32() as usize];
+    let entry = &entries[&frame.entry];
     let values = [raised.kind, raised.value, raised.reason, raised.name]
         .into_iter()
         .map(|raised| interp_value_from_stored(raised, "a raise delivered to a handler"))
@@ -2802,12 +2802,12 @@ fn after_panic(
 /// a logical one is listed once.
 fn continuation_capture_ids(
     transport: &TransportStore,
-    entries: &[BackendEntry],
+    entries: &EntryMap<BackendEntry>,
     target: crate::compiler2::ControlEntryId,
 ) -> Result<smallvec::SmallVec<[ValueId; 8]>, String> {
     let entry = entries
-        .get(target.as_u32() as usize)
-        .ok_or_else(|| format!("backend entry {} is out of bounds", target.as_u32()))?;
+        .get(&target)
+        .ok_or_else(|| format!("backend entry {} is not in its body", target.as_u32()))?;
     let mut ids: smallvec::SmallVec<[ValueId; 8]> = smallvec::SmallVec::new();
     for capture in &entry.captures {
         let absent = transport
@@ -2836,7 +2836,7 @@ fn unavailable_capture(id: ValueId) -> String {
 /// process never roots it.
 fn retain_continuation_captures(
     transport: &TransportStore,
-    entries: &[BackendEntry],
+    entries: &EntryMap<BackendEntry>,
     target: crate::compiler2::ControlEntryId,
     mut env: Frame,
 ) -> Result<Frame, String> {
@@ -2857,7 +2857,7 @@ fn retain_continuation_captures(
 /// nothing else.
 fn handler_frame_from_captures(
     transport: &TransportStore,
-    entries: &[BackendEntry],
+    entries: &EntryMap<BackendEntry>,
     handler: crate::compiler2::ControlEntryId,
     body: &Frame,
 ) -> Result<Frame, String> {
@@ -2884,7 +2884,7 @@ fn publish_backend_capture(proc: *mut Process, value: &BackendBoundValue) -> Res
     })
 }
 
-fn entries_for_executable(executable: &BackendExecutable) -> Result<&[BackendEntry], String> {
+fn entries_for_executable(executable: &BackendExecutable) -> Result<&EntryMap<BackendEntry>, String> {
     let BackendBody::Clauses { entries, .. } = &executable.body else {
         return Err(format!("backend executable {:?} is not clause-backed", executable.key));
     };

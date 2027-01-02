@@ -2480,7 +2480,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         Ok(match size {
             None => None,
             Some(BitSize::Literal(value)) => Some(LoweredBitSize::Literal(*value)),
-            Some(BitSize::Var(name)) => Some(LoweredBitSize::Value(self.bit_size_value(name, span, env)?)),
+            Some(BitSize::Var(name)) => Some(LoweredBitSize::Value(self.bit_size_value(&name.node, span, env)?)),
             Some(BitSize::Expr(_)) => Some(LoweredBitSize::Value(self.bit_size_value(
                 &segment_size(index),
                 span,
@@ -3265,7 +3265,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
             result: reraised,
         };
 
-        let free = super::scope::free_names(&after.node);
+        let free = super::scope::free_names(after);
         let captures = self.capture_values(free, env);
         let value = self.fresh_value();
         steps.push(ExprStep::Try(Box::new(ExprTry {
@@ -3560,7 +3560,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         steps: &mut Vec<ExprStep>,
     ) {
         let stacktrace = Var::user(crate::ast::STACKTRACE);
-        if !super::scope::free_names(&body.node).contains(&stacktrace) {
+        if !super::scope::free_names(body).contains(&stacktrace) {
             return;
         }
         let value = self.fresh_value();
@@ -3796,8 +3796,7 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         after: Option<&AfterClause>,
         env: &HashMap<Var, ValueId>,
     ) -> Vec<ValueId> {
-        let free =
-            super::scope::receive_free_names(clauses, after.map(|after| (&after.timeout.node, &after.body.node)));
+        let free = super::scope::receive_free_names(clauses, after.map(|after| (&after.timeout, &after.body)));
         let mut captures = free
             .into_iter()
             .filter_map(|name| env.get(&name).copied())
@@ -5344,35 +5343,6 @@ fn tuple_item_has_old_owner(
         });
     };
     later.retained_sources(body).any(retains) || competitors.into_iter().any(overlaps)
-}
-
-/// Every value identity retained by a lowered body's executable surface.
-/// Running this after artifact pruning gives downstream products the exact
-/// value-type subset that can still be interpreted or lowered.
-pub(super) fn retained_value_ids(body: &LoweredBody) -> ValueSet {
-    let LoweredBody::Clauses {
-        clauses,
-        entries,
-        tables,
-        ..
-    } = body;
-    let mut retained = ValueSet::for_values(body.value_count());
-    for clause in clauses {
-        retained.extend(clause.params.iter().copied());
-    }
-    for (index, entry) in entries.iter().enumerate() {
-        let entry_id = ControlEntryId::from_u32(index as u32);
-        retained.extend(entry.params.iter().copied());
-        retained.extend(entry.captures.iter().map(|c| c.value()));
-        retained.extend(entry.physical_captures.iter().copied());
-        retained.extend(tables.entry_retentions_from(entry_id, 0));
-        if let Some(value) = entry.origin.input_value() {
-            retained.mark(value);
-        }
-        retained.extend(tables.entry_defines(entry_id));
-        retained.extend(tables.entry_uses_from(entry_id, 0));
-    }
-    retained
 }
 
 /// An outcome edge carries only what its target reads. A binding nothing in

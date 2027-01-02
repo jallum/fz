@@ -15,8 +15,9 @@ use crate::dispatch_matrix::demand::DispatchDemand;
 
 use super::artifact::ExecutableDispatch;
 use super::body::{
-    CallSiteId, ControlDestination, ControlEntryId, DeliveredValueJoin, DeliveredValueSource, LoweredBody,
-    LoweredExtern, LoweredStep, LoweredTail, SubjectOwner, ValueId, consulted_entries, delivered_value_joins,
+    CallInputMode, CallSiteId, ControlDestination, ControlEntryId, DeliveredValueJoin, DeliveredValueSource,
+    LoweredBody, LoweredExtern, LoweredStep, LoweredTail, SubjectOwner, ValueId, consulted_entries,
+    delivered_value_joins,
 };
 use super::callsite_dispatch::{CallRoute, call_route};
 use super::callsite_needs::{NeedContext, callsite_needs};
@@ -25,7 +26,7 @@ use super::drive::{FactKey, emit_job_diagnostic};
 use super::identity::{ActivationKey, KeySlot};
 use super::identity::{ExecutableKey, ExecutableNeed, FunctionId};
 use super::into_body::{DerivedTys, derive_into_body};
-use super::pruned_body::{PrunedLoweredBody, prune_executable_body};
+use super::pruned_body::{PrunedBody, prune_executable_body};
 use super::semantic::{
     ActivationAnalysis, CallSiteKey, CallableActivationInput, CallableDemand, CallableSurface, Lanes, RuntimeDemand,
     RuntimeDemandTypeInputs, RuntimeDemandTypeProjection, SettledCallSite, ShapeDemand,
@@ -68,7 +69,7 @@ pub(crate) struct ExecutableFacts {
     pub(super) return_origins: Box<[TransportOrigin]>,
     pub(crate) demand_types: RuntimeDemandTypeInputs,
     pub(crate) callable_activation_inputs: Vec<CallableActivationInput>,
-    pub(super) pruned: DerivedView<PrunedLoweredBody>,
+    pub(super) pruned: DerivedView<PrunedBody>,
     pub(super) value_flow: DerivedView<ValueFlow>,
 }
 
@@ -76,7 +77,7 @@ impl ExecutableFacts {
     /// The body with every clause and entry the analysis proved unreachable
     /// removed. Every transport position an artifact asks for is a position
     /// of this body.
-    pub(crate) fn pruned_body(&self) -> &PrunedLoweredBody {
+    pub(crate) fn pruned_body(&self) -> &PrunedBody {
         self.pruned.get_or_derive(|| prune_executable_body(self))
     }
 
@@ -515,7 +516,12 @@ pub(crate) fn project_executable_facts(
         };
     let entry_dispatch = executable_dispatch(&analysis);
     let folded_capture_types = folded_capture_types(world.types_mut(), &callable_origins, &analysis.value_types);
-    let callsite_dispatch_demand = callsite_dispatch_demands(world.types_mut(), &callsites);
+    let callsite_dispatch_demand = callsite_dispatch_demands(
+        world.types_mut(),
+        callsites
+            .iter()
+            .filter(|(callsite, _)| body.call_input_mode(**callsite) == Some(CallInputMode::Direct)),
+    );
     let reached_entries = match extern_wire {
         // An extern has no entries for its analysis's reachability to name.
         Some(_) => Box::default(),
@@ -625,16 +631,16 @@ fn complete_settled_call_result_types(
     }
 }
 
-/// What each callsite with several destinations reads of its arguments to
-/// choose among them: the demand of the same plan lowering dispatches by.
-/// A callsite whose plan cannot be built reads nothing here; lowering builds
+/// What each of `calls`, to a named function or module, reads of its arguments
+/// to choose among several destinations: the demand of the same plan lowering
+/// dispatches by. A callsite whose plan cannot be built reads nothing here; lowering builds
 /// the same plan and reports that failure as the program's diagnostic.
-pub(crate) fn callsite_dispatch_demands(
+pub(crate) fn callsite_dispatch_demands<'a>(
     types: &mut Types,
-    callsites: &IndexMap<CallSiteId, SettledCallSite>,
+    calls: impl IntoIterator<Item = (&'a CallSiteId, &'a SettledCallSite)>,
 ) -> IndexMap<CallSiteId, CallsiteDispatchDemand> {
-    callsites
-        .iter()
+    calls
+        .into_iter()
         .filter(|(_, summary)| summary.is_decision())
         .filter_map(|(&callsite, summary)| match call_route(types, summary) {
             Ok(CallRoute::Dispatch(dispatch)) => {

@@ -3,6 +3,7 @@ mod backend_program;
 mod bad_arguments;
 mod body;
 pub(crate) use body::{OutcomeEdge, outcome_argument_subjects};
+pub(crate) mod call_arms;
 pub(crate) mod callsite_dispatch;
 mod callsite_needs;
 mod canon;
@@ -23,6 +24,8 @@ mod entry_walk;
 mod env_projection;
 mod executable_facts;
 mod frontdoor;
+mod id_map;
+pub use id_map::{EntryMap, IdMap, ValueMap};
 mod identity;
 pub(crate) mod incoming_inputs;
 mod into_body;
@@ -43,6 +46,7 @@ pub(crate) mod native_codegen;
 mod product_drive;
 mod protocol;
 mod pruned_body;
+pub use pruned_body::PrunedBody;
 pub(crate) mod pull;
 mod quote_imports;
 mod quoted_concat_pattern;
@@ -72,10 +76,8 @@ mod type_expr;
 mod typedef;
 use fz_types as types;
 mod value_flow;
-mod value_map;
 mod value_set;
 mod value_sources;
-pub use value_map::ValueMap;
 pub use value_set::ValueSet;
 mod work_start;
 mod world;
@@ -130,7 +132,7 @@ pub use semantic::{
     ContributionReplace, EntryReachability, ExecutableRuntimeDemand, NoReturnWhy, PathResult, RuntimeDemand,
     SelectedCallee, ShapeDemand, UndefinedFunction, UnknownWhy,
 };
-pub(crate) use semantic::{CallableConstructionKey, CallableConstructionTargetKey};
+pub(crate) use semantic::{CallableConstructionKey, CallableConstructionTargetsKey};
 pub use source::{
     Horizon, QuotedAstNode, QuotedSourceBuilder, QuotedSourceCursor, QuotedSourceError, QuotedSourceHeap,
     QuotedSourceKey, QuotedSourceMetadata, QuotedSourceRoot,

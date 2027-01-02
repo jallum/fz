@@ -1536,16 +1536,16 @@ impl<TypeHandle: Clone + PartialEq + Eq> PatternDispatchProducer<TypeHandle> {
         let size = match &field.spec.size {
             None => None,
             Some(PatternBitSize::Literal(value)) => Some(BitstringFieldSize::Literal(*value)),
-            Some(PatternBitSize::Var(name)) => Some(match binding_subjects.get(name).copied() {
+            Some(PatternBitSize::Var(name)) => Some(match binding_subjects.get(&name.node).copied() {
                 Some(subject) => BitstringFieldSize::Binding(subject),
                 // A size name no earlier field of this bitstring binds is a
                 // pin: it names a binding that existed before the pattern
                 // began.
-                None => BitstringFieldSize::Pinned(self.pin_for_name(name, field.value.span)),
+                None => BitstringFieldSize::Pinned(self.pin_for_name(&name.node, field.value.span)),
             }),
-            Some(PatternBitSize::Pinned(name)) => {
-                Some(BitstringFieldSize::Pinned(self.pin_for_name(name, field.value.span)))
-            }
+            Some(PatternBitSize::Pinned(name)) => Some(BitstringFieldSize::Pinned(
+                self.pin_for_name(&name.node, field.value.span),
+            )),
             Some(PatternBitSize::ByteSizeOf(name)) => Some(BitstringFieldSize::PinnedByteSize(
                 self.pin_for_name(name, field.value.span),
             )),

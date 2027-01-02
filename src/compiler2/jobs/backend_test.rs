@@ -198,7 +198,7 @@ fn the_seam_tripwire_refuses_a_lane_mismatch_and_passes_agreement() {
         executable.body = BackendBody::Clauses {
             clauses: Vec::new(),
             generated: Vec::new(),
-            entries: vec![BackendEntry {
+            entries: crate::compiler2::EntryMap::numbered([BackendEntry {
                 span: Span::DUMMY,
                 origin: BackendEntryOrigin::Clause,
                 params: Vec::new(),
@@ -226,7 +226,7 @@ fn the_seam_tripwire_refuses_a_lane_mismatch_and_passes_agreement() {
                         entry: ControlEntryId::from_u32(0),
                     }),
                 },
-            }],
+            }]),
         };
         let identity = TransportPosition::Value {
             executable: executable.abi.transport.executable.clone(),
@@ -375,8 +375,6 @@ fn an_entry_whose_return_flow_is_refused_reports_the_check_that_refused_it() {
     };
     let callsite = CallSiteId::new(0, Span::DUMMY);
     let abi = Rc::make_mut(&mut executable.abi);
-    // The entry below is the body's entry 0, kept by pruning as itself.
-    Rc::make_mut(&mut abi.materialized).original_entry_ids = vec![ControlEntryId::from_u32(0)];
     abi.call_edges.insert(
         callsite,
         AbiReadyCallEdge::Named {
@@ -427,7 +425,7 @@ fn an_entry_whose_return_flow_is_refused_reports_the_check_that_refused_it() {
         Default::default(),
     );
 
-    assert!(lower_backend_entry(&mut lowerer, abi, 0, &entry).is_err());
+    assert!(lower_backend_entry(&mut lowerer, abi, ControlEntryId::from_u32(0), &entry).is_err());
     let events = diagnostics.events();
     let messages: Vec<_> = events
         .iter()

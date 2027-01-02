@@ -137,7 +137,7 @@ def pack(x) when is_integer(x), do: <<x::integer-size(16), rest::binary-size(len
     assert_eq!(fields[0].spec.ty, BitType::Integer);
     assert!(matches!(fields[0].spec.size, Some(BitSize::Literal(16))));
     assert_eq!(fields[1].spec.ty, BitType::Binary);
-    assert!(matches!(fields[1].spec.size, Some(BitSize::Var(ref name)) if name.name == "len"));
+    assert!(matches!(fields[1].spec.size, Some(BitSize::Var(ref name)) if name.node.name == "len"));
     assert_eq!(fields[1].spec.unit, Some(8));
 }
 

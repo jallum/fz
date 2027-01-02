@@ -2319,12 +2319,12 @@ pub(crate) fn list_retention_counts(program: &crate::compiler2::BackendProgram) 
             continue;
         };
         construction_count += entries
-            .iter()
+            .values()
             .flat_map(|entry| &entry.steps)
             .filter(|step| matches!(step, crate::compiler2::BackendStep::List { retention: Some(_), .. }))
             .count() as u64;
         physical_capture_count += entries
-            .iter()
+            .values()
             .map(|entry| entry.physical_captures.len() as u64)
             .sum::<u64>();
     }
@@ -2469,16 +2469,20 @@ fn write_callable_construction_key(out: &mut String, key: &crate::compiler2::Cal
     write_id_field(out, "value", key.value.as_u32());
 }
 
-fn write_callable_construction_target_key(out: &mut String, key: &crate::compiler2::CallableConstructionTargetKey) {
+fn write_callable_construction_targets_key(out: &mut String, key: &crate::compiler2::CallableConstructionTargetsKey) {
     write_executable_key(out, &key.owner);
     write_id_field(out, "value", key.value.as_u32());
-    out.push_str(",\"surface\":[");
-    for (index, ty) in key.surface.inputs.iter().enumerate() {
-        if index > 0 {
-            out.push(',');
+    out.push_str(",\"surfaces\":[");
+    for (index, surface) in key.surfaces.iter().enumerate() {
+        out.push_str(if index > 0 { ",{\"surface\":[" } else { "{\"surface\":[" });
+        for (slot, ty) in surface.inputs.iter().enumerate() {
+            if slot > 0 {
+                out.push(',');
+            }
+            note_named_type(*ty);
+            push_u64(out, ty.as_u32() as u64);
         }
-        note_named_type(*ty);
-        push_u64(out, ty.as_u32() as u64);
+        out.push_str("]}");
     }
     out.push(']');
 }
@@ -2618,7 +2622,7 @@ fn write_job_identity(out: &mut String, job: &crate::compiler2::Job) {
             write_executable_key(out, key)
         }
         Job::DeriveExecutableReach(seed) => write_executable_reach_identity(out, seed),
-        Job::DeriveCallableConstructionTarget(key) => write_callable_construction_target_key(out, key),
+        Job::DeriveCallableConstructionTargets(key) => write_callable_construction_targets_key(out, key),
         Job::DeriveUnseenCaller(key) => write_callable_construction_key(out, key),
     }
 }
@@ -2668,7 +2672,7 @@ fn write_fact_identity(out: &mut String, fact: &crate::compiler2::FactKey) {
             out.push(']');
         }
         FactKey::CallSiteTargets(key) => write_callsite_key_identity(out, key),
-        FactKey::CallableConstructionTarget(key) => write_callable_construction_target_key(out, key),
+        FactKey::CallableConstructionTargets(key) => write_callable_construction_targets_key(out, key),
         FactKey::UnseenCaller(key) => write_callable_construction_key(out, key),
         FactKey::Executable(key)
         | FactKey::ExecutableFacts(key)
@@ -2937,7 +2941,7 @@ fn fact_kind(fact: &crate::compiler2::FactKey) -> &'static str {
         FactKey::CallSiteTargets(_) => "CallSiteTargets",
         FactKey::Executable(_) => "Executable",
         FactKey::ExecutableFacts(_) => "ExecutableFacts",
-        FactKey::CallableConstructionTarget(_) => "CallableConstructionTarget",
+        FactKey::CallableConstructionTargets(_) => "CallableConstructionTargets",
         FactKey::UnseenCaller(_) => "UnseenCaller",
         FactKey::RuntimeDemandInput(_) => "RuntimeDemandInput",
         FactKey::RuntimeDemand(_) => "RuntimeDemand",
@@ -2978,7 +2982,7 @@ pub(crate) fn job_kind(job: &crate::compiler2::Job) -> &'static str {
         Job::SeedActivation(_) => "SeedActivation",
         Job::AnalyzeActivation(_) => "AnalyzeActivation",
         Job::DeriveExecutableFacts(_) => "DeriveExecutableFacts",
-        Job::DeriveCallableConstructionTarget(_) => "DeriveCallableConstructionTarget",
+        Job::DeriveCallableConstructionTargets(_) => "DeriveCallableConstructionTargets",
         Job::DeriveUnseenCaller(_) => "DeriveUnseenCaller",
         Job::DeriveRuntimeDemand(_) => "DeriveRuntimeDemand",
     }

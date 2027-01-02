@@ -76,7 +76,7 @@ pub(crate) struct BodyBinding {
 /// The names `expr` reads and binds, as a statement of a module body.
 pub(crate) fn names_of(expr: &QuotedSourceRoot, sources: &SourceMap) -> Result<BlockNames, QuotedSourceError> {
     let decoded = decode_standalone_expr(&expr.cursor(), None, sources)?;
-    Ok(block_names(&decoded.node))
+    Ok(block_names(&decoded))
 }
 
 /// `defmacro <name>(), do: <what the evaluation makes>`, published as
@@ -115,7 +115,9 @@ pub(crate) fn evaluator(
             builder.call("__block__", &meta, &[dropped, builder.atom("nil")])
         }
         Evaluation::Bind(vars) => {
-            let values: Vec<_> = vars.iter().map(|var| builder.variable(var, &meta)).collect();
+            // No source wrote these reads, so they stand at no place in it.
+            let unwritten = QuotedSourceMetadata::default();
+            let values: Vec<_> = vars.iter().map(|var| builder.variable(var, &unwritten)).collect();
             let escaped = escape("Kernel.Utils", "body_values", builder.list(&values));
             builder.call("__block__", &meta, &[expr.root(), escaped])
         }

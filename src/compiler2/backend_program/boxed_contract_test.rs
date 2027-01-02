@@ -41,7 +41,7 @@ fn boxed_caller_body(
     executable.body = BackendBody::Clauses {
         clauses: Vec::new(),
         generated: Vec::new(),
-        entries: vec![BackendEntry {
+        entries: crate::compiler2::EntryMap::numbered([BackendEntry {
             span: Span::DUMMY,
             origin: BackendEntryOrigin::Clause,
             params: Vec::new(),
@@ -63,7 +63,7 @@ fn boxed_caller_body(
                 dest: ControlDestination::Return,
                 return_flow: Some(return_flow),
             },
-        }],
+        }]),
     };
     executable
 }

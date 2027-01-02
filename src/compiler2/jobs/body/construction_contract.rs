@@ -81,7 +81,7 @@ impl Build {
     fn segment(&self, field: &BitField<Spanned<Expr>>, value: &Var, size_value: &Var) -> Spanned<Expr> {
         let size = match &field.spec.size {
             Some(BitSize::Literal(size)) => self.int(i64::from(*size)),
-            Some(BitSize::Var(size)) => self.expr(Expr::Var(size.clone())),
+            Some(BitSize::Var(size)) => self.expr(Expr::Var(size.node.clone())),
             Some(BitSize::Expr(_)) => self.expr(Expr::Var(size_value.clone())),
             None => self.expr(Expr::Nil),
         };
@@ -97,7 +97,7 @@ impl Build {
     /// then its value's.
     fn terms(&self, field: &BitField<Spanned<Expr>>, value: &Var, size_value: &Var) -> Vec<Spanned<Expr>> {
         let size = match &field.spec.size {
-            Some(BitSize::Var(size)) => Some(self.expr(Expr::Var(size.clone()))),
+            Some(BitSize::Var(size)) => Some(self.expr(Expr::Var(size.node.clone()))),
             Some(BitSize::Expr(_)) => Some(self.expr(Expr::Var(size_value.clone()))),
             _ => None,
         };
