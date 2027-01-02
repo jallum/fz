@@ -55,6 +55,19 @@ fn tuple_alternatives_stay_joined_without_two_varying_siblings() {
     assert_eq!(reachability.outcome_inputs[0].1, [either, either]);
 }
 
+/// An input nobody typed is the caller's fault, never a value that could be
+/// anything.
+#[test]
+#[should_panic(expected = "a dispatch over 2 inputs was given the types of 1")]
+fn a_dispatch_given_too_few_input_types_stops_the_compile() {
+    let wildcard = || Pattern::Wildcard;
+    let plan = pattern_dispatch_from_source(SourcePatternRows::lexical(2, vec![row2(wildcard(), wildcard(), 0)]))
+        .expect("two wildcards are a dispatch");
+    let mut types = Types::new();
+    let int = types.int();
+    calculate_dispatch_reachability(&mut types, &plan, &[int], &[]);
+}
+
 /// A guard uses a carrier subject to enter the graph, but that carrier is
 /// not necessarily a runtime read. Its leaves are the authority for which
 /// inputs reachability may envelope.

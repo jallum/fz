@@ -809,7 +809,14 @@ fn walk_activation(
     let mut entry_edges = ReachedEdges::of(entry_dispatch.clone());
     let mut row_clause_inputs = Vec::new();
     for columns in &input_rows {
-        let dispatch_reachability = calculate_dispatch_reachability(world.types_mut(), &entry_dispatch, columns, &[]);
+        // A variadic extern's row goes on past the declared parameters its
+        // dispatch tests.
+        let tested = if is_extern {
+            &columns[..entry_dispatch.input_count]
+        } else {
+            columns
+        };
+        let dispatch_reachability = calculate_dispatch_reachability(world.types_mut(), &entry_dispatch, tested, &[]);
         tel.raw_event3(DISPATCH_REACHED, &*entry_dispatch, columns, &dispatch_reachability);
         entry_edges.absorb(&dispatch_reachability);
         let clause_inputs = outcome_paths(dispatch_reachability.outcome_inputs)
@@ -2640,7 +2647,9 @@ fn resolve_protocol_call(
     }
     call.uses.read(dispatch_fact);
 
-    let receiver_ty = input_types.first().cloned().unwrap_or_else(|| any_ty(world));
+    let receiver_ty = *input_types
+        .first()
+        .expect("a protocol callback is declared with at least one parameter");
 
     if demand_overlapping_impl_providers(world, protocol, receiver_ty, call.uses) {
         return Ok(unresolved_callee(awaited(call.uses)));
