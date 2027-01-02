@@ -1963,11 +1963,8 @@ mod an_empty_list_meets_a_structured_element {
     }
 }
 
-/// `:lists.reverse([], tail)` returns `tail` (fixture 01812), so the published
-/// contract of `:lists.reverse/2` must admit the tail as the result of an empty
-/// list, and must answer an improper list for a non-empty one.
 #[test]
-fn lists_reverse_publishes_the_tail_it_returns_for_an_empty_list() {
+fn lists_reverse_keeps_the_given_tail_in_its_result_contract() {
     let mut settled = Drive::fixture(1812).settle();
     let function = function_id_in_module(settled.functions(), settled.modules(), ":lists", "reverse", 2);
     let (contract, types) = settled
@@ -1978,23 +1975,78 @@ fn lists_reverse_publishes_the_tail_it_returns_for_an_empty_list() {
 
     let empty = types.empty_list();
     let tail = types.atom_lit("tail");
-    let applied = contract.apply(types, &[empty, tail]);
-    let result = applied.result.expect("reverse([], :tail) should publish a result");
-    assert!(
-        types.is_subtype(&tail, &result),
-        "reverse([], :tail) returns :tail, so the declared result must admit it: {}",
-        types.display(&result),
-    );
+    let result = contract
+        .apply(types, &[empty, tail])
+        .result
+        .expect("empty input returns its tail");
+    assert!(types.is_equivalent(&result, &tail));
 
     let int = types.int();
     let ints = types.non_empty_list(int);
-    let applied = contract.apply(types, &[ints, tail]);
-    let result = applied.result.expect("reverse([1], :tail) should publish a result");
+    let improper_result = contract
+        .apply(types, &[ints, tail])
+        .result
+        .expect("non-empty input returns a list");
+    let improper_cell = types.cons_cell(int, tail);
+    assert!(types.is_subtype(&improper_cell, &improper_result));
     assert!(
-        !types.is_subtype(&tail, &result),
-        "a non-empty list reverses to a list that ends in the tail, never the bare tail: {}",
-        types.display(&result),
+        types.is_disjoint(&improper_result, &tail),
+        "a non-empty input returns a list, never its bare ending",
     );
+    assert_eq!(
+        types.list_terminator_type(&improper_result),
+        tail,
+        "only the supplied scalar may end the result: {}",
+        types.display(&improper_result),
+    );
+
+    let list_tail = types.cons_cell(tail, empty);
+    let proper_result = contract
+        .apply(types, &[ints, list_tail])
+        .result
+        .expect("a list tail is accepted");
+    let proper_cell = types.cons_cell(int, list_tail);
+    assert!(types.is_subtype(&proper_cell, &proper_result));
+    assert_eq!(types.list_terminator_type(&proper_result), empty);
+}
+
+#[test]
+fn kernel_tail_contracts_keep_the_improper_remainder() {
+    let mut settled = Drive::fixture(2108).settle();
+
+    for name in ["tl", "tail_of"] {
+        let function = function_id_in_module(settled.functions(), settled.modules(), "Kernel", name, 1);
+        let (contract, types) = settled
+            .compiler_mut()
+            .world_mut()
+            .function_contract_and_types_mut(function)
+            .expect("the function should publish a contract");
+        let int = types.int();
+        let ending = types.atom_lit("tail");
+        let improper = types.cons(int, ending);
+        let remainder = types.union(improper, ending);
+        let result = contract
+            .apply(types, &[improper])
+            .result
+            .unwrap_or_else(|| panic!("{name} has a result contract"));
+        assert!(
+            types.is_equivalent(&result, &remainder),
+            "{name} may return the scalar ending or more cells over it: {}",
+            types.display(&result),
+        );
+
+        let proper = types.non_empty_list(int);
+        let proper_remainder = types.list(int);
+        let result = contract
+            .apply(types, &[proper])
+            .result
+            .unwrap_or_else(|| panic!("{name} accepts proper lists"));
+        assert!(
+            types.is_equivalent(&result, &proper_remainder),
+            "{name} of a proper list returns a proper list: {}",
+            types.display(&result),
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
