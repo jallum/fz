@@ -1,0 +1,19 @@
+#---
+# purpose: "wide and unaligned integer fields decode when their values fit the signed range, including little-endian partial bytes and runtime sizes"
+# oracle: self
+# oracle.stamp: 9a50d76d23d66b1b
+#---
+defmodule Fields do
+  def big(<<flag::1, value::unsigned-65>>), do: {flag, value}
+  def little(<<value::little-unsigned-67>>), do: value
+  def negative(<<value::little-signed-67>>), do: value
+  def dynamic(<<width, value::signed-size(width)>>), do: value
+  def literal(<<5::unsigned-65>>), do: :matched
+  def literal(_), do: :miss
+end
+
+IO.inspect(Fields.big(<<1::1, 0::1, 127, 255, 255, 255, 255, 255, 255, 255>>))
+IO.inspect(Fields.little(<<255, 255, 255, 255, 255, 255, 255, 127, 0::3>>))
+IO.inspect(Fields.negative(<<0, 0, 0, 0, 0, 0, 0, 128, 7::3>>))
+IO.inspect(Fields.dynamic(<<72, 255, 128, 0, 0, 0, 0, 0, 0, 0>>))
+IO.inspect(Fields.literal(<<0::1, 0, 0, 0, 0, 0, 0, 0, 5>>))

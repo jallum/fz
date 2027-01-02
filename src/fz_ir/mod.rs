@@ -204,7 +204,15 @@ impl BitMatchField {
     /// Whether the runtime answers if the field fits and where it ends: its
     /// bytes decide, and no load reads them.
     pub fn asks_runtime(&self, start: FieldStart) -> bool {
-        self.ty.is_decoded() && self.inline_float(start).is_none()
+        self.needs_integer_range_check() || (self.ty.is_decoded() && self.inline_float(start).is_none())
+    }
+
+    /// Whether the width and signedness alone leave the field's range open.
+    pub(crate) fn needs_integer_range_check(&self) -> bool {
+        self.ty == BitType::Integer
+            && self
+                .static_bits()
+                .is_none_or(|width| fz_runtime::bitstr::integer_needs_range_check(width, self.signed))
     }
 
     fn literal_size(&self) -> Option<u32> {

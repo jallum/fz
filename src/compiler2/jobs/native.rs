@@ -7478,7 +7478,11 @@ impl FitQuestion {
         if spec.kind.is_decoded() {
             return None;
         }
-        let bits = spec.literal_field()?.static_bits()?;
+        let field = spec.literal_field()?;
+        if field.needs_integer_range_check() {
+            return None;
+        }
+        let bits = field.static_bits()?;
         Some(Self { source, position, bits })
     }
 }
