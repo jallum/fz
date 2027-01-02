@@ -5070,9 +5070,10 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         Ok(is_size)
     }
 
-    /// A guard's truth. A call inside it that fails the guard (a helper that
-    /// matches nothing, or an extern that aborts) leaves through one block and
-    /// answers false, however deep in the expression it was made.
+    /// Whether a guard passes: its answer is `true`, and no other value will
+    /// do. A call inside it that fails the guard (a helper that matches
+    /// nothing, or an extern that aborts) leaves through one block and answers
+    /// false, however deep in the expression it was made.
     fn lower_guard_answer(
         &mut self,
         ctx: &mut NativeFnCtx,
@@ -5082,6 +5083,12 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
     ) -> Result<Var, FatalError> {
         let mut fail = None;
         let value = self.lower_guard_expr(ctx, plan, state, expr, &mut fail)?;
+        let value = if self.is_proven_boolean(ctx, value) {
+            value
+        } else {
+            let true_v = self.ground_var(ctx, &GroundValue::Bool(true));
+            self.emit_guard_boolean(ctx, Prim::BinOp(IrBinOp::Identical, value, true_v))
+        };
         let Some(fail_b) = fail else {
             return Ok(value);
         };
@@ -5150,6 +5157,12 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         ctx.emit_let(prim, self.world.types_mut().bool()).0
     }
 
+    fn is_proven_boolean(&mut self, ctx: &NativeFnCtx, value: Var) -> bool {
+        let boolean = self.world.types_mut().bool();
+        let can_be = self.runtime_ty_of(ctx, value);
+        self.world.types().is_subtype(&can_be, &boolean)
+    }
+
     /// An operand of `and`, `or` or `not`. In a guard an error fails the
     /// guard, and a non-boolean operand is an error, so one the type does not
     /// already prove a boolean is tested and leaves through the failure block.
@@ -5162,10 +5175,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         fail: &mut Option<BlockId>,
     ) -> Result<Var, FatalError> {
         let value = self.lower_guard_expr(ctx, plan, state, expr, fail)?;
-        let boolean = self.world.types_mut().bool();
-        let can_be = self.runtime_ty_of(ctx, value);
-        let proven = self.world.types().is_subtype(&can_be, &boolean);
-        if proven {
+        if self.is_proven_boolean(ctx, value) {
             return Ok(value);
         }
         let true_v = self.ground_var(ctx, &GroundValue::Bool(true));

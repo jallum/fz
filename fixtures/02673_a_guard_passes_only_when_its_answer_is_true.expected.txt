@@ -1,0 +1,9 @@
+{true, :taken, :taken, :taken, :taken, :taken, :taken}
+{:yes, :skipped, :skipped, :skipped, :skipped, :skipped, :skipped}
+{1, :skipped, :skipped, :skipped, :skipped, :skipped, :skipped}
+{"s", :skipped, :skipped, :skipped, :skipped, :skipped, :skipped}
+{1.5, :skipped, :skipped, :skipped, :skipped, :skipped, :skipped}
+{[], :skipped, :skipped, :skipped, :skipped, :skipped, :skipped}
+{nil, :skipped, :skipped, :skipped, :skipped, :skipped, :skipped}
+{false, :skipped, :skipped, :skipped, :skipped, :skipped, :skipped}
+{:skipped, :skipped, :skipped}

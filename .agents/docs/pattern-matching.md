@@ -1135,6 +1135,13 @@ Elixir for a value of any type. `collect_guard_calls_in_expr` and
 Any other list literal, and a tuple or map literal, is refused as not
 dispatch-pure.
 
+A guard passes only when its answer is `true`, not on any truthy value:
+`when x` refuses `:yes` and `1`, and so does `when hd(list)` or a `defguard`
+that answers its argument (fixture 02673). `lower_guard_answer` in native
+lowering and the `Region::Guard` arm of `dispatch_exec.rs` in the interpreter
+ask it of the whole guard; an operand of `and`, `or` or `not` that is no
+boolean fails the guard before that.
+
 A receive guard's comparisons are a body's. `lower_guard_binop` names the
 `IrBinOp`, and `lower_cmp_binop` and `lower_eq_binop` (`native_codegen/prim.rs`)
 emit it in the matcher as in any function. A pinned match and a literal pattern
