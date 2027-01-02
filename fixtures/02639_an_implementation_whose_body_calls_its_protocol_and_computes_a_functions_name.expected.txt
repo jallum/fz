@@ -1,0 +1,7 @@
+:atom
+{1, :atom}
+{:named, 2}
+one is 1
+{{3, :atom}, {:named, 4}}
+{{:made, [5]}, {:made, [6]}}
+map 1

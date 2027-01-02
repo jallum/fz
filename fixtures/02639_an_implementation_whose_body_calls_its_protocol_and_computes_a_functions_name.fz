@@ -1,0 +1,54 @@
+#---
+# purpose: "an implementation's body may hold a plain call, a macro call and a definition whose name is computed, and call its own protocol for a value another implementation takes, even for the name of a function it defines"
+# oracle: self
+# oracle.stamp: e12c62c543a30f77
+#---
+defprotocol P do
+  def f(x)
+  def g(x)
+end
+
+defmodule Tools do
+  defmacro make(name) do
+    quote do
+      def unquote(name)(x), do: {:made, x}
+    end
+  end
+end
+
+defimpl P, for: Atom do
+  def f(_), do: :g
+  def g(_), do: :atom
+end
+
+defimpl P, for: Integer do
+  IO.inspect(P.g(:plain))
+  @seen P.g(:attribute)
+  name = P.f(:name)
+  def f(x), do: {x, @seen}
+  def unquote(name)(x), do: {:named, x}
+end
+
+defimpl P, for: List do
+  require Tools
+  IO.inspect(P.f(1))
+  Tools.make(:f)
+  IO.inspect(P.g(2))
+  Tools.make(:g)
+end
+
+defimpl String.Chars, for: Map do
+  IO.puts("one is #{1}")
+  @s to_string(1)
+  def to_string(_), do: "map " <> @s
+end
+
+defmodule Main do
+  def main() do
+    IO.inspect({P.f(3), P.g(4)})
+    IO.inspect({P.f([5]), P.g([6])})
+    IO.puts(%{})
+  end
+end
+
+Main.main()

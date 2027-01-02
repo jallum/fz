@@ -442,8 +442,9 @@ reserves, before any code runs, so a call of a protocol can use an
 implementation for the module's own struct (fixture `02633`). A field list that
 computes is published where the walk reaches it, on the values it read.
 An implementation's `Implementation(m)` answer holds `ProtocolDispatch(protocol)`
-and leaves them out too when the implementation writes out every function it
-defines. When the walk later blocks on something further
+and leaves them out too. An `unquote` can name a callback by a value, but the
+walk reads that value only when it is final, and one computed by calling the
+protocol stands on `ProtocolDispatch(protocol)` itself (fixture `02639`). When the walk later blocks on something further
 down — an item-macro expansion, say — `blocked_effects` carries every
 derivation reached so far out with the job's wait.
 `World::complete_job_with_external` always
