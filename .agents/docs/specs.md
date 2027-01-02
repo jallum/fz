@@ -53,7 +53,12 @@ Compiler2 owns the active contract path:
 - `list(T)` and `[T]` are the proper lists, and `nonempty_list(T)` is `list(T)`
   without the empty list. `maybe_improper_list(E, L)`,
   `nonempty_improper_list(E, L)` and `nonempty_maybe_improper_list(E, L)` are
-  Elixir's lists with a terminator; with no arguments each takes `any` for both.
+  Elixir's lists with a terminator. `maybe_improper_list()` and
+  `nonempty_maybe_improper_list()` default both arguments to `any`.
+  `non_empty_list(E, L)` keeps the written tail. The non-empty clause of
+  `:lists.reverse/2` uses it to preserve the given tail, including scalar
+  endings. The `Kernel.tl/1` and `tail_of/1` contracts use it to name the
+  remainder or the ending itself when the removed cell was the last one.
 - `none` is the bottom type, the type no value has, and `no_return` is the
   same type, Elixir's name for the result of a function that never returns.
   An extern that never returns writes `:: none` (the extern spelling table in

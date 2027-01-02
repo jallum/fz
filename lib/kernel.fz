@@ -1273,8 +1273,11 @@ defmodule Kernel do
       Kernel.tl([1, 2])
       #=> [2]
 
+      Kernel.tl([1, 2 | :end])
+      #=> [2 | :end]
+
   """
-  @spec tl(nonempty_maybe_improper_list(a, b)) :: [a] | b when a: any, b: any
+  @spec tl(non_empty_list(a, b)) :: non_empty_list(a, b) | b when a: any, b: any
   def tl(list) when fz_list_is_cons(list), raises: ArgumentError, reason: :badarg, do: tail_of(list)
 
   @spec fz_list_is_cons(nonempty_maybe_improper_list) :: true
@@ -1285,7 +1288,7 @@ defmodule Kernel do
   @spec head_of(nonempty_maybe_improper_list(a, any)) :: a when a: any
   defp head_of([head | _]), do: head
 
-  @spec tail_of(nonempty_maybe_improper_list(a, b)) :: [a] | b when a: any, b: any
+  @spec tail_of(non_empty_list(a, b)) :: non_empty_list(a, b) | b when a: any, b: any
   defp tail_of([_ | tail]), do: tail
 
   @doc """
