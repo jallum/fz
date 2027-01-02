@@ -28,7 +28,7 @@ use crate::any_value::{AnyValue, AnyValueRef, ContinuationEdge, continuation_for
 use crate::delivery::DeliveryCell;
 use crate::exec_ctx::ExecCtx;
 use crate::handler_stack::HandlerStack;
-use crate::heap::{Collected, Heap, RootForwarder, Roots, SchemaRegistry};
+use crate::heap::{Collected, Generation, Heap, RootForwarder, Roots, SchemaRegistry};
 use crate::mailbox::Mailbox;
 use crate::park::ParkRecord;
 use crate::region::Region;
@@ -1396,6 +1396,17 @@ impl Process {
     /// park record while its closures and pinned values move. Gifts waiting in
     /// the in-queue are not roots (see `Heap::collect`).
     pub fn collect(&mut self, transient: &mut (impl Roots + ?Sized)) -> Collected<'_> {
+        let generation = self.heap.next_generation();
+        self.collect_generation(generation, transient)
+    }
+
+    /// Collect `generation` of this process's heap over the roots `collect`
+    /// hands over, whatever the heap would choose.
+    pub(crate) fn collect_generation(
+        &mut self,
+        generation: Generation,
+        transient: &mut (impl Roots + ?Sized),
+    ) -> Collected<'_> {
         assert!(
             self.raised.is_none(),
             "a collection ran between a raise and its handler: the raised value is not a root"
@@ -1410,7 +1421,7 @@ impl Process {
             exit_reason: &mut self.exit_reason,
             transient,
         };
-        self.heap.collect(&mut roots)
+        self.heap.collect_generation(generation, &mut roots)
     }
 
     pub fn needs_boundary_gc(&self) -> bool {

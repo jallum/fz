@@ -818,20 +818,20 @@ fn held_address(frame: AnyValueRef) -> usize {
     frame_capture(frame).list_addr().expect("a captured list") as usize
 }
 
-/// Collect and answer the statistics of a minor collection.
-fn collect_minor(process: &mut Process) -> GcStats {
-    let stats = process.collect_stats(&mut []);
-    assert_eq!(stats.generation, crate::heap::Generation::Minor);
+/// Take a collection of `generation`, whatever the heap's sizing rule would
+/// choose, and answer its statistics.
+fn collect_as(process: &mut Process, generation: crate::heap::Generation) -> GcStats {
+    let stats = *process.collect_generation(generation, &mut []).stats();
+    assert_eq!(stats.generation, generation);
     stats
 }
 
-/// Collect and answer the statistics of a major collection. A heap's first
-/// collection is minor, and the next is major while the lists and frames it
-/// holds are more than twice what its last major collection left.
+fn collect_minor(process: &mut Process) -> GcStats {
+    collect_as(process, crate::heap::Generation::Minor)
+}
+
 fn collect_major(process: &mut Process) -> GcStats {
-    let stats = process.collect_stats(&mut []);
-    assert_eq!(stats.generation, crate::heap::Generation::Major);
-    stats
+    collect_as(process, crate::heap::Generation::Major)
 }
 
 /// How many frames of two slot words fit a chunk: the bound on the frames a
@@ -999,27 +999,25 @@ fn a_major_collection_after_minor_ones_forwards_every_frames_slots() {
     let mut process = Process::new(Rc::new(RefCell::new(SchemaRegistry::new())));
     let mut frames: Vec<_> = (0..300).map(|i| push_frame_holding(&mut process, i)).collect();
     collect_minor(&mut process);
-    collect_major(&mut process);
-    let mut pushed = 300;
-    let major = loop {
-        frames.extend((pushed..pushed + 20).map(|i| push_frame_holding(&mut process, i)));
-        pushed += 20;
-        let before: Vec<_> = frames.iter().map(|frame| held_address(*frame)).collect();
-        let stats = process.collect_stats(&mut []);
-        if stats.generation == crate::heap::Generation::Major {
-            for (i, frame) in frames.iter().enumerate() {
-                assert_ne!(
-                    held_address(*frame),
-                    before[i],
-                    "the list of frame {i} was moved by the major"
-                );
-            }
-            break stats;
-        }
-        assert!(pushed < 100_000, "the frames outgrow the last major collection");
-    };
+    frames.extend((300..320).map(|i| push_frame_holding(&mut process, i)));
+    collect_minor(&mut process);
+    frames.extend((320..340).map(|i| push_frame_holding(&mut process, i)));
+    let before: Vec<_> = frames.iter().map(|frame| held_address(*frame)).collect();
 
-    assert_eq!(major.root_frames, pushed as u64, "a major collection walks every frame");
+    let major = collect_major(&mut process);
+
+    for (i, frame) in frames.iter().enumerate() {
+        assert_ne!(
+            held_address(*frame),
+            before[i],
+            "the list of frame {i} was moved by the major"
+        );
+    }
+    assert_eq!(
+        major.root_frames,
+        frames.len() as u64,
+        "a major collection walks every frame"
+    );
     assert_eq!(major.root_frames_passed_over, 0);
     for (i, frame) in frames.iter().enumerate() {
         assert_eq!(held_head(*frame), i as i64);

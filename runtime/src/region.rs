@@ -60,6 +60,7 @@
 
 use crate::any_value::closure_size;
 use crate::heap::Generation;
+use std::cell::Cell;
 
 /// The log of a chunk's size. Compiled code and the runtime share this one
 /// constant: the window test of a push is a shift by it.
@@ -224,8 +225,9 @@ struct Header {
     /// [`BELOW_UNCOUNTED`] when `top` has come into this chunk since they were
     /// last counted. Older chunks change only while `top` is in one of them, and
     /// `top` comes back up into this chunk only by a push, which clears the
-    /// count: so a count holds while it stands.
-    below: u32,
+    /// count: so a count holds while it stands. It is a cache of what the
+    /// chunks hold, so `Region::live_bytes` records it through a shared borrow.
+    below: Cell<u32>,
     /// The region's ledger; only the newest chunk's is read.
     ledger: Ledger,
     /// Whether the chunk is memory of the process shell's own allocation, which
@@ -257,7 +259,7 @@ impl Chunk {
                 newer: std::ptr::null_mut(),
                 windows: (len >> REGION_CHUNK_SHIFT) as u32,
                 used_end: HEADER_BYTES as u32,
-                below: BELOW_UNCOUNTED,
+                below: Cell::new(BELOW_UNCOUNTED),
                 ledger: Ledger::default(),
                 embedded: false,
             })
@@ -281,7 +283,7 @@ impl Chunk {
                 newer: std::ptr::null_mut(),
                 windows: 1,
                 used_end: HEADER_BYTES as u32,
-                below: BELOW_UNCOUNTED,
+                below: Cell::new(BELOW_UNCOUNTED),
                 ledger: Ledger::default().grown(1),
                 embedded: true,
             })
@@ -497,21 +499,23 @@ impl Region {
     /// way back up, so the next count starts no lower than `top_chunk`'s.
     fn count_below(top_chunk: Chunk) -> u64 {
         let mut chunk = top_chunk;
-        while chunk.header().below == BELOW_UNCOUNTED {
+        while chunk.header().below.get() == BELOW_UNCOUNTED {
             match chunk.older() {
                 Some(older) => chunk = older,
-                None => chunk.header_mut().below = 0,
+                None => chunk.header().below.set(0),
             }
         }
         while chunk != top_chunk {
-            let below = u64::from(chunk.header().below) + chunk.used_bytes() / 16;
+            let below = u64::from(chunk.header().below.get()) + chunk.used_bytes() / 16;
             chunk = chunk.newer().expect("the chunks run on to the one `top` is in");
-            chunk.header_mut().below = u32::try_from(below)
-                .ok()
-                .filter(|&below| below != BELOW_UNCOUNTED)
-                .expect("a region's frames are fewer than 64 GiB");
+            chunk.header().below.set(
+                u32::try_from(below)
+                    .ok()
+                    .filter(|&below| below != BELOW_UNCOUNTED)
+                    .expect("a region's frames are fewer than 64 GiB"),
+            );
         }
-        u64::from(top_chunk.header().below)
+        u64::from(top_chunk.header().below.get())
     }
 
     /// The chunk that holds `address`, searching from the one `top` is in.
@@ -558,8 +562,8 @@ impl Region {
     /// The push that does not fit `top`'s window: the frame goes at the start
     /// of the chunk `chunk_for_frame` answers.
     pub fn push_slow(&mut self, size: usize) -> *mut u8 {
-        let mut chunk = self.chunk_for_frame(chunk_bytes_for(size));
-        chunk.header_mut().below = BELOW_UNCOUNTED;
+        let chunk = self.chunk_for_frame(chunk_bytes_for(size));
+        chunk.header().below.set(BELOW_UNCOUNTED);
         self.top = chunk.top_after_first_frame(size);
         chunk.frames_start() as *mut u8
     }
