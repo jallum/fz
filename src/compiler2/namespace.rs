@@ -70,9 +70,20 @@ impl ImportOf {
     }
 }
 
+/// A binding of a callable name as a lookup meets it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Met<'a> {
+    pub(crate) symbol: &'a NamespaceSymbol,
+    /// The module an `import` took the binding from.
+    pub(crate) imported_from: Option<ModuleId>,
+    /// The module whose body runs the code that looks the name up.
+    pub(crate) in_body_of: Option<ModuleId>,
+}
+
 /// An entry of a scope that no later import of its module has replaced or
 /// left out.
 enum Live<'a> {
+    InBodyOf(ModuleId),
     Bound(&'a str, &'a NamespaceSymbol, Option<ModuleId>),
     Excepted(ModuleId, &'a str, usize),
 }
@@ -140,6 +151,9 @@ enum Entry {
         expansion: VarCounter,
         module: ModuleId,
     },
+    /// The code that looks names up from here on is run by the body of this
+    /// module, whose own definitions do not exist yet.
+    InBodyOf(ModuleId),
     /// A macro `require` made callable by its qualified name. It binds no
     /// name, so no lookup by name can meet it.
     RequiredMacro(FunctionId),
@@ -299,6 +313,11 @@ impl NamespaceStore {
         )
     }
 
+    /// The scope of code the body of `module` runs at `head`.
+    pub fn in_body_of(&mut self, head: Namespace, module: ModuleId) -> Namespace {
+        self.push(head, Entry::InBodyOf(module))
+    }
+
     /// The module the nearest alias `expansion` wrote gives `name`.
     pub fn quoted_alias(&self, head: Namespace, name: &str, expansion: &VarCounter) -> Option<ModuleId> {
         self.entries(head).find_map(|entry| match entry {
@@ -337,6 +356,7 @@ impl NamespaceStore {
             Entry::RequiredModule(module) => Some(*module),
             Entry::Named { .. }
             | Entry::QuotedAlias { .. }
+            | Entry::InBodyOf(_)
             | Entry::RequiredMacro(_)
             | Entry::ImportsReplaced(_)
             | Entry::ImportExcepted { .. } => None,
@@ -380,6 +400,7 @@ impl NamespaceStore {
                 replaced.push(*module);
                 None
             }
+            Entry::InBodyOf(module) => Some(Live::InBodyOf(*module)),
             Entry::QuotedAlias { .. } | Entry::RequiredMacro(_) | Entry::RequiredModule(_) => None,
         })
     }
@@ -388,27 +409,32 @@ impl NamespaceStore {
     pub fn named_origins(&self, head: Namespace) -> impl Iterator<Item = (&str, &NamespaceSymbol, Option<ModuleId>)> {
         self.live(head).filter_map(|entry| match entry {
             Live::Bound(name, symbol, imported_from) => Some((name, symbol, imported_from)),
-            Live::Excepted(..) => None,
+            Live::Excepted(..) | Live::InBodyOf(_) => None,
         })
     }
 
     /// Shows `each` every live binding of `name` in the chain from `head`,
-    /// newest first, with the module an `import` took it from, and answers in
-    /// the same pass what the scope's import of `importer` does with `name`.
+    /// newest first, and answers in the same pass what the scope's import of
+    /// `importer` does with `name`.
     pub(crate) fn bindings_of<'a>(
         &'a self,
         head: Namespace,
         name: &str,
         importer: ModuleId,
-        mut each: impl FnMut(&'a NamespaceSymbol, Option<ModuleId>),
+        mut each: impl FnMut(Met<'a>),
     ) -> ImportOf {
         let mut import = ImportOf::default();
+        let mut in_body_of = None;
         for entry in self.live(head) {
             match entry {
                 Live::Bound(bound, symbol, imported_from) => {
                     import.imported |= imported_from == Some(importer);
                     if bound == name {
-                        each(symbol, imported_from);
+                        each(Met {
+                            symbol,
+                            imported_from,
+                            in_body_of,
+                        });
                     }
                 }
                 Live::Excepted(module, excepted, arity) if module == importer => {
@@ -418,6 +444,7 @@ impl NamespaceStore {
                     }
                 }
                 Live::Excepted(..) => {}
+                Live::InBodyOf(module) => in_body_of = in_body_of.or(Some(module)),
             }
         }
         import
@@ -534,25 +561,24 @@ impl NamespaceStore {
     }
 
     /// The binding of `name` that `score` ranks highest, the newest among
-    /// equals, with the module an `import` took it from, and what the scope's
-    /// import of `importer` does with `name`. `score` is shown every live
-    /// binding of the name, newest first.
+    /// equals, and what the scope's import of `importer` does with `name`.
+    /// `score` is shown every live binding of the name, newest first.
     pub(crate) fn lookup_best_matching<'a, T: Ord>(
         &'a self,
         head: Namespace,
         name: &str,
         importer: ModuleId,
-        mut score: impl FnMut(&NamespaceSymbol, Option<ModuleId>) -> Option<T>,
-    ) -> (Option<(&'a NamespaceSymbol, Option<ModuleId>)>, ImportOf) {
-        let mut best: Option<(T, &NamespaceSymbol, Option<ModuleId>)> = None;
-        let import = self.bindings_of(head, name, importer, |symbol, imported_from| {
-            if let Some(candidate) = score(symbol, imported_from)
-                && best.as_ref().is_none_or(|(current, _, _)| candidate > *current)
+        mut score: impl FnMut(Met<'a>) -> Option<T>,
+    ) -> (Option<Met<'a>>, ImportOf) {
+        let mut best: Option<(T, Met<'a>)> = None;
+        let import = self.bindings_of(head, name, importer, |met| {
+            if let Some(candidate) = score(met)
+                && best.as_ref().is_none_or(|(current, _)| candidate > *current)
             {
-                best = Some((candidate, symbol, imported_from));
+                best = Some((candidate, met));
             }
         });
-        (best.map(|(_, symbol, imported_from)| (symbol, imported_from)), import)
+        (best.map(|(_, met)| met), import)
     }
 
     pub fn restore(&self, savepoint: Namespace) -> Namespace {

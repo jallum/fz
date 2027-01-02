@@ -297,7 +297,7 @@ fn compiler2_namespace_imports_a_module_while_one_of_its_imported_bindings_is_li
 
 /// What one pass over the scope at `head` says of `module`'s import of `max`.
 fn import_of_max(namespaces: &NamespaceStore, head: BindingId, module: ModuleId) -> ImportOf {
-    namespaces.bindings_of(head, "max", module, |_, _| {})
+    namespaces.bindings_of(head, "max", module, |_| {})
 }
 
 #[test]
@@ -352,7 +352,9 @@ fn compiler2_namespace_one_pass_shows_a_names_live_bindings_and_answers_for_an_i
     let head = namespaces.bind(excepting, "max", NamespaceSymbol::Function(own_max));
 
     let mut shown = Vec::new();
-    let import = namespaces.bindings_of(head, "max", kernel, |symbol, from| shown.push((symbol.clone(), from)));
+    let import = namespaces.bindings_of(head, "max", kernel, |met| {
+        shown.push((met.symbol.clone(), met.imported_from))
+    });
     assert_eq!(
         shown,
         vec![(NamespaceSymbol::Function(own_max), None)],
@@ -362,8 +364,8 @@ fn compiler2_namespace_one_pass_shows_a_names_live_bindings_and_answers_for_an_i
     assert!(import.brings_in(1), "and brings in every other arity");
 
     let mut before_replacement = Vec::new();
-    let import = namespaces.bindings_of(prelude, "max", kernel, |symbol, from| {
-        before_replacement.push((symbol.clone(), from))
+    let import = namespaces.bindings_of(prelude, "max", kernel, |met| {
+        before_replacement.push((met.symbol.clone(), met.imported_from))
     });
     assert_eq!(
         before_replacement,
@@ -469,5 +471,31 @@ fn an_alias_an_expansion_wrote_is_read_only_by_that_expansion() {
         namespaces.lookup(head, "J"),
         Some(&NamespaceSymbol::Module(theirs)),
         "and the record binds no name the caller wrote"
+    );
+}
+
+#[test]
+fn a_lookup_is_told_which_module_body_runs_the_code_that_asks() {
+    let mut modules = ModuleMap::new();
+    let mut functions = FunctionMap::new();
+    let mut namespaces = NamespaceStore::new();
+    let module = modules.reference(crate::modules::identity::ModuleName::parse_dotted("M").unwrap());
+    let other = modules.reference(crate::modules::identity::ModuleName::parse_dotted("Other").unwrap());
+    let own = functions.reference(module, None, "f", 1);
+
+    let scope = namespaces.bind(BindingId::END, "f", NamespaceSymbol::Function(own));
+    let body = namespaces.in_body_of(scope, module);
+    let asked_from = |head| {
+        let mut seen = Vec::new();
+        namespaces.bindings_of(head, "f", other, |met| seen.push((met.symbol.clone(), met.in_body_of)));
+        seen
+    };
+
+    let bound = NamespaceSymbol::Function(own);
+    assert_eq!(asked_from(body), vec![(bound.clone(), Some(module))]);
+    assert_eq!(
+        asked_from(scope),
+        vec![(bound, None)],
+        "the module's functions are written in the scope without the mark"
     );
 }

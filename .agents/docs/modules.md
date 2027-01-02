@@ -718,6 +718,18 @@ where a bare name is first read for a function:
   bare call or `&name/arity` in a scope that has moved past the one the
   definition captured, after a body's own `import` or in a later clause.
 
+Code a module body runs (an attribute's value, a statement, a struct's
+defaults, an `unquote` fragment, a macro call among the module's items) never
+calls the module's own definitions by a bare name: they do not exist yet, so an
+import of the name answers, whether the definition is written above or below.
+`World::module_body_scope` marks the scope of such code with
+`Entry::InBodyOf(module)`, each lookup is told of the mark (`Met::in_body_of`),
+and `lookup_bare_callable` ranks a definition `is_yet_to_be_defined` names below
+every import. With no import of the name the definition is reached only to be
+refused: a function as not available, a macro as `macro/own-module-item-call`.
+Code outside any module runs in order and calls what is defined above it.
+Fixture `02638`.
+
 The exemptions are Elixir's. Code a module body runs (a definition-time
 evaluator) is no function. Code outside any module has no module to refuse. A
 module's import of its own function is the function, which is how `Kernel`

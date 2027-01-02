@@ -13,6 +13,7 @@ use super::{
 };
 use crate::compiler2::drive::{DependencyKey, JobEffects};
 use crate::compiler2::identity::FunctionId;
+use crate::exec::runtime::DbgCapture;
 use crate::modules::identity::ModuleName;
 use crate::telemetry::sink::NullTelemetry;
 use crate::telemetry::{Capture, ConfiguredTelemetry};
@@ -3630,11 +3631,16 @@ fn a_bare_use_of_a_local_macro_is_not_this_conflict() {
 /// comes to: its value, or the code and message of the diagnostic that
 /// refuses it.
 fn value_or_refusal(source: &str) -> Result<i64, (String, String)> {
+    value_or_refusal_printing_to(&DbgCapture::new(), source)
+}
+
+fn value_or_refusal_printing_to(printed: &DbgCapture, source: &str) -> Result<i64, (String, String)> {
     use crate::compiler2::{CodeSubmission, Compiler2, ExecutableNeed, RootSubmission};
     let tel = ConfiguredTelemetry::new();
     let diagnostics = Capture::new();
     diagnostics.install(&tel, &["fz", "diag"]);
     let mut compiler = Compiler2::new(tel);
+    compiler.set_output(printed.sink());
     compiler.submit_code(CodeSubmission {
         name: Some("bare_name.fz".into()),
         text: source.into(),
@@ -3752,10 +3758,11 @@ fn a_bare_name_a_module_body_statement_uses_is_not_an_import_conflict() {
     let source = format!(
         "{LIBRARY_WITH_G}defmodule M do\n import L\n def g(x), do: x + 1\n IO.inspect(g(1))\n def f(), do: M.g(1)\nend\ndef main(), do: M.f()\n"
     );
-    let outcome = value_or_refusal(&source);
-    assert_ne!(
-        outcome,
-        import_conflict_refusal("L.g/1"),
+    let printed = DbgCapture::new();
+    assert_eq!(
+        value_or_refusal_printing_to(&printed, &source),
+        Ok(2),
         "a module body is no function: Elixir records no use there"
     );
+    assert_eq!(printed.lines(), ["1000"], "the body calls the import");
 }
