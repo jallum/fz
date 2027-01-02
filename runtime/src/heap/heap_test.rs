@@ -1886,8 +1886,9 @@ fn an_eighth_of_the_old_bytes_is_the_least_young_budget() {
 }
 
 /// A budget larger than the largest pooled block is met with more pooled
-/// blocks: the tip is the largest pooled block, and every block the young data
-/// fills is one, however many the budget asks for.
+/// blocks: the fresh tip is the largest pooled block, and every block the young
+/// data fills is a pooled one (warm idle blocks first), however many the budget
+/// asks for; none is a block off the table.
 #[test]
 fn a_young_budget_past_the_largest_pooled_block_fills_pooled_blocks() {
     let kept_cells = TABLE_CEILING / 32;
@@ -1908,8 +1909,10 @@ fn a_young_budget_past_the_largest_pooled_block_fills_pooled_blocks() {
     assert!(!h.should_gc(), "a pooled block's worth does not end the budget");
     assert!(!h.young_blocks.is_empty(), "the young data spans more than the tip");
     assert!(
-        h.young_blocks.iter().all(|block| block.capacity == TABLE_CEILING),
-        "each filled young block is a pooled table-max block"
+        h.young_blocks
+            .iter()
+            .all(|block| super::block_pool::is_pooled_capacity(block.capacity)),
+        "each filled young block is a pooled block"
     );
     allocate_garbage_cells(&mut h, 1);
     assert!(h.should_gc(), "three times the kept bytes make a collection due");

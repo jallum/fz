@@ -2,7 +2,8 @@
 
 use super::arena::{Age, Reservation, range};
 use super::block_pool::{
-    Block, SIZE_TABLE, next_block_capacity, pick_block_capacity, pick_tip_capacity, pool_alloc, round_up_16,
+    Block, SIZE_TABLE, next_block_capacity, pick_block_capacity, pick_tip_capacity, pool_alloc, pool_alloc_at_least,
+    round_up_16,
 };
 use super::collected::{Collected, CollectedBlocks};
 use super::gc::roots::{RootForwarder, Roots};
@@ -442,15 +443,23 @@ impl Heap {
         self.take_from_tip(size)
     }
 
-    /// Park the tip and install an empty tip of `capacity` and `age`.
+    /// Park the tip and install an empty tip of `capacity` and `age`. A young
+    /// tip prefers a warm idle block (`pool_alloc_at_least`); an old one, held
+    /// until a major collection, is always its own class.
     fn park_tip_and_install(&mut self, capacity: usize, age: Age) {
         self.park(self.current_block());
-        let start = pool_alloc(capacity, age);
-        self.install_block(Block {
-            start,
-            top: start,
-            capacity,
-        });
+        let block = match age {
+            Age::Young => pool_alloc_at_least(capacity, age),
+            Age::Old => {
+                let start = pool_alloc(capacity, age);
+                Block {
+                    start,
+                    top: start,
+                    capacity,
+                }
+            }
+        };
+        self.install_block(block);
     }
 
     /// Park `block` among the young blocks: a tip allocation abandoned, a huge
@@ -1778,15 +1787,12 @@ impl Heap {
     }
 
     /// Install the empty tip allocation continues in after a collection,
-    /// sized to the old bytes: the heap collects again after allocating as many.
+    /// sized to the collection budget, preferring a warm idle block
+    /// (`pool_alloc_at_least`): the budget, not the tip's capacity, decides when
+    /// the heap collects again.
     fn install_fresh_tip(&mut self) {
         let capacity = pick_tip_capacity(self.collection_budget().max(SIZE_TABLE[0]));
-        let start = pool_alloc(capacity, Age::Young);
-        self.install_block(Block {
-            start,
-            top: start,
-            capacity,
-        });
+        self.install_block(pool_alloc_at_least(capacity, Age::Young));
         self.reset_collect_room();
     }
 
