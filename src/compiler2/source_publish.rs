@@ -1276,6 +1276,10 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     }
 
     fn apply_directive(&mut self, form: &ScopeForm) -> Result<Option<JobEffects>, FatalError> {
+        self.direct_scope(|directive| directive.apply(form))
+    }
+
+    fn direct_scope<R>(&mut self, direct: impl FnOnce(&mut ScopeDirective<'_, T>) -> R) -> R {
         let mut directive = ScopeDirective {
             world: &mut *self.world,
             telemetry: self.telemetry,
@@ -1285,9 +1289,9 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             reads: &mut self.reads,
             namespace: self.namespace,
         };
-        let blocked = directive.apply(form);
+        let result = direct(&mut directive);
         self.namespace = directive.namespace;
-        blocked
+        result
     }
 
     fn apply_scope_form(
@@ -1864,9 +1868,11 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
         )
     }
 
-    /// Resolves the `defimpl`s declared in a scoped module's body to ids and
-    /// records `module` as their provider. This is the one place the impl's
-    /// protocol/target names touch the namespace — semantics reads only ids.
+    /// Resolves the `defimpl`s declared in the body of a scoped module or
+    /// implementation to ids and records `module` as their provider. This is
+    /// the one place the impl's protocol/target names touch the namespace —
+    /// semantics reads only ids. Each name is read through the `alias`es and
+    /// `require`s written above it, as the definition of `module` reads it.
     /// It records the provider relation without defining the module: the
     /// `defimpl` is pulled (its callbacks registered) only when a concrete
     /// receiver later demands `DefineModule(provider)`.
@@ -1958,6 +1964,9 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     ) -> Result<Option<JobEffects>, FatalError> {
         for (form, definition) in body.forms.iter().zip(definitions) {
             match form {
+                ScopeForm::Alias(_) | ScopeForm::Require(_) => {
+                    self.direct_scope(|directive| directive.bind_module_names(form))?;
+                }
                 ScopeForm::ProtocolImpl(impl_form) => {
                     if let Some(blocked) = self.register_protocol_impl(impl_form)? {
                         return Ok(Some(blocked));
@@ -2059,6 +2068,9 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
     /// undefined protocol must still get a provider entry, so later dispatch
     /// has something to point at rather than nothing. The missing-callback
     /// check that follows is the only part that can wait.
+    ///
+    /// The implementations written in this one's body are registered with it:
+    /// a call can need one of them when nothing needs this one.
     fn register_protocol_impl(&mut self, form: &ProtocolImplForm) -> Result<Option<JobEffects>, FatalError> {
         let protocol = self.world.resolve_module_name(self.namespace, &form.protocol);
         self.world
@@ -2101,7 +2113,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> ScopeSession<'world, 'tel, T>
             let defined = public_functions_written_in(&body);
             self.warn_missing_callbacks(protocol, impl_module, form.span, &declared, &defined);
         }
-        Ok(None)
+        self.register_protocol_impl_providers(impl_module, &body)
     }
 
     /// The `(name, arity)` of each callback `protocol` declares, for the

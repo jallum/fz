@@ -1,0 +1,7 @@
+{:atom, :wide}
+{"FLOAT", 1.5}
+{:size, 2.5}
+{:mass, 3.5}
+{:weight, 4}
+{:integer, 50}
+6
