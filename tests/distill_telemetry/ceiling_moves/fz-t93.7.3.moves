@@ -1,8 +1,10 @@
 # Materialization is a fact-engine job, not a pulled product: each executable's
 # body is one DeriveMaterializedExecutable run. Pulls fall by the
 # materialization products; derivations and reads rise by the jobs that
-# replace them: 1244 materializations, one per executable,
-# are the whole derivation rise. Rise accepted by the user.
+# replace them. Measured on develop 58ec41742: derivations 19934 -> 21178,
+# the rise of 1244 being exactly the 1244 materializations, one per
+# executable. Each move sets its ceiling to the measured spend, so it is the
+# distance from the prior ceiling, not the rise. Rise accepted by the user.
 total requests -2572
-derivations +1183
+derivations +1186
 reads handed +4499
