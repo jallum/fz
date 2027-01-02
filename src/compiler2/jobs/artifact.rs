@@ -631,7 +631,6 @@ fn required_local_backend_transport_positions(local: &LocalPositions<'_>) -> Vec
                 value, callsite, args, ..
             } => (*callsite, args, *value),
             LoweredTail::Value { .. }
-            | LoweredTail::If { .. }
             | LoweredTail::Dispatch { .. }
             | LoweredTail::Receive(_)
             | LoweredTail::Try { .. }
@@ -767,7 +766,6 @@ fn required_call_edge_transport_positions(
                 record_return_flow_transport_positions(&mut positions, &caller_symbol, *callsite, dest, callees);
             }
             LoweredTail::Value { .. }
-            | LoweredTail::If { .. }
             | LoweredTail::Dispatch { .. }
             | LoweredTail::Receive(_)
             | LoweredTail::Try { .. }
@@ -880,7 +878,6 @@ fn materialize_call_edges(
                 call_edges.insert(*callsite, edge);
             }
             LoweredTail::Value { .. }
-            | LoweredTail::If { .. }
             | LoweredTail::Dispatch { .. }
             | LoweredTail::Receive(_)
             | LoweredTail::Try { .. }
@@ -1482,7 +1479,6 @@ fn tail_effects(tail: &LoweredTail, call_edges: &HashMap<CallSiteId, Materialize
             }
         }
         LoweredTail::Value { .. }
-        | LoweredTail::If { .. }
         | LoweredTail::Dispatch { .. }
         | LoweredTail::Receive(_)
         | LoweredTail::Try { .. }

@@ -707,7 +707,7 @@ fn compiler2_coalesced_closure_target_keeps_its_capture_slot() {
         Some("coalesced_closure_capture.fz".to_string()),
         r#"
 def main() do
-  cap = if true, do: 1, else: "s"
+  cap = if System.argv() == [], do: 1, else: "s"
   f = fn () -> cap end
   f.()
 end

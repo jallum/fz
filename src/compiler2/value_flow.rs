@@ -112,10 +112,7 @@ impl ValueFlow {
                         }
                     }
                 }
-                LoweredTail::If { .. }
-                | LoweredTail::Receive(_)
-                | LoweredTail::Try { .. }
-                | LoweredTail::Unreachable => {}
+                LoweredTail::Receive(_) | LoweredTail::Try { .. } | LoweredTail::Unreachable => {}
             }
         }
         flow

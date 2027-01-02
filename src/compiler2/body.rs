@@ -298,9 +298,6 @@ pub(crate) fn tail_used_values(tail: &LoweredTail, out: &mut Vec<ValueId>) {
                 out.push(arg.value);
             }
         }
-        LoweredTail::If { cond, .. } => {
-            out.push(*cond);
-        }
         LoweredTail::Dispatch { inputs, bindings, .. } => {
             out.extend(inputs.iter().copied());
             out.extend(bindings.pinned.iter().copied());
@@ -1195,15 +1192,12 @@ impl ControlDispatch {
 }
 
 impl LoweredTail {
-    /// The `index`th entry a branching tail enters: an `if`'s then and else;
+    /// The `index`th entry a branching tail enters:
     /// a dispatch's outcomes, then its miss; a receive's outcomes, then its
     /// `after`; a `try`'s body, then its handler. `None` past the last, and
     /// for a tail that does not branch.
     pub(crate) fn branch(&self, index: usize) -> Option<ControlEntryId> {
         match self {
-            Self::If {
-                then_entry, else_entry, ..
-            } => [*then_entry, *else_entry].get(index).copied(),
             Self::Dispatch { dispatch, .. } => dispatch.targets().nth(index),
             Self::Receive(receive) => match receive.outcomes.get(index) {
                 Some(edge) => Some(edge.target),
@@ -1450,11 +1444,6 @@ pub enum LoweredTail {
         callee: ValueId,
         args: Vec<CallArg>,
         dest: ControlDestination,
-    },
-    If {
-        cond: ValueId,
-        then_entry: ControlEntryId,
-        else_entry: ControlEntryId,
     },
     Dispatch {
         inputs: Vec<ValueId>,

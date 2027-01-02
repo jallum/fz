@@ -175,10 +175,9 @@ fn plan_segment(block: &mut PendingBlock) -> (Vec<LoweredStep>, Option<Control>)
 /// with blocks nested in it.
 fn control_value(step: &ExprStep) -> Option<ValueId> {
     match step {
-        ExprStep::DirectCall { value, .. }
-        | ExprStep::ClosureCall { value, .. }
-        | ExprStep::If { value, .. }
-        | ExprStep::Dispatch { value, .. } => Some(*value),
+        ExprStep::DirectCall { value, .. } | ExprStep::ClosureCall { value, .. } | ExprStep::Dispatch { value, .. } => {
+            Some(*value)
+        }
         ExprStep::Receive(receive) => Some(receive.value),
         ExprStep::Try(try_step) => Some(try_step.value),
         _ => None,
@@ -433,12 +432,6 @@ enum ExprStep {
         value: ValueId,
         base: ValueId,
         field: String,
-    },
-    If {
-        value: ValueId,
-        cond: ValueId,
-        then_block: ExprBlock,
-        else_block: ExprBlock,
     },
     Dispatch {
         value: ValueId,
@@ -966,6 +959,13 @@ fn collect_local_guard_requirements(
     Ok(())
 }
 
+/// What decides a branch: the values it reads and the plan over them.
+struct Decider {
+    inputs: Vec<ValueId>,
+    bindings: DispatchBindings,
+    plan: crate::dispatch_matrix::pattern::PatternDispatchPlan<super::super::types::Ty>,
+}
+
 struct Lowerer<'w, 'tel, 'f, T: crate::telemetry::Telemetry> {
     world: &'w mut World,
     telemetry: &'tel T,
@@ -1309,22 +1309,20 @@ impl<'a, 'w, 'tel, 'f, 'env, 'steps, 'q, T: crate::telemetry::Telemetry>
         let (ok, check) = self.direct_call(valid, vec![value], span);
         self.steps.push(check);
         let (raised, raise) = self.direct_call(raise, vec![value], span);
-        let checked = self.lowerer.fresh_value();
-        self.steps.push(ExprStep::If {
-            value: checked,
-            cond: ok,
-            then_block: ExprBlock {
-                span,
-                steps: Vec::new(),
-                result: value,
-            },
-            else_block: ExprBlock {
-                span,
-                steps: vec![raise],
-                result: raised,
-            },
-        });
-        Ok(checked)
+        let then_block = ExprBlock {
+            span,
+            steps: Vec::new(),
+            result: value,
+        };
+        let else_block = ExprBlock {
+            span,
+            steps: vec![raise],
+            result: raised,
+        };
+        let decider = self.lowerer.decide_on_value(span, ok, None)?;
+        Ok(self
+            .lowerer
+            .push_decision(decider, then_block, Some(else_block), self.steps))
     }
 
     /// Whether the quote is written in the prelude or the runtime library.
@@ -1980,30 +1978,14 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 Ok(last.expect("non-empty block should yield a result"))
             }
             Expr::If(cond, then_expr, else_expr) => {
-                let cond = self.lower_expr(cond, env, steps)?;
+                let decider = self.lower_condition(cond, None, env, steps)?;
                 let then_block = self.lower_expr_as_block(then_expr, env.clone())?;
                 let else_block = if let Some(else_expr) = else_expr {
                     self.lower_expr_as_block(else_expr, env.clone())?
                 } else {
-                    let nil_span = expr.span;
-                    let result = self.fresh_value();
-                    ExprBlock {
-                        span: nil_span,
-                        steps: vec![ExprStep::Const {
-                            value: result,
-                            literal: GroundValue::Nil.into(),
-                        }],
-                        result,
-                    }
+                    self.literal_block(expr.span, GroundValue::Nil)
                 };
-                let value = self.fresh_value();
-                steps.push(ExprStep::If {
-                    value,
-                    cond,
-                    then_block,
-                    else_block,
-                });
-                Ok(value)
+                Ok(self.push_decision(decider, then_block, Some(else_block), steps))
             }
             Expr::Case(Some(subject), clauses) => self.lower_case(expr.span, subject, clauses, env, steps),
             Expr::Case(None, _) => Err(emit_job_diagnostic(
@@ -2616,6 +2598,75 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         Ok(value)
     }
 
+    /// A condition is decided on the value it runs to.
+    fn lower_condition(
+        &mut self,
+        cond: &Spanned<Expr>,
+        last_resort: Option<LastResort>,
+        env: &mut HashMap<Var, ValueId>,
+        steps: &mut Vec<ExprStep>,
+    ) -> Result<Decider, FatalError> {
+        let value = self.lower_expr(cond, env, steps)?;
+        self.decide_on_value(cond.span, value, last_resort)
+    }
+
+    /// `nil` and `false` fail a condition; every other value holds.
+    fn decide_on_value(
+        &mut self,
+        span: Span,
+        value: ValueId,
+        last_resort: Option<LastResort>,
+    ) -> Result<Decider, FatalError> {
+        Ok(Decider {
+            inputs: vec![value],
+            bindings: DispatchBindings {
+                pinned: Vec::new(),
+                prepared: Vec::new(),
+            },
+            plan: self.compile_truthiness_dispatch(span, last_resort)?,
+        })
+    }
+
+    /// The branch on a condition. With no `fails` block the plan's own last
+    /// resort answers a condition that fails.
+    fn push_decision(
+        &mut self,
+        decider: Decider,
+        holds: ExprBlock,
+        fails: Option<ExprBlock>,
+        steps: &mut Vec<ExprStep>,
+    ) -> ValueId {
+        let value = self.fresh_value();
+        steps.push(ExprStep::Dispatch {
+            value,
+            inputs: decider.inputs,
+            bindings: decider.bindings,
+            dispatch: Box::new(ExprDispatch {
+                plan: Rc::new(decider.plan),
+                arm_blocks: vec![ExprOutcome {
+                    arguments: Box::default(),
+                    block: holds,
+                }],
+                miss_block: fails,
+                map_base: None,
+                input_items: Vec::new(),
+            }),
+        });
+        value
+    }
+
+    fn literal_block(&mut self, span: Span, literal: GroundValue) -> ExprBlock {
+        let result = self.fresh_value();
+        ExprBlock {
+            span,
+            steps: vec![ExprStep::Const {
+                value: result,
+                literal: literal.into(),
+            }],
+            result,
+        }
+    }
+
     fn lower_cond(
         &mut self,
         span: Span,
@@ -2660,32 +2711,15 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
         };
 
         let mut steps = Vec::new();
-        let cond_value = self.lower_expr(cond, &mut env, &mut steps)?;
+        let last_resort = rest.is_empty().then(LastResort::cond_clause);
+        let decider = self.lower_condition(cond, last_resort, &mut env, &mut steps)?;
         let arm_block = self.lower_expr_as_block(body, env.clone())?;
-        let (last_resort, miss_block) = if rest.is_empty() {
-            (Some(LastResort::cond_clause()), None)
+        let miss_block = if rest.is_empty() {
+            None
         } else {
-            (None, Some(self.lower_cond_block(span, rest, env)?))
+            Some(self.lower_cond_block(span, rest, env)?)
         };
-        let value = self.fresh_value();
-        steps.push(ExprStep::Dispatch {
-            value,
-            inputs: vec![cond_value],
-            bindings: DispatchBindings {
-                pinned: Vec::new(),
-                prepared: Vec::new(),
-            },
-            dispatch: Box::new(ExprDispatch {
-                plan: Rc::new(self.compile_truthiness_dispatch(span, last_resort)?),
-                arm_blocks: vec![ExprOutcome {
-                    arguments: Box::default(),
-                    block: arm_block,
-                }],
-                miss_block,
-                map_base: None,
-                input_items: Vec::new(),
-            }),
-        });
+        let value = self.push_decision(decider, arm_block, miss_block, &mut steps);
         Ok(ExprBlock {
             span,
             steps,
@@ -4119,34 +4153,6 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
                 args,
                 dest,
             },
-            ExprStep::If {
-                cond,
-                then_block,
-                else_block,
-                ..
-            } => {
-                let then_entry = self.plan_block(
-                    then_block.into_pending(),
-                    ControlEntryOrigin::Branch,
-                    dest.clone(),
-                    Vec::new(),
-                    Vec::new(),
-                    entries,
-                );
-                let else_entry = self.plan_block(
-                    else_block.into_pending(),
-                    ControlEntryOrigin::Branch,
-                    dest,
-                    Vec::new(),
-                    Vec::new(),
-                    entries,
-                );
-                LoweredTail::If {
-                    cond,
-                    then_entry,
-                    else_entry,
-                }
-            }
             ExprStep::Dispatch {
                 inputs,
                 bindings,
@@ -4470,7 +4476,6 @@ fn lower_straight_step(step: ExprStep) -> LoweredStep {
         ExprStep::PopHandler => LoweredStep::PopHandler,
         ExprStep::DirectCall { .. }
         | ExprStep::ClosureCall { .. }
-        | ExprStep::If { .. }
         | ExprStep::Dispatch { .. }
         | ExprStep::Receive(_)
         | ExprStep::Try(_) => {
@@ -5434,9 +5439,6 @@ pub(super) fn child_entries(tail: &LoweredTail) -> impl Iterator<Item = ControlE
             ControlDestination::Return => [None, None],
             ControlDestination::Deliver(entry) => [Some(*entry), None],
         },
-        LoweredTail::If {
-            then_entry, else_entry, ..
-        } => [Some(*then_entry), Some(*else_entry)],
         LoweredTail::Dispatch { dispatch, .. } => [dispatch.miss_entry, None],
         LoweredTail::Receive(receive) => [receive.after.as_ref().map(|after| after.entry), None],
         LoweredTail::Try { body, handler, .. } => [Some(*body), Some(*handler)],

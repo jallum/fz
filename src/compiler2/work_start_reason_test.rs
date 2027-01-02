@@ -239,9 +239,10 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
         // body, and each one that takes inputs its inputs. Each callable built
         // here and handed over is asked once whether an unseen caller may
         // enter it, and asked once which bodies its surfaces enter, however
-        // many surfaces that is. Each of the 189 executables is materialized
+        // many surfaces that is. Each of the 191 executables is materialized
         // once.
-        (3002, 15, 31, 189),
+        // An `if` waits for the answer it tests, as a `case` does, before it enters either branch.
+        (3011, 15, 31, 191),
         "ordinary generic helper work has the exact source/module/executable-fact census"
     );
     // Every applied work step is a run, and every run is charged to exactly
@@ -255,20 +256,20 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
     );
     // split_pair_finish reads the callee's analysis to decide where to
     // write the field. Its executable facts need no wake from the callee's.
-    // The entry's facts wake once when its own analysis settles. 164
+    // The entry's facts wake once when its own analysis settles. 165
     // materializations wake when their last layout lands, and the layouts a
     // materialization gates on start as gate expansions or wakes rather than
     // as a product's blocked waits.
     assert_eq!(
         starts[WorkStart::ChangedRevisionWake] - demand_wake_starts,
-        1391,
+        1394,
         "ordinary generic helper facts have the exact non-demand changed-revision census",
     );
-    // 25 materializations start here; 106 layouts a product's blocked waits
+    // 26 materializations start here; 106 layouts a product's blocked waits
     // used to expand are a materialization's gates instead.
     assert_eq!(
         starts[WorkStartReason::BlockedWaiterExpansion.into()],
-        384,
+        383,
         "the blocked-waiter census includes only the prerequisites each completion's own waits expand",
     );
     assert_eq!(
@@ -284,12 +285,12 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
         // A job still standing on an unmet wait is started by the waiter path
         // once its last wait is met, so that wake carries the cause that met
         // it: the whole-input-vector wake after fn 206 concludes.
-        (426, 428, [0, 189, 19, 196, 0, 24]),
+        (429, 431, [0, 191, 19, 197, 0, 24]),
         "every demand completion and ordinary helper wake retains its precise cause",
     );
     assert_eq!(
         demanded_formula_keys.len(),
-        227,
+        229,
         "the demand frontier retains every ordinary generic helper key",
     );
     assert_eq!(
@@ -310,7 +311,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
     // way there.
     assert_eq!(
         analyzed_activations.len(),
-        624,
+        621,
         "the fixture's total AnalyzeActivation completions, repeats included",
     );
     let frontier_analyses = analyzed_activations.iter().cloned().collect::<HashSet<_>>();
@@ -323,7 +324,7 @@ fn root_entries_and_caller_discovered_callees_share_the_activation_frontier() {
     // naming a new function.
     assert_eq!(
         frontier_analyses.len(),
-        222,
+        220,
         "the demand frontier's distinct activations, deduplicated across repeats",
     );
 

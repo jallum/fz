@@ -1,19 +1,27 @@
 #---
 # purpose: A lambda over a binding that is a string in one caller and an integer in another, mapped over a list, returns the element or the binding by the value the closure holds on all three paths
 # root: main/0
-# assert.metric.semantic.activations: 5
-# assert.metric.semantic.executables: 5
-# assert.metric.semantic.callsites: 6
-# assert.metric.call_edges.count: 6
+# assert.metric.semantic.activations: 6
+# assert.metric.semantic.executables: 6
+# assert.metric.semantic.callsites: 11
+# assert.metric.call_edges.count: 11
 # oracle: self
-# oracle.stamp: c3db962c5a8c57b4
+# oracle.stamp: 60a8cdbcf8b24f6b
 #---
 #
-# `run/1` binds `default` to "x" or 5 and maps a lambda that matches on it.
+# `run/1` binds `default` to "x" or 5, by a flag that arrives as a message, and maps a lambda that matches on it.
 # The lambda is one construction whose capture is `binary | integer`, and the
 # planned arms are one per type. Each arm is chosen by reading the captured
 # value, so the arm that treats `default` as the integer 5 never runs on "x".
 defmodule Main do
+  def arriving(flag) do
+    send(self(), flag)
+
+    receive do
+      sent -> sent
+    end
+  end
+
   def run(flag) do
     default = if flag, do: "x", else: 5
 
@@ -25,7 +33,7 @@ defmodule Main do
     end)
   end
 
-  def main(), do: IO.inspect({run(true), run(false)})
+  def main(), do: IO.inspect({run(arriving(true)), run(arriving(false))})
 end
 
 Main.main()

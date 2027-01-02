@@ -33,7 +33,7 @@ pub(crate) enum AnyValue {
 
 /// A ref to a heap object. `HeapRef::new` refuses a scalar or the empty list,
 /// so a scalar always has exactly one form in `AnyValue`, the inline one that
-/// `is_truthy`, `is_false` and `is_nil` read.
+/// `is_false` and `is_nil` read.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct HeapRef(AnyValueRef);
 
@@ -200,13 +200,6 @@ impl AnyValue {
 
     pub(super) fn is_empty_list(self) -> bool {
         matches!(self, AnyValue::EmptyList)
-    }
-
-    pub(super) fn is_truthy(self) -> bool {
-        match self {
-            AnyValue::Atom(value) => !matches!(value, FALSE_ATOM_ID | NIL_ATOM_ID),
-            _ => true,
-        }
     }
 
     pub(crate) fn is_nil(self) -> bool {

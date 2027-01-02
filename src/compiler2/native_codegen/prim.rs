@@ -1434,9 +1434,9 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
             UnOp::Neg => lower_neg(body, t, value_types, var_env, *x),
             UnOp::Not => {
                 let xv = *var_env.get(&x.0).expect("not operand");
-                let truthy = body.value_truthy(xv);
+                let holds = body.boolean_condition(xv);
                 let zero = body.b.ins().iconst(types::I8, 0);
-                let inv = body.b.ins().icmp(IntCC::Equal, truthy, zero);
+                let inv = body.b.ins().icmp(IntCC::Equal, holds, zero);
                 Ok(body.answer(dest_var, inv))
             }
         },
@@ -2352,8 +2352,8 @@ fn lower_bool_binop<M: cranelift_module::Module>(
 ) -> Result<LowerOut, CodegenError> {
     let av = *var_env.get(&a.0).expect("bool lhs");
     let bvv = *var_env.get(&bv.0).expect("bool rhs");
-    let at = body.value_truthy(av);
-    let bt = body.value_truthy(bvv);
+    let at = body.boolean_condition(av);
+    let bt = body.boolean_condition(bvv);
     let combined = match op {
         BinOp::And => body.b.ins().band(at, bt),
         BinOp::Or => body.b.ins().bor(at, bt),

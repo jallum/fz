@@ -888,13 +888,14 @@ readings of "did this input arrive" cannot disagree quietly.
 - `and`, `or` and `not` are decisions over a value; exhaustion raises
   `BadBooleanError` or `ArgumentError`. They are strict: only `true` and `false`
   are booleans to them.
-- A `cond` clause is one decision over its condition's value
+- An `if` and a `cond` clause are each one decision over the condition's value
   (`Lowerer::compile_truthiness_dispatch`), with the rows
   `nil -> miss; false -> miss; _ -> body`, so it enters its body on any value
   but `nil` and `false`, as in Elixir. The miss is the rest of the cond, or,
   after the last clause, `CondClauseError` raised in place. A condition whose
   type excludes `nil` and `false` is entered with no test, so a literal `true`
-  costs nothing; a boolean is asked only whether it is `false`.
+  costs nothing; a boolean is asked only whether it is `false`, and in native
+  code its own word answers that (`RegionOutcome::IsBoolean`).
 - A `with` binding `pattern when guard <- expr` is one row, its pattern and
   its guard, as a `case` clause is (`WithBinding::Match`); the guard expands
   in `Guard` and is checked as any guard is.

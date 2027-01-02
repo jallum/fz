@@ -180,9 +180,7 @@ fn named_entries<'a>(
         | LoweredTail::DirectCall { dest, .. }
         | LoweredTail::ClosureCall { dest, .. } => dest.delivered(),
         LoweredTail::Receive(receive) => receive.dest.delivered(),
-        LoweredTail::If { .. } | LoweredTail::Dispatch { .. } | LoweredTail::Try { .. } | LoweredTail::Unreachable => {
-            None
-        }
+        LoweredTail::Dispatch { .. } | LoweredTail::Try { .. } | LoweredTail::Unreachable => None,
     };
     (0..).map_while(|index| tail.branch(index)).chain(delivered)
 }

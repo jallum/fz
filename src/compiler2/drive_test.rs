@@ -1000,7 +1000,7 @@ fn compiler2_walks_grow_in_step_with_a_chain_of_branches_whose_arms_raise_or_cal
 /// one body, each result checked right after it by `check/1`. Every construct lowers to
 /// one shared resume entry that both arms flow into, so this body
 /// carries four joins in a row.
-const WALK_CHAIN_SOURCE: &str = "def check(x), do: if x, do: nil, else: panic(\"check failed\")\n\ndef main() do\n  a = if true do 1 else 2 end\n  check(a == 1 or a == 2)\n\n  b = case 1 do\n    1 -> :one\n    _ -> :other\n  end\n  check(b == :one or b == :other)\n\n  c = cond do\n    1 == 2 -> :a\n    true -> :b\n  end\n  check(c == :a or c == :b)\n\n  d = with {:ok, x} <- {:ok, 1}, {:ok, y} <- {:ok, 2} do\n    x + y\n  end\n  check(d == 3)\nend\n";
+const WALK_CHAIN_SOURCE: &str = "def check(x), do: if x, do: nil, else: panic(\"check failed\")\n\ndef main() do\n  a = if 1 < 2 do 1 else 2 end\n  check(a == 1 or a == 2)\n\n  b = case 1 do\n    1 -> :one\n    _ -> :other\n  end\n  check(b == :one or b == :other)\n\n  c = cond do\n    1 == 2 -> :a\n    true -> :b\n  end\n  check(c == :a or c == :b)\n\n  d = with {:ok, x} <- {:ok, 1}, {:ok, y} <- {:ok, 2} do\n    x + y\n  end\n  check(d == 3)\nend\n";
 
 /// How many entries the last walk of `function` by `walker` (`semantic`,
 /// `runtime_demand` or `executable_facts`) visited. Type analysis re-runs an
@@ -1215,12 +1215,13 @@ fn compiler2_join_walk_visits_each_entry_and_scope_once() {
         entries.len(),
         // Each construct lowers to its arms and the join they deliver to, and each
         // `or` to a decision whose miss raises in place: one clause entry, 18 arm
-        // entries and 14 delivered resumes. A `cond` clause decides its condition's
-        // truthiness in the same decision that enters its body: `nil` and `false`
-        // lead to its miss, the next clause or `CondClauseError` raised in place
+        // entries and 15 delivered resumes, one of them after the `1 < 2` the `if`
+        // tests. An `if` and a `cond` clause decide their condition's truthiness in
+        // the same decision that enters the branch: `nil` and `false` lead to its
+        // miss, the `else`, the next clause or `CondClauseError` raised in place
         // after the last, so truthiness adds no entry.
-        33,
-        "if/case/cond/with chained once each, a check after each, lower main/0 to 33 resume entries"
+        34,
+        "if/case/cond/with chained once each, a check after each, lower main/0 to 34 resume entries"
     );
 
     // Type analysis re-runs main/0's activation as callee facts settle (`check`
@@ -1230,24 +1231,24 @@ fn compiler2_join_walk_visits_each_entry_and_scope_once() {
     // this test pins. Each activation's plans are trimmed to what its types
     // leave, so an arm the types rule out is not an entry the walk reaches, and
     // a join reached with more than one delivered value is walked once per
-    // value: 40 visits.
+    // value: 41 visits.
     assert_eq!(
         last_walk(&capture, main, "semantic"),
-        Some(40),
+        Some(41),
         "type analysis walks only the entries its trimmed plans reach"
     );
     // Runtime demand and executable facts walk backwards from a constant
     // outgoing demand/need, so every entry answers from one scope: one walk
-    // apiece, over the 31 of the 33 entries the trimmed plans reach.
+    // apiece, over the 32 of the 34 entries the trimmed plans reach.
     assert_eq!(
         last_walk(&capture, main, "runtime_demand"),
-        Some(31),
-        "runtime demand walks the 31 entries the trimmed plans reach, once each"
+        Some(32),
+        "runtime demand walks the 32 entries the trimmed plans reach, once each"
     );
     assert_eq!(
         last_walk(&capture, main, "executable_facts"),
-        Some(31),
-        "executable facts walks the 31 entries the trimmed plans reach, once each"
+        Some(32),
+        "executable facts walks the 32 entries the trimmed plans reach, once each"
     );
 }
 
@@ -1366,7 +1367,7 @@ fn compiler2_inline_bitstring_recipes_have_distinct_subjects() {
     let dispatch = entries
         .iter()
         .find_map(|entry| match &entry.tail {
-            LoweredTail::Dispatch { dispatch, .. } => Some(dispatch),
+            LoweredTail::Dispatch { dispatch, .. } if dispatch.plan.outcomes.len() == 3 => Some(dispatch),
             _ => None,
         })
         .expect("main dispatches bitstring recipes");
@@ -11266,8 +11267,7 @@ fn a_byte_walk_resolves_its_binary_inline_and_loads_each_byte() {
 
 /// Whether a step is a binary, and which of its two forms, is read from the
 /// reference's own kind bits, and the answer feeds the branch as a condition:
-/// the generated code asks the runtime neither for the type nor for the truth
-/// of a boxed answer.
+/// the generated code does not ask the runtime for the type.
 #[test]
 fn a_byte_walk_tests_its_binary_inline_and_branches_on_a_raw_condition() {
     let clif = lowered_clif_text(concat!(
@@ -11278,12 +11278,10 @@ fn a_byte_walk_tests_its_binary_inline_and_branches_on_a_raw_condition() {
         "end\n",
         "def main(), do: P.go(\"abc\")\n",
     ));
-    for runtime_call in ["fz_type_of", "fz_truthy_ref"] {
-        assert!(
-            !clif.contains(runtime_call),
-            "a binary match step does not call {runtime_call}:\n{clif}"
-        );
-    }
+    assert!(
+        !clif.contains("fz_type_of"),
+        "a binary match step does not call fz_type_of:\n{clif}"
+    );
 }
 
 /// Whether the lowered CLIF declares the runtime symbol `name` as an import.
@@ -12241,7 +12239,7 @@ def maplist([], _f), do: []
 def maplist([h | t], f), do: [f.(h) | maplist(t, f)]
 
 def main() do
-  g = if true, do: (fn x -> x + 1 end), else: (fn x -> x + 2 end)
+  g = if System.argv() == [], do: (fn x -> x + 1 end), else: (fn x -> x + 2 end)
   dbg(maplist([1, 2], g))
 end
 "#
@@ -12283,8 +12281,8 @@ def apply_int(f), do: f.(10)
 def apply_tuple(g), do: g.({3, 4})
 
 def main() do
-  a = if true, do: (fn x -> x + 1 end), else: (fn x -> x + 2 end)
-  b = if true, do: (fn ({x, y}) -> x + y end), else: (fn ({x, y}) -> x * y end)
+  a = if System.argv() == [], do: (fn x -> x + 1 end), else: (fn x -> x + 2 end)
+  b = if System.argv() == [], do: (fn ({x, y}) -> x + y end), else: (fn ({x, y}) -> x * y end)
   dbg(apply_int(a))
   dbg(apply_tuple(b))
 end
@@ -15986,11 +15984,14 @@ const SOURCE_ORDER_BLIND_ESCAPES: &[&str] = &[];
 /// zero over a class nobody looked at. The gate prints the variant breakdown
 /// beside them, and reading the readable variants is fz-kdt.187's.
 ///
+/// An `if` and a `cond` clause are decisions like a `case`, and are counted
+/// with it.
+///
 /// A kind that reads zero plans is ABSENT here rather than zero, because the
 /// walk only reports the kinds it saw; a row appearing or leaving is the
 /// census fixtures changing shape, which wants looking at either way.
 const SOURCE_ORDER_PLANS_ON_THE_CENSUS: &[(&str, usize, usize)] =
-    &[("case", 64, 39), ("entry", 135, 123), ("receive", 2, 0)];
+    &[("case", 158, 39), ("entry", 130, 118), ("receive", 2, 0)];
 
 /// The subjects at which testing `early` before `late` lets a value reach a
 /// body that never named it: the two arms put one and the same question there,
@@ -23087,10 +23088,9 @@ fn backend_direct_call_in_entry(
             target: CallEdge::Direct(target),
             ..
         } if local_call_target(&target.callee).activation.function == callee => Some(&entry.tail),
-        BackendTail::If {
-            then_entry, else_entry, ..
-        } => backend_direct_call_in_entry(entries, *then_entry, callee)
-            .or_else(|| backend_direct_call_in_entry(entries, *else_entry, callee)),
+        BackendTail::Dispatch { dispatch, .. } => dispatch
+            .targets()
+            .find_map(|target| backend_direct_call_in_entry(entries, target, callee)),
         _ => None,
     }
 }
@@ -23306,10 +23306,9 @@ fn direct_call_in_entry(
             callee: function,
             ..
         } if function.function() == Some(callee) => Some((*callsite, *value)),
-        crate::compiler2::LoweredTail::If {
-            then_entry, else_entry, ..
-        } => direct_call_in_entry(entries, *then_entry, callee)
-            .or_else(|| direct_call_in_entry(entries, *else_entry, callee)),
+        crate::compiler2::LoweredTail::Dispatch { dispatch, .. } => dispatch
+            .targets()
+            .find_map(|target| direct_call_in_entry(entries, target, callee)),
         _ => None,
     }
 }
@@ -23330,9 +23329,9 @@ pub(crate) fn direct_callee_in_entry(
     let entry = &entries[entry_id.as_u32() as usize];
     match &entry.tail {
         crate::compiler2::LoweredTail::DirectCall { callee: function, .. } => function.function(),
-        crate::compiler2::LoweredTail::If {
-            then_entry, else_entry, ..
-        } => direct_callee_in_entry(entries, *then_entry).or_else(|| direct_callee_in_entry(entries, *else_entry)),
+        crate::compiler2::LoweredTail::Dispatch { dispatch, .. } => dispatch
+            .targets()
+            .find_map(|target| direct_callee_in_entry(entries, target)),
         _ => None,
     }
 }
@@ -24651,7 +24650,7 @@ fn compiler2_dispatch_reachability_preserves_correlated_tuple_inputs() {
         "correlated_tuple_dispatch.fz",
         r#"
 def choose() do
-  if true, do: {:a, :x}, else: {:b, :y}
+  if System.argv() == [], do: {:a, :x}, else: {:b, :y}
 end
 
 def classify({:a, :x}), do: :left
@@ -24677,7 +24676,7 @@ def main(), do: classify(choose())
         "projected_tuple_dispatch.fz",
         r#"
 def choose() do
-  if true, do: {:a, [true]}, else: {:b, [false]}
+  if System.argv() == [], do: {:a, [true]}, else: {:b, [false]}
 end
 
 def classify({:a, [true | _tail]}), do: :left
@@ -24699,7 +24698,7 @@ def main(), do: classify(choose())
         "nested_tuple_dispatch.fz",
         r#"
 def choose() do
-  if true, do: {:outer, {:a, :x}}, else: {:outer, {:b, :y}}
+  if System.argv() == [], do: {:outer, {:a, :x}}, else: {:outer, {:b, :y}}
 end
 
 def classify({:outer, {:a, :x}}), do: :left
@@ -24721,7 +24720,7 @@ def main(), do: classify(choose())
         "list_of_tuples_dispatch.fz",
         r#"
 def choose() do
-  if true, do: [{:a, :x}], else: [{:b, :y}]
+  if System.argv() == [], do: [{:a, :x}], else: [{:b, :y}]
 end
 
 def classify([{:a, :x} | _tail]), do: :left

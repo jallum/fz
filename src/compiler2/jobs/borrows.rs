@@ -114,9 +114,6 @@ fn tail_diverges(
     let entry_diverges = |entry: &ControlEntryId| diverges.contains(entry);
     match tail {
         LoweredTail::Unreachable => true,
-        LoweredTail::If {
-            then_entry, else_entry, ..
-        } => entry_diverges(then_entry) && entry_diverges(else_entry),
         LoweredTail::Try { body, handler, .. } => entry_diverges(body) && entry_diverges(handler),
         LoweredTail::Dispatch { dispatch, .. } => dispatch.targets().all(|entry| entry_diverges(&entry)),
         LoweredTail::DirectCall { callsite, .. } | LoweredTail::ClosureCall { callsite, .. } => materialized
@@ -173,7 +170,7 @@ impl ParamWalk {
 
     fn tail(&mut self, materialized: &MaterializedExecutable, tail: &LoweredTail) {
         match tail {
-            LoweredTail::If { .. } | LoweredTail::Try { .. } | LoweredTail::Unreachable => {}
+            LoweredTail::Try { .. } | LoweredTail::Unreachable => {}
             LoweredTail::DirectCall {
                 callsite, args, callee, ..
             } => {

@@ -2569,28 +2569,6 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     }
                 }
             }
-            BackendTail::If {
-                cond,
-                then_entry,
-                else_entry,
-            } => {
-                let cond = self.env_runtime_var(ctx, executable, env, *cond);
-                let then_b = ctx.builder.block(vec![]);
-                let else_b = ctx.builder.block(vec![]);
-                ctx.set_term(Term::If {
-                    cond,
-                    then_b,
-                    else_b,
-                    origin: BranchOrigin::User,
-                });
-                ctx.current_block = then_b;
-                let then_args = self.entry_capture_args(ctx, executable, entries, *then_entry, env)?;
-                self.transfer_to_entry(ctx, executable, entries, entry_fns, *then_entry, then_args);
-                ctx.current_block = else_b;
-                let else_args = self.entry_capture_args(ctx, executable, entries, *else_entry, env)?;
-                self.transfer_to_entry(ctx, executable, entries, entry_fns, *else_entry, else_args);
-                Ok(())
-            }
             BackendTail::Dispatch {
                 inputs,
                 bindings,
@@ -4547,19 +4525,20 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
             RegionOutcome::Answer(DispatchAnswer::Static(false)) => {
                 self.lower_dispatch_edge(ctx, walk, on_miss.target, state)
             }
-            RegionOutcome::Answer(DispatchAnswer::Runtime(cond)) => {
-                let then_b = ctx.builder.block(vec![]);
-                let else_b = ctx.builder.block(vec![]);
-                ctx.set_term(Term::If {
-                    cond,
-                    then_b,
-                    else_b,
-                    origin: walk.origin,
-                });
-                ctx.current_block = then_b;
+            RegionOutcome::Answer(DispatchAnswer::Runtime(matched)) => {
+                let [match_b, miss_b] = Self::branch_on(ctx, walk.origin, matched, true);
+                ctx.current_block = match_b;
                 self.hold_as_proven(ctx, plan, predicate, &mut match_state);
                 self.lower_dispatch_edge(ctx, walk, on_match.target, &mut match_state)?;
-                ctx.current_block = else_b;
+                ctx.current_block = miss_b;
+                self.lower_dispatch_edge(ctx, walk, on_miss.target, state)
+            }
+            // Each side knows the whole value, so neither holds it again.
+            RegionOutcome::IsBoolean { value, literal } => {
+                let [match_b, miss_b] = Self::branch_on(ctx, walk.origin, value, literal);
+                ctx.current_block = match_b;
+                self.lower_dispatch_edge(ctx, walk, on_match.target, &mut match_state)?;
+                ctx.current_block = miss_b;
                 self.lower_dispatch_edge(ctx, walk, on_miss.target, state)
             }
             RegionOutcome::Matched { missed, unfit } => {
@@ -4573,6 +4552,25 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                 self.lower_dispatch_edge(ctx, walk, on_miss.target, state)
             }
         }
+    }
+
+    /// Branches on a boolean to the block where the question matched, which is
+    /// where it is `matches_when`, and the block where it missed.
+    fn branch_on(ctx: &mut NativeFnCtx, origin: BranchOrigin, boolean: Var, matches_when: bool) -> [BlockId; 2] {
+        let match_b = ctx.builder.block(vec![]);
+        let miss_b = ctx.builder.block(vec![]);
+        let (then_b, else_b) = if matches_when {
+            (match_b, miss_b)
+        } else {
+            (miss_b, match_b)
+        };
+        ctx.set_term(Term::If {
+            cond: boolean,
+            then_b,
+            else_b,
+            origin,
+        });
+        [match_b, miss_b]
     }
 
     /// The property a type test is answered by reading, when the test selects a
@@ -4984,6 +4982,14 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                         .map(RegionOutcome::Answer);
                 }
                 let subject = self.dispatch_subject_var(ctx, plan, state, subject)?;
+                if let GroundValue::Bool(literal) = *value
+                    && self.is_proven_boolean(ctx, subject)
+                {
+                    return Ok(RegionOutcome::IsBoolean {
+                        value: subject,
+                        literal,
+                    });
+                }
                 let expected = lower_dispatch_const(ctx, &self.atoms, self.world.types_mut(), value)?;
                 let (var, _) = ctx.emit_let(
                     Prim::BinOp(IrBinOp::Identical, subject, expected),
@@ -7440,6 +7446,9 @@ enum DispatchAnswer {
 enum RegionOutcome {
     /// A yes or no, for the caller to branch on.
     Answer(DispatchAnswer),
+    /// Whether a value that can only be a boolean is this one: the value is
+    /// itself what there is to branch on.
+    IsBoolean { value: Var, literal: bool },
     /// The question has already branched: control is in the block where it
     /// matched, and every way it can miss leads to `missed`, except that the
     /// first field not fitting leads to `unfit` when the question of that fit

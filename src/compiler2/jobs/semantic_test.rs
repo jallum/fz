@@ -2565,7 +2565,7 @@ fn successive_walks_keep_every_site_they_reached_on_these_programs() {
     for (fixture, expected) in [
         ("fixtures/00567_fz_f98_range_map_converges.fz", 60),
         ("fixtures/00571_enum_predicate_search.fz", 248),
-        ("fixtures/00420_enum_take_drop_split.fz", 383),
+        ("fixtures/00420_enum_take_drop_split.fz", 380),
     ] {
         let tel = ConfiguredTelemetry::new();
         let reached = Rc::new(RefCell::new(HashMap::<ActivationKey, HashSet<CallSiteId>>::default()));
