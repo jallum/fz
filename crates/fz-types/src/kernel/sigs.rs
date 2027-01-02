@@ -248,7 +248,7 @@ impl MapDomain {
             Self::Integer => "int",
             Self::Float => "float",
             Self::Pid => "pid",
-            Self::Reference => "ref",
+            Self::Reference => crate::types::BuiltinOpaque::Ref.as_str(),
             Self::CPointer => "c_pointer",
             Self::Fun => "fun",
             Self::Tuple => "tuple",

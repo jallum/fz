@@ -812,7 +812,7 @@ defmodule Kernel do
       #=> :bye
 
   """
-  @spec spawn_monitor((-> any)) :: {pid, ref}
+  @spec spawn_monitor((-> any)) :: {pid, reference()}
   def spawn_monitor(fun) do
     pid = fz_spawn(fun)
     {pid, Process.monitor(pid)}
@@ -892,10 +892,10 @@ defmodule Kernel do
       #=> 1
 
   """
-  @spec make_ref() :: ref
+  @spec make_ref() :: reference()
   def make_ref(), do: fz_make_ref()
 
-  extern "C" defp fz_make_ref() :: ref
+  extern "C" defp fz_make_ref() :: reference()
 
   @doc """
   Wraps a host handle `value` and destructor `dtor` in a resource.
@@ -2104,7 +2104,7 @@ defmodule Kernel do
       #=> false
 
   """
-  @spec is_reference(ref | resource) :: true
+  @spec is_reference(reference() | resource) :: true
   def is_reference(x) when is_reference(x), do: true
 
   @spec is_reference(any) :: false

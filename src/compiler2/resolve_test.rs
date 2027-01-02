@@ -52,7 +52,7 @@ fn nullary_scalars_resolve_to_the_same_ty_as_the_direct_types_call() {
             t.mint_brand(inner, "utf8")
         }),
         ("pid", |t| t.pid()),
-        ("ref", |t| t.reference()),
+        ("reference", |t| t.reference()),
         ("map", |t| t.map_top()),
     ];
 
@@ -83,7 +83,7 @@ fn builtin_opaque_source_names_resolve_to_closed_builtin_identities() {
 
     for (name, builtin) in [
         ("pid", super::types::BuiltinOpaque::Pid),
-        ("ref", super::types::BuiltinOpaque::Ref),
+        ("reference", super::types::BuiltinOpaque::Ref),
         ("c_pointer", super::types::BuiltinOpaque::CPointer),
     ] {
         let resolved = resolve(&tel, &mut world, name).expect("builtin opaque resolves");
@@ -207,6 +207,54 @@ fn empty_list_brackets_resolve_to_the_empty_list_type_not_nil() {
         nil_world.types_mut().display(&nil_ty),
         "`[]` (empty-list type) must be distinct from `nil` (the atom)",
     );
+}
+
+#[test]
+fn empty_list_constructor_names_the_same_type_as_brackets() {
+    let tel = ConfiguredTelemetry::new();
+    let mut world = World::new();
+
+    let named = resolve(&tel, &mut world, "empty_list()").expect("empty_list() resolves");
+    let brackets = resolve(&tel, &mut world, "[]").expect("brackets resolve");
+
+    assert_eq!(named, brackets);
+}
+
+#[test]
+fn reference_replaces_the_old_builtin_spelling() {
+    let tel = ConfiguredTelemetry::new();
+    let mut world = World::new();
+
+    let reference = resolve(&tel, &mut world, "reference()").expect("reference() resolves");
+    assert_eq!(world.types_mut().display(&reference), "reference");
+
+    let error = resolve(&tel, &mut world, "ref()").expect_err("ref() requires a user declaration");
+    assert_eq!(error.msg, "unknown type name `ref`");
+}
+
+#[test]
+fn non_empty_list_constructor_respects_the_written_tail() {
+    let tel = ConfiguredTelemetry::new();
+    let mut world = World::new();
+
+    let improper = resolve(&tel, &mut world, "non_empty_list(integer, :end)").expect("improper list resolves");
+    let proper = resolve(&tel, &mut world, "non_empty_list(integer, [])").expect("proper list resolves");
+    let either = resolve(&tel, &mut world, "non_empty_list(integer, [] | :end)").expect("mixed list resolves");
+    let types = world.types_mut();
+    let int = types.int();
+    let end = types.atom_lit("end");
+    let empty = types.empty_list();
+    let proper_cell = types.cons_cell(int, empty);
+    let improper_cell = types.cons_cell(int, end);
+    let both = types.union(proper, improper);
+
+    let proper_list = types.non_empty_list(int);
+
+    assert!(types.is_equivalent(&proper, &proper_list));
+    assert!(types.is_subtype(&improper_cell, &improper));
+    assert!(types.is_disjoint(&proper_cell, &improper));
+    assert!(types.is_disjoint(&empty, &either));
+    assert!(types.is_equivalent(&either, &both));
 }
 
 /// `resource(T)` resolves exactly as it did before the registry migration:

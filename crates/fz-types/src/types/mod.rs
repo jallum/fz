@@ -36,7 +36,7 @@ impl BuiltinOpaque {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Pid => "pid",
-            Self::Ref => "ref",
+            Self::Ref => "reference",
             Self::CPointer => "c_pointer",
             Self::Destination => "destination",
         }

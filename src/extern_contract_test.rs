@@ -25,7 +25,7 @@ mod builtin_opaque_wire_test {
                 "a union of kinds is held as a tagged value"
             );
         }
-        for spelling in ["pid", "ref", "c_pointer"] {
+        for spelling in ["pid", "reference", "c_pointer"] {
             let int = types.int();
             let payload = types.resource(int);
             let user_opaque = types.mint_brand(payload, spelling);
