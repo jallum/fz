@@ -1,0 +1,14 @@
+#---
+# purpose: "No one test reads every element of a list, so a clause that only calls itself cannot claim [integer]."
+# expect: diagnostic
+# diagnostic.code: spec/type-predicate-clause
+#---
+@spec integers?([integer]) :: true
+def integers?(x) when integers?(x), do: true
+@spec integers?(any) :: false
+def integers?(_), do: false
+
+def kind(x) when integers?(x), do: :integers
+def kind(_), do: :other
+
+def main(), do: dbg(kind([1, :a]))

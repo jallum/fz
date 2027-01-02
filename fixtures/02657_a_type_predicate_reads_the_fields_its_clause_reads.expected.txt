@@ -1,0 +1,10 @@
+{{:placed, 3}, {true, true, false, false}}
+{{:point, 1}, {false, true, false, false}}
+{:other, {false, false, false, false}}
+{{:sized, 3}, {false, false, true, false}}
+{:other, {false, false, false, false}}
+{{:reply, :ok}, {false, false, false, true}}
+{:other, {false, false, false, false}}
+{{:reply, :error}, {false, false, false, true}}
+{:other, {false, false, false, false}}
+{:other, {false, false, false, false}}

@@ -2066,7 +2066,7 @@ defmodule Kernel do
       #=> false
 
   """
-  @spec is_list(list) :: true
+  @spec is_list(maybe_improper_list) :: true
   def is_list(x) when is_list(x), do: true
 
   @spec is_list(any) :: false

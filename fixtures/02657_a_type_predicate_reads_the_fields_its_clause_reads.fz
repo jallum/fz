@@ -1,0 +1,55 @@
+#---
+# purpose: "A type predicate whose clause reads fields answers what its clause does, in a guard and in a call."
+# oracle: oracle.exs
+# oracle.stamp: 2e8e9822a51d1eb1
+#---
+defmodule Point do
+  defstruct [:x, :y]
+end
+
+@spec point?(%Point{x: any}) :: true
+def point?(%Point{x: _}), do: true
+@spec point?(any) :: false
+def point?(_), do: false
+
+@spec placed?(%Point{x: integer, y: integer}) :: true
+def placed?(%Point{x: x, y: y}) when is_integer(x) and is_integer(y), do: true
+@spec placed?(any) :: false
+def placed?(_), do: false
+
+@spec sized?(%{size: integer}) :: true
+def sized?(%{size: n}) when is_integer(n), do: true
+@spec sized?(any) :: false
+def sized?(_), do: false
+
+@spec reply?({:ok, %Point{x: atom}}) :: true
+def reply?({:ok, %Point{x: x}}) when is_atom(x), do: true
+@spec reply?({:error, any}) :: true
+def reply?({:error, _}), do: true
+@spec reply?(any) :: false
+def reply?(_), do: false
+
+def kind(v) when placed?(v), do: {:placed, v.x + v.y}
+def kind(v) when point?(v), do: {:point, v.x}
+def kind(v) when sized?(v), do: {:sized, v.size}
+def kind(v) when reply?(v), do: {:reply, elem(v, 0)}
+def kind(_), do: :other
+
+def called(v), do: {placed?(v), point?(v), sized?(v), reply?(v)}
+
+def main() do
+  for v <- [
+        %Point{x: 1, y: 2},
+        %Point{x: 1, y: :b},
+        Map.delete(%Point{x: 1, y: 2}, :x),
+        %{size: 3},
+        %{size: :big},
+        {:ok, %Point{x: :a}},
+        {:ok, %Point{x: 1}},
+        {:error, 1},
+        {:error},
+        1
+      ] do
+    dbg({kind(v), called(v)})
+  end
+end
