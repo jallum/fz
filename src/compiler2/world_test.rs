@@ -56,7 +56,7 @@ fn private_extern_is_lexically_callable_but_absent_from_module_interface() {
         .find(|callable| callable.matches_name_arity("call_abs", 1))
         .expect("public wrapper")
         .function;
-    let namespace = world.function_source(wrapper).expect("wrapper source").namespace;
+    let namespace = world.function_source(wrapper).expect("wrapper source").namespace();
     let NamespaceSymbol::Function(private) = world
         .lookup_namespace(namespace, "abs")
         .expect("lexical private extern")
@@ -557,7 +557,7 @@ fn compiler2_resolve_spec_resolves_types_shapes_and_constraints_against_the_capt
         })
         .expect("tkf_f declares an @spec");
     let resolved = world
-        .resolve_spec(source.namespace, &spec)
+        .resolve_spec(source.namespace(), &spec)
         .expect("the spec resolves against the function's captured namespace");
 
     // Expected hard types, rendered through the same interner for a format-
@@ -3862,6 +3862,31 @@ fn an_import_written_below_the_function_that_uses_the_name_leaves_the_use_alone(
         Ok(2),
         "the import is not in scope at the use, so the use is the module's own g/1"
     );
+}
+
+#[test]
+fn a_bare_name_read_past_an_import_that_moved_the_scope_is_refused_like_any_other() {
+    // The import is not in the scope the function captured: it stands between
+    // two of its clauses, or inside its body.
+    let refused = [
+        " def f(0), do: 0\n import L\n def f(x), do: g(x)\n",
+        " def f(0), do: 0\n import L\n def f(x), do: (&g/1).(x)\n",
+        " def f(x) do\n  import L\n  g(x)\n end\n",
+        " def f(x) do\n  import L\n  (&g/1).(x)\n end\n",
+    ];
+    for user in refused {
+        let source =
+            format!("{LIBRARY_WITH_G}defmodule M do\n{user} def g(x), do: x + 1\nend\ndef main(), do: M.f(1)\n");
+        assert_eq!(value_or_refusal(&source), import_conflict_refusal("L.g/1"), "{source}");
+    }
+}
+
+#[test]
+fn a_clause_above_an_import_uses_the_modules_own_function() {
+    let source = format!(
+        "{LIBRARY_WITH_G}defmodule M do\n def f(1), do: g(1)\n import L\n def f(x), do: x\n def g(x), do: x + 1\nend\ndef main(), do: M.f(1)\n"
+    );
+    assert_eq!(value_or_refusal(&source), Ok(2));
 }
 
 #[test]

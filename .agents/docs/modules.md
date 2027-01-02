@@ -573,13 +573,15 @@ declared later in the same scope:
 
 ### One definition stands
 
-The clauses of a function that sit together in a body are one definition
-(`read_surface` gathers neighbours of one name and arity into one form). The
+The clauses of a function are one definition, wherever they stand in the body.
+`read_surface` gathers neighbours of one name and arity into one form, and the
+walk joins the forms. The
 walk keeps, for each function of the module, a `LocalCallable`: its symbol, how
 many of its definitions are reserved and not yet reached, how many a later one
 has replaced, and where it stands (`Standing::NotDefined`, `Defined` or
 `Overridable`). A defined or overridable function holds its `ReachedDefinition`:
-the form, the namespace it was reached in and its owner module.
+the form, the scopes its clauses were reached in (`ClauseScopes`), what `super`
+is in them and its owner module.
 `reach_definition` applies the rules as the walk reaches each definition:
 
 | The function is | Arrives | Result |
@@ -587,7 +589,8 @@ the form, the namespace it was reached in and its owner module.
 | not defined | a definition | defined |
 | defined | `defoverridable name: arity` | overridable |
 | overridable | a definition of the same kind | the new definition stands, and the mark is spent |
-| defined | a definition | `resolve/duplicate-function`, pointing at both |
+| defined | a definition of the same kind | its clauses join the function's, in the order reached |
+| defined | a definition of another kind (`def`, `defp`, `defmacro`, `defmacrop`), or an `extern` on either side | `resolve/duplicate-function`, pointing at both |
 | not defined, or overridable | `defoverridable` | `resolve/overridable` |
 | overridable function | a macro, or the reverse | `resolve/overridable` |
 
@@ -629,7 +632,7 @@ derivation of its own (`LocalCallable::superseded`).
 
 `defoverridable` is `ScopeForm::Overridable`, read by `build_form`. It takes
 `name: arity` pairs. Fixtures `00872` and `01303` are the oracle fixtures;
-`00873` through `00875` are the refusals.
+`00874` and `00875` are the refusals.
 
 ### A bare name with two meanings
 
@@ -674,8 +677,10 @@ where a bare name is first read for a function:
 - `Lowerer::resolve_runtime_function`, for a bare call or `&name/arity` in a
   body;
 - `resolve_guard_callee` (`jobs/dispatch.rs`), for a guard's callee;
-- `QuotedExpander::local_call_symbol`, when the name reaches an imported
-  macro: the call is expanded away, so lowering never reads it.
+- `QuotedExpander::refuse_import_conflict`, for a name lowering cannot answer
+  for: one that reaches an imported macro, whose call is expanded away, and any
+  bare call or `&name/arity` in a scope that has moved past the one the
+  definition captured, after a body's own `import` or in a later clause.
 
 The exemptions are Elixir's. Code a module body runs (a definition-time
 evaluator) is no function. Code outside any module has no module to refuse. A
@@ -711,15 +716,35 @@ in. An `import M, except: [f: n]` records `Entry::ImportExcepted` for each name
 it leaves out, which the `ImportOf` of the same walk carries until an import
 that replaces the module's bindings ends them.
 
-Clauses of one function join across items when an item macro or an unquote
-fragment adds them. Each clause carries its `ClauseOrigin`, `Written` or
-`Expanded`. A clause of `Expanded` origin whose name and arity the module
-already defines, or a written clause that follows an expanded one, joins the
-function (`ReachedDefinition::takes_clauses_of`): the walk publishes the
-function again with every clause so far, superseding the earlier publication
-the way `defoverridable` does. Two written definitions apart stay a second
-definition and are refused, so a function that gains no clause later is
-published once. Fixture `01933` holds the join.
+Clauses of one function join across items, whatever stands between them and
+whether they were written, expanded from a macro or made by an unquote fragment
+(`ScopeSession::join_clauses`). Each clause is read in the scope it was reached
+in, as in Elixir, where a clause is expanded as the module defines it. A
+definition's source is a list of items, its clauses and their `@spec`s, and
+`ClauseScopes` holds the namespace of the first item and each item from which
+on the definition is in another one:
+
+| Reader | Namespace |
+|---|---|
+| `expand_function_root`, for a clause | `ClauseScopes::at(item)`, with the first as the scope's `captured` namespace |
+| contracts and type references, for a `@spec` | `ClauseScopes::at(SpecDecl::item)` |
+| every job below expansion | `FunctionSource::namespace()`, the first |
+
+Lowering reads one namespace for the whole function. A clause whose scope has
+moved past it is the case a body already is after its own `alias` or `import`
+(`ScopeSnapshot::is_rebound`): expansion writes each module it names as the
+module's atom and each call lowering would miss as a remote call. A rescue head
+takes such an atom as it takes an alias (`rescue_exception`).
+
+A clause that joins a definition which replaced an overridable one sees the
+same `super` as the clauses before it. A function whose clauses were written in
+several scopes is not read as a type predicate, which is read from the source
+as written in one namespace; calls reach it as they reach any function.
+
+A definition is published when the walk has reached every one it reserved, so
+written clauses are published once. One a macro adds after that publishes the
+function again with every clause so far. Fixtures `01933` and `02589` hold the
+join, and `00873` the refusal of another kind.
 
 A `defstruct` form defines the module's `__struct__/0`. Written outside any
 module (under `ModuleId::GLOBAL`, the one module with no name) it is refused
@@ -728,8 +753,8 @@ every struct and every struct diagnostic names a module with a name
 (`World::diagnosed_module_name`). The walk reserves it
 with the body's other names and applies `def __struct__(), do: %__MODULE__{}`
 (`build_struct_function`) where the form stands, through the path a written
-`def` takes, so a module that writes its own `__struct__/0` is refused with
-`resolve/duplicate-function` (fixture `00881`). `Kernel.struct/1`,
+`def` takes, so a module's own `__struct__/0` is another clause of it. Whichever
+comes second matches nothing and is warned about (fixture `00881`). `Kernel.struct/1`,
 `struct/2` and `struct!/2` (`lib/kernel.fz`) start from `module.__struct__()`,
 a call on a module value, and replace the fields they are given with
 `Map.replace/3` and `Map.replace!/3`. `struct!/2` on a module also takes the last
@@ -856,7 +881,4 @@ written, however deep in a list, tuple or keyword it stands (`mentions_code_alia
 which skips what a `quote` holds): the value runs through the evaluator, which
 expands the alias to the module's name, whether or not that module exists.
 Fixture `02386`.
-
-A form between two written clauses of one function, an attribute among them,
-closes the clause group, so the later clause is a second definition.
 

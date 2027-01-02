@@ -464,7 +464,6 @@ struct FunctionSourceExpander<'world, 'tel, T: crate::telemetry::Telemetry> {
     product_reads: Vec<super::super::drive::ProductAddress>,
     function: FunctionId,
     current_module: ModuleId,
-    namespace: Namespace,
     reads: Vec<FactKey>,
     /// See `ScopeSession::expansions_visited` (source_publish.rs).
     expansions_visited: i64,
@@ -609,7 +608,6 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> FunctionSourceExpander<'world
             product_reads: Vec::new(),
             function,
             current_module,
-            namespace: source.namespace,
             reads: Vec::new(),
             expansions_visited: 0,
             expansion_context: ExpansionContext::Expression,
@@ -639,8 +637,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> FunctionSourceExpander<'world
 
     fn expand(mut self, source: &FunctionSource) -> Result<FunctionSourceExpansion, FatalError> {
         let root = self.declared.clone();
-        let scope = ScopeSnapshot::function(self.current_module, self.namespace, self.function);
-        let expanded = match self.expand_function_root(root, scope, 0)? {
+        let expanded = match self.expand_function_root(root, source, 0)? {
             ExpandedRoot::Complete(expanded) => expanded,
             ExpandedRoot::Blocked(effects) => {
                 return Ok(FunctionSourceExpansion::Blocked(Box::new(
@@ -657,12 +654,16 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> FunctionSourceExpander<'world
         })
     }
 
+    /// Expands each clause in the scope it was written in. One whose scope has
+    /// moved past the one the function captured comes back naming modules and
+    /// imported functions in full, as a body past its own `alias` does.
     fn expand_function_root(
         &mut self,
         source: QuotedSourceRoot,
-        scope: ScopeSnapshot,
+        definition: &FunctionSource,
         depth: usize,
     ) -> Result<ExpandedRoot, FatalError> {
+        let captured = ScopeSnapshot::function(self.current_module, definition.namespace(), self.function);
         let cursor = source.cursor();
         let source_map = self.world.source_map();
         if cursor
@@ -672,7 +673,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> FunctionSourceExpander<'world
             })?
             .is_some()
         {
-            return match self.expand_function_clause(&source, &cursor, scope, depth)? {
+            return match self.expand_function_clause(&source, &cursor, captured, depth)? {
                 ExpandedValue::Complete(value) => Ok(ExpandedRoot::Complete(source.subroot(value))),
                 ExpandedValue::Blocked(effects) => Ok(ExpandedRoot::Blocked(effects)),
             };
@@ -683,7 +684,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> FunctionSourceExpander<'world
         })?;
         let mut changed = false;
         let mut expanded = Vec::with_capacity(items.len());
-        for item in items {
+        for (index, item) in items.into_iter().enumerate() {
             let Some(node) = item.ast_node(&source_map.borrow()).map_err(|error| {
                 emit_internal_surface_error(self.telemetry, format!("grouped function item read failed: {error}"))
             })?
@@ -703,6 +704,7 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> FunctionSourceExpander<'world
                 expanded.push(item.root());
                 continue;
             }
+            let scope = captured.with_namespace(definition.scopes.at(index));
             match self.expand_function_clause(&source, &item, scope, depth)? {
                 ExpandedValue::Complete(value) => {
                     changed |= value != item.root();

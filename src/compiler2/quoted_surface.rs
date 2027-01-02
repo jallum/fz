@@ -193,6 +193,18 @@ impl FunctionForm {
         })
     }
 
+    /// The word that defines it: `def`, `defp`, `defmacro`, `defmacrop` or
+    /// `extern`.
+    pub(crate) fn kind(&self, sources: &SourceMap) -> Result<AtomName, QuotedSourceError> {
+        surface_head_name(&self.source, sources)?
+            .ok_or_else(|| QuotedSourceError::new("expected atom-headed function form"))
+    }
+
+    /// How many items the definition is made of.
+    pub(crate) fn item_count(&self) -> Result<usize, QuotedSourceError> {
+        self.clause_items().map(|items| items.len())
+    }
+
     /// The items of the definition: its one clause, or the attributes and
     /// clauses of a group.
     fn clause_items(&self) -> Result<Vec<Stored>, QuotedSourceError> {

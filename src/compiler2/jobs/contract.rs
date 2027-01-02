@@ -104,9 +104,11 @@ pub(super) fn derive_function_contract(
     // spec left out would check less than the source says.
     let mut contract = Vec::with_capacity(specs.len());
     for spec in &specs {
-        let resolved = world.resolve_spec_decl(source.namespace, spec).map_err(|error| {
-            emit_job_diagnostic(tel, Diagnostic::error(codes::RESOLVE_TYPE_ALIAS, error.msg, error.span))
-        })?;
+        let resolved = world
+            .resolve_spec_decl(source.scopes.at(spec.item), spec)
+            .map_err(|error| {
+                emit_job_diagnostic(tel, Diagnostic::error(codes::RESOLVE_TYPE_ALIAS, error.msg, error.span))
+            })?;
         contract.push(resolved);
     }
     let contract = if surface.variadic {
@@ -281,7 +283,7 @@ fn reference_declared_exception(
     reads: &mut Vec<FactKey>,
 ) -> Result<HashSet<FactKey>, FatalError> {
     let mut waits = HashSet::default();
-    let module = world.resolve_module_name(source.namespace, &raises.exception);
+    let module = world.resolve_module_name(source.namespace(), &raises.exception);
     record_struct_reference(
         world,
         tel,
@@ -317,8 +319,8 @@ fn extern_failure(
     let Some(raises) = surface.extern_raises.as_ref() else {
         return Ok(None);
     };
-    let module = world.resolve_module_name(source.namespace, &raises.exception);
-    let exception = world.module_alias_atom(source.namespace, &raises.exception);
+    let module = world.resolve_module_name(source.namespace(), &raises.exception);
+    let exception = world.module_alias_atom(source.namespace(), &raises.exception);
     let def = world
         .struct_def(module)
         .expect("a contract waits for the struct its declared failure names");

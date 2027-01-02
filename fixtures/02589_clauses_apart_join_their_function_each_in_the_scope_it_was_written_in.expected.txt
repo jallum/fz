@@ -1,0 +1,12 @@
+between two clauses
+{1, 2, [5]}
+{"A", "7", Integer, "8"}
+{{:near, 1}, {:far, 2, %Far{x: 5}}}
+{0, 1}
+{{:near, "near"}, {:far, "far"}, {:near, "near"}}
+{:none, {:big, 10, 10}, :tiny, :middling}
+{:before, :after}
+{10, 20, 30}
+{30, {1, :made}, 40}
+{{50, 80}, {60, 80}, 70}
+{90, 100}

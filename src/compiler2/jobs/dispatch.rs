@@ -135,7 +135,7 @@ pub(super) fn plan_entry_dispatch(
             super::body::collect_local_pattern_requirements(
                 world,
                 tel,
-                source.namespace,
+                source.namespace(),
                 user,
                 source.owner,
                 pattern,
@@ -147,7 +147,7 @@ pub(super) fn plan_entry_dispatch(
     for call in collect_guard_calls_in_guards(&surface)
         .map_err(|span| emit_entry_guard_error(tel, world, function, span, "are not dispatch-pure"))?
     {
-        let callee = resolve_guard_callee(world, tel, source.namespace, user, &call)?;
+        let callee = resolve_guard_callee(world, tel, source.namespace(), user, &call)?;
         require_guard_callee(world, tel, callee, &mut reads, &mut waits)?;
     }
     if is_type_predicate(world, function) {
@@ -165,7 +165,7 @@ pub(super) fn plan_entry_dispatch(
     let (module, name) = denotation.elixir_module_and_name();
     let no_clause = LastResort::function_clause(module, name, denotation.arity as u32);
     let source_patterns = entry_source_patterns(world, function, &source, &surface).raising(no_clause);
-    let namespace = source.namespace;
+    let namespace = source.namespace();
     let fn_span = surface.span;
     let mut resolver = super::super::dispatch::SourcePatternResolver {
         world,
@@ -271,7 +271,7 @@ fn collect_requirements(
         }
         return Ok(());
     }
-    let namespace = source.namespace;
+    let namespace = source.namespace();
     let user = BareUser {
         module: source.owner_module,
         function,
@@ -340,7 +340,7 @@ fn only_aborts(world: &mut World, function: FunctionId, visiting: &mut Vec<Funct
     if surface.clauses.is_empty() || visiting.contains(&function) {
         return Some(false);
     }
-    let namespace = source.namespace;
+    let namespace = source.namespace();
     let surface = Rc::clone(surface);
     visiting.push(function);
     let mut verdict = Some(true);
@@ -413,7 +413,7 @@ fn build_guard_dispatch(
         cache.insert(function, callee.clone());
         return Ok(callee);
     }
-    let namespace = source.namespace;
+    let namespace = source.namespace();
     let surface = surface.clone();
     stack.push(function);
     let mut resolver = super::super::dispatch::SourcePatternResolver {

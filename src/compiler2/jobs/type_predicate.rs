@@ -138,7 +138,7 @@ fn publish(
         .function_source(function)
         .expect("a type predicate is read from a noted source")
         .clone();
-    let namespace = source.namespace;
+    let namespace = source.namespace();
     let user = BareUser {
         module: source.owner_module,
         function,

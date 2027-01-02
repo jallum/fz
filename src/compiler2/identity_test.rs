@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use super::super::identity::DeclaredCallableKind;
+use super::super::identity::{ClauseScopes, DeclaredCallableKind};
 use super::super::quoted_surface::ScopeSurface;
 use super::super::{
     CodeMap, CodeState, FunctionBody, FunctionMap, FunctionSource, FunctionState, Horizon, ModuleId, ModuleMap,
@@ -206,7 +206,7 @@ fn compiler2_identity_maps_promote_placeholders_and_preserve_reverse_lookup() {
         FunctionSource {
             owner: source_owner,
             owner_module: math_def,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -215,7 +215,7 @@ fn compiler2_identity_maps_promote_placeholders_and_preserve_reverse_lookup() {
         FunctionSource {
             owner: source_owner,
             owner_module: math_def,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -228,7 +228,7 @@ fn compiler2_identity_maps_promote_placeholders_and_preserve_reverse_lookup() {
         FunctionSource {
             owner: source_owner,
             owner_module: math_def,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -237,7 +237,7 @@ fn compiler2_identity_maps_promote_placeholders_and_preserve_reverse_lookup() {
         FunctionSource {
             owner: source_owner,
             owner_module: math_def,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -376,7 +376,7 @@ fn compiler2_function_definition_revisions_track_semantic_content_not_transport(
         FunctionSource {
             owner: source_owner,
             owner_module: ModuleId::GLOBAL,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -385,7 +385,7 @@ fn compiler2_function_definition_revisions_track_semantic_content_not_transport(
         FunctionSource {
             owner: source_owner,
             owner_module: ModuleId::GLOBAL,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -398,7 +398,7 @@ fn compiler2_function_definition_revisions_track_semantic_content_not_transport(
         FunctionSource {
             owner: source_owner,
             owner_module: ModuleId::GLOBAL,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -407,7 +407,7 @@ fn compiler2_function_definition_revisions_track_semantic_content_not_transport(
         FunctionSource {
             owner: source_owner,
             owner_module: ModuleId::GLOBAL,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -420,7 +420,7 @@ fn compiler2_function_definition_revisions_track_semantic_content_not_transport(
         FunctionSource {
             owner: source_owner,
             owner_module: ModuleId::GLOBAL,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -429,7 +429,7 @@ fn compiler2_function_definition_revisions_track_semantic_content_not_transport(
         FunctionSource {
             owner: source_owner,
             owner_module: ModuleId::GLOBAL,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -521,7 +521,7 @@ fn compiler2_re_noting_a_defined_function_preserves_the_defined_state() {
         FunctionSource {
             owner: source_owner,
             owner_module: ModuleId::GLOBAL,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -530,7 +530,7 @@ fn compiler2_re_noting_a_defined_function_preserves_the_defined_state() {
         FunctionSource {
             owner: source_owner,
             owner_module: ModuleId::GLOBAL,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -545,7 +545,7 @@ fn compiler2_re_noting_a_defined_function_preserves_the_defined_state() {
         FunctionSource {
             owner: source_owner,
             owner_module: ModuleId::GLOBAL,
-            namespace,
+            scopes: namespace.into(),
             capture_params: Vec::new(),
             variadic: false,
             type_predicate: None,
@@ -593,7 +593,7 @@ fn compiler2_define_function_updates_a_re_noted_surface_when_expansion_changes()
             FunctionSource {
                 owner: source_owner,
                 owner_module: ModuleId::GLOBAL,
-                namespace,
+                scopes: namespace.into(),
                 capture_params: Vec::new(),
                 variadic: false,
                 type_predicate: None,
@@ -602,7 +602,7 @@ fn compiler2_define_function_updates_a_re_noted_surface_when_expansion_changes()
             FunctionSource {
                 owner: source_owner,
                 owner_module: ModuleId::GLOBAL,
-                namespace,
+                scopes: namespace.into(),
                 capture_params: Vec::new(),
                 variadic: false,
                 type_predicate: None,
@@ -619,7 +619,7 @@ fn compiler2_define_function_updates_a_re_noted_surface_when_expansion_changes()
             FunctionSource {
                 owner: source_owner,
                 owner_module: ModuleId::GLOBAL,
-                namespace,
+                scopes: namespace.into(),
                 capture_params: Vec::new(),
                 variadic: false,
                 type_predicate: None,
@@ -635,7 +635,7 @@ fn compiler2_define_function_updates_a_re_noted_surface_when_expansion_changes()
             FunctionSource {
                 owner: source_owner,
                 owner_module: ModuleId::GLOBAL,
-                namespace,
+                scopes: namespace.into(),
                 capture_params: Vec::new(),
                 variadic: false,
                 type_predicate: None,
@@ -644,7 +644,7 @@ fn compiler2_define_function_updates_a_re_noted_surface_when_expansion_changes()
             FunctionSource {
                 owner: source_owner,
                 owner_module: ModuleId::GLOBAL,
-                namespace,
+                scopes: namespace.into(),
                 capture_params: Vec::new(),
                 variadic: false,
                 type_predicate: None,
@@ -923,4 +923,23 @@ fn a_key_minted_from_inputs_holds_no_seat_in_a_cycle() {
     let key = ActivationKey::from_inputs(root, function, &[int], &mut types);
 
     assert_eq!(key.seat, None, "an activation nobody entered holds no seat");
+}
+
+#[test]
+fn a_definitions_item_reads_the_namespace_it_was_written_in() {
+    let mut world = super::super::World::new();
+    let first = world.prelude_head();
+    let module = world.reference_module(crate::modules::identity::ModuleName::parse_dotted("App.Tools").unwrap());
+    let second = world.bind_namespace(first, "Tools", NamespaceSymbol::Module(module));
+    let third = world.bind_namespace(second, "Kit", NamespaceSymbol::Module(module));
+
+    let mut scopes = ClauseScopes::from(first);
+    scopes.move_to(1, first);
+    assert!(scopes.is_one(), "a clause joining from the same scope moves nothing");
+
+    scopes.move_to(2, second);
+    scopes.move_to(5, third);
+    assert!(!scopes.is_one());
+    let read = (0..7).map(|item| scopes.at(item)).collect::<Vec<_>>();
+    assert_eq!(read, [first, first, second, second, second, third, third]);
 }

@@ -549,6 +549,7 @@ fn body(tel: &ConfiguredTelemetry, src: &str) -> TypeExprBody {
 fn spec_when(tel: &ConfiguredTelemetry, params: &[&str], result: &str, constraints: &[(&str, &str)]) -> SpecDecl {
     SpecDecl {
         name: "f".to_string(),
+        item: 0,
         param_body_tokens: params.iter().map(|param| body(tel, param)).collect(),
         result_body_tokens: body(tel, result),
         constraints: constraints
