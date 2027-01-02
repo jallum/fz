@@ -1568,6 +1568,31 @@ fn a_clause_rid_of_an_idle_negative_is_carved_with_its_siblings() {
     assert_eq!(joined, carved, "one union of pairs, one carving, one id");
 }
 
+/// A negative that the union's other clauses give back takes nothing from the
+/// union, so the union is the clause without it: `{:l, int} ∨ ({any, any} \
+/// {:l, int} \ {:l, :inf})` is `{any, any} \ {:l, :inf}`, one set, one id.
+#[test]
+fn a_negative_the_siblings_give_back_is_dropped_from_the_union() {
+    let mut t = Types::new();
+    let (any, int) = (t.any(), t.int());
+    let (limit, infinity) = (t.atom_lit("limit"), t.atom_lit("infinity"));
+    let pair = t.tuple(&[any, any]);
+    let limit_int = t.tuple(&[limit, int]);
+    let limit_infinity = t.tuple(&[limit, infinity]);
+    let without_infinity = t.difference(pair, limit_infinity);
+    let without_both = t.difference(without_infinity, limit_int);
+    let given_back = t.union(limit_int, without_both);
+
+    assert!(t.is_equivalent(&given_back, &without_infinity));
+    assert_eq!(
+        given_back,
+        without_infinity,
+        "one set, one id: {} vs {}",
+        t.display(&given_back),
+        t.display(&without_infinity)
+    );
+}
+
 /// A subtracted shape that allows every value at a key, present or absent,
 /// says nothing about that key, however "every value" is written: a function
 /// type beside everything it is not is every value under a second identity.
