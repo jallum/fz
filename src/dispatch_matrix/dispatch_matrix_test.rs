@@ -994,7 +994,7 @@ fn pattern_row_with_guard_preconditions(
 ) -> PatternRow<Ty> {
     PatternRow {
         patterns: patterns.into_iter().map(sp).collect(),
-        preconditions,
+        preconditions: vec![preconditions],
         guard: Some(sp(guard)),
         target: RowTarget::Body(body_id),
     }

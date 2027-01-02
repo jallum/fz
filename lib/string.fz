@@ -1150,6 +1150,7 @@ defmodule String do
 
   """
   @spec to_float(binary) :: float
+  @spec to_float(any) :: no_return()
   def to_float(s), do: :erlang.binary_to_float(s)
 
   @doc """

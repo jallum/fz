@@ -15,6 +15,8 @@ defmodule Integer do
   """
   @spec to_string(integer) :: binary
   def to_string(i) when is_integer(i), do: fz_integer_to_binary(i)
+
+  @spec to_string(any) :: no_return()
   def to_string(_),
     do: __raise__(%ArgumentError{message: "errors were found at the given arguments:\n\n  * 1st argument: not an integer\n"}, :badarg)
 

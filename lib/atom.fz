@@ -21,6 +21,8 @@ defmodule Atom do
   """
   @spec to_string(atom) :: binary
   def to_string(a) when is_atom(a), do: fz_atom_to_binary(a)
+
+  @spec to_string(any) :: no_return()
   def to_string(_),
     do: __raise__(%ArgumentError{message: "errors were found at the given arguments:\n\n  * 1st argument: not an atom\n"}, :badarg)
 

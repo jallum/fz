@@ -551,6 +551,7 @@ pub enum LoweredBody {
         entries: Vec<LoweredEntry>,
         generated: Vec<FunctionId>,
         tables: BodyTables,
+        handlers: Vec<LocalHandler>,
         /// One past the largest value id the function's lowering allocated.
         value_count: usize,
         /// The function's entry plan: the decision that hands each clause the
@@ -616,6 +617,7 @@ impl LoweredBody {
             entries,
             generated,
             tables,
+            handlers: Vec::new(),
             value_count,
             entry_plan: None,
         }
@@ -1698,3 +1700,12 @@ impl BodyState {
 #[cfg(test)]
 #[path = "body_test.rs"]
 mod body_test;
+
+/// Only calls lowered from the protected expression have a local handler.
+/// Calls in else, rescue, catch and after are outside this interval.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalHandler {
+    pub(crate) sites: std::ops::Range<u32>,
+    pub(crate) rescue: HandlerBinds,
+    pub(crate) reasons: Vec<Option<String>>,
+}

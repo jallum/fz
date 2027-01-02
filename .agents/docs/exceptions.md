@@ -582,8 +582,23 @@ def atom_to_binary(atom, encoding) when is_atom(atom) and is_encoding(encoding),
 `decode_declared_failure` (`src/compiler2/quoted_function.rs`) reads the tail,
 and `failure_clause` (`src/compiler2/bad_arguments.rs`) adds a last clause to
 the function that raises `Exception` with `reason` through `__raise__/2`. A
-function declares `raises:` on one clause, the one whose guard states its
-domain; a `message:` is refused, since the message is derived. The guard's
+function can also state the failure as a separate final catch-all after one
+guarded definition. The catch-all supplies the admission spec and the guarded
+definition supplies the argument tests and names.
+
+```elixir
+@spec copy(binary(), integer()) :: binary()
+def copy(subject, n) when is_binary(subject) and is_integer(n) and n >= 0,
+  do: fz_binary_copy(subject, n)
+
+@spec copy(any(), any()) :: no_return()
+def copy(_, _), raises: ArgumentError, reason: :badarg
+```
+
+An explicit `any()` fallback accepts calls outside the successful domain.
+A generated failure for a guarded `raises:` declaration adds no input spec.
+Only one declaration can provide the failure, and the compiler derives the
+message from the guard. The guard's
 conjuncts are the failure's wording: a call to a test of one argument gives
 that argument the wording of the one table `WORDINGS`, and any other conjunct
 is a range, judged once the tests of the arguments it names have passed. The
@@ -594,8 +609,8 @@ line per failed argument.
 A declared definition's failure is a synthesized final clause, not a dispatch
 last resort: the clause builds the message from the call's arguments, and a
 last resort (`LastResort::declared`) carries only fixed text, which cannot say
-which argument failed which test. The `@spec` alone fixes the domain, so the
-clause widens nothing: a call the `@spec` refuses is refused when compiled.
+which argument failed which test. Only an authored spec widens the domain. A call outside every declared
+input domain is still refused at compile time.
 `send/2` tests `is_destination`, its own test, because "invalid destination"
 is true of no other test.
 
@@ -1185,3 +1200,17 @@ types).
 - `fixtures/00890` through `fixtures/00892` — a program that only throws, an
   uncaught library exception worded by its module, and one handler receiving
   each kind.
+
+### A call that can only reach a declared argument failure
+
+`type/always-raises` is a warning. For example, a call to the two-clause
+`copy/2` above through the library wrapper `def copy(b), do: copy(b, 1)` with the argument
+`:oops` points at that atom. It shows the successful guard, the fallback
+and the forwarding step. This warning applies inside a matching local handler. An unhandled proven failure is a compile error.
+
+`world/failure_warnings.rs` checks the executable activations of each source
+call. They must agree on a single reachable declared failure and an argument
+disjoint from the successful domain. An unanswered call, a recursive cycle,
+a `no_return()` annotation or an ordinary raise supplies no such proof.
+A wrapper can pass blame back to its caller when it forwards a parameter
+unchanged in a direct tail call with only constants and parameters.

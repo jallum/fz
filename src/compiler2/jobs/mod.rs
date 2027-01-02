@@ -253,6 +253,7 @@ impl Job {
             Job::DeriveRuntimeDemand(executable) => {
                 settled_uses(runtime_demand::derive_runtime_demand_gates(world, executable))
             }
+            Job::PlanEntryDispatch(function_id) => current_uses(dispatch::entry_gate(world, *function_id)),
             Job::LowerFunction(function_id) => current_uses(body::lower_function_gates(world, *function_id)),
             Job::DeriveFunctionContract(function_id) => current_uses(
                 world
@@ -269,7 +270,6 @@ impl Job {
             | Job::DefineModuleInterface(_)
             | Job::DeriveTypeDef(_)
             | Job::ReifyGuardDispatch(_)
-            | Job::PlanEntryDispatch(_)
             | Job::SeedActivation(_)
             | Job::DeriveCallableConstructionTargets(_)
             | Job::DeriveUnseenCaller(_) => Vec::new(),

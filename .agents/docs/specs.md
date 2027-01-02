@@ -35,13 +35,21 @@ Compiler2 owns the active contract path:
 - `true`, `false` and `nil` in type position are the atom literals of those
   names (`TypeExpr::AtomLit`), as in Elixir's typespecs, so `@spec f(x) :: true`
   promises exactly `true`. `boolean` is the builtin `true | false`.
-- A `@spec` written directly above a clause is that clause's own contract: the
-  clause carries it (`FnClause::specs`, a list because overloads may stack
-  above one clause) and the function-wide set (`FunctionSurface`'s attribute list) still
-  lists every spec. `FunctionContract::apply` reads the function-wide set, so a
-  call site still takes the union over every arrow its row matches; the
-  per-clause attachment is what a type predicate is recognised from (see
-  [`pattern-matching`](pattern-matching.md), "Type predicates").
+- A `@spec` starts a group of clauses for the same function and arity. Each
+  successive clause inherits the group's declarations until a new spec starts a
+  group. Stacked overloads form alternative complete argument rows. An inherited
+  spec resolves names in the namespace where it was written.
+- Entry dispatch applies supported parameter types as ordinary matrix
+  questions once the declared contract is available. When a guard proves a
+  whole overload, the other alternatives add no arms for that clause. Static
+  proof can remove the remaining questions. A failed question tries the next
+  eligible clause. If none match, dispatch raises `FunctionClauseError`.
+  The prototype checks scalar domains and selected whole value kinds. It
+  leaves nested element and field types unproved when no exact test is emitted.
+- Entry planning reports `spec/guard-conflict` for a clause with a single spec
+  and a single tested parameter when the parameter test makes its pattern or
+  guard impossible. The diagnostic points to the clause and its controlling
+  spec. This check currently runs when entry dispatch is demanded.
 - `dynamic` is also `any`. A typespec's `dynamic()` is the statically unknown
   type, and a spec check treats it as `term()`, as Erlang's typespec reference
   says Dialyzer does. `dynamic(T)` is not a typespec, in Elixir or here.
@@ -303,13 +311,14 @@ Compiler2 owns the active contract path:
   two shapes apart and it masked the partial join above, since dropping a
   `{:done, []}` rung's binding suppressed the claim without saying why it was
   wrong.
-- A caller reads what the body returned. The return a `@spec` declares is a
-  claim that nothing has proved, so it never narrows or fills in the type of a
-  call. Under `@spec trim(binary) :: binary`, a last clause `def trim(b), do: b`
-  handed a value of unknown type returns a value of unknown type: with `1` it
-  answers `1`, and `is_binary/1` of the answer is tested and is false, as in
-  Elixir (`fixtures/02473_*`). A body that returns a literal outside its spec
-  answers with that literal (`fixtures/02474_*`, `fixtures/02475_*`).
+- A caller reads what the body returned. A declaration of a result never
+  narrows or fills in the observed return type. For example, a binary spec
+  on `trim/1` gives its clause group an entry question for a value of unknown
+  type. A binary that passes the question enters the body and the caller
+  reads the body's result. If an integer arrives and no clause can accept it,
+  dispatch raises `FunctionClauseError`. A zero-argument function can still
+  return a value outside its declared result type, and the caller sees that
+  value.
 - An extern activation's return evidence is its `FunctionContract` applied to
   the activation's row: an extern has no body to observe, so its declaration is the
   only witness of what it returns. A value outside the declared domain makes
@@ -374,14 +383,14 @@ Compiler2 owns the active contract path:
   `defp name/arity` under `lib/` and requires a matching `@spec name/arity`,
   while activated fixtures prove those declared domains remove the warnings
   without hiding genuine user fallthroughs.
-- Kernel arithmetic (`+ - * / % div rem`, unary `+` and `-`) is fully specced in
-  `lib/kernel.fz`, so provably non-numeric operands at
-  a user callsite (e.g. `:bad + 1`) are fatal compile-time spec violations on
-  every path. Each ends in a default clause outside its `@spec`
-  (`def _left + _right, do: arithmetic_error()`): the contract is the `@spec`,
-  so the clause adds no refusal and no result type (it returns `none`), and an
-  operand known only at runtime that is not a number reaches it and raises
-  `ArithmeticError` instead of a clause miss or a trap in a typed extern.
+- A successful group and a fallback group have separate contracts. For
+  example, the arithmetic clauses in `lib/kernel.fz` finish with
+  `@spec any + any :: no_return()` on the clause that raises
+  `ArithmeticError`. Otherwise it would inherit the preceding numeric specs
+  and an unknown non-number would miss that clause too. A wrapper such as
+  `:binary.copy/1` declares both rows on its one forwarding clause so the
+  underlying operation can explain bad inputs. In `:binary.copy/2` the
+  explicit `raises:` fallback reuses the successful guard for formatting.
   `send/2` is specced `(pid, t)`: the receiver is a pid, gotten
   from `self()` or `spawn`, and an integer such as `send(1, msg)` is rejected
   the same way.
@@ -409,3 +418,46 @@ cargo test --test fixture_matrix 00605_libc_abs_arg_outside_declared_domain  # e
 cargo test --lib compiler2::contract_test::extern_row_outside_its_declared_contract_is_a_spec_violation
 cargo test --lib compiler2::contract_test::variadic_extern_violation_names_the_tail_domain_past_the_fixed_params
 ```
+
+### Proving an argument failure
+
+A separate error operation such as `unwrap({:error, reason})` can have a
+`no_return()` row of its own. A catch-all like `any + any` instead covers
+the successful inputs too. Only the latter supplies evidence for a refusal.
+The known inputs must exclude every returning row and the reached body must
+also have answered that it never returns. Another argument of type `any()`
+cannot invalidate a proof about a known argument.
+
+The refusal uses the existing per-target proof. A matching local handler
+changes a proven raise into a warning. The protected call range excludes
+the handler, else, after, and separately lowered functions. The proof reads
+the exception and reason at the reached raise, following unique
+non-returning calls. A bare rescue, a rescue naming the exception, or an
+unguarded catch matching the error and its atom reason can handle it.
+
+### When a mixed argument warrants a warning
+
+`type/possible-argument-error` points to an operand that can reach a call
+with both an accepted and an incompatible type. For example, in
+`@spec increment(integer() | atom()) :: integer()` followed by
+`def increment(x), do: x + 1`, an unknown input that passes the spec
+still includes atoms. The warning points to `x` and names the excluded
+alternative. A narrower caller or a test can remove it. An unknown
+`any()` from a mailbox provides no specific bad alternative. Checking a
+message after receipt preserves mailbox order. Moving a test into a
+receive head can leave the message queued.
+
+The check reads executable facts after settlement. A type difference by
+itself can be an artifact of lost precision. Require a declared parameter
+that includes the alternative, a reached incoming value at a join, or an
+independently selectable returning clause. For the last case the producer's
+entry dispatch must distinguish the inputs at this call. A shared return
+that includes `:short` for other calls is insufficient. A non-returning
+row covering the returning domain describes the catch-all, while a distinct
+error variant remains an intentional input.
+
+The check currently diagnoses source calls with one callee identity.
+Protocol obligations, variadic arrows and unresolved alternatives require
+other evidence. The existing source-owner restriction for joined runtime
+library bodies applies. The warning does not alter entry dispatch, exception
+delivery or inferred returns.

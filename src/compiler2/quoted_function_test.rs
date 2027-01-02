@@ -1158,6 +1158,32 @@ fn a_spec_above_a_clause_is_that_clauses_spec_and_stays_in_the_functions_set() {
 }
 
 #[test]
+fn successive_clauses_inherit_their_groups_specs_until_the_next_declaration() {
+    let source = r#"
+def scale(:auto), do: 1.0
+@spec scale(integer()) :: float()
+def scale(0), do: 0.0
+def scale(n) when is_integer(n), do: n * 1.5
+@spec scale(float()) :: float()
+def scale(n) when is_float(n), do: n
+def scale(_), do: 0.0
+"#;
+    let (root, sources) = grouped_function_root("scale.fz", source);
+    let surface = derive_function_surface(&root, &sources).expect("derive function surface");
+    let [before, zero, integer, float, fallback] = surface.clauses.as_slice() else {
+        panic!("all five clauses belong to scale/1");
+    };
+
+    assert!(before.specs.is_empty(), "a later spec does not attach backwards");
+    assert_eq!(zero.specs.len(), 1);
+    assert_eq!(integer.specs, zero.specs);
+    assert_eq!(float.specs.len(), 1);
+    assert_ne!(float.specs, zero.specs);
+    assert_eq!(fallback.specs, float.specs);
+    assert_eq!(surface.specs.len(), 2, "each spec is declared once");
+}
+
+#[test]
 fn overloaded_specs_above_one_clause_all_belong_to_it() {
     let source = "@spec twice(integer) :: integer\n@spec twice(float) :: float\ndef twice(x), do: x * 2\n";
     let (root, sources) = grouped_function_root("twice.fz", source);
@@ -1414,4 +1440,37 @@ fn an_anonymous_function_without_clauses_is_refused() {
         "{error}"
     );
     assert_eq!(error.to_string(), "an anonymous function needs at least one clause");
+}
+
+#[test]
+fn a_separate_raises_clause_uses_the_guard_for_wording_and_its_own_spec_for_admission() {
+    let source = r#"
+@spec copy(binary(), integer()) :: binary()
+def copy(subject, n) when is_binary(subject) and is_integer(n) and n >= 0, do: subject
+@spec copy(any(), any()) :: no_return()
+def copy(_, _), raises: ArgumentError, reason: :badarg
+"#;
+    let (root, sources) = grouped_function_root("copy.fz", source);
+    let surface = derive_function_surface(&root, &sources).expect("derive explicit fallback");
+    let [success, failure] = surface.clauses.as_slice() else {
+        panic!("the fallback is the final clause");
+    };
+    assert_eq!(failure.specs.len(), 1);
+    assert_ne!(failure.specs, success.specs);
+    assert!(failure.guard.is_none());
+    assert!(failure.span.start > success.span.end);
+    assert!(matches!(failure.body.node, Expr::Call(..)));
+}
+
+#[test]
+fn a_separate_raises_clause_must_be_the_last_clause() {
+    let source = r#"
+def copy(b) when is_binary(b), do: b
+@spec copy(any()) :: no_return()
+def copy(_), raises: ArgumentError, reason: :badarg
+def copy(:late), do: :late
+"#;
+    let (root, sources) = grouped_function_root("copy.fz", source);
+    let error = derive_function_surface(&root, &sources).unwrap_err();
+    assert!(error.to_string().contains("last clause"), "{error}");
 }

@@ -1178,19 +1178,33 @@ impl<TypeHandle: Clone + Eq + Hash> PatternDispatchProducer<TypeHandle> {
                 resolver,
             )?;
         }
-        for (subject_ref, ty) in &row.preconditions {
-            let subject = self.subject_id(subject_ref)?;
-            questions.push(RegionQuestion::type_region(subject, ty.clone()));
-        }
         let mut bound: HashMap<Var, SubjectId> = HashMap::default();
         for binding in &bindings {
             bound.insert(binding.name.clone(), binding.source);
         }
-        let ways = match &row.guard {
+        let guard = match &row.guard {
             Some(guard) => self.admit_guard(guard, &bound, resolver)?,
             None => Alternatives::single(Conjunction::default()),
-        }
-        .after(&questions);
+        };
+        let ways = if row.preconditions.is_empty() {
+            guard.after(&questions)
+        } else {
+            let alternatives = row
+                .preconditions
+                .iter()
+                .map(|preconditions| {
+                    let mut prefix = questions.clone();
+                    for (subject_ref, ty) in preconditions {
+                        let question = RegionQuestion::type_region(self.subject_id(subject_ref)?, ty.clone());
+                        if !prefix.contains(&question) {
+                            prefix.push(question);
+                        }
+                    }
+                    Ok(prefix)
+                })
+                .collect::<Result<Vec<_>, SourcePatternError>>()?;
+            guard.after_alternatives(&alternatives)
+        };
         if self.clause_facts.is_some() {
             let body = body.ok_or(SourcePatternError::UnsupportedGuardExpr)?;
             let answer = self.admit_body(body, &bound, resolver)?;

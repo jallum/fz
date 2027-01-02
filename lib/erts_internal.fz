@@ -18,8 +18,9 @@ defmodule :erts_internal do
   when no keys remain. Raises `ArgumentError` when a key is not in the map or
   the list is improper.
 
-  Raises `ArgumentError` when `map` is not a map, when `path` is not an integer
-  from 0 to the map's size, or when the third argument is not `:iterator`.
+  Raises `ArgumentError` when `map` is not a map, when `path` is neither a key list
+  nor an integer from 0 to the map's size, or when the third argument is not
+  `:iterator`.
 
   ## Examples
 
@@ -35,7 +36,11 @@ defmodule :erts_internal do
     do: fz_map_next_batch(map, path)
 
   def map_next(path, map, :iterator) when is_integer(path) and is_map(map) and path == map_size(map), do: :none
+
+  @spec map_next([any], map, :iterator) :: {any, any, any} | :none
   def map_next(path, map, :iterator) when is_list(path) and is_map(map), do: ordered_batch(path, map, 32)
+
+  @spec map_next(any, any, any) :: no_return()
   def map_next(_path, _map, _mode), do: :erlang.error(:badarg)
 
   # An ordered iterator's batch: the next entries of the key list `path`, each

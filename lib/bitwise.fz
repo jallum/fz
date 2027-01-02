@@ -35,6 +35,7 @@ defmodule Bitwise do
   """
   @doc guard: true
   @spec bnot(integer) :: integer
+  @spec bnot(any) :: no_return()
   def bnot(expr), do: :erlang.bnot(expr)
 
   @doc """
@@ -50,6 +51,7 @@ defmodule Bitwise do
   """
   @doc guard: true
   @spec band(integer, integer) :: integer
+  @spec band(any, any) :: no_return()
   def band(left, right), do: :erlang.band(left, right)
 
   @doc """
@@ -67,6 +69,7 @@ defmodule Bitwise do
   """
   @doc guard: true
   @spec integer &&& integer :: integer
+  @spec any &&& any :: no_return()
   def left &&& right, do: :erlang.band(left, right)
 
   @doc """
@@ -82,6 +85,7 @@ defmodule Bitwise do
   """
   @doc guard: true
   @spec bor(integer, integer) :: integer
+  @spec bor(any, any) :: no_return()
   def bor(left, right), do: :erlang.bor(left, right)
 
   @doc """
@@ -99,6 +103,7 @@ defmodule Bitwise do
   """
   @doc guard: true
   @spec integer ||| integer :: integer
+  @spec any ||| any :: no_return()
   def left ||| right, do: :erlang.bor(left, right)
 
   @doc """
@@ -114,6 +119,7 @@ defmodule Bitwise do
   """
   @doc guard: true
   @spec bxor(integer, integer) :: integer
+  @spec bxor(any, any) :: no_return()
   def bxor(left, right), do: :erlang.bxor(left, right)
 
   @doc """
@@ -138,6 +144,7 @@ defmodule Bitwise do
   """
   @doc guard: true
   @spec bsl(integer, integer) :: integer
+  @spec bsl(any, any) :: no_return()
   def bsl(left, right), do: :erlang.bsl(left, right)
 
   @doc """
@@ -164,6 +171,7 @@ defmodule Bitwise do
   """
   @doc guard: true
   @spec integer <<< integer :: integer
+  @spec any <<< any :: no_return()
   def left <<< right, do: :erlang.bsl(left, right)
 
   @doc """
@@ -188,6 +196,7 @@ defmodule Bitwise do
   """
   @doc guard: true
   @spec bsr(integer, integer) :: integer
+  @spec bsr(any, any) :: no_return()
   def bsr(left, right), do: :erlang.bsr(left, right)
 
   @doc """
@@ -214,5 +223,6 @@ defmodule Bitwise do
   """
   @doc guard: true
   @spec integer >>> integer :: integer
+  @spec any >>> any :: no_return()
   def left >>> right, do: :erlang.bsr(left, right)
 end

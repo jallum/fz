@@ -1,3 +1,4 @@
-{1, false, true}
+trim rejected the integer
+"ok"
 {:oops, false, true}
-{"s", false, true}
+two rejected the binary

@@ -65,7 +65,8 @@ fn clause(arity: usize, guard: Option<Expr>, body: Expr) -> FnClause {
         params: params(arity),
         guard: guard.map(sp),
         body: sp(body),
-        specs: Vec::new(),
+        specs: Default::default(),
+        declared_failure: None,
         span: crate::source::Span::DUMMY,
     }
 }
@@ -73,10 +74,12 @@ fn clause(arity: usize, guard: Option<Expr>, body: Expr) -> FnClause {
 fn row(arity: usize, annotated: &[(u32, Ty)], body_id: PatternBodyId) -> PatternRow<Ty> {
     PatternRow {
         patterns: params(arity),
-        preconditions: annotated
-            .iter()
-            .map(|(index, ty)| (PatternSubjectRef::Input(*index), *ty))
-            .collect(),
+        preconditions: vec![
+            annotated
+                .iter()
+                .map(|(index, ty)| (PatternSubjectRef::Input(*index), *ty))
+                .collect(),
+        ],
         guard: None,
         target: RowTarget::Body(body_id),
     }
@@ -193,6 +196,7 @@ fn partial_helper(ty: Ty) -> PatternGuardDispatch<Ty> {
 
 struct Helpers {
     int: Ty,
+    float: Ty,
     is_int: Rc<PatternGuardDispatch<Ty>>,
     is_float: Rc<PatternGuardDispatch<Ty>>,
     only_int: Rc<PatternGuardDispatch<Ty>>,
@@ -213,6 +217,7 @@ impl Helpers {
         let float = types.float();
         Self {
             int,
+            float,
             is_int: Rc::new(predicate_helper(1, &[(0, int)])),
             is_float: Rc::new(predicate_helper(1, &[(0, float)])),
             only_int: Rc::new(partial_helper(int)),
@@ -249,7 +254,7 @@ impl Helpers {
     fn plan(&self, patterns: Vec<Pattern>, preconditions: Vec<(PatternSubjectRef, Ty)>, guard: Expr) -> Plan {
         let row = PatternRow {
             patterns: patterns.into_iter().map(sp).collect(),
-            preconditions,
+            preconditions: vec![preconditions],
             guard: Some(sp(guard)),
             target: RowTarget::Body(0),
         };
@@ -314,13 +319,42 @@ fn a_guard_that_is_a_type_predicate_builds_the_row_a_typed_parameter_builds() {
     let guarded = guard_over_x(&helpers, call("is_int", vec![var("x")]));
     let typed = helpers.plan_of_row(PatternRow {
         patterns: vec![sp(x())],
-        preconditions: vec![(PatternSubjectRef::Input(0), helpers.int)],
+        preconditions: vec![vec![(PatternSubjectRef::Input(0), helpers.int)]],
         guard: None,
         target: RowTarget::Body(0),
     });
 
     assert_eq!(guarded.graph, typed.graph, "the call unfolds into the type question");
     assert!(guarded.guards.is_empty(), "nothing is left of the guard");
+}
+
+#[test]
+fn a_guard_proving_one_overload_does_not_multiply_dispatch_arms() {
+    let helpers = Helpers::new();
+    let mut overloaded = row(1, &[(0, helpers.int)], 0);
+    overloaded.patterns = vec![sp(x())];
+    overloaded.guard = Some(sp(call("is_int", vec![var("x")])));
+    overloaded
+        .preconditions
+        .push(vec![(PatternSubjectRef::Input(0), helpers.float)]);
+    let plan = helpers.plan_of_row(overloaded);
+    let guarded = guard_over_x(&helpers, call("is_int", vec![var("x")]));
+    assert_eq!(plan.source_matrix.arms.len(), 1);
+    assert_eq!(plan.graph, guarded.graph);
+}
+
+#[test]
+fn proving_the_first_argument_keeps_both_alternatives_for_the_second() {
+    let helpers = Helpers::new();
+    let mut overloaded = row(2, &[(0, helpers.int), (1, helpers.int)], 0);
+    overloaded.patterns[0] = sp(x());
+    overloaded.guard = Some(sp(call("is_int", vec![var("x")])));
+    overloaded.preconditions.push(vec![
+        (PatternSubjectRef::Input(0), helpers.int),
+        (PatternSubjectRef::Input(1), helpers.float),
+    ]);
+    let plan = helpers.plan_of_row(overloaded);
+    assert_eq!(plan.source_matrix.arms.len(), 2);
 }
 
 #[test]
