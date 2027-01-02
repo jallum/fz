@@ -44,7 +44,7 @@ use super::env_projection::{self, CallSite};
 use super::identity::{
     ActivationKey, CycleSeat, DeclaredCallableKind, ExecutableKey, ExecutableNeed, ExpandedFunctionSourceMap,
     FunctionBody, FunctionId, FunctionMap, FunctionRef, FunctionSource, KeySlot, ModuleId, ModuleMap, ModuleSourceKind,
-    ModuleState, NameableModules, NotedTypeDecl, Raisable, Raised, RootEntry, RootId, RootKind, RootMap,
+    ModuleState, NameableModules, NotedCallback, NotedTypeDecl, Raisable, Raised, RootEntry, RootId, RootKind, RootMap,
     SourceDeclarationMap, SourceDeclarations, TypeDeclMap, TypeName, TypeRefMap,
 };
 use super::incoming_inputs::{IncomingInputSource, IncomingInputSources, InputSlot, ReturnReceiver, ReturnReceivers};
@@ -76,9 +76,7 @@ use super::semantic::{
 };
 use super::source::{QuotedSourceBuilder, QuotedSourceError, QuotedSourceRoot};
 use super::source_publish::first_clause_span;
-use super::structdef::{
-    StructDef, StructDefMap, StructExpectationMap, StructFieldExpectation, StructReferenceExpectation,
-};
+use super::structdef::{StructDef, StructDefMap, StructExpectationMap, StructReferenceExpectation};
 use super::transport::{
     BoundaryDescr, BoundaryId, CallableDescr, CallableId, LaneDescr, LaneId, ShapeDescr, ShapeId, TransportLayout,
     TransportStore,
@@ -2133,6 +2131,25 @@ impl World {
     /// `FactKey::StructDefined(module)` first (see `jobs::types::derive_type_def`).
     pub(crate) fn struct_def_fields(&self, module: ModuleId) -> Option<&[String]> {
         self.struct_defs.get(module).map(|def| def.fields.as_slice())
+    }
+
+    /// What to say of each of `written` that `module`'s struct does not
+    /// declare. Only a published struct can answer.
+    pub(crate) fn undeclared_struct_fields<'a>(
+        &self,
+        module: ModuleId,
+        written: impl Iterator<Item = &'a str>,
+    ) -> Vec<String> {
+        let Some(declared) = self.struct_def_fields(module) else {
+            return Vec::new();
+        };
+        written
+            .filter(|field| !declared.iter().any(|declared| declared == field))
+            .map(|field| {
+                let name = self.diagnosed_module_name(module);
+                format!("struct `{name}` has no field `{field}`")
+            })
+            .collect()
     }
 
     /// Records that `module` was used as a struct from `requester`, even when
@@ -5312,35 +5329,6 @@ impl World {
         self.struct_defs.define(module, def)
     }
 
-    pub(crate) fn note_struct_field_expectation(
-        &mut self,
-        module: ModuleId,
-        field: String,
-        requester: InterfaceRequester,
-    ) {
-        self.struct_expectations
-            .record_field(module, StructFieldExpectation { field, requester });
-    }
-
-    fn struct_field_diagnostics(&self, module: ModuleId) -> Vec<Diagnostic> {
-        let Some(def) = self.struct_defs.get(module) else {
-            return Vec::new();
-        };
-        self.struct_expectations
-            .field_expectations(module)
-            .iter()
-            .filter(|expectation| !def.fields.iter().any(|field| field == &expectation.field))
-            .map(|expectation| {
-                let module_name = self.diagnosed_module_name(module);
-                Diagnostic::error(
-                    codes::RESOLVE_UNKNOWN_STRUCT_FIELD,
-                    format!("struct `{}` has no field `{}`", module_name, expectation.field),
-                    expectation.requester.span,
-                )
-            })
-            .collect()
-    }
-
     pub(crate) fn define_protocol_dispatch(&mut self, protocol: ModuleId, dispatch: ProtocolDispatch) -> bool {
         self.protocol_dispatches.define(protocol, dispatch)
     }
@@ -5376,8 +5364,12 @@ impl World {
         self.functions.note(function, source)
     }
 
-    pub(crate) fn note_declared_callback(&mut self, owner: SourceOwner, callback: super::identity::NotedCallback) {
-        self.source_declarations.note_callback(owner, callback);
+    pub(crate) fn define_callbacks(&mut self, owner: SourceOwner, module: ModuleId, callbacks: Vec<NotedCallback>) {
+        self.source_declarations.define_callbacks(owner, module, callbacks);
+    }
+
+    pub(crate) fn declared_callbacks(&self, owner: SourceOwner) -> impl Iterator<Item = &NotedCallback> {
+        self.source_declarations.callbacks(owner)
     }
 
     pub(crate) fn note_declared_type(&mut self, owner: SourceOwner, name: &TypeName) {
@@ -5876,29 +5868,6 @@ impl<T: Telemetry> ExecutionContext<'_, T> {
             self.emit_world_key(&["fz", "compiler2", "struct_def", "defined"], &module);
         }
         changed
-    }
-
-    pub(crate) fn note_struct_field_expectation(
-        &mut self,
-        module: ModuleId,
-        field: String,
-        requester: InterfaceRequester,
-    ) -> Result<(), FatalError> {
-        self.world.note_struct_field_expectation(module, field, requester);
-        if self.world.struct_def(module).is_some() {
-            self.validate_struct_field_expectations(module)?;
-        }
-        Ok(())
-    }
-
-    pub(crate) fn validate_struct_field_expectations(&self, module: ModuleId) -> Result<(), FatalError> {
-        let diagnostics = self.world.struct_field_diagnostics(module);
-        if diagnostics.is_empty() {
-            Ok(())
-        } else {
-            emit_through(self.telemetry, &diagnostics);
-            Err(FatalError)
-        }
     }
 
     pub(crate) fn refresh_protocol_dispatch(&mut self, protocol: ModuleId) -> bool {

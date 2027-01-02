@@ -23,12 +23,12 @@ use crate::types::{Sigma, Types as _, ValueLane};
 use super::super::body::LoweredExtern;
 use super::super::code::SourceOwner;
 use super::super::contract::FunctionContract;
-use super::super::drive::{FactKey, JobEffects, current_uses, emit_job_diagnostic};
+use super::super::drive::{FactKey, JobEffects, current_uses, emit_job_diagnostic, refuse_when_settled};
 use super::super::identity::{FunctionId, FunctionSource};
 use super::super::world::World;
 use super::body::record_struct_reference;
 use crate::literal_term::LiteralTerm;
-use fz_engine::FatalError;
+use fz_engine::{FactUse, FatalError};
 use fz_runtime::failure::EXCEPTION_FIELD;
 
 pub(super) fn derive_function_contract(
@@ -73,7 +73,7 @@ pub(super) fn derive_function_contract(
         if world.has_fact(&fact) {
             reads.push(fact);
         } else {
-            waits.push(fact);
+            waits.push(FactUse::current(fact));
         }
     }
     // Same wait, `StructDefined` side: a `%Mod{...}` in this contract needs
@@ -85,7 +85,7 @@ pub(super) fn derive_function_contract(
         if world.has_fact(&fact) {
             reads.push(fact);
         } else {
-            waits.push(fact);
+            waits.push(FactUse::current(fact));
         }
     }
     if let Some(raises) = &surface.extern_raises {
@@ -94,7 +94,7 @@ pub(super) fn derive_function_contract(
     if !waits.is_empty() {
         return Ok(JobEffects {
             reads: current_uses(reads),
-            waits: current_uses(waits),
+            waits,
             ..JobEffects::default()
         });
     }
@@ -104,12 +104,10 @@ pub(super) fn derive_function_contract(
     // spec left out would check less than the source says.
     let mut contract = Vec::with_capacity(specs.len());
     for spec in &specs {
-        let resolved = world
-            .resolve_spec_decl(source.scopes.at(spec.item), spec)
-            .map_err(|error| {
-                emit_job_diagnostic(tel, Diagnostic::error(codes::RESOLVE_TYPE_ALIAS, error.msg, error.span))
-            })?;
-        contract.push(resolved);
+        match world.resolve_spec_decl(source.scopes.at(spec.item), spec) {
+            Ok(resolved) => contract.push(resolved),
+            Err(error) => return refuse_when_settled(world, tel, reads, error.diagnostic()),
+        }
     }
     let contract = if surface.variadic {
         let tail = variadic_tail_domain(world.types_mut());
@@ -281,7 +279,7 @@ fn reference_declared_exception(
     source: &FunctionSource,
     raises: &ExternRaises,
     reads: &mut Vec<FactKey>,
-) -> Result<HashSet<FactKey>, FatalError> {
+) -> Result<HashSet<FactUse<FactKey>>, FatalError> {
     let mut waits = HashSet::default();
     let module = world.resolve_module_name(source.namespace(), &raises.exception);
     record_struct_reference(

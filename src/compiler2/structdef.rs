@@ -16,15 +16,13 @@
 //! left to fall back to — a struct defined through a macro-emitted
 //! `defstruct` is visible here exactly like a source-written one.
 //!
-//! [`StructReferenceExpectation`], [`StructFieldExpectation`], and
-//! [`StructExpectationMap`] are this store's obligation half, mirroring
-//! [`super::module_interface::InterfaceExpectation`]/`ModuleInterface`'s
-//! expectation list: a reference to `%A{...}` is recordable before `A`'s
-//! `defstruct` publishes, and any referenced `A.field` is checked against
-//! whichever side settles second (see
-//! `World::note_struct_reference_expectation`,
-//! `World::note_struct_field_expectation`, and
-//! `World::validate_struct_field_expectations`).
+//! Whoever writes `%A{field: ..}` reads `StructDefined(A)` and checks its own
+//! fields against the definition it read, so a changed `defstruct` runs each
+//! user again and a user that is gone is asked nothing.
+//!
+//! [`StructReferenceExpectation`] and [`StructExpectationMap`] remember where a
+//! module was used as a struct, so that one which never defines a struct is
+//! reported there.
 
 use crate::fast_hash::HashMap;
 
@@ -78,26 +76,11 @@ pub(crate) struct StructReferenceExpectation {
     pub(crate) requester: InterfaceRequester,
 }
 
-/// One `A.field` obligation: a struct-record use recorded field `field` on
-/// the struct's owning module, from `requester`. Mirrors
-/// [`super::module_interface::InterfaceExpectation`]'s requester-carrying
-/// shape one-for-one, reusing [`InterfaceRequester`] itself since "who
-/// referenced this and from where" is the same question for a callable
-/// import and a struct field.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct StructFieldExpectation {
-    pub(crate) field: String,
-    pub(crate) requester: InterfaceRequester,
-}
-
-/// Module → outstanding field obligations, keyed by the struct's own
-/// [`ModuleId`] exactly like [`StructDefMap`] — so an obligation recorded
-/// before `A` is processed lives at the same identity `A`'s `defstruct`
-/// later publishes under.
+/// Module → where it was used as a struct, keyed like [`StructDefMap`] so a use
+/// can be recorded before the module is processed.
 #[derive(Debug, Default)]
 pub(crate) struct StructExpectationMap {
     references: HashMap<ModuleId, Vec<StructReferenceExpectation>>,
-    fields: HashMap<ModuleId, Vec<StructFieldExpectation>>,
 }
 
 impl StructExpectationMap {
@@ -114,22 +97,8 @@ impl StructExpectationMap {
         }
     }
 
-    /// Records one field obligation, deduplicating identical (field,
-    /// requester) pairs so re-scoping the same reference site stays
-    /// idempotent.
-    pub(crate) fn record_field(&mut self, module: ModuleId, expectation: StructFieldExpectation) {
-        let list = self.fields.entry(module).or_default();
-        if !list.contains(&expectation) {
-            list.push(expectation);
-        }
-    }
-
     pub(crate) fn reference_expectations(&self, module: ModuleId) -> &[StructReferenceExpectation] {
         self.references.get(&module).map(Vec::as_slice).unwrap_or(&[])
-    }
-
-    pub(crate) fn field_expectations(&self, module: ModuleId) -> &[StructFieldExpectation] {
-        self.fields.get(&module).map(Vec::as_slice).unwrap_or(&[])
     }
 }
 

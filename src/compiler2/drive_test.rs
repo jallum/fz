@@ -3868,140 +3868,6 @@ fn compiler2_struct_type_expression_waits_for_struct_defined_and_resolves_precis
 }
 
 #[test]
-fn compiler2_struct_type_expression_diagnoses_unknown_field_instead_of_dropping_it() {
-    let tel = ConfiguredTelemetry::new();
-    let capture = Capture::new();
-    capture.install(&tel, &[]);
-    let mut world = crate::compiler2::World::new();
-    let source_owner = world.submit_code(
-        Some("struct_type_expression_unknown_field.fz".to_string()),
-        concat!(
-            "defmodule Point do\n",
-            "  defstruct [:x, :y]\n",
-            "end\n",
-            "\n",
-            "defmodule Q do\n",
-            "  @type t :: %Point{x: integer, bogus: integer}\n",
-            "end\n",
-        )
-        .to_string(),
-    );
-
-    assert_resolved(
-        super::drive::ExecutionContext::new(&mut world, &tel).drive(),
-        "first drive should index both modules",
-    );
-    assert!(
-        world.demand(Job::ScopeCode(source_owner)),
-        "top-level scope should be demandable"
-    );
-    assert_resolved(
-        super::drive::ExecutionContext::new(&mut world, &tel).drive(),
-        "second drive should scope both modules",
-    );
-
-    let point = world.reference_module(module_name("Point"));
-    assert!(
-        world.demand(Job::DefineModule(point)),
-        "Point definition should be demandable"
-    );
-    assert_resolved(
-        super::drive::ExecutionContext::new(&mut world, &tel).drive(),
-        "third drive should define Point's defstruct",
-    );
-
-    let q = world.reference_module(module_name("Q"));
-    assert!(world.demand(Job::DefineModule(q)), "Q definition should be demandable");
-    assert!(
-        matches!(
-            super::drive::ExecutionContext::new(&mut world, &tel).drive(),
-            DriveOutcome::Fatal { .. }
-        ),
-        "an unknown struct field named in a type expression should diagnose rather than silently resolve",
-    );
-
-    let diagnostic = capture
-        .last(&["fz", "diag", "error"])
-        .expect("expected a compiler diagnostic for the unknown struct field");
-    assert_eq!(metadata_str(&diagnostic, "code"), codes::RESOLVE_UNKNOWN_STRUCT_FIELD.0);
-    assert_eq!(
-        metadata_str(&diagnostic, "message"),
-        "struct `Point` has no field `bogus`"
-    );
-}
-
-#[test]
-fn compiler2_struct_type_expression_out_of_order_unknown_field_diagnoses_when_struct_settles() {
-    // Q references %Point{bogus: ...} before Point is even processed. The
-    // obligation is recorded against Point regardless -- diagnosing it must
-    // wait until Point's own `defstruct` settles (there is nothing to
-    // validate against yet), and it must not be lost in the meantime.
-    let tel = ConfiguredTelemetry::new();
-    let capture = Capture::new();
-    capture.install(&tel, &[]);
-    let mut world = crate::compiler2::World::new();
-    let source_owner = world.submit_code(
-        Some("struct_type_expression_out_of_order_unknown_field.fz".to_string()),
-        concat!(
-            "defmodule Q do\n",
-            "  @type t :: %Point{bogus: integer}\n",
-            "end\n",
-            "\n",
-            "defmodule Point do\n",
-            "  defstruct [:x, :y]\n",
-            "end\n",
-        )
-        .to_string(),
-    );
-
-    assert_resolved(
-        super::drive::ExecutionContext::new(&mut world, &tel).drive(),
-        "first drive should index both modules",
-    );
-    assert!(
-        world.demand(Job::ScopeCode(source_owner)),
-        "top-level scope should be demandable"
-    );
-    assert_resolved(
-        super::drive::ExecutionContext::new(&mut world, &tel).drive(),
-        "second drive should scope both modules",
-    );
-
-    let q = world.reference_module(module_name("Q"));
-    assert!(world.demand(Job::DefineModule(q)), "Q definition should be demandable");
-    assert_resolved(
-        super::drive::ExecutionContext::new(&mut world, &tel).drive(),
-        "Q settling before Point exists should not itself fail -- there is nothing to validate yet",
-    );
-    assert!(
-        capture.find(&["fz", "diag", "error"]).is_empty(),
-        "no diagnostic should fire before Point settles"
-    );
-
-    let point = world.reference_module(module_name("Point"));
-    assert!(
-        world.demand(Job::DefineModule(point)),
-        "Point definition should be demandable"
-    );
-    assert!(
-        matches!(
-            super::drive::ExecutionContext::new(&mut world, &tel).drive(),
-            DriveOutcome::Fatal { .. }
-        ),
-        "Point settling should validate Q's outstanding obligation and diagnose the unknown field",
-    );
-
-    let diagnostic = capture
-        .last(&["fz", "diag", "error"])
-        .expect("expected a compiler diagnostic once Point settles");
-    assert_eq!(metadata_str(&diagnostic, "code"), codes::RESOLVE_UNKNOWN_STRUCT_FIELD.0);
-    assert_eq!(
-        metadata_str(&diagnostic, "message"),
-        "struct `Point` has no field `bogus`"
-    );
-}
-
-#[test]
 fn compiler2_struct_spec_type_diagnoses_unknown_field_instead_of_dropping_it() {
     // The `@spec` consumer reaches the SAME shared `TypeExpr::StructRecord`
     // arm as `@type`, but through `derive_function_contract`
@@ -4557,15 +4423,11 @@ fn compiler2_struct_literal_and_pattern_lowering_wait_out_of_order_then_use_sche
 }
 
 #[test]
-fn compiler2_struct_literal_unknown_field_diagnoses_at_settle_not_synchronously() {
+fn a_struct_literal_is_refused_for_every_field_its_struct_lacks() {
     // The struct-literal sibling of `compiler2_struct_param_annotation_diagnoses_unknown_field_instead_of_dropping_it`:
     // `bogus` is not one of `Point`'s declared fields.
-    // Lowering `make/0`'s literal never synchronously fails with the old
-    // `LOWER_UNSUPPORTED` "does not define field" check -- the obligation is
-    // recorded during the pre-pass and validated once `Point`'s defstruct
-    // settles, so the diagnostic that surfaces is the durable
-    // `RESOLVE_UNKNOWN_STRUCT_FIELD` from the obligation store, at the
-    // literal's own span, not a local synchronous check in `lower_struct_expr`.
+    // `Point` is defined below `B`, so lowering `make/0` waits for its struct
+    // and then refuses the field at the literal.
     let tel = ConfiguredTelemetry::new();
     let capture = Capture::new();
     capture.install(&tel, &[]);
@@ -4574,7 +4436,7 @@ fn compiler2_struct_literal_unknown_field_diagnoses_at_settle_not_synchronously(
         Some("struct_literal_unknown_field.fz".to_string()),
         concat!(
             "defmodule B do\n",
-            "  def make(), do: %Point{x: 1, bogus: 2}\n",
+            "  def make(), do: %Point{x: 1, bogus: 2, worse: 3}\n",
             "end\n",
             "\n",
             "defmodule Point do\n",
@@ -4610,26 +4472,26 @@ fn compiler2_struct_literal_unknown_field_diagnoses_at_settle_not_synchronously(
         ),
         "an unknown field on a struct literal should diagnose once Point settles, not resolve cleanly",
     );
-    let diagnostic = capture
-        .last(&["fz", "diag", "error"])
-        .expect("expected an unknown-struct-field diagnostic once Point settles");
-    assert_eq!(
-        metadata_str(&diagnostic, "code"),
-        codes::RESOLVE_UNKNOWN_STRUCT_FIELD.0,
-        "the unknown field must be diagnosed through the durable obligation store, not the killed synchronous LOWER_UNSUPPORTED path"
-    );
-    assert_eq!(
-        metadata_str(&diagnostic, "message"),
-        "struct `Point` has no field `bogus`"
-    );
+    let refused = capture
+        .find(&["fz", "diag", "error"])
+        .iter()
+        .map(|event| (metadata_str(event, "code"), metadata_str(event, "message")))
+        .map(|(code, message)| (code.to_string(), message.to_string()))
+        .collect::<Vec<_>>();
+    let lacks = |field: &str| {
+        (
+            codes::RESOLVE_UNKNOWN_STRUCT_FIELD.0.to_string(),
+            format!("struct `Point` has no field `{field}`"),
+        )
+    };
+    assert_eq!(refused, vec![lacks("bogus"), lacks("worse")]);
 }
 
 #[test]
 fn compiler2_struct_pattern_unknown_field_diagnoses_at_settle_not_synchronously() {
     // The struct-pattern sibling of the literal test above: an unknown field
-    // named in a struct *pattern* is diagnosed through the same durable
-    // obligation store once `Point` settles, not by a local synchronous
-    // check in `lower_struct_pattern`.
+    // named in a struct *pattern* is refused at the pattern once `Point`'s
+    // struct is defined.
     let tel = ConfiguredTelemetry::new();
     let capture = Capture::new();
     capture.install(&tel, &[]);
@@ -4677,11 +4539,7 @@ fn compiler2_struct_pattern_unknown_field_diagnoses_at_settle_not_synchronously(
     let diagnostic = capture
         .last(&["fz", "diag", "error"])
         .expect("expected an unknown-struct-field diagnostic once Point settles");
-    assert_eq!(
-        metadata_str(&diagnostic, "code"),
-        codes::RESOLVE_UNKNOWN_STRUCT_FIELD.0,
-        "the unknown field must be diagnosed through the durable obligation store, not the killed synchronous LOWER_UNSUPPORTED path"
-    );
+    assert_eq!(metadata_str(&diagnostic, "code"), codes::RESOLVE_UNKNOWN_STRUCT_FIELD.0);
     assert_eq!(
         metadata_str(&diagnostic, "message"),
         "struct `Point` has no field `bogus`"

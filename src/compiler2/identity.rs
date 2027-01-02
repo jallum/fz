@@ -964,12 +964,14 @@ impl ExpandedFunctionSourceMap {
 }
 
 /// What each submitted source declares: the modules it writes, the functions
-/// it defines, the `@type`s and `@callback`s it declares, in the order they were noted. A
+/// it defines and the `@type`s it declares, in the order they were noted, each
+/// by name, so the check of a source an edit replaced meets what stands now. A
 /// declaration is checked because its source wrote it, whether or not
 /// anything reaches it, and this is where that check finds them.
 #[derive(Debug, Default)]
 pub struct SourceDeclarationMap {
     by_owner: HashMap<SourceOwner, SourceDeclarations>,
+    callbacks: HashMap<ModuleId, Vec<NotedCallback>>,
 }
 
 #[derive(Debug, Default)]
@@ -977,12 +979,12 @@ pub struct SourceDeclarations {
     pub modules: Vec<ModuleId>,
     pub functions: Vec<FunctionId>,
     pub types: Vec<TypeName>,
-    pub callbacks: Vec<NotedCallback>,
+    top_level_callbacks: Vec<NotedCallback>,
 }
 
 /// A `@callback` as written: its signature, the namespace it resolves in, and
 /// what its type positions refer to. A callback belongs to no function, so
-/// the source it was written in carries it.
+/// the module it was written in carries it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NotedCallback {
     pub spec: crate::ast::SpecDecl,
@@ -992,8 +994,23 @@ pub struct NotedCallback {
 }
 
 impl SourceDeclarationMap {
-    pub fn note_callback(&mut self, owner: SourceOwner, callback: NotedCallback) {
-        note_once(&mut self.by_owner.entry(owner).or_default().callbacks, callback);
+    /// The `@callback`s of `module` as defined now, in place of those before.
+    /// Those outside any module are `owner`'s own.
+    pub fn define_callbacks(&mut self, owner: SourceOwner, module: ModuleId, callbacks: Vec<NotedCallback>) {
+        if module.is_global() {
+            self.by_owner.entry(owner).or_default().top_level_callbacks = callbacks;
+        } else {
+            self.callbacks.insert(module, callbacks);
+        }
+    }
+
+    /// The `@callback`s `owner`'s source writes outside any module, and those
+    /// of every module it writes.
+    pub fn callbacks(&self, owner: SourceOwner) -> impl Iterator<Item = &NotedCallback> {
+        self.by_owner.get(&owner).into_iter().flat_map(|declared| {
+            let in_modules = declared.modules.iter().filter_map(|module| self.callbacks.get(module));
+            declared.top_level_callbacks.iter().chain(in_modules.flatten())
+        })
     }
 
     pub fn note_module(&mut self, owner: SourceOwner, module: ModuleId) {

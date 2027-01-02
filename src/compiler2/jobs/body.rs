@@ -17,6 +17,7 @@ use crate::ast::{
 };
 use crate::diag::Diagnostic;
 use crate::diag::codes;
+use crate::diag::driver::emit_through;
 use crate::dispatch_matrix::pattern::{
     LastResort, PatternBodyId, PatternDispatchError, PatternRow, PatternSubjectRef, RowTarget, SourcePatternError,
     SourcePatternRows, pattern_dispatch_from_source, pattern_dispatch_from_source_with_resolver,
@@ -37,7 +38,7 @@ use super::super::body::{
     ReceiveAfter, SubjectOriginRoot, SubjectOwner, SubjectPath, ValueId, step_used_values,
 };
 use super::super::code::SourceOwner;
-use super::super::drive::{FactKey, JobEffects, current_uses, emit_job_diagnostic};
+use super::super::drive::{FactKey, JobEffects, current_uses, emit_job_diagnostic, unsettled_grounds};
 use super::super::identity::{FunctionId, FunctionSource, ModuleId};
 use super::super::module_interface::{InterfaceCallableKind, InterfaceRequester};
 use super::super::namespace::{BareCallable, Namespace, NamespaceSymbol};
@@ -533,7 +534,7 @@ pub(super) fn lower_function(
     if !waits.is_empty() {
         return Ok(JobEffects {
             reads: current_uses(reads),
-            waits: current_uses(waits),
+            waits: waits.into_iter().collect(),
             ..JobEffects::default()
         });
     }
@@ -596,7 +597,7 @@ fn collect_local_dispatch_requirements(
     owner: SourceOwner,
     expr: &Spanned<Expr>,
     reads: &mut Vec<FactKey>,
-    waits: &mut HashSet<FactKey>,
+    waits: &mut HashSet<FactUse<FactKey>>,
 ) -> Result<(), FatalError> {
     match &expr.node {
         Expr::Case(subject, clauses) => {
@@ -828,7 +829,7 @@ pub(super) fn collect_local_pattern_requirements(
     owner: SourceOwner,
     pattern: &Spanned<Pattern>,
     reads: &mut Vec<FactKey>,
-    waits: &mut HashSet<FactKey>,
+    waits: &mut HashSet<FactUse<FactKey>>,
 ) -> Result<(), FatalError> {
     match &pattern.node {
         Pattern::Struct { module, fields } => {
@@ -892,16 +893,11 @@ pub(super) fn collect_local_pattern_requirements(
     Ok(())
 }
 
-/// Records one `%Mod{...}` reference from a struct literal or struct pattern
-/// in a function body: the module-obligation and field-obligation halves
-/// mirror `source_publish.rs`'s `collect_type_references` (same
-/// expectation store, so a non-struct module or bad field is diagnosed at
-/// the requester regardless of whether the reference came from a type
-/// position or a body position), and the `StructDefined` wait half mirrors
-/// every other consumer in this file (`lower_function`'s extern-contract loop,
-/// `plan_entry_dispatch`, `derive_function_contract`) — `Mod`'s field *order*
-/// is unknown until `StructDefined(Mod)` publishes, so the caller must wait
-/// rather than guess an order from the literal/pattern's own field list.
+/// One `%Mod{...}` a function body writes, as a literal or a pattern. The body
+/// needs `Mod`'s struct for the order of its fields, so it reads
+/// `StructDefined(Mod)`, or waits for it, and refuses a field that struct does
+/// not declare. `reads` already holds the definition the reference is written
+/// in, so the refusal waits for both to settle.
 ///
 /// `module_id` is the module the name resolves to in the reference's own
 /// namespace, the same one the later `Lowerer` pass consumes.
@@ -912,30 +908,34 @@ pub(super) fn record_struct_reference<'a>(
     owner_module: ModuleId,
     owner: SourceOwner,
     module_id: ModuleId,
-    fields: impl Iterator<Item = &'a str>,
+    written: impl Iterator<Item = &'a str>,
     span: Span,
     reads: &mut Vec<FactKey>,
-    waits: &mut HashSet<FactKey>,
+    waits: &mut HashSet<FactUse<FactKey>>,
 ) -> Result<(), FatalError> {
     let requester = InterfaceRequester {
         owner,
         module: owner_module,
         span,
     };
-    world.note_struct_reference_expectation(module_id, requester.clone());
-    for field in fields {
-        super::super::drive::ExecutionContext::new(world, tel).note_struct_field_expectation(
-            module_id,
-            field.to_string(),
-            requester.clone(),
-        )?;
-    }
+    world.note_struct_reference_expectation(module_id, requester);
     let fact = FactKey::StructDefined(module_id);
-    if world.has_fact(&fact) {
-        reads.push(fact);
-    } else {
-        waits.insert(fact);
+    if !world.has_fact(&fact) {
+        waits.insert(FactUse::current(fact));
+        return Ok(());
     }
+    reads.push(fact);
+    let undeclared = world.undeclared_struct_fields(module_id, written);
+    if undeclared.is_empty() {
+        return Ok(());
+    }
+    let unsettled = unsettled_grounds(world, reads);
+    if unsettled.is_empty() {
+        let refused = |msg| Diagnostic::error(codes::RESOLVE_UNKNOWN_STRUCT_FIELD, msg, span);
+        emit_through(tel, &undeclared.into_iter().map(refused).collect::<Vec<_>>());
+        return Err(FatalError);
+    }
+    waits.extend(unsettled);
     Ok(())
 }
 
@@ -946,7 +946,7 @@ fn collect_local_guard_requirements(
     user: BareUser,
     guard: &Spanned<Expr>,
     reads: &mut Vec<FactKey>,
-    waits: &mut HashSet<FactKey>,
+    waits: &mut HashSet<FactUse<FactKey>>,
 ) -> Result<(), FatalError> {
     let mut calls = Vec::new();
     collect_guard_calls_in_expr(guard, &mut calls).map_err(|span| {
@@ -2246,22 +2246,13 @@ impl<'w, 'tel, 'f, T: crate::telemetry::Telemetry> Lowerer<'w, 'tel, 'f, T> {
     ) -> Result<ValueId, FatalError> {
         let module_id = self.world.resolve_module_target(self.namespace, module);
         self.name_module_as_value(module_id);
-        // `collect_local_dispatch_requirements`'s `Expr::Struct` arm already
-        // recorded this literal's field obligations and waited on
-        // `StructDefined(module_id)` before `lower_function` built this
-        // `Lowerer`, so the ordered schema is present by construction; an
-        // unknown field is diagnosed durably by
-        // `World::validate_struct_field_expectations` at settle time (the
-        // same obligation store `note_struct_field_expectation` recorded
-        // into), not by a local synchronous check here. The literal's own
-        // field order is only a fallback for the unreachable case where the
-        // schema is somehow still absent, mirroring `resolve.rs`'s
-        // `TypeExpr::StructRecord` arm.
+        // `record_struct_reference` waited for the struct and checked the
+        // fields written here before this `Lowerer` was built.
         let order = self
             .world
             .struct_def_fields(module_id)
-            .map(|fields| fields.to_vec())
-            .unwrap_or_else(|| fields.iter().map(|(name, _)| name.clone()).collect());
+            .expect("a struct literal is lowered once its struct is defined")
+            .to_vec();
         let mut by_name = fields
             .iter()
             .map(|(name, expr)| (name.as_str(), expr))

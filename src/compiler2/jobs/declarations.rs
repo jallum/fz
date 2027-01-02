@@ -13,9 +13,9 @@
 //! body, so a function nothing calls stays cold past its contract.
 
 use super::super::code::SourceOwner;
-use super::super::drive::{FactKey, JobEffects, current_uses, emit_job_diagnostic};
+use super::super::drive::{FactKey, JobEffects, current_uses, refuse_when_settled};
+use super::super::type_expr::TypeExprError;
 use super::super::world::World;
-use crate::diag::{Diagnostic, codes};
 use fz_engine::FatalError;
 
 /// Which parts of a source declare something is known once it is indexed.
@@ -48,7 +48,9 @@ pub(super) fn check_declarations(
     if let Some(waits) = missing(world, &asked) {
         return Ok(waits);
     }
-    check_callbacks(world, tel, owner)?;
+    if let Err(error) = check_callbacks(world, owner) {
+        return refuse_when_settled(world, tel, asked, error.diagnostic());
+    }
     Ok(JobEffects {
         reads: current_uses(asked),
         outputs: vec![FactKey::DeclarationsChecked(owner)],
@@ -89,13 +91,11 @@ fn declarations(world: &World, owner: SourceOwner) -> Vec<FactKey> {
         })
         .map(|function| FactKey::FunctionContract(*function));
     let types = declared.types.iter().map(|name| FactKey::TypeDefined(name.clone()));
-    let callback_types = declared
-        .callbacks
-        .iter()
+    let callback_types = world
+        .declared_callbacks(owner)
         .flat_map(|callback| callback.types.iter().map(|name| FactKey::TypeDefined(name.clone())));
-    let callback_structs = declared
-        .callbacks
-        .iter()
+    let callback_structs = world
+        .declared_callbacks(owner)
         .flat_map(|callback| callback.structs.iter().map(|module| FactKey::StructDefined(*module)));
     let mut asked = Vec::new();
     for fact in contracts.chain(types).chain(callback_types).chain(callback_structs) {
@@ -108,21 +108,10 @@ fn declarations(world: &World, owner: SourceOwner) -> Vec<FactKey> {
 
 /// Each `@callback` names only types the compiler can read, as a `@spec`
 /// does: one it cannot is refused under the name, and the compile stops.
-fn check_callbacks(
-    world: &mut World,
-    tel: &impl crate::telemetry::Telemetry,
-    owner: SourceOwner,
-) -> Result<(), FatalError> {
-    let callbacks = world
-        .source_declarations(owner)
-        .map(|declared| declared.callbacks.clone())
-        .unwrap_or_default();
+fn check_callbacks(world: &mut World, owner: SourceOwner) -> Result<(), TypeExprError> {
+    let callbacks = world.declared_callbacks(owner).cloned().collect::<Vec<_>>();
     for callback in &callbacks {
-        world
-            .resolve_spec_decl(callback.namespace, &callback.spec)
-            .map_err(|error| {
-                emit_job_diagnostic(tel, Diagnostic::error(codes::RESOLVE_TYPE_ALIAS, error.msg, error.span))
-            })?;
+        world.resolve_spec_decl(callback.namespace, &callback.spec)?;
     }
     Ok(())
 }
