@@ -14,7 +14,7 @@ use super::super::quoted_surface::{
     read_scope_surface,
 };
 use super::super::scope::ScopeSnapshot;
-use super::super::scope_directives::{ScopeDirective, advance_scope};
+use super::super::scope_directives::{DirectivePlace, ScopeDirective, advance_scope};
 use super::super::source::{QuotedAstNode, QuotedSourceCursor, QuotedSourceRoot};
 use super::super::source_publish::{self, ScopePublication};
 use super::super::world::World;
@@ -536,12 +536,14 @@ impl<'world, 'tel, T: crate::telemetry::Telemetry> QuotedExpansionCtx for Functi
             .function_source(self.function)
             .expect("a function being expanded has its source")
             .owner;
+        let place = DirectivePlace::of_body(self.world, self.function);
         advance_scope(
             ScopeDirective {
                 world: &mut *self.world,
                 telemetry: self.telemetry,
                 current_module: self.current_module,
                 source_owner,
+                place,
                 reads: &mut self.reads,
                 namespace: scope.namespace(),
             },

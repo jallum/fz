@@ -2946,6 +2946,14 @@ impl World {
         }
     }
 
+    /// Whether `module`'s definition starts after `position`, in one source
+    /// text. Positions in two texts, as of code a macro wrote, have no order.
+    pub(crate) fn module_is_written_after(&self, module: ModuleId, position: Span) -> bool {
+        self.modules.get(module).source().is_some_and(|source| {
+            source.span.source_version == position.source_version && source.span.start > position.start
+        })
+    }
+
     /// Whether `module` is `scope` or defined inside it, in `owner`'s source:
     /// not loaded while `scope`'s body runs.
     pub(crate) fn module_is_being_defined_in(&self, module: ModuleId, scope: ModuleId, owner: SourceOwner) -> bool {

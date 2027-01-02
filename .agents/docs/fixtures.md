@@ -195,6 +195,7 @@ gh pr list --state open --limit 200 --json files --jq '.[].files[].path' | grep 
 | `02610-02619` | fz-ub4.15 (bitstring integer match range) |
 | `02620-02639` | Bugs and Cleanup (the `02570-02589` block is full) |
 | `02640-02649` | fz-9zq.62.127 (a closure that captures its own kind settles) |
+| `02650-02669` | Bugs and Cleanup (the `02620-02639` block is full) |
 
 
 ### Routing and ordering
