@@ -920,14 +920,13 @@ fn instantiate_open_inputs_refines_a_callable_column_by_the_contract_arrow() {
     assert!(world.types().is_integer(&clause.args[0]));
 }
 
-/// A protocol call whose receiver is `any` could reach any implementation, so
-/// the callsite waits on every overlapping implementation's definition before
-/// it resolves, including when an arm it already matches (the stream's) is
-/// defined. A `Map.put` result is typed `any` by its spec, and reducing it
-/// through a stream must still compile the `Map` implementation the runtime
-/// value needs.
+/// A protocol call whose receiver may be a list, a map or a range could reach
+/// each of those implementations, so the callsite waits on every overlapping
+/// implementation's definition before it resolves, including when an arm it
+/// already matches (the stream's) is defined: reducing the value through a
+/// stream must still compile the implementation the runtime value needs.
 #[test]
-fn an_any_receiver_waits_on_every_overlapping_impl_provider_even_when_an_arm_matches() {
+fn a_wide_receiver_waits_on_every_overlapping_impl_provider_even_when_an_arm_matches() {
     use crate::compiler2::drive::DependencyKey;
     use crate::compiler2::world::JobCompletion;
     use crate::modules::identity::ModuleName;
@@ -952,7 +951,11 @@ fn an_any_receiver_waits_on_every_overlapping_impl_provider_even_when_an_arm_mat
     let mut world = World::new();
     world.submit_code(
         Some("wide_receiver.fz".to_string()),
-        "def main(), do: Enum.to_list(Stream.map(Map.put(%{}, 1, 1), &(&1)))\n".to_string(),
+        "def pick(0), do: [1]\n\
+         def pick(1), do: %{1 => 1}\n\
+         def pick(_), do: 1..2\n\
+         def main(), do: Enum.to_list(Stream.map(pick(length(System.argv())), &(&1)))\n"
+            .to_string(),
     );
     world.submit_root(None, "main".to_string(), 0, ExecutableNeed::Value);
     assert!(matches!(

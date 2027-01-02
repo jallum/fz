@@ -208,8 +208,8 @@ yet (fixture `02631`), alike. Before reading the dispatch's arms, the job reads
 that index and waits on `ModuleDefined(impl_module)` for every target the
 receiver overlaps by the same runtime-predicate-plus-intersection test, so the
 arm set it then reads is complete. The wait does not depend on whether some arm
-already matches: a receiver typed `any` (a `Map.put` result, whose spec says
-`any`) could be a value of any implementing type, and each impl it could reach
+already matches: a receiver typed `any` (a value read out of a map
+`:maps.from_list` built) could be a value of any implementing type, and each impl it could reach
 must be compiled for the runtime dispatch to find it. The impl is the unit of
 demand, not the arbitrarily-named module it sits inside, and its lexical host is
 never pulled. The scan that records it reads the protocol's and target's names

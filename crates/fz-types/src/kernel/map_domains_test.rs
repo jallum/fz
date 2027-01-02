@@ -1043,3 +1043,70 @@ fn a_run_time_test_of_an_open_map_admits_every_map() {
 
     assert_eq!(modules_tested(&t, &open), (true, FiniteSet::any()));
 }
+
+fn point(t: &mut Types) -> Ty {
+    let int = t.int();
+    t.closed_struct_map(
+        &ModuleName::from_segments(vec!["Pt".to_string()]),
+        &[
+            (MapKey::Atom("x".to_string()), int),
+            (MapKey::Atom("y".to_string()), int),
+        ],
+    )
+}
+
+/// `Map.put(%Pt{}, :z, 3)`: writing a key the struct lacks, where the write
+/// may add it, keeps the struct and gains the key.
+#[test]
+fn a_write_that_may_add_its_key_keeps_the_struct_and_gains_the_key() {
+    let mut t = Types::new();
+    let (pt, int) = (point(&mut t), t.int());
+
+    let written = t.write_map(&pt, &exact("z"), &int, true);
+
+    let read = t.value_at(&written, &exact("z"));
+    assert!(t.is_equivalent(&read, &int));
+    let module = t.value_at(&written, &exact("__struct__"));
+    let pt_name = t.atom_lit("Elixir.Pt");
+    assert!(t.is_equivalent(&module, &pt_name), "the struct is kept");
+}
+
+/// `Map.replace!(%Pt{}, :x, :a)`: writing a key the struct holds replaces what
+/// it held.
+#[test]
+fn a_write_whose_key_must_exist_replaces_what_the_key_held() {
+    let mut t = Types::new();
+    let (pt, a) = (point(&mut t), t.atom_lit("a"));
+
+    let written = t.write_map(&pt, &exact("x"), &a, false);
+
+    let read = t.value_at(&written, &exact("x"));
+    assert!(t.is_equivalent(&read, &a));
+}
+
+/// A write whose key must exist returns no map for a map that cannot hold
+/// that key, as `Map.replace!` raises for it.
+#[test]
+fn a_write_whose_key_must_exist_returns_nothing_for_a_map_that_cannot_hold_it() {
+    let mut t = Types::new();
+    let (pt, int) = (point(&mut t), t.int());
+
+    let written = t.write_map(&pt, &exact("z"), &int, false);
+
+    assert!(t.is_empty(&written));
+}
+
+/// A key known only by its type widens every slot it may be, as the map
+/// update does.
+#[test]
+fn a_write_at_a_key_known_by_type_widens_the_slots_it_may_be() {
+    let mut t = Types::new();
+    let (int, float, binary) = (t.int(), t.float(), t.str_t());
+    let ints = domain(&mut t, MapDomain::Binary, int);
+
+    let written = t.write_map(&ints, &KeyAt::OfType(binary), &float, true);
+
+    let number = t.union(int, float);
+    let numbers = domain(&mut t, MapDomain::Binary, number);
+    assert!(t.is_equivalent(&written, &numbers));
+}

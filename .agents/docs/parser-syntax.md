@@ -167,7 +167,10 @@ newline to guess intent.
   operator never swallows a preceding eol; `%` has no modulo in Elixir, so
   that dual role is fz-specific). `|`, `=>` and `<-` are infix-only, as they
   are in Elixir, so a list's `| tail` and a map update's `| key: value` may
-  begin a line. Inside the brackets, a line end after the `|` and one before the
+  begin a line. `%{m |+ k => v}` is the map write that may add its key
+  (`Map.put`), an fz form Elixir does not have: the `+` must touch the `|`
+  (`Parser::plus_touches_the_bar`), so `%{m | +x => 1}` is still an update
+  whose key is `+x`. It quotes as the call `|+` where an update quotes as `|`. Inside the brackets, a line end after the `|` and one before the
   closing `]` or `}` are skipped. `->` is not: a line that begins with `->` after a
   section's first clause is the syntax error `syntax error before: `->``, raised by
   `parse_clause_line` for every clause list, as in Elixir, whose tokenizer

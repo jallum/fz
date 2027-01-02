@@ -1047,6 +1047,11 @@ impl ProgramCanon<'_> {
                 let base = self.names.value(*base);
                 format!("{name}, {ok} = map_update {base} {}", self.value_pairs(entries))
             }
+            BackendStep::MapPut { value, base, entries } => {
+                let name = self.names.value(*value);
+                let base = self.names.value(*base);
+                format!("{name} = map_put {base} {}", self.value_pairs(entries))
+            }
             BackendStep::StructUpdate {
                 value,
                 ok,

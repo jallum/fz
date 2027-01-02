@@ -48,7 +48,7 @@ use fz_runtime::ir_runtime::fz_share_list_spine;
 use fz_runtime::ir_runtime::read_as;
 use fz_runtime::ir_runtime::{
     fz_alloc_binview_from_static, fz_bs_build, fz_function_arity, fz_int_float_cmp, fz_list_cons_any,
-    fz_list_cons_stored, fz_map_dest_put, fz_map_named_schema_ref, fz_map_read, fz_map_update_copy,
+    fz_list_cons_stored, fz_map_dest_put, fz_map_named_schema_ref, fz_map_put, fz_map_read, fz_map_update_copy,
     fz_map_update_store, fz_pinned_binary_segment_size, fz_value_cmp_cold, fz_value_cmp_raw_const,
     fz_value_eq_raw_const, fz_value_eq_ref, fz_value_eq_widening_ref,
 };
@@ -777,6 +777,17 @@ pub(crate) fn lower_collection_prim<M: cranelift_module::Module, T: Types<Ty = T
             let key = binding_for_var(var_env, key.0);
             let value = binding_for_var(var_env, value.0);
             LowerOut::ValueRef(emit_map_update_store(body, map_bits, key, value))
+        }
+        Prim::MapPut { map, key, value } => {
+            let map_bits = body.any_ref_for_var(var_env, map.0);
+            let [key_word, key_kind] = stored_parts(body, binding_for_var(var_env, key.0));
+            let [value_word, value_kind] = stored_parts(body, binding_for_var(var_env, value.0));
+            let process = body.process_arg();
+            LowerOut::ValueRef(runtime_call1!(
+                body,
+                fz_map_put,
+                [process, map_bits, key_word, key_kind, value_word, value_kind]
+            ))
         }
         Prim::StructWith {
             base,
@@ -1510,6 +1521,7 @@ pub(crate) fn lower_prim<M: cranelift_module::Module, T: Types<Ty = Ty> + Closur
         | Prim::MakeMap { .. }
         | Prim::MapUpdateCopy(..)
         | Prim::MapUpdateStore { .. }
+        | Prim::MapPut { .. }
         | Prim::StructWith { .. }
         | Prim::MapGet(..)
         | Prim::MapField(..)

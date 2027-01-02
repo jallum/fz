@@ -269,7 +269,8 @@ defmodule Map do
 
   """
   @spec put(any, any, any) :: map
-  def put(map, key, value), do: :maps.put(key, value, map)
+  def put(map, key, value) when is_map(map), do: %{map |+ key => value}
+  def put(map, _key, _value), do: __raise__(%BadMapError{term: map}, {:badmap, map})
 
   @doc """
   Returns the value for `key`, or `nil` when the key is absent.

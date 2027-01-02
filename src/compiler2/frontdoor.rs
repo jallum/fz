@@ -2323,12 +2323,13 @@ impl<'t> FrontDoorParser<'t> {
         if allow_update && !self.at_keyword_key() {
             let base = self.parse_expr(module_path, scope)?;
             if self.eat(&Tok::Bar) {
+                let operator = if self.plus_touches_the_bar() { "|+" } else { "|" };
                 self.skip_newlines();
                 let updates = self.parse_map_entry_list(module_path, scope)?;
                 let span = base.span.merge(self.prev_span());
                 let meta = self.meta(span)?;
                 let updates = self.builder.list(&updates);
-                entries.push(self.builder.call("|", &meta, &[base.root, updates]));
+                entries.push(self.builder.call(operator, &meta, &[base.root, updates]));
                 return Ok(entries);
             }
             self.expect(&Tok::FatArrow, "`=>`")?;
@@ -2659,6 +2660,17 @@ impl<'t> FrontDoorParser<'t> {
             i += 1;
         }
         &Tok::Eof
+    }
+
+    /// Whether a `+` written against the `|` just eaten follows, making the
+    /// two the map write that may add its key, `%{m |+ k => v}`. The plus is
+    /// eaten when it does. A plus after a space is a unary plus on the key.
+    fn plus_touches_the_bar(&mut self) -> bool {
+        let touches = self.peek_is(&Tok::Plus) && self.cur_span().start == self.prev_span().end;
+        if touches {
+            self.advance();
+        }
+        touches
     }
 
     fn cur_span(&self) -> Span {

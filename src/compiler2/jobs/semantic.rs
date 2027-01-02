@@ -1420,6 +1420,7 @@ fn apply_step_evidence(
             ok,
             base,
             entries,
+            adds,
             ..
         } => {
             let Some(base_ty) = value_ty(values, *base) else {
@@ -1435,25 +1436,25 @@ fn apply_step_evidence(
                 let Some(item_ty) = value_ty(values, *item) else {
                     return Ok(());
                 };
-                if let Some(key) = key {
-                    map_ty = world.types_mut().refine_map_field(&map_ty, &key, &item_ty);
-                    keys.push(key);
-                } else {
-                    keys_are_literal = false;
-                    let Some(key_ty) = value_ty(values, entry_key.value) else {
-                        return Ok(());
-                    };
-                    map_ty = match world.types_mut().widen_map_at_key_type(&map_ty, &key_ty, &item_ty) {
-                        Some(widened) => widened,
-                        None => world.types_mut().map_top(),
-                    };
+                let key_at = match &key {
+                    Some(key) => KeyAt::Exact(key.clone()),
+                    None => match value_ty(values, entry_key.value) {
+                        Some(key_ty) => KeyAt::OfType(key_ty),
+                        None => return Ok(()),
+                    },
+                };
+                map_ty = world.types_mut().write_map(&map_ty, &key_at, &item_ty, *adds);
+                match key {
+                    Some(key) => keys.push(key),
+                    None => keys_are_literal = false,
                 }
             }
             let types = world.types_mut();
-            let cannot_miss = keys_are_literal
-                && keys
-                    .into_iter()
-                    .all(|key| !types.can_miss(&base_ty, &KeyAt::Exact(key)));
+            let cannot_miss = *adds
+                || keys_are_literal
+                    && keys
+                        .into_iter()
+                        .all(|key| !types.can_miss(&base_ty, &KeyAt::Exact(key)));
             let ok_ty = if cannot_miss {
                 types.bool_lit(true)
             } else {

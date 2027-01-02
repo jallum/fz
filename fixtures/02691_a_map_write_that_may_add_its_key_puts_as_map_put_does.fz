@@ -1,0 +1,33 @@
+#---
+# purpose: "%{m |+ k => v} puts as Map.put does: it replaces a key the map holds, adds one it lacks, keeps a struct (a field written in place, a new key added beside the fields), takes a key known only at run time, writes several entries in order, and raises BadMapError for a value that is no map"
+# oracle: oracle.exs
+# oracle.stamp: f60b126218d9c0c4
+#---
+defmodule Pt do
+  defstruct [:x, :y]
+end
+
+defmodule Main do
+  def key(0), do: :a
+  def key(_), do: "b"
+
+  def entries(map), do: Enum.sort(Map.to_list(map))
+
+  def main() do
+    n = length(System.argv())
+    IO.inspect(%{%{a: 1} |+ a: 2})
+    IO.inspect(entries(%{%{a: 1} |+ b: 2}))
+    IO.inspect(%{%Pt{x: 1, y: 2} |+ x: 5})
+    IO.inspect(entries(%{%Pt{x: 1, y: 2} |+ z: 3}))
+    IO.inspect(%{%{} |+ key(n) => n})
+    IO.inspect(entries(%{%{a: 1} |+ :b => 2, :a => 3}))
+    IO.inspect(:maps.put(:k, 1, %{}))
+    try do
+      Map.put(n, :a, 1)
+    rescue
+      error in BadMapError -> IO.inspect(error.term)
+    end
+  end
+end
+
+Main.main()

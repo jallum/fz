@@ -1,0 +1,5 @@
+Main.main/0[] | @149-180 | direct | Map.put/3(%Pt{:x: int, :y: int}, :z, int) => %Pt{:x: int, :y: int, :z: int} => %Pt{:x: int, :y: int, :z: int}
+Main.main/0[] | @185-208 | direct | IO.inspect/1(int) => int => int
+Main.main/0[] | @196-207 | direct | Main.x_of/1(%Pt{:x: int, :y: int, :z: int}) => int => int
+Main.main/0[] | @213-232 | direct | IO.inspect/1(int) => int => int
+main/0[] | @244-255 | direct | Main.main/0() => int => int

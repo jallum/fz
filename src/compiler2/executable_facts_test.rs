@@ -309,12 +309,19 @@ fn argument_reads_of_choosing_calls(source: &str) -> [Vec<bool>; 2] {
 
 /// The value a closure call calls says which body runs, so choosing among
 /// several asks nothing of the arguments. A call to a named function that has
-/// several bodies does ask.
+/// several bodies does ask: here the protocol call a stream makes over a value
+/// that may be a list, a map or a range chooses among their implementations.
 #[test]
 fn only_a_call_to_a_named_function_reads_its_arguments_to_choose_a_body() {
-    let [named, _] = argument_reads_of_choosing_calls(include_str!(
-        "../../fixtures/01121_a_stream_over_a_map_before_the_map_itself.fz"
-    ));
+    let [named, _] = argument_reads_of_choosing_calls(
+        "defmodule Main do\n\
+         \x20 def pick(0), do: [1]\n\
+         \x20 def pick(1), do: %{1 => 1}\n\
+         \x20 def pick(_), do: 1..2\n\
+         \x20 def main(), do: IO.inspect(Enum.to_list(Stream.map(pick(length(System.argv())), &(&1))))\n\
+         end\n\
+         Main.main()\n",
+    );
     assert!(
         named.contains(&true),
         "a named call reads what its plan tests: {named:?}"

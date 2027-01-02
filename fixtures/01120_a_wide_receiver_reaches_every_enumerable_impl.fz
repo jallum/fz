@@ -1,11 +1,13 @@
 #---
-# purpose: "A stream over a Map.put result, whose spec says any, reaches the Map impl of Enumerable even though the Stream arm already matches; it prints what Elixir prints instead of hanging"
+# purpose: "A stream over a map the compiler knows only as any (a value read out of :maps.from_list), reaches the Map impl of Enumerable even though the Stream arm already matches; it prints what Elixir prints instead of hanging"
 # oracle: self
-# oracle.stamp: 21031349931aa6ae
+# oracle.stamp: 0b77ff0bbdc3d582
 #---
 defmodule Main do
+  def wide(), do: Map.get(:maps.from_list([{:k, %{1 => 1}}]), :k)
+
   def main() do
-    IO.inspect(Enum.to_list(Stream.map(Map.put(%{}, 1, 1), &(&1))))
+    IO.inspect(Enum.to_list(Stream.map(wide(), &(&1))))
     IO.inspect(Enum.to_list([2]))
   end
 end

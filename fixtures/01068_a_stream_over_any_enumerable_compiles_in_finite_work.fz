@@ -1,12 +1,14 @@
 #---
-# purpose: "A stream and a Map.put result, whose spec says any, reach every Enumerable impl; the stream's own reducer wrapping stays finite and both lines print what Elixir prints"
+# purpose: "A stream and a map the compiler knows only as any (a value read out of :maps.from_list) reach every Enumerable impl; the stream's own reducer wrapping stays finite and both lines print what Elixir prints"
 # oracle: self
-# oracle.stamp: f74506a11434c6cf
+# oracle.stamp: 172c82eafa8212c7
 #---
 defmodule Main do
+  def wide(), do: Map.get(:maps.from_list([{:k, %{1 => 1}}]), :k)
+
   def main() do
     IO.inspect(Enum.to_list(Stream.map([1], &(&1))))
-    IO.inspect(Enum.to_list(Map.put(%{}, 1, 1)))
+    IO.inspect(Enum.to_list(wide()))
   end
 end
 

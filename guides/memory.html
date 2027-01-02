@@ -308,8 +308,8 @@ duplicate keys, and returns the canonical immutable map. Each put hands over
 its key and its value as the word the map stores and the value's kind, so an
 integer or a float goes in without a box; a key or a value whose kind is
 known only when the program runs has its kind read from its reference.
-<code>Map.put</code> takes the same two words through
-<code>fz_map_put</code>. Dynamic map reads still return
+<code>Map.put</code>, which is <code>%{map |+ key =&gt; value}</code>,
+takes the same two words through the runtime's <code>fz_map_put</code>. Dynamic map reads still return
 <code>AnyValueRef</code>s when the caller needs an <code>any</code>.</p>
 
 <p>An update, <code>%{m | k: v}</code>, is one copy of <code>m</code> and one

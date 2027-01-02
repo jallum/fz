@@ -689,8 +689,7 @@ narrows an argument and sign-extends a result). A boolean parameter is a
 `u64` read as `value != 0`, and a boolean answer is a `u64` of 0 or 1. An extern declared `unit` returns `()`.
 
 A `stored_value` parameter is how a runtime helper takes a value of any kind
-without a box: `:maps.put` guards `is_map` and calls `fz_map_put(map,
-stored_value, stored_value)`, `:erlang.setelement` calls `fz_tuple_put(tuple, integer,
+without a box: `:erlang.setelement` calls `fz_tuple_put(tuple, integer,
 stored_value)`, and `Map.delete` and `Map.has_key?` take their key the same
 way, as do `fz_inspect`, `fz_inspect_with` (its value; the options stay a
 reference), `fz_value_cmp_ref`, the equality externs `fz_op_eq`,
@@ -974,7 +973,7 @@ in it can be called with anything. The compiler assumes the second unless the
 declaration promises the first:
 
 ```fz
-extern "fz" defp fz_map_put(map, stored_value, stored_value) :: map, borrows: true
+extern "fz" defp fz_inspect(stored_value) :: utf8, borrows: true
 extern "fz" defp fz_send(pid, stored_value) :: unit
 ```
 
@@ -997,8 +996,8 @@ mark, as they do for the declared types. An extern that borrows one argument and
 passes on another is left unmarked.
 
 Because each mark is a promise nobody checks, only an extern whose mark makes
-programs smaller carries one. In `lib` those are `fz_inspect`, `fz_list_length`,
-`fz_map_put` and `fz_value_cmp_ref`: without the mark, a program that uses them
+programs smaller carries one. In `lib` those are `fz_inspect`, `fz_list_length`
+and `fz_value_cmp_ref`: without the mark, a program that uses them
 on a value holding a function can grow to several times its size.
 
 ### A call that delivers its argument
@@ -1153,9 +1152,9 @@ tests `is_bitstring` and has no second clause (`02350`).
 An extern declares the types it really takes and returns, and the runtime
 helper trusts them: it does not test them again. The type check lives once, in
 fz, where the compiler can see it and drop it when the argument is proven.
-The map externs show the shape. `fz_map_put`, `fz_map_delete`,
+The map externs show the shape. `fz_map_delete`,
 `fz_map_count`, `fz_map_keys`, `fz_map_values`,
-`fz_map_to_list` and `fz_map_next_batch` take `map`, and `fz_map_put`, `fz_map_delete` return
+`fz_map_to_list` and `fz_map_next_batch` take `map`, and `fz_map_delete` returns
 `map`, and `fz_map_from_list` returns `map | atom` (below). `Heap::expect_map_layout` reads the layout of
 its argument (flat, trie or struct, a choice of layout and not a type check)
 and asserts only in a debug build that the value is a map; `map_view_read`

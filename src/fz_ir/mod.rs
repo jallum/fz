@@ -776,6 +776,13 @@ pub enum Prim {
         key: Var,
         value: Var,
     },
+    /// `map` with `key` holding `value`, added when `map` lacks it: one step
+    /// of `%{base |+ k: v}`. It answers a new map and cannot miss.
+    MapPut {
+        map: Var,
+        key: Var,
+        value: Var,
+    },
     /// `base`, which the types say is a `module` struct of `arity` fields,
     /// with each of `stores` replacing a field. In the struct layout each
     /// value is stored in its slot, of `base` itself when `rewrite` permits
@@ -1015,7 +1022,7 @@ impl Prim {
             Prim::MapUpdateCopy(base) => {
                 used(*base);
             }
-            Prim::MapUpdateStore { map, key, value } => {
+            Prim::MapUpdateStore { map, key, value } | Prim::MapPut { map, key, value } => {
                 used(*map);
                 used(*key);
                 used(*value);
@@ -1953,6 +1960,7 @@ impl fmt::Display for Prim {
             Prim::MapUpdateStore { map, key, value } => {
                 write!(f, "map_update_store({}, key={}, value={})", map, key, value)
             }
+            Prim::MapPut { map, key, value } => write!(f, "map_put({}, key={}, value={})", map, key, value),
             Prim::StructWith { base, stores, .. } => {
                 write!(f, "struct_with({}", base)?;
                 for store in stores {

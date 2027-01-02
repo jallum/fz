@@ -2037,6 +2037,31 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
                     self.bind_runtime_value(ctx, executable, env, *ok, ok_var);
                     self.bind_runtime_value(ctx, executable, env, *value, map);
                 }
+                BackendStep::MapPut { value, base, entries } => {
+                    let mut map = self.env_runtime_var(ctx, executable, env, *base);
+                    let puts: Vec<(Var, Var)> = entries
+                        .iter()
+                        .map(|(key, item)| {
+                            (
+                                self.env_runtime_var(ctx, executable, env, *key),
+                                self.env_runtime_var(ctx, executable, env, *item),
+                            )
+                        })
+                        .collect();
+                    // Each put answers a new map, so between the base and the
+                    // result the map is one or the other's type.
+                    let put = executable.abi.materialized.value_types[value];
+                    let between = self.world.types_mut().union(ctx.ty_of(map), put);
+                    let count = puts.len();
+                    for (index, (key, item)) in puts.into_iter().enumerate() {
+                        let ty = if index + 1 == count { put } else { between };
+                        map = match self.fold_map_put(ctx, ty, map, key, item) {
+                            Some(folded) => folded,
+                            None => ctx.emit_let(Prim::MapPut { map, key, value: item }, ty).0,
+                        };
+                    }
+                    self.bind_runtime_value(ctx, executable, env, *value, map);
+                }
                 BackendStep::StructUpdate {
                     value,
                     ok,
@@ -2967,34 +2992,25 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         self.resume_with_returned(ctx, executable, entries, entry_fns, env, *resume, layout, &returned)
     }
 
-    /// The map `fz_map_put` answers, built here and now, when the map it puts
-    /// onto was built in this function in key order from literal keys and the
-    /// key put is a literal: the one build of all the entries, in the order
+    /// The map a put answers, built here and now, when the map it puts onto
+    /// was built in this function in key order from literal keys and the key
+    /// put is a literal: the one build of all the entries, in the order
     /// `entries_in_key_order` gives, the put key replacing the value of an
     /// equal key the map holds.
-    fn fold_map_put(
-        &mut self,
-        ctx: &mut NativeFnCtx,
-        signature: &LoweredExtern,
-        returned: Ty,
-        lanes: &[Var],
-    ) -> Option<Var> {
-        let ([map, key, value], "fz_map_put") = (lanes, signature.symbol.as_str()) else {
+    fn fold_map_put(&mut self, ctx: &mut NativeFnCtx, returned: Ty, map: Var, key: Var, value: Var) -> Option<Var> {
+        let Some(Provenance::OrderedMap(base)) = ctx.provenance.get(&map) else {
             return None;
         };
-        let Some(Provenance::OrderedMap(base)) = ctx.provenance.get(map) else {
-            return None;
-        };
-        let Some(Provenance::Literal(key_prim)) = ctx.provenance.get(key) else {
+        let Some(Provenance::Literal(key_prim)) = ctx.provenance.get(&key) else {
             return None;
         };
         let mut keys: Vec<GroundValue> = base
             .iter()
             .map(|(key, _)| self.literal_of(ctx.provenance.get(key)?))
             .collect::<Option<_>>()?;
-        keys.push(self.literal_of(ctx.provenance.get(key)?)?);
+        keys.push(self.literal_of(ctx.provenance.get(&key)?)?);
         let order = entries_in_key_order(keys.iter().map(Some).zip(0..))?;
-        let (base, key_prim, value) = (base.clone(), key_prim.clone(), *value);
+        let (base, key_prim) = (base.clone(), key_prim.clone());
         // The put's own key may be read by nothing else, so the map names a key of its own.
         let key_ty = keys
             .last()
@@ -3056,10 +3072,7 @@ impl<'a, 'tel, T: crate::telemetry::Telemetry> NativeLowerer<'a, 'tel, T> {
         signature: &LoweredExtern,
         lanes: Vec<Var>,
     ) -> Result<Option<Var>, FatalError> {
-        if let Some(folded) = self
-            .fold_map_put(ctx, signature, callee_executable.abi.materialized.return_ty, &lanes)
-            .or_else(|| self.fold_map_count(ctx, signature, &lanes))
-        {
+        if let Some(folded) = self.fold_map_count(ctx, signature, &lanes) {
             return Ok(Some(folded));
         }
         let inputs = ctx.typed_params(self.entry_value_tys(callee_executable).iter());

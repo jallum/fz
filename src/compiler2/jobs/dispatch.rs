@@ -653,7 +653,7 @@ fn walk_guard_calls<E>(
         | Expr::Capture(_)
         | Expr::CaptureArg(_)
         | Expr::Bitstring(_)
-        | Expr::MapUpdate(_, _)
+        | Expr::MapUpdate(..)
         | Expr::Struct { .. }
         | Expr::Field(_, _)
         | Expr::Index(_, _)
