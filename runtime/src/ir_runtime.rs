@@ -1517,23 +1517,34 @@ pub fn bs_field_end(field_spec: u64, size_value: u32, pos: u64, source_ref: u64)
 ///
 /// A `binary` or `bits` field without a size is the rest of the binary, and only
 /// the last field may be one. A `binary` rest holds whole bytes, so a rest that
-/// ends between bytes is not one. An integer is at most 64 bits wide. A decoded
-/// field (`decode_field`) is held only when its bytes decode.
+/// ends between bytes is not one. An integer must fit the signed range. A
+/// decoded field (`decode_field`) is held only when its bytes decode.
 fn field_end(field_spec: u64, size_value: u32, pos: u64, bytes: &[u8], bit_len: u64) -> Option<u64> {
     let width = field_width(field_spec, size_value, pos, bytes, bit_len)?;
-    (pos + width <= bit_len).then_some(pos + width)
+    let end = pos + width;
+    if end > bit_len {
+        return None;
+    }
+    let (ty, _, _, endian, signed, _) = decode_bs_field_spec(field_spec);
+    if ty == BitType::Integer.tag()
+        && super::bitstr::integer_needs_range_check(width, signed != 0)
+        && !super::bitstr::integer_fits_at(bytes, pos, width, Endian::from_tag(endian), signed != 0)
+    {
+        return None;
+    }
+    Some(end)
 }
 
 /// How many bits the field that starts at bit `pos` spans, whether or not the
 /// binary holds them: `None` for a field that has no width (an unsized
-/// `binary` that is not last or ends between bytes, an integer wider than 64
-/// bits, a decoded field whose bytes do not decode).
+/// `binary` that is not last or ends between bytes, or a decoded field whose
+/// bytes do not decode).
 fn field_width(field_spec: u64, size_value: u32, pos: u64, bytes: &[u8], bit_len: u64) -> Option<u64> {
     let (ty_tag, size_present, unit, _, _, is_last) = decode_bs_field_spec(field_spec);
     let size = (size_present != 0).then_some(size_value as u64);
     let unit = unit as u64;
     match (BitType::from_tag(ty_tag), size) {
-        (BitType::Integer, size) => Some(size.unwrap_or(8) * unit).filter(|total| *total <= 64),
+        (BitType::Integer, size) => Some(size.unwrap_or(8) * unit),
         (BitType::Binary | BitType::Bits, Some(size)) => Some(size * unit),
         (BitType::Binary, None) => (is_last != 0)
             .then(|| bit_len - pos)
@@ -1689,20 +1700,12 @@ pub extern "C" fn fz_bs_read_int_ref(source_ref: u64, pos: u64, field_spec: u64,
             _ => panic!("fz_bs_read_int_ref: the decoded field at bit {pos} does not fit"),
         };
     }
-    let end = field_end(field_spec, size_value, pos, bytes, bit_len)
-        .unwrap_or_else(|| panic!("fz_bs_read_int_ref: the field at bit {pos} does not fit"));
-    let total = (end - pos) as u32;
-    let mut reader = BitReader {
-        bytes,
-        bit_len: bit_len as usize,
-        pos: pos as usize,
-    };
-    let raw = reader.read_bits(total as usize).expect("a field that fits is readable");
-    let raw = apply_endian_for_read(raw, total, Endian::from_tag(endian_tag));
+    let width = field_width(field_spec, size_value, pos, bytes, bit_len).expect("an integer field has a width");
+    let raw = super::bitstr::integer_word_at(bytes, pos, width, Endian::from_tag(endian_tag));
     if signed != 0 {
-        sign_extend(raw, total)
+        sign_extend(raw, width.min(64) as u32)
     } else {
-        raw as i64
+        i64::try_from(raw).expect("the match proved the unsigned integer fits")
     }
 }
 

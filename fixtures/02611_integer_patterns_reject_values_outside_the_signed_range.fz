@@ -1,0 +1,33 @@
+#---
+# purpose: "an integer field outside Fz's signed range is a pattern miss, never a wrapped integer; a direct match raises MatchError"
+#---
+defmodule Fields do
+  def unsigned(<<value::unsigned-64>>), do: value
+  def unsigned(_), do: :miss
+
+  def little(<<value::little-unsigned-64>>), do: value
+  def little(_), do: :miss
+
+  def signed(<<value::signed-72>>), do: value
+  def signed(_), do: :miss
+
+  def either(<<value::unsigned-64>>), do: {:unsigned, value}
+  def either(<<value::signed-64>>), do: {:signed, value}
+
+  def direct(bits) do
+    try do
+      <<value::unsigned-64>> = bits
+      value
+    rescue
+      _ in MatchError -> :match_error
+    end
+  end
+end
+
+high = <<128, 0, 0, 0, 0, 0, 0, 0>>
+IO.inspect(Fields.unsigned(high))
+IO.inspect(Fields.little(<<0, 0, 0, 0, 0, 0, 0, 128>>))
+IO.inspect(Fields.signed(<<0, 128, 0, 0, 0, 0, 0, 0, 0>>))
+IO.inspect(Fields.signed(<<255, 127, 255, 255, 255, 255, 255, 255, 255>>))
+IO.inspect(Fields.either(high))
+IO.inspect(Fields.direct(high))

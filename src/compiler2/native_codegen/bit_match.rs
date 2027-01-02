@@ -140,7 +140,6 @@ pub(crate) fn field_fits(
             let end = b.ins().iadd(pos, total);
             let within = b.ins().icmp(IntCC::SignedLessThanOrEqual, end, bit_len);
             let width_ok = match field.ty {
-                BitType::Integer => Some(b.ins().icmp_imm_s(IntCC::UnsignedLessThanOrEqual, total, 64)),
                 BitType::Float => Some(float_width_fits(b, total, field.size.is_some())),
                 _ => None,
             };
