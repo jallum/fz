@@ -160,6 +160,83 @@ fn incoming_input_slots_are_answers_of_the_job_that_recorded_them() {
     );
 }
 
+/// What each answer of a scope walk stands on, at every run of the walk: the
+/// ground the run read before the walk began, and what the walk had read when
+/// it reached the answer. A read further down is not among it, or an
+/// implementation would stand on a module whose body calls through it.
+#[test]
+fn an_answer_of_a_scope_walk_stands_on_what_was_read_above_it() {
+    use crate::compiler2::JobCompletion;
+    use crate::compiler2::drive::{DerivationKey, as_fact_use};
+    use crate::modules::identity::ModuleName;
+    use std::cell::RefCell;
+
+    let tel = ConfiguredTelemetry::new();
+    let mut world = World::new();
+    let file = world.submit_code(
+        Some("below.fz".into()),
+        "defprotocol P do\n  def go(x)\nend\n\
+         defimpl P, for: Integer do\n  def go(x), do: x\nend\n\
+         defmodule M do\n  def s(), do: 1\nend\n\
+         M.s()\n"
+            .into(),
+    );
+    let walk = Job::ScopeCode(file);
+    type Answer = (DerivationKey, Vec<FactKey>);
+    let runs = Rc::new(RefCell::new(Vec::<Vec<Answer>>::new()));
+    let (sink, walked) = (Rc::clone(&runs), walk.clone());
+    tel.attach_raw_event2::<World, JobCompletion, _>(
+        &["fz", "compiler2", "work_graph", "applied"],
+        move |_, _, _, world, completion| {
+            if completion.job == walked {
+                let answers = world.work_graph.derivation_reads(&walked).map(|(answer, reads)| {
+                    let reads = reads.iter().cloned().filter_map(as_fact_use);
+                    (answer.key.clone(), reads.map(|read| read.fact().clone()).collect())
+                });
+                sink.borrow_mut().push(answers.collect());
+            }
+        },
+    );
+    world.demand(walk);
+    super::drive::ExecutionContext::new(&mut world, &tel).drive();
+
+    let module = |world: &mut World, name: &str| world.reference_module(ModuleName::from_segments(vec![name.into()]));
+    let (protocol, target) = (module(&mut world, "P"), module(&mut world, "Integer"));
+    let implementation = DerivationKey::Module(world.reference_protocol_impl_module(protocol, target));
+    let called_below = FactKey::ModuleDefined(module(&mut world, "M"));
+    let prelude = FactKey::CodeScoped(world.preludes_to_await(file)[0]);
+
+    let runs = runs.borrow();
+    let reads_of = |run: &[Answer], key: &DerivationKey| {
+        run.iter()
+            .find(|(answer, _)| answer == key)
+            .map(|(_, reads)| reads.clone())
+    };
+    let finished = reads_of(runs.last().expect("the walk ran"), &DerivationKey::Job).expect("the walk's own answer");
+    assert!(
+        finished.contains(&called_below),
+        "the finished walk read the module it calls: {finished:?}"
+    );
+    assert!(runs.len() > 1, "the walk waited for the module it calls");
+    for run in runs.iter() {
+        let Some(reads) = reads_of(run, &implementation) else {
+            continue;
+        };
+        assert!(
+            !reads.contains(&called_below),
+            "the implementation stands on a read below it: {reads:?}"
+        );
+        assert!(
+            reads.contains(&prelude),
+            "the implementation stands on the prelude: {reads:?}"
+        );
+    }
+    assert!(
+        reads_of(runs.last().unwrap(), &implementation).is_some(),
+        "the walk registers the implementation"
+    );
+}
+
 /// The demand fact a body that forwards NOTHING and returns none of its own
 /// inputs publishes: what its own clauses ask about its inputs is the whole of
 /// what anything asks about them, so both dispatch halves of `InputDemand`

@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use super::super::identity::{FunctionBody, FunctionSource};
 use super::super::quoted_surface::read_compiler_fragment_surface;
-use super::super::source_publish::{ScopePublication, publish_scope};
+use super::super::source_publish::{ScopePublication, WalkStart, publish_scope};
 use super::super::source_test::quoted_tokens;
 use super::super::{
     FunctionId, Job, ModuleId, Namespace, NamespaceSymbol, QuotedSourceBuilder, QuotedSourceHeap, QuotedSourceMetadata,
@@ -82,7 +82,10 @@ fn publish_compiler_fragment_scope(
         tel,
         None,
         owner,
-        ScopeSnapshot::module(ModuleId::GLOBAL, Namespace::default()),
+        WalkStart {
+            scope: ScopeSnapshot::module(ModuleId::GLOBAL, Namespace::default()),
+            ground: Vec::new(),
+        },
         &surface,
     )
     .expect("publish compiler fragment scope")
@@ -118,11 +121,10 @@ fn compiler_service_define_publishes_function_source_and_threads_namespace_forwa
     let bar = function_form(&builder, "bar", bar_body);
     let root = root_list(&builder, &[service, bar]);
     let publication = publish_compiler_fragment_scope(&mut world, &tel, code, &root);
-    let ScopePublication::Complete { outputs, .. } = publication else {
+    let ScopePublication::Complete(_) = publication else {
         panic!("compiler-service scope should not block");
     };
 
-    let _ = &outputs;
     let foo_id = world.reference_function(ModuleId::GLOBAL, "foo", 0);
     let bar_id = world.reference_function(ModuleId::GLOBAL, "bar", 0);
     // The walk publishes each function's source as it reaches the definition.
@@ -171,18 +173,10 @@ fn compiler_service_define_and_direct_source_publish_identical_raw_function_fact
     let service_root = root_list(&builder, &[compiler_define_form(&builder, foo, env)]);
     let service_publication = publish_compiler_fragment_scope(&mut service_world, &tel, service_code, &service_root);
 
-    let ScopePublication::Complete {
-        outputs: direct_outputs,
-        ..
-    } = direct_publication
-    else {
+    let ScopePublication::Complete(direct_walk) = direct_publication else {
         panic!("direct publication should complete");
     };
-    let ScopePublication::Complete {
-        outputs: service_outputs,
-        ..
-    } = service_publication
-    else {
+    let ScopePublication::Complete(service_walk) = service_publication else {
         panic!("compiler-service publication should complete");
     };
 
@@ -193,7 +187,7 @@ fn compiler_service_define_and_direct_source_publish_identical_raw_function_fact
         "both entry paths should mint the same function identity"
     );
     assert_eq!(
-        direct_outputs, service_outputs,
+        direct_walk.outputs, service_walk.outputs,
         "direct source and compiler-service publication should emit the same fact keys",
     );
 
@@ -233,7 +227,7 @@ fn compiler_service_define_groups_single_function_source_before_define_function(
     let service = compiler_define_form(&builder, foo, builder.map(&[]));
     let root = root_list(&builder, &[service]);
     let publication = publish_compiler_fragment_scope(&mut world, &tel, code, &root);
-    assert!(matches!(publication, ScopePublication::Complete { .. }));
+    assert!(matches!(publication, ScopePublication::Complete(_)));
 
     let foo_id = world.reference_function(ModuleId::GLOBAL, "foo", 0);
     assert!(
@@ -269,7 +263,7 @@ def describe([_ | rest]), do: describe(rest)
         direct_code,
         &grouped.interned_list_subroot(&grouped_item_roots),
     );
-    assert!(matches!(direct_publication, ScopePublication::Complete { .. }));
+    assert!(matches!(direct_publication, ScopePublication::Complete(_)));
     let direct_id = direct_world.reference_function(ModuleId::GLOBAL, "describe", 1);
     assert!(direct_world.demand(Job::DefineFunction(direct_id)));
     assert!(
@@ -293,7 +287,7 @@ def describe([_ | rest]), do: describe(rest)
     );
     let service_root = builder.root(builder.list(&[compiler_define_form(&builder, service_grouped.root(), env)]));
     let service_publication = publish_compiler_fragment_scope(&mut service_world, &tel, service_code, &service_root);
-    assert!(matches!(service_publication, ScopePublication::Complete { .. }));
+    assert!(matches!(service_publication, ScopePublication::Complete(_)));
     let service_id = service_world.reference_function(ModuleId::GLOBAL, "describe", 1);
     assert!(service_world.demand(Job::DefineFunction(service_id)));
     assert!(
@@ -321,11 +315,10 @@ fn compiler_service_define_inside_a_function_body_has_no_source_publication_auth
     let main = function_form(&builder, "main", body_service);
     let root = root_list(&builder, &[main]);
     let publication = publish_compiler_fragment_scope(&mut world, &tel, code, &root);
-    let ScopePublication::Complete { outputs, .. } = publication else {
+    let ScopePublication::Complete(_) = publication else {
         panic!("function-body compiler-service shape should not block source publication");
     };
 
-    let _ = &outputs;
     let main_id = world.reference_function(ModuleId::GLOBAL, "main", 0);
     let sneaky_id = world.reference_function(ModuleId::GLOBAL, "sneaky", 0);
     // The walk publishes each function's source as it reaches the definition,
@@ -922,7 +915,7 @@ fn small_is_a_type_predicate(text: &str) -> bool {
     let mut world = World::new();
     let code = world.submit_code(Some("predicate.fz".to_string()), text.to_string());
     let root = grouped_function_root(&world, code, &tel);
-    let ScopePublication::Complete { .. } = publish_compiler_fragment_scope(&mut world, &tel, code, &root) else {
+    let ScopePublication::Complete(_) = publish_compiler_fragment_scope(&mut world, &tel, code, &root) else {
         panic!("nothing in the source should block the walk");
     };
     let small = world.reference_function(ModuleId::GLOBAL, "small", 1);
@@ -955,8 +948,11 @@ fn an_extern_declared_again_is_refused_and_not_joined() {
     let code = world.submit_code(Some("externs.fz".to_string()), text);
     let root = grouped_function_root(&world, code, &tel);
     let surface = read_compiler_fragment_surface(&root, &world.source_map().borrow()).expect("fragment surface");
-    let scope = ScopeSnapshot::module(ModuleId::GLOBAL, Namespace::default());
-    assert!(publish_scope(&mut world, &tel, None, code, scope, &surface).is_err());
+    let start = WalkStart {
+        scope: ScopeSnapshot::module(ModuleId::GLOBAL, Namespace::default()),
+        ground: Vec::new(),
+    };
+    assert!(publish_scope(&mut world, &tel, None, code, start, &surface).is_err());
     let refused = capture.last(&["fz", "diag", "error"]).expect("a diagnostic");
     assert_eq!(
         crate::compiler2::drive_harness::metadata_str(&refused, "message"),

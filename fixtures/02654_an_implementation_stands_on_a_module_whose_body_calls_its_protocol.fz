@@ -1,0 +1,68 @@
+#---
+# purpose: "a module whose body calls a protocol may be called, imported, expanded as a macro or implemented for above or by a later implementation of that protocol, whether the body drops the value or keeps it in an attribute, a struct default, a function's name or a macro"
+# oracle: self
+# oracle.stamp: c9ff1bcb5231a4aa
+#---
+defprotocol P do
+  def go(x)
+end
+
+defimpl P, for: Integer do
+  def go(x), do: x + 1
+end
+
+defmodule Called do
+  P.go(1)
+  def s(), do: :called
+end
+
+Called.s()
+
+defimpl P, for: Atom do
+  def go(x), do: {x, Called.s()}
+end
+
+defmodule Shape do
+  @size P.go(1)
+  P.go(:dropped)
+  defstruct size: @size
+end
+
+defimpl P, for: Shape do
+  def go(shape), do: shape.size * 10
+end
+
+defmodule Named do
+  n = P.go(1)
+  def unquote(:"f#{n}")(), do: unquote(n)
+end
+
+defmodule Maker do
+  @made P.go(4)
+  defmacro make() do
+    made = @made
+    quote(do: def(made(), do: unquote(made)))
+  end
+end
+
+defmodule User do
+  import Named
+  require Maker
+  Maker.make()
+
+  defimpl P, for: Map do
+    def go(map), do: map.a
+  end
+
+  IO.inspect(P.go(%{a: :inside}))
+
+  defimpl P, for: Float do
+    def go(x), do: {:float, x}
+  end
+
+  def all(), do: {f2(), made(), P.go(%{a: 1}), P.go(1.5), P.go(:b)}
+  def shapes(), do: {P.go(%Shape{}), P.go(%Shape{size: 3})}
+end
+
+IO.inspect(User.all())
+IO.inspect(User.shapes())

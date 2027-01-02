@@ -2027,8 +2027,11 @@ fn compiler2_scheduler_a_concluded_derivation_is_final_while_its_job_waits() {
     );
 }
 
+/// A run that waits has not got as far as the answers it leaves out, so it
+/// says nothing about them: one is in question when something it read moves.
+/// A run that concludes went all the way, so what it leaves out is gone.
 #[test]
-fn an_omitted_answer_loses_readiness_when_waiting_and_ownership_on_conclusion() {
+fn an_omitted_answer_stands_until_its_own_ground_moves_or_its_job_concludes() {
     let mut scheduler: Scheduler<TestDerivation, &'static str> = Scheduler::new();
     let run = |scheduler: &mut Scheduler<TestDerivation, &'static str>, derivations, waits| {
         scheduler.complete_ordered(
@@ -2064,8 +2067,24 @@ fn an_omitted_answer_loses_readiness_when_waiting_and_ownership_on_conclusion() 
     );
     assert_eq!(scheduler.facts().revision(&"second"), Some(revision));
     assert!(
+        scheduler.facts().is_settled(&"second"),
+        "nothing the answer stands on has moved"
+    );
+    assert!(scheduler.facts().is_settled(&"first"));
+    scheduler.complete_ordered(
+        &2,
+        CompletionEffects::single(
+            (2, 0),
+            HashSet::default(),
+            StandingWaits::default(),
+            vec!["input"],
+            vec!["input"],
+        ),
+        &TestOrder,
+    );
+    assert!(
         !scheduler.facts().is_settled(&"second"),
-        "unreached answer must lose readiness"
+        "the answer read what moved, and no run has given it again"
     );
     assert!(scheduler.facts().is_settled(&"first"));
     assert!(scheduler.has_dependency_consumers(&"input"));
