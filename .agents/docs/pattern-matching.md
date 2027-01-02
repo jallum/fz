@@ -177,7 +177,7 @@ operand's type; the miss edge takes the operand away only when it is one atom.
 `v`'s type less `:a` after it.
 
 Reachability removes arms, so it asks what a value can be at run time: every
-value a question reads enters `calculate_supported_dispatch` at its
+value a question reads enters `calculate_dispatch_reachability` at its
 `runtime_envelope`, the pins the enclosing scope holds as well as the inputs a
 test names. A pin held at a type variable (the parameter of a function that
 arrived in a message) is any value there, so it proves nothing:

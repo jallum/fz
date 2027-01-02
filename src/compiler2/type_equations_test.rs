@@ -713,16 +713,16 @@ const FRAMES_ASKED: &[Asked] = &[
     ("J.object_push/5", 1, None),
 ];
 
-/// Every function of the cycle settles on more rows than one: two where the
-/// stack is told apart as empty or one frame deep, six in `continue/4` and
-/// `object_push/5`.
+/// Every function of the cycle but `object_push/5` settles on two rows, where
+/// the stack is told apart as empty or one frame deep: the row that enters the
+/// cycle from outside, and the one rung the recursion climbs beside it.
+/// `object_push/5` is entered only from inside, so it holds one.
 const FRAMES_EXCESS: &[(&str, usize, usize)] = &[
-    ("J.value/3", 2, 29),
-    ("J.object_start/3", 2, 20),
-    ("J.key/3", 2, 28),
-    ("J.object_value/4", 2, 19),
-    ("J.continue/4", 6, 24),
-    ("J.object_push/5", 6, 19),
+    ("J.value/3", 2, 17),
+    ("J.object_start/3", 2, 12),
+    ("J.key/3", 2, 18),
+    ("J.object_value/4", 2, 11),
+    ("J.continue/4", 2, 19),
 ];
 
 /// The first second row is `value/3`'s: entered from `main/0` with an empty
@@ -732,7 +732,7 @@ const FRAMES_FIRST_EXCESS: Option<&str> = Some("J.value/3");
 
 /// The analyses the frame stack takes, as measured: no hand solution stands
 /// behind this number.
-const FRAMES_ANALYSES: usize = 153;
+const FRAMES_ANALYSES: usize = 105;
 
 #[test]
 fn a_frame_stack_is_asked_no_more_than_its_equations_need() {

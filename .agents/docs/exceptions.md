@@ -1107,17 +1107,13 @@ analysed once, not again for each type. The per-job breakdown is the
 `exception_types(1)` in `tests/exception_cost_test.rs` builds, matched to their
 functions through `compiler2.canon.function`.
 
-Past eight types there is a bounded extra of one to five jobs that does not
-grow with the number of types. `Kernel.panic/1` is keyed `(map)` and keeps one
-input row per exception type raised into it. Each row is a struct whose
+However many types follow, a further type costs no job beyond its own.
+`Kernel.panic/1` is keyed `(map)` and keeps one input row per exception type
+raised into it, each analysed on its own. Each row is a struct whose
 `__exception__` field is the literal `true`, so it is not ground and keys the
-extern `fz_panic/1` as `map` too. Past `ACTIVATION_INPUT_ROW_BUDGET`
-(`src/compiler2/semantic.rs`) rows the rows widen to one joined row: the union
-of the structs with `__exception__` widened to `atom`. That union is ground,
-so it keys `fz_panic/1` as itself (`Types::probe_keys_as_itself`): `panic/1` is
-analysed once more and `fz_panic/1` gets a second activation. The joined row
-counts as one row, so the next widening comes eight types later, with a larger
-union replacing the last.
+extern `fz_panic/1` as `map`: every type shares that one activation
+(`many_exception_types_cost_no_job_more_for_the_union_raised`, at 16 and 26
+types).
 
 ## Where it lives
 

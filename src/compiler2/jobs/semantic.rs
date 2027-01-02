@@ -25,9 +25,7 @@ use super::super::body::{
     LoweredStep, LoweredTail, ValueId,
 };
 use super::super::call_arms::callee_bodies;
-use super::super::dispatch_reachability::{
-    ReachedEdges, calculate_dispatch_reachability, calculate_supported_dispatch,
-};
+use super::super::dispatch_reachability::{ReachedEdges, calculate_dispatch_reachability};
 use super::super::drive::{AnswerUse, FactKey, Job, JobEffects, UseCollector, current_uses, emit_job_diagnostic};
 use super::super::identity::{ActivationKey, CycleSeat, FunctionId, ModuleId, Raised};
 use super::super::map_base::{BaseObservation, BaseVerdict, MapReach, maybe_not_a_map_warning, not_a_map_error};
@@ -36,9 +34,10 @@ use super::super::namespace::NamespaceSymbol;
 use super::super::param_set::ParamSet;
 use super::super::protocol::ProtocolCallbackImpl;
 use super::super::semantic::{
-    ActivationAnalysis, ActivationInput, Alternative, CallSiteAnswer, CallSiteKey, CallSiteResolution, CallSiteSummary,
-    CallSiteTargets, CallTargetSummary, CallVerdicts, ClauseOutcome, NoReturnWhy, PathResult, Refusal, Refused,
-    Rejection, ReturnEvidence, SelectedCallee, TrimmedPlans, UndefinedFunction, UnknownWhy, Verdict, join_path_results,
+    ActivationAnalysis, ActivationInput, ActivationInputRow, Alternative, CallSiteAnswer, CallSiteKey,
+    CallSiteResolution, CallSiteSummary, CallSiteTargets, CallTargetSummary, CallVerdicts, ClauseOutcome, NoReturnWhy,
+    PathResult, Refusal, Refused, Rejection, ReturnEvidence, Rung, SelectedCallee, TrimmedPlans, UndefinedFunction,
+    UnknownWhy, Verdict, join_path_results,
 };
 use super::super::semantic::{callee_check, callee_takes_no_call_of_arity};
 use super::super::types::{ClosureTarget, KeyAt, MapKey, MapTypeEntry, MapTypeKey, Ty, Types};
@@ -478,6 +477,9 @@ struct ActivationContribution {
     /// What each input admitted where the caller passed it, before any
     /// narrowing of the caller's own. Empty until the call that sent it says.
     passed: Vec<MapReach>,
+    /// The row from outside the caller's recursion that the caller's row it
+    /// was walked from descends from. Set once that row's walk ends.
+    origin: Option<Rc<[Ty]>>,
 }
 
 impl ActivationContribution {
@@ -486,6 +488,7 @@ impl ActivationContribution {
             key,
             inputs,
             passed: Vec::new(),
+            origin: None,
         }
     }
 
@@ -763,6 +766,7 @@ fn walk_activation(
         ))));
     };
     let input_rows: Vec<Rc<[Ty]>> = alternatives.rows().iter().map(|row| row.columns().into()).collect();
+    let row_origins: Vec<Rc<[Ty]>> = alternatives.rows().iter().map(ActivationInputRow::origin).collect();
     let row_entries: Vec<Rc<[MapReach]>> = alternatives.rows().iter().map(|row| row.entry().into()).collect();
     let function = activation.function;
     let is_extern = world.function_body_shape(function).is_extern();
@@ -799,16 +803,13 @@ fn walk_activation(
     let mut changed = Vec::new();
 
     let entry_dispatch = world.entry_dispatch(function);
-    let support = world.entry_row_support(activation, &entry_dispatch);
     // Analyze each reachable path before combining its return, calls, and
-    // diagnostics with other paths. Above the row budget, dispatch checks
-    // refined branches of the joined row against the original offers.
+    // diagnostics with other paths.
     let mut reachable_clauses = Vec::new();
     let mut entry_edges = ReachedEdges::of(entry_dispatch.clone());
     let mut row_clause_inputs = Vec::new();
     for columns in &input_rows {
-        let dispatch_reachability =
-            calculate_supported_dispatch(world.types_mut(), &entry_dispatch, columns, &[], &support);
+        let dispatch_reachability = calculate_dispatch_reachability(world.types_mut(), &entry_dispatch, columns, &[]);
         tel.raw_event3(DISPATCH_REACHED, &*entry_dispatch, columns, &dispatch_reachability);
         entry_edges.absorb(&dispatch_reachability);
         let clause_inputs = outcome_paths(dispatch_reachability.outcome_inputs)
@@ -843,7 +844,13 @@ fn walk_activation(
     }) = lowered_body.as_deref()
     {
         let path_count = row_clause_inputs.iter().flatten().map(|(_, paths)| paths.len()).sum();
-        for ((row_entry, row_clauses), inputs) in row_entries.iter().zip(row_clause_inputs).zip(&input_rows) {
+        for (((row_entry, row_clauses), inputs), origin) in row_entries
+            .iter()
+            .zip(row_clause_inputs)
+            .zip(&input_rows)
+            .zip(&row_origins)
+        {
+            let first_call = analysis_calls.len();
             let mut row_return = PathResult::NO_PATH;
             for (clause_id, paths) in row_clauses {
                 let clause = &clauses[clause_id as usize];
@@ -905,6 +912,12 @@ fn walk_activation(
             } else {
                 return_evidence = join_path_results(world.types_mut(), return_evidence, row_return);
             }
+            for contribution in analysis_calls[first_call..]
+                .iter_mut()
+                .flat_map(|call: &mut CallEmission| &mut call.activations)
+            {
+                contribution.origin.get_or_insert_with(|| Rc::clone(origin));
+            }
         }
         judge_map_bases(
             world,
@@ -946,7 +959,7 @@ fn walk_activation(
     // Read before the loop below overwrites each callsite's stored targets.
     let withdrawn_activations = superseded_activations(world, activation, &analysis_calls);
     let mut emitted_activations = HashSet::default();
-    let mut emitted_activation_inputs = HashMap::<(&ActivationKey, &[Ty]), usize>::default();
+    let mut emitted_activation_inputs = HashMap::<(&ActivationKey, &[Ty], Option<Rung>), usize>::default();
     let mut activation_input_contributions: Vec<(ActivationKey, ActivationInput)> = Vec::new();
     for call in &analysis_calls {
         // EVERY reached callsite defines its summary, resolved or not: the
@@ -992,8 +1005,21 @@ fn walk_activation(
                 walk.uses.read(FactKey::Recursive(callee));
                 walk.uses.read(FactKey::StaticReach(callee));
             }
-            let bounded = bounded && world.reach_returns_to(callee, function);
-            match emitted_activation_inputs.entry((&callee_activation.key, callee_activation.inputs.as_slice())) {
+            let recursive = world.reach_returns_to(callee, function);
+            let bounded = bounded && recursive;
+            let rung = recursive.then(|| Rung {
+                caller: function,
+                callsite: call.key.callsite,
+                origin: callee_activation
+                    .origin
+                    .clone()
+                    .expect("a call's contribution carries the origin of the row it was walked from"),
+            });
+            match emitted_activation_inputs.entry((
+                &callee_activation.key,
+                callee_activation.inputs.as_slice(),
+                rung.clone(),
+            )) {
                 Entry::Vacant(slot) => {
                     slot.insert(activation_input_contributions.len());
                     activation_input_contributions.push((
@@ -1003,6 +1029,7 @@ fn walk_activation(
                             passed: callee_activation.passed.clone(),
                             literals,
                             bounded,
+                            rung,
                         },
                     ));
                 }

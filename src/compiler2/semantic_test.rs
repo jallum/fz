@@ -324,6 +324,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::super::*;
+    use crate::compiler2::body::CallSiteId;
     use crate::compiler2::drive::JobEffects;
     use crate::compiler2::map_base::{BaseVerdict, MapReach, base_verdict};
     use crate::compiler2::{ExecutableNeed, FactKey, Job, RootId, World};
@@ -1249,137 +1250,163 @@ mod tests {
         assert_eq!(rows.rows().len(), 2);
     }
 
+    /// A function that sends rows into its own recursion through one callsite
+    /// climbs one chain: each new row is the next rung of the one before it, so
+    /// the publisher holds one row for that callsite, however many shapes the
+    /// recursion builds.
     #[test]
-    fn budget_factors_rows_with_identical_siblings_without_crossing_cohorts() {
+    fn rows_one_publisher_sends_through_one_cycle_callsite_are_one_rung() {
+        let tel = ConfiguredTelemetry::new();
+        let mut world = World::new();
+        let caller = test_key(&mut world, &tel).function;
+        let types = world.types_mut();
+        let binary = types.str_t();
+        let mut stack = types.empty_list();
+        let rung = Rung {
+            caller,
+            callsite: CallSiteId::from_u32(7),
+            origin: vec![binary, stack].into(),
+        };
+        let mut rows = ActivationInputAlternatives::bottom();
+        for depth in 0..12 {
+            let frame = types.atom_lit(&format!("frame_{depth}"));
+            stack = types.cons_cell(frame, stack);
+            let next = ActivationInputAlternatives::from_row(typed_row(vec![binary, stack]).on_rung(rung.clone()));
+            rows.join_assign(&next, types);
+        }
+        assert_eq!(
+            rows.rows().len(),
+            1,
+            "twelve stack shapes through one callsite are one rung"
+        );
+        let deepest = rows.rows()[0].columns()[1];
+        assert!(types.is_subtype(&stack, &deepest), "the rung holds the deepest stack");
+    }
+
+    /// A rung is the next iterate of the rung it climbs from, so the climb
+    /// folds where the column repeats itself. A value nested one list deeper
+    /// on each step closes into one recursive type instead of carrying every
+    /// depth it was sent.
+    #[test]
+    fn a_rung_that_nests_its_column_deeper_on_each_climb_folds_into_a_recursion() {
+        let tel = ConfiguredTelemetry::new();
+        let mut world = World::new();
+        let caller = test_key(&mut world, &tel).function;
+        let types = world.types_mut();
+        let int = types.int();
+        let nested = |types: &mut Types, depth: usize| {
+            (0..depth).fold(int, |value, _| {
+                let list = types.list(value);
+                types.union(int, list)
+            })
+        };
+        let rung = Rung {
+            caller,
+            callsite: CallSiteId::from_u32(5),
+            origin: vec![int].into(),
+        };
+        let mut rows = ActivationInputAlternatives::bottom();
+        for depth in 1..=4 {
+            let value = nested(types, depth);
+            let next = ActivationInputAlternatives::from_row(typed_row(vec![value]).on_rung(rung.clone()));
+            rows.join_assign(&next, types);
+        }
+        assert_eq!(rows.rows().len(), 1, "four depths through one callsite are one rung");
+        let column = rows.rows()[0].columns()[0];
+        let deeper = nested(types, 12);
+        assert!(
+            types.is_subtype(&deeper, &column),
+            "the rung holds every depth, not only the four it was sent: {}",
+            types.display(&column)
+        );
+    }
+
+    /// A chain belongs to the row from outside the recursion it started from.
+    /// One caller that recurses on two rows from outside, through one
+    /// callsite, climbs two chains: each keeps its own pairing, and no row
+    /// pairs one chain's column with the other's.
+    #[test]
+    fn rungs_from_different_outside_rows_stay_separate_rows() {
         let tel = ConfiguredTelemetry::new();
         let mut world = World::new();
         let key = test_key(&mut world, &tel);
         let types = world.types_mut();
-        let object = types.atom_lit("object");
-        let array = types.atom_lit("array");
-        let integer = types.int();
-        let mut retained = ActivationInputAlternatives::from_row(typed_row(vec![array, integer]));
-        let values = (0..ACTIVATION_INPUT_ROW_BUDGET)
-            .map(|index| types.atom_lit(&format!("value_{index}")))
-            .collect::<Vec<_>>();
-        let (last, early) = values.split_last().unwrap();
-        for value in early {
-            retained.push_row(types, typed_row(vec![object, *value]));
+        let int = types.int();
+        let left = types.atom_lit("left");
+        let right = types.atom_lit("right");
+        let ints = types.non_empty_list(int);
+        let lefts = types.non_empty_list(left);
+        let rights = types.non_empty_list(right);
+        let rung = |origin: Vec<Ty>| Rung {
+            caller: key.function,
+            callsite: CallSiteId::from_u32(3),
+            origin: origin.into(),
+        };
+        let mut published = ActivationInputAlternatives::bottom();
+        for columns in [vec![int, ints, lefts], vec![int, rights, ints]] {
+            let chain = ActivationInputAlternatives::from_row(typed_row(columns.clone()).on_rung(rung(columns)));
+            published.join_assign(&chain, types);
         }
-        let removed = ActivationInputAlternatives::from_row(typed_row(vec![object, *last]));
         let mut map = ActivationInputMap::new();
         map.conclude(
             types,
             Job::AnalyzeActivation(key.clone()),
             HashSet::default(),
-            HashMap::from_iter([(key.clone(), retained.clone())]),
-            false,
-        );
-        let publisher = Job::SeedRoot(key.root);
-        let frontier = map.conclude(
-            types,
-            publisher.clone(),
-            HashSet::default(),
-            HashMap::from_iter([(key.clone(), removed)]),
+            HashMap::from_iter([(key.clone(), published)]),
             false,
         );
         let rows = map.get(&key).unwrap();
-        assert_eq!(rows.rows().len(), 2, "the object cohort fits into one product");
-        for value in values {
-            assert!(
-                rows.rows()
-                    .iter()
-                    .any(|row| types.row_dominates(&[object, value], row.columns())),
-                "every offered object value remains reachable"
+        assert_eq!(rows.rows().len(), 2, "two chains are two rows");
+        assert!(rows.rows().iter().any(|row| row.columns() == [int, ints, lefts]));
+        assert!(rows.rows().iter().any(|row| row.columns() == [int, rights, ints]));
+    }
+
+    /// Rows that arrive from outside any recursion are alternatives, each
+    /// analysed on its own, however many there are: a tag and its payload
+    /// stay together in every row.
+    #[test]
+    fn rows_from_outside_a_recursion_stay_apart_however_many_there_are() {
+        let _tel = ConfiguredTelemetry::new();
+        let mut world = World::new();
+        let types = world.types_mut();
+        let integer = types.int();
+        let list = types.list(integer);
+        let pairs = (0..20)
+            .map(|index| {
+                let tag = types.atom_lit(&format!("tag_{index}"));
+                (tag, if index % 2 == 0 { integer } else { list })
+            })
+            .collect::<Vec<_>>();
+        let mut rows = ActivationInputAlternatives::bottom();
+        for (tag, payload) in &pairs {
+            rows.join_assign(
+                &ActivationInputAlternatives::from_row(typed_row(vec![*tag, *payload])),
+                types,
             );
         }
-        assert!(
-            rows.rows()
-                .iter()
-                .all(|row| !types.row_dominates(&[object, integer], row.columns())),
-            "the integer is only reachable with the array"
-        );
-        assert!(rows.collapsed_members().is_none());
-        map.conclude(types, publisher, frontier.output_keys, HashMap::default(), false);
-        assert_eq!(
-            map.get(&key),
-            Some(&retained),
-            "withdrawing the ninth offer restores the original rows and entry evidence"
-        );
-    }
-
-    #[test]
-    fn budget_widens_cohorts_that_no_sibling_column_separates() {
-        let _tel = ConfiguredTelemetry::new();
-        let mut world = World::new();
-        let types = world.types_mut();
-        let common = types.atom_lit("common");
-        let left = types.atom_lit("left");
-        let right = types.atom_lit("right");
-        let left = types.union(left, common);
-        let right = types.union(right, common);
-        let seed = types.atom_lit("seed");
-        let mut rows = ActivationInputAlternatives::from_row(typed_row(vec![left, seed]));
-        for index in 0..ACTIVATION_INPUT_ROW_BUDGET {
-            let payload = types.atom_lit(&format!("payload_{index}"));
-            let frame = if index % 2 == 0 { left } else { right };
-            rows.push_row(types, typed_row(vec![frame, payload]));
+        assert_eq!(rows.rows().len(), pairs.len(), "every pair is its own row");
+        for (tag, payload) in pairs {
+            assert!(
+                rows.rows().iter().any(|row| row.columns() == [tag, payload]),
+                "each tag keeps its own payload"
+            );
         }
-        assert!(
-            rows.collapsed_members().is_some(),
-            "frames that overlap cannot keep their payload cohorts apart"
-        );
-    }
-
-    #[test]
-    fn budget_keeps_distinct_entry_evidence_for_the_same_frame() {
-        let _tel = ConfiguredTelemetry::new();
-        let mut world = World::new();
-        let types = world.types_mut();
-        let end = types.empty_list();
-        let object = types.atom_lit("object");
-        let object = types.cons_cell(object, end);
-        let binary = types.str_t();
-        let map = types.map_top();
-        let binary_entry = MapReach::of(types, &binary);
-        let map_entry = MapReach::of(types, &map);
-        let end_entry = MapReach::of(types, &end);
-        let object_entry = MapReach::of(types, &object);
-        let object_row = ActivationInputRow::new(vec![object, binary], vec![object_entry, binary_entry]);
-        let map_row = ActivationInputRow::new(vec![end, map], vec![end_entry, map_entry]);
-        let mut rows = ActivationInputAlternatives::from_row(object_row.clone());
-        rows.push_row(types, map_row.clone());
-
-        let mut terminal_payload = types.none();
-        for index in 0..ACTIVATION_INPUT_ROW_BUDGET - 1 {
-            let value = types.atom_lit(&format!("terminal_{index}"));
-            let entry = MapReach::of(types, &value);
-            assert_ne!(entry, map_entry);
-            terminal_payload = types.union(terminal_payload, value);
-            rows.push_row(types, ActivationInputRow::new(vec![end, value], vec![end_entry, entry]));
-        }
-        let terminal_row = ActivationInputRow::new(vec![end, terminal_payload], vec![end_entry, binary_entry]);
-        assert_eq!(rows.rows().len(), 3, "the terminal map needs its own evidence row");
-        for row in [object_row, map_row, terminal_row] {
-            assert!(rows.rows().contains(&row), "missing exact row {row:?}");
-        }
-        assert!(rows.collapsed_members().is_none());
     }
 
     /// Folding every contributor at once settles on the rows that joining them
-    /// one at a time does, including when the row budget collapses them.
+    /// one at a time does.
     #[test]
     fn folding_contributors_at_once_matches_joining_them_one_by_one() {
         let _tel = ConfiguredTelemetry::new();
         let mut world = World::new();
-        let atoms = (0..ACTIVATION_INPUT_ROW_BUDGET + 3)
+        let atoms = (0..11)
             .map(|index| {
                 let first = world.types_mut().atom_lit(&format!("a{index}"));
                 let second = world.types_mut().atom_lit(&format!("b{}", index % 2));
                 ActivationInputAlternatives::from_row(typed_row(vec![first, second]))
             })
             .collect::<Vec<_>>();
-        for count in [1, 2, ACTIVATION_INPUT_ROW_BUDGET, atoms.len()] {
+        for count in [1, 2, 8, atoms.len()] {
             let mut one_by_one = ActivationInputAlternatives::bottom();
             for value in &atoms[..count] {
                 one_by_one.join_assign(value, world.types_mut());
@@ -2155,8 +2182,7 @@ mod tests {
     /// column that widens over an epoch deposits one row per rung. The rungs
     /// are totally ordered -- each covers the one below -- so only the
     /// maximum carries evidence; the rest are the schedule's record of how it
-    /// got there, and eight of them cross `ACTIVATION_INPUT_ROW_BUDGET` and
-    /// collapse the whole set columnwise.
+    /// got there.
     #[test]
     fn activation_input_rows_keep_only_the_maximum_of_an_ascending_ladder() {
         let _tel = ConfiguredTelemetry::new();

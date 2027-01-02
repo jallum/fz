@@ -1538,55 +1538,6 @@ fn compiler2_withdrawing_a_publisher_retracts_only_its_rows() {
     );
 }
 
-/// The alternatives antichain is finite by construction — past
-/// `ACTIVATION_INPUT_ROW_BUDGET` rows it widens to its single column-wise
-/// joined row.
-#[test]
-fn compiler2_activation_input_rows_widen_past_the_budget() {
-    let _tel = ConfiguredTelemetry::new();
-    let mut world = World::new();
-    let root = world.submit_root(None, "main".to_string(), 0, super::ExecutableNeed::Value);
-    let function = world.reference_function(ModuleId::GLOBAL, "loop", 1);
-    assert!(world.define_body_keying(
-        function,
-        BodyKeying {
-            recursive: false,
-            consumes_callable_identity: true,
-            cycle_supplied: crate::compiler2::ParamSet::default(),
-            cycle_inputs_bounded: false,
-        }
-    ));
-    assert!(world.define_input_demand(function, unforwarded_demand(vec![DispatchDemand::Whole])));
-
-    let inputs = (0..=super::semantic::ACTIVATION_INPUT_ROW_BUDGET)
-        .map(|index| world.types_mut().atom_lit(&format!("row_{index}")))
-        .collect::<Vec<_>>();
-    let key = world.activation_key(root, function, &[inputs[0]]);
-
-    world.complete_job(
-        Job::SeedRoot(root),
-        JobEffects {
-            activation_input_contributions: inputs.iter().map(|input| (key.clone(), vec![*input].into())).collect(),
-            ..JobEffects::default()
-        },
-    );
-
-    let alternatives = world
-        .activation_input_alternatives(&key)
-        .expect("budget-overflowing contributions should still publish")
-        .clone();
-    assert_eq!(
-        alternatives.rows().len(),
-        1,
-        "past the row budget the antichain should widen to one joined row",
-    );
-    assert_eq!(
-        alternatives.rows()[0].columns(),
-        alternatives.joined(),
-        "the widened row should be the joined projection itself",
-    );
-}
-
 #[test]
 fn compiler2_waiting_job_keeps_activation_input_contributions() {
     let _tel = ConfiguredTelemetry::new();
